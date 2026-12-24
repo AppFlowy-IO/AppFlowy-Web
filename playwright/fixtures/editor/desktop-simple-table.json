@@ -1,0 +1,205 @@
+{
+  "document": {
+    "type": "page",
+    "children": [
+      {
+        "type": "simple_table",
+        "children": [
+          {
+            "type": "simple_table_row",
+            "children": [
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Delta"
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "data": {
+                  "row_align_override": "center/right"
+                }
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Echo",
+                          "attributes": {
+                            "bold": true,
+                            "italic": true,
+                            "href": "https://example.org/echo"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "data": {
+                  "align": "Center",
+                  "bgColor": "appflowy_them_color_tint1",
+                  "font_color": "appflowy_them_color_tint2"
+                }
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Fox"
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "data": {
+                  "align": "Right"
+                }
+              }
+            ]
+          },
+          {
+            "type": "simple_table_row",
+            "children": [
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Alpha"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Beta"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Gamma"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "simple_table_row",
+            "children": [
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Golf"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Hat"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Ink"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "data": {
+          "enable_header_row": true,
+          "enable_header_column": true,
+          "row_aligns": {
+            "0": "Center"
+          },
+          "column_aligns": {
+            "0": "Right",
+            "1": "left",
+            "2": "Center"
+          },
+          "column_widths": {
+            "0": 240,
+            "1": 180
+          },
+          "row_colors": {
+            "2": "appflowy_them_color_tint1"
+          },
+          "row_bold_attributes": {
+            "2": true
+          },
+          "row_text_colors": {},
+          "column_text_colors": {
+            "2": "appflowy_them_color_tint2"
+          }
+        }
+      }
+    ]
+  },
+  "html": "<table><tr><th>Delta</th><th><a href=\"https://example.org/echo\"><strong><em>Echo</em></strong></a></th><th>Fox</th></tr><tr><th>Alpha</th><td>Beta</td><td>Gamma</td></tr><tr><th>Golf</th><td>Hat</td><td>Ink</td></tr></table>"
+}

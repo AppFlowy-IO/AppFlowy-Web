@@ -327,6 +327,10 @@ export enum TableAlignType {
 type StoredTableAlign = TableAlignType | Lowercase<TableAlignType>;
 
 export interface SimpleTableData extends BlockData {
+  column_text_colors?: Record<string, string>;
+  row_text_colors?: Record<string, string>;
+  column_bold_attributes?: Record<string, boolean>;
+  row_bold_attributes?: Record<string, boolean>;
   column_widths?: Record<string, number>;
   enable_header_row?: boolean;
   row_colors?: Record<string, string>;

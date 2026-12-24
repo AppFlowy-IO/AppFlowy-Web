@@ -1,6 +1,6 @@
-import { Element, Node as SlateNode } from 'slate';
+import { Element, Node as SlateNode, Text } from 'slate';
 
-import { BlockType } from '@/application/types';
+import { BlockType, YjsEditorKey } from '@/application/types';
 
 const TABLE_BLOCK_TYPES = new Set<string>([
   BlockType.SimpleTableBlock,
@@ -65,4 +65,49 @@ function extractCellsFromRow(row: Element): string[] {
   }
 
   return cells;
+}
+
+// A paste into an existing grid transfers text runs only. Keep cell layout,
+// axis settings and block identities owned by the destination.
+export function tableTextRuns(nodes: SlateNode[]): Text[][][] | undefined {
+  if (nodes.length !== 1) return;
+  const [table] = nodes;
+
+  if (!Element.isElement(table) || table.type !== BlockType.SimpleTableBlock) return;
+  const result: Text[][][] = [];
+
+  for (const row of table.children) {
+    if (!Element.isElement(row)) return;
+    if (row.type === YjsEditorKey.text) continue;
+    if (row.type !== BlockType.SimpleTableRowBlock) return;
+    const cells: Text[][] = [];
+
+    for (const cell of row.children) {
+      if (!Element.isElement(cell)) return;
+      if (cell.type === YjsEditorKey.text) continue;
+      if (cell.type !== BlockType.SimpleTableCellBlock) return;
+      const runs: Text[] = [];
+      let first = true;
+
+      for (const block of cell.children) {
+        if (!Element.isElement(block)) return;
+        if (block.type === YjsEditorKey.text) continue;
+        // Let the portable HTML reader handle nested lists and non-text blocks.
+        if (block.type !== BlockType.Paragraph ||
+            !block.children.every(child => Element.isElement(child) && child.type === YjsEditorKey.text)) return;
+        if (!first) runs.push({ text: '\n' });
+        first = false;
+        for (const [leaf] of SlateNode.texts(block)) {
+          if (leaf.text) runs.push(leaf);
+        }
+      }
+
+      cells.push(runs);
+    }
+
+    if (!cells.length || (result.length && cells.length !== result[0].length)) return;
+    result.push(cells);
+  }
+
+  return result.length ? result : undefined;
 }
