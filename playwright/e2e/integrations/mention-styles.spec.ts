@@ -58,6 +58,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(card).toContainText('andrew@example.org');
         await expect(card.locator('strong')).toHaveText('open source');
         await expect(card).toHaveCSS('width', '280px');
+        if (process.env.CAPTURE) {
+          await page.screenshot({ path: process.env.CAPTURE + '/' + colorScheme + '-' + body + '.png', animations: 'disabled' });
+        }
+
         await expect(editor).toBeFocused();
         await page.context().route('https://appflowy.com/**', (route) => route.fulfill({ body: 'Profile link' }));
         const popup = page.waitForEvent('popup');
@@ -82,6 +86,57 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(card.locator('img, strong, a')).toHaveCount(0);
       });
     }
+
+    test('profile updates reach both mounted mentions without reloading', async ({ page, integrationsURL }) => {
+      await page.goto(new URL('/mentions?roster', integrationsURL).href);
+      const mentions = page.locator('[data-mention-id="andrew"]');
+
+      await expect(mentions).toHaveText(['@Andrew', '@Andrew'], { timeout: 45000 });
+      await page.getByRole('button', { name: 'Update profile' }).click();
+      await expect(mentions).toHaveText(['@Alex', '@Alex']);
+      await mentions.last().hover();
+      const card = page.locator('[data-slot="tooltip-content"]');
+
+      await expect(card).toContainText('Alex');
+      await expect(card).not.toContainText('Andrew');
+    });
+
+    test('legacy Desktop mentions survive editing and reopening both fields', async ({ page, integrationsURL }) => {
+      await page.goto(new URL('/mentions?legacy', integrationsURL).href);
+      const title = page.getByTestId('row-title-input');
+      const property = page.getByTestId('property');
+
+      for (const field of [title, property]) {
+        await expect(field.locator('.mention-person').first()).toHaveText('@Andrew', { timeout: 45000 });
+        await expect(field.locator('[data-mention-id="page"]')).toHaveText('Design tasks');
+      }
+
+      await title.getByText('together', { exact: true }).click();
+      await page.keyboard.press('End');
+      await page.keyboard.type('!');
+      await page.mouse.click(10, 10);
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('title'))).toContain('together!');
+
+      const reminder = property.locator('.mention').nth(1).locator('.mention-inline');
+
+      await reminder.click();
+      await page.getByRole('button', { name: /Reminder.*At time of event/i }).click();
+      await page.getByRole('button', { name: '5 minutes before', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await page.mouse.click(10, 10);
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('notes'))).toContain('fiveMinsBefore');
+
+      await page.reload();
+      await expect(title).toContainText('together!');
+      for (const field of [title, property]) {
+        await expect(field.locator('.mention')).toHaveCount(10);
+        await expect(field.locator('.mention-person').first()).toHaveText('@Andrew');
+        await expect(field.locator('[data-mention-id="tasks-db"]')).toContainText('Tasks');
+      }
+
+      await reminder.click();
+      await expect(page.getByRole('button', { name: /Reminder.*5 minutes before/i })).toBeVisible();
+    });
 
     test('following a bio link preserves the row title caret', async ({ page, integrationsURL }) => {
       await page.context().route('https://appflowy.com/**', (route) => route.fulfill({ body: 'Profile link' }));

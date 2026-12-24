@@ -94,9 +94,18 @@ const entries = [
   ),
   { type: 'page', database_id: 'tasks-db', database_view_id: 'tasks-grid', label: 'Tasks', data: { title: 'Tasks' } },
 ];
+// Older Desktop cells used a dollar placeholder, JSON-string attributes and the reminder type.
+const legacy = params.has('legacy');
 const delta = [
   { insert: 'Review ' },
-  ...entries.flatMap((mention) => [{ insert: '@', attributes: { mention } }, { insert: ' ' }]),
+  ...entries.flatMap((entry) => {
+    const { label: _label, ...fields } = entry;
+    const mention = legacy
+      ? JSON.stringify('reminder_id' in fields ? { ...fields, type: 'reminder' } : fields)
+      : entry;
+
+    return [{ insert: legacy ? '$' : '@', attributes: { mention } }, { insert: ' ' }];
+  }),
   { insert: 'together' },
 ];
 const text = 'Review ' + entries.map((entry) => entry.label).join(' ') + ' together';
@@ -226,13 +235,14 @@ const auth = {
   },
 };
 
+let memberName = 'Andrew';
 const getMentionUser = async (id: string) =>
   id === 'former'
     ? undefined
     : {
         uid: 1,
         person_id: id,
-        name: 'Andrew',
+        name: memberName,
         email: 'andrew@example.org',
         description: profile === 'guest' ? null : 'Love **open source** 🚀\nBuilding [appflowy](appflowy.com)',
         role: profileRole,
@@ -291,6 +301,16 @@ createRoot(document.getElementById('root')!).render(
                     </>
                   )}
                 </section>
+                {params.has('roster') && (
+                  <button
+                    onClick={() => {
+                      memberName = 'Alex';
+                      eventEmitter.emit(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, { userUuid: 'andrew' });
+                    }}
+                  >
+                    Update profile
+                  </button>
+                )}
                 <button
                   className='sr-only'
                   onClick={() => eventEmitter.emit(APP_EVENTS.VIEW_META_CHANGED, { ...page, name: 'Renamed' })}
