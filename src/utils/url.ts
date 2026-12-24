@@ -28,6 +28,12 @@ const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const UUID_VALUE = new RegExp(`^${UUID_PATTERN}$`, 'i');
 const APPFLOWY_PAGE_PATH = /^\/app\/([^/]+)\/([^/]+)\/*$/i;
 const APPFLOWY_WORKSPACE_PATH = new RegExp(`^/app/(${UUID_PATTERN})(?:/|$)`, 'i');
+const PRESENTATION_JOB_PATH = new RegExp(`^/app/${UUID_PATTERN}/presentation-(?:jobs|exports)/${UUID_PATTERN}$`);
+
+/** Sign-in can resume only a canonical job path built from two normalized IDs. */
+export function isPresentationJobPath(pathname: string): boolean {
+  return PRESENTATION_JOB_PATH.test(pathname);
+}
 
 /** Convert Cloud's supported UUID spellings to the IDs used in workspace navigation and caches. */
 export function normalizeAppRouteId(value: string): string | undefined {

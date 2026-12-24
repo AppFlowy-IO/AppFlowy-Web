@@ -2985,6 +2985,7 @@
       "openFailed": "无法打开演示文稿",
       "loadFailed": "无法加载你的演示文稿",
       "loadFailedHint": "加载已保存的演示文稿时出了点问题。请重试。",
+      "newRequest": "请在 AI 聊天或 MCP 客户端中重新发起请求。",
       "backToPage": "返回页面",
       "comparePlans": "请打开工作区的账单设置来比较套餐。"
     },

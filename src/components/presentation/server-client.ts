@@ -178,7 +178,14 @@ export const findReusableResult = (scope: WorkspaceScope, request: GenerationReq
   presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, params: request.task === 'slides' && !request.style ? { compositeSlides: true } : undefined, signal });
 export async function downloadExport(scope: WorkspaceScope, jobId: string, signal?: AbortSignal): Promise<{ blob: Blob; fileName: string }> {
   const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal }, 'export');
+  const blob = response.data;
+
+  // HTTP 200 can also carry a legacy error envelope or a sign-in page.
+  if (!(blob instanceof Blob) || !blob.size || blob.type.startsWith('text/') || blob.type.includes('json')) {
+    throw new PresentationAPIError(presentationMessage('exportFailed'), 'PRESENTATION_FILE_INVALID', 400);
+  }
+
   const fileName = /filename="([^"\r\n]+)"/.exec(response.headers['content-disposition'] || '')?.[1] || 'presentation.pptx';
 
-  return { blob: response.data, fileName: fileName.replace(/[/\\]/g, '_') };
+  return { blob, fileName: fileName.replace(/[/\\]/g, '_') };
 }

@@ -3,6 +3,21 @@ const MAX_BYTES = 200;
 /** Windows keeps these names for devices, whatever follows the first dot. */
 const DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
+/** Deliver the already authorized file. A job link has no deck title, only the issued name. */
+export function savePowerPoint(file: { blob: Blob; fileName: string }, title?: string) {
+  const url = URL.createObjectURL(file.blob);
+  const link = document.createElement('a');
+  const issued = exportFileName(file.fileName.replace(/\.pptx$/i, ''), 'presentation.pptx');
+
+  try {
+    link.href = url;
+    link.download = title ? exportFileName(title, issued) : issued;
+    link.click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
 /** The deck title as a file name, or the name from the server if the title cannot be one. */
 export function exportFileName(title: string, issued: string) {
   const readable = title

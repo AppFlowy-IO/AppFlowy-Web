@@ -2529,6 +2529,7 @@
       "openFailed": "無法開啟簡報",
       "loadFailed": "無法載入你的簡報",
       "loadFailedHint": "載入已儲存的簡報時發生問題。請再試一次。",
+      "newRequest": "請在 AI 聊天或 MCP 用戶端中重新提出請求。",
       "backToPage": "返回頁面",
       "comparePlans": "請開啟工作區的帳單設定來比較方案。"
     },

@@ -12,6 +12,7 @@ import {
   MCP_CONSENT_AUTH_CONTINUATION_TTL_MS,
   PASSWORD_RESET_LOGIN_ACTION,
   PUBLIC_FORM_AUTH_CONTINUATION_TTL_MS,
+  saveFlowBoundRedirectTo,
   saveMcpConsentRedirectTo,
   savePublicFormRedirectTo,
   saveRedirectTo,
@@ -685,6 +686,79 @@ describe('password recovery during a flow-bound sign-in', () => {
 
     expect(window.location.href).toBe(flow.afterExpiry);
     expect(localStorage.getItem('redirectTo')).toBeNull();
+  });
+});
+
+describe('presentation sign-in continuation', () => {
+  const workspace = '27387b91-1919-4ce6-bba0-a1456d3be718';
+  const job = '6424a3b8-5300-45a7-8b30-f7b53d19f307';
+  const path = `/app/${workspace}/presentation-jobs/${job}`;
+  const download = `/app/${workspace}/presentation-exports/${job}`;
+
+  it.each([path, download])('returns to %s exactly once after password or SSO sign-in', (destination) => {
+    for (const sso of [false, true]) {
+      const flow = saveFlowBoundRedirectTo(destination);
+
+      expect(flow?.flowParam).toBe('presentationAuth');
+      hrefValue = new URL(buildLoginUrl({ redirectTo: destination }), window.location.origin).href;
+      expect(getRedirectTo()).toBe(destination);
+      saveRedirectTo(destination);
+      expect(localStorage.getItem('redirectTo')).toBeNull();
+      if (sso) hrefValue = getAuthCallbackUrl(destination);
+
+      const callback = hrefValue;
+
+      expect(new URL(callback).searchParams.get('presentationAuth')).toBe(flow?.flowId);
+      expect(callback).not.toContain(workspace);
+      afterAuth();
+      expect(window.location.href).toBe(destination);
+      hrefValue = callback;
+      afterAuth();
+      expect(window.location.href).toBe('/app');
+    }
+  });
+
+  it('rejects stale, expired or replaced presentation flows and legacy redirects', () => {
+    saveFlowBoundRedirectTo(path);
+    const oldCallback = getAuthCallbackUrl(path);
+
+    saveFlowBoundRedirectTo(download);
+    hrefValue = oldCallback;
+    afterAuth();
+    expect(window.location.href).toBe('/app');
+
+    saveFlowBoundRedirectTo(path);
+    hrefValue = getAuthCallbackUrl(path);
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60 * 1000);
+    afterAuth();
+    expect(window.location.href).toBe('/app');
+
+    saveFlowBoundRedirectTo(download);
+    localStorage.setItem('redirectTo', download);
+    hrefValue = 'http://localhost/login';
+    afterAuth();
+    expect(window.location.href).toBe('/app');
+    expect(sessionStorage.getItem('presentationAuthContinuation')).toBeNull();
+  });
+
+  it.each([
+    `/app/${workspace}/${job}`,
+    path.replace(job, 'invalid'),
+    path.replace(workspace, 'invalid'),
+    path + '/extra',
+    path + '?account=untrusted',
+    path + '#token',
+    'https://other.example' + download,
+  ])('rejects %s even when it replaces a stored job path', (destination) => {
+    expect(saveFlowBoundRedirectTo(destination)).toBeNull();
+    saveFlowBoundRedirectTo(download);
+    hrefValue = getAuthCallbackUrl(download);
+    const key = 'presentationAuthContinuation';
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? '{}');
+
+    sessionStorage.setItem(key, JSON.stringify({ ...saved, redirectTo: destination }));
+    afterAuth();
+    expect(window.location.href).toBe('/app');
   });
 });
 
