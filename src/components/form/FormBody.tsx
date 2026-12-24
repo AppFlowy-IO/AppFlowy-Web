@@ -35,6 +35,24 @@ import { FormRespondentStatus } from './FormRespondentStatus';
 
 export { preloadFormQuestionInputs } from './FormQuestion';
 
+function BranchAnnouncements({ visible }: { visible: PublicQuestion[] }) {
+  const previous = useRef(visible);
+  const [announcement, setAnnouncement] = useState('');
+
+  useEffect(() => {
+    const before = new Set(previous.current.map((question) => question.id));
+
+    previous.current = visible;
+    setAnnouncement(visible.filter((q) => q.show_when && !before.has(q.id)).map((q) => q.label).join(', '));
+  }, [visible]);
+
+  return (
+    <span className='sr-only' role='status' aria-live='polite' aria-atomic='true'>
+      {announcement}
+    </span>
+  );
+}
+
 /**
  * Renders the actual form (title + question stack + submit button) plus
  * the post-submit confirmation. Owns the answer-map state and the submit
@@ -123,6 +141,13 @@ export function FormBody({
       return next;
     });
   }, [schema.questions]);
+
+  // A hidden branch discards its answers. Its validation errors belong to
+  // those discarded answers and must not return if the branch reopens.
+  useEffect(() => {
+    if (fieldErrorCount === Object.keys(fieldErrors).length) return;
+    setFieldErrors((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => id in answers)));
+  }, [answers, fieldErrorCount, fieldErrors]);
 
   const reportFieldErrors = useCallback(
     (errors: Record<string, string>) => {
@@ -353,9 +378,7 @@ export function FormBody({
       >
         <div className={previewMode ? 'flex flex-col gap-3' : 'flex flex-col gap-6'}>
           {schema.questions.some((question) => question.show_when) && (
-            <span className='sr-only' role='status' aria-live='polite'>
-              {visible.filter((q) => q.show_when).map((q) => q.label).join(', ')}
-            </span>
+            <BranchAnnouncements visible={visible} />
           )}
           {visible.map((q) => (
             <FormQuestion
