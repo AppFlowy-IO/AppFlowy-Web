@@ -9,9 +9,9 @@ import { presentationErrorMessage, presentationMessage, type FileOperation } fro
 import { templateUploadSizeMessage } from './presentation-policy';
 
 import type {
-  Artifact, ArtifactPage, AssessmentInput, AssessmentResponse, GenerationRequest, JobStatus,
+  Artifact, ArtifactPage, AssessmentInput, AssessmentResponse, DeckFeedback, GenerationRequest, JobStatus,
   MindMapStyle, PresentationScope, PresentationSession, PresentationStatus, ReviewedStyle,
-  ServerSlidePlan, SourceEnvelope, StoredSession, TemplateCandidate, VersionedId,
+  ServerSlidePlan, SlideHistoryPage, SourceEnvelope, StoredSession, TemplateCandidate, VersionedId,
 } from './server-contract';
 import type { DeckScene } from './server-scene';
 import type { MindMap } from './types';
@@ -159,6 +159,17 @@ export async function getArtifactAsset(scope: WorkspaceScope, id: string, versio
 
   return response.data;
 }
+
+export const getDeckFeedback = (scope: WorkspaceScope, id: string, version: number, signal?: AbortSignal) =>
+  presentationRequest<DeckFeedback>({ url: `${base(scope)}/artifacts/${segment(id)}/feedback`, params: { version }, signal });
+export const saveDeckFeedback = (scope: WorkspaceScope, id: string, { version, rating }: DeckFeedback) =>
+  presentationRequest<DeckFeedback>({ url: `${base(scope)}/artifacts/${segment(id)}/feedback`, method: 'PUT', data: { version, rating } });
+
+export const listSlideHistory = (scope: PresentationScope, after?: string, limit = 30, signal?: AbortSignal) =>
+  presentationRequest<SlideHistoryPage>({ url: `${base(scope)}/slides/history`, params: { pageId: scope.pageId, after, limit }, signal });
+/** Deletes one version of a deck for everybody. The version before it becomes the current one, if it was that. */
+export const deleteDeckVersion = (scope: WorkspaceScope, { id, version }: VersionedId) =>
+  presentationRequest<{ deleted: true }>({ url: `${base(scope)}/artifacts/${segment(id)}/versions/${version}`, method: 'DELETE' });
 
 export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, requestId: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');

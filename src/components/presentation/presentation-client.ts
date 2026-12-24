@@ -242,6 +242,17 @@ async function restorePageDeck(scope: PresentationScope, sessionRead: Promise<St
   return { own: false, unopened: false, unreadable };
 }
 
+/** A member who may not read the session still sees the decks. Nobody knows then what it selects, if anything. */
+function withoutSession(error: unknown): undefined {
+  if (!(error instanceof PresentationAPIError) || ![403, 404].includes(error.status)) throw error;
+  return undefined;
+}
+
+/** The deck that the page opens with now, by the same rule as `loadPresentation`. */
+export function loadPageDeck(scope: PresentationScope) {
+  return restorePageDeck(scope, getSession(scope).catch(withoutSession));
+}
+
 /** A tab reads the deck of its job within seconds, unless its computer slept. */
 const LATE_READ_MS = 5 * 60 * 1000;
 
@@ -298,11 +309,9 @@ export interface LoadedPresentation {
 export async function loadPresentation(scope: PresentationScope, signal?: AbortSignal, restoreDeck = false, restoreMap = true): Promise<LoadedPresentation> {
   const warnings: string[] = [];
   const sessionRead = getSession(scope, signal).catch((error: unknown) => {
-    if (!(error instanceof PresentationAPIError) || ![403, 404].includes(error.status)) throw error;
-    // A whole-session failure tells us nothing about which selection, if any, is missing.
     warnings.push(presentationMessage('settingsUnavailable'));
     // Do not invent revision zero: an inaccessible existing session cannot safely be overwritten.
-    return undefined;
+    return withoutSession(error);
   });
   const [status, session, templates, mapArtifact, restored] = await Promise.all([
     getPresentationStatus(scope, signal, restoreDeck ? slideLookup(scope) : undefined), sessionRead, listStyles(scope, signal),

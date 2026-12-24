@@ -46,7 +46,7 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
       remainingSlides: 30, maxSlides: 30, aiResponses: { accountingReady: true, remaining: 10 },
       usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 },
     });
-    if (endpoint === 'styles' || endpoint === 'decks') return reply({ items: [], nextCursor: null });
+    if (['styles', 'decks', 'slides/history'].includes(endpoint)) return reply({ items: [], nextCursor: null });
     if (endpoint === 'session') return reply({
       revision: 1, payload: request.method() === 'PUT' ? request.postDataJSON().session : {
         artifact: null, style: null, narrative: null, options: { design: 'auto', slideCountMode: 'auto', allowWebSearch: false },
@@ -97,6 +97,7 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
       slides: [{ ...plan.slides[0], background: 'FFFFFF', elements: [{ id: 'title', kind: 'text', text: 'Launch milestones',
         bounds: { x: 100, y: 100, width: 900, height: 100 }, font: 'Arial', size: 48, color: '1F7A8C' }] }],
     });
+    if (endpoint === 'artifacts/deck/feedback') return reply({ version: 1, rating: null });
     if (endpoint === `artifacts/${templateId}`) return reply({ origin: 'reviewed_style', content: approved });
     errors.push(endpoint);
     return route.abort();

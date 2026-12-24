@@ -13,6 +13,7 @@ jest.mock('../ServerSlideCanvas', () => ({
   ServerSlideSceneProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('../SlideGenerationSetup', () => ({ __esModule: true, default: () => null }));
+jest.mock('../PresentationFeedback', () => ({ __esModule: true, default: () => null }));
 jest.mock('../presentation-client', () => ({
   PresentationAPIError: class extends Error {
     constructor(message: string, _code: string, public status: number, public retryable = false) {

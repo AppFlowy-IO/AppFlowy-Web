@@ -18,8 +18,24 @@ const originalPlan: ServerSlidePlan = {
     points: ['Run a morning pop-up.'], sourceIds: ['paragraph'], notes: '', warnings: [],
   })),
 };
+/** Empty cells of one color, so that any other color in the table is a fault. */
+const plainTable = {
+  id: 'table', kind: 'table', bounds: { x: 128, y: 240, width: 1024, height: 400 }, columns: ['', '', ''], rows: [['', '', '']],
+  font: 'Arial', color: 'FFFFFF', accent: '112233',
+  layout: {
+    widths: [290, 330, 404], heights: [150, 250], padding: [10, 5],
+    cells: Array(2).fill(Array(3).fill({ size: 24, bold: false, right: false, color: 'FFFFFF', fill: '112233' })),
+  },
+};
 
-async function openSavedDeck(page: Page, failFirstRead = false) {
+interface PreviewOptions {
+  failFirstRead?: boolean;
+  sourceWarnings?: string[];
+  sourceChanged?: boolean;
+  readOnly?: boolean;
+}
+
+async function openSavedDeck(page: Page, { failFirstRead, sourceWarnings = [], sourceChanged, readOnly }: PreviewOptions = {}) {
   const savedPlan = originalPlan;
   const createdAt = '2026-12-04T00:00:00Z';
   const deckOptions = options;
@@ -44,7 +60,7 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
       remainingSlides: 100, maxSlides: 30, themes: [theme], slideSchemas: [1],
       aiResponses: { accountingReady: true, remaining: 20 },
     });
-    if (path.endsWith('/styles')) return reply({ items: [], nextCursor: null });
+    if (path.endsWith('/styles') || path.endsWith('/slides/history')) return reply({ items: [], nextCursor: null });
     if (path.endsWith('/decks')) {
       return reply({ items: [{ ...reference(), kind: 'deck', createdAt }], nextCursor: null });
     }
@@ -57,18 +73,22 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
       },
     });
     if (path.endsWith('/artifacts/saved-deck')) return reply({
-      ...reference(), workspaceId: 'workspace', sourceRevision: 'revision', origin: 'ai',
+      ...reference(), workspaceId: 'workspace', sourceRevision: sourceChanged ? 'older' : 'revision', origin: 'ai',
       createdAt, content: savedPlan, options: deckOptions,
     });
     if (path.endsWith('/artifacts/saved-deck/scene')) return reply({
       schemaVersion: 1, width: 1280, height: 720, title: savedPlan.title, theme,
-      style: { id: '00000000-0000-0000-0000-000000000000', version: 1 }, warnings: [],
+      style: { id: '00000000-0000-0000-0000-000000000000', version: 1 }, warnings: [], sourceWarnings,
       slides: savedPlan.slides.map((slide) => ({
         id: slide.id, layout: slide.layout, background: 'FFFFFF', notes: '', sourceIds: [], warnings: [],
         elements: [{ id: 'title', kind: 'text', text: slide.title,
-          bounds: { x: 128, y: 72, width: 1024, height: 144 }, font: 'Arial', size: 48, bold: true, color: '112233' }],
+          bounds: { x: 128, y: 72, width: 1024, height: 144 }, font: 'Arial', size: 48, bold: true, color: '112233' }, plainTable],
       })),
     });
+    if (path.endsWith('/feedback')) {
+      return reply(request.method() === 'PUT' ? request.postDataJSON() : { version, rating: null });
+    }
+
     if (path.endsWith('/sources')) {
       calls.reads++;
       if (failFirstRead && calls.reads === 1) return route.fulfill({ json: { code: 500, message: 'Read failed' } });
@@ -89,6 +109,7 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
         ? { id: 'original-job', state: 'succeeded', kind: 'slides', artifactId: 'saved-deck', resultVersion: version }
         : null);
     }
+
     if (path.endsWith('/slides/assess')) return reply({
       assessment: { condition: 'concise', recommendedSlideCount: 2 },
       sourceRevision: 'revision', promptBundleVersion: 'test', coverage: [],
@@ -116,7 +137,7 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
       await import('/playwright/support/presentation-studio.fixture.tsx');
     </script></body></html>`,
   }));
-  await page.goto('/regenerate-fixture');
+  await page.goto(readOnly ? '/regenerate-fixture?readOnly' : '/regenerate-fixture');
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
   return calls;
@@ -179,7 +200,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 }
 
 test('retry a source read without regenerating the saved presentation', async ({ page }) => {
-  const calls = await openSavedDeck(page, true);
+  const calls = await openSavedDeck(page, { failFirstRead: true });
 
   await page.getByText('Sources & speaker notes', { exact: true }).click();
   await page.getByRole('button', { name: 'Try again' }).click();
@@ -256,3 +277,151 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(calls.errors).toEqual([]);
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`a vote keeps the thumbs in place, the arrow keys on the slides and the focus on its thumb at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const calls = await openSavedDeck(page);
+    const row = page.getByRole('group', { name: 'Rate this presentation', exact: true });
+    const good = row.getByRole('button', { name: 'Good presentation', exact: true });
+    const bad = row.getByRole('button', { name: 'Bad presentation', exact: true });
+    const places = async () => [await good.boundingBox(), await bad.boundingBox()];
+
+    await expect(good).toBeEnabled();
+    const before = await places();
+
+    await good.click();
+    await expect(row.getByRole('status')).toHaveText('Thanks for your feedback');
+    expect(await places()).toEqual(before);
+    // The disabled button lost the focus, and the dialog takes it back a moment later.
+    await page.waitForFunction(() => document.activeElement !== document.body);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByText('2 / 2', { exact: true })).toBeVisible();
+
+    await page.route('**/artifacts/saved-deck/feedback', (route) => route.fulfill({ status: 503 }));
+    await bad.press('Space');
+    await expect(row.getByRole('status')).toHaveText('Couldn’t save your feedback. Try again.');
+    expect(await places()).toEqual(before);
+    await expect(bad).toBeFocused();
+    await expect(bad).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+    // The focus opens the tooltip, which must not hide the message.
+    const message = (await row.getByRole('status').boundingBox())!;
+
+    await expect.poll(async () => {
+      const { y, height } = (await page.locator('[data-slot=tooltip-content]').boundingBox())!;
+
+      return y + height;
+    }).toBeLessThanOrEqual(message.y);
+    await expect(good).toHaveAttribute('aria-pressed', 'true');
+    expect(calls.errors).toEqual([]);
+  });
+
+  test(`a notice has the side margins of the slides at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openSavedDeck(page, { sourceWarnings: ['One picture could not be read.'] });
+    const deck = (await page.locator('.ps-deck-preview').boundingBox())!;
+    const slides = (await page.getByRole('navigation', { name: 'Slides' }).boundingBox())!;
+    const notice = (await page.locator('.ps-notice').boundingBox())!;
+
+    expect(notice.x).toBe(slides.x);
+    expect(deck.x + deck.width - notice.x - notice.width).toBe(slides.x - deck.x);
+
+    // The one about a finished export stands below the slides.
+    const below = await page.locator('.ps-deck-preview').evaluate((preview) => {
+      const copy = preview.querySelector('.ps-notice')!.cloneNode(true) as HTMLElement;
+
+      preview.after(copy);
+      return { x: copy.getBoundingClientRect().x, width: copy.getBoundingClientRect().width };
+    });
+
+    expect(below).toEqual({ x: notice.x, width: notice.width });
+  });
+
+  test(`a table shows no lines between its cells in the slide and the thumbnails at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openSavedDeck(page);
+    const tables = await page.locator('.ps-scene table').all();
+
+    expect(tables).toHaveLength(3);
+    for (const table of tables) {
+      const { x, y, width, height } = (await table.boundingBox())!;
+      const picture = await page.screenshot({ clip: { x: x + 2, y: y + 2, width: width - 4, height: height - 4 } });
+      const reds = await page.evaluate(async (png) => {
+        const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+
+        context.drawImage(image, 0, 0);
+        return [...new Set(context.getImageData(0, 0, image.width, image.height).data.filter((_, i) => i % 4 === 0))];
+      }, picture.toString('base64'));
+
+      expect(Math.max(...reds) - Math.min(...reds)).toBeLessThan(5);
+    }
+  });
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the combined source warning is dismissible without closing the preview in ${colorScheme}`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme });
+    const calls = await openSavedDeck(page, {
+      sourceChanged: true,
+      sourceWarnings: ['Some source images are missing from the slides. Regenerate and specify which images to show.'],
+    });
+    const preview = page.locator('.ps-deck-preview');
+    const warning = preview.getByRole('status').filter({ hasText: 'earlier version' });
+    const dismiss = preview.getByRole('button', { name: 'Dismiss presentation warning' });
+
+    await expect(warning).toContainText('omits some images');
+    await expect(preview.locator('.ps-notice')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Close presentation preview' })).toBeVisible();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(dismiss).toBeInViewport();
+      await expect(preview.getByRole('navigation', { name: 'Slides' })).toBeInViewport();
+      expect(await warning.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+      await page.getByRole('dialog').screenshot({ animations: 'disabled', path: testInfo.outputPath(`source-warning-${width}.png`) });
+    }
+
+    await preview.getByRole('button', { name: 'Present', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(dismiss).toBeFocused();
+    await expect(dismiss).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press(colorScheme === 'light' ? 'Space' : 'Enter');
+    await expect(dismiss).toHaveCount(0);
+    await expect(warning).toHaveCount(0);
+    await expect(preview).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Close presentation preview' })).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByText('2 / 2', { exact: true })).toBeVisible();
+    await expect(dismiss).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(calls.generate).toHaveLength(0);
+    expect(calls.errors).toEqual([]);
+  });
+}
+
+test('a reader can review and dismiss long source warnings without regeneration instructions', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const details = Array.from({ length: 8 }, (_, i) => `Source ${i + 1} could only be partly read.`);
+  const calls = await openSavedDeck(page, {
+    readOnly: true,
+    sourceChanged: true,
+    sourceWarnings: ['Some source images are missing from the slides. Regenerate and specify which images to show.', ...details],
+  });
+  const preview = page.locator('.ps-deck-preview');
+  const warning = preview.getByRole('status').filter({ hasText: 'earlier version' });
+
+  await expect(preview.getByRole('button', { name: 'Regenerate', exact: true })).toBeDisabled();
+  await expect(warning).toContainText('omits some images');
+  await expect(warning).toContainText(details[7]);
+  await expect(warning).not.toContainText(/regenerate/i);
+  expect(await warning.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight)).toBe(true);
+  await warning.hover();
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => warning.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await preview.getByRole('button', { name: 'Dismiss presentation warning' }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: 'Present', exact: true })).toBeEnabled();
+  expect(calls.generate).toHaveLength(0);
+  expect(calls.errors).toEqual([]);
+});

@@ -23,7 +23,7 @@ const regions = [
   'Other',
 ];
 const names = ['Revenue', 'Cost', 'Marketing', 'Legal'];
-const kinds: [ChartFormat['kind'], number, ('years' | 'shares' | 'limit')?][] = [
+const kinds: [ChartFormat['kind'], number, ('years' | 'shares' | 'limit' | 'axis')?][] = [
   ['column', 1],
   ['column', 2],
   ['column', 4],
@@ -39,24 +39,31 @@ const kinds: [ChartFormat['kind'], number, ('years' | 'shares' | 'limit')?][] = 
   ['line', 3],
   // The number of a limit stands only in the legend.
   ['line', 2, 'limit'],
+  // Far above zero, with the axis that the server states.
+  ['line', 1, 'axis'],
+  ['line', 3, 'axis'],
   ['column_line', 2],
   ['doughnut', 1],
 ];
 const frames = [
   { width: 480, height: 300 },
   { width: 405, height: 214 },
+  // The smallest frames for these sizes of the labels.
+  { width: 576, height: 240, labelSize: 16 },
+  { width: 864, height: 360, labelSize: 24 },
 ];
 
 /** Half-width charts with six categories, as a slide with text beside the chart has them. */
 function charts() {
-  return frames.flatMap((frame) =>
+  return frames.flatMap(({ labelSize, ...frame }) =>
     kinds.map(([kind, count, variant]) => {
-      const shares = variant === 'shares';
+      const axis = variant === 'axis';
+      const shares = variant === 'shares' || axis;
       const series = names.slice(0, count).map((name, row) => ({
         name: variant === 'years' ? `Average revenue per account ${2022 + row}` : name,
         items: regions.map((label, index) => ({
           label,
-          value: shares ? 45.5 - 10 * row - index : (index + 1) * 180000 * (row + 1),
+          value: shares ? (axis ? 75.5 : 45.5) - 10 * row - index : (index + 1) * 180000 * (row + 1),
           sourceId: `${name}-${index}`,
         })),
       }));
@@ -79,6 +86,8 @@ function charts() {
         font: font ?? 'Arial',
         color: '243B53',
         accent: '454D85',
+        value_axis: axis ? { from: 40, to: 80, step: 10 } : undefined,
+        label_size: labelSize,
       };
 
       return { chart, format };

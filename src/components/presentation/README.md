@@ -37,6 +37,9 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
+| Rate a deck version | `GET` and `PUT /artifacts/{id}/feedback` |
+| List every result of a page, also the replaced versions | `GET /slides/history`, newest first, paged by `nextCursor` |
+| Delete one result for everybody | `DELETE /artifacts/{id}/versions/{version}` |
 | Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download`; the browser names the file after the deck |
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.
@@ -45,6 +48,31 @@ AI Slides opens the current page’s saved deck in preview. **Regenerate** opens
 **Regenerate presentation** skips both the background and submission-time saved-result checks,
 even with unchanged settings. It reads the current source and sends the saved deck ID and version
 when the source revision still matches. **Back to presentation** returns to the saved preview.
+
+Under the slides, every member who can read the deck may give this version a thumbs up or down, change
+the vote or take it back. A server without votes answers 404, and the row stays hidden.
+
+**History** in the header of the preview lists every result that was made from the page, also the
+versions that a later one replaced ([`SlideHistory.tsx`](./SlideHistory.tsx)). A click shows that
+version in the same dialog, and the line below the title offers **Back to latest**. Export, Present
+and the vote belong to the version on the screen. The session is not told, so the page still opens
+with its own deck. **Regenerate** shows the settings of the version on the screen, but the result
+replaces the deck that the page opens with: Cloud refuses a result for a version that is no longer
+the current one.
+
+The three dots of an entry open a menu. **Download** opens the dialog of **Export PPTX** for that
+version without showing it. **Delete** is only there if the server says `canDelete`: for the member
+who made the slides and for owners of the workspace. It asks first
+([`DeleteSlidesConfirm.tsx`](./DeleteSlidesConfirm.tsx)), and the list stays open for the next one.
+If the deleted version was on the screen, or was the one that the page opens with, Web reads what the
+page opens with now, by the same rule as a new visit. An earlier version on the screen stays there.
+If nothing is left, the settings open.
+
+The list costs nothing until it opens. Once the deck is on the screen, one question for two entries
+tells whether there is a history, and nothing waits for the answer. On an older server that answers
+404 the button stays hidden. The list reads 30 entries at a time while it scrolls, and starts again
+from the top when its cursor has expired. A deck from Share has no **History**, because it can come
+from another page.
 
 The session selects the deck that opens. Opening a deck saves it there and moves the session's
 `updatedAt`. Saved settings do not move that date. A deck of the signed-in member that is newer
@@ -190,8 +218,14 @@ table alongside a chart and an optional chart `format` for named series. `Compos
 draws up to four series inside the supplied scene bounds. [`chart-text.ts`](./chart-text.ts) holds
 the text rules of the exported chart: which title, unit and category names appear, and how numbers
 are written. Numbers stand at their bar, column or point while they fit, and else with the category.
-The preview has no value axis, so it lists the numbers of lines that PowerPoint shows on an axis, and
-the legend prints the number of a threshold. Pie and doughnut charts have
+The preview has a value axis only where the scene states one in `value_axis`, for lines far above
+zero. Then the plot starts at its first number, and it has a grid if the points have no numbers. The
+number of a point between two higher ones stands below it, clear of the steep line.
+Without that axis the preview lists the numbers of lines that PowerPoint shows on one. The legend prints
+the number of a threshold. `label_size` is the size of the labels in scene pixels. Such a chart is
+laid out for 16 px in a smaller frame, and its view box enlarges everything but the thin lines. Its
+names take only the space that they need. In older scenes they always have 42% of the width beside
+bars and 30% of the height below a plot. Pie and doughnut charts have
 one series with one color per category. A placed image may render as an editable chart,
 table or KPI after Cloud checks the transcription. Use the scene for display and the
 original plan's asset reference for its citation. In a column_line chart the
