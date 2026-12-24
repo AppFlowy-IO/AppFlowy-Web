@@ -176,8 +176,58 @@ it('opens the four heading targets on @ and cancels with Escape', async () => {
     mockEditor!.insertText('@');
   });
   expect((await screen.findByTestId('mention-choices')).textContent).toBe('date,reminder,person,page');
-  fireEvent.keyDown(title, { key: 'Escape' });
+  await act(async () => { mockEditor!.insertText('draft'); });
+  await act(async () => { fireEvent.keyDown(title, { key: 'Escape' }); });
   expect(screen.queryByTestId('mention-choices')).toBeNull();
+  expect(Editor.string(mockEditor!, [])).toBe('Launch ');
+  fireEvent.blur(title);
+  expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('keeps a literal @ followed by a space, including on Escape', async () => {
+  const updatePageName = jest.fn().mockResolvedValue(undefined);
+
+  render(heading({ name: 'Standup ', extra: null, updatePageName }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText('@');
+  });
+  await screen.findByTestId('mention-choices');
+  await act(async () => { mockEditor!.insertText(' 9am daily'); });
+  expect(screen.queryByTestId('mention-choices')).toBeNull();
+  await act(async () => { fireEvent.keyDown(title, { key: 'Escape' }); });
+  fireEvent.blur(title);
+  await waitFor(() => expect(updatePageName).toHaveBeenCalledWith('database', 'Standup @ 9am daily'));
+});
+
+it('preserves a suffix when cancelling a mention in the middle of a heading', async () => {
+  render(heading({ name: 'Status today', extra: null }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, { path: [0, 0], offset: 7 });
+    mockEditor!.insertText('@');
+  });
+  await screen.findByTestId('mention-choices');
+  await act(async () => { mockEditor!.insertText('draft'); });
+  await act(async () => { fireEvent.keyDown(title, { key: 'Escape' }); });
+  expect(Editor.string(mockEditor!, [])).toBe('Status today');
+});
+
+it('does not remove existing heading text when the caret moves past the query', async () => {
+  render(heading({ name: 'Status today', extra: null }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, { path: [0, 0], offset: 7 });
+    mockEditor!.insertText('@');
+  });
+  await screen.findByTestId('mention-choices');
+  await act(async () => { Transforms.select(mockEditor!, Editor.end(mockEditor!, [])); });
+  await act(async () => { fireEvent.keyDown(title, { key: 'Escape' }); });
+  expect(Editor.string(mockEditor!, [])).toBe('Status @today');
 });
 
 it('drops a pending draft on permission loss without sending a rename', async () => {

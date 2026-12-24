@@ -2561,6 +2561,10 @@
       "unavailableOffline": "This row page isn’t available offline. Connect to the internet to open it."
     },
     "inlineDatabase": {
+      "removeSource": "Remove source",
+      "removeSourceTitle": "Remove this source from the block?",
+      "removeSourceDescription": "The original database and its rows will remain unchanged.",
+      "removeSourceFailed": "The block changed or could not be edited. Close this dialog and check the source before trying again.",
       "viewInTrash": "This referenced database is in Trash",
       "viewDeleted": "This referenced database was permanently deleted",
       "noAccess": "You don't have permission to view this database",

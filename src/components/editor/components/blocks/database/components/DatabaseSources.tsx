@@ -15,16 +15,17 @@ import { DatabaseViewLayout, type LinkedDatabaseSource, UIVariant } from '@/appl
 import { findAncestors } from '@/components/_shared/outline/utils';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { LinkDatabaseContext } from '@/components/database/components/tabs/LinkDatabaseContext';
-import { useEditorContext } from '@/components/editor/EditorContext';
 import type { DatabaseNode } from '@/components/editor/editor.type';
+import { useEditorContext } from '@/components/editor/EditorContext';
 import {
   captureBlockCreationTarget,
   captureExistingDatabaseBlock,
 } from '@/components/editor/utils/block-creation-target';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 
 import { EmbeddedDatabasePermissionsResolver } from '../hooks/useEmbeddedDatabasePermissions';
-import { getLinkedSources, getViewIds } from '../utils/databaseBlockUtils';
+import { detachLinkedSource, getLinkedSources, getViewIds } from '../utils/databaseBlockUtils';
 
 type Entry = ReturnType<typeof getDatabaseContainerEntries>[number];
 type Props = {
@@ -57,6 +58,8 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
   const { t } = useTranslation();
   const [selected, select] = useState(primary);
   const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState<LinkedDatabaseSource>();
+  const [removeFailed, setRemoveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [query, search] = useState('');
   const [layout, setLayout] = useState(DatabaseViewLayout.Grid);
@@ -112,6 +115,41 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
     };
   }, [workspaceId, open, hasLinks]);
 
+  function editableBlock() {
+    const currentBlock = findSlateEntryByBlockId(editor, node.blockId);
+    const latest = currentBlock?.[0] as DatabaseNode | undefined;
+
+    if (
+      !live.current ||
+      !currentBlock ||
+      !latest ||
+      latest.type !== node.type ||
+      latest.data.database_id !== primary ||
+      latest.data.parent_id !== viewId ||
+      editor.isElementReadOnly(latest)
+    ) {
+      throw new Error('The database block changed');
+    }
+
+    return { latest, path: currentBlock[1] };
+  }
+
+  function removeSource(source: LinkedDatabaseSource) {
+    try {
+      const { latest, path } = editableBlock();
+      const data = detachLinkedSource(latest.data, source);
+
+      if (!data) throw new Error('The linked views changed');
+      // Document undo needs these view IDs to stay valid. Never delete a
+      // database or a folder view when removing a reference from this block.
+      Transforms.setNodes(editor, { data }, { at: path });
+      select(primary);
+      setRemoving(undefined);
+    } catch {
+      setRemoveFailed(true);
+    }
+  }
+
   async function add(entry: Entry) {
     if (!live.current || saving || seen.has(entry.databaseId)) return;
     setSaving(true);
@@ -140,20 +178,8 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
           const ancestors = await outline?.ensureViewVisibleInOutline?.(id);
 
           assertCurrent();
-          const currentBlock = findSlateEntryByBlockId(editor, node.blockId);
-          const latest = currentBlock?.[0] as DatabaseNode | undefined;
-
-          if (
-            !ancestors?.length ||
-            !currentBlock ||
-            !latest ||
-            latest.type !== node.type ||
-            latest.data.database_id !== primary ||
-            latest.data.parent_id !== viewId ||
-            editor.isElementReadOnly(latest)
-          ) {
-            throw new Error('The database block changed');
-          }
+          if (!ancestors?.length) throw new Error('The linked view is unavailable');
+          const { latest, path } = editableBlock();
 
           const sources = getLinkedSources(latest.data);
 
@@ -163,7 +189,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
           if (sources.some((source) => source.database_id === databaseId)) throw new Error('Source already linked');
           const data = { ...latest.data, linked_sources: [...sources, { database_id: databaseId, view_ids: [id] }] };
 
-          Transforms.setNodes(editor, { data }, { at: currentBlock[1] });
+          Transforms.setNodes(editor, { data }, { at: path });
         },
       });
       if (live.current) {
@@ -243,6 +269,18 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
                           {t('document.inlineDatabase.openOriginal', 'Open original')}
                         </button>
                       )}
+                      {editable && source && current === databaseId && (
+                        <button
+                          type='button'
+                          className='text-text-caption hover:underline'
+                          onClick={() => {
+                            setRemoveFailed(false);
+                            setRemoving(source);
+                          }}
+                        >
+                          {t('document.inlineDatabase.removeSource')}
+                        </button>
+                      )}
                     </>
                   );
                 }}
@@ -252,6 +290,23 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
         </div>
       )}
       {children(active)}
+      {editable && removing && (
+        <Dialog open onOpenChange={(value) => !value && setRemoving(undefined)}>
+          <DialogContent contentEditable={false} className='max-w-md p-5' onKeyDown={(event) => event.stopPropagation()}>
+            <DialogTitle>{t('document.inlineDatabase.removeSourceTitle')}</DialogTitle>
+            <DialogDescription>{t('document.inlineDatabase.removeSourceDescription')}</DialogDescription>
+            {removeFailed && <p role='alert'>{t('document.inlineDatabase.removeSourceFailed')}</p>}
+            <DialogFooter>
+              <Button variant='outline' onClick={() => setRemoving(undefined)}>
+                {t('button.cancel')}
+              </Button>
+              <Button variant='destructive' disabled={removeFailed} onClick={() => removeSource(removing)}>
+                {t('document.inlineDatabase.removeSource')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
       {editable && open && (
         <Dialog
           open

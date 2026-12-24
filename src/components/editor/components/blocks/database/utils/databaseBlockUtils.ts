@@ -217,3 +217,24 @@ export function getLinkedSources(data: DatabaseNodeData): LinkedDatabaseSource[]
     return true;
   });
 }
+
+/** A re-linked database can have the same ID with new view settings. Only
+ * detach the views in the confirmation, preserving concurrent sibling edits. */
+export function detachLinkedSource(data: DatabaseNodeData, expected: LinkedDatabaseSource): DatabaseNodeData | null {
+  const sources = getLinkedSources(data);
+  const target = sources.find((source) => source.database_id === expected.database_id);
+
+  if (
+    !target ||
+    sources.length !== data.linked_sources?.length ||
+    target.view_ids.length !== expected.view_ids.length ||
+    target.view_ids.some((id, index) => id !== expected.view_ids[index])
+  ) {
+    return null;
+  }
+
+  const next: DatabaseNodeData = { ...data, linked_sources: sources.filter((source) => source !== target) };
+
+  if (!next.linked_sources?.length) delete next.linked_sources;
+  return next;
+}
