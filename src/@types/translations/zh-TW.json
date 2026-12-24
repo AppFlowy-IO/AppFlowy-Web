@@ -2648,7 +2648,7 @@
       "headingFontName": "範本標題字型",
       "bodyFont": "內文字型",
       "bodyFontName": "範本內文字型",
-      "reuse": "主題相似時沿用其投影片順序和章節",
+      "reuse": "主題相似時沿用範本的投影片順序",
       "sequence": "偵測到的投影片順序",
       "notes": "匯入說明",
       "use": "使用此範本"

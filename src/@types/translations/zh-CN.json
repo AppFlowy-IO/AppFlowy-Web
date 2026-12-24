@@ -3104,7 +3104,7 @@
       "headingFontName": "模板标题字体",
       "bodyFont": "正文字体",
       "bodyFontName": "模板正文字体",
-      "reuse": "主题相似时沿用其幻灯片顺序和章节",
+      "reuse": "主题相似时沿用模板的幻灯片顺序",
       "sequence": "检测到的幻灯片顺序",
       "notes": "导入说明",
       "use": "使用此模板"

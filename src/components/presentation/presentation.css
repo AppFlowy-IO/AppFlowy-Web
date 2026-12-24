@@ -2117,7 +2117,7 @@
   @apply text-sm text-text-secondary;
 }
 .ps-ppt-template-review details ol {
-  @apply max-h-36 overflow-auto pl-5;
+  @apply max-h-36 list-decimal overflow-auto pl-7;
 }
 .ps-ppt-instructions {
   @apply block w-full resize-y rounded-400 border border-border-primary bg-fill-content px-3 py-2 text-sm font-normal leading-5 text-text-primary outline-none;

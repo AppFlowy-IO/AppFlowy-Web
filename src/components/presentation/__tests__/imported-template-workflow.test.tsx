@@ -119,8 +119,10 @@ test('self-host uploads above 50 MB reach analysis and show no size cap', async 
 test.each([['with', templateLook], ['without', undefined]])('the import and the review of a template %s pages have their texts from the locale files', async (_, look) => {
   const analyzed = {
     ...pending, name: '青', templateName: '青', company: true, compatibilityWarnings: ['図'],
-    templateSlides: [{ id: 'slide', title: '表紙', text: '', elements: [] }],
-    serverStyle: { ...pending.serverStyle!, look, analysis: { name: '青', description: '静か', guidelines: '余白' } },
+    serverStyle: {
+      ...pending.serverStyle!, look, analysis: { name: '青', description: '静か', guidelines: '余白' },
+      templateSlides: [{ ...pending.serverStyle!.templateSlides[0], title: '表紙' }],
+    },
   };
   const uploaded = { ...analyzed, id: 'upload', serverStyle: { ...analyzed.serverStyle, analysis: undefined } };
   const upload = (size: number) => fireEvent.change(screen.getByLabelText(/Import presentation template/), {
@@ -275,6 +277,17 @@ test.each(['Analyze theme with AI', 'Retry analysis'])('%s retries the current u
   expect(selected).not.toHaveBeenCalledWith(pending);
 });
 
+test('names the slides whose order a deck on a similar topic follows', async () => {
+  const slides = ['Welcome', ' ', 'Next steps'].map((title, index) => ({ ...saved.serverStyle!.templateSlides[0], id: `slide-${index}`, title }));
+
+  render(<Setup initialStyle={{ ...saved, serverStyle: { ...saved.serverStyle!, templateSlides: slides } }} />);
+  await settle();
+  const list = screen.getByText('Detected slide sequence').closest('details')!;
+
+  expect(Array.from(list.querySelectorAll('li'), (item) => item.textContent)).toEqual(['Welcome', 'Next steps']);
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Follow the order of its slides when the topics are similar' }).checked).toBe(true);
+});
+
 describe('the pages of a template', () => {
   const version = (style: PresentationStyle, number: number, look = templateLook) =>
     ({ ...style, serverVersion: number, serverStyle: { ...style.serverStyle!, look, reference: { id: style.id, version: number } } });
@@ -346,6 +359,28 @@ describe('the pages of a template', () => {
     // The design is approved, so nothing stops the member from using it, and nothing tells about a failure.
     expect(screen.queryByText(/no longer available/)).toBeNull();
     expect(generate().disabled).toBe(false);
+  });
+
+  test.each([
+    ['is a picture', templateLook, ['Template accent color']],
+    ['has a plain color', { ...templateLook, content: { ...templateLook.content, art: undefined } }, ['Template accent color', 'Template background color', 'Template text color']],
+  ])('leave only the colors that change something when the content page %s', async (_, look, colors) => {
+    render(<Setup initialStyle={version(saved, 2, look)} />);
+    await settle();
+    expect(Array.from(document.querySelectorAll('input[type=color]'), (input) => input.getAttribute('aria-label'))).toEqual(colors);
+  });
+
+  test('are enough for a template without sample slides, which has no order to follow', async () => {
+    const style = version(saved, 2);
+
+    render(<Setup initialStyle={{ ...style, serverStyle: { ...style.serverStyle, templateSlides: [] } }} />);
+    await settle();
+    expect(page('Content')).toBeTruthy();
+    expect(screen.queryByText('Detected slide sequence')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(generate());
+    await settle();
+    expect(assessPresentation).toHaveBeenCalledTimes(1);
   });
 
   test('come from the chosen template', async () => {

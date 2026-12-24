@@ -6256,7 +6256,7 @@
       "headingFontName": "Template heading font",
       "bodyFont": "Body font",
       "bodyFontName": "Template body font",
-      "reuse": "Reuse its sequence and sections when the topics are similar",
+      "reuse": "Follow the order of its slides when the topics are similar",
       "sequence": "Detected slide sequence",
       "notes": "Import notes",
       "use": "Use this template"

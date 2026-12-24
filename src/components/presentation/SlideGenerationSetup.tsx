@@ -37,11 +37,14 @@ type AnalysisRetry = 'template' | 'sources';
 
 const BACKGROUND_HINT_DELAY_MS = 30_000;
 
-/** The colors of a template that can be changed, with the keys of their label and full name. */
+/**
+ * The colors of a template that can be changed, with the keys of their label and full name. Where the content page is a
+ * picture, the picture is the background, and the server keeps the text color that reads on it.
+ */
 const TEMPLATE_COLORS = [
-  { key: 'color', label: 'accent', name: 'accentColor' },
-  { key: 'background', label: 'background', name: 'backgroundColor' },
-  { key: 'textColor', label: 'text', name: 'textColor' },
+  { key: 'color', label: 'accent', name: 'accentColor', onPicture: true },
+  { key: 'background', label: 'background', name: 'backgroundColor', onPicture: false },
+  { key: 'textColor', label: 'text', name: 'textColor', onPicture: false },
 ] as const;
 
 export default function SlideGenerationSetup({
@@ -376,6 +379,9 @@ export default function SlideGenerationSetup({
 
   const review = draft ?? (style.templateName ? style : undefined);
   const look = review?.serverStyle?.look;
+  const samples = review?.serverStyle?.templateSlides ?? [];
+  // The server skips a sample slide without a title as well.
+  const sequence = samples.filter(({ title }) => title.trim());
   const needsReview = !!draft || !!review?.requiresReview || review?.reviewed === false;
   const requiresAnalysis = (!!review?.requiresReview || review?.reviewed === false) && !review?.serverStyle?.analysis;
   const analyzeTemplate = canImport && review && requiresAnalysis && !importing
@@ -555,7 +561,7 @@ export default function SlideGenerationSetup({
                 </div>
                 <p className='ps-muted'>
                   {look ? t('presentation.template.pages')
-                    : t('presentation.template.layouts', { count: review.serverStyle?.templateSlides.length ?? 0 })}
+                    : t('presentation.template.layouts', { count: samples.length })}
                   {/* A server that has just read this file without its pages would not find them the next time either. */}
                   {!look && review.id !== importedId && (
                     <span className='mt-1 block'>{t('presentation.template.importAgain')}</span>
@@ -597,7 +603,7 @@ export default function SlideGenerationSetup({
                   ))}
                 </div>
                 <div className='ps-ppt-theme-fields'>
-                  {TEMPLATE_COLORS.map(({ key, label, name }) => (
+                  {TEMPLATE_COLORS.filter(({ onPicture }) => onPicture || !look?.content.art).map(({ key, label, name }) => (
                     <label key={key}>
                       {t(`presentation.template.${label}`)}
                       <input
@@ -618,17 +624,7 @@ export default function SlideGenerationSetup({
                       aria-label={t('presentation.template.headingFontName')}
                       disabled={importing}
                       value={review.font}
-                      onChange={(e) =>
-                        updateReview({
-                          font: e.target.value,
-                          templateSlides: review.templateSlides?.map((s) => ({
-                            ...s,
-                            elements: s.elements.map((el) =>
-                              el.type === 'text' && el.role === 'title' ? { ...el, font: e.target.value } : el
-                            ),
-                          })),
-                        })
-                      }
+                      onChange={(e) => updateReview({ font: e.target.value })}
                     />
                   </Label>
                   <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
@@ -638,43 +634,35 @@ export default function SlideGenerationSetup({
                       aria-label={t('presentation.template.bodyFontName')}
                       disabled={importing}
                       value={review.bodyFont ?? review.font}
-                      onChange={(e) =>
-                        updateReview({
-                          bodyFont: e.target.value,
-                          templateSlides: review.templateSlides?.map((s) => ({
-                            ...s,
-                            elements: s.elements.map((el) =>
-                              el.type === 'text' && el.role !== 'title' ? { ...el, font: e.target.value } : el
-                            ),
-                          })),
-                        })
-                      }
+                      onChange={(e) => updateReview({ bodyFont: e.target.value })}
                     />
                   </Label>
                 </div>
-                <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
-                  <input
-                    className='peer sr-only'
-                    type='checkbox'
-                    checked={options.templateReuse !== 'style-only'}
-                    onChange={(e) => change({ templateReuse: e.target.checked ? 'auto' : 'style-only' })}
-                  />
-                  <CheckboxIndicator
-                    checked={options.templateReuse !== 'style-only'}
-                    className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
-                  />
-                  {t('presentation.template.reuse')}
-                </Label>
-                {review.templateSlides?.length ? (
+                {!!samples.length && (
+                  <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
+                    <input
+                      className='peer sr-only'
+                      type='checkbox'
+                      checked={options.templateReuse !== 'style-only'}
+                      onChange={(e) => change({ templateReuse: e.target.checked ? 'auto' : 'style-only' })}
+                    />
+                    <CheckboxIndicator
+                      checked={options.templateReuse !== 'style-only'}
+                      className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
+                    />
+                    {t('presentation.template.reuse')}
+                  </Label>
+                )}
+                {!!sequence.length && (
                   <details>
                     <summary>{t('presentation.template.sequence')}</summary>
                     <ol>
-                      {review.templateSlides.map((s) => (
-                        <li key={s.id}>{s.title}</li>
+                      {sequence.map(({ id, title }) => (
+                        <li key={id}>{title}</li>
                       ))}
                     </ol>
-                    </details>
-                ) : null}
+                  </details>
+                )}
                 {!!review.compatibilityWarnings?.length && (
                   <details>
                     <summary>{t('presentation.template.notes')}</summary>
