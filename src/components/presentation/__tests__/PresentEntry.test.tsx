@@ -498,7 +498,18 @@ it('keeps an open presentation when an outline refresh rebuilds an unchanged cov
   expect(screen.getByLabelText('Slide 2 of 2')).toBeTruthy();
 });
 
-it('resolves an empty row through the server without creating a client document', async () => {
+it('prepares a properties-only row and assesses its server revision without creating a client document', async () => {
+  mockPage = mockSource('row-document');
+  mockPage.sources[0].kind = 'row';
+  mockPage.blocks = [{
+    id: 'properties:row-document', pageId: 'row-document', kind: 'row_properties', text: '',
+    children: [], sourceIds: ['property:row-document:budget'],
+    semantic: [{ fieldId: 'budget', name: 'Budget', sourceId: 'property:row-document:budget', value: { type: 'number', value: 0, unit: '' } }],
+  }];
+  mockRequest.mockImplementation((config) => {
+    if (config.url.endsWith('/slides/assess')) return new Promise(() => undefined);
+    return mockWire(config);
+  });
   setActiveRowPage({
     rowId: 'row',
     documentId: 'row-document',
@@ -515,9 +526,27 @@ it('resolves an empty row through the server without creating a client document'
     true,
     'database-view'
   );
+  expect(screen.getByLabelText<HTMLInputElement>('Include database properties').checked).toBe(true);
+  const generate = screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' });
+
+  await waitFor(() => expect(generate.disabled).toBe(false));
+  fireEvent.click(generate);
+  await waitFor(() => expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({
+    url: expect.stringMatching(/\/slides\/assess$/),
+    data: expect.objectContaining({
+      sources: [{ pageId: 'row-document', expectedRevision: 'native-row-document' }],
+      options: expect.objectContaining({ includeProperties: true }),
+    }),
+  })));
+  expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({
+    url: expect.stringMatching(/\/sources$/),
+    data: expect.objectContaining({
+      sources: [{ pageId: 'row-document' }],
+      options: expect.objectContaining({ includeProperties: true }),
+    }),
+  }));
   expect(mockLoadView).not.toHaveBeenCalled();
   expect(mockLoadRowDocument).not.toHaveBeenCalled();
-  expect(screen.getByLabelText<HTMLInputElement>('Include database properties').checked).toBe(true);
 });
 
 it('retains viewer presentation access while disabling source-based generation', async () => {

@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 
 import { CompositeChart } from '../CompositeChart';
 
-import type { SceneElement } from '../server-scene';
+import type { ChartAxis, SceneElement } from '../server-scene';
 import type { ChartFormat, ChartItem } from '../types';
 
 type Chart = Extract<SceneElement, { kind: 'chart' }>;
@@ -11,8 +11,9 @@ const point = (label: string, value: number, sourceId = label + value): ChartIte
 
 function draw(kind: ChartFormat['kind'], options: {
   unit?: string; names?: string[]; categories?: string[]; rows: number[][]; limit?: [string, number]; width?: number; height?: number;
+  axis?: ChartAxis; labelSize?: number;
 }) {
-  const { unit = '', names = ['Won', 'Lost', 'Open', 'Paused'], rows, limit, width = 480, height = 300 } = options;
+  const { unit = '', names = ['Won', 'Lost', 'Open', 'Paused'], rows, limit, width = 480, height = 300, axis, labelSize } = options;
   const categories = options.categories ?? rows[0].map((_, index) => 'Q' + (index + 1));
   const [items, ...more] = rows.map((row) => row.map((value, index) => point(categories[index], value)));
   const series = more.map((values, index) => ({ name: names[index + 1], items: values }));
@@ -21,7 +22,7 @@ function draw(kind: ChartFormat['kind'], options: {
   const format: ChartFormat = { kind, name: names[0], series };
   const chart: Chart = {
     id: 'chart', kind: 'chart', format, unit, items, bounds: { x: 0, y: 0, width, height }, font: 'Arial', color: '243B53',
-    accent: '454D85', palette: ['454D85', 'B4532A', '2F7D77', '7A5BB5', 'A8466D', '5B7BA6'],
+    accent: '454D85', palette: ['454D85', 'B4532A', '2F7D77', '7A5BB5', 'A8466D', '5B7BA6'], value_axis: axis, label_size: labelSize,
   };
   const { container } = render(<CompositeChart chart={chart} format={format} />);
   const svg = container.querySelector('svg')!;
@@ -199,13 +200,85 @@ test('a line chart lists wide numbers, which its line could cross', () => {
   expect(texts).toContain('$955,000');
 });
 
+describe('a line chart with a value axis', () => {
+  const place = (node: Element, attribute: string) => Number(node.getAttribute(attribute));
+
+  test('starts where the scene says and has a number at every step', () => {
+    const { svg } = draw('line', { unit: '%', rows: [[62, 66, 71, 74]], axis: { from: 55, to: 75, step: 5 } });
+    const numbers = [...svg.querySelectorAll('text[text-anchor="end"]')];
+    const [start, end] = [numbers[0], numbers[4]].map((number) => place(number, 'y'));
+    const points = [...svg.querySelectorAll('circle')].map((point) => place(point, 'cy'));
+    const lines = [...svg.querySelectorAll('line')];
+    const names = svg.querySelector('[title="Q1"]')!.closest('foreignObject')!;
+
+    expect(numbers.map((number) => number.textContent)).toEqual(['55%', '60%', '65%', '70%', '75%']);
+    // The axis takes all of the plot, from the names up to the room for a number below the title.
+    expect(start).toBeCloseTo(place(names, 'y') - 6);
+    expect(end).toBeCloseTo(36 + 26);
+    [62, 66, 71, 74].forEach((value, index) => expect(points[index]).toBeCloseTo(start + ((value - 55) / 20) * (end - start)));
+    // The points have their numbers, so there is no grid.
+    expect(svg.textContent).toContain('62%');
+    expect(lines.map((line) => place(line, 'y1'))).toEqual([start]);
+    // The names stand below the plot and not below the numbers of the axis.
+    expect(place(names, 'x')).toBe(place(lines[0], 'x1'));
+    expect(place(lines[0], 'x1')).toBeGreaterThan(place(numbers[0], 'x'));
+    // Each point is above the middle of its name.
+    [...svg.querySelectorAll('circle')].forEach((point, index) =>
+      expect(place(point, 'cx')).toBeCloseTo(place(names, 'x') + (place(names, 'width') * (index + 0.5)) / 4));
+  });
+
+  test('has the number of a point between two higher ones below its steep line', () => {
+    const rows = [[74, 62, 75, 63, 70]];
+    // Whether each number is below its point.
+    const below = (axis?: ChartAxis) => {
+      const { svg } = draw('line', { unit: '%', rows, axis });
+      const points = [...svg.querySelectorAll('circle')].map((point) => place(point, 'cy'));
+
+      return [...svg.querySelectorAll('text[text-anchor="middle"]')].map((number, index) => place(number, 'y') > points[index]);
+    };
+
+    expect(below({ from: 55, to: 80, step: 5 })).toEqual([false, true, false, true, false]);
+    expect(below()).toEqual([false, false, false, false, false]);
+  });
+
+  test.each([
+    { rows: [[62, 66, 71, 74], [58, 63, 64, 69]], axis: { from: 50, to: 75, step: 5 }, numbers: ['50', '55', '60', '65', '70', '75'] },
+    // These are too wide for their points.
+    { rows: [[2620000, 2650000, 2710000, 2640000, 2690000, 2740000]], axis: { from: 2500000, to: 2800000, step: 100000 },
+      numbers: ['2,500,000', '2,600,000', '2,700,000', '2,800,000'] },
+  ])('has a grid instead of a list when its points have no numbers: $numbers', ({ rows, axis, numbers }) => {
+    const { svg } = draw('line', { rows, axis, width: 380 });
+
+    expect([...svg.querySelectorAll('text')].map((text) => text.textContent)).toEqual(numbers);
+    expect(svg.querySelectorAll('line')).toHaveLength(numbers.length);
+    expect(svg.querySelector('[title="Q1"]')!.closest('foreignObject')!.textContent).toMatch(/^(Q\d)+$/);
+  });
+});
+
+test.each([
+  { kind: 'line', rows: [[62, 66, 71, 74]], axis: { from: 55, to: 75, step: 5 } },
+  { kind: 'column_line', rows: [[62, 66, 71, 74], [60, 65, 70, 75]], axis: undefined },
+] as const)('larger labels enlarge all of a $kind chart but its thin lines', ({ kind, rows, axis }) => {
+  const options = { rows: rows.map((row) => [...row]), axis };
+  const usual = draw(kind, { ...options, width: 480, height: 300, labelSize: 16 }).svg;
+  const large = draw(kind, { ...options, width: 720, height: 450, labelSize: 24 }).svg;
+  const thin = [...large.querySelectorAll('line[stroke-width="' + 16 / 24 + '"]')];
+
+  expect(large.getAttribute('viewBox')).toBe('0 0 480 300');
+  expect(thin).toHaveLength(1);
+  thin.forEach((line) => line.setAttribute('stroke-width', '1'));
+  expect(large.innerHTML).toBe(usual.innerHTML);
+});
+
 test.each([
   { names: ['Paid', 'Trial', 'Free'], width: 427, height: 243 },
   { names: ['Paid', 'Trial', 'Free'], width: 405, height: 214 },
   { names: ['New customers', 'Renewals', 'Upgrades', 'Partners'], width: 405, height: 214 },
-])('the numbers beside a stacked bar leave a line for its name: $names, $width px', ({ names, width, height }) => {
+  { names: ['Paid', 'Trial', 'Free'], width: 480, height: 240, labelSize: 16 },
+  { names: ['New customers', 'Renewals', 'Upgrades', 'Partners'], width: 960, height: 480, labelSize: 24 },
+])('the numbers beside a stacked bar leave a line for its name: $names, $width px', ({ names, width, height, labelSize }) => {
   const rows = names.map(() => [1, 2, 3, 4, 5, 6].map(() => 24.5));
-  const { svg } = draw('stacked_bar', { unit: '%', names, rows, width, height });
+  const { svg } = draw('stacked_bar', { unit: '%', names, rows, width, height, labelSize });
   const name = svg.querySelector<HTMLElement>('[title="Q1"]')!;
   const row = name.closest('foreignObject')!;
   const line = parseFloat(name.parentElement!.style.lineHeight);
@@ -214,6 +287,39 @@ test.each([
   const numbersInLine = Math.floor((Number(row.getAttribute('width')) - 16 + 0.5 * size) / (4.6 * size));
 
   expect((1 + Math.ceil(names.length / numbersInLine)) * line).toBeLessThanOrEqual(Number(row.getAttribute('height')) + 0.01);
+});
+
+describe('the space for names in a chart with a label size', () => {
+  const height = (labelSize?: number, categories?: string[], rows = [[120, 98]]) => {
+    const { svg } = draw(rows.length > 1 ? 'line' : 'column', { rows, categories, labelSize });
+
+    return Number(svg.querySelector('[title^="Q"], [title^="Security"]')!.closest('foreignObject')!.getAttribute('height'));
+  };
+
+  test('is as high as their lines, and never higher than without the size', () => {
+    const long = ['Security review took longer than the procurement window allowed for this kind of contract in every region', 'Price'];
+
+    expect(height(16)).toBeCloseTo(16 * 1.15);
+    expect(height(16, ['Security review of the new contract', 'Price'])).toBeCloseTo(2 * 16 * 1.15);
+    // The numbers of two lines are listed below the name.
+    expect(height(16, undefined, [[120, 98], [40, 35]])).toBeCloseTo(3 * 16 * 1.15);
+    // 30% of the plot.
+    expect(height()).toBeCloseTo(73.2);
+    expect(height(16, long)).toBeCloseTo(73.2);
+  });
+
+  test('ends near the widest name beside bars, which fill the rest', () => {
+    const ends = (labelSize?: number, categories?: string[]) => {
+      const bar = draw('bar', { rows: [[120, 98]], categories, labelSize }).svg.querySelector('rect')!;
+      const [start, length] = ['x', 'width'].map((attribute) => Number(bar.getAttribute(attribute)));
+
+      return [start, start + length].map(Math.round);
+    };
+
+    expect(ends(16)).toEqual([38, 434]);
+    expect(ends()).toEqual([202, 434]);
+    expect(ends(16, ['Security review took longer than the procurement window allowed', 'Price'])).toEqual([202, 434]);
+  });
 });
 
 const years = [2022, 2023, 2024, 2025].map((year) => 'Average revenue per account ' + year);

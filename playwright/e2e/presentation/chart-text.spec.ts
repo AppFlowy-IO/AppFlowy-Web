@@ -16,7 +16,7 @@ async function open(page: Page, { font = '', lang = 'en', style = '' } = {}) {
     })
   );
   await page.goto('/presentation-chart-fixture' + (font && '?font=' + font));
-  await expect(page.locator('[data-chart] svg')).toHaveCount(32);
+  await expect(page.locator('[data-chart] svg')).toHaveCount(68);
 }
 
 /** Numbers that are broken or cut, and names without a whole line. */
@@ -26,6 +26,8 @@ const faults = (page: Page) =>
       const found: string[] = [];
       const report = (fault: string, text: string) =>
         found.push(`${chart.getAttribute('data-chart')}: ${fault} ${text}`);
+      // A chart with larger labels is enlarged as a whole.
+      const pixel = chart.querySelector('svg')?.getScreenCTM()?.a ?? 1;
       // A foreignObject and the chart itself clip their text without a sign of it.
       const clipOf = (element: Element) =>
         (element.closest('foreignObject:not([style*="overflow: visible"]), svg') ?? chart).getBoundingClientRect();
@@ -41,7 +43,7 @@ const faults = (page: Page) =>
         lines.selectNodeContents(node);
         // The last five pixels of a line are below its letters.
         for (const line of lines.getClientRects())
-          if (line.top < end - 5 && line.bottom > clip.bottom + 5) report('half of', node.data);
+          if (line.top < end - 5 * pixel && line.bottom > clip.bottom + 5 * pixel) report('half of', node.data);
 
         for (const number of node.data.matchAll(/\S*\d\S*/g)) {
           const range = document.createRange();
@@ -52,10 +54,10 @@ const faults = (page: Page) =>
 
           if (range.getClientRects().length > 1) report('broken', number[0]);
           if (
-            text.top < clip.top - 1 ||
-            text.bottom > clip.bottom + 1 ||
-            text.left < clip.left - 1 ||
-            text.right > clip.right + 1
+            text.top < clip.top - pixel ||
+            text.bottom > clip.bottom + pixel ||
+            text.left < clip.left - pixel ||
+            text.right > clip.right + pixel
           )
             report('cut', number[0]);
         }

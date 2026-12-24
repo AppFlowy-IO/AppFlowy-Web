@@ -15,6 +15,7 @@ jest.mock('../ServerSlideCanvas', () => ({
   ServerSlideSceneProvider: ({ children }: { children: ReactNode }) => children,
 }));
 jest.mock('../SlideGenerationSetup', () => ({ __esModule: true, default: () => null }));
+jest.mock('../PresentationFeedback', () => ({ __esModule: true, default: () => null }));
 jest.mock('../presentation-client', () => ({ PresentationAPIError: class extends Error { retryable = true; } }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,

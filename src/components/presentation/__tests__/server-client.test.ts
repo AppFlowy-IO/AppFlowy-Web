@@ -130,6 +130,8 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
     client.listArtifactVersions(scope, id, 3), client.getSession(scope), client.saveSession(scope, 2, session),
     client.uploadTemplate(scope, new File(['zip'], 'brand.pptx')), client.reviewStyle(scope, id, 1, reviewed), client.getArtifactScene(scope, id, 3),
     client.getArtifactAsset(scope, id, 3, id, 'image-v1'), client.submitExport(scope, reference, id), client.downloadExport(scope, id),
+    client.getDeckFeedback(scope, id, 3), client.saveDeckFeedback(scope, id, { version: 3, rating: 'up' }),
+    client.listSlideHistory(scope, 'cursor'),
   ];
 
   await Promise.all(calls);
@@ -141,6 +143,8 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
     `POST ${root}/decks`, `GET ${root}/decks`, `GET ${root}/map`, `GET ${root}/styles`, `POST ${root}/map/import`, `POST ${root}/reusable`, `PUT ${root}/map/${id}`,
     `GET ${root}/artifacts`, `GET ${root}/artifacts/${id}`, `DELETE ${root}/artifacts/${id}`, `GET ${root}/artifacts/${id}/versions`, `GET ${root}/session`, `PUT ${root}/session`,
     `POST ${root}/template`, `PUT ${root}/styles/${id}/review`, `GET ${root}/artifacts/${id}/scene`, `GET ${root}/artifacts/${id}/assets/${id}`, `POST ${root}/download`, `GET ${root}/exports/${id}/download`,
+    `GET ${root}/artifacts/${id}/feedback`, `PUT ${root}/artifacts/${id}/feedback`,
+    `GET ${root}/slides/history`,
   ]);
   expect(configs.every((config) => config.skipResponseCache === true)).toBe(true);
   expect(configs[2].params).toEqual({ compositeSlides: true });
@@ -157,6 +161,9 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
   expect(configs[19].data).toBeInstanceOf(File);
   expect(configs[19].params).toEqual({ filename: 'brand.pptx' });
   expect(configs[22]).toMatchObject({ responseType: 'blob', params: { version: 3, revision: 'image-v1' } });
+  expect(configs[25].params).toEqual({ version: 3 });
+  expect(configs[26].data).toEqual({ version: 3, rating: 'up' });
+  expect(configs[27].params).toEqual({ pageId: scope.pageId, after: 'cursor', limit: 30 });
 });
 
 test.each([402, 409, 429, 503])('preserves Cloud HTTP %i reason, details and retry metadata', async (httpStatus) => {

@@ -250,6 +250,7 @@ function NativeTable({ element, box, label }: { element: Extract<SceneElement, {
     const cell = grid?.cells[row]?.[column];
 
     if (!grid || !cell) return;
+    const fill = rgb(cell.fill);
 
     return {
       height: grid.heights[row],
@@ -257,8 +258,11 @@ function NativeTable({ element, box, label }: { element: Extract<SceneElement, {
       boxSizing: 'border-box',
       fontSize: cell.size,
       fontWeight: cell.bold ? 700 : 400,
-      color: tableInk(rgb(cell.fill), rgb(cell.color)),
-      background: rgb(cell.fill),
+      color: tableInk(fill, rgb(cell.color)),
+      backgroundColor: fill,
+      // Cells of a scaled slide share the pixels of their borders. A single coat of paint would let the slide
+      // show through there as a fine line.
+      backgroundImage: Array(3).fill(`linear-gradient(${fill}, ${fill})`).join(),
       textAlign: cell.right ? 'right' : 'left',
       verticalAlign: 'middle',
       whiteSpace: 'pre-wrap',
@@ -288,7 +292,7 @@ function NativeTable({ element, box, label }: { element: Extract<SceneElement, {
             overflowWrap: 'anywhere',
             textAlign: 'left',
             color: ink,
-            background: TABLE_SURFACE,
+            background: grid ? undefined : TABLE_SURFACE,
           }}
         >
           {grid && <colgroup>{grid.widths.map((width, col) => <col key={col} style={{ width }} />)}</colgroup>}

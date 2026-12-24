@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Editor, Transforms } from 'slate';
+import { ReactEditor } from 'slate-react';
 
 import { MentionType, ViewComponentProps, ViewLayout, ViewMetaProps } from '@/application/types';
 
@@ -67,6 +68,26 @@ it('focuses the database title when opening a page with no active editor', async
   const title = await screen.findByTestId('page-title-input', {}, { timeout: 6000 });
 
   await waitFor(() => expect(document.activeElement).toBe(title));
+});
+
+it('releases Slate focus when a cell editor takes focus from the database title', async () => {
+  render(
+    <>
+      {heading()}
+      <textarea aria-label='Cell value' />
+    </>
+  );
+  const title = await screen.findByTestId('page-title-input', {}, { timeout: 6000 });
+  const cell = screen.getByRole('textbox', { name: 'Cell value' });
+
+  // jsdom does not expose isContentEditable, which Slate checks on focus and blur.
+  Object.defineProperty(title, 'isContentEditable', { value: true });
+  act(() => title.focus());
+  expect(ReactEditor.isFocused(mockEditor!)).toBe(true);
+
+  act(() => cell.focus());
+  expect(ReactEditor.isFocused(mockEditor!)).toBe(false);
+  expect(document.activeElement).toBe(cell);
 });
 
 it('takes focus from the database dialog when the title finishes loading', async () => {

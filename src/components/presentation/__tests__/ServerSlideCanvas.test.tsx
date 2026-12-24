@@ -547,6 +547,7 @@ test.each([
   for (const header of headers) {
     expect(header.closest('thead')?.style.color).toBe(headerInk);
     expect(header.closest('table')?.style.color).toBe('rgb(0, 0, 0)');
+    expect(header.closest('table')?.style.background).toBe('rgb(243, 244, 246)');
   }
 
   expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
@@ -671,6 +672,9 @@ test.each([290, 340])('fits a server grid measuring %i px at full size and in th
       expect(value.style).toMatchObject({ fontSize: '22px', textAlign: 'right', padding: '5px 10px', height: '200px' });
       expect(value.closest('table')?.style.transform).toBe(measured > 290 ? 'scale(' + 290 / measured + ')' : '');
       expect(value.closest('table')?.querySelector('col')?.style.width).toBe('740px');
+      // A surface of the table would show between its own cells.
+      expect(value.closest('table')?.style.background).toBe('');
+      expect(value.style.backgroundColor).toBe('rgb(22, 78, 99)');
     }
   } finally {
     height.mockRestore();

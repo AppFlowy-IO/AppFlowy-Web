@@ -30,6 +30,13 @@ export interface TableLayout {
   cells: { size: number; bold: boolean; right: boolean; color: string; fill: string }[][];
 }
 
+/** The value axis of a line chart, with a number at every step. */
+export interface ChartAxis {
+  from: number;
+  to: number;
+  step: number;
+}
+
 export type SceneElement = ElementBase &
   (
     | { kind: 'text'; text: string; font: string; size: number; bold: boolean; color: string }
@@ -41,6 +48,10 @@ export type SceneElement = ElementBase &
         horizontal?: boolean;
         format?: ChartFormat;
         palette?: string[];
+        /** For a line chart whose values are far above zero. Without it the values start at zero. */
+        value_axis?: ChartAxis;
+        /** Scene pixels, from render version 8. The rest of the chart grows with its labels. Without it they have 16. */
+        label_size?: number;
         unit: string;
         items: ChartItem[];
         font: string;

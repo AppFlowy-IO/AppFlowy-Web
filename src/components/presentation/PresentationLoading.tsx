@@ -10,7 +10,7 @@ import { Action } from './ui';
 
 import type { ReactNode } from 'react';
 
-const spinner =
+export const spinner =
   'h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-border-primary border-t-fill-theme-thick motion-reduce:animate-none';
 
 /** Fills a presentation surface while its content loads, so opening it shows nothing else first. */
