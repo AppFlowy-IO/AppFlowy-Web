@@ -11,6 +11,9 @@ const { Given, When, Then } = createBdd();
 const originalRowCount = new WeakMap<Page, number>();
 const countBeforeAddition = new WeakMap<Page, number>();
 
+const documentUrl = new WeakMap<Page, string>();
+const sourceUrl = new WeakMap<Page, string>();
+
 function sourceTabs(page: Page) {
   return page.getByTestId('database-source-tabs');
 }
@@ -45,6 +48,7 @@ Given('a document embeds the {string} grid', async ({ page }, name: string) => {
   await insertLinkedDatabaseViaSlash(page, doc, name);
   await expect(rows.first()).toBeVisible();
   originalRowCount.set(page, await rows.count());
+  documentUrl.set(page, page.url());
 });
 
 When('I link {string} as another source of the embedded grid', async ({ page }, name: string) => {
@@ -91,5 +95,37 @@ Then('the grid has one more row than before the addition', async ({ page }) => {
 
 When('I open the original database of the active source', async ({ page }) => {
   await sourceTabs(page).getByRole('button', { name: 'Open original' }).click();
+  await expect(sourceTabs(page)).toHaveCount(0);
+});
+
+When('I return to the document with the embedded grid', async ({ page }) => {
+  const url = documentUrl.get(page)!;
+
+  await expect(page).not.toHaveURL(url);
+  sourceUrl.set(page, page.url());
+  await page.goto(url);
+  await expect(sourceTabs(page)).toBeVisible();
+});
+
+When('I remove the active source from this block', async ({ page }) => {
+  const remove = sourceTabs(page).getByRole('button', { name: 'Remove source', exact: true });
+
+  await expect(remove).toBeVisible();
+  await remove.click();
+  const dialog = page.getByRole('dialog');
+
+  await expect(dialog).toContainText('The original database and its rows will remain unchanged.');
+  await dialog.getByRole('button', { name: 'Remove source' }).click();
+});
+
+Then('only the original embedded grid remains', async ({ page }) => {
+  await expect(DatabaseGridSelectors.grid(page)).toBeVisible();
+  await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(originalRowCount.get(page)!);
+  await expect(sourceTabs(page)).toHaveCount(0);
+});
+
+When('I reopen the original database of the removed source', async ({ page }) => {
+  await page.goto(sourceUrl.get(page)!);
+  await expect(DatabaseGridSelectors.grid(page)).toBeVisible();
   await expect(sourceTabs(page)).toHaveCount(0);
 });

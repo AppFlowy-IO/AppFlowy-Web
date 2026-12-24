@@ -1796,6 +1796,12 @@
     }
   },
   "document": {
+    "inlineDatabase": {
+      "removeSource": "데이터 소스 제거",
+      "removeSourceTitle": "이 블록에서 데이터 소스를 제거할까요?",
+      "removeSourceDescription": "원본 데이터베이스와 행은 그대로 유지됩니다.",
+      "removeSourceFailed": "블록이 변경되었거나 편집할 수 없습니다. 창을 닫고 데이터 소스를 확인한 후 다시 시도하세요."
+    },
     "menuName": "문서",
     "date": {
       "timeHintTextInTwelveHour": "오후 01:00",

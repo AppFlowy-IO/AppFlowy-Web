@@ -4,6 +4,7 @@ import {
   addViewId,
   createDatabaseNodeData,
   createLoadingDatabaseNodeData,
+  detachLinkedSource,
   getLegacyTabIds,
   getLinkedSources,
   hasLegacyTabMembership,
@@ -30,6 +31,27 @@ describe('database block view ID compatibility', () => {
         { database_id: 'invalid', view_ids: [null as unknown as string] },
       ],
     })).toEqual([tasks]);
+  });
+
+  it('detaches only the confirmed source and restores the original single-source format', () => {
+    const tasks = { database_id: 'tasks', view_ids: ['board', 'list'] };
+    const bugs = { database_id: 'bugs', view_ids: ['triage'] };
+    const primary = { database_id: 'projects', parent_id: 'page', view_id: 'legacy', view_ids: ['grid', 'calendar'] };
+    const data = { ...primary, linked_sources: [bugs, tasks] };
+
+    expect(detachLinkedSource(data, { ...tasks })).toEqual({ ...primary, linked_sources: [bugs] });
+    expect(detachLinkedSource({ ...primary, linked_sources: [tasks] }, tasks)).toStrictEqual(primary);
+    expect(data.linked_sources).toEqual([bugs, tasks]);
+  });
+
+  it('refuses a stale confirmation, primary source, or malformed sibling', () => {
+    const tasks = { database_id: 'tasks', view_ids: ['board'] };
+    const data = { database_id: 'projects', view_ids: ['grid'], linked_sources: [tasks] };
+
+    expect(detachLinkedSource(data, { ...tasks, view_ids: ['other'] })).toBeNull();
+    expect(detachLinkedSource(data, { ...tasks, view_ids: ['board', 'list'] })).toBeNull();
+    expect(detachLinkedSource(data, { database_id: 'projects', view_ids: ['grid'] })).toBeNull();
+    expect(detachLinkedSource({ ...data, linked_sources: [tasks, tasks] }, tasks)).toBeNull();
   });
 
   it('inherits tabs only when the block has a primary ID and no explicit list', () => {

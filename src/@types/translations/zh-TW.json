@@ -1075,6 +1075,12 @@
     }
   },
   "document": {
+    "inlineDatabase": {
+      "removeSource": "移除資料來源",
+      "removeSourceTitle": "從此區塊移除這個資料來源？",
+      "removeSourceDescription": "原始資料庫及其中的資料列將保持不變。",
+      "removeSourceFailed": "區塊已變更或無法編輯。請關閉此視窗，確認資料來源後再試一次。"
+    },
     "menuName": "文件",
     "date": {
       "timeHintTextInTwelveHour": "01:00 PM",

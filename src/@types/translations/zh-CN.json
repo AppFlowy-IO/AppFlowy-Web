@@ -1465,6 +1465,12 @@
     }
   },
   "document": {
+    "inlineDatabase": {
+      "removeSource": "移除数据源",
+      "removeSourceTitle": "从此区块移除该数据源？",
+      "removeSourceDescription": "原数据库及其中的行将保持不变。",
+      "removeSourceFailed": "区块已更改或无法编辑。请关闭此窗口，确认数据源后重试。"
+    },
     "menuName": "文档",
     "aiMeeting": {
       "titleDefault": "会议",

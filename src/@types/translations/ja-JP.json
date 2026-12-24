@@ -2557,6 +2557,10 @@
       "unavailableOffline": "この行ページはオフラインでは利用できません。開くにはインターネットに接続してください。"
     },
     "inlineDatabase": {
+      "removeSource": "データソースを解除",
+      "removeSourceTitle": "このブロックからデータソースを解除しますか？",
+      "removeSourceDescription": "元のデータベースとその行は変更されません。",
+      "removeSourceFailed": "ブロックが変更されたか、編集できません。ダイアログを閉じ、データソースを確認してからもう一度お試しください。",
       "viewInTrash": "参照先のデータベースはゴミ箱にあります",
       "viewDeleted": "参照先のデータベースは完全に削除されました",
       "noAccess": "このデータベースを表示する権限がありません。",
