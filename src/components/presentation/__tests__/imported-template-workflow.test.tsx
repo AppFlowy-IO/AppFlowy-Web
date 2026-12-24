@@ -2,11 +2,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import i18next from 'i18next';
 import * as React from 'react';
 
-import { analyzePresentationTemplate, importPresentationTemplate, assessPresentation, reviewPresentationTemplate } from '../presentation-client';
+import { analyzePresentationTemplate, importPresentationTemplate, assessPresentation, getStyleAsset, reviewPresentationTemplate } from '../presentation-client';
 import { AUTOMATIC_STYLE } from '../automatic-style';
 import { reviewedStyleToStyle } from '../server-adapter';
 import SlideGenerationSetup from '../SlideGenerationSetup';
 
+import { templateLook } from './fixtures/template-look';
 import { MARKED_LANGUAGE, untranslated } from './marked-language';
 
 import type { Theme } from '../server-contract';
@@ -14,7 +15,8 @@ import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { PresentationStyle } from '../types';
 
 jest.mock('../presentation-client', () => ({
-  analyzePresentationTemplate: jest.fn(), assessPresentation: jest.fn(), importPresentationTemplate: jest.fn(), reviewPresentationTemplate: jest.fn(),
+  analyzePresentationTemplate: jest.fn(), assessPresentation: jest.fn(), getStyleAsset: jest.fn(), importPresentationTemplate: jest.fn(),
+  reviewPresentationTemplate: jest.fn(),
 }));
 jest.mock('../PresentationSettingsDropdown', () => ({
   __esModule: true,
@@ -114,11 +116,11 @@ test('self-host uploads above 50 MB reach analysis and show no size cap', async 
   expect(analyzePresentationTemplate).toHaveBeenCalledTimes(1);
 });
 
-test('the import and the review of a template have their texts from the locale files', async () => {
+test.each([['with', templateLook], ['without', undefined]])('the import and the review of a template %s pages have their texts from the locale files', async (_, look) => {
   const analyzed = {
     ...pending, name: '青', templateName: '青', company: true, compatibilityWarnings: ['図'],
     templateSlides: [{ id: 'slide', title: '表紙', text: '', elements: [] }],
-    serverStyle: { ...pending.serverStyle!, analysis: { name: '青', description: '静か', guidelines: '余白' } },
+    serverStyle: { ...pending.serverStyle!, look, analysis: { name: '青', description: '静か', guidelines: '余白' } },
   };
   const uploaded = { ...analyzed, id: 'upload', serverStyle: { ...analyzed.serverStyle, analysis: undefined } };
   const upload = (size: number) => fireEvent.change(screen.getByLabelText(/Import presentation template/), {
@@ -271,4 +273,105 @@ test.each(['Analyze theme with AI', 'Retry analysis'])('%s retries the current u
   expect(screen.queryByLabelText('AI theme analysis')).toBeNull();
   expect(importPresentationTemplate).toHaveBeenCalledTimes(1);
   expect(selected).not.toHaveBeenCalledWith(pending);
+});
+
+describe('the pages of a template', () => {
+  const version = (style: PresentationStyle, number: number, look = templateLook) =>
+    ({ ...style, serverVersion: number, serverStyle: { ...style.serverStyle!, look, reference: { id: style.id, version: number } } });
+  const upload = async () => {
+    fireEvent.change(screen.getByLabelText('Import presentation template'), { target: { files: [new File(['potx'], 'brand.potx')] } });
+    await settle();
+  };
+
+  const page = (name: string) => screen.getByText(name).closest('figure')!;
+  const color = (name: string) => page(name).querySelector('div')!.style.backgroundColor;
+  const picture = (name: string) => page(name).querySelector('img')?.getAttribute('src');
+  const png = () => new Blob(['png'], { type: 'image/png' });
+  const [navy, cream] = ['rgb(18, 36, 58)', 'rgb(253, 251, 247)'];
+
+  beforeEach(() => {
+    let urls = 0;
+
+    URL.createObjectURL = jest.fn(() => `blob:page-${++urls}`);
+    URL.revokeObjectURL = jest.fn();
+    jest.mocked(getStyleAsset).mockImplementation(async () => png());
+  });
+
+  test('stand in the dialog as soon as the file is read, and are read once for the whole review', async () => {
+    let finish!: (value: PresentationStyle) => void;
+    const analyzed = version(pending, 2);
+
+    jest.mocked(importPresentationTemplate).mockResolvedValueOnce(version({ ...pending, serverStyle: { ...pending.serverStyle!, analysis: undefined } }, 1));
+    jest.mocked(analyzePresentationTemplate).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    jest.mocked(reviewPresentationTemplate).mockResolvedValueOnce({ ...version(pending, 3), requiresReview: false, reviewed: true });
+    const { unmount } = render(<Setup />);
+
+    await upload();
+    expect(screen.getByText('Analyzing template theme with AI…')).toBeTruthy();
+    expect(screen.getByText('New slides are designed on these pages. Review the colors and fonts.')).toBeTruthy();
+    expect(screen.queryByText(/supported layout/)).toBeNull();
+    const pictures = () => ['Opening', 'Content', 'Closing'].map(picture);
+
+    // The opening and the closing page of this file share a picture.
+    expect(pictures()).toEqual(['blob:page-1', 'blob:page-2', 'blob:page-1']);
+    await act(async () => finish(analyzed));
+    fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
+    await settle();
+    expect(selected).toHaveBeenCalledTimes(1);
+    expect(pictures()).toEqual(['blob:page-1', 'blob:page-2', 'blob:page-1']);
+    expect(jest.mocked(getStyleAsset).mock.calls.map(([scope, reference, art]) => [scope.workspaceId, reference, art])).toEqual([
+      ['workspace', { id: 'draft', version: 1 }, templateLook.opening.art],
+      ['workspace', { id: 'draft', version: 1 }, templateLook.content.art],
+    ]);
+    unmount();
+    expect(jest.mocked(URL.revokeObjectURL).mock.calls).toEqual([['blob:page-1'], ['blob:page-2']]);
+  });
+
+  test('have their plain color without a picture, while it loads, and when it cannot be read', async () => {
+    const { art: _none, ...plain } = templateLook.closing;
+    let refuse!: (reason: Error) => void;
+
+    jest.mocked(getStyleAsset).mockImplementation((_scope, _reference, { revision }) => revision === 'cover'
+      ? new Promise((_resolve, reject) => { refuse = reject; }) : Promise.resolve(new Blob(['<svg/>'], { type: 'image/svg+xml' })));
+    render(<Setup initialStyle={version(saved, 2, { ...templateLook, closing: plain })} />);
+    await settle();
+    const empty = () => {
+      expect(['Opening', 'Content', 'Closing'].map(color)).toEqual([navy, cream, navy]);
+      expect(document.querySelectorAll('figure img')).toHaveLength(0);
+    };
+
+    empty();
+    await act(async () => refuse(new Error('This presentation or template is no longer available.')));
+    empty();
+    // The design is approved, so nothing stops the member from using it, and nothing tells about a failure.
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+    expect(generate().disabled).toBe(false);
+  });
+
+  test('come from the chosen template', async () => {
+    const other = { ...version(saved, 1), id: 'other', name: 'Other template' };
+
+    render(<Setup initialStyle={version(saved, 2)} styles={[version(saved, 2), other]} />);
+    await settle();
+    choose('other');
+    await settle();
+    expect(['Opening', 'Content', 'Closing'].map(picture)).toEqual(['blob:page-3', 'blob:page-4', 'blob:page-3']);
+  });
+
+  test('are missing in a template that was imported before, so the dialog asks for the file once more', async () => {
+    const again = 'Import the file again to get new slides on the template’s real design.';
+
+    render(<Setup initialStyle={saved} />);
+    await settle();
+    expect(screen.getByText(/1 supported layout · Review the colors and fonts./)).toBeTruthy();
+    expect(screen.getByText(again)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove template' }));
+    jest.mocked(importPresentationTemplate).mockResolvedValueOnce(pending);
+    jest.mocked(analyzePresentationTemplate).mockResolvedValueOnce(pending);
+    await upload();
+    // This server has just read the file and does not know the pages.
+    expect(screen.getByText(/1 supported layout · Review the colors and fonts./)).toBeTruthy();
+    expect(screen.queryByText(again)).toBeNull();
+    expect(getStyleAsset).not.toHaveBeenCalled();
+  });
 });

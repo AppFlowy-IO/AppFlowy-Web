@@ -280,6 +280,12 @@ text slots and analysis; scene theme tokens alone do not constitute a complete t
 generation reuses the already-resolved style when its reference matches, avoiding another read.
 Words baked into template images remain artwork; only native text slots can be rewritten.
 
+Cloud reads the opening, content and closing page of an imported file and stores them as `look` in the style.
+New slides are laid out on these pages. The settings show them as soon as the file is read, also while AI analyzes
+the theme ([`TemplatePages.tsx`](./TemplatePages.tsx)). A page without a picture, or whose picture cannot be read,
+has its plain color. Only Cloud writes `look`; a review sends it back unchanged. A template from before has none:
+Cloud fills in its sample slides, and the settings ask to import the file again.
+
 Canonical source references resolve through the server evidence envelope. A historical deck/map whose source envelope cannot be proven to match the open page remains viewable but cannot silently reuse that page's citations or regeneration evidence. The artifact catalog supports a captured source-page filter. Full regeneration after a page edit creates a new deck; targeted slide/story edits still require matching evidence.
 
 Template uploads produce candidates requiring explicit review. Review preserves the imported template geometry, assets and mandatory footer, then saves a new server version. Ordinary generation-setup import/review omits `company` and remains available on Free up to 5 MiB. Settings' company configuration save sends `company: true` to `PUT /styles/{id}/review`; Cloud requires paid access and workspace ownership. `company` is a top-level artifact/catalog flag, not a field inside `ReviewedStyle`. Omitting it on subsequent reviews cannot demote an existing company style; edits remain gated. Owners may delete company styles after downgrade. Existing deck previews never require company-style configuration access. Logo uploads and global workspace-default assignment have no matching operation here.

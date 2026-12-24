@@ -25,6 +25,7 @@ import { serverOptions } from './server-adapter';
 import { slideStages } from './server-contract';
 import { effectiveSlideOptions, instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import SlideProgressMessage from './SlideProgressMessage';
+import TemplatePages from './TemplatePages';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
@@ -112,6 +113,7 @@ export default function SlideGenerationSetup({
   const [analysisStage, setAnalysisStage] = useState<'preparing' | ReuseStage | 'analyzing'>();
   const assessing = !!analysisStage;
   const [importing, setImporting] = useState(false);
+  const [importedId, setImportedId] = useState<string>();
   const [analyzingTemplate, setAnalyzingTemplate] = useState(false);
   const templateRequest = useRef<AbortController>();
   const canImport = props.canImportTemplates ?? canGenerate;
@@ -373,6 +375,7 @@ export default function SlideGenerationSetup({
   };
 
   const review = draft ?? (style.templateName ? style : undefined);
+  const look = review?.serverStyle?.look;
   const needsReview = !!draft || !!review?.requiresReview || review?.reviewed === false;
   const requiresAnalysis = (!!review?.requiresReview || review?.reviewed === false) && !review?.serverStyle?.analysis;
   const analyzeTemplate = canImport && review && requiresAnalysis && !importing
@@ -521,7 +524,11 @@ export default function SlideGenerationSetup({
                     void runTemplateRequest(async (signal) => {
                       const candidate = await importPresentationTemplate(scope, file, signal);
 
-                      if (!signal.aborted) setDraft(candidate);
+                      if (!signal.aborted) {
+                        setDraft(candidate);
+                        setImportedId(candidate.id);
+                      }
+
                       await analyzeCandidate(candidate, signal);
                     });
                   }}
@@ -547,8 +554,16 @@ export default function SlideGenerationSetup({
                   </AppTooltip>
                 </div>
                 <p className='ps-muted'>
-                  {t('presentation.template.layouts', { count: review.serverStyle?.templateSlides.length ?? 0 })}
+                  {look ? t('presentation.template.pages')
+                    : t('presentation.template.layouts', { count: review.serverStyle?.templateSlides.length ?? 0 })}
+                  {/* A server that has just read this file without its pages would not find them the next time either. */}
+                  {!look && review.id !== importedId && (
+                    <span className='mt-1 block'>{t('presentation.template.importAgain')}</span>
+                  )}
                 </p>
+                {look && scope && review.serverStyle && (
+                  <TemplatePages key={review.id} workspaceId={scope.workspaceId} reference={review.serverStyle.reference} look={look} />
+                )}
                 {analyzingTemplate && <p role='status' className='ps-muted'>{t('presentation.template.analyzing')}</p>}
                 {review.serverStyle?.analysis && (
                   <div className='flex flex-col gap-1 text-sm text-text-secondary' aria-label={t('presentation.template.analysis')}>

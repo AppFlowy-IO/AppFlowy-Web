@@ -9,6 +9,9 @@ export function savedDeckScene(deck?: SavedDeck, workspaceId?: string): DeckScen
     && scene.id === deck.id && scene.version === deck.version ? scene.value : undefined;
 }
 
+/** The server stores pictures in these formats only. Any other answer is not shown. */
+export const isScenePicture = (blob: Blob) => blob.type === 'image/png' || blob.type === 'image/jpeg';
+
 /** The server scene is the geometry used by the native PowerPoint renderer (1280 × 720). */
 export interface SceneBounds {
   x: number;

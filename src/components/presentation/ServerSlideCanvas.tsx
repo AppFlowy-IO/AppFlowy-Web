@@ -21,7 +21,7 @@ import { getArtifactAsset, getArtifactScene } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
 import { sceneFontRevision, subscribeToSceneFonts } from './scene-fonts';
 import { registerSceneTable } from './scene-tables';
-import { savedDeckScene } from './server-scene';
+import { isScenePicture, savedDeckScene } from './server-scene';
 
 import type { PresentationScope } from './server-contract';
 import type { DeckScene, SceneElement } from './server-scene';
@@ -135,7 +135,7 @@ export function ServerSlideSceneProvider({
               );
 
               if (controller.signal.aborted) return;
-              if (!['image/png', 'image/jpeg'].includes(blob.type)) throw new Error('Unsupported presentation image.');
+              if (!isScenePicture(blob)) throw new Error('Unsupported presentation image.');
               images.publish(id, URL.createObjectURL(blob));
             } catch {
               if (controller.signal.aborted) return;
