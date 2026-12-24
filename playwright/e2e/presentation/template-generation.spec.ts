@@ -1,8 +1,10 @@
 import path from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import type { GenerationRequest, ReviewedStyle, ServerSlidePlan } from '../../../src/components/presentation/server-contract';
+import { templateLook } from '../../../src/components/presentation/__tests__/fixtures/template-look';
+
+import type { GenerationRequest, ReviewedStyle, ServerSlidePlan, TemplateLook } from '../../../src/components/presentation/server-contract';
 
 const fileName = 'brand-template.pptx';
 const templateId = 'uploaded-brand';
@@ -13,9 +15,9 @@ const theme = {
   textColor: '#112233', font: 'Arial', bodyFont: 'Arial', footer: '', palette: [], guidelines: '',
 };
 
-function template(version: number): ReviewedStyle {
+function template(version: number, look?: TemplateLook): ReviewedStyle {
   return {
-    reference: { id: templateId, version }, theme,
+    reference: { id: templateId, version }, theme, ...(look && { look }),
     templateSlides: [{ id: 'brand-layout', title: 'Brand', text: '', textSlots: {}, elements: [] }],
     ...(version > 1 && { analysis: { name: 'Brand', description: 'Teal title slides', guidelines: 'Use the title layout.' } }),
   };
@@ -27,12 +29,15 @@ const plan: ServerSlidePlan = {
     templateSlideId: 'brand-layout', points: [], sourceIds: ['paragraph'], notes: '', warnings: [] }],
 };
 
-async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes = [theme]) {
+/** `pictures` are the PNG files of the template by asset. An older server has none. */
+async function openTemplateSetup(page: Page, { failFirstAnalysis = false, themes = [theme], look, pictures = {} }: {
+  failFirstAnalysis?: boolean; themes?: (typeof theme)[]; look?: TemplateLook; pictures?: Record<string, string>;
+} = {}) {
   const requests: string[] = [];
   const errors: string[] = [];
   const generated: GenerationRequest[] = [];
   const assessments: GenerationRequest[] = [];
-  const approved = template(3);
+  const approved = template(3, look);
 
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/presentation/workspace/**', async (route) => {
@@ -52,12 +57,19 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
         artifact: null, style: null, narrative: null, options: { design: 'auto', slideCountMode: 'auto', allowWebSearch: false },
       },
     });
+    const asset = /^(?:styles\/uploaded-brand|artifacts\/deck)\/assets\/(.+)$/.exec(endpoint)?.[1];
+
+    if (asset) return pictures[asset]
+      ? route.fulfill({ contentType: 'image/png', body: Buffer.from(pictures[asset], 'base64') })
+      : route.fulfill({ status: 404, json: { code: 1068, reason: 'RESOURCE_NOT_FOUND' } });
     requests.push(endpoint);
+    // Cloud makes new slides on the pages of a template only for a Web that can draw them.
+    if (['reusable', 'slides/assess', 'generate'].includes(endpoint)) expect(url.searchParams.get('compositeSlides')).toBe('true');
     if (endpoint === 'template') {
       expect(request.method()).toBe('POST');
       expect(url.searchParams.get('filename')).toBe(fileName);
       expect(request.headers()['content-type']).toBe('application/vnd.openxmlformats-officedocument.presentationml.presentation');
-      return reply({ style: template(1), requiresReview: true, warnings: [] });
+      return reply({ style: template(1, look), requiresReview: true, warnings: [] });
     }
 
     if (endpoint === analyze) {
@@ -66,12 +78,13 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
         return route.fulfill({ status: 400, json: { code: 1008, reason: 'INVALID_MODEL_OUTPUT' } });
       }
 
-      return reply({ origin: 'template', content: template(2) });
+      return reply({ origin: 'template', content: template(2, look) });
     }
 
     if (endpoint === review) {
       expect(request.method()).toBe('PUT');
       expect(request.postDataJSON().expectedVersion).toBe(2);
+      expect(request.postDataJSON().style.look).toEqual(look);
       return reply({ origin: 'reviewed_style', content: approved });
     }
 
@@ -94,8 +107,12 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
     if (endpoint === 'artifacts/deck') return reply({ id: 'deck', version: 1, workspaceId: 'workspace', content: plan, sourceRevision: 'source-v1' });
     if (endpoint === 'artifacts/deck/scene') return reply({
       schemaVersion: 1, width: 1280, height: 720, title: plan.title, theme, style: approved.reference, warnings: [],
-      slides: [{ ...plan.slides[0], background: 'FFFFFF', elements: [{ id: 'title', kind: 'text', text: 'Launch milestones',
-        bounds: { x: 100, y: 100, width: 900, height: 100 }, font: 'Arial', size: 48, color: '1F7A8C' }] }],
+      slides: [{ ...plan.slides[0], background: look?.opening.direction.paper.slice(1) ?? 'FFFFFF', elements: [
+        ...(look?.opening.art ? [{ id: 'template-page', kind: 'image', asset_id: look.opening.art.assetId, revision: look.opening.art.revision,
+          attribution: '', bounds: { x: 0, y: 0, width: 1280, height: 720 } }] : []),
+        { id: 'title', kind: 'text', text: 'Launch milestones',
+          bounds: { x: 100, y: 100, width: 900, height: 100 }, font: 'Arial', size: 48, color: '1F7A8C' },
+      ] }],
     });
     if (endpoint === 'artifacts/deck/feedback') return reply({ version: 1, rating: null });
     if (endpoint === `artifacts/${templateId}`) return reply({ origin: 'reviewed_style', content: approved });
@@ -118,7 +135,7 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
 }
 
 test('a fresh source check reports lookup and opening separately without submitting a new job', async ({ page }) => {
-  const { requests, generated, assessments, errors } = await openTemplateSetup(page, false);
+  const { requests, generated, assessments, errors } = await openTemplateSetup(page);
   const progress = page.locator('footer').getByRole('status');
   let finishLookup!: () => void;
   let finishScene!: () => void;
@@ -156,7 +173,7 @@ for (const failFirstAnalysis of [false, true]) {
   const scenario = failFirstAnalysis ? 'after retrying failed theme analysis' : 'on the first analysis';
 
   test(`uploads a PowerPoint template and generates the deck with the approved design ${scenario}`, async ({ page }) => {
-    const { requests, generated, approved, errors, assessments } = await openTemplateSetup(page, failFirstAnalysis);
+    const { requests, generated, approved, errors, assessments } = await openTemplateSetup(page, { failFirstAnalysis });
     const importTemplate = page.getByRole('button', { name: 'Import template', exact: true });
 
     await expect(importTemplate).toBeEnabled({ timeout: 60_000 });
@@ -209,10 +226,83 @@ async function uploadForReview(page: Page) {
   return { select, approve };
 }
 
+/** The colors that a member sees there, the most used one first. */
+async function colorsOf(target: Locator): Promise<string[]> {
+  const picture = await target.screenshot();
+
+  return target.page().evaluate(async (png) => {
+    const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d') as OffscreenCanvasRenderingContext2D;
+    const uses = new Map<string, number>();
+
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+
+    for (let at = 0; at < data.length; at += 4) {
+      const color = '#' + [...data.slice(at, at + 3)].map((part) => part.toString(16).padStart(2, '0')).join('');
+
+      uses.set(color, (uses.get(color) ?? 0) + 1);
+    }
+
+    return [...uses].sort((a, b) => b[1] - a[1]).map(([color]) => color);
+  }, picture.toString('base64'));
+}
+
+// One pixel each, #7a1f3d and #e8c16a. No page of the template has these colors without its picture.
+const pictures = {
+  [templateLook.opening.art!.assetId]: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mOokrcFAAHtANc5LQ5NAAAAAElFTkSuQmCC',
+  [templateLook.content.art!.assetId]: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4cTALAASoAhQmGpZrAAAAAElFTkSuQmCC',
+};
+
+for (const { server, sent, cover, content } of [
+  { server: 'shows the pictures', sent: pictures, cover: '#7a1f3d', content: '#e8c16a' },
+  { server: 'with an older server shows the plain colors', sent: {}, cover: '#12243a', content: '#fdfbf7' },
+]) {
+  test(`a template ${server} of its pages before new slides are made on them`, async ({ page }) => {
+    const { errors } = await openTemplateSetup(page, { look: templateLook, pictures: sent });
+    const { approve } = await uploadForReview(page);
+    const pages = page.locator('.ps-ppt-template-review figure');
+
+    await expect(pages).toHaveText(['Opening', 'Content', 'Closing']);
+    for (const [index, color] of [cover, content, cover].entries())
+      await expect.poll(async () => (await colorsOf(pages.nth(index).locator('div')))[0]).toBe(color);
+    await approve.click();
+    await page.getByRole('button', { name: 'Generate presentation', exact: true }).click();
+    const slide = page.locator('.ps-preview-main .ps-scene');
+
+    // The line for screen readers and the words. Nothing is said about a picture that is missing.
+    await expect(slide).toHaveText('Slide 1 of 1: Launch milestonesLaunch milestones');
+    await expect.poll(async () => (await colorsOf(slide))[0]).toBe(cover);
+    // The words stand on the page, not behind it.
+    expect(await colorsOf(slide)).toContain('#1f7a8c');
+    expect(errors).toEqual([]);
+  });
+}
+
+test('tells what the import could not keep, also after a reload', async ({ page }) => {
+  const loss = 'A video on slide 3 was left out.';
+  const { errors } = await openTemplateSetup(page);
+  const answer = (endpoint: string, data: unknown) => page.route(`**/api/presentation/workspace/${endpoint}*`,
+    (route) => route.fulfill({ json: { code: 0, data } }));
+
+  await answer('template', { style: template(1), requiresReview: true, warnings: [loss] });
+  await uploadForReview(page);
+  await expect(page.getByText(loss)).toBeVisible();
+
+  await answer('styles', { items: [{ id: templateId, version: 2 }], nextCursor: null });
+  await answer(`artifacts/${templateId}`, { origin: 'template', importWarnings: [loss], content: template(2) });
+  await page.reload();
+  await page.getByRole('button', { name: 'Import template', exact: true }).click();
+  await page.getByRole('button', { name: 'Saved templates', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Brand template · Review required', exact: true }).click();
+  await expect(page.getByText(loss)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('a refused file and a refused review say why where the member is looking', async ({ page }) => {
   // A laptop, on which the settings with a template are longer than the dialog.
   await page.setViewportSize({ width: 1440, height: 800 });
-  const { errors } = await openTemplateSetup(page, false);
+  const { errors } = await openTemplateSetup(page);
   const refuseOnce = (endpoint: string, reason: string) => page.route(`**/api/presentation/workspace/${endpoint}*`,
     (route) => route.fulfill({ status: 400, json: { code: 1008, reason } }), { times: 1 });
 
@@ -238,7 +328,7 @@ test('a refused file and a refused review say why where the member is looking', 
 
 test('a question of the AI does not throw the member back to the top of the settings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
-  await openTemplateSetup(page, false);
+  await openTemplateSetup(page);
   const { approve } = await uploadForReview(page);
   const question = 'What should the audience decide?';
 
@@ -253,7 +343,7 @@ test('a question of the AI does not throw the member back to the top of the sett
 });
 
 test('reselecting Import template keeps the edited review draft', async ({ page }) => {
-  const { requests, generated } = await openTemplateSetup(page, false);
+  const { requests, generated } = await openTemplateSetup(page);
   const { select, approve } = await uploadForReview(page);
   const name = page.getByRole('textbox', { name: 'Template name' });
 
@@ -268,7 +358,7 @@ test('reselecting Import template keeps the edited review draft', async ({ page 
 });
 
 test('Let AI choose clears an approved template even without catalog themes', async ({ page }) => {
-  const { generated, assessments, errors } = await openTemplateSetup(page, false, []);
+  const { generated, assessments, errors } = await openTemplateSetup(page, { themes: [] });
   const { approve } = await uploadForReview(page);
 
   await approve.click();
