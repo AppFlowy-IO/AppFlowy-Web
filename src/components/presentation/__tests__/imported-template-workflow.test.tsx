@@ -395,9 +395,9 @@ describe('the pages of a template', () => {
     await settle();
     expect(selected).toHaveBeenCalledTimes(1);
     expect(pictures()).toEqual(['blob:page-1', 'blob:page-2', 'blob:page-1']);
-    expect(jest.mocked(getStyleAsset).mock.calls.map(([scope, reference, art]) => [scope.workspaceId, reference, art])).toEqual([
-      ['workspace', { id: 'draft', version: 1 }, templateLook.opening.art],
-      ['workspace', { id: 'draft', version: 1 }, templateLook.content.art],
+    expect(jest.mocked(getStyleAsset).mock.calls.map(([scope, reference, art]) => [scope, reference, art])).toEqual([
+      [expect.objectContaining({ workspaceId: 'workspace' }), { id: 'draft', version: 1 }, templateLook.opening.art],
+      [expect.objectContaining({ workspaceId: 'workspace' }), { id: 'draft', version: 1 }, templateLook.content.art],
     ]);
     unmount();
     expect(jest.mocked(URL.revokeObjectURL).mock.calls).toEqual([['blob:page-1'], ['blob:page-2']]);
