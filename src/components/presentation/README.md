@@ -37,6 +37,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Pictures of a template, also before its review | `/styles/{id}/assets/{asset_id}` |
+| Delete a saved template for everybody | Version-checked `DELETE /artifacts/{id}` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
 | Rate a deck version | `GET` and `PUT /artifacts/{id}/feedback` |
 | List every result of a page, also the replaced versions | `GET /slides/history`, newest first, paged by `nextCursor` |
@@ -92,7 +93,8 @@ and opens a deck that came back. Otherwise the settings and a template under rev
 are. A failed status, session or catalog read still fails the whole load.
 
 Slides also open if only their own template cannot be read. The settings then name the template, and new slides can use
-it, but nothing of it can be edited. A review without its sample slides would remove them from the template.
+it, but nothing of it can be edited. A review without its sample slides would remove them from the template. If the
+template was deleted, the slides open and export as before, and **Regenerate** asks for another choice.
 
 Pages without a saved deck open settings directly. Initial slide generation and mind maps check
 for a successful result with the same source and settings before assessment. A match offers
@@ -173,7 +175,8 @@ expired research as an edit. A mentioned person or page that an older map did no
 either. On earlier Cloud versions Web checks the full source revision for AI maps generated without
 web search.
 
-All new mind maps use AI. If usage cannot be checked or the workspace has no AI responses
+All new mind maps use AI. They have no slide design, so the template that is chosen for the
+slides is not sent. If usage cannot be checked or the workspace has no AI responses
 left, Web explains why generation is unavailable. If the model fails, the user can retry
 or return to the page. Late AI results remain available without overriding a later view
 choice or its session selection.
@@ -299,6 +302,17 @@ English.
 
 Cloud saves no template without its colors and fonts. The form fills in those that the file leaves open, from the
 content page if there is one, so it shows what it saves.
+
+Every saved template in the list has a button that deletes it for the whole workspace, for members who can import
+templates. It asks first ([`DeleteTemplateConfirm.tsx`](./DeleteTemplateConfirm.tsx)), and **Remove** in the style settings
+asks the same. Slides that use the template keep their design, because they have a copy of their own.
+[`deletion.ts`](./deletion.ts) deletes the version that Web knows. If somebody changed the template meanwhile, it reads the
+present version and deletes that one, once. A template that is gone already counts as deleted. An older Cloud refuses while
+slides use the template (`ARTIFACT_IN_USE`).
+
+Cloud refuses new work with a deleted template: `TEMPLATE_DELETED`, or only `RESOURCE_NOT_FOUND`, which can also mean the
+page. Web reads the template then to tell the two apart. The template leaves the list and the saved settings, and the
+settings say that it was deleted and wait for another choice. A job that runs already finishes with it.
 
 Canonical source references resolve through the server evidence envelope. A historical deck/map whose source envelope cannot be proven to match the open page remains viewable but cannot silently reuse that page's citations or regeneration evidence. The artifact catalog supports a captured source-page filter. Full regeneration after a page edit creates a new deck; targeted slide/story edits still require matching evidence.
 
