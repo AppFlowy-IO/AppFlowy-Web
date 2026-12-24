@@ -46,12 +46,21 @@ Given(
   }
 );
 
-When('I open and dismiss the adjacent property menu', async ({ page }) => {
-  // The sticky overlay also mounts a header with this ID, even while it ignores pointer events.
-  const header = GridFieldSelectors.fieldHeader(page, cells(page).textId);
+When('I open the adjacent property menu, scroll to its last action and press Escape', async ({ page }) => {
+  // Both headers can be mounted. Only the active copy owns the property menu.
+  const header = page
+    .locator('.grid-row-cell:has(button[aria-haspopup="menu"])')
+    .locator(GridFieldSelectors.fieldHeader(page, cells(page).textId));
+  const menu = page.getByRole('menu');
 
-  await DatabaseGridSelectors.grid(page).locator(header).click();
+  await header.hover();
+  await expect(header).toHaveAccessibleDescription('Text');
+  await header.click();
   await expect(PropertyMenuSelectors.editPropertyMenuItem(page)).toBeVisible();
+  await expect(menu.getByRole('textbox')).toBeFocused();
+  await menu.hover();
+  await page.mouse.wheel(0, 500);
+  await expect(menu.getByRole('menuitem').last()).toBeInViewport({ ratio: 0.95 });
   await page.keyboard.press('Escape');
   await expect(PropertyMenuSelectors.editPropertyMenuItem(page)).toBeHidden();
 });
