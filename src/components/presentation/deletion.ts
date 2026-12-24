@@ -13,11 +13,16 @@ const PROBLEMS = {
   template: { inUse: 'templateInUse', access: 'templateAccess' },
 } as const;
 
+/** The server does not have it any more. For a template that was deleted, it can say so. */
+export function isGone(error: unknown): error is PresentationAPIError {
+  return error instanceof PresentationAPIError && ['RESOURCE_NOT_FOUND', 'TEMPLATE_DELETED'].includes(error.code);
+}
+
 async function unlessGone(deletion: Promise<unknown>): Promise<void> {
   try {
     await deletion;
   } catch (error) {
-    if (!(error instanceof PresentationAPIError) || error.code !== 'RESOURCE_NOT_FOUND') throw error;
+    if (!isGone(error)) throw error;
   }
 }
 
@@ -37,6 +42,15 @@ export function deleteTemplate(scope: WorkspaceScope, { id, version }: Versioned
       await deleteArtifact(scope, id, present.version);
     })
   );
+}
+
+/**
+ * Tells whether a request was refused because the template in it is deleted. A server that only says that something is
+ * missing can also mean the page, so the template is read then.
+ */
+export async function templateWasDeleted(scope: WorkspaceScope, error: unknown, template?: VersionedId | null): Promise<boolean> {
+  if (!template || !isGone(error)) return false;
+  return error.code === 'TEMPLATE_DELETED' || readArtifact(scope, template.id).then(() => false, isGone);
 }
 
 /** Why it could not be deleted, for the reader. */

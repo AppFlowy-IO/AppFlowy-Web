@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { templateWasDeleted } from './deletion';
 import { presentationMessage } from './presentation-errors';
 import { generationRequest, type GenerateInput } from './server-adapter';
 import { findReusableResult } from './server-client';
@@ -7,7 +8,9 @@ import { findReusableResult } from './server-client';
 import type { JobStatus } from './server-contract';
 
 /** A changed input hides the old match immediately; late replies cannot enable Open. */
-export function useReusableGeneration(input: GenerateInput, enabled: boolean, userId: string) {
+export function useReusableGeneration(
+  input: GenerateInput, enabled: boolean, userId: string, onTemplateDeleted?: (id: string) => void
+) {
   const request = enabled && input.source.serverSource?.sources?.length ? generationRequest(input, '') : undefined;
   const key = JSON.stringify([input.scope.workspaceId, userId, input.source.revision, request]);
   const [attempt, setAttempt] = useState(0);
@@ -21,8 +24,12 @@ export function useReusableGeneration(input: GenerateInput, enabled: boolean, us
         .then((job) => {
           if (!controller.signal.aborted) setResult({ key, job });
         })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted)
+        .catch(async (error: unknown) => {
+          const deleted = await templateWasDeleted(input.scope, error, request.style);
+
+          if (controller.signal.aborted) return;
+          if (deleted) onTemplateDeleted?.(request.style!.id);
+          else
             setResult({
               key,
               job: null,

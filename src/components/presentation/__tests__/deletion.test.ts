@@ -1,6 +1,7 @@
 import type { AxiosRequestConfig } from 'axios';
 
-import { deleteSlides, deleteTemplate, deletionProblem } from '../deletion';
+import { deleteSlides, deleteTemplate, deletionProblem, templateWasDeleted } from '../deletion';
+import { PresentationAPIError } from '../server-client';
 
 const mockRequest = jest.fn();
 
@@ -62,6 +63,37 @@ describe.each([
     expect(error).toBeInstanceOf(Error);
     expect(deletionProblem(error, kind)).toMatch(reason instanceof RegExp ? reason : reason[kind]);
     expect(requests()).toEqual([request]);
+  });
+});
+
+describe('a request that was refused', () => {
+  const missing = new PresentationAPIError('Refused', 'RESOURCE_NOT_FOUND', 404);
+
+  test('failed because its template is deleted if the server says so', async () => {
+    await expect(templateWasDeleted(scope, new PresentationAPIError('Refused', 'TEMPLATE_DELETED', 409), known)).resolves.toBe(true);
+    expect(requests()).toEqual([]);
+  });
+
+  test.each(['RESOURCE_NOT_FOUND', 'TEMPLATE_DELETED'])('failed because of it if it is missing itself (%s)', async (reason) => {
+    mockRequest.mockRejectedValue(refusal(404, reason));
+    await expect(templateWasDeleted(scope, missing, known)).resolves.toBe(true);
+    expect(requests()).toEqual([['GET']]);
+  });
+
+  test.each([
+    ['its template is there', () => mockRequest.mockResolvedValue(answer({ id: known.id, version: 3, content: {} }))],
+    ['its template cannot be read', () => mockRequest.mockRejectedValue({ isAxiosError: true })],
+  ])('failed because of something else if %s', async (_, prepare) => {
+    prepare();
+    await expect(templateWasDeleted(scope, missing, known)).resolves.toBe(false);
+    expect(requests()).toEqual([['GET']]);
+  });
+
+  test('is not looked into if it had no template, or failed in another way', async () => {
+    await expect(templateWasDeleted(scope, missing, null)).resolves.toBe(false);
+    await expect(templateWasDeleted(scope, new PresentationAPIError('Refused', 'SOURCE_ACCESS_DENIED', 403), known)).resolves.toBe(false);
+    await expect(templateWasDeleted(scope, new Error('Failed'), known)).resolves.toBe(false);
+    expect(requests()).toEqual([]);
   });
 });
 

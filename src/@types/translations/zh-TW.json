@@ -2373,6 +2373,7 @@
     "slidesAccess": "你已沒有刪除這些投影片的權限。請聯絡工作區擁有者刪除。",
     "templateInUse": "有投影片正在使用此範本，因此此伺服器無法刪除它。",
     "templateAccess": "你沒有刪除此範本的權限。請聯絡工作區擁有者刪除。",
+    "templateDeleted": "所選範本已被刪除。請選擇其他範本，或讓 AI 選擇設計。",
     "templateTooLarge": "此 PowerPoint 範本過大。請選擇較小的檔案。",
     "templateTooComplex": "此範本過於複雜。請選擇投影片和物件較少的範本。",
     "templateUploadSlow": "上傳時間過長。請檢查網路連線後再試一次。",

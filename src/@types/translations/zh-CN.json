@@ -2829,6 +2829,7 @@
     "slidesAccess": "你已没有删除这些幻灯片的权限。请联系工作区所有者删除。",
     "templateInUse": "有幻灯片正在使用此模板，因此此服务器无法删除它。",
     "templateAccess": "你没有删除此模板的权限。请联系工作区所有者删除。",
+    "templateDeleted": "所选模板已被删除。请选择其他模板，或由 AI 选择设计。",
     "templateTooLarge": "此 PowerPoint 模板过大。请选择更小的文件。",
     "templateTooComplex": "此模板过于复杂。请选择幻灯片和对象较少的模板。",
     "templateUploadSlow": "上传时间过长。请检查网络连接后重试。",

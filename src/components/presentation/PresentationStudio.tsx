@@ -16,6 +16,7 @@ import {
   evidenceSettings,
   type EvidenceSettings,
 } from './deck-evidence';
+import { templateWasDeleted } from './deletion';
 import { documentOutline } from './document-outline';
 import DocumentContentProvider from './DocumentContentProvider';
 import { DocumentOutlineContext } from './DocumentOutline';
@@ -47,7 +48,7 @@ import { presentationMessage } from './presentation-errors';
 import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
-import { isUnreadTemplate } from './server-adapter';
+import { isUnreadTemplate, withoutTemplate } from './server-adapter';
 import { savedDeckScene } from './server-scene';
 import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import { isSameVersion, type Version } from './slide-history';
@@ -231,11 +232,22 @@ export default function PresentationStudio({
 
     return setup;
   }, [mode, stage, storedOptions]);
-  const [style, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
+  // Templates that were deleted while the studio is open, here or by somebody else. What was read before still names them.
+  const [deletedTemplates, setDeletedTemplates] = useState<ReadonlySet<string>>(new Set());
+  const latestDeletedTemplates = useRef(deletedTemplates);
+  const [storedStyle, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
+  const style = useMemo(
+    () => (deletedTemplates.has(storedStyle.id) ? withoutTemplate(storedStyle) : storedStyle),
+    [deletedTemplates, storedStyle]
+  );
   const preferences = useRef({ options, style });
 
   preferences.current = { options, style };
-  const [companyStyles, setCompanyStyles] = useState<PresentationStyle[]>([]);
+  const [storedTemplates, setCompanyStyles] = useState<PresentationStyle[]>([]);
+  const companyStyles = useMemo(
+    () => storedTemplates.filter(({ id }) => !deletedTemplates.has(id)),
+    [deletedTemplates, storedTemplates]
+  );
   const [activeDeck, setActiveDeck] = useState<SavedDeck | undefined>(initialDeck);
   // What the page opens with and its settings here, while an earlier version is on the screen. The deck is missing
   // after somebody deleted it, if the one that the page opens with instead could not be read.
@@ -356,7 +368,8 @@ export default function PresentationStudio({
       !style.requiresReview &&
       style.reviewed !== false &&
       (mode !== 'slides' || options.designMode !== 'template' || !!style.serverStyle),
-    userId
+    userId,
+    templateDeleted
   );
   const plan = activeDeck?.plan;
   const upgrade = onUpgrade ?? (() => setNotice(t('presentation.deck.comparePlans')));
@@ -563,14 +576,16 @@ export default function PresentationStudio({
           : settingsOf(shown.options, shown.style)),
         ...changes,
       };
+      // The server refuses to save a template that is gone.
+      const deleted = !!style && latestDeletedTemplates.current.has(style.id);
       const payload: PresentationSession = {
         artifact: null,
         narrative: null,
         mapStyle: { structure: 'right-facing', branchLine: 'rounded' },
         ...known?.payload,
         ...pointers,
-        style,
-        options,
+        style: deleted ? null : style,
+        options: deleted ? { ...options, themeId: null } : options,
       };
 
       // A restored draft can exceed the current limit. Keep it editable until it fits.
@@ -589,6 +604,7 @@ export default function PresentationStudio({
         // A change made during the request has a save of its own.
         if (unsavedSettings.current === changes) unsavedSettings.current = {};
       } catch (error) {
+        if (await lostTemplate(error, payload.style)) return save(again);
         if (!(error instanceof PresentationAPIError) || error.code !== 'OPERATION_CONFLICT') throw error;
         if (!again) throw new Error(presentationMessage('settingsUnavailable'));
         // Another tab of this member saved the shared session first. Put this change on top of it.
@@ -664,6 +680,20 @@ export default function PresentationStudio({
 
     // Selecting a design mode can change options and style in one event, before React renders.
     changePreferences({ ...preferences.current, style: next });
+  }
+
+  function templateDeleted(id: string) {
+    // The next save can run before the next render.
+    latestDeletedTemplates.current = new Set(latestDeletedTemplates.current).add(id);
+    setDeletedTemplates(latestDeletedTemplates.current);
+  }
+
+  /** Tells whether a request failed because its template is deleted. The settings say so then, and offer another one. */
+  async function lostTemplate(error: unknown, template?: VersionedId | null): Promise<boolean> {
+    const lost = await templateWasDeleted(scope, error, template);
+
+    if (template && lost) templateDeleted(template.id);
+    return lost;
   }
 
   function report(error: unknown) {
@@ -821,6 +851,7 @@ export default function PresentationStudio({
         );
       }
     } catch (error) {
+      if (reuseInput.task === 'slides' && await lostTemplate(error, style.serverStyle?.reference)) return;
       if (!controller.signal.aborted) {
         report(error);
         if (reuseInput.task === 'mindmap')
@@ -934,6 +965,7 @@ export default function PresentationStudio({
         );
       }
     } catch (error) {
+      if (task === 'slides' && await lostTemplate(error, style.serverStyle?.reference)) return;
       if (!controller.signal.aborted) {
         report(error);
         if (task === 'mindmap')
@@ -1303,7 +1335,7 @@ export default function PresentationStudio({
                   styles={companyStyles}
                   style={style}
                   onStyle={changeStyle}
-                  onTemplateDeleted={(id) => setCompanyStyles((styles) => styles.filter((item) => item.id !== id))}
+                  onTemplateDeleted={templateDeleted}
                   plan={plan}
                   stage={stage}
                   onStage={setStage}

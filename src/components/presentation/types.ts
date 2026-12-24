@@ -182,6 +182,8 @@ export interface PresentationStyle {
   compatibilityWarnings?: string[];
   /** Read from its file since the page was opened, so another import would not find more in it. */
   justImported?: boolean;
+  /** Its template was deleted, so nothing new can be made with it. */
+  templateDeleted?: boolean;
   palette?: string[];
   bodyFont?: string;
   textColor?: string;

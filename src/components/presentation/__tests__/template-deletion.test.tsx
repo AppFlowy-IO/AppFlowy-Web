@@ -30,6 +30,8 @@ interface Template {
   name: string;
   /** It was imported, and nobody has approved it yet. */
   open?: boolean;
+  /** The AI has not described it yet. */
+  unread?: boolean;
 }
 
 const page: PageSnapshot = { pageId: 'page', title: 'Page', revision: 'revision', kind: 'document', blocks: [], properties: [], warnings: [] };
@@ -46,22 +48,57 @@ const refusal = (status: number, reason?: string) => ({
   response: { status, headers: {}, data: reason ? { code: 1008, message: reason, reason, retryable: false } : '' },
 });
 
+const source = {
+  schemaVersion: 1, revision: 'source', title: 'Page', references: {}, assets: [], coverage: [], databaseViews: [],
+  sources: [{ pageId: 'page', title: 'Page', kind: 'document', revision: 'native' }],
+  blocks: [{ id: 'text', pageId: 'page', kind: 'paragraph', text: 'We open in May.', sourceIds: ['text'], children: [] }],
+};
+const slide = { id: 'slide', title: 'We open in May', layout: 'title', message: '', points: [], sourceIds: [], notes: '', warnings: [] };
+const assessment = { condition: 'concise', recommendedSlideCount: 1 };
+const job = { id: 'job', kind: 'slides', state: 'succeeded', artifactId: 'deck', resultVersion: 1 };
+
 /** The templates of the workspace by their id. */
 let templates: Record<string, Template>;
+/** What the saved slides of the page were made with. */
+let madeWith: (VersionedId & { name: string }) | undefined;
+/** What the server says about new work with a template that is deleted. */
+let reason: string;
 let session: { revision: number; payload: PresentationSession };
 /** Answers a request instead of the server, if it returns something. */
 let instead: (method: string, path: string) => unknown;
 
 function serve({ method = 'GET', url, params = {}, data }: AxiosRequestConfig): unknown {
   const path = url!.replace('/api/presentation/workspace', '');
-  const [, id] = /^\/artifacts\/([^/]+)$/.exec(path) ?? [];
+  const [, id] = /^\/(?:artifacts|styles)\/([^/]+)/.exec(path) ?? [];
+  const deck = { id: 'deck', version: 1, kind: 'deck', createdAt: '2026-12-20T09:00:00Z', own: true };
 
   if (path === '/status') return {
     plan: 'paid', isPro: true, promptBundleVersion: 'bundle', remainingSlides: 20, maxSlides: 20, themes: [], slideSchemas: [1],
     usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, aiResponses: { accountingReady: true, limit: null, remaining: null },
   };
   if (path === '/styles') return { items: Object.entries(templates).map(([id, { version }]) => ({ id, version, kind: 'style' })), nextCursor: null };
-  if (path === '/decks') return { items: [], nextCursor: null };
+  if (path === '/decks') return { items: madeWith ? [deck] : [], nextCursor: null };
+  if (path === '/slides/history') return { items: [], nextCursor: null };
+  if (path === '/sources') return source;
+  if (['/reusable', '/slides/assess', '/generate'].includes(path)) {
+    if (data.style && !templates[data.style.id]) throw refusal(404, reason);
+    if (path === '/reusable') return null;
+    if (path === '/slides/assess') return { assessment, sourceRevision: 'source', promptBundleVersion: 'bundle', coverage: [] };
+    madeWith = data.style && { ...data.style, name: templates[data.style.id].name };
+    return job;
+  }
+
+  if (path === '/artifacts/deck') return {
+    ...deck, workspaceId: 'workspace', sourceRevision: 'source', origin: 'ai', assessment, promptBundleVersion: 'bundle',
+    options: { ...options, ...(madeWith && { design: 'template', themeId: `theme-${madeWith.name}` }) },
+    content: { schemaVersion: 1, title: 'Plans', slides: [slide] },
+  };
+  if (path === '/artifacts/deck/scene') return {
+    schemaVersion: 1, width: 1280, height: 720, title: 'Plans', theme: theme(madeWith?.name ?? 'Automatic'), warnings: [],
+    style: madeWith ? { id: madeWith.id, version: madeWith.version } : { id: '00000000-0000-0000-0000-000000000000', version: 1 },
+    slides: [{ ...slide, background: 'FFFFFF', elements: [] }],
+  };
+  if (path === '/artifacts/deck/feedback') return { version: 1, rating: null };
   if (path === '/session') {
     if (method === 'PUT') {
       const selected = (data.session as PresentationSession).style;
@@ -75,7 +112,7 @@ function serve({ method = 'GET', url, params = {}, data }: AxiosRequestConfig): 
 
   const template = id && templates[id];
 
-  if (!template) throw refusal(404, 'RESOURCE_NOT_FOUND');
+  if (!template) throw refusal(404, path.startsWith('/styles/') ? reason : 'RESOURCE_NOT_FOUND');
   if (method === 'DELETE') {
     if (params.expectedVersion !== template.version) throw refusal(409, 'OPERATION_CONFLICT');
     delete templates[id];
@@ -86,7 +123,7 @@ function serve({ method = 'GET', url, params = {}, data }: AxiosRequestConfig): 
     id, version: template.version, workspaceId: 'workspace', origin: template.open ? 'imported' : 'reviewed_style', createdAt: '',
     content: {
       reference: { id, version: template.version } satisfies VersionedId, theme: theme(template.name),
-      analysis: { name: template.name, description: `About ${template.name}`, guidelines: '' },
+      ...(!template.unread && { analysis: { name: template.name, description: `About ${template.name}`, guidelines: '' } }),
       templateSlides: [{ id: 'slide', title: 'Layout', text: '', textSlots: {}, elements: [] }],
     },
   };
@@ -167,6 +204,8 @@ beforeEach(() => {
   sessionStorage.clear();
   onClose.mockClear();
   instead = () => undefined;
+  madeWith = undefined;
+  reason = 'TEMPLATE_DELETED';
   templates = {
     harbour: { version: 2, name: 'Harbour' }, attic: { version: 4, name: 'Attic' }, meadow: { version: 1, name: 'Meadow', open: true },
   };
@@ -317,17 +356,17 @@ describe('a deletion', () => {
     await open();
     await choose('Harbour');
     await ask('Harbour');
-    const reason = async () => {
+    const problem = async () => {
       fireEvent.click(answer('Delete'));
       await waitFor(() => expect(answer('Delete').disabled).toBe(false));
       return within(question()!).getByRole('alert').textContent;
     };
 
-    expect(await reason()).toBe('Slides use this template, so this server can’t delete it.');
+    expect(await problem()).toBe('Slides use this template, so this server can’t delete it.');
     failure = refusal(403, 'SOURCE_ACCESS_DENIED');
-    expect(await reason()).toMatch(/^You don’t have permission to delete this template\. Ask a workspace owner/);
+    expect(await problem()).toMatch(/^You don’t have permission to delete this template\. Ask a workspace owner/);
     failure = { isAxiosError: true };
-    expect(await reason()).toMatch(/^We couldn’t connect/);
+    expect(await problem()).toMatch(/^We couldn’t connect/);
     expect(list()!.textContent).toBe('Harbour');
     failure = undefined;
     await confirm();
@@ -351,6 +390,171 @@ describe('a deletion', () => {
     await waitFor(() => expect(list()?.textContent).toBe('Harbour'));
     expect(question()).toBeNull();
     await act(async () => finish());
+    expect(list()!.textContent).toBe('Harbour');
+  });
+});
+
+describe('a template that is gone', () => {
+  const message = 'The selected template was deleted. Choose another one, or let AI choose the design.';
+  const bodies = (path: string) => requests('POST', path).map(({ data }) => data);
+
+  /** Nothing is chosen, the reader learns why, and the template is not offered any more. */
+  async function expectOtherChoice(gone = 'Harbour') {
+    expect(await screen.findAllByText(message)).toHaveLength(1);
+    expect(list()!.textContent).toBe('Upload a new template');
+    expect(upload()).toBeTruthy();
+    expect(await rows()).not.toContain(gone);
+  }
+
+  describe('leaves the slides that were made with it', () => {
+    async function regenerate() {
+      madeWith = { id: 'lantern', version: 3, name: 'Lantern' };
+      render(<Page />);
+      expect(await screen.findByRole('heading', { name: 'Plans' })).toBeTruthy();
+      expect(screen.getByText(/^Lantern · 1 slide/)).toBeTruthy();
+      expect(screen.queryByText(message)).toBeNull();
+      fireEvent.click(button('Regenerate'));
+      await settle();
+      await expectOtherChoice('Lantern');
+      expect(button('Regenerate presentation').disabled).toBe(true);
+    }
+
+    test('and Regenerate asks for another one', async () => {
+      await regenerate();
+      await choose('Harbour');
+      expect(screen.queryByText(message)).toBeNull();
+      fireEvent.click(button('Regenerate presentation'));
+      await waitFor(() => expect(bodies('/generate')).toHaveLength(1));
+      expect(bodies('/generate')[0]).toMatchObject({ style: { id: 'harbour', version: 2 }, options: { design: 'template' } });
+    });
+
+    test('and an upload is another choice as well', async () => {
+      let arrive: () => void = () => undefined;
+
+      await regenerate();
+      instead = (_method, path) => (path === '/template' ? new Promise((resolve) => {
+        const { content } = serve({ url: '/api/presentation/workspace/artifacts/meadow' }) as { content: unknown };
+
+        arrive = () => resolve({ style: content, requiresReview: true, warnings: [] });
+      }) : undefined);
+      fireEvent.change(upload()!, { target: { files: [new File(['slides'], 'meadow.pptx')] } });
+      await waitFor(() => expect(bodies('/template')).toHaveLength(1));
+      expect(screen.queryByText(message)).toBeNull();
+      await act(async () => arrive());
+      expect(await screen.findByRole('button', { name: 'Use this template' })).toBeTruthy();
+      expect(screen.queryByText(message)).toBeNull();
+    });
+
+    test('and AI can choose instead', async () => {
+      await regenerate();
+      fireEvent.click(button('Let AI choose'));
+      await settle();
+      expect(screen.queryByText(message)).toBeNull();
+      fireEvent.click(button('Regenerate presentation'));
+      await waitFor(() => expect(bodies('/generate')).toHaveLength(1));
+      // The assessment is new, because the saved one was made for the template.
+      for (const body of [...bodies('/slides/assess'), ...bodies('/generate')])
+        expect(body).toMatchObject({ style: undefined, options: { design: 'auto', themeId: null } });
+      expect(bodies('/slides/assess')).toHaveLength(1);
+    });
+  });
+
+  describe.each([
+    ['says so', 'TEMPLATE_DELETED'],
+    // An older server.
+    ['only says that something is missing', 'RESOURCE_NOT_FOUND'],
+  ])('because somebody else deleted it, and the server %s', (_, answered) => {
+    beforeEach(() => { reason = answered; });
+
+    test.each(['/reusable', '/slides/assess', '/generate'])('new slides need another choice (%s)', async (refusing) => {
+      await open();
+      await choose('Harbour');
+      await waitFor(() => expect(session.payload.style).toEqual({ id: 'harbour', version: 2 }));
+      instead = (_method, path) => { if (path === refusing) delete templates.harbour; };
+
+      fireEvent.click(button('Generate presentation'));
+      await expectOtherChoice();
+      expect(button('Generate presentation').disabled).toBe(true);
+      await choose('Attic');
+      expect(screen.queryByText(message)).toBeNull();
+      fireEvent.click(button('Generate presentation'));
+      expect(await screen.findByRole('heading', { name: 'Plans' })).toBeTruthy();
+      expect(bodies('/generate').at(-1).style).toEqual({ id: 'attic', version: 4 });
+    });
+
+    test('saved slides that match are not opened with it', async () => {
+      await open();
+      await choose('Harbour');
+      // The attempt that fails has read the page. From then on saved slides are looked for without a click.
+      instead = (_method, path) => {
+        if (path === '/generate') throw refusal(500, 'INTERNAL');
+        return path === '/reusable' && bodies('/generate').length ? job : undefined;
+      };
+
+      fireEvent.click(button('Generate presentation'));
+      const openSaved = await screen.findByRole('button', { name: 'Open presentation' }, { timeout: 3_000 });
+
+      delete templates.harbour;
+      instead = () => undefined;
+      fireEvent.click(openSaved);
+      await expectOtherChoice();
+      expect(bodies('/generate')).toHaveLength(1);
+    });
+
+    test('the settings are saved without it', async () => {
+      await open();
+      await choose('Harbour');
+      delete templates.harbour;
+      await waitFor(() => expect(requests('PUT', '/session')).toHaveLength(2));
+      expect(session.payload).toMatchObject({ style: null, options: { design: 'template', themeId: null } });
+      await expectOtherChoice();
+    });
+
+    test.each([['approved', false, 'Use this template'], ['analyzed', true, 'Analyze theme with AI']])('a review ends when it is %s', async (_step, unread, step) => {
+      templates.meadow.unread = unread;
+      await open();
+      await choose('Attic');
+      await choose('Meadow · Review required');
+      delete templates.meadow;
+      fireEvent.click(button(step));
+      expect(await screen.findAllByText(message)).toHaveLength(1);
+      expect(upload()).toBeTruthy();
+      expect(await rows()).toEqual(['Upload a new template', 'Harbour', 'Delete Harbour', 'Attic', 'Delete Attic']);
+      expect(list()!.textContent).toBe('Upload a new template');
+      await choose('Attic');
+      expect(screen.queryByText(message)).toBeNull();
+    });
+  });
+
+  test('a job that runs already finishes with it', async () => {
+    let finish: (value?: unknown) => void = () => undefined;
+
+    await open();
+    await choose('Harbour');
+    fireEvent.click(button('Generate presentation'));
+    instead = (_method, path) => (path === '/artifacts/deck/scene' ? new Promise((resolve) => { finish = resolve; }) : undefined);
+    await waitFor(() => expect(bodies('/generate')).toHaveLength(1));
+    delete templates.harbour;
+    // The settings of the click are saved now. They cannot name it, but nothing has to be chosen for this job.
+    await waitFor(() => expect(session.payload.options.design).toBe('template'));
+    expect(screen.queryByText(message)).toBeNull();
+    await act(async () => finish());
+    expect(await screen.findByRole('heading', { name: 'Plans' })).toBeTruthy();
+    await waitFor(() => expect(session.payload).toMatchObject({ artifact: { id: 'deck', version: 1 }, style: null }));
+    expect(document.querySelector('.ps-notice')).toBeNull();
+    fireEvent.click(button('Regenerate'));
+    await settle();
+    await expectOtherChoice();
+  });
+
+  test('is not to blame when the page is missing', async () => {
+    await open();
+    await choose('Harbour');
+    instead = (_method, path) => { if (path === '/sources') throw refusal(404, 'RESOURCE_NOT_FOUND'); };
+
+    fireEvent.click(button('Generate presentation'));
+    expect(await screen.findByText(/^This page or one of its sources is no longer available/)).toBeTruthy();
+    expect(screen.queryByText(message)).toBeNull();
     expect(list()!.textContent).toBe('Harbour');
   });
 });

@@ -63,7 +63,7 @@ export interface SlidesWorkflowProps {
   styles: PresentationStyle[];
   style: PresentationStyle;
   onStyle: (style: PresentationStyle) => void;
-  /** A template was deleted for the whole workspace. */
+  /** A template was deleted, here or by somebody else. */
   onTemplateDeleted?: (id: string) => void;
   plan?: StoryPlan;
   activeDeck?: SavedDeck;

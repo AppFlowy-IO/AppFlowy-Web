@@ -38,6 +38,11 @@ export function isUnreadTemplate({ serverStyle }: PresentationStyle): boolean {
   return !!serverStyle && !isTemplate(serverStyle);
 }
 
+/** What is left of a style after its template was deleted. Slides that use it have a copy of their own. */
+export function withoutTemplate(style: PresentationStyle): PresentationStyle {
+  return { ...style, serverStyle: undefined, templateName: undefined, templateDeleted: true };
+}
+
 export function serverOptions(options?: Partial<GenerationOptions>, style?: PresentationStyle): ServerGenerationOptions {
   const template = Boolean(style?.serverStyle && isTemplate(style.serverStyle));
 

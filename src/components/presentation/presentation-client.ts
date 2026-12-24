@@ -1,13 +1,14 @@
 /** Cloud presentation workflows: request identity, job polling and UI projections. */
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
+import { isGone } from './deletion';
 import { watchSlideProgress } from './job-progress';
 import { DETACH_SLIDE_OBSERVER, forgetSlides, forgetSubmission, pendingSlides, slideLookup, trackSlideSubmission, type PendingSlides } from './pending-slides';
 import { jobFailedMessage, presentationErrorMessage, presentationMessage } from './presentation-errors';
 import { presentationQuotaReason } from './presentation-policy';
 import {
   artifactToDeck, generationRequest, isMapArtifact, isTemplate, reviewedStyleToStyle, serverOptions, sourceSelections,
-  sourceToSnapshot, styleReference, type GenerateInput,
+  sourceToSnapshot, styleReference, withoutTemplate, type GenerateInput,
 } from './server-adapter';
 import {
   cancelJob, downloadExport, getArtifactScene, getJob, getPresentationStatus,
@@ -70,7 +71,7 @@ async function restoreDeckStyle(scope: PresentationScope, deck: SavedDeck, known
   } catch (error) {
     if (aborted(error, signal)) throw error;
     // The slides are finished and their scene has all that they show. Only the settings need more of the template.
-    return deck;
+    return isGone(error) ? { ...deck, style: withoutTemplate(deck.style) } : deck;
   }
 }
 

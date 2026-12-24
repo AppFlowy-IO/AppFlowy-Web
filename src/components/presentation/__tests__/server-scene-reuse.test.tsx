@@ -131,12 +131,14 @@ test('reopening a template deck restores the exact saved style version and layou
 describe('a deck whose template cannot be read', () => {
   const reference = { id: 'saved-style', version: 2 };
   const panel = new AbortController();
+  let reason: string | undefined;
 
+  beforeEach(() => { reason = undefined; });
   beforeEach(() => mockRequest.mockImplementation(async (config: AxiosRequestConfig) => {
     if (config.url?.endsWith('/scene')) return { status: 200, data: { code: 0, data: { ...scene, style: reference } }, headers: {} };
     if (!config.url?.endsWith('/artifacts/saved-style')) return route(config);
     if (config.signal) panel.abort();
-    return Promise.reject({ isAxiosError: true, response: { status: 404, headers: {}, data: { code: 1008, message: 'NOT_FOUND' } } });
+    return Promise.reject({ isAxiosError: true, response: { status: 404, headers: {}, data: { code: 1008, message: 'NOT_FOUND', reason } } });
   }));
 
   test('shows its slides and still names the template', async () => {
@@ -144,6 +146,17 @@ describe('a deck whose template cannot be read', () => {
 
     expect(deck.scene?.value.slides).toEqual(scene.slides);
     expect(deck.style.serverStyle?.reference).toEqual(reference);
+    expect(deck.style.templateDeleted).toBeUndefined();
+  });
+
+  test.each(['RESOURCE_NOT_FOUND', 'TEMPLATE_DELETED'])('keeps its own look after the template was deleted (%s)', async (answered) => {
+    reason = answered;
+    const deck = await loadSavedDeck(scope, 'deck', 3);
+
+    expect(deck.scene?.value.slides).toEqual(scene.slides);
+    expect(deck.style).toMatchObject({ id: reference.id, name: 'Paper', color: '#112233', templateDeleted: true });
+    // Nothing new can be made with it.
+    expect(deck.style.serverStyle).toBeUndefined();
   });
 
   test('is not opened after its panel closed', async () => {

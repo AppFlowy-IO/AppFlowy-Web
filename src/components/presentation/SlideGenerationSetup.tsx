@@ -17,6 +17,7 @@ import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/compone
 import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 
 import DeleteTemplateConfirm from './DeleteTemplateConfirm';
+import { templateWasDeleted } from './deletion';
 import { slideSubmissionTime } from './pending-slides';
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
@@ -87,7 +88,8 @@ export default function SlideGenerationSetup({
       revision,
       selectedOptions.includeProperties,
       selectedOptions.allowWebSearch,
-      selectedStyle.serverStyle?.reference ?? null,
+      // The assessment of a deck was made for its template, also if that one is deleted now.
+      selectedStyle.serverStyle?.reference ?? selectedStyle.templateDeleted ?? null,
       bundle,
       brief.purpose,
       brief.audience,
@@ -158,7 +160,9 @@ export default function SlideGenerationSetup({
   ]);
   const [feedback, setFeedback] = useState<{ key: string; message: string; upgrade: boolean; retry?: AnalysisRetry }>();
   const activeFeedback = feedback && feedback.key === noticeKey(feedback.retry) ? feedback : undefined;
-  const notice = activeFeedback?.message ?? '';
+  // Nothing can be generated before another choice. A job that runs already finishes with the template.
+  const needsOtherTemplate = designMode === 'template' && !!style.templateDeleted && !draft && !importing && !busy;
+  const notice = activeFeedback?.message ?? (needsOtherTemplate ? presentationMessage('templateDeleted') : '');
   const noticeUpgrade = activeFeedback?.upgrade ?? false;
   const setNotice = (message: string, upgrade = false, retry?: AnalysisRetry) =>
     setFeedback(message ? { key: noticeKey(retry), message, upgrade, retry } : undefined);
@@ -206,9 +210,19 @@ export default function SlideGenerationSetup({
   async function analyzeCandidate(candidate: PresentationStyle, signal: AbortSignal) {
     if (!scope || signal.aborted) return;
     setAnalyzingTemplate(true);
-    const analyzed = await analyzePresentationTemplate(scope, candidate, signal);
+    const analyzed = await analyzePresentationTemplate(scope, candidate, signal)
+      .catch((error: unknown) => leaveIfDeleted(candidate, error, signal));
 
     if (!signal.aborted) setDraft(analyzed);
+  }
+
+  /** Everybody can delete a template that is under review here. Then nothing is chosen. */
+  async function leaveIfDeleted(template: PresentationStyle, error: unknown, signal: AbortSignal): Promise<never> {
+    if (!scope || !(await templateWasDeleted(scope, error, template.serverStyle?.reference)) || signal.aborted) throw error;
+    setDraft(undefined);
+    onStyle(AUTOMATIC_STYLE);
+    props.onTemplateDeleted?.(template.id);
+    throw new Error(presentationMessage('templateDeleted'));
   }
 
   const hasSource =
@@ -323,7 +337,7 @@ export default function SlideGenerationSetup({
     setDraft(undefined);
     setNotice('');
     change({ designMode: mode, ...(mode === 'auto' && { layoutPreference: 'auto' }) });
-    if (mode === 'auto' && style.serverStyle) onStyle(AUTOMATIC_STYLE);
+    if (mode === 'auto' && (style.serverStyle || style.templateDeleted)) onStyle(AUTOMATIC_STYLE);
   };
 
   async function analyzeAndGenerate() {
@@ -372,7 +386,11 @@ export default function SlideGenerationSetup({
       // selection carries styling into a new full generation.
       onGenerate({ source, options, style: designMode === 'template' ? style : AUTOMATIC_STYLE });
     } catch (error) {
-      if (!controller.signal.aborted) {
+      const deleted = await templateWasDeleted(scope, error, style.serverStyle?.reference);
+
+      if (controller.signal.aborted) return;
+      if (deleted) props.onTemplateDeleted?.(style.id);
+      else {
         setAssessed(undefined);
         setNotice(error instanceof Error ? error.message : presentationMessage('general'), presentationUpgradeRequired(error), 'sources');
         if (presentationUpgradeRequired(error)) void props.onStatusRefresh?.();
@@ -725,7 +743,8 @@ export default function SlideGenerationSetup({
                         }
 
                         void runTemplateRequest(async (signal) => {
-                          const selected = await reviewPresentationTemplate(scope, review, signal);
+                          const selected = await reviewPresentationTemplate(scope, review, signal)
+                            .catch((error: unknown) => leaveIfDeleted(review, error, signal));
 
                           if (signal.aborted) return;
                           onStyle(selected);
