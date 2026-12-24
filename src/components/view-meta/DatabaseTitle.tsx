@@ -61,7 +61,7 @@ function TitleInput({
   flush,
   onSearchChange,
 }: Pick<TitleProps, 'viewId' | 'readOnly' | 'autoFocus' | 'onFocus'> & {
-  flush: () => void;
+  flush: () => Promise<void>;
   onSearchChange: (active: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -91,7 +91,10 @@ function TitleInput({
         onFocus={onFocus}
         readOnly={readOnly}
         renderLeaf={renderLeaf}
-        onBlur={flush}
+        onBlur={() => {
+          // Returning the save promise makes Slate skip its own blur handler and keep the title focused.
+          void flush();
+        }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || activePanel !== undefined) return true;
           if (event.key === 'Enter' || event.key === 'Escape') {
