@@ -191,8 +191,12 @@ export interface GenerateInput {
   targetSlideIds?: string[];
 }
 export function generationRequest(input: GenerateInput, requestId: string): GenerationRequest {
-  return { requestId, task: input.task, sources: sourceSelections(input.source), options: serverOptions(input.options, input.style),
-    style: styleReference(input.style), artifact: input.artifact,
+  // A mind map has no slide design. Cloud would refuse it for a template that is deleted or not chosen yet.
+  const { options, style } = input.task === 'slides' ? input
+    : { options: { ...input.options, designMode: 'auto' as const }, style: undefined };
+
+  return { requestId, task: input.task, sources: sourceSelections(input.source), options: serverOptions(options, style),
+    style: styleReference(style), artifact: input.artifact,
     targetSlideIds: input.targetSlideIds };
 }
 

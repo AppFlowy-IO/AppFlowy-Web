@@ -13,7 +13,9 @@ import {
   resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSavedDeck, loadSourceSnapshot, openReusableGeneration,
   reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate, slideSetupHash,
 } from '../presentation-client';
-import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, styleReference, themeToStyle, uiOptions } from '../server-adapter';
+import {
+  entitlementForStatus, generationRequest, reviewedStyleToStyle, serverOptions, sourceToSnapshot, styleReference, themeToStyle, uiOptions,
+} from '../server-adapter';
 import * as client from '../server-client';
 import { PRESENTATION_MESSAGES, presentationErrorMessage } from '../presentation-errors';
 import { templateUploadLimit } from '../presentation-policy';
@@ -669,6 +671,17 @@ test('a review returns the pages of a template as the server sent them, and new 
   expect(mockRequest.mock.calls[1][0].data).toEqual({ expectedVersion: 1, style: imported });
   expect(generationRequest({ scope, task: 'slides', source: sourceToSnapshot(source), options, style }, id))
     .toMatchObject({ style: { id, version: 2 }, options: { design: 'template' } });
+});
+
+test.each([
+  ['chosen', reviewedStyleToStyle(reviewed)],
+  // Cloud refuses this mode as long as there is no template for it.
+  ['not chosen yet', undefined],
+])('a mind map leaves out the slide template that is %s', (_, style) => {
+  const input = { scope, source: sourceToSnapshot(source), options: { ...options, designMode: 'template' as const }, style };
+
+  expect(generationRequest({ ...input, task: 'slides' }, id).options.design).toBe('template');
+  expect(generationRequest({ ...input, task: 'mindmap' }, id)).toMatchObject({ style: undefined, options: { design: 'auto', themeId: null } });
 });
 
 test('a new deck on a template without sample slides keeps its pages', async () => {

@@ -52,7 +52,8 @@ test.each(['slides', 'mindmap'] as const)(
     await settle();
     expect(result.current.job).toBe(job);
     // Retired review preferences must neither invalidate a saved result nor trigger a new lookup.
-    rerender({ value: { ...original, options: { ...original.options, reviewOutline: true } } });
+    // Nor does the design of the slides, for a mind map.
+    rerender({ value: { ...original, options: { ...original.options, reviewOutline: true, ...(task === 'mindmap' && { designMode: 'template' }) } } });
     await settle();
     expect(result.current.job).toBe(job);
     expect(findReusableResult).toHaveBeenCalledTimes(1);
@@ -63,7 +64,7 @@ test.each(['slides', 'mindmap'] as const)(
       { audience: 'Leadership', preconfigure: true },
       { tone: 'professional', preconfigure: true },
       { contentDensity: 'detailed', preconfigure: true },
-      { designMode: 'template' },
+      ...(task === 'slides' ? [{ designMode: 'template' as const }] : []),
       { templateReuse: 'style-only' },
       { layoutPreference: 'comparison' },
       { purpose: 'Explain the roadmap' },
