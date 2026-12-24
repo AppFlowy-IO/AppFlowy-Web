@@ -91,6 +91,9 @@ notice says what is missing and offers **Try again**. That reads the decks and t
 and opens a deck that came back. Otherwise the settings and a template under review stay as they
 are. A failed status, session or catalog read still fails the whole load.
 
+Slides also open if only their own template cannot be read. The settings then name the template, and new slides can use
+it, but nothing of it can be edited. A review without its sample slides would remove them from the template.
+
 Pages without a saved deck open settings directly. Initial slide generation and mind maps check
 for a successful result with the same source and settings before assessment. A match offers
 **Open presentation** or **Open mind map** without a new generation request. Changing the

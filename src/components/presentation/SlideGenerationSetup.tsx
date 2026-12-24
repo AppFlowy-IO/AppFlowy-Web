@@ -21,7 +21,7 @@ import { analyzePresentationTemplate, assessPresentation, importPresentationTemp
 import { presentationMessage } from './presentation-errors';
 import { presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
-import { serverOptions } from './server-adapter';
+import { isUnreadTemplate, serverOptions } from './server-adapter';
 import { slideStages } from './server-contract';
 import { effectiveSlideOptions, instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import SlideProgressMessage from './SlideProgressMessage';
@@ -399,6 +399,8 @@ export default function SlideGenerationSetup({
 
   const template = draft ?? (style.templateName ? style : undefined);
   const review = template && withColors(template);
+  // Saving it here would take the slides of the template away.
+  const unread = !draft && isUnreadTemplate(style);
   const look = review?.serverStyle?.look;
   const notes = review?.compatibilityWarnings ?? [];
   const samples = review?.serverStyle?.templateSlides ?? [];
@@ -433,6 +435,20 @@ export default function SlideGenerationSetup({
       },
     });
   };
+
+  const templateHeading = (
+    <div className='ps-inline ps-between'>
+      <strong>{review?.templateName}</strong>
+      <AppTooltip delayDuration={500}>
+        <TooltipTrigger asChild>
+          <Button variant='ghost' size='icon' aria-label={t('presentation.removeTemplate')} onClick={clearTemplate}>
+            <CloseIcon className='h-5 w-5' aria-hidden='true' />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent className='z-[1500]'>{t('presentation.removeTemplate')}</TooltipContent>
+      </AppTooltip>
+    </div>
+  );
 
   return (
     <section className='ps-ppt-setup' aria-label={t('presentation.settings')}>
@@ -569,19 +585,10 @@ export default function SlideGenerationSetup({
                   {t('presentation.importHint')}
                 </p>
               )}
-              {review && (
+              {unread && <div className='ps-ppt-template-review'>{templateHeading}</div>}
+              {review && !unread && (
                 <div key={review.id} className='ps-ppt-template-review'>
-                  <div className='ps-inline ps-between'>
-                    <strong>{review.templateName}</strong>
-                    <AppTooltip delayDuration={500}>
-                      <TooltipTrigger asChild>
-                        <Button variant='ghost' size='icon' aria-label={t('presentation.removeTemplate')} onClick={clearTemplate}>
-                          <CloseIcon className='h-5 w-5' aria-hidden='true' />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent className='z-[1500]'>{t('presentation.removeTemplate')}</TooltipContent>
-                    </AppTooltip>
-                  </div>
+                  {templateHeading}
                   <p className='ps-muted'>
                     {look ? t('presentation.template.pages')
                       : t('presentation.template.layouts', { count: samples.length })}

@@ -47,6 +47,7 @@ import { presentationMessage } from './presentation-errors';
 import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
+import { isUnreadTemplate } from './server-adapter';
 import { savedDeckScene } from './server-scene';
 import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import { isSameVersion, type Version } from './slide-history';
@@ -781,6 +782,11 @@ export default function PresentationStudio({
       setNotice(loaded.warnings.join(' '));
       setCompanyStyles(loaded.styles);
       if (loaded.deck && loaded.deck.id !== pageDeck?.id) openDeck(loaded.deck, loaded.unopened && mapContext.current.canWrite);
+      const template = loaded.deck?.style;
+
+      // The slides may have opened without their template.
+      if (template) setStyle((shown) => isUnreadTemplate(shown) && shown.id === template.id
+        && shown.serverVersion === template.serverVersion ? template : shown);
       setUnreadable(loaded.unreadable);
     } catch (error) {
       if (!controller.signal.aborted) report(error);

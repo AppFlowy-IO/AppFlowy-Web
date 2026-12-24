@@ -33,6 +33,11 @@ export function isTemplate({ look, templateSlides }: ReviewedStyle): boolean {
   return !!look || templateSlides.length > 0;
 }
 
+/** The style of a deck whose template could not be read. It names the template, but has no slides and no pages of it. */
+export function isUnreadTemplate({ serverStyle }: PresentationStyle): boolean {
+  return !!serverStyle && !isTemplate(serverStyle);
+}
+
 export function serverOptions(options?: Partial<GenerationOptions>, style?: PresentationStyle): ServerGenerationOptions {
   const template = Boolean(style?.serverStyle && isTemplate(style.serverStyle));
 

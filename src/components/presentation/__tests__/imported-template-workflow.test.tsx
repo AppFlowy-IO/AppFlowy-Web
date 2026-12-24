@@ -307,6 +307,19 @@ test.each([
   expect([color, background, textColor].map((value) => value.toLowerCase())).toEqual(colors);
 });
 
+test('a template that could not be read can be used or removed, but not saved without its slides', async () => {
+  render(<Setup initialStyle={{ ...saved, serverStyle: { ...saved.serverStyle!, templateSlides: [] } }} />);
+  await settle();
+  expect(screen.getByText('Brand template', { selector: 'strong' })).toBeTruthy();
+  expect(screen.queryByLabelText('Template name')).toBeNull();
+  expect(screen.queryByText(/supported layout/)).toBeNull();
+  expect(generate().disabled).toBe(false);
+  choose(pending.id);
+  expect(screen.getByLabelText('Template name')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove template' }));
+  expect(selected).toHaveBeenLastCalledWith(AUTOMATIC_STYLE);
+});
+
 describe('import notes', () => {
   const general = 'Font files are not embedded; unavailable fonts require a reviewed fallback.';
   const loss = 'Slide 3 animations, transitions or active media are not preserved.';

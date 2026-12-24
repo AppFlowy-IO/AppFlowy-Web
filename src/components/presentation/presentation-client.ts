@@ -62,9 +62,16 @@ async function restoreDeckStyle(scope: PresentationScope, deck: SavedDeck, known
 
   if (knownStyle && known?.reference.id === reference.id && known.reference.version === reference.version && isTemplate(known))
     return { ...deck, style: knownStyle };
-  const record = await readArtifact<ReviewedStyle>(scope, reference.id, reference.version, signal);
 
-  return { ...deck, style: reviewedStyleToStyle(record.content, false, record.importWarnings) };
+  try {
+    const record = await readArtifact<ReviewedStyle>(scope, reference.id, reference.version, signal);
+
+    return { ...deck, style: reviewedStyleToStyle(record.content, false, record.importWarnings) };
+  } catch (error) {
+    if (aborted(error, signal)) throw error;
+    // The slides are finished and their scene has all that they show. Only the settings need more of the template.
+    return deck;
+  }
 }
 
 /** The panel closed or the signed-in session ended, so the caller must stop. */
