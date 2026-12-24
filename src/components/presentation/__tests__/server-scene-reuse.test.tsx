@@ -114,7 +114,7 @@ test('reopening a template deck restores the exact saved style version and layou
     if (config.url?.endsWith('/scene')) return { status: 200, data: { code: 0, data: { ...scene, style: reference } }, headers: {} };
     if (config.url?.endsWith('/artifacts/saved-style')) {
       expect(config.params).toEqual({ version: 2 });
-      return { status: 200, data: { code: 0, data: { ...artifact, id: reference.id, version: 2, content: style } }, headers: {} };
+      return { status: 200, data: { code: 0, data: { ...artifact, id: reference.id, version: 2, content: style, importWarnings: ['A video was left out.'] } }, headers: {} };
     }
 
     return route(config);
@@ -123,6 +123,7 @@ test('reopening a template deck restores the exact saved style version and layou
 
   expect(deck.style.serverStyle).toEqual(style);
   expect(deck.style.serverVersion).toBe(2);
+  expect(deck.style.compatibilityWarnings).toEqual(['A video was left out.']);
   expect(sceneReads()).toHaveLength(1);
   expect(assetReads()).toHaveLength(0);
 });

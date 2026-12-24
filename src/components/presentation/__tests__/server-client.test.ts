@@ -669,12 +669,13 @@ test('saved template catalog follows every cursor and preserves review state and
     .mockResolvedValueOnce(response({ items: [{ id, version: 2 }], nextCursor: 'next-page' }))
     .mockResolvedValueOnce(response({ ...artifact, origin: 'reviewed_style', content: { ...reviewed, reference: { id, version: 2 } } }))
     .mockResolvedValueOnce(response({ items: [{ id: 'unfinished', version: 1 }], nextCursor: null }))
-    .mockResolvedValueOnce(response({ ...artifact, origin: 'template', content: { ...reviewed, reference: { id: 'unfinished', version: 1 } } }));
+    .mockResolvedValueOnce(response({ ...artifact, origin: 'template', importWarnings: ['A video was left out.'], content: { ...reviewed, reference: { id: 'unfinished', version: 1 } } }));
   const { styles } = await listStyles(scope);
 
-  expect(styles.map(({ id, serverVersion, requiresReview }) => ({ id, serverVersion, requiresReview }))).toEqual([
-    { id, serverVersion: 2, requiresReview: false },
-    { id: 'unfinished', serverVersion: 1, requiresReview: true },
+  // An older server does not send the notes of an import again.
+  expect(styles.map(({ id, serverVersion, requiresReview, compatibilityWarnings }) => ({ id, serverVersion, requiresReview, compatibilityWarnings }))).toEqual([
+    { id, serverVersion: 2, requiresReview: false, compatibilityWarnings: [] },
+    { id: 'unfinished', serverVersion: 1, requiresReview: true, compatibilityWarnings: ['A video was left out.'] },
   ]);
   expect(mockRequest.mock.calls[2][0].params).toMatchObject({ after: 'next-page' });
   expect(generationRequest({ scope, task: 'slides', source: sourceToSnapshot(source), options, style: styles[0] }, id).style)

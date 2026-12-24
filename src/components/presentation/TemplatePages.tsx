@@ -10,8 +10,8 @@ const PAGES = ['opening', 'content', 'closing'] as const;
 const pictureKey = ({ assetId, revision }: TemplatePicture) => `${assetId}:${revision}`;
 
 /**
- * The pages of a template on which new slides are designed. Give it the id of the template as `key`: the next version of
- * a template has the same pictures, so its analysis and its review do not read them again.
+ * The pages of a template on which new slides are designed. Mount it anew for another template. The next version of the
+ * same one has the same pictures, so its analysis and its review do not read them again.
  */
 export default function TemplatePages({ workspaceId, reference, look }: {
   workspaceId: string;

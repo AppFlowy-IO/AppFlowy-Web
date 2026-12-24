@@ -307,6 +307,32 @@ test.each([
   expect([color, background, textColor].map((value) => value.toLowerCase())).toEqual(colors);
 });
 
+describe('import notes', () => {
+  const general = 'Font files are not embedded; unavailable fonts require a reviewed fallback.';
+  const loss = 'Slide 3 animations, transitions or active media are not preserved.';
+  const notes = () => screen.getByText('Import notes').closest('details')!;
+
+  test('open by themselves for a new template that lost something, until it is approved', async () => {
+    const upload = { ...pending, compatibilityWarnings: [general, loss] };
+
+    jest.mocked(reviewPresentationTemplate).mockResolvedValueOnce({ ...upload, requiresReview: false, reviewed: true });
+    render(<Setup styles={[upload]} />);
+    choose(upload.id);
+    await settle();
+    expect(notes().open).toBe(true);
+    expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([general, loss]);
+    fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
+    await settle();
+    expect(notes().open).toBe(false);
+  });
+
+  test('stay closed when they only say what is true for every file', async () => {
+    render(<Setup initialStyle={{ ...pending, compatibilityWarnings: [general] }} />);
+    await settle();
+    expect(notes().open).toBe(false);
+  });
+});
+
 describe('the pages of a template', () => {
   const version = (style: PresentationStyle, number: number, look = templateLook) =>
     ({ ...style, serverVersion: number, serverStyle: { ...style.serverStyle!, look, reference: { id: style.id, version: number } } });

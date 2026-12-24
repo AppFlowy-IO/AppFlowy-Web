@@ -62,9 +62,9 @@ async function restoreDeckStyle(scope: PresentationScope, deck: SavedDeck, known
 
   if (knownStyle && known?.reference.id === reference.id && known.reference.version === reference.version && isTemplate(known))
     return { ...deck, style: knownStyle };
-  const style = reviewedStyleToStyle((await readArtifact<ReviewedStyle>(scope, reference.id, reference.version, signal)).content);
+  const record = await readArtifact<ReviewedStyle>(scope, reference.id, reference.version, signal);
 
-  return { ...deck, style };
+  return { ...deck, style: reviewedStyleToStyle(record.content, false, record.importWarnings) };
 }
 
 /** The panel closed or the signed-in session ended, so the caller must stop. */
@@ -124,7 +124,7 @@ export async function listStyles(
         try {
           const record = await readArtifact<ReviewedStyle>(scope, item.id, item.version, signal);
 
-          return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', [], record.company ?? item.company);
+          return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', record.importWarnings, record.company ?? item.company);
         } catch (error) {
           if (aborted(error, signal)) throw error;
           unreadable = true;

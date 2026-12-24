@@ -47,6 +47,12 @@ const TEMPLATE_COLORS = [
   { key: 'textColor', label: 'text', name: 'textColor', role: 'ink', neutral: '#20242B', onPicture: false },
 ] as const;
 
+/** The server says this about every file. Any other note names something that the file lost. */
+const GENERAL_NOTES = [
+  'Font files are not embedded; unavailable fonts require a reviewed fallback.',
+  'Imported text is reference content, not evidence for new claims. Review detected tokens, artwork and text slots before saving.',
+];
+
 /**
  * A file can leave its colors open, and the server saves no template without them. The form then shows the color of the
  * content page, or a neutral one, and saves what it shows.
@@ -394,6 +400,7 @@ export default function SlideGenerationSetup({
   const template = draft ?? (style.templateName ? style : undefined);
   const review = template && withColors(template);
   const look = review?.serverStyle?.look;
+  const notes = review?.compatibilityWarnings ?? [];
   const samples = review?.serverStyle?.templateSlides ?? [];
   // The server skips a sample slide without a title as well.
   const sequence = samples.filter(({ title }) => title.trim());
@@ -563,7 +570,7 @@ export default function SlideGenerationSetup({
                 </p>
               )}
               {review && (
-                <div className='ps-ppt-template-review'>
+                <div key={review.id} className='ps-ppt-template-review'>
                   <div className='ps-inline ps-between'>
                     <strong>{review.templateName}</strong>
                     <AppTooltip delayDuration={500}>
@@ -584,7 +591,7 @@ export default function SlideGenerationSetup({
                     )}
                   </p>
                   {look && scope && review.serverStyle && (
-                    <TemplatePages key={review.id} workspaceId={scope.workspaceId} reference={review.serverStyle.reference} look={look} />
+                    <TemplatePages workspaceId={scope.workspaceId} reference={review.serverStyle.reference} look={look} />
                   )}
                   {analyzingTemplate && <p role='status' className='ps-muted'>{t('presentation.template.analyzing')}</p>}
                   {review.serverStyle?.analysis && (
@@ -679,13 +686,15 @@ export default function SlideGenerationSetup({
                       </ol>
                     </details>
                   )}
-                  {!!review.compatibilityWarnings?.length && (
-                    <details>
+                  {!!notes.length && (
+                    <details open={!!review.requiresReview && notes.some((note) => !GENERAL_NOTES.includes(note))}>
                       <summary>{t('presentation.template.notes')}</summary>
-                      {review.compatibilityWarnings.map((w) => (
-                        <p key={w}>{w}</p>
-                      ))}
-                      </details>
+                      <ul>
+                        {notes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    </details>
                   )}
                   {needsReview && (
                     <Button

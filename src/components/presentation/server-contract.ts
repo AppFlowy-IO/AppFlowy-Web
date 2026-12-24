@@ -148,6 +148,8 @@ export interface JobStatus {
 export interface MindMapStyle { structure: 'right-facing' | 'left-facing' | 'two-sided' | 'top-down'; branchLine: 'rounded' | 'curved'; }
 export interface Artifact<T = ServerSlidePlan | MindMap | ReviewedStyle> {
   company?: boolean;
+  /** What the import of a template could not keep. An older server sends it only in the answer to the upload. */
+  importWarnings?: string[];
   id: string; workspaceId: string; version: number; content: T; resultHash: string; sourceRevision: string | null;
   /** Native source versions captured by the AI, also present on its later style edits. */
   mapContentRevisions?: SourceEnvelope['dependencyRevisions'];
