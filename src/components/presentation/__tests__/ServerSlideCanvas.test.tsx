@@ -110,6 +110,15 @@ test('renders saved geometry and shares one authorized image read across preview
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
 });
 
+test.each([[undefined, 'left'], ['center', 'center'], ['right', 'right']] as const)('draws a text with the alignment %s at the %s', async (align, side) => {
+  const [title] = scene.slides[0].elements;
+
+  jest.mocked(getArtifactScene).mockResolvedValue({ ...scene, slides: [{ ...scene.slides[0], elements: [{ ...title, align }] }] } as DeckScene);
+  render(<Preview />);
+  // The slide and its thumbnail, which the presenter and the history draw in the same way.
+  expect((await screen.findAllByText('Server title')).map((text) => text.style.textAlign)).toEqual([side, side]);
+});
+
 test('a screen reader gets each slide as a named group with its title as a heading', async () => {
   const [title] = scene.slides[0].elements;
   const table = { id: 'table', kind: 'table', bounds: title.bounds, columns: ['Region'], rows: [['North']], accent: '112233', color: '112233', font: 'Arial' };
