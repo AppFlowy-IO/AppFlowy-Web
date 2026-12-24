@@ -8,14 +8,12 @@ import { test, expect } from '@playwright/test';
 import {
   AddPageSelectors,
   DatabaseGridSelectors,
-  EditorSelectors,
   ModalSelectors,
-  SlashCommandSelectors,
 } from '../../../support/selectors';
 import { generateRandomEmail } from '../../../support/test-config';
 import { setDesktopReminderHistory } from '../../../support/auth-utils';
 import { signInAndWaitForApp } from '../../../support/auth-flow-helpers';
-import { getSlashMenuItemName } from '../../../support/i18n-constants';
+import { selectLinkedGridInEmptyDocument } from '../../../support/database-ui-helpers';
 
 test.describe('Embedded Database - Slash Menu Creation', () => {
   test.beforeEach(async ({ page }) => {
@@ -64,19 +62,8 @@ test.describe('Embedded Database - Slash Menu Creation', () => {
       await page.waitForTimeout(3000);
     }
 
-    // Wait for editor to be available
-    await expect(EditorSelectors.firstEditor(page)).toBeVisible({ timeout: 15000 });
-
     await setDesktopReminderHistory(page, 'fresh');
-
-    // Open slash menu
-    await EditorSelectors.firstEditor(page).click({ force: true });
-    await page.keyboard.type('/');
-    await page.waitForTimeout(500);
-
-    // Select Linked Grid option
-    await expect(SlashCommandSelectors.slashPanel(page)).toBeVisible();
-    await SlashCommandSelectors.slashMenuItem(page, getSlashMenuItemName('linkedGrid')).first().click({ force: true });
+    await selectLinkedGridInEmptyDocument(page);
     await page.waitForTimeout(1000);
 
     const reminder = page.getByRole('dialog', { name: 'Update AppFlowy Desktop to see all rows' });

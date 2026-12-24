@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 
 import { DatabaseContextState } from '@/application/database-yjs';
 import { publishedDatabasePayload } from '@/application/publish-snapshot/__fixtures__/published-page-snapshots';
@@ -107,6 +107,61 @@ describe('DatabaseContent', () => {
         variant: UIVariant.Publish,
       })
     );
+  });
+
+  it('unmounts loaded embedded data on revocation and remounts only when granted again', () => {
+    const snapshot = normalizePublishedPageSnapshot(publishedDatabasePayload);
+
+    if (snapshot.kind !== 'database') throw new Error('Expected database snapshot');
+    const { doc } = createDatabaseYjsRenderDocsFromSnapshot(snapshot);
+    const props: ComponentProps<typeof DatabaseContent> = {
+      baseViewId: snapshot.view.viewId,
+      selectedViewId: snapshot.database.activeViewId,
+      hasDatabase: true,
+      notFound: false,
+      deletionStatus: 'none',
+      paddingStart: 0,
+      paddingEnd: 0,
+      width: 800,
+      doc,
+      workspaceId: 'workspace-id',
+      onOpenRowPage: jest.fn(),
+      loadViewMeta: jest.fn(),
+      databaseName: 'Hiring',
+      visibleViewIds: snapshot.database.visibleViewIds,
+      onChangeView: jest.fn(),
+      context: { variant: UIVariant.App } as DatabaseContextState,
+      databaseReadOnly: true,
+      databaseCanWrite: false,
+      databaseCanShare: false,
+    };
+    const { queryByTestId, getByText, rerender } = render(<DatabaseContent {...props} />);
+
+    expect(queryByTestId('database')).toBeTruthy();
+    rerender(<DatabaseContent {...props} access={{ settled: false, canRead: false }} />);
+    expect(queryByTestId('database')).toBeNull();
+    const retryPermission = jest.fn();
+
+    rerender(<DatabaseContent {...props} access={{ settled: false, canRead: false, retryPermission }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/Could not check access/)).toBeTruthy();
+    fireEvent.click(getByText('Retry'));
+    expect(retryPermission).toHaveBeenCalledTimes(1);
+    rerender(<DatabaseContent {...props} access={{ settled: true, canRead: false }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/permission to view/)).toBeTruthy();
+    // The permissions endpoint also fails when the source no longer exists.
+    rerender(<DatabaseContent {...props} notFound deletionStatus='deleted' access={{ settled: true, canRead: false }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/permanently deleted/)).toBeTruthy();
+    rerender(<DatabaseContent {...props} notFound deletionStatus='inTrash' access={{ settled: false, retryPermission }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/in Trash/)).toBeTruthy();
+    rerender(<DatabaseContent {...props} noAccess />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/permission to view/)).toBeTruthy();
+    rerender(<DatabaseContent {...props} access={{ settled: true, canRead: true }} />);
+    expect(queryByTestId('database')).toBeTruthy();
   });
 
   it('shows a no-access message instead of the generic error for permission failures', () => {

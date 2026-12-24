@@ -273,7 +273,9 @@ describe('saved formula result cache', () => {
     const f = fixture('prop("input")', FieldType.Number, '$1,234.50');
 
     f.cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
-    expect(f.evaluate().rawNumeric).toBe(1);
+    // A display format change invalidates the cache without changing the amount.
+    expect(f.evaluate().rawNumeric).toBe(1234.5);
+    expect(evaluateAst).toHaveBeenCalledTimes(1);
     option(f.fields.get('input')!, FieldType.Number).set('format', NumberFormat.USD);
     expect(f.evaluate().rawNumeric).toBe(1234.5);
     expect(f.evaluate().rawNumeric).toBe(1234.5);

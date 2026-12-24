@@ -558,6 +558,8 @@ export function useUpdateStartEndTimeCells() {
           return;
         }
 
+        let completed = true;
+
         runDatabaseHistoryGroup(() => {
           updates.forEach((update) => {
             const { rowId, fieldId, startTimestamp, endTimestamp, isAllDay } = update;
@@ -597,8 +599,10 @@ export function useUpdateStartEndTimeCells() {
               }
             );
             if (written) markCellLocalMutation?.(rowId, fieldId);
+            else completed = false;
           });
         }, historyOptions?.historyGroup);
+        return completed;
       } catch (error) {
         Log.error('[useUpdateStartEndTimeCells] failed to update date cells', { error });
       }

@@ -9,7 +9,7 @@ import { calendarEventCompletionTime } from './event/eventAppearance';
 
 export function useFullCalendarSetup(newEventRowIds: Set<string>, openEventRowId: string | null, updateEventRowIds: Set<string>, currentView: CalendarViewType) {
   const layoutSetting = useCalendarLayoutSetting();
-  const { events, emptyEvents, loading } = useCalendarEventsSelector();
+  const { events, emptyEvents, loading, failed, retry } = useCalendarEventsSelector();
 
   // Convert events to FullCalendar format
   const fullCalendarEvents = useMemo(() => {
@@ -65,6 +65,8 @@ export function useFullCalendarSetup(newEventRowIds: Set<string>, openEventRowId
     emptyEvents,
     /** Rows are still being read: the month is not the result yet. */
     loading,
+    failed,
+    retry,
     firstDayOfWeek: layoutSetting?.firstDayOfWeek || 0,
   };
 }

@@ -1,14 +1,29 @@
 import { Page, APIRequestContext, expect } from '@playwright/test';
 import {
   AddPageSelectors,
+  BlockSelectors,
+  SlashCommandSelectors,
   DatabaseGridSelectors,
   BoardSelectors,
   FieldType,
   PropertyMenuSelectors,
   GridFieldSelectors,
 } from './selectors';
+import { getSlashMenuItemName } from './i18n-constants';
 import { signInAndWaitForApp } from './auth-flow-helpers';
 import { expectViewCreationAvailable } from './view-creation-availability';
+
+export async function selectLinkedGridInEmptyDocument(page: Page): Promise<void> {
+  const editor = page.getByTestId('editor-content').last();
+  const paragraph = editor.locator(BlockSelectors.blockSelector('paragraph')).first();
+
+  // The center of an empty editor can sit underneath the Present toolbar.
+  await paragraph.click({ position: { x: 12, y: 10 } });
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('/');
+  await expect(SlashCommandSelectors.slashPanel(page)).toBeVisible();
+  await SlashCommandSelectors.slashMenuItem(page, getSlashMenuItemName('linkedGrid')).first().click();
+}
 
 export type DatabaseViewType = 'Grid' | 'Board' | 'Calendar' | 'Chart' | 'Form' | 'List' | 'Gallery' | 'Feed' | 'Timeline';
 

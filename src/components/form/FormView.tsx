@@ -126,7 +126,21 @@ export function FormView({
             }
           >
             <Suspense fallback={<FormLoading />}>
-              <FormBody token={token} schema={status.schema} />
+              <FormBody
+                key={token}
+                token={token}
+                schema={status.schema}
+                refreshSchema={async () => {
+                  const latest = await getPublicFormSchema(token);
+
+                  if (latest.kind !== 'active' || JSON.stringify(latest.questions) === JSON.stringify(status.schema.questions)) {
+                    return;
+                  }
+
+                  setStatus((previous) => previous === status ? { kind: 'active', schema: latest } : previous);
+                  return latest;
+                }}
+              />
             </Suspense>
           </ErrorBoundary>
         </div>

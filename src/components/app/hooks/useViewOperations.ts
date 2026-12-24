@@ -49,11 +49,12 @@ export function getViewReadOnlyStatus(
   viewId: string,
   outline?: View[],
   fallbackView?: View | null,
-  permission?: ViewObjectCapabilities
+  permission?: ViewObjectCapabilities,
+  surface: 'editor' | 'calendar' = 'editor'
 ) {
-  const isMobile = getPlatform().isMobile;
-
-  if (isMobile) return true; // Mobile has highest priority - always readonly
+  // Only the touch calendar has mobile write controls. Require an explicit
+  // permission and keep both the direct-URL and outline lock checks below.
+  if (getPlatform().isMobile && (surface !== 'calendar' || !permission?.can_write)) return true;
 
   // Lock check uses the resolved view first, falling back to the outline so
   // direct-URL loads (before outline arrives) still honor the lock.
@@ -198,14 +199,6 @@ export function useViewOperations({
     currentWorkspaceId,
     loadDatabaseRelations,
   });
-
-  // Check if view should be readonly based on access permissions
-  const getViewReadOnlyStatusFromOutline = useCallback(
-    (viewId: string, outline?: View[], fallbackView?: View | null, permission?: ViewObjectCapabilities) => {
-      return getViewReadOnlyStatus(viewId, outline, fallbackView, permission);
-    },
-    []
-  );
 
   /**
    * Load view document WITHOUT binding sync.
@@ -595,7 +588,7 @@ export function useViewOperations({
     awarenessMap,
     getDatabaseIdForViewId,
     getViewIdFromDatabaseId,
-    getViewReadOnlyStatus: getViewReadOnlyStatusFromOutline,
+    getViewReadOnlyStatus,
     getCollabHistory,
     previewCollabVersion,
   };

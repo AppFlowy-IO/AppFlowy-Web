@@ -54,6 +54,24 @@ function createFixture(fieldIds: readonly string[]) {
 }
 
 describe('Form writer database history', () => {
+  it('preserves field and option identities across rule edits, undo and redo', () => {
+    const { databaseDoc, view } = createFixture(['track', 'repository']);
+    const writer = createFormWriter(view);
+    const history = getOrCreateDatabaseHistoryManager(databaseDoc);
+    const rule = { mode: 'any' as const, conditions: [{ question_id: 'track', operator: 'equals' as const, option_id: 'eng' }] };
+    const readRule = () => readFormLayoutSnapshot(view).questions[1].showWhen;
+
+    writer.setShowWhen('repository', rule);
+    expect(readRule()).toEqual(rule);
+    history.undo();
+    expect(readRule()).toBeUndefined();
+    history.redo();
+    expect(readRule()).toEqual(rule);
+    writer.setShowWhen('repository');
+    expect(readRule()).toBeUndefined();
+    databaseDoc.destroy();
+  });
+
   it('undoes and redoes question add, remove, and reorder actions', () => {
     const { databaseDoc, view } = createFixture(['field-a', 'field-b', 'field-c']);
     const writer = createFormWriter(view);

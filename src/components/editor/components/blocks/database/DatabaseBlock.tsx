@@ -1,12 +1,12 @@
 import CircularProgress from '@mui/material/CircularProgress';
-import { forwardRef, memo, useContext, useCallback, useEffect, useRef, useState, type ForwardedRef } from 'react';
+import { forwardRef, memo, useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Transforms } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
 import { getDatabaseLayoutFromBlockType } from '@/application/database-block';
 import { DatabaseContextState, useDatabaseContextOptional } from '@/application/database-yjs';
-import { UIVariant, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { type LinkedDatabaseSource, UIVariant, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { useEmbeddedVisibleViewIds } from '@/components/database/hooks';
 import {
   persistRecoveredDatabaseViewId,
@@ -18,6 +18,7 @@ import { Log } from '@/utils/log';
 
 import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
 import { DraftDatabaseBlock } from '@/components/database/components/template/DraftDatabaseBlock';
+import { DatabaseSources } from './components/DatabaseSources';
 import { DatabaseContent } from './components/DatabaseContent';
 import { useDatabaseDeletionStatus } from './hooks/useDatabaseDeletionStatus';
 import { useDocumentLoader } from './hooks/useDocumentLoader';
@@ -63,18 +64,20 @@ function DatabasePlaceholder({ kind }: { kind: DatabasePlaceholderKind }) {
   );
 }
 
-type DatabaseBlockBodyProps = EditorElementProps<DatabaseNode> & {
+type DatabaseBlockBodyProps = {
+  node: DatabaseNode;
   editor: ReactEditor;
-  forwardedRef: ForwardedRef<HTMLDivElement>;
+  source?: LinkedDatabaseSource;
   readOnly: boolean;
 };
 
-function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...attributes }: DatabaseBlockBodyProps) {
-  const persistedViewIds = getViewIds(node.data);
-  const legacyTabs = hasLegacyTabMembership(node.data);
+function DatabaseBlockBody({ node, editor, source, readOnly }: DatabaseBlockBodyProps) {
+  const data = source ?? node.data;
+  const persistedViewIds = getViewIds(data);
+  const legacyTabs = hasLegacyTabMembership(data);
   const persistedViewId = persistedViewIds[0] ?? '';
   const parentViewId = typeof node.data?.parent_id === 'string' ? node.data.parent_id : '';
-  const databaseId = typeof node.data?.database_id === 'string' ? node.data.database_id : undefined;
+  const databaseId = typeof data.database_id === 'string' ? data.database_id : undefined;
   const preferredLayout = getDatabaseLayoutFromBlockType(node.type);
   const context = useEditorContext();
   const hostDatabase = useDatabaseContextOptional();
@@ -242,8 +245,8 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
     (currentViewIds: string[]) => {
       if (readOnly) return false;
 
-      const existingViewIds = getViewIds(node.data);
-      const updatedData = replaceViewIds(node.data, currentViewIds);
+      const existingViewIds = getViewIds(data);
+      const updatedData = replaceViewIds(data, currentViewIds);
       const nextViewIds = getViewIds(updatedData);
 
       // Find new view IDs (additions)
@@ -256,7 +259,7 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
         existingViewIds.some((viewId, index) => viewId !== nextViewIds[index]);
 
       // Deleting the last nested tab leaves the same primary ID but still needs an explicit one-tab list.
-      if (!orderChanged && !hasLegacyTabMembership(node.data)) return true;
+      if (!orderChanged && !hasLegacyTabMembership(data)) return true;
 
       Log.debug('[DatabaseBlock] View IDs changed', {
         addedViewIds,
@@ -269,14 +272,20 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
       try {
         const path = ReactEditor.findPath(editor, node as unknown as Element);
 
-        Transforms.setNodes(editor, { data: updatedData }, { at: path });
+        const next = source ? {
+          ...node.data,
+          linked_sources: node.data.linked_sources?.map((entry) =>
+            entry === source ? { ...source, view_ids: nextViewIds } : entry),
+        } : updatedData;
+
+        Transforms.setNodes(editor, { data: next }, { at: path });
         return true;
       } catch (e) {
         console.error('[DatabaseBlock] Error updating view_ids:', e);
         return false;
       }
     },
-    [editor, node, readOnly]
+    [editor, node, readOnly, data, source]
   );
 
   useEffect(() => {
@@ -360,10 +369,6 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
   }, [doc, viewId]);
 
   return (
-    <div {...attributes} contentEditable={readOnly ? false : undefined} className='relative w-full cursor-pointer'>
-      <div ref={forwardedRef} className='absolute left-0 top-0 h-full w-full caret-transparent'>
-        {children}
-      </div>
       <div
         contentEditable={false}
         ref={containerRef}
@@ -376,14 +381,16 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
           inheritedReadOnly={readOnly}
           publishCanWrite={context.canWrite}
           publishCanShare={context.canShare}
+          permissionOptions={{ allowCachedPermission: !source, eventEmitter: context.eventEmitter }}
         >
-          {(databasePermissions) => (
+          {(databasePermissions, access) => (
             <DatabaseContent
               baseViewId={viewId}
               selectedViewId={selectedViewId}
               hasDatabase={hasDatabase}
               notFound={notFound}
               noAccess={noAccess}
+              access={access}
               deletionStatus={effectiveDeletionStatus}
               paddingStart={paddingStart}
               paddingEnd={paddingEnd}
@@ -410,6 +417,13 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
               }}
               databaseReadOnly={databasePermissions.readOnly}
               databaseCanWrite={databasePermissions.canWrite}
+              canEditMobileCalendar={
+                context.canEditMobileCalendar &&
+                !!viewMeta &&
+                !viewMeta.is_locked &&
+                !viewMeta.children?.find((view) => view.view_id === selectedViewId)?.is_locked &&
+                !editor.isElementReadOnly(node as unknown as Element)
+              }
               databaseCanShare={databasePermissions.canShare}
               // EditorContextState shares common fields with DatabaseContextState but not all
               // The missing fields (databaseDoc, databasePageId, activeViewId, rowMap) are
@@ -419,7 +433,6 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
           )}
         </EmbeddedDatabasePermissionsResolver>
       </div>
-    </div>
   );
 }
 
@@ -459,9 +472,22 @@ export const DatabaseBlock = memo(
     }
 
     return (
-      <DatabaseBlockBody {...attributes} node={node} editor={editor} forwardedRef={ref} readOnly={readOnly}>
-        {children}
-      </DatabaseBlockBody>
+      <div {...attributes} contentEditable={readOnly ? false : undefined} className='relative w-full cursor-pointer'>
+        <div ref={ref} className='absolute left-0 top-0 h-full w-full caret-transparent'>
+          {children}
+        </div>
+        <DatabaseSources key={node.blockId} node={node} readOnly={readOnly}>
+          {(source) => (
+            <DatabaseBlockBody
+              key={source?.database_id ?? node.data.database_id}
+              node={node}
+              editor={editor}
+              readOnly={readOnly}
+              source={source}
+            />
+          )}
+        </DatabaseSources>
+      </div>
     );
   }),
   (prevProps, nextProps) => {
@@ -475,6 +501,7 @@ export const DatabaseBlock = memo(
     const nextPlaceholderKind = getDatabasePlaceholderKind(nextProps.node.data);
 
     return (
+      prevProps.node.data.linked_sources === nextProps.node.data.linked_sources &&
       prevDatabaseId === nextDatabaseId &&
       prevParentViewId === nextParentViewId &&
       prevPlaceholderKind === nextPlaceholderKind &&

@@ -428,6 +428,8 @@ export interface Database2Props {
   canComment?: boolean;
   /** Canonical server write permission for row-document comment anchors. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server permission to change sharing and public Form access. */
   canShare?: boolean;
   createRow?: CreateRow;
@@ -2471,11 +2473,13 @@ function Database(props: Database2Props) {
       databasePageId,
       activeViewId,
       tabStructureReadOnly: props.tabStructureReadOnly,
+      canEditMobileCalendar: props.canEditMobileCalendar && !rowId && !localPreview && props.variant !== UIVariant.Publish,
       rowMap,
       ensureRow: rowId ? ensurePageRow : ensureRow,
       isDatabaseRowPage: !!rowId,
     };
-  }, [sharedContextProps, doc, databasePageId, activeViewId, props.tabStructureReadOnly, rowMap, rowId, ensurePageRow, ensureRow]);
+  }, [sharedContextProps, doc, databasePageId, activeViewId, props.tabStructureReadOnly,
+    props.canEditMobileCalendar, localPreview, props.variant, rowMap, rowId, ensurePageRow, ensureRow]);
 
   usePublishMountedDatabase(mainContextValue, databaseName, props.shareResources);
 

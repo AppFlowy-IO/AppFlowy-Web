@@ -345,7 +345,15 @@ export interface TableCellBlockData extends BlockData {
   colBackgroundColor: string;
 }
 
+// Each linked source owns its embedded views. Keep the original view_ids
+// single-source for clients which only understand one database per block.
+export interface LinkedDatabaseSource {
+  database_id: string;
+  view_ids: string[];
+}
+
 export interface DatabaseNodeData extends BlockData {
+  linked_sources?: LinkedDatabaseSource[];
   view_id?: ViewId;
   view_ids?: ViewId[];
   parent_id?: ViewId;
@@ -2121,6 +2129,9 @@ export interface SpaceInfo {
  * Used to track database container views and their children.
  */
 export interface DatabaseViewExtra {
+  /** Database heading mentions. The envelope is valid only while its text matches the page name. */
+  title_rich_text?: string;
+
   /** The database_id that this view is linked to. */
   database_id?: string;
 
@@ -2557,6 +2568,8 @@ export interface ViewComponentProps {
   canComment?: boolean;
   /** Canonical server write permission, independent from locks/mobile UI. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission. Never infer this from editability. */
   canShare?: boolean;
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;
