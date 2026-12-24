@@ -209,6 +209,49 @@ async function uploadForReview(page: Page) {
   return { select, approve };
 }
 
+test('a refused file and a refused review say why where the member is looking', async ({ page }) => {
+  // A laptop, on which the settings with a template are longer than the dialog.
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const { errors } = await openTemplateSetup(page, false);
+  const refuseOnce = (endpoint: string, reason: string) => page.route(`**/api/presentation/workspace/${endpoint}*`,
+    (route) => route.fulfill({ status: 400, json: { code: 1008, reason } }), { times: 1 });
+
+  await refuseOnce('template', 'PRESENTATION_FILE_INVALID');
+  await page.getByRole('button', { name: 'Import template', exact: true }).click();
+  await page.getByLabel('Import presentation template', { exact: true }).setInputFiles(
+    path.resolve('playwright/live-presentation/fixtures', fileName)
+  );
+  await expect(page.getByText('We couldn’t import this template.')).toBeInViewport({ ratio: 1 });
+
+  const { approve } = await uploadForReview(page);
+  const place = () => approve.evaluate((button) => button.getBoundingClientRect().top);
+
+  await refuseOnce(review, 'INVALID_STYLE_COLOR');
+  await approve.scrollIntoViewIfNeeded();
+  const before = await place();
+
+  await approve.click();
+  await expect(page.getByText('We couldn’t save this template.')).toBeInViewport({ ratio: 1 });
+  expect(await place()).toBe(before);
+  expect(errors).toEqual([]);
+});
+
+test('a question of the AI does not throw the member back to the top of the settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await openTemplateSetup(page, false);
+  const { approve } = await uploadForReview(page);
+  const question = 'What should the audience decide?';
+
+  await approve.click();
+  await expect(approve).toHaveCount(0);
+  await page.route('**/api/presentation/workspace/slides/assess*', (route) => route.fulfill({ json: { code: 0, data: {
+    assessment: { condition: 'ambiguous', question, recommendedSlideCount: 1 }, sourceRevision: 'source-v1', promptBundleVersion: 'fixture', coverage: [],
+  } } }));
+  await page.getByRole('textbox', { name: 'Additional instructions' }).scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Generate presentation', exact: true }).click();
+  await expect(page.getByText(question)).toBeInViewport({ ratio: 1 });
+});
+
 test('reselecting Import template keeps the edited review draft', async ({ page }) => {
   const { requests, generated } = await openTemplateSetup(page, false);
   const { select, approve } = await uploadForReview(page);

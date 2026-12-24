@@ -2056,6 +2056,9 @@
 .ps-ppt-setup-footer {
   @apply flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border-primary px-8 py-4;
 }
+.ps-ppt-setup-footer .ps-notice {
+  @apply m-0;
+}
 .ps-root .ps-ppt-setup-progress {
   @apply m-0 flex min-h-5 min-w-0 flex-1 items-start gap-2 text-sm text-text-secondary;
 }
