@@ -135,7 +135,8 @@ export async function listStyles(
           return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', record.importWarnings, record.company ?? item.company);
         } catch (error) {
           if (aborted(error, signal)) throw error;
-          unreadable = true;
+          // Somebody can delete a template after this list was read. Nothing is missing then.
+          if (!isGone(error)) unreadable = true;
           return [];
         }
       }));

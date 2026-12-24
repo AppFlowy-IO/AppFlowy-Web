@@ -90,7 +90,8 @@ reports only to the author. It checks the three newest decks at most.
 One deck or template that cannot be read does not block the panel. Settings open without it, and a
 notice says what is missing and offers **Try again**. That reads the decks and templates once more
 and opens a deck that came back. Otherwise the settings and a template under review stay as they
-are. A failed status, session or catalog read still fails the whole load.
+are. A template that somebody deleted after the list was read is left out without a notice. A failed
+status, session or catalog read still fails the whole load.
 
 Slides also open if only their own template cannot be read. The settings then name the template, and new slides can use
 it, but nothing of it can be edited. A review without its sample slides would remove them from the template. If the

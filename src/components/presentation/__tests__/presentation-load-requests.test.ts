@@ -327,6 +327,19 @@ describe('saved work that cannot be read', () => {
     expect(loaded.styles.map((style) => style.id)).toEqual(['second']);
   });
 
+  // An older server only says that something is missing.
+  test.each(['TEMPLATE_DELETED', 'RESOURCE_NOT_FOUND'])('a template that was deleted since the list was read is not reported (%s)', async (reason) => {
+    const deleted = { status: 404, headers: {}, data: { code: -2, message: reason, reason, retryable: false } };
+    const loaded = await serve({ '/artifacts/first': deleted });
+
+    expect(loaded).toMatchObject({ deck: { id: 'deck' }, unreadable: '' });
+    expect(loaded.styles.map((style) => style.id)).toEqual(['second']);
+    // That does not hide another one that is there and cannot be read.
+    await expect(serve({ '/artifacts/first': unavailable, '/artifacts/second': deleted })).resolves.toMatchObject({
+      styles: [], unreadable: expect.stringContaining('couldn’t load some of your templates'),
+    });
+  });
+
   test('nothing is reported when everything can be read', async () => {
     expect(await serve({})).toMatchObject({ deck: { id: 'deck' }, unreadable: '' });
   });
