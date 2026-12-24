@@ -292,6 +292,9 @@ Cloud fills in its sample slides, and the settings ask to import the file again.
 The notes of an import (`warnings` of the upload, `importWarnings` of a saved style) are open until the template is
 approved, unless they only say what is true for every file. Cloud writes them in English.
 
+Cloud saves no template without its colors and fonts. The form fills in those that the file leaves open, from the
+content page if there is one, so it shows what it saves.
+
 Canonical source references resolve through the server evidence envelope. A historical deck/map whose source envelope cannot be proven to match the open page remains viewable but cannot silently reuse that page's citations or regeneration evidence. The artifact catalog supports a captured source-page filter. Full regeneration after a page edit creates a new deck; targeted slide/story edits still require matching evidence.
 
 Template uploads produce candidates requiring explicit review. Review preserves the imported template geometry, assets and mandatory footer, then saves a new server version. Ordinary generation-setup import/review omits `company` and remains available on Free up to 5 MiB. Settings' company configuration save sends `company: true` to `PUT /styles/{id}/review`; Cloud requires paid access and workspace ownership. `company` is a top-level artifact/catalog flag, not a field inside `ReviewedStyle`. Omitting it on subsequent reviews cannot demote an existing company style; edits remain gated. Owners may delete company styles after downgrade. Existing deck previews never require company-style configuration access. Logo uploads and global workspace-default assignment have no matching operation here.

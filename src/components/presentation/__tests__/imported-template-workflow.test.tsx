@@ -289,22 +289,27 @@ test('names the slides whose order a deck on a similar topic follows', async () 
 });
 
 test.each([
-  ['those of the content page', templateLook, ['#1f5fa8', '#fdfbf7', '#1b2430']],
-  ['neutral ones without pages', undefined, ['#20242b', '#ffffff', '#20242b']],
-])('a file without colors gets %s, and the form shows what it saves', async (_, look, colors) => {
-  const open = { ...pending.serverStyle!.theme, color: '', background: '', textColor: '' };
-  const upload = reviewedStyleToStyle({ ...pending.serverStyle!, look: look && { ...look, content: { ...look.content, art: undefined } }, theme: open }, true);
+  ['those of the content page', templateLook, ['#1f5fa8', '#fdfbf7', '#1b2430', 'Georgia', 'Verdana']],
+  ['neutral ones without pages', undefined, ['#20242b', '#ffffff', '#20242b', 'Arial', 'Arial']],
+])('a file without colors and fonts gets %s, and the form shows what it saves', async (_, look, design) => {
+  const open = { ...pending.serverStyle!.theme, color: '', background: '', textColor: '', font: '', bodyFont: '' };
+  const plain = look && { ...look, content: { ...look.content, art: undefined } };
+  const upload = reviewedStyleToStyle({ ...pending.serverStyle!, look: plain, theme: open }, true);
+  const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name).value;
 
   jest.mocked(reviewPresentationTemplate).mockResolvedValueOnce(saved);
   render(<Setup styles={[upload]} />);
   choose(upload.id);
   await settle();
-  expect(Array.from(document.querySelectorAll<HTMLInputElement>('input[type=color]'), ({ value }) => value)).toEqual(colors);
+  expect([
+    field('Template accent color'), field('Template background color'), field('Template text color'),
+    field('Template heading font'), field('Template body font'),
+  ]).toEqual(design);
   fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
   await settle();
-  const { color, background, textColor } = jest.mocked(reviewPresentationTemplate).mock.calls[0][1].serverStyle!.theme;
+  const { theme: sent } = jest.mocked(reviewPresentationTemplate).mock.calls[0][1].serverStyle!;
 
-  expect([color, background, textColor].map((value) => value.toLowerCase())).toEqual(colors);
+  expect([sent.color.toLowerCase(), sent.background.toLowerCase(), sent.textColor.toLowerCase(), sent.font, sent.bodyFont]).toEqual(design);
 });
 
 test('a template that could not be read can be used or removed, but not saved without its slides', async () => {

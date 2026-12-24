@@ -6,7 +6,7 @@ const dark: TemplatePage['direction'] = {
   paper: '#12243A', ink: '#FFFFFF', accent: '#5FB0F0', tint: '#1E3550', highlight: '#12243A', headingFont: 'Arial', bodyFont: 'Arial',
 };
 const light: TemplatePage['direction'] = {
-  paper: '#FDFBF7', ink: '#1B2430', accent: '#1F5FA8', tint: '#E8EEF5', highlight: '#FFFFFF', headingFont: 'Arial', bodyFont: 'Arial',
+  paper: '#FDFBF7', ink: '#1B2430', accent: '#1F5FA8', tint: '#E8EEF5', highlight: '#FFFFFF', headingFont: 'Georgia', bodyFont: 'Verdana',
 };
 const cover = { assetId: '11111111-1111-4111-8111-111111111111', revision: 'cover' };
 

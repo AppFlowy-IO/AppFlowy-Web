@@ -78,11 +78,30 @@ export function themeToStyle(theme: Theme): PresentationStyle {
   return { ...theme, id: theme.id, company: false, reviewed: true, requiresReview: false };
 }
 
-export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings: string[] = [], company = false): PresentationStyle {
+/**
+ * A file can leave colors and fonts of its theme open, and the server saves no template without them. The form then
+ * starts with those of the content page, or with neutral ones, so it shows what it saves.
+ */
+function completeTheme({ theme, look }: ReviewedStyle): Theme {
+  const page = look?.content.direction;
+
   return {
-    ...themeToStyle(style.theme), id: style.reference.id, version: String(style.reference.version), serverVersion: style.reference.version,
-    serverStyle: style, reviewed: !requiresReview, requiresReview, compatibilityWarnings: warnings,
-    templateName: style.theme.name, company,
+    ...theme,
+    color: theme.color || page?.accent || '#20242B',
+    background: theme.background || page?.paper || '#FFFFFF',
+    textColor: theme.textColor || page?.ink || '#20242B',
+    font: theme.font || page?.headingFont || 'Arial',
+    bodyFont: theme.bodyFont || page?.bodyFont || 'Arial',
+  };
+}
+
+export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings: string[] = [], company = false): PresentationStyle {
+  const theme = completeTheme(style);
+
+  return {
+    ...themeToStyle(theme), id: style.reference.id, version: String(style.reference.version), serverVersion: style.reference.version,
+    serverStyle: { ...style, theme }, reviewed: !requiresReview, requiresReview, compatibilityWarnings: warnings,
+    templateName: theme.name, company,
     // Server geometry is rendered through the scene endpoint, never as caller-supplied SVG/image URLs.
   };
 }
