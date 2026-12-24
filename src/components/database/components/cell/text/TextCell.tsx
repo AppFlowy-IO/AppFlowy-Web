@@ -11,6 +11,7 @@ import { RichTextCellEditor } from '@/components/database/components/cell/text/r
 import RichTextCellContent from '@/components/database/components/cell/text/rich-text/RichTextCellContent';
 import TextCellEditing from '@/components/database/components/cell/text/TextCellEditing';
 import UrlActions from '@/components/database/components/cell/text/UrlActions';
+import { CellMentionContext, type PendingDate } from '@/components/editor/components/leaf/mention/CellMentionContext';
 import { cn } from '@/lib/utils';
 import { openUrl, processUrl } from '@/utils/url';
 
@@ -74,7 +75,14 @@ export function TextCell({
     }
   }, []);
 
+  const pending = useRef<PendingDate | null>(null);
+  const mentions = useMemo(() => ({
+    pending,
+    edit: !readOnly && !requiresNewerClient && !editsAsPlainText && setEditing ? () => setEditing(true) : undefined,
+  }), [readOnly, requiresNewerClient, editsAsPlainText, setEditing]);
+
   const exitEditing = useCallback(() => {
+    pending.current = null;
     setEditing?.(false);
   }, [setEditing]);
 
@@ -99,7 +107,7 @@ export function TextCell({
   ) : null;
 
   return (
-    <>
+    <CellMentionContext.Provider value={mentions}>
       <div
         ref={ref}
         style={style}
@@ -166,6 +174,6 @@ export function TextCell({
           </div>
         )}
       </div>
-    </>
+    </CellMentionContext.Provider>
   );
 }

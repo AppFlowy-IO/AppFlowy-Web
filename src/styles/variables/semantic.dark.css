@@ -3,7 +3,7 @@
  * AUTO-GENERATED FILE - DO NOT EDIT DIRECTLY
  * 
  * Generated from: semantic.dark.json
- * Generated time: 2026-11-03T14:16:04.880Z
+ * Generated time: 2026-12-23T06:51:39.868Z
  * 
  * To modify these values, edit the source JSON files and run the token conversion script:
  * node scripts/system-token/convert-tokens.cjs
@@ -38,6 +38,7 @@
   --text-featured-on-fill: #e1b3ff;
   --icon-primary: #e4e8f5;
   --icon-secondary: #b5bbd3;
+  --semantic-icon-secondary: #b5bbd3;
   --icon-tertiary: #6f748c;
   --icon-quaternary: #54596e;
   --icon-info-thick: #00b5ff;

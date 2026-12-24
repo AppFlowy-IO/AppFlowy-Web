@@ -133,6 +133,10 @@ function convertToCssVariables (tokens, prefix = '', isDarkTheme = false, source
           css += `  ${variableName}: ${value};\n`;
         } else if (token.$type === 'color') {
           css += `  ${variableName}: ${value};\n`;
+          // Legacy themes override --icon-secondary. Preserve the semantic value for scoped use.
+          if (variableName === '--icon-secondary') {
+            css += `  --semantic-icon-secondary: ${value};\n`;
+          }
         } else {
           css += `  ${variableName}: ${value};\n`;
         }

@@ -7,27 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-import { Banner, getAssetBannerSrc } from './banner';
+import type { Banner } from './banner';
+import { PreviewBanner } from './PreviewBanner';
 import { isInlineAvatar } from './ProfileAvatar';
 import { renderProfileMarkdown } from './profileMarkdown';
-import { useAuthenticatedImage } from './useAuthenticatedImage';
-
-function PreviewBanner({ banner }: { banner: Banner }) {
-  const networkSrc = useAuthenticatedImage(banner.kind === 'network' ? banner.url : undefined);
-
-  if (banner.kind === 'color') {
-    return <div className='h-20 w-full rounded-300' style={{ backgroundColor: banner.color }} />;
-  }
-
-  return (
-    <img
-      src={banner.kind === 'asset' ? getAssetBannerSrc(banner.path) : networkSrc}
-      alt=''
-      draggable={false}
-      className='h-20 w-full rounded-300 object-cover'
-    />
-  );
-}
 
 /**
  * The "Preview" popover: a read-only rendering of how this member's profile card
