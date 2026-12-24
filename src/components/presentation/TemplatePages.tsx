@@ -13,10 +13,12 @@ const pictureKey = ({ assetId, revision }: TemplatePicture) => `${assetId}:${rev
  * The pages of a template on which new slides are designed. Mount it anew for another template. The next version of the
  * same one has the same pictures, so its analysis and its review do not read them again.
  */
-export default function TemplatePages({ workspaceId, reference, look }: {
+export default function TemplatePages({ workspaceId, reference, look, background }: {
   workspaceId: string;
   reference: VersionedId;
   look: TemplateLook;
+  /** The background in the form, which may not be saved yet. */
+  background: string;
 }) {
   const { t } = useTranslation();
   const [first] = useState({ workspaceId, reference, look });
@@ -53,12 +55,14 @@ export default function TemplatePages({ workspaceId, reference, look }: {
       {PAGES.map((page) => {
         const { art, direction } = look[page];
         const url = art && urls[pictureKey(art)];
+        // The server gives a changed background to the same pages. A plain opening page in another color keeps its own one.
+        const isPlain = !art && direction.paper === look.content.direction.paper;
 
         return (
           <figure key={page} className='min-w-0'>
             <div
               className='aspect-video overflow-hidden rounded-200 border border-border-primary'
-              style={{ backgroundColor: direction.paper }}
+              style={{ backgroundColor: isPlain ? background : direction.paper }}
             >
               {url && <img alt='' draggable={false} src={url} className='h-full w-full' />}
             </div>

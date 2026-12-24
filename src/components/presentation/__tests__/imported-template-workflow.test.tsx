@@ -434,6 +434,20 @@ describe('the pages of a template', () => {
     expect(Array.from(document.querySelectorAll('input[type=color]'), (input) => input.getAttribute('aria-label'))).toEqual(colors);
   });
 
+  test('show a changed background before it is saved, unless they have a picture or a color of their own', async () => {
+    const { opening, content } = templateLook;
+    const colors = () => ['Opening', 'Content', 'Closing'].map(color);
+    const style = version(saved, 2, {
+      ...templateLook, opening: { ...opening, art: undefined }, content: { ...content, art: undefined }, closing: content,
+    });
+
+    render(<Setup initialStyle={{ ...style, background: content.direction.paper }} />);
+    await settle();
+    expect(colors()).toEqual([navy, cream, cream]);
+    fireEvent.change(screen.getByLabelText('Template background color'), { target: { value: '#ffe9d6' } });
+    expect(colors()).toEqual([navy, 'rgb(255, 233, 214)', cream]);
+  });
+
   test('are enough for a template without sample slides, which has no order to follow', async () => {
     const style = version(saved, 2);
 

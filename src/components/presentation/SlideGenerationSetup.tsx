@@ -587,7 +587,12 @@ export default function SlideGenerationSetup({
                     {importAgain && <span className='mt-1 block'>{t('presentation.template.importAgain')}</span>}
                   </p>
                   {look && scope && review.serverStyle && (
-                    <TemplatePages workspaceId={scope.workspaceId} reference={review.serverStyle.reference} look={look} />
+                    <TemplatePages
+                      workspaceId={scope.workspaceId}
+                      reference={review.serverStyle.reference}
+                      look={look}
+                      background={review.background}
+                    />
                   )}
                   {analyzingTemplate && <p role='status' className='ps-muted'>{t('presentation.template.analyzing')}</p>}
                   {review.serverStyle?.analysis && (
