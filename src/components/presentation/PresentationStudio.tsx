@@ -217,16 +217,19 @@ export default function PresentationStudio({
   const [mapPresentationOpen, setMapPresentationOpen] = useState(presentMindMap);
   const [stage, setStage] = useState<SlidesStage>(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
   const [storedOptions, setOptions] = useState<GenerationOptions>(DEFAULT_OPTIONS);
-  // Use the same design for setup, source assessment and reuse without rewriting saved decks.
-  const options = useMemo<GenerationOptions>(
-    () =>
-      mode === 'slides' && stage === 'setup' &&
-      (storedOptions.designMode === 'theme' ||
-        (storedOptions.designMode === 'auto' && !!storedOptions.layoutPreference && storedOptions.layoutPreference !== 'auto'))
-        ? { ...storedOptions, designMode: 'auto', layoutPreference: 'auto' }
-        : storedOptions,
-    [mode, stage, storedOptions]
-  );
+  // Keep setup, source assessment and reuse in sync without rewriting saved decks.
+  const options = useMemo<GenerationOptions>(() => {
+    if (mode !== 'slides' || stage !== 'setup') return storedOptions;
+
+    // A saved opt-in must not trigger a search while the control is hidden.
+    const setup = storedOptions.allowWebSearch ? { ...storedOptions, allowWebSearch: false } : storedOptions;
+
+    if (setup.designMode === 'theme' ||
+      (setup.designMode === 'auto' && setup.layoutPreference && setup.layoutPreference !== 'auto'))
+      return { ...setup, designMode: 'auto', layoutPreference: 'auto' };
+
+    return setup;
+  }, [mode, stage, storedOptions]);
   const [style, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
   const preferences = useRef({ options, style });
 

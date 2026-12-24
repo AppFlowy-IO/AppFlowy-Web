@@ -240,7 +240,6 @@ test('AI Slides prepares and analyzes sources only after Generate, then submits 
   await waitFor(() => expect(generate.disabled).toBe(false));
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
-  fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides and a navy background' } });
   await flush();
   expect(requests('POST', '/sources')).toBe(0);
@@ -262,7 +261,7 @@ test('AI Slides prepares and analyzes sources only after Generate, then submits 
   expect(requests('POST', '/slides/assess')).toBe(1);
   const submitted = mockRequest.mock.calls.find(([config]) => config.url.endsWith('/generate'))![0].data;
 
-  expect(submitted.options).toMatchObject({ allowWebSearch: true, instructions: 'Use 4 slides and a navy background', slideCountMode: 'auto', slideCount: null });
+  expect(submitted.options).toMatchObject({ allowWebSearch: false, instructions: 'Use 4 slides and a navy background', slideCountMode: 'auto', slideCount: null });
   expect(submitted.sources).toEqual([{ pageId: 'document', expectedRevision: 'native-document' }]);
   unmount();
 });
