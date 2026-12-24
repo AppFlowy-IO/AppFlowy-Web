@@ -333,13 +333,35 @@ const shapeClips: Partial<Record<Extract<SceneElement, { kind: 'shape' }>['geome
   up_arrow: 'polygon(25% 100%,75% 100%,75% 40%,100% 40%,50% 0,0 40%,25% 40%)',
   right_arrow: 'polygon(0 25%,65% 25%,65% 0,100% 50%,65% 100%,65% 75%,0 75%)',
   left_arrow: 'polygon(100% 25%,35% 25%,35% 0,0 50%,35% 100%,35% 75%,100% 75%)',
-  right_connector: 'polygon(0 33%,85% 33%,85% 0,100% 50%,85% 100%,85% 67%,0 67%)',
-  down_connector: 'polygon(33% 0,67% 0,67% 85%,100% 85%,50% 100%,0 85%,33% 85%)',
   triangle: 'polygon(0 100%,50% 0,100% 100%)',
   diamond: 'polygon(50% 0,100% 50%,50% 100%,0 50%)',
   chevron: 'polygon(0 0,75% 0,100% 50%,75% 100%,0 100%,25% 50%)',
   hexagon: 'polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)',
 };
+
+/**
+ * A line with an arrowhead, as in the server's pictures and in PowerPoint: the head is three strokes
+ * wide and two long, however long the line is.
+ */
+function connectorClip({ width, height }: SceneElement['bounds'], down: boolean) {
+  const [length, thickness] = down ? [height, width] : [width, height];
+  const stroke = Math.min(thickness / 3, length / 4);
+  const neck = length - 2 * stroke;
+  const corners = [[0, -0.5], [neck, -0.5], [neck, -1.5], [length, 0], [neck, 1.5], [neck, 0.5], [0, 0.5]];
+  const points = corners.map(([along, strokes]) => {
+    const point = [along / length, 0.5 + (strokes * stroke) / thickness].map((share) => `${+(share * 100).toFixed(2)}%`);
+
+    return (down ? point.reverse() : point).join(' ');
+  });
+
+  return `polygon(${points.join(',')})`;
+}
+
+function shapeClip({ geometry, bounds }: Extract<SceneElement, { kind: 'shape' }>) {
+  const isDown = geometry === 'down_connector';
+
+  return isDown || geometry === 'right_connector' ? connectorClip(bounds, isDown) : shapeClips[geometry];
+}
 
 type ChartElement = Extract<SceneElement, { kind: 'chart' }>;
 /** `widest` is the width in em of the longest number, which `print` keeps on one line. */
@@ -556,7 +578,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
               style={{
                 ...box,
                 background: rgb(element.fill),
-                clipPath: shapeClips[element.geometry],
+                clipPath: shapeClip(element),
                 border: `1px solid ${rgb(element.line)}`,
                 borderRadius:
                   element.geometry === 'ellipse' ? '50%' : element.geometry === 'rounded_rectangle' ? '1cqw' : 0,
