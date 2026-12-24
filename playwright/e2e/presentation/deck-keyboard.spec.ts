@@ -63,4 +63,6 @@ test('a screen reader hears the new slide in fullscreen, where the controls are 
   await expect(slide.locator('[aria-live="polite"]')).toHaveText('Slide 2 of 3: Research & development');
   await expect(slide.locator('[aria-live="polite"]')).toBeVisible();
   await expect(slide.getByRole('heading', { name: 'Research & development', exact: true })).toBeVisible();
+  // The hairline around a white slide is for the preview.
+  await expect(slide).toHaveCSS('outline-style', 'none');
 });

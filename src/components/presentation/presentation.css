@@ -481,7 +481,9 @@
   color: var(--slide-accent);
   overflow: auto;
   position: relative;
-  border: 1px solid #00000006;
+  /* A hairline for white slides. A border would leave a frame of the plain background around the picture of a page. */
+  outline: 1px solid #00000006;
+  outline-offset: -1px;
 }
 .ps-slide h2 {
   font-size: 4.1cqw;
@@ -2200,7 +2202,7 @@
 .ps-presenter:fullscreen .ps-slide {
   width: min(100vw, calc(100vh * 16 / 9));
   max-height: 100vh;
-  border: 0;
+  outline: 0;
 }
 
 /* The list of the other results gives the focus back to its button, which has to show it. The question before a deletion

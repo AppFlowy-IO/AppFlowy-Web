@@ -227,10 +227,17 @@ async function uploadForReview(page: Page) {
 }
 
 /** The colors that a member sees there, the most used one first. */
-async function colorsOf(target: Locator): Promise<string[]> {
-  const picture = await target.screenshot();
+const colorsOf = async (target: Locator) => colorsIn(target.page(), await target.screenshot());
 
-  return target.page().evaluate(async (png) => {
+/** The colors at the very edge of a slide, on its left side. */
+async function edgeOf(slide: Locator) {
+  const { x, y, height } = (await slide.boundingBox())!;
+
+  return colorsIn(slide.page(), await slide.page().screenshot({ clip: { x: Math.round(x), y: y + 1, width: 1, height: height - 2 } }));
+}
+
+async function colorsIn(page: Page, picture: Buffer): Promise<string[]> {
+  return page.evaluate(async (png) => {
     const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
     const context = new OffscreenCanvas(image.width, image.height).getContext('2d') as OffscreenCanvasRenderingContext2D;
     const uses = new Map<string, number>();
@@ -254,9 +261,10 @@ const pictures = {
   [templateLook.content.art!.assetId]: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mN4cTALAASoAhQmGpZrAAAAAElFTkSuQmCC',
 };
 
-for (const { server, sent, cover, content } of [
-  { server: 'shows the pictures', sent: pictures, cover: '#7a1f3d', content: '#e8c16a' },
-  { server: 'with an older server shows the plain colors', sent: {}, cover: '#12243a', content: '#fdfbf7' },
+// A plain slide has a hairline, so that a white one stands out from the page. A picture reaches the edge.
+for (const { server, sent, cover, edge, content } of [
+  { server: 'shows the pictures', sent: pictures, cover: '#7a1f3d', edge: '#7a1f3d', content: '#e8c16a' },
+  { server: 'with an older server shows the plain colors', sent: {}, cover: '#12243a', edge: '#122339', content: '#fdfbf7' },
 ]) {
   test(`a template ${server} of its pages before new slides are made on them`, async ({ page }) => {
     const { errors } = await openTemplateSetup(page, { look: templateLook, pictures: sent });
@@ -275,6 +283,7 @@ for (const { server, sent, cover, content } of [
     await expect.poll(async () => (await colorsOf(slide))[0]).toBe(cover);
     // The words stand on the page, not behind it.
     expect(await colorsOf(slide)).toContain('#1f7a8c');
+    expect(await edgeOf(slide)).toEqual([edge]);
     expect(errors).toEqual([]);
   });
 }
