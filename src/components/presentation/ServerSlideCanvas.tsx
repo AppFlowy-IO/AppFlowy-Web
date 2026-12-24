@@ -27,6 +27,7 @@ import type { PresentationScope } from './server-contract';
 import type { DeckScene, SceneElement } from './server-scene';
 import type { SavedDeck } from './types';
 
+type ScenePicture = Extract<SceneElement, { kind: 'image' }>;
 type SceneState = {
   key: string;
   scene?: DeckScene;
@@ -36,6 +37,9 @@ type SceneState = {
 const SceneContext = createContext<SceneState | undefined>(undefined);
 const assetKey = (id: string, revision: string) => `${id}:${revision}`;
 const rgb = (color: string) => (/^#?[0-9a-f]{6}$/i.test(color) ? `#${color.replace(/^#/, '')}` : 'transparent');
+const isPicture = (element: SceneElement): element is ScenePicture => element.kind === 'image';
+/** The page of a template that a slide stands on: its background, logo and decoration in one picture, and no content. */
+const isTemplatePage = (picture: ScenePicture) => picture.id === 'template-page';
 const supported = (scene: DeckScene) => scene.schemaVersion === 1 && scene.width === 1280 && scene.height === 720;
 
 /** Each asset revision notifies only its mounted image copies, leaving scene geometry stable. */
@@ -102,13 +106,12 @@ export function ServerSlideSceneProvider({
 
         if (controller.signal.aborted) return;
         if (!supported(scene)) throw new Error(presentationMessage('madeByNewerVersion'));
-        const assets = new Map<string, Extract<SceneElement, { kind: 'image' }>>();
+        const pictures = scene.slides.flatMap((slide) => slide.elements.filter(isPicture));
+        const assets = new Map<string, ScenePicture>();
 
-        scene.slides.forEach((slide) =>
-          slide.elements.forEach((element) => {
-            if (element.kind === 'image') assets.set(assetKey(element.asset_id, element.revision), element);
-          })
-        );
+        // The pages of a template come first, because one of them is behind every slide.
+        for (const picture of [...pictures.filter(isTemplatePage), ...pictures])
+          assets.set(assetKey(picture.asset_id, picture.revision), picture);
         // Scene context changes only when the scene changes; images publish to their own subscribers.
         setState((current) =>
           current.key === key && current.scene === scene && current.images === images && !current.error
@@ -185,7 +188,7 @@ function SceneImage({
   images,
   unavailable,
 }: {
-  element: Extract<SceneElement, { kind: 'image' }>;
+  element: ScenePicture;
   box: CSSProperties;
   images: SceneState['images'];
   unavailable: string;
@@ -194,6 +197,9 @@ function SceneImage({
   const subscribe = useCallback((listener: () => void) => images.subscribe(id, listener), [images, id]);
   const read = useCallback(() => images.read(id), [images, id]);
   const src = useSyncExternalStore(subscribe, read, () => undefined);
+
+  // Without it the slide has the plain color of the page, on which its words read as well.
+  if (isTemplatePage(element)) return src ? <img alt='' draggable={false} src={src} style={box} /> : null;
 
   // Keep the frame in place while this image loads or when it cannot be shown.
   return src ? (

@@ -247,6 +247,11 @@ when disabling new generation so saved presentations remain viewable.
 
 [`ServerSlideCanvas.tsx`](./ServerSlideCanvas.tsx) renders the saved server scene used by native PowerPoint export. All thumbnails share one scene load and deduplicated, bounded private image reads; a deck read with its scene reuses that scene and fetches only its images. Slides render before their images, and an image that cannot be shown is marked unavailable without hiding the deck. Images use authenticated Blob requests with workspace, artifact version and asset revision. Object URLs are revoked on replacement/unmount. Source changes or permission failures do not fall back to fixture generation.
 
+On a template the first element of a slide is the page that it stands on: an image with the id
+`template-page` that holds the background, logo and decoration of the template. It is read before all
+other images, has no name for a screen reader, and leaves the plain `background` of the slide while it
+loads or when it cannot be read. The words read on that color as well.
+
 Each asset revision publishes only to its own mounted image copies, so image arrivals and failures
 leave unrelated images, text and slide geometry untouched. Presenter shortcuts preserve native
 Space activation on buttons and ignore handled events, modified keys and other dialogs.
