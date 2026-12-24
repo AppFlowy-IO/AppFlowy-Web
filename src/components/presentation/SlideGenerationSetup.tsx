@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/button';
 import { CheckboxIndicator } from '@/components/ui/checkbox-indicator';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 
@@ -438,21 +437,6 @@ export default function SlideGenerationSetup({
           <PageIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
           <strong>{snapshot.title}</strong>
           <span>{t('presentation.currentPage')}</span>
-        </div>
-        <div className='ps-ppt-web-search-setting'>
-          <div>
-            <Label className='cursor-pointer text-sm text-text-primary' htmlFor={`${controlsId}-web-search`}>{t('presentation.webSearch')}</Label>
-            <p id={`${controlsId}-web-search-description`} className='mt-1 text-xs text-text-secondary'>
-              {t('presentation.webSearchHint')}
-            </p>
-          </div>
-          <Switch
-            id={`${controlsId}-web-search`}
-            aria-label={t('presentation.webSearch')}
-            aria-describedby={`${controlsId}-web-search-description`}
-            checked={options.allowWebSearch}
-            onCheckedChange={(checked) => change({ allowWebSearch: checked })}
-          />
         </div>
         <div className='ps-ppt-section-heading'>
           <h2>{t('presentation.design')}</h2>

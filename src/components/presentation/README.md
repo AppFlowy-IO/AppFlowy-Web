@@ -340,11 +340,9 @@ collab-content reads after the page loaded; current permission/metadata/trash ch
 Regression coverage includes the full source/settings reuse matrix on Cloud, the Web Open path,
 late probes, quota-independent opening, mounted-resource reuse and live restore/session boundaries.
 
-### Optional web search
+### Web search
 
-The setup toggle sends `allowWebSearch` with the existing source/generation options. Cloud
-retrieves bounded external snippets through appflowy-ai only when it is enabled; the helper
-explains that page titles and headings become search queries. Toggle changes invalidate the
-source and assessment. Editing the brief also invalidates the assessment. External citation tooltips show the source hostname and snippet; citation
-navigation uses the validated web URL. Saved decks open directly as before. Cloud reuses web
-evidence for one hour while its provider configuration and native dependencies remain current.
+Slide setup hides the web search control and sends `allowWebSearch: false` for source reads,
+reuse checks, assessment and generation, even when a saved session or deck enabled it.
+Existing decks retain their external citations. Tooltips show the source hostname and snippet,
+and citation links open the validated web URL.

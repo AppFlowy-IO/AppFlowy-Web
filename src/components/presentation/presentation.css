@@ -2053,12 +2053,6 @@
 .ps-ppt-source-heading {
   @apply mt-0;
 }
-.ps-ppt-web-search-setting {
-  @apply mt-4 flex items-center justify-between gap-4;
-}
-.ps-root .ps-ppt-web-search-setting p {
-  @apply mt-1;
-}
 .ps-ppt-setup-footer {
   @apply flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border-primary px-8 py-4;
 }

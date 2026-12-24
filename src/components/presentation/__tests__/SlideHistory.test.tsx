@@ -437,11 +437,11 @@ describe('an earlier version', () => {
     await open();
     await show('A shorter plan');
     fireEvent.click(button('Regenerate'));
-    fireEvent.click(await screen.findByRole('switch', { name: 'Allow web search' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import template' }));
     const saves = () => requests('/session').filter(({ method }) => method === 'PUT').map(({ data }) => data.session);
 
     await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]).toMatchObject({ artifact: null, options: { allowWebSearch: true, instructions: '' } });
+    expect(saves()[0]).toMatchObject({ artifact: null, options: { design: 'template', instructions: '' } });
   });
 
   test('leads back to the version that another tab has made meanwhile', async () => {
@@ -1076,11 +1076,12 @@ describe('a deletion', () => {
     expect(subtitle()).toBe('Paper · 2 slides · Saved presentation');
     // Its settings count now, as those of any latest version. A change is saved with them.
     fireEvent.click(button('Regenerate'));
-    fireEvent.click(await screen.findByRole('switch', { name: 'Allow web search' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import template' }));
     const saves = () => requests('/session').filter(({ method }) => method === 'PUT').map(({ data }) => data.session.options);
 
     await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]).toMatchObject({ allowWebSearch: true, instructions: 'Two slides' });
+    expect(saves()[0]).toMatchObject({ design: 'template', instructions: 'Two slides' });
+    fireEvent.click(button('Let AI choose'));
     fireEvent.click(button('Back to presentation'));
     expect(await replaced()).toEqual({ id: 'deck', version: 2 });
   });
@@ -1170,7 +1171,7 @@ describe('a deletion', () => {
     await openList();
     await remove('Open in May');
     fireEvent.click(button('Regenerate'));
-    fireEvent.click(await screen.findByRole('switch', { name: 'Allow web search' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import template' }));
     await waitFor(() => expect(requests('/session').some(({ method }) => method === 'PUT')).toBe(true));
     expect(requests('/session').at(-1)!.data.session.artifact).toBeNull();
   });
