@@ -260,7 +260,7 @@ export default function DatabaseTitle(props: TitleProps) {
           scheduleSave();
         }}
       >
-        <PanelProvider editor={editor} triggers={triggers} triggerAtWordStart inlineEquations={false}>
+        <PanelProvider editor={editor} triggers={triggers} triggerAtWordStart transientMentionSearch inlineEquations={false}>
           <TitleInput
             viewId={viewId}
             readOnly={readOnly}

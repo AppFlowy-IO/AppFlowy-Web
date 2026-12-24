@@ -8,6 +8,7 @@
     "bdd/steps/simple-table-block-actions.steps.ts",
     "bdd/steps/page-starter-questions.steps.ts",
     "bdd/steps/database-source-navigation.steps.ts",
+    "bdd/steps/database-title-mentions.steps.ts",
     "bdd/steps/form-conditional-validation.steps.ts",
     "bdd/steps/grid-number-navigation.steps.ts",
     "bdd/steps/linked-database-sources.steps.ts",
