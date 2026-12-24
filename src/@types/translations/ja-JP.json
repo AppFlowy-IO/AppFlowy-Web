@@ -6049,7 +6049,7 @@
     "upload": "PowerPoint または Google スライドの書き出しファイルをアップロード",
     "importLabel": "プレゼンテーションのテンプレートを読み込む",
     "importHint": "Google スライドで「ファイル → ダウンロード → Microsoft PowerPoint (.pptx)」を選び、ここにアップロードしてください。",
-    "removeTemplate": "テンプレートを削除",
+    "removeTemplate": "テンプレートの選択を解除",
     "auto": "自動",
     "purpose": "発表の目的",
     "purposeExample": "例：チームでプロジェクトの優先順位を決める",
