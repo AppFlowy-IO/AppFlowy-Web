@@ -218,6 +218,10 @@ beforeEach(() => {
     result(1, 'First ideas', at(11, 30, 16, 30, thisYear - 1), { slideCount: 1 }),
   ];
   mockRequest.mockReset().mockImplementation(async (config: AxiosRequestConfig) => {
+    if (config.responseType === 'blob' && config.url?.endsWith('/exports/export/download')) {
+      return { status: 200, headers: {}, data: new Blob(['pptx']) };
+    }
+
     const answer = (await instead(config.url!.replace('/api/presentation/workspace', ''), config.params ?? {})) ?? serve(config);
 
     return { status: 200, headers: {}, data: { code: 0, data: answer } };
