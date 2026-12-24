@@ -1303,6 +1303,7 @@ export default function PresentationStudio({
                   styles={companyStyles}
                   style={style}
                   onStyle={changeStyle}
+                  onTemplateDeleted={(id) => setCompanyStyles((styles) => styles.filter((item) => item.id !== id))}
                   plan={plan}
                   stage={stage}
                   onStage={setStage}

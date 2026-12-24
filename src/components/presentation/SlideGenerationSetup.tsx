@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 
+import DeleteTemplateConfirm from './DeleteTemplateConfirm';
 import { slideSubmissionTime } from './pending-slides';
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
@@ -130,6 +131,9 @@ export default function SlideGenerationSetup({
   const [importing, setImporting] = useState(false);
   const [analyzingTemplate, setAnalyzingTemplate] = useState(false);
   const templateRequest = useRef<AbortController>();
+  const templates = useRef<HTMLDivElement>(null);
+  // The saved template that is deleted after a question.
+  const [toDelete, setToDelete] = useState<PresentationStyle>();
   const canImport = props.canImportTemplates ?? canGenerate;
   const controlsId = useId();
   const { remainingSlides } = props;
@@ -432,6 +436,14 @@ export default function SlideGenerationSetup({
     });
   };
 
+  function templateDeleted({ id }: PresentationStyle) {
+    setToDelete(undefined);
+    props.onTemplateDeleted?.(id);
+    if (review?.id === id) clearTemplate();
+    // It was chosen, but another one is under review.
+    else if (style.id === id) onStyle(AUTOMATIC_STYLE);
+  }
+
   const templateHeading = (
     <div className='ps-inline ps-between'>
       <strong>{review?.templateName}</strong>
@@ -505,7 +517,7 @@ export default function SlideGenerationSetup({
             ))}
           </div>
           {designMode === 'template' && (
-            <div className='ps-ppt-import'>
+            <div ref={templates} className='ps-ppt-import'>
               {!!savedTemplates.length && (
                 <PresentationSettingsDropdown
                   className='mb-3 flex min-w-0 flex-col gap-2'
@@ -519,6 +531,10 @@ export default function SlideGenerationSetup({
                       label: item.requiresReview || item.reviewed === false
                         ? t('presentation.template.unreviewed', { name: item.name, interpolation: { escapeValue: false } })
                         : item.name,
+                      deletion: canImport ? {
+                        label: t('presentation.template.delete', { name: item.name, interpolation: { escapeValue: false } }),
+                        onSelect: () => setToDelete(item),
+                      } : undefined,
                     })),
                   ]}
                   disabled={importing || busy}
@@ -907,6 +923,17 @@ export default function SlideGenerationSetup({
             : t('presentation.generate')}
         </Button>
       </footer>
+      {toDelete && scope && (
+        <DeleteTemplateConfirm
+          scope={scope}
+          template={toDelete}
+          container={templates.current?.closest('[role="dialog"]')}
+          onDeleted={() => templateDeleted(toDelete)}
+          onClose={() => setToDelete(undefined)}
+          // The list, or the upload after the last template is gone.
+          onCloseAutoFocus={() => templates.current?.querySelector<HTMLElement>('button, input')?.focus()}
+        />
+      )}
     </section>
   );
 }

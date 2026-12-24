@@ -1,10 +1,12 @@
 import { useId, useRef, useState } from 'react';
 
 import { ReactComponent as ChevronIcon } from '@/assets/icons/alt_arrow_down.svg';
+import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -23,7 +25,12 @@ export default function PresentationSettingsDropdown({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  options: {
+    value: string;
+    label: string;
+    /** Deletes what the option stands for. Its button is beside the option and does not select it. */
+    deletion?: { label: string; onSelect: () => void };
+  }[];
   onValueChange: (value: string) => void;
   disabled?: boolean;
   ariaLabel?: string;
@@ -63,9 +70,20 @@ export default function PresentationSettingsDropdown({
         >
           <DropdownMenuRadioGroup value={value} onValueChange={onValueChange} aria-label={ariaLabel}>
             {options.map((option) => (
-              <DropdownMenuRadioItem key={option.value} value={option.value} className='min-h-8 py-1'>
-                {option.label}
-              </DropdownMenuRadioItem>
+              <div key={option.value} role='none' className='flex gap-1'>
+                <DropdownMenuRadioItem value={option.value} className='min-h-8 min-w-0 flex-1 py-1 [overflow-wrap:anywhere]'>
+                  {option.label}
+                </DropdownMenuRadioItem>
+                {option.deletion && (
+                  <DropdownMenuItem
+                    aria-label={option.deletion.label}
+                    className='shrink-0 px-1.5 text-icon-secondary hover:text-text-error focus:text-text-error'
+                    onSelect={option.deletion.onSelect}
+                  >
+                    <DeleteIcon aria-hidden='true' />
+                  </DropdownMenuItem>
+                )}
+              </div>
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
