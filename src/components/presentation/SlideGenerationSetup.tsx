@@ -388,6 +388,7 @@ export default function SlideGenerationSetup({
   const unread = !draft && isUnreadTemplate(style);
   const look = review?.serverStyle?.look;
   const notes = review?.compatibilityWarnings ?? [];
+  const losses = notes.filter((note) => !GENERAL_NOTES.includes(note));
   const samples = review?.serverStyle?.templateSlides ?? [];
   // The server skips a sample slide without a title as well.
   const sequence = samples.filter(({ title }) => title.trim());
@@ -679,10 +680,10 @@ export default function SlideGenerationSetup({
                     </details>
                   )}
                   {!!notes.length && (
-                    <details open={!!review.requiresReview && notes.some((note) => !GENERAL_NOTES.includes(note))}>
+                    <details open={!!review.requiresReview && !!losses.length}>
                       <summary>{t('presentation.template.notes')}</summary>
                       <ul>
-                        {notes.map((note) => (
+                        {[...losses, ...GENERAL_NOTES.filter((note) => notes.includes(note))].map((note) => (
                           <li key={note}>{note}</li>
                         ))}
                       </ul>

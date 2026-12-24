@@ -338,7 +338,7 @@ describe('import notes', () => {
     choose(upload.id);
     await settle();
     expect(notes().open).toBe(true);
-    expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([general, loss]);
+    expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([loss, general]);
     fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
     await settle();
     expect(notes().open).toBe(false);
