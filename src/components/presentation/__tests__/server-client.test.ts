@@ -6,6 +6,8 @@ import i18next from 'i18next';
 
 import ko from '@/@types/translations/ko-KR.json';
 
+import { templateLook } from './fixtures/template-look';
+
 import { DETACH_SLIDE_OBSERVER, markSlidePanelForReload, pendingSlides, restoreSlidePanel } from '../pending-slides';
 import {
   resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSavedDeck, loadSourceSnapshot, openReusableGeneration,
@@ -131,7 +133,7 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
     client.uploadTemplate(scope, new File(['zip'], 'brand.pptx')), client.reviewStyle(scope, id, 1, reviewed), client.getArtifactScene(scope, id, 3),
     client.getArtifactAsset(scope, id, 3, id, 'image-v1'), client.submitExport(scope, reference, id), client.downloadExport(scope, id),
     client.getDeckFeedback(scope, id, 3), client.saveDeckFeedback(scope, id, { version: 3, rating: 'up' }),
-    client.listSlideHistory(scope, 'cursor'),
+    client.listSlideHistory(scope, 'cursor'), client.getStyleAsset(scope, reference, { assetId: id, revision: 'page-v1' }),
   ];
 
   await Promise.all(calls);
@@ -144,7 +146,7 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
     `GET ${root}/artifacts`, `GET ${root}/artifacts/${id}`, `DELETE ${root}/artifacts/${id}`, `GET ${root}/artifacts/${id}/versions`, `GET ${root}/session`, `PUT ${root}/session`,
     `POST ${root}/template`, `PUT ${root}/styles/${id}/review`, `GET ${root}/artifacts/${id}/scene`, `GET ${root}/artifacts/${id}/assets/${id}`, `POST ${root}/download`, `GET ${root}/exports/${id}/download`,
     `GET ${root}/artifacts/${id}/feedback`, `PUT ${root}/artifacts/${id}/feedback`,
-    `GET ${root}/slides/history`,
+    `GET ${root}/slides/history`, `GET ${root}/styles/${id}/assets/${id}`,
   ]);
   expect(configs.every((config) => config.skipResponseCache === true)).toBe(true);
   expect(configs[2].params).toEqual({ compositeSlides: true });
@@ -158,6 +160,7 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
   expect(configs[25].params).toEqual({ version: 3 });
   expect(configs[26].data).toEqual({ version: 3, rating: 'up' });
   expect(configs[27].params).toEqual({ pageId: scope.pageId, after: 'cursor', limit: 30 });
+  expect(configs[28]).toMatchObject({ responseType: 'blob', params: { version: 3, revision: 'page-v1' } });
 });
 
 test.each([['a template', { id, version: 3 }], ['no template', undefined]])('says that it can draw new slides, with %s', async (_, style) => {
@@ -633,6 +636,32 @@ test('template upload remains an unreviewed candidate until the explicit version
 
   expect(mockRequest.mock.calls[1][0].data).toEqual({ expectedVersion: 1, style: reviewed });
   expect(approved).toMatchObject({ requiresReview: false, reviewed: true, serverVersion: 2 });
+});
+
+test('a review returns the pages of a template as the server sent them, and new slides use them', async () => {
+  // A .potx file has pages and no sample slides.
+  const imported: ReviewedStyle = { ...reviewed, look: templateLook, templateSlides: [] };
+
+  mockRequest.mockResolvedValueOnce(response({ style: imported, requiresReview: true, warnings: [] }));
+  const candidate = await importPresentationTemplate(scope, new File(['zip'], 'brand.potx'));
+
+  mockRequest.mockResolvedValueOnce(response({ ...artifact, content: { ...imported, reference: { id, version: 2 } }, origin: 'reviewed_style' }));
+  const style = await reviewPresentationStyle(scope, candidate);
+
+  expect(mockRequest.mock.calls[1][0].data).toEqual({ expectedVersion: 1, style: imported });
+  expect(generationRequest({ scope, task: 'slides', source: sourceToSnapshot(source), options, style }, id))
+    .toMatchObject({ style: { id, version: 2 }, options: { design: 'template' } });
+});
+
+test('a new deck on a template without sample slides keeps its pages', async () => {
+  const reference = { id: 'potx', version: 2 };
+  const style = { ...themeToStyle(theme), id: 'potx', templateName: 'Brand', serverVersion: 2, serverStyle: { reference, theme, look: templateLook, templateSlides: [] } };
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => Promise.resolve(config.url?.endsWith('/scene')
+    ? response({ ...scene, style: reference }) : route(config)));
+  const result = await createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options, style });
+
+  expect(result.deck?.style).toBe(style);
 });
 
 test('saved template catalog follows every cursor and preserves review state and version', async () => {

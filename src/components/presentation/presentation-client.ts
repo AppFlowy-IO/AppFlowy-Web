@@ -6,7 +6,7 @@ import { DETACH_SLIDE_OBSERVER, forgetSlides, forgetSubmission, pendingSlides, s
 import { jobFailedMessage, presentationErrorMessage, presentationMessage } from './presentation-errors';
 import { presentationQuotaReason } from './presentation-policy';
 import {
-  artifactToDeck, generationRequest, isMapArtifact, reviewedStyleToStyle, serverOptions, sourceSelections,
+  artifactToDeck, generationRequest, isMapArtifact, isTemplate, reviewedStyleToStyle, serverOptions, sourceSelections,
   sourceToSnapshot, styleReference, type GenerateInput,
 } from './server-adapter';
 import {
@@ -60,7 +60,7 @@ async function restoreDeckStyle(scope: PresentationScope, deck: SavedDeck, known
   if (!reference) return deck;
   const known = knownStyle?.serverStyle;
 
-  if (knownStyle && known?.reference.id === reference.id && known.reference.version === reference.version && known.templateSlides.length)
+  if (knownStyle && known?.reference.id === reference.id && known.reference.version === reference.version && isTemplate(known))
     return { ...deck, style: knownStyle };
   const style = reviewedStyleToStyle((await readArtifact<ReviewedStyle>(scope, reference.id, reference.version, signal)).content);
 

@@ -28,8 +28,13 @@ export function entitlementForStatus(status: PresentationStatus): PresentationEn
   };
 }
 
+/** A .potx file can have pages for new slides and no sample slides. */
+export function isTemplate({ look, templateSlides }: ReviewedStyle): boolean {
+  return !!look || templateSlides.length > 0;
+}
+
 export function serverOptions(options?: Partial<GenerationOptions>, style?: PresentationStyle): ServerGenerationOptions {
-  const template = Boolean(style?.serverStyle && style.serverStyle.templateSlides.length > 0);
+  const template = Boolean(style?.serverStyle && isTemplate(style.serverStyle));
 
   return {
     allowWebSearch: options?.allowWebSearch ?? false,

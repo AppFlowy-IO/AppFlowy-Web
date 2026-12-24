@@ -11,7 +11,7 @@ import { templateUploadSizeMessage } from './presentation-policy';
 import type {
   Artifact, ArtifactPage, AssessmentInput, AssessmentResponse, DeckFeedback, GenerationRequest, JobStatus,
   MindMapStyle, PresentationScope, PresentationSession, PresentationStatus, ReviewedStyle,
-  ServerSlidePlan, SlideHistoryPage, SourceEnvelope, StoredSession, TemplateCandidate, VersionedId,
+  ServerSlidePlan, SlideHistoryPage, SourceEnvelope, StoredSession, TemplateCandidate, TemplatePicture, VersionedId,
 } from './server-contract';
 import type { DeckScene } from './server-scene';
 import type { MindMap } from './types';
@@ -156,12 +156,18 @@ export const analyzeTemplate = (scope: WorkspaceScope, id: string, expectedVersi
   presentationRequest<Artifact<ReviewedStyle>>({ url: `${base(scope)}/styles/${segment(id)}/analyze`, method: 'POST', data: { expectedVersion }, signal });
 export const getArtifactScene = (scope: WorkspaceScope, id: string, version: number, signal?: AbortSignal) =>
   presentationRequest<DeckScene>({ url: `${base(scope)}/artifacts/${segment(id)}/scene`, params: { version }, signal });
-export async function getArtifactAsset(scope: WorkspaceScope, id: string, version: number, assetId: string, revision: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await presentationRequest<{ data: Blob }>({ url: `${base(scope)}/artifacts/${segment(id)}/assets/${segment(assetId)}`,
-    params: { version, revision }, responseType: 'blob', signal });
+
+async function readPicture(url: string, version: number, revision: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await presentationRequest<{ data: Blob }>({ url, params: { version, revision }, responseType: 'blob', signal });
 
   return response.data;
 }
+
+export const getArtifactAsset = (scope: WorkspaceScope, id: string, version: number, assetId: string, revision: string, signal?: AbortSignal) =>
+  readPicture(`${base(scope)}/artifacts/${segment(id)}/assets/${segment(assetId)}`, version, revision, signal);
+/** A picture that a template names, also before it is reviewed or a deck uses it. An older server answers 404. */
+export const getStyleAsset = (scope: WorkspaceScope, { id, version }: VersionedId, { assetId, revision }: TemplatePicture, signal?: AbortSignal) =>
+  readPicture(`${base(scope)}/styles/${segment(id)}/assets/${segment(assetId)}`, version, revision, signal);
 
 export const getDeckFeedback = (scope: WorkspaceScope, id: string, version: number, signal?: AbortSignal) =>
   presentationRequest<DeckFeedback>({ url: `${base(scope)}/artifacts/${segment(id)}/feedback`, params: { version }, signal });

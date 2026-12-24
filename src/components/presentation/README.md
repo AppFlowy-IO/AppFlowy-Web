@@ -36,6 +36,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Persist selected artifact/options | `GET /session`, revision-checked `PUT /session` |
 | Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
+| Pictures of a template, also before its review | `/styles/{id}/assets/{asset_id}` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
 | Rate a deck version | `GET` and `PUT /artifacts/{id}/feedback` |
 | List every result of a page, also the replaced versions | `GET /slides/history`, newest first, paged by `nextCursor` |

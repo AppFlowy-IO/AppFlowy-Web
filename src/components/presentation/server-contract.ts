@@ -75,8 +75,34 @@ export interface Theme {
   id: string; name: string; description: string; color: string; background: string; textColor: string;
   font: string; bodyFont: string; footer: string; palette: string[]; guidelines: string;
 }
+/** A picture that the server drew from a PowerPoint file. */
+export interface TemplatePicture { assetId: string; revision: string; }
+/** Where a template sets one of its texts, in scene pixels. */
+export interface TemplateText {
+  bounds: SlideAsset['placement']; size: number; bold: boolean; color: string;
+  align: 'left' | 'center' | 'right'; anchor: 'top' | 'middle' | 'bottom';
+}
+/** One page of a template without the words of its sample slides. */
+export interface TemplatePage {
+  /** Background, logo and decoration. A page of a single color, which is `direction.paper`, has none. */
+  art?: TemplatePicture;
+  direction: {
+    paper: string; ink: string; accent: string; tint: string; highlight: string;
+    headingFont: string; bodyFont: string; seriesColors?: string[];
+  };
+  /** The area that is free for everything but these texts. */
+  room: SlideAsset['placement'];
+  title?: TemplateText; message?: TemplateText; number?: TemplateText; footer?: TemplateText;
+}
+/** The pages that new slides are laid out on: the first slide, the last one and those between them. */
+export interface TemplateLook {
+  opening: TemplatePage; content: TemplatePage; closing: TemplatePage;
+  samples?: TemplatePicture[]; sequence?: string[];
+}
 export interface ReviewedStyle {
   reference: VersionedId; theme: Theme;
+  /** Only the server writes it. A template that was imported before the server could read its pages has none. */
+  look?: TemplateLook;
   templateSlides: Array<{ id: string; title: string; text: string; textSlots: Record<string, string>; elements: Json }>;
   analysis?: { name: string; description: string; guidelines: string };
 }
