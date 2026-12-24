@@ -53,6 +53,12 @@ const GENERAL_NOTES = [
   'Imported text is reference content, not evidence for new claims. Review detected tokens, artwork and text slots before saving.',
 ];
 
+/** Why a template has no pages. The server says one of them in the notes, and the settings show it below the name. */
+const NO_PAGES_NOTES = [
+  'The pages of this template could not be drawn. New slides will fill its sample slides instead.',
+  'The server was busy and could not draw the pages of this template. New slides will fill its sample slides until you import the file again.',
+];
+
 export default function SlideGenerationSetup({
   props,
   scope,
@@ -122,7 +128,6 @@ export default function SlideGenerationSetup({
   const [analysisStage, setAnalysisStage] = useState<'preparing' | ReuseStage | 'analyzing'>();
   const assessing = !!analysisStage;
   const [importing, setImporting] = useState(false);
-  const [importedId, setImportedId] = useState<string>();
   const [analyzingTemplate, setAnalyzingTemplate] = useState(false);
   const templateRequest = useRef<AbortController>();
   const canImport = props.canImportTemplates ?? canGenerate;
@@ -387,8 +392,13 @@ export default function SlideGenerationSetup({
   // Saving it here would take the slides of the template away.
   const unread = !draft && isUnreadTemplate(style);
   const look = review?.serverStyle?.look;
-  const notes = review?.compatibilityWarnings ?? [];
+  const warnings = review?.compatibilityWarnings;
+  const noPages = warnings?.find((note) => NO_PAGES_NOTES.includes(note));
+  const notes = warnings?.filter((note) => note !== noPages) ?? [];
   const losses = notes.filter((note) => !GENERAL_NOTES.includes(note));
+  // An older server cannot read the pages of a file, so another import would not help. It sends the notes only in the answer
+  // to the upload.
+  const importAgain = !look && !noPages && !!warnings && !review?.justImported;
   const samples = review?.serverStyle?.templateSlides ?? [];
   // The server skips a sample slide without a title as well.
   const sequence = samples.filter(({ title }) => title.trim());
@@ -555,11 +565,7 @@ export default function SlideGenerationSetup({
                       void runTemplateRequest(async (signal) => {
                         const candidate = await importPresentationTemplate(scope, file, signal);
 
-                        if (!signal.aborted) {
-                          setDraft(candidate);
-                          setImportedId(candidate.id);
-                        }
-
+                        if (!signal.aborted) setDraft(candidate);
                         await analyzeCandidate(candidate, signal);
                       });
                     }}
@@ -576,12 +582,9 @@ export default function SlideGenerationSetup({
                 <div key={review.id} className='ps-ppt-template-review'>
                   {templateHeading}
                   <p className='ps-muted'>
-                    {look ? t('presentation.template.pages')
-                      : t('presentation.template.layouts', { count: samples.length })}
-                    {/* A server that has just read this file without its pages would not find them the next time either. */}
-                    {!look && review.id !== importedId && (
-                      <span className='mt-1 block'>{t('presentation.template.importAgain')}</span>
-                    )}
+                    {noPages ?? (look ? t('presentation.template.pages')
+                      : t('presentation.template.layouts', { count: samples.length }))}
+                    {importAgain && <span className='mt-1 block'>{t('presentation.template.importAgain')}</span>}
                   </p>
                   {look && scope && review.serverStyle && (
                     <TemplatePages workspaceId={scope.workspaceId} reference={review.serverStyle.reference} look={look} />

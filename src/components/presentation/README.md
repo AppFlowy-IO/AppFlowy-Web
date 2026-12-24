@@ -287,7 +287,9 @@ Cloud reads the opening, content and closing page of an imported file and stores
 New slides are laid out on these pages. The settings show them as soon as the file is read, also while AI analyzes
 the theme ([`TemplatePages.tsx`](./TemplatePages.tsx)). A page without a picture, or whose picture cannot be read,
 has its plain color. Only Cloud writes `look`; a review sends it back unchanged. A template from before has none:
-Cloud fills in its sample slides, and the settings ask to import the file again.
+Cloud fills in its sample slides, and the settings ask to import the file again. If Cloud could not draw the pages, one of
+the notes says so. The settings show this note below the name of the template and do not ask. They do not ask on an older
+Cloud either: it reads no pages, and it sends no `importWarnings`.
 
 The notes of an import (`warnings` of the upload, `importWarnings` of a saved style) are open until the template is
 approved, unless they only say what is true for every file. What this file lost comes first. Cloud writes them in

@@ -95,7 +95,7 @@ function completeTheme({ theme, look }: ReviewedStyle): Theme {
   };
 }
 
-export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings: string[] = [], company = false): PresentationStyle {
+export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings?: string[], company = false): PresentationStyle {
   const theme = completeTheme(style);
 
   return {

@@ -340,21 +340,27 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
 export async function importPresentationTemplate(scope: Pick<PresentationScope, 'workspaceId'>, file: File, signal?: AbortSignal): Promise<PresentationStyle> {
   const candidate = await uploadTemplate(scope, file, signal);
 
-  return reviewedStyleToStyle(candidate.style, candidate.requiresReview, candidate.warnings);
+  return { ...reviewedStyleToStyle(candidate.style, candidate.requiresReview, candidate.warnings), justImported: true };
 }
 
 export async function reviewPresentationStyle(scope: Pick<PresentationScope, 'workspaceId'>, style: PresentationStyle, signal?: AbortSignal, company?: boolean): Promise<PresentationStyle> {
   if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError(presentationMessage('templateInvalid'), 'TEMPLATE_NOT_SAVED', 400);
   const record = await reviewStyle(scope, style.id, style.serverVersion, style.serverStyle, signal, company);
 
-  return reviewedStyleToStyle(record.content, false, style.compatibilityWarnings, record.company ?? style.company);
+  return {
+    ...reviewedStyleToStyle(record.content, false, style.compatibilityWarnings, record.company ?? style.company),
+    justImported: style.justImported,
+  };
 }
 
 export async function analyzePresentationTemplate(scope: Pick<PresentationScope, 'workspaceId'>, style: PresentationStyle, signal?: AbortSignal): Promise<PresentationStyle> {
   if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError(presentationMessage('templateInvalid'), 'TEMPLATE_NOT_SAVED', 400);
   const record = await analyzeTemplate(scope, style.id, style.serverVersion, signal);
 
-  return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', style.compatibilityWarnings, record.company ?? style.company);
+  return {
+    ...reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', style.compatibilityWarnings, record.company ?? style.company),
+    justImported: style.justImported,
+  };
 }
 
 export const reviewPresentationTemplate = reviewPresentationStyle;

@@ -325,10 +325,11 @@ test('a template that could not be read can be used or removed, but not saved wi
   expect(selected).toHaveBeenLastCalledWith(AUTOMATIC_STYLE);
 });
 
+const general = 'Font files are not embedded; unavailable fonts require a reviewed fallback.';
+const notes = () => screen.getByText('Import notes').closest('details')!;
+
 describe('import notes', () => {
-  const general = 'Font files are not embedded; unavailable fonts require a reviewed fallback.';
   const loss = 'Slide 3 animations, transitions or active media are not preserved.';
-  const notes = () => screen.getByText('Import notes').closest('details')!;
 
   test('open by themselves for a new template that lost something, until it is approved', async () => {
     const upload = { ...pending, compatibilityWarnings: [general, loss] };
@@ -456,20 +457,62 @@ describe('the pages of a template', () => {
     expect(['Opening', 'Content', 'Closing'].map(picture)).toEqual(['blob:page-3', 'blob:page-4', 'blob:page-3']);
   });
 
-  test('are missing in a template that was imported before, so the dialog asks for the file once more', async () => {
-    const again = 'Import the file again to get new slides on the template’s real design.';
+  const layouts = /1 supported layout · Review the colors and fonts./;
+  const again = 'Import the file again to get new slides on the template’s real design.';
 
+  test('are missing in a template that was imported before, so the dialog asks for the file once more', async () => {
+    render(<Setup initialStyle={{ ...saved, compatibilityWarnings: [general] }} />);
+    await settle();
+    expect(screen.getByText(layouts)).toBeTruthy();
+    expect(screen.getByText(again)).toBeTruthy();
+    expect(getStyleAsset).not.toHaveBeenCalled();
+  });
+
+  test('are unknown to an older server, so the dialog does not ask for the file once more', async () => {
+    const imported = { ...pending, compatibilityWarnings: [general], justImported: true };
+    const expectLayouts = () => {
+      expect(screen.getByText(layouts)).toBeTruthy();
+      expect(screen.queryByText(again)).toBeNull();
+    };
+
+    jest.mocked(importPresentationTemplate).mockResolvedValueOnce(imported);
+    jest.mocked(analyzePresentationTemplate).mockResolvedValueOnce(imported);
+    jest.mocked(reviewPresentationTemplate).mockResolvedValueOnce({ ...imported, requiresReview: false, reviewed: true });
+    // This server sends no notes with a saved template, only in the answer to the upload.
     render(<Setup initialStyle={saved} />);
     await settle();
-    expect(screen.getByText(/1 supported layout · Review the colors and fonts./)).toBeTruthy();
-    expect(screen.getByText(again)).toBeTruthy();
+    expectLayouts();
     fireEvent.click(screen.getByRole('button', { name: 'Remove template' }));
-    jest.mocked(importPresentationTemplate).mockResolvedValueOnce(pending);
-    jest.mocked(analyzePresentationTemplate).mockResolvedValueOnce(pending);
     await upload();
-    // This server has just read the file and does not know the pages.
-    expect(screen.getByText(/1 supported layout · Review the colors and fonts./)).toBeTruthy();
-    expect(screen.queryByText(again)).toBeNull();
-    expect(getStyleAsset).not.toHaveBeenCalled();
+    expect(notes()).toBeTruthy();
+    expectLayouts();
+    fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
+    await settle();
+    expectLayouts();
+  });
+
+  test.each([
+    'The pages of this template could not be drawn. New slides will fill its sample slides instead.',
+    'The server was busy and could not draw the pages of this template. New slides will fill its sample slides until you import the file again.',
+  ])('are missing for a reason that stands below the name of the template, also after a reload: %s', async (reason) => {
+    const imported = { ...pending, compatibilityWarnings: [general, reason], justImported: true };
+    const expectReason = () => {
+      expect(screen.getByText(reason).closest('details')).toBeNull();
+      expect(screen.queryByText(layouts)).toBeNull();
+      expect(screen.queryByText(again)).toBeNull();
+      expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([general]);
+      expect(notes().open).toBe(false);
+    };
+
+    jest.mocked(importPresentationTemplate).mockResolvedValueOnce(imported);
+    jest.mocked(analyzePresentationTemplate).mockResolvedValueOnce(imported);
+    const { unmount } = render(<Setup />);
+
+    await upload();
+    expectReason();
+    unmount();
+    render(<Setup initialStyle={{ ...saved, compatibilityWarnings: [general, reason] }} />);
+    await settle();
+    expectReason();
   });
 });

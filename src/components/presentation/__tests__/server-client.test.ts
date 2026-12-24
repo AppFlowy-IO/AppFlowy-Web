@@ -638,6 +638,24 @@ test('template upload remains an unreviewed candidate until the explicit version
   expect(approved).toMatchObject({ requiresReview: false, reviewed: true, serverVersion: 2 });
 });
 
+test('an analysis and a review keep what the upload told about the import', async () => {
+  const imported = { compatibilityWarnings: ['A video was left out.'], justImported: true };
+  const version = (number: number, origin: string) => response({ ...artifact, origin, content: { ...reviewed, reference: { id, version: number } } });
+
+  mockRequest
+    .mockResolvedValueOnce(response({ style: reviewed, requiresReview: true, warnings: imported.compatibilityWarnings }))
+    .mockResolvedValueOnce(version(2, 'template'))
+    .mockResolvedValueOnce(version(3, 'reviewed_style'));
+  const candidate = await importPresentationTemplate(scope, new File(['zip'], 'brand.pptx'));
+  const analyzed = await analyzePresentationTemplate(scope, candidate);
+
+  expect([candidate, analyzed, await reviewPresentationStyle(scope, analyzed)]).toEqual([
+    expect.objectContaining({ ...imported, serverVersion: 1 }),
+    expect.objectContaining({ ...imported, serverVersion: 2 }),
+    expect.objectContaining({ ...imported, serverVersion: 3 }),
+  ]);
+});
+
 test('a review returns the pages of a template as the server sent them, and new slides use them', async () => {
   // A .potx file has pages and no sample slides.
   const imported: ReviewedStyle = { ...reviewed, look: templateLook, templateSlides: [] };
@@ -674,7 +692,7 @@ test('saved template catalog follows every cursor and preserves review state and
 
   // An older server does not send the notes of an import again.
   expect(styles.map(({ id, serverVersion, requiresReview, compatibilityWarnings }) => ({ id, serverVersion, requiresReview, compatibilityWarnings }))).toEqual([
-    { id, serverVersion: 2, requiresReview: false, compatibilityWarnings: [] },
+    { id, serverVersion: 2, requiresReview: false, compatibilityWarnings: undefined },
     { id: 'unfinished', serverVersion: 1, requiresReview: true, compatibilityWarnings: ['A video was left out.'] },
   ]);
   expect(mockRequest.mock.calls[2][0].params).toMatchObject({ after: 'next-page' });
