@@ -12,11 +12,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAppLocale } from '@/i18n/useAppLocale';
 
-import DeleteSlidesConfirm from './DeleteSlidesConfirm';
+import DeleteConfirm from './DeleteConfirm';
 import { loadSavedDeck, PresentationAPIError } from './presentation-client';
 import { spinner } from './PresentationLoading';
 import {
-  deleteSlides, findSlideHistory, isSameVersion, readSlideHistory, versionKey, withoutDeleted,
+  deleteSlides, deletionProblem, findSlideHistory, isSameVersion, readSlideHistory, versionKey, withoutDeleted,
   type SlideHistoryRows, type Version,
 } from './slide-history';
 
@@ -403,9 +403,12 @@ function SlideHistoryList({
         </p>
       )}
       {asked && (
-        <DeleteSlidesConfirm
-          title={asked.entry.title}
-          date={formatDate(asked.entry.createdAt)}
+        <DeleteConfirm
+          title={t('presentation.history.deleteTitle')}
+          text={t('presentation.history.deleteText', {
+            title: asked.entry.title, date: formatDate(asked.entry.createdAt), interpolation: { escapeValue: false },
+          })}
+          problemOf={deletionProblem}
           container={container}
           onDelete={() => remove(asked.entry)}
           onClose={() => setAsked(undefined)}

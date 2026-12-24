@@ -7,24 +7,25 @@ import {
 } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
 
-import { deletionProblem } from './slide-history';
-
 /** After this time, a click is not the second one of a double click any more. */
 const DOUBLE_CLICK_MS = 500;
 
 interface Props {
   title: string;
-  date: string;
-  /** The dialog around the list. */
+  /** What is lost, and for whom. */
+  text: string;
+  /** Why it could not be deleted, for the reader. */
+  problemOf: (error: unknown) => string;
+  /** The dialog around the button that asks. */
   container?: Element | null;
-  /** Deletes the slides and closes this question. */
+  /** Deletes it and closes this question. */
   onDelete: () => Promise<void>;
   onClose: () => void;
   onCloseAutoFocus: () => void;
 }
 
-/** Asks before a version is deleted from the history. A failure stays here, with its reason. */
-export default function DeleteSlidesConfirm({ title, date, container, onDelete, onClose, onCloseAutoFocus }: Props) {
+/** Asks before something is deleted for everybody. A failure stays here, with its reason. */
+export default function DeleteConfirm({ title, text, problemOf, container, onDelete, onClose, onCloseAutoFocus }: Props) {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState('');
@@ -51,7 +52,7 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
     try {
       await onDelete();
     } catch (error) {
-      setProblem(deletionProblem(error));
+      setProblem(problemOf(error));
       setDeleting(false);
     }
   }
@@ -61,7 +62,7 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
       <DialogContent
         size='sm'
         container={container}
-        className='ps-delete-slides z-[1500] overflow-y-auto'
+        className='ps-delete-confirm z-[1500] overflow-y-auto'
         overlayClassName='z-[1500]'
         closeLabel={t('button.close')}
         showCloseButton={!deleting}
@@ -70,13 +71,13 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
         onPointerDownOutside={(event) => {
           if (!clickable) event.preventDefault();
         }}
+        // Escape closes the question and not the dialog around it.
+        onEscapeKeyDown={(event) => event.stopPropagation()}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
-          <DialogTitle>{t('presentation.history.deleteTitle')}</DialogTitle>
-          <DialogDescription className='[overflow-wrap:anywhere]'>
-            {t('presentation.history.deleteText', { title, date, interpolation: { escapeValue: false } })}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className='[overflow-wrap:anywhere]'>{text}</DialogDescription>
         </DialogHeader>
         {problem && <p role='alert' className='text-sm text-text-error'>{problem}</p>}
         <DialogFooter>
