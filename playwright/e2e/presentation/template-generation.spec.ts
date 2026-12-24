@@ -342,6 +342,17 @@ test('a question of the AI does not throw the member back to the top of the sett
   await expect(page.getByText(question)).toBeInViewport({ ratio: 1 });
 });
 
+test('a click on the checkbox of a template leaves the heading of the settings in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await openTemplateSetup(page, { look: templateLook });
+  await uploadForReview(page);
+  const order = 'Follow the order of its slides when the topics are similar';
+
+  await page.getByText(order).click();
+  await expect(page.getByRole('checkbox', { name: order })).not.toBeChecked();
+  await expect(page.getByRole('heading', { name: 'Create presentation' })).toBeInViewport({ ratio: 1 });
+});
+
 test('reselecting Import template keeps the edited review draft', async ({ page }) => {
   const { requests, generated } = await openTemplateSetup(page);
   const { select, approve } = await uploadForReview(page);

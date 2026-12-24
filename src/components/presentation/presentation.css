@@ -2032,6 +2032,9 @@
 }
 .ps-ppt-setup-body {
   @apply min-h-0 flex-1 overflow-y-auto px-8 py-6;
+  /* The hidden input of a checkbox has to scroll with its label. Otherwise it stands far below, and a click makes Chrome
+     scroll the whole dialog to it. */
+  position: relative;
   scrollbar-gutter: stable;
 }
 .ps-ppt-source-card {
