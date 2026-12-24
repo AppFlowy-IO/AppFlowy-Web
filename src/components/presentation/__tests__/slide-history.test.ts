@@ -1,8 +1,6 @@
 import type { AxiosRequestConfig } from 'axios';
 
-import {
-  deleteSlides, deletionProblem, findSlideHistory, readSlideHistory, withoutDeleted, type SlideHistoryRows,
-} from '../slide-history';
+import { findSlideHistory, readSlideHistory, withoutDeleted, type SlideHistoryRows } from '../slide-history';
 
 import type { SlideHistoryEntry } from '../server-contract';
 
@@ -150,38 +148,6 @@ describe('the rows of the list', () => {
     mockRequest.mockRejectedValue(refusal(503));
     await expect(readSlideHistory(scope, signal, rows)).rejects.toMatchObject({ status: 503 });
     await expect(readSlideHistory(scope, signal)).rejects.toMatchObject({ status: 503 });
-  });
-});
-
-describe('a deletion', () => {
-  const version = { id: 'deck/1', version: 3 };
-
-  test('names the version', async () => {
-    mockRequest.mockResolvedValue({ status: 200, headers: {}, data: { code: 0, data: { deleted: true } } });
-    await deleteSlides(scope, version);
-    expect(mockRequest.mock.calls).toEqual([[expect.objectContaining({
-      method: 'DELETE', url: '/api/presentation/workspace/artifacts/deck%2F1/versions/3',
-    })]]);
-  });
-
-  test('is done when somebody else has deleted the version before', async () => {
-    mockRequest.mockRejectedValue(refusal(404, 'RESOURCE_NOT_FOUND'));
-    await expect(deleteSlides(scope, version)).resolves.toBeUndefined();
-  });
-
-  test.each([
-    ['the version is in use', refusal(409, 'ARTIFACT_IN_USE'), /^New slides are being made from this version, or it is being downloaded/],
-    ['the member may not do it any more', refusal(403, 'SOURCE_ACCESS_DENIED'), /^You no longer have permission to delete these slides/],
-    // A server without the route does not say that the version is gone.
-    ['the server does not know the route', refusal(404), /^We couldn't find this content/],
-    ['the server is busy', refusal(503, 'POOL_EXHAUSTED'), /^Something went wrong/],
-    ['there is no connection', { isAxiosError: true }, /^We couldn’t connect to AppFlowy/],
-  ])('fails with a reason when %s', async (_, failure, reason) => {
-    mockRequest.mockRejectedValue(failure);
-    const error = await deleteSlides(scope, version).catch((error: unknown) => error);
-
-    expect(error).toBeInstanceOf(Error);
-    expect(deletionProblem(error)).toMatch(reason);
   });
 });
 

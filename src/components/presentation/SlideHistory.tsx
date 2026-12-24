@@ -13,10 +13,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useAppLocale } from '@/i18n/useAppLocale';
 
 import DeleteConfirm from './DeleteConfirm';
+import { deleteSlides, deletionProblem } from './deletion';
 import { loadSavedDeck, PresentationAPIError } from './presentation-client';
 import { spinner } from './PresentationLoading';
 import {
-  deleteSlides, deletionProblem, findSlideHistory, isSameVersion, readSlideHistory, versionKey, withoutDeleted,
+  findSlideHistory, isSameVersion, readSlideHistory, versionKey, withoutDeleted,
   type SlideHistoryRows, type Version,
 } from './slide-history';
 
@@ -408,7 +409,7 @@ function SlideHistoryList({
           text={t('presentation.history.deleteText', {
             title: asked.entry.title, date: formatDate(asked.entry.createdAt), interpolation: { escapeValue: false },
           })}
-          problemOf={deletionProblem}
+          problemOf={(error) => deletionProblem(error, 'slides')}
           container={container}
           onDelete={() => remove(asked.entry)}
           onClose={() => setAsked(undefined)}

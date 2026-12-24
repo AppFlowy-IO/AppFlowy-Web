@@ -76,6 +76,8 @@ export const PRESENTATION_MESSAGES = {
   itemInUse: 'Saved presentations still use this item. Delete them before deleting it.',
   slidesInUse: 'New slides are being made from this version, or it is being downloaded. Please try again in a few minutes.',
   slidesAccess: 'You no longer have permission to delete these slides. Ask a workspace owner to delete them.',
+  templateInUse: 'Slides use this template, so this server can’t delete it.',
+  templateAccess: 'You don’t have permission to delete this template. Ask a workspace owner to delete it.',
   templateTooLarge: 'This PowerPoint template is too large. Choose a smaller file.',
   templateTooComplex: 'This template is too complex. Choose one with fewer slides and objects.',
   templateInvalid: 'We couldn’t import this template. Choose a valid .pptx or .potx file.',
