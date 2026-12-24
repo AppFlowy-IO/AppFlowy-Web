@@ -212,8 +212,10 @@ fullscreen first, preserves the page/query/draft, and opens `action=change_plan`
 members receive the workspace-owner instruction. Comparison benefits use the Billing catalog,
 including server labels/values when new keys have no client translation.
 
-For new automatic slide requests Web sends `?compositeSlides=true` to `/slides/assess`, `/generate`
-and `/reusable`. This lets Cloud reuse its assessment, including checked image data. Older Cloud installations can ignore this capability. Plan v3 supports a native
+For every slide request Web sends `?compositeSlides=true` to `/slides/assess`, `/generate`
+and `/reusable`, also with a template. This lets Cloud reuse its assessment, including checked image data,
+and lay out new slides on the pages of the template. Older Cloud installations can ignore this capability.
+Plan v3 supports a native
 table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
 draws up to four series inside the supplied scene bounds. [`chart-text.ts`](./chart-text.ts) holds
 the text rules of the exported chart: which title, unit and category names appear, and how numbers
@@ -240,7 +242,7 @@ the approved frames and never triggers that review on preview or export.
 New automatic scenes provide the six
 model-selected series colors in `palette`. Preserve those colors as supplied. Only older
 scenes use the historical chart colors. The server resolves the model's per-slide
-`design` into scene elements for both Web and editable PowerPoint export. Template requests and mind maps omit the query. Keep the scene reader installed
+`design` into scene elements for both Web and editable PowerPoint export. Mind maps omit the query. Keep the scene reader installed
 when disabling new generation so saved presentations remain viewable.
 
 [`ServerSlideCanvas.tsx`](./ServerSlideCanvas.tsx) renders the saved server scene used by native PowerPoint export. All thumbnails share one scene load and deduplicated, bounded private image reads; a deck read with its scene reuses that scene and fetches only its images. Slides render before their images, and an image that cannot be shown is marked unavailable without hiding the deck. Images use authenticated Blob requests with workspace, artifact version and asset revision. Object URLs are revoked on replacement/unmount. Source changes or permission failures do not fall back to fixture generation.

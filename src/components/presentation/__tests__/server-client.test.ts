@@ -149,13 +149,7 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
   expect(configs.every((config) => config.skipResponseCache === true)).toBe(true);
   expect(configs[2].params).toEqual({ compositeSlides: true });
   expect(configs[3].params).toEqual(configs[2].params);
-  await client.assessSources(scope, { ...assessment, style: reference });
-  expect(mockRequest.mock.calls.at(-1)?.[0].params).toBeUndefined();
   expect(configs[11].params).toBeUndefined();
-  await client.findReusableResult(scope, { ...assessment, requestId: id, task: 'slides' });
-  expect(mockRequest.mock.calls.at(-1)?.[0].params).toEqual({ compositeSlides: true });
-  await client.submitGeneration(scope, { ...assessment, style: reference, requestId: id, task: 'slides' });
-  expect(mockRequest.mock.calls.at(-1)?.[0].params).toBeUndefined();
   expect(configs[15].params).toEqual({ expectedVersion: 3 });
   expect(configs[18].data).toEqual({ expectedRevision: 2, session });
   expect(configs[19].data).toBeInstanceOf(File);
@@ -164,6 +158,16 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
   expect(configs[25].params).toEqual({ version: 3 });
   expect(configs[26].data).toEqual({ version: 3, rating: 'up' });
   expect(configs[27].params).toEqual({ pageId: scope.pageId, after: 'cursor', limit: 30 });
+});
+
+test.each([['a template', { id, version: 3 }], ['no template', undefined]])('says that it can draw new slides, with %s', async (_, style) => {
+  const input = { sources: [{ pageId: scope.pageId }], options: serverOptions(options), style, requestId: id, task: 'slides' as const };
+
+  mockRequest.mockResolvedValue(response(null));
+  await client.assessSources(scope, input);
+  await client.submitGeneration(scope, input);
+  await client.findReusableResult(scope, input);
+  expect(mockRequest.mock.calls.map(([config]) => config.params)).toEqual(Array(3).fill({ compositeSlides: true }));
 });
 
 test.each([402, 409, 429, 503])('preserves Cloud HTTP %i reason, details and retry metadata', async (httpStatus) => {
