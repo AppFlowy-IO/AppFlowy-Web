@@ -77,7 +77,7 @@ export default function PresentationSettingsDropdown({
                 {option.deletion && (
                   <DropdownMenuItem
                     aria-label={option.deletion.label}
-                    className='shrink-0 px-1.5 text-icon-secondary hover:text-text-error focus:text-text-error'
+                    className='shrink-0 px-1.5 text-text-secondary hover:text-text-error focus:text-text-error'
                     onSelect={option.deletion.onSelect}
                   >
                     <DeleteIcon aria-hidden='true' />
