@@ -290,7 +290,8 @@ has its plain color. Only Cloud writes `look`; a review sends it back unchanged.
 Cloud fills in its sample slides, and the settings ask to import the file again.
 
 The notes of an import (`warnings` of the upload, `importWarnings` of a saved style) are open until the template is
-approved, unless they only say what is true for every file. Cloud writes them in English.
+approved, unless they only say what is true for every file. What this file lost comes first. Cloud writes them in
+English.
 
 Cloud saves no template without its colors and fonts. The form fills in those that the file leaves open, from the
 content page if there is one, so it shows what it saves.
