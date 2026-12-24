@@ -249,6 +249,28 @@ test('the keyboard deletes a template, and Escape closes only the question', asy
   expect({ deletions, errors }).toEqual({ deletions: ['harbour 2'], errors: [] });
 });
 
+test('Escape closes only the question in its first moment as well', async ({ page }) => {
+  const { errors, deletions, list, question, trash } = await openPage(page);
+
+  await list.click();
+  // The menu still closes then, and the question does not count as the top layer yet.
+  const pressed = page.evaluate(() => new Promise<void>((resolve) => {
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('[role=dialog] [role=dialog]')) return;
+      observer.disconnect();
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      resolve();
+    }).observe(document.body, { childList: true, subtree: true });
+  }));
+
+  await trash('Attic').click();
+  await pressed;
+  await expect(question).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Create presentation' })).toBeVisible();
+  await expect(list).toBeFocused();
+  expect({ deletions, errors }).toEqual({ deletions: [], errors: [] });
+});
+
 test('a long name leaves its delete button and the question inside a narrow window', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   const { errors, deletions, list, question, row, trash, answer } = await openPage(page);

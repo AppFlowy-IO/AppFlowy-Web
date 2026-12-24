@@ -73,6 +73,12 @@ export default function DeleteConfirm({ title, text, problemOf, container, onDel
         }}
         // Escape closes the question and not the dialog around it.
         onEscapeKeyDown={(event) => event.stopPropagation()}
+        // The same in the first moment, in which the question does not count as the top layer yet.
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          if (!deleting) onClose();
+        }}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
