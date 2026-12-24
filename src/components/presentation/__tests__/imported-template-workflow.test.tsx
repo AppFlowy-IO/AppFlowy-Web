@@ -288,6 +288,25 @@ test('names the slides whose order a deck on a similar topic follows', async () 
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Follow the order of its slides when the topics are similar' }).checked).toBe(true);
 });
 
+test.each([
+  ['those of the content page', templateLook, ['#1f5fa8', '#fdfbf7', '#1b2430']],
+  ['neutral ones without pages', undefined, ['#20242b', '#ffffff', '#20242b']],
+])('a file without colors gets %s, and the form shows what it saves', async (_, look, colors) => {
+  const open = { ...pending.serverStyle!.theme, color: '', background: '', textColor: '' };
+  const upload = reviewedStyleToStyle({ ...pending.serverStyle!, look: look && { ...look, content: { ...look.content, art: undefined } }, theme: open }, true);
+
+  jest.mocked(reviewPresentationTemplate).mockResolvedValueOnce(saved);
+  render(<Setup styles={[upload]} />);
+  choose(upload.id);
+  await settle();
+  expect(Array.from(document.querySelectorAll<HTMLInputElement>('input[type=color]'), ({ value }) => value)).toEqual(colors);
+  fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
+  await settle();
+  const { color, background, textColor } = jest.mocked(reviewPresentationTemplate).mock.calls[0][1].serverStyle!.theme;
+
+  expect([color, background, textColor].map((value) => value.toLowerCase())).toEqual(colors);
+});
+
 describe('the pages of a template', () => {
   const version = (style: PresentationStyle, number: number, look = templateLook) =>
     ({ ...style, serverVersion: number, serverStyle: { ...style.serverStyle!, look, reference: { id: style.id, version: number } } });

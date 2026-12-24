@@ -42,10 +42,24 @@ const BACKGROUND_HINT_DELAY_MS = 30_000;
  * picture, the picture is the background, and the server keeps the text color that reads on it.
  */
 const TEMPLATE_COLORS = [
-  { key: 'color', label: 'accent', name: 'accentColor', onPicture: true },
-  { key: 'background', label: 'background', name: 'backgroundColor', onPicture: false },
-  { key: 'textColor', label: 'text', name: 'textColor', onPicture: false },
+  { key: 'color', label: 'accent', name: 'accentColor', role: 'accent', neutral: '#20242B', onPicture: true },
+  { key: 'background', label: 'background', name: 'backgroundColor', role: 'paper', neutral: '#FFFFFF', onPicture: false },
+  { key: 'textColor', label: 'text', name: 'textColor', role: 'ink', neutral: '#20242B', onPicture: false },
 ] as const;
+
+/**
+ * A file can leave its colors open, and the server saves no template without them. The form then shows the color of the
+ * content page, or a neutral one, and saves what it shows.
+ */
+function withColors(style: PresentationStyle): PresentationStyle {
+  const { serverStyle } = style;
+  const page = serverStyle?.look?.content.direction;
+  const colors = Object.fromEntries(
+    TEMPLATE_COLORS.map(({ key, role, neutral }) => [key, style[key] || page?.[role] || neutral])
+  );
+
+  return { ...style, ...colors, serverStyle: serverStyle && { ...serverStyle, theme: { ...serverStyle.theme, ...colors } } };
+}
 
 export default function SlideGenerationSetup({
   props,
@@ -377,7 +391,8 @@ export default function SlideGenerationSetup({
     else void analyzeAndGenerate();
   };
 
-  const review = draft ?? (style.templateName ? style : undefined);
+  const template = draft ?? (style.templateName ? style : undefined);
+  const review = template && withColors(template);
   const look = review?.serverStyle?.look;
   const samples = review?.serverStyle?.templateSlides ?? [];
   // The server skips a sample slide without a title as well.
@@ -611,7 +626,7 @@ export default function SlideGenerationSetup({
                           aria-label={t(`presentation.template.${name}`)}
                           type='color'
                           disabled={importing}
-                          value={review[key] ?? '#20242B'}
+                          value={review[key]}
                           onChange={(e) => updateReview({ [key]: e.target.value })}
                         />
                       </label>
