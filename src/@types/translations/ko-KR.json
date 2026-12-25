@@ -1612,7 +1612,7 @@
       "action": "작업",
       "add": "아래에 추가하려면 클릭",
       "drag": "이동하려면 드래그",
-      "deleteRowPrompt": "이 행을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "deleteRowPrompt": "이 행을 삭제하시겠습니까?",
       "deleteCardPrompt": "이 카드를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
       "dragAndClick": "이동하려면 드래그, 메뉴 열려면 클릭",
       "insertRecordAbove": "위에 레코드 삽입",
@@ -1623,9 +1623,9 @@
       "createRowBelowDescription": "아래에 행 삽입",
       "loadingRowsProgress": "행 로드 중… {{loaded}}/{{total}}",
       "rowsNotLoadedYet": "일부 행이 아직 로드되지 않았습니다",
-      "deleteRowPrompt_one": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
-      "deleteRowPrompt_many": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
-      "deleteRowPrompt_other": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다."
+      "deleteRowPrompt_one": "행 {{count}}개를 삭제하시겠습니까?",
+      "deleteRowPrompt_many": "행 {{count}}개를 삭제하시겠습니까?",
+      "deleteRowPrompt_other": "행 {{count}}개를 삭제하시겠습니까?"
     },
     "selectOption": {
       "create": "생성",

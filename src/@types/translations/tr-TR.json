@@ -1375,7 +1375,7 @@
       "action": "Eylem",
       "add": "Alta eklemek için tıklayın",
       "drag": "Taşımak için sürükleyin",
-      "deleteRowPrompt": "Bu satırı silmek istediğinizden emin misiniz? Bu işlem geri alınamaz",
+      "deleteRowPrompt": "Bu satırı silmek istediğinizden emin misiniz?",
       "deleteCardPrompt": "Bu kartı silmek istediğinizden emin misiniz? Bu işlem geri alınamaz",
       "dragAndClick": "Taşımak için sürükleyin, menüyü açmak için tıklayın",
       "insertRecordAbove": "Üste kayıt ekle",

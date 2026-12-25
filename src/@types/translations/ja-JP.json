@@ -2267,10 +2267,10 @@
       "action": "アクション",
       "add": "下に追加をクリック",
       "drag": "ドラッグして移動",
-      "deleteRowPrompt_one": "{{count}}行を削除してもよろしいですか？この操作は元に戻せません。",
-      "deleteRowPrompt_many": "{{count}}行を削除してもよろしいですか？この操作は元に戻せません。",
-      "deleteRowPrompt_other": "{{count}}行を削除してもよろしいですか？この操作は元に戻せません。",
-      "deleteRowPrompt": "この行を削除してもよろしいですか？この操作は元に戻せません",
+      "deleteRowPrompt_one": "{{count}}行を削除してもよろしいですか？",
+      "deleteRowPrompt_many": "{{count}}行を削除してもよろしいですか？",
+      "deleteRowPrompt_other": "{{count}}行を削除してもよろしいですか？",
+      "deleteRowPrompt": "この行を削除してもよろしいですか？",
       "deleteCardPrompt": "このカードを削除してもよろしいですか？この操作は元に戻せません",
       "dragAndClick": "ドラッグして移動、クリックしてメニューを開く",
       "insertRecordAbove": "上にレコードを挿入",
@@ -3614,8 +3614,8 @@
     "referencedCalendarPrefix": "表示元",
     "quickJumpYear": "ジャンプ",
     "duplicateEvent": "イベントを複製",
-    "deleteEventPrompt_one": "これらの予定を削除してもよろしいですか？この操作は元に戻せません。",
-    "deleteEventPrompt_other": "これらの予定を削除してもよろしいですか？この操作は元に戻せません。"
+    "deleteEventPrompt_one": "これらの予定を削除してもよろしいですか？",
+    "deleteEventPrompt_other": "これらの予定を削除してもよろしいですか？"
   },
   "errorDialog": {
     "title": "AppFlowy エラー",

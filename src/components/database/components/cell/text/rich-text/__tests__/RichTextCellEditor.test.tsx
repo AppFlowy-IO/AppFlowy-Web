@@ -1506,6 +1506,7 @@ describe('RichTextCellEditor', () => {
       expect(mockUpdateCell).not.toHaveBeenCalled();
       expect(onExit).not.toHaveBeenCalled();
       expect(mockNotifyError).toHaveBeenCalledWith('grid.row.textTooLong');
+      expect(editable.getAttribute('aria-invalid')).toBe('true');
 
       // Trimming it back under the limit saves.
       await act(async () => {
@@ -1513,6 +1514,7 @@ describe('RichTextCellEditor', () => {
         editor.deleteBackward('character');
         editor.deleteBackward('character');
       });
+      expect(editable.hasAttribute('aria-invalid')).toBe(false);
       await pressEnter(editable);
       expect(savedTexts()).toEqual(['a'.repeat(9_999)]);
     });
