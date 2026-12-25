@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -49,27 +48,6 @@ interface LoginOption {
   ldapConnectionId?: string;
 }
 
-const moreOptionsVariants = {
-  hidden: {
-    opacity: 0,
-    height: 0,
-  },
-  visible: {
-    opacity: 1,
-    height: 'auto',
-    transition: {
-      height: {
-        duration: 0.3,
-        ease: [0.4, 0, 0.2, 1],
-      },
-      opacity: {
-        duration: 0.2,
-        delay: 0.05,
-      },
-    },
-  },
-};
-
 function LoginProvider({
   redirectTo,
   availableProviders = NO_PROVIDERS,
@@ -82,7 +60,7 @@ function LoginProvider({
   ldapProviders?: LdapAuthProvider[];
 }) {
   const { t } = useTranslation();
-  const [expand, setExpand] = useState(false);
+  const [disclosure, setDisclosure] = useState<'keyboard' | 'pointer'>();
   // SAML SSO dialog state
   const [samlDialogOpen, setSamlDialogOpen] = useState(false);
   const [ldapDialogOpen, setLdapDialogOpen] = useState(false);
@@ -238,82 +216,40 @@ function LoginProvider({
     [t, redirectTo]
   );
 
-  // Called inline from the maps below rather than passed as a prop, so its
-  // identity is unobservable and memoizing it would prevent nothing.
-  const renderOption = (option: (typeof options)[0]) => (
+  const renderOption = (option: LoginOption, autoFocus = false) => (
     <Button
-      size={'lg'}
-      variant={'outline'}
-      className={'w-full'}
+      key={option.key}
+      size='lg'
+      variant='outline'
+      className='w-full'
+      autoFocus={autoFocus}
       onClick={() => handleClick(option)}
     >
-      <option.Icon className={'h-5 w-5'} />
-      <div className={'w-auto whitespace-pre'}>{option.label}</div>
+      <option.Icon aria-hidden className='h-5 w-5' />
+      <span className='min-w-0'>{option.label}</span>
     </Button>
   );
 
-  // Don't show component if no OAuth providers available
-  if (options.length === 0) {
-    return null;
-  }
+  if (options.length === 0) return null;
 
   return (
-    <div className={'flex w-full transform flex-col items-center justify-center gap-3 transition-all'}>
-      {options.slice(0, 2).map((option, index) => (
-        <motion.div
-          key={option.key}
-          className='w-full'
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{
-            duration: 0.3,
-            delay: index * 0.1,
-          }}
-        >
-          {renderOption(option)}
-        </motion.div>
-      ))}
-
-      <AnimatePresence mode='wait'>
-        {!expand && options.length > 2 && (
-          <motion.div
+    <div className='flex w-full flex-col gap-3'>
+      {options.slice(0, 2).map((option) => renderOption(option))}
+      {options.length > 2 && (
+        disclosure ? (
+          <div className='login-more-providers flex w-full flex-col gap-3' data-trigger={disclosure}>
+            {options.slice(2).map((option, index) => renderOption(option, disclosure === 'keyboard' && index === 0))}
+          </div>
+        ) : (
+          <Button
+            variant='link'
+            onClick={(event) => setDisclosure(event.detail === 0 ? 'keyboard' : 'pointer')}
             className='w-full'
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
           >
-            <Button variant={'link'} onClick={() => setExpand(true)} className={'w-full'}>
-              {t('web.moreOptions')}
-            </Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {expand && (
-          <motion.div
-            className='flex w-full flex-col gap-3 overflow-hidden'
-            variants={moreOptionsVariants}
-            initial='hidden'
-            animate='visible'
-          >
-            {options.slice(2).map((option, index) => (
-              <motion.div
-                key={option.key}
-                className='w-full'
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.25,
-                  delay: 0.1 + index * 0.07,
-                }}
-              >
-                {renderOption(option)}
-              </motion.div>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
+            {t('web.moreOptions')}
+          </Button>
+        )
+      )}
 
       <SamlLoginDialog
         open={samlDialogOpen}

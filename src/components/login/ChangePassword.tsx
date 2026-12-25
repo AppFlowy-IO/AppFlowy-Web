@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { AuthService } from '@/application/services/domains';
 import { isFlowBoundRedirectUrl } from '@/application/session/sign_in';
 import { invalidToken } from '@/application/session/token';
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
+import { LoginStep } from '@/components/login/LoginStep';
 import { getPasswordErrors } from '@/components/login/password-validation';
 import { useIsAuthenticatedOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
@@ -122,16 +122,7 @@ export function ChangePassword({ email, redirectTo }: { email: string; redirectT
   const isFormValid = newPassword && confirmPassword && !hasPasswordErrors && newPassword === confirmPassword;
 
   return (
-    <div className={'flex w-[320px] flex-col items-center justify-center gap-5 text-text-primary'}>
-      <div
-        onClick={() => {
-          window.location.href = '/';
-        }}
-        className={'flex cursor-pointer'}
-      >
-        <Logo className={'h-10 w-10'} />
-      </div>
-      <div className={'text-xl font-semibold text-text-primary'}>{t('changePassword.title')}</div>
+    <LoginStep title={t('changePassword.title')}>
       <div className={'w-full text-center text-sm font-normal'}>
         <Trans
           i18nKey='changePassword.description'
@@ -140,8 +131,9 @@ export function ChangePassword({ email, redirectTo }: { email: string; redirectT
       </div>
       <div className={'flex w-full flex-col gap-3'}>
         <div className={'flex flex-col gap-1'}>
-          <Label>{t('changePassword.newPassword')}</Label>
+          <Label htmlFor='new-password'>{t('changePassword.newPassword')}</Label>
           <PasswordInput
+            id='new-password'
             autoFocus
             size={'md'}
             className={'w-full'}
@@ -173,8 +165,9 @@ export function ChangePassword({ email, redirectTo }: { email: string; redirectT
         </div>
 
         <div className={'flex flex-col gap-1'}>
-          <Label>{t('changePassword.confirmPassword')}</Label>
+          <Label htmlFor='confirm-password'>{t('changePassword.confirmPassword')}</Label>
           <PasswordInput
+            id='confirm-password'
             size={'md'}
             className={'w-full'}
             onChange={(e) => {
@@ -221,6 +214,6 @@ export function ChangePassword({ email, redirectTo }: { email: string; redirectT
       >
         {t('backToLogin')}
       </Button>
-    </div>
+    </LoginStep>
   );
 }
