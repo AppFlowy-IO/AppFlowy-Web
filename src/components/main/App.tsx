@@ -5,12 +5,15 @@ import { BrowserRouter, Route, Routes, useMatch } from 'react-router-dom';
 import { validate as isUuid } from 'uuid';
 
 import { ServerRenderedFallback } from '@/components/_shared/ServerRenderedFallback';
+import { usePopupActivation } from '@/components/ui/popup-motion';
 
 const FormPage = lazy(() => import('@/pages/FormPage'));
 const PDFPreviewPage = lazy(() => import('@/pages/PDFPreviewPage'));
 const MainAppRoutes = lazy(() => import('@/components/main/MainAppRoutes'));
 
 function App() {
+  usePopupActivation();
+
   return (
     <BrowserRouter>
       <ErrorBoundary FallbackComponent={RouteError}>

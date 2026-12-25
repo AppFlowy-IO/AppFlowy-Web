@@ -5,6 +5,8 @@ import { forwardRef } from 'react';
 
 import { ReactComponent as ChevronRightIcon } from '@/assets/icons/alt_arrow_right.svg';
 import { ReactComponent as CheckIcon } from '@/assets/icons/tick.svg';
+import { markPopupEntrance } from '@/components/ui/popup-motion';
+import { useMergedRef } from '@/components/ui/use-merged-ref';
 import { cn } from '@/lib/utils';
 
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
@@ -30,6 +32,7 @@ function DropdownMenuContent({ className, sideOffset = 4, container, forceMount,
   return (
     <DropdownMenuPrimitive.Portal container={container} forceMount={forceMount}>
       <DropdownMenuPrimitive.Content
+        ref={markPopupEntrance}
         data-slot='dropdown-menu-content'
         sideOffset={sideOffset}
         avoidCollisions
@@ -223,9 +226,11 @@ function DropdownMenuSubTrigger({
 
 const DropdownMenuSubContent = forwardRef<HTMLDivElement, React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>>(
   ({ className, ...props }, ref) => {
+    const motionRef = useMergedRef<HTMLDivElement, HTMLElement>(ref, markPopupEntrance);
+
     return (
       <DropdownMenuPrimitive.SubContent
-        ref={ref}
+        ref={motionRef}
         data-slot='dropdown-menu-sub-content'
         className={cn(
           // Base colors and appearance

@@ -4,7 +4,6 @@ import {
   createContext,
   forwardRef,
   MutableRefObject,
-  Ref,
   useCallback,
   useContext,
   useEffect,
@@ -15,6 +14,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { markPopupEntrance } from '@/components/ui/popup-motion';
+import { useMergedRef } from '@/components/ui/use-merged-ref';
 import { cn } from '@/lib/utils';
 
 type PopoverContainer = ComponentProps<typeof PopoverPrimitive.Portal>['container'];
@@ -34,22 +35,6 @@ const PopoverBackdropContext = createContext<PopoverBackdropState | null>(null);
  * keeps the focus inside its content.
  */
 const backdropLayers: object[] = [];
-
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (typeof ref === 'function') ref(value);
-  else if (ref) (ref as MutableRefObject<T | null>).current = value;
-}
-
-/** One ref callback that sets both refs; `second` may take a wider element type. */
-function useMergedRef<T extends U, U = T>(first: Ref<T> | undefined, second: Ref<U> | undefined) {
-  return useCallback(
-    (value: T | null) => {
-      assignRef(first, value);
-      assignRef<U>(second, value);
-    },
-    [first, second]
-  );
-}
 
 type PopoverProps = Omit<ComponentProps<typeof PopoverPrimitive.Root>, 'modal'> & {
   /**
@@ -293,10 +278,12 @@ const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(function 
 ) {
   const backdrop = useContext(PopoverBackdropContext);
 
+  const motionRef = useMergedRef<HTMLDivElement, HTMLElement>(ref, markPopupEntrance);
+
   if (backdrop) {
     return (
       <BackdropPopoverContent
-        ref={ref}
+        ref={motionRef}
         align={align}
         className={className}
         container={container}
@@ -310,7 +297,7 @@ const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(function 
   return (
     <PopoverPrimitive.Portal container={container}>
       <PopoverPrimitive.Content
-        ref={ref}
+        ref={motionRef}
         data-slot='popover-content'
         align={align}
         sideOffset={sideOffset}

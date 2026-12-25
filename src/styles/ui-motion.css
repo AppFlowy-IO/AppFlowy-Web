@@ -7,7 +7,7 @@
 @keyframes af-surface-in {
   from {
     opacity: 0;
-    scale: 0.97;
+    scale: var(--af-start-scale, 0.97);
   }
 }
 
@@ -17,8 +17,18 @@
   }
 }
 
-.af-popup[data-state='open'] {
-  animation: af-surface-in 160ms var(--af-ease-out);
+[data-af-entry='pointer']:not([data-state='closed']) {
+  animation: af-surface-in 150ms var(--af-ease-out);
+}
+
+@keyframes af-sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}
+
+.af-sheet[data-state='open'] {
+  animation: af-sheet-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .af-dialog[data-state='open'] {
@@ -43,7 +53,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .af-popup[data-state='open'],
+  [data-af-entry='pointer']:not([data-state='closed']) {
+    --af-start-scale: 1;
+    animation-duration: 80ms;
+  }
+
+  .af-sheet[data-state='open'] {
+    animation: none;
+  }
+
   .af-dialog[data-state='open'],
   .af-overlay[data-state='open'],
   .af-tooltip[data-state='delayed-open'] {

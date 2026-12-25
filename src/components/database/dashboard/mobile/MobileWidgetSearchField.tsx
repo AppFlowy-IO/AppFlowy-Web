@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as SearchIcon } from '@/assets/icons/search.svg';
-import { DATABASE_SEARCH_DEBOUNCE_MS } from '@/components/database/components/conditions/DatabaseSearchAction';
+import { DatabaseSearchInput } from '@/components/database/components/conditions/DatabaseSearchAction';
 import { useDatabaseSearch } from '@/components/database/components/conditions/DatabaseSearchContext';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-import { useWidgetContext } from '../WidgetContext';
 import { DASHBOARD_ICON_BUTTON_CLASS } from '../dashboard-ui';
+import { useWidgetContext } from '../WidgetContext';
 
 import { MOBILE_TOOL_HIT_AREA_CLASS } from './constants';
 
@@ -36,12 +36,6 @@ export function MobileWidgetSearchField({ className }: { className?: string }) {
     setSearchActive(false);
   }, [clearToken, setSearchActive]);
 
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setQuery(inputValue.trim()), DATABASE_SEARCH_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timeout);
-  }, [inputValue, setQuery]);
-
   const closeSearch = () => {
     setInputValue('');
     setQuery('');
@@ -66,24 +60,7 @@ export function MobileWidgetSearchField({ className }: { className?: string }) {
       role='search'
     >
       <SearchIcon aria-hidden='true' className='h-5 w-5 shrink-0 text-icon-secondary' />
-      <input
-        aria-label={t('search.label')}
-        autoFocus
-        className='h-full min-w-0 flex-1 bg-transparent text-base leading-6 text-text-primary outline-none placeholder:text-text-tertiary'
-        data-testid='database-actions-search-input'
-        enterKeyHint='search'
-        onChange={(event) => setInputValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return;
-
-          event.preventDefault();
-          event.stopPropagation();
-          closeSearch();
-        }}
-        placeholder={t('databaseSearch.placeholder')}
-        type='text'
-        value={inputValue}
-      />
+      <DatabaseSearchInput mobile value={inputValue} onChange={setInputValue} onEscape={closeSearch} />
       {inputValue ? (
         <Button
           aria-label={t('button.clear')}
