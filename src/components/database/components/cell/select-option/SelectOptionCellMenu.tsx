@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -10,7 +10,11 @@ import {
 } from '@/application/database-yjs';
 import { SelectOptionCell as SelectOptionCellType } from '@/application/database-yjs/cell.type';
 import { useAddSelectOption, useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
-import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
+import {
+  findSelectOptionByName,
+  generateOptionId,
+  getColorByOption,
+} from '@/application/database-yjs/fields/select-option/utils';
 import { createDatabaseHistoryGroup } from '@/application/database-yjs/history';
 import { YjsDatabaseKey } from '@/application/types';
 import { Tag } from '@/components/_shared/tag';
@@ -22,6 +26,8 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
+
+const CREATE_OPTION = Symbol('create');
 
 function SelectOptionCellMenu({
   open,
@@ -52,34 +58,41 @@ function SelectOptionCellMenu({
   const { t } = useTranslation();
 
   const [searchValue, setSearchValue] = useState<string>('');
-  const [hoveredId, setHoveredId] = useState<string | undefined>(undefined);
+  const [activeId, setActiveId] = useState<string | typeof CREATE_OPTION>();
   const options = useSelectFieldOptions(fieldId, searchValue);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const hoveredIdRef = useRef<string | undefined>(undefined);
-  const searchValueRef = useRef<string | null>(null);
+  const composing = useRef(false);
+  const revealOption = useRef<(index: number) => void>(null);
   const createdShow = useMemo(() => {
     if (!searchValue.trim()) return false;
     return !findSelectOptionByName(typeOption?.options ?? [], searchValue);
   }, [searchValue, typeOption]);
 
-  useEffect(() => {
-    hoveredIdRef.current = hoveredId;
-    searchValueRef.current = searchValue;
-  }, [hoveredId, searchValue]);
+  const activeIndex =
+    activeId === CREATE_OPTION && createdShow
+      ? options.length
+      : Math.max(
+          0,
+          options.findIndex((option) => option.id === activeId)
+        );
+  const hoveredId = options[activeIndex]?.id;
+  const createActive = createdShow && activeIndex === options.length;
 
-  useEffect(() => {
-    if (options.length === 0) {
-      if (createdShow) {
-        setHoveredId('create');
-      } else {
-        setHoveredId(undefined);
-      }
-    } else {
-      const firstOption = options[0];
+  // Reveal the fallback only if a peer removed the active option. Unrelated
+  // updates must leave a manually scrolled list in place.
+  useLayoutEffect(() => {
+    if (activeId === undefined || activeId === (createActive ? CREATE_OPTION : hoveredId)) return;
+    setActiveId(undefined);
+    revealOption.current?.(0);
+  }, [activeId, createActive, hoveredId]);
 
-      setHoveredId(firstOption.id);
-    }
-  }, [createdShow, options]);
+  const handleSearch = useCallback((value: string) => {
+    // TagsInput owns the preedit. Keep the current results and scroll position
+    // until the input method commits its text.
+    if (composing.current) return;
+    setSearchValue(value);
+    setActiveId(undefined);
+    revealOption.current?.(0);
+  }, []);
 
   const tags = useMemo(() => {
     if (!typeOption) return [];
@@ -122,15 +135,13 @@ function SelectOptionCellMenu({
         void onUpdateCell(newSelectOptionIds.join(','), undefined, { historyGroup });
       }
 
-      setSearchValue('');
+      if (searchValue) handleSearch('');
     },
-    [isMultiple, onUpdateCell, selectOptionIds]
+    [handleSearch, isMultiple, onUpdateCell, searchValue, selectOptionIds]
   );
 
   const handleCreateOption = useCallback(() => {
-    const searchValue = searchValueRef.current;
-
-    if (!searchValue?.trim()) return;
+    if (!searchValue.trim()) return;
     const newOption: SelectOption = {
       id: generateOptionId(),
       name: searchValue,
@@ -142,111 +153,37 @@ function SelectOptionCellMenu({
     const optionId = onCreateOption(newOption, historyGroup);
 
     if (optionId) handleSelectOption(optionId, historyGroup);
-  }, [handleSelectOption, onCreateOption, typeOption]);
+  }, [handleSelectOption, onCreateOption, searchValue, typeOption]);
 
-  const handleEnter = useCallback(() => {
-    const hoveredId = hoveredIdRef.current;
-
-    if (!hoveredId) return;
-
-    if (hoveredId === 'create') {
-      handleCreateOption();
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+      e.stopPropagation();
       return;
     }
 
-    handleSelectOption(hoveredId);
-  }, [handleCreateOption, handleSelectOption]);
+    if (!isDatabaseHistoryHotkey(e.nativeEvent) || searchValue !== '') {
+      e.stopPropagation();
+    }
 
-  const handleArrowUp = useCallback(() => {
-    const hoveredId = hoveredIdRef.current;
-
-    if (!hoveredId) return;
-
-    const lastOption = options[options.length - 1];
-
-    if (hoveredId === 'create') {
-      if (!lastOption) return;
-      setHoveredId(lastOption.id);
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (createActive) handleCreateOption();
+      else if (hoveredId) handleSelectOption(hoveredId);
       return;
     }
 
-    const hoveredIndex = options.findIndex((option) => option.id === hoveredId);
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
 
-    if (hoveredIndex === 0) {
-      if (createdShow) {
-        setHoveredId('create');
-      } else {
-        setHoveredId(lastOption.id);
-      }
+    const count = options.length + Number(createdShow);
 
-      return;
-    }
+    if (!count) return;
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    const nextIndex = (activeIndex + step + count) % count;
 
-    const previousOption = options[hoveredIndex - 1];
-
-    if (!previousOption) return;
-
-    const nextHoveredId = previousOption.id;
-
-    setHoveredId(nextHoveredId);
-  }, [createdShow, options]);
-
-  const handleArrowDown = useCallback(() => {
-    const hoveredId = hoveredIdRef.current;
-
-    if (!hoveredId) return;
-
-    const firstOption = options[0];
-
-    if (hoveredId === 'create') {
-      if (!firstOption) return;
-      setHoveredId(firstOption.id);
-      return;
-    }
-
-    const hoveredIndex = options.findIndex((option) => option.id === hoveredId);
-
-    if (hoveredIndex === options.length - 1) {
-      if (createdShow) {
-        setHoveredId('create');
-      } else {
-        setHoveredId(firstOption.id);
-      }
-
-      return;
-    }
-
-    const nextOption = options[hoveredIndex + 1];
-
-    if (!nextOption) return;
-
-    const nextHoveredId = nextOption.id;
-
-    setHoveredId(nextHoveredId);
-  }, [createdShow, options]);
-
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (!isDatabaseHistoryHotkey(e.nativeEvent) || searchValue !== '') {
-        e.stopPropagation();
-      }
-
-      if (e.key === 'Enter') {
-        e.stopPropagation();
-        e.preventDefault();
-        handleEnter();
-      } else if (e.key === 'ArrowDown') {
-        e.stopPropagation();
-        e.preventDefault();
-        handleArrowDown();
-      } else if (e.key === 'ArrowUp') {
-        e.stopPropagation();
-        e.preventDefault();
-        handleArrowUp();
-      }
-    },
-    [handleArrowDown, handleArrowUp, handleEnter, searchValue]
-  );
+    setActiveId(options[nextIndex]?.id ?? CREATE_OPTION);
+    if (nextIndex < options.length) revealOption.current?.(nextIndex);
+  };
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -267,9 +204,9 @@ function SelectOptionCellMenu({
         onMouseDown={(e) => {
           e.preventDefault();
         }}
-        className={'max-w-[240px] overflow-hidden'}
+        className={'flex max-h-[var(--radix-popover-content-available-height)] max-w-[240px] flex-col overflow-hidden'}
       >
-        <div className={'p-2'}>
+        <div className={'shrink-0 p-2 [@media(max-height:400px)]:py-1'}>
           <TagsInput
             onWheel={(e) => e.stopPropagation()}
             autoFocus
@@ -283,31 +220,38 @@ function SelectOptionCellMenu({
             data-database-history-hotkeys={searchValue === '' ? 'true' : undefined}
             onTagsChange={handleTagsChange}
             inputValue={searchValue}
-            onInputChange={setSearchValue}
-            inputRef={inputRef}
+            onInputChange={handleSearch}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={(event) => {
+              composing.current = false;
+              if (event.currentTarget.value !== searchValue) handleSearch(event.currentTarget.value);
+            }}
           />
         </div>
 
         <Separator />
-        <div className={'p-2'}>
-          <Label className={'h-8'}>{t('grid.selectOption.panelTitle')}</Label>
+        <div className={'flex min-h-0 flex-col p-2 [@media(max-height:400px)]:py-1'}>
+          {/* Leave space for a full option between the input and Create in landscape. */}
+          <Label className={'h-8 shrink-0 [@media(max-height:400px)]:hidden'}>{t('grid.selectOption.panelTitle')}</Label>
           <Options
             fieldId={fieldId}
             selectedOptionIds={selectOptionIds}
             onSelectOption={handleSelectOption}
             hoveredId={hoveredId}
             options={options}
-            onHover={setHoveredId}
+            onHover={setActiveId}
+            revealRef={revealOption}
           />
           {createdShow ? (
             <div
               className={cn(
-                'relative flex min-h-[32px] cursor-pointer items-center gap-[10px] rounded-300 px-2 py-1',
+                'relative flex min-h-[32px] shrink-0 cursor-pointer items-center gap-[10px] rounded-300 px-2 py-1',
                 'outline-hidden select-none text-sm text-text-secondary',
-                'hover:bg-fill-content-hover hover:text-text-primary',
-                hoveredId === 'create' && 'bg-fill-content-hover text-text-primary'
+                createActive && 'bg-fill-content-hover text-text-primary'
               )}
-              onMouseEnter={() => setHoveredId('create')}
+              onMouseMove={() => setActiveId(CREATE_OPTION)}
               onClick={(e) => {
                 e.preventDefault();
                 handleCreateOption();

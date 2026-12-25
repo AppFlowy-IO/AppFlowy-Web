@@ -23,8 +23,7 @@ import ViewList from '@/components/app/search/ViewList';
 import { findAncestors } from '@/components/chat/lib/views';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
-import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { preventTooltipOnFocus, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, createHotKeyLabel, HOT_KEY_NAME } from '@/utils/hotkeys';
 
@@ -172,18 +171,24 @@ export function Search() {
 
   return (
     <>
-      <Tooltip delayDuration={1000}>
-        <TooltipTrigger asChild>
-          <div
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setOpen(true);
-            }}
-            className={dropdownMenuItemVariants()}
+      <Tooltip delayDuration={1000} disableHoverableContent>
+        <TooltipTrigger asChild onFocus={preventTooltipOnFocus}>
+          <button
+            type='button'
+            aria-label={t('search.sidebarSearchIcon')}
+            aria-haspopup='dialog'
+            onClick={() => setOpen(true)}
+            className='flex h-9 w-full items-center gap-2 rounded-[10px] border border-border-primary bg-surface-primary px-2.5 text-sm text-text-primary hover:border-border-primary-hover active:bg-surface-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-theme-thick'
           >
-            <SearchIcon />
-            {t('button.search')}
-          </div>
+            <SearchIcon className='h-5 w-5 shrink-0 text-icon-secondary' />
+            <span className='truncate'>{t('button.search')}</span>
+            <kbd
+              aria-hidden='true'
+              className='ml-auto hidden shrink-0 rounded-100 border border-border-primary bg-surface-container-layer-00 px-1.5 py-px font-sans text-[11px] font-medium leading-4 text-text-secondary lg:block'
+            >
+              {createHotKeyLabel(HOT_KEY_NAME.SEARCH)}
+            </kbd>
+          </button>
         </TooltipTrigger>
         <TooltipContent side='right'>
           <div className={'flex flex-col gap-1'}>
@@ -194,16 +199,17 @@ export function Search() {
       </Tooltip>
 
       <Dialog
-        disableRestoreFocus={true}
         open={open}
         onClose={handleClose}
+        transitionDuration={0}
+        PaperProps={{ 'aria-label': t('searchLabel') }}
         classes={{
-          container: 'items-start max-md:mt-auto max-md:items-center mt-[10%]',
-          paper: 'overflow-hidden min-w-[600px] w-[600px] max-w-[70vw]',
+          container: 'items-start px-3 pb-3 pt-[min(12vh,6rem)]',
+          paper: 'm-0 max-h-full w-full max-w-[600px] overflow-y-auto scroll-pt-16 rounded-500',
         }}
       >
         <form
-          className='flex w-full gap-2 border-b border-line-default p-4'
+          className='sticky top-0 z-[1] flex w-full shrink-0 border-b border-border-primary bg-surface-primary p-3 sm:p-4'
           onSubmit={(event) => {
             event.preventDefault();
             if (!composing && searchValue.trim()) setSubmittedWorkspace(currentWorkspaceId);
@@ -226,8 +232,8 @@ export function Search() {
             }
           }}
         >
-          <div className={'flex w-full items-center gap-4'}>
-            <SearchIcon className={'mr-[1px] h-5 w-5 opacity-60'} />
+          <div className='flex min-w-0 flex-1 items-center gap-2 sm:gap-3'>
+            <SearchIcon className='h-5 w-5 shrink-0 text-icon-secondary' />
 
             <InputBase
               value={searchValue}
@@ -237,11 +243,14 @@ export function Search() {
                 setSearchValue(e.target.value);
               }}
               autoFocus={true}
-              className={'flex-1'}
+              className='min-w-0 flex-1'
+              inputProps={{ 'aria-label': t('searchLabel') }}
               fullWidth={true}
               placeholder={t('searchLabel')}
             />
-            <span
+            <button
+              type='button'
+              aria-label={t('search.clear')}
               style={{
                 visibility: searchValue ? 'visible' : 'hidden',
               }}
@@ -254,7 +263,7 @@ export function Search() {
               }}
             >
               <CloseIcon className={'h-3 w-3'} />
-            </span>
+            </button>
             <Button type='submit' size='sm' disabled={!searchValue.trim() || composing}>
               {t('button.search')}
             </Button>

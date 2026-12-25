@@ -1,110 +1,39 @@
-import { useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 
-import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+export function useNavigationKey(
+  properties: ReadonlyArray<{ id: string }>,
+  searching: boolean,
+  onSelect: (id: string) => void
+) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [activeId, setSelectedId] = useState<string | null>(null);
 
-export function useNavigationKey ({
-  element,
-  onToggleItemId,
-}: {
-  element: HTMLElement | null;
-  onToggleItemId: (itemId: string) => void;
-}) {
+  // The search can remove the highlighted row before Enter is pressed.
+  const highlighted = activeId === null ? -1 : properties.findIndex((property) => property.id === activeId);
+  const index = highlighted === -1 && searching ? 0 : highlighted;
+  const selectedId = properties[index]?.id ?? null;
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedIdRef = useRef<string | null>(null);
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const { key, nativeEvent } = event;
 
-  useEffect(() => {
-    selectedIdRef.current = selectedId;
-  }, [selectedId]);
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
+    if (nativeEvent.isComposing || nativeEvent.keyCode === 229 || event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 
-  useEffect(() => {
-    if (!element) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!properties.length) return;
+    if (key === 'Enter') {
+      if (selectedId) onSelect(selectedId);
       return;
     }
 
-    // Add event listeners for keydown and click events
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const isArrowDown = createHotkey(HOT_KEY_NAME.DOWN)(event);
-      const isArrowUp = createHotkey(HOT_KEY_NAME.UP)(event);
-      const isEnter = createHotkey(HOT_KEY_NAME.ENTER)(event);
-      const rowTargets = Array.from(element.querySelectorAll('[data-item-id]'));
+    const previous = index <= 0 ? properties.length - 1 : index - 1;
+    const next = key === 'ArrowDown' ? (index + 1) % properties.length : previous;
 
-      const itemIds = rowTargets.map((target) => {
-        const el = target as HTMLElement;
-
-        if (el && el.dataset && el.dataset.itemId) {
-          return el.dataset.itemId;
-        }
-
-        return null;
-      }).filter((id) => id !== null) as string[];
-
-      const selectedId = selectedIdRef.current;
-
-      if (!selectedId) {
-
-        setSelectedId(itemIds[0]);
-        return;
-      }
-
-      const index = itemIds.indexOf(selectedId);
-
-      const focusedNextItem = () => {
-        const nextIndex = index === itemIds.length - 1 ? 0 : index + 1;
-        const nextItem = rowTargets[nextIndex] as HTMLElement;
-
-        if (nextItem && nextItem.dataset && nextItem.dataset.itemId) {
-          setSelectedId(nextItem.dataset.itemId);
-          nextItem.scrollIntoView({
-            block: 'nearest',
-          });
-        }
-      };
-
-      const focusedPrevItem = () => {
-        const prevIndex = index === 0 ? itemIds.length - 1 : index - 1;
-        const prevItem = rowTargets[prevIndex] as HTMLElement;
-
-        if (prevItem && prevItem.dataset && prevItem.dataset.itemId) {
-          setSelectedId(prevItem.dataset.itemId);
-          prevItem.scrollIntoView({
-            block: 'nearest',
-          });
-        }
-      };
-
-      switch (true) {
-        case isEnter:
-          event.preventDefault();
-          onToggleItemId(selectedId);
-
-          break;
-
-        case isArrowDown:
-          event.preventDefault();
-          focusedNextItem();
-
-          break;
-        case isArrowUp:
-          event.preventDefault();
-          focusedPrevItem();
-          break;
-        default:
-          break;
-      }
-    };
-
-    element.addEventListener('keydown', handleKeyDown);
-
-    // Cleanup event listeners on component unmount
-    return () => {
-      element.removeEventListener('keydown', handleKeyDown);
-    };
-
-  }, [element, onToggleItemId]);
-
-  return {
-    selectedId,
-    setSelectedId,
+    setSelectedId(properties[next].id);
+    listRef.current?.children[next]?.scrollIntoView?.({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
   };
+
+  return { selectedId, setSelectedId, listRef, onKeyDown };
 }

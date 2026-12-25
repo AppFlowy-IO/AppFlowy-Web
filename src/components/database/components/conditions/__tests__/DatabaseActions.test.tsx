@@ -402,6 +402,49 @@ describe('DatabaseActions template support', () => {
     expect(screen.getByTestId('database-actions-search')).toBeTruthy();
   });
 
+  it('keeps composition local, then lets Escape return focus and reopen before the debounce', () => {
+    jest.useFakeTimers();
+    mockUseDatabaseViewLayout.mockReturnValue(DatabaseViewLayout.Grid);
+    render(
+      <DatabaseSearchProvider activeViewId='view-1'>
+        <DatabaseActions />
+        <SearchQueryProbe />
+      </DatabaseSearchProvider>
+    );
+
+    fireEvent.click(screen.getByTestId('database-actions-search'));
+    const input = screen.getByTestId('database-actions-search-input');
+
+    expect(document.activeElement).toBe(input);
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'bei' } });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('database-search-query').textContent).toBe('');
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: '北' } });
+    fireEvent.compositionEnd(input);
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.getByTestId('database-search-query').textContent).toBe('北');
+
+    fireEvent.change(input, { target: { value: 'will be discarded' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    const trigger = screen.getByTestId('database-actions-search');
+
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.getByTestId('database-search-query').textContent).toBe('');
+    expect(document.activeElement).toBe(screen.getByTestId('database-actions-search-input'));
+  });
+
   it('restores an active Gallery query visibly after a layout round trip', () => {
     jest.useFakeTimers();
     mockUseDatabaseViewLayout.mockReturnValue(DatabaseViewLayout.Gallery);

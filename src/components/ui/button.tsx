@@ -5,7 +5,12 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap  disabled:pointer-events-none  [&_svg]:pointer-events-none shrink-0 [&_svg]:shrink-0 outline-none aria-invalid:ring-border-error-thick aria-invalid:border-border-error-thick-hover aria-readonly:cursor-not-allowed',
+  [
+    'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap disabled:pointer-events-none',
+    '[&_svg]:pointer-events-none [&_svg]:shrink-0',
+    'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-primary',
+    'aria-invalid:ring-border-error-thick aria-invalid:border-border-error-thick-hover aria-readonly:cursor-not-allowed',
+  ],
   {
     variants: {
       variant: {
@@ -58,13 +63,15 @@ const Button = React.forwardRef<
 >(({ className, variant, size, loading, asChild = false, children, danger, disabled, onClick, ...props }, ref) => {
   const Comp = asChild ? Slot : 'button';
   const isDisabled = Boolean(disabled || loading);
+  const isAction =
+    !asChild && !size?.startsWith('icon') && (variant === undefined || variant === 'default' || variant === 'destructive');
 
   return (
     <Comp
       {...props}
       ref={ref}
       data-slot='button'
-      className={cn(buttonVariants({ variant, size, className, loading, danger }))}
+      className={cn(buttonVariants({ variant, size, className, loading, danger }), isAction && 'af-action')}
       aria-busy={loading || undefined}
       aria-disabled={isDisabled || undefined}
       disabled={asChild ? undefined : isDisabled}

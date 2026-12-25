@@ -139,6 +139,7 @@ describe('ViewList', () => {
     const { rerender } = render(list([imageResult, other]));
 
     fireEvent.keyDown(document, { key: 'Tab', keyCode: 9, which: 9 });
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'auto' }));
     rerender(list([other, { ...imageResult, blockId: 'final-image-block' }]));
     fireEvent.keyDown(document, { key: 'Enter', keyCode: 13, which: 13 });
 

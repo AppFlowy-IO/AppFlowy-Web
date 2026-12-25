@@ -60,17 +60,10 @@ function TooltipContent ({
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cn(
-          // Radix keeps animated layers mounted. Release Escape to the active popup on close.
-          'data-[state=delayed-open]:animate-in data-[state=instant-open]:animate-in fade-in-0 zoom-in-95',
-
-          // Slide-in effects based on tooltip position
-          'data-[side=bottom]:slide-in-from-top-2',
-          'data-[side=left]:slide-in-from-right-2',
-          'data-[side=right]:slide-in-from-left-2',
-          'data-[side=top]:slide-in-from-bottom-2',
+          'af-tooltip',
 
           // Styling and layout
-          'shadow-tooltip max-w-[360px] z-50 origin-[--radix-tooltip-content-transform-origin]',
+          'shadow-tooltip max-w-[360px] z-50',
           'w-fit rounded-400 bg-surface-inverse px-3 py-2 text-sm text-text-on-fill',
           'flex flex-col whitespace-pre-wrap break-all',
 
