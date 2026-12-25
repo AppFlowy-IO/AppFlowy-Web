@@ -3,6 +3,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import { ArrowRight, ChevronLeft, ChevronRight, ChevronUp, Expand, Sparkles, X } from 'lucide-react';
 import { memo, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchRef } from 'react-zoom-pan-pinch';
 
 import { getMermaidTheme } from '@/components/editor/components/blocks/code/mermaidTheme';
@@ -109,6 +110,7 @@ export default function MindMapViewer({
   generateLabel,
   refreshMessage,
   onRetryRefresh,
+  onCancelRefresh,
   onSlides,
   onSource,
   sourceDetails,
@@ -127,12 +129,14 @@ export default function MindMapViewer({
   generateLabel?: string;
   refreshMessage?: string;
   onRetryRefresh?: () => void;
+  onCancelRefresh?: () => void;
   onSlides: () => void;
   onSource: (id: string) => void;
   sourceDetails?: ReadonlyMap<string, SourceDetails>;
   sourceIdentities?: ReadonlyMap<string, string>;
   onClosePresentation?: () => void;
 }) {
+  const { t } = useTranslation();
   const mac = isMac();
   const modifierLabel = mac ? '⌘' : 'Ctrl';
   const modifierKey = mac ? 'Meta' : 'Control';
@@ -578,7 +582,9 @@ export default function MindMapViewer({
       )}
       {refreshMessage ? (
         <div className='ps-map-hint ps-map-refresh' role='status'>
-          {refreshMessage} {onRetryRefresh && <Action onClick={onRetryRefresh}>Retry update</Action>}
+          {refreshMessage}{' '}
+          {onCancelRefresh && <Action onClick={onCancelRefresh}>{t('button.cancel')}</Action>}
+          {onRetryRefresh && <Action onClick={onRetryRefresh}>{t('presentation.map.retryUpdate')}</Action>}
         </div>
       ) : !selected && !focused && <span className='ps-map-hint'>Drag to pan · Scroll or +/− to zoom · F to fit</span>}
       <Menu

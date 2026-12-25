@@ -6,11 +6,12 @@ import i18next from 'i18next';
 
 import ko from '@/@types/translations/ko-KR.json';
 
+import { databaseSource } from './fixtures/database-source';
 import { templateLook } from './fixtures/template-look';
 
-import { DETACH_SLIDE_OBSERVER, markSlidePanelForReload, pendingSlides, restoreSlidePanel } from '../pending-slides';
+import { DETACH_GENERATION_OBSERVER, generationLookup, markGenerationPanelForReload, pendingMap, pendingSlides, restoreGenerationPanel } from '../pending-generation';
 import {
-  resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSavedDeck, loadSourceSnapshot, openReusableGeneration,
+  resumeMapGeneration, resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSavedDeck, loadSourceSnapshot, openReusableGeneration,
   reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate, slideSetupHash,
 } from '../presentation-client';
 import {
@@ -76,7 +77,7 @@ test('ordinary Free template review omits company promotion', async () => {
   expect(mockRequest).toHaveBeenLastCalledWith(expect.objectContaining({ data: { expectedVersion: 1, style: reviewed } }));
 });
 function route(config: AxiosRequestConfig) {
-  if (config.url?.endsWith('/generate')) return response(job);
+  if (config.url?.endsWith('/generate')) return response({ ...job, kind: config.data.task });
   if (config.url?.endsWith('/status')) return response(status);
   if (config.url?.endsWith('/scene')) return response(scene);
   if (config.url?.includes('/artifacts/')) return response(artifact);
@@ -873,7 +874,7 @@ describe('a finished deck that cannot be shown', () => {
 
     answer(path, httpStatus, reason);
     mockRequest.mockResolvedValueOnce(response(live));
-    await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER))).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_GENERATION_OBSERVER))).rejects.toMatchObject({ name: 'AbortError' });
     await expect(resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal, jest.fn())).rejects.toMatchObject({ code: reason });
     expect(Object.keys(sessionStorage)).toEqual([]);
   });
@@ -1026,7 +1027,7 @@ describe('a sign-in in another tab while a job runs', () => {
     const observer = new AbortController();
 
     mockRequest.mockResolvedValueOnce(response(live));
-    await expect(createGenerationRunner()({ ...input, task: 'slides' }, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER))).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(createGenerationRunner()({ ...input, task: 'slides' }, observer.signal, () => observer.abort(DETACH_GENERATION_OBSERVER))).rejects.toMatchObject({ name: 'AbortError' });
     const pending = pendingSlides(scope)!;
     const saved = { ...sessionStorage };
 
@@ -1349,7 +1350,7 @@ test.each(['running', 'succeeded', 'failed'] as const)('reopening a detached %s 
   });
 
   await expect(createGenerationRunner()(input, controller.signal, (event) => {
-    if (event.progressStage === 'writing') controller.abort(DETACH_SLIDE_OBSERVER);
+    if (event.progressStage === 'writing') controller.abort(DETACH_GENERATION_OBSERVER);
   })).rejects.toMatchObject({ name: 'AbortError' });
 
   expect(JSON.stringify({ ...sessionStorage })).not.toContain('native-page-revision');
@@ -1384,11 +1385,11 @@ test('a fresh tab follows the server job and restores a visible panel only once'
   const pending = pendingSlides(scope, live.id)!;
 
   expect((await pendingSlides(scope, 'other-tab')?.receipt)?.jobId).toBe(live.id);
-  expect(restoreSlidePanel(scope)).toBe(false);
-  markSlidePanelForReload(scope);
-  expect(restoreSlidePanel({ ...scope, pageId: 'different' })).toBe(false);
-  expect(restoreSlidePanel(scope)).toBe(true);
-  expect(restoreSlidePanel(scope)).toBe(false);
+  expect(restoreGenerationPanel(scope, 'slides')).toBe(false);
+  markGenerationPanelForReload(scope, 'slides');
+  expect(restoreGenerationPanel({ ...scope, pageId: 'different' }, 'slides')).toBe(false);
+  expect(restoreGenerationPanel(scope, 'slides')).toBe(true);
+  expect(restoreGenerationPanel(scope, 'slides')).toBe(false);
   mockRequest.mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
   await expect(resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn()))
     .rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
@@ -1409,7 +1410,7 @@ test.each(['submitting', 'queued'])('explicit cancel while %s after reopening st
   const first = createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options }, original.signal);
   const detached = expect(first).rejects.toMatchObject({ name: 'AbortError' });
 
-  original.abort(DETACH_SLIDE_OBSERVER);
+  original.abort(DETACH_GENERATION_OBSERVER);
   expect(pendingSlides(scope)?.stage).toBe('submitting');
   const second = resumeSlideGeneration(scope, pendingSlides(scope)!, resumed.signal, (event) => {
     if (event.state === stage) resumed.abort();
@@ -1454,7 +1455,7 @@ test('a transient first status read after reopening retries the same GET without
   mockRequest.mockResolvedValueOnce(response(live))
     .mockRejectedValueOnce({ isAxiosError: true, response: { status: 503, data: {} } })
     .mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
-  await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER)))
+  await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_GENERATION_OBSERVER)))
     .rejects.toMatchObject({ name: 'AbortError' });
 
   await expect(resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal, jest.fn()))
@@ -1462,4 +1463,210 @@ test('a transient first status read after reopening retries the same GET without
   expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['POST', 'GET', 'GET']);
   expect(mockRequest.mock.calls[1][0].url).toBe(mockRequest.mock.calls[2][0].url);
   expect(pendingSlides(scope)).toBeUndefined();
+});
+
+describe('mind map job recovery', () => {
+  const input = { scope, task: 'mindmap' as const, source: sourceToSnapshot(source), options };
+  const active = { ...live, kind: 'mindmap' };
+  const completed = { ...job, kind: 'mindmap' };
+  const map = {
+    ...artifact, content: { nodes: [{ id: 'root', label: 'Visible rows' }], warnings: [] },
+    options: serverOptions(options), mapContentRevisions: [
+      ...source.dependencyRevisions, { kind: 'database_row', id: 'visible', revision: 'row-3' },
+    ],
+  };
+  const methods = () => mockRequest.mock.calls.map(([request]) => request.method ?? 'GET');
+
+  test('the filtered embedded grid stays on the server side of the generation request', () => {
+    const view = databaseSource.databaseViews[0];
+    const filtered = {
+      ...databaseSource,
+      databaseViews: [{ ...view, filters: [{ fieldId: 'field-id', greaterThan: 80 }], coverage: { ...view.coverage, total: 2 } }],
+    };
+    const body = generationRequest({ ...input, source: sourceToSnapshot(filtered) }, id);
+
+    expect(body.sources).toEqual([{ pageId: 'page', expectedRevision: 'native' }]);
+    expect(JSON.stringify(body)).not.toMatch(/greaterThan|v4 Hard examples|field-id|row-id/);
+  });
+
+  test('detaching from the stream preserves only this owner’s page job and opens the latest style edit', async () => {
+    const observer = new AbortController();
+    const styled = { ...map, version: 4, origin: 'manual', mapStyle: { structure: 'two-sided', branchLine: 'curved' } };
+
+    mockRequest.mockImplementation(async (config: AxiosRequestConfig) => {
+      if (config.url?.endsWith('/generate')) return response(active);
+      if (config.url?.endsWith('/events')) return progressResponse(frame('writing'), frame('done'));
+      if (config.url?.endsWith('/jobs/' + id)) return response(completed);
+      if (config.url?.endsWith('/map')) {
+        expect(config.params.pageId).toBe(scope.pageId);
+        return response({ items: [styled] });
+      }
+
+      if (config.url?.endsWith('/artifacts/' + id)) {
+        expect([1, 4]).toContain(config.params.version);
+        return response(config.params.version === 1 ? { ...map, version: 1 } : styled);
+      }
+
+      return route(config);
+    });
+
+    await expect(createGenerationRunner()(input, observer.signal, (event) => {
+      if (event.progressStage === 'writing') observer.abort(DETACH_GENERATION_OBSERVER);
+    })).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(methods()).toEqual(['POST', 'GET']);
+    const request = mockRequest.mock.calls[0][0];
+
+    expect(request).toMatchObject({ skipTransportRetry: true, data: { task: 'mindmap' } });
+    expect(generationLookup(scope, 'mindmap')).toEqual({ sourcePageId: scope.pageId, mindmapRequestId: request.data.requestId });
+    expect(pendingSlides(scope)).toBeUndefined();
+    expect(pendingMap({ ...scope, pageId: 'other-page' })).toBeUndefined();
+    expect(pendingMap({ ...scope, workspaceId: 'other-workspace' })).toBeUndefined();
+    mockActor = 'other-user';
+    expect(pendingMap(scope)).toBeUndefined();
+    mockActor = 'slide-owner';
+    markGenerationPanelForReload(scope, 'mindmap');
+    expect(restoreGenerationPanel(scope, 'slides')).toBe(false);
+    expect(restoreGenerationPanel(scope, 'mindmap')).toBe(true);
+    expect(restoreGenerationPanel(scope, 'mindmap')).toBe(false);
+    await expect(resumeMapGeneration(scope, pendingMap(scope, 'other-tab')!, new AbortController().signal, jest.fn()))
+      .resolves.toEqual({ artifact: styled, status });
+    expect(methods().slice(1).every((method) => method === 'GET')).toBe(true);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  test('a wrong-kind POST response never becomes a map receipt', async () => {
+    mockRequest.mockResolvedValueOnce(response(live));
+    await expect(createGenerationRunner()(input)).rejects.toMatchObject({ code: 'INVALID_JOB_RESULT' });
+    expect(methods()).toEqual(['POST']);
+    expect(pendingMap(scope)).toBeUndefined();
+  });
+
+  test.each([['ID', { ...active, id: 'another-job' }], ['kind', live]])(
+    'a progress read that changes the job %s cannot redirect a poll or Cancel', async (_, invalid) => {
+      const observer = new AbortController();
+
+      mockRequest.mockResolvedValueOnce(response(active)).mockResolvedValueOnce(progressResponse(frame('done')))
+        .mockResolvedValueOnce(response(invalid));
+      await expect(resumeMapGeneration(scope, pendingMap(scope, id)!, observer.signal, (event) => {
+        if (event.id !== id || event.kind !== 'mindmap') observer.abort();
+      })).rejects.toMatchObject({ code: 'INVALID_JOB_RESULT' });
+      expect(methods()).toEqual(['GET', 'GET', 'GET']);
+      expect((await pendingMap(scope)?.receipt)?.jobId).toBe(id);
+    }
+  );
+
+  test('a mismatched cancellation reply keeps the accepted job recoverable', async () => {
+    const observer = new AbortController();
+
+    mockRequest.mockResolvedValueOnce(response(active)).mockResolvedValueOnce(response({ ...active, id: 'different', state: 'canceled' }));
+    await expect(resumeMapGeneration(scope, pendingMap(scope, id)!, observer.signal, () => observer.abort()))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(methods()).toEqual(['GET', 'DELETE']);
+    expect((await pendingMap(scope)?.receipt)?.jobId).toBe(id);
+  });
+
+  test('a lost admission reply recovers a completed map with the exact request and no additional POST', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRequest.mockRejectedValueOnce({ isAxiosError: true })
+        .mockResolvedValueOnce(response({ ...status, slideJobId: 'unrelated', mindmapJobId: null }))
+        .mockResolvedValueOnce(response({ ...status, slideJobId: null, mindmapJobId: id }))
+        .mockResolvedValueOnce(response(completed))
+        .mockResolvedValueOnce(response({ items: [map] }))
+        .mockResolvedValueOnce(response(map))
+        .mockResolvedValueOnce(response(status));
+      await expect(createGenerationRunner()(input)).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+      const follow = resumeMapGeneration(scope, pendingMap(scope)!, new AbortController().signal, jest.fn());
+
+      await jest.advanceTimersByTimeAsync(3000);
+      await expect(follow).resolves.toEqual({ artifact: map, status });
+      const lookup = { sourcePageId: scope.pageId, mindmapRequestId: mockRequest.mock.calls[0][0].data.requestId };
+
+      expect(mockRequest.mock.calls.slice(1, 3).map(([request]) => request.params)).toEqual([lookup, lookup]);
+      expect(mockRequest.mock.calls[3][0].url).toContain('/jobs/' + id);
+      expect(mockRequest.mock.calls[5][0].params).toEqual({ version: 3 });
+      expect(methods().slice(1).every((method) => method === 'GET')).toBe(true);
+      expect(sessionStorage.length).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('an exact lookup that never finds a job stops without resubmitting and leaves the retry key intact', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRequest.mockRejectedValueOnce({ isAxiosError: true }).mockResolvedValue(response({ ...status, mindmapJobId: null }));
+      const runner = createGenerationRunner();
+
+      await expect(runner(input)).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+      const result = expect(resumeMapGeneration(scope, pendingMap(scope)!, new AbortController().signal, jest.fn()))
+        .rejects.toMatchObject({ code: 'JOB_NOT_FOUND' });
+
+      await jest.advanceTimersByTimeAsync(90000);
+      await result;
+      expect(methods().slice(1)).toEqual(Array(11).fill('GET'));
+      expect(pendingMap(scope)).toBeUndefined();
+      const requestId = mockRequest.mock.calls[0][0].data.requestId;
+
+      mockRequest.mockReset().mockResolvedValueOnce(response(completed)).mockResolvedValueOnce(response(map)).mockResolvedValueOnce(response(status));
+      await runner(input);
+      expect(mockRequest.mock.calls[0][0].data.requestId).toEqual(requestId);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a legacy server without the lookup field returns to the same idempotent retry', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRequest.mockRejectedValueOnce({ isAxiosError: true }).mockResolvedValueOnce(response(status))
+        .mockResolvedValueOnce(response(completed)).mockResolvedValueOnce(response(map)).mockResolvedValueOnce(response(status));
+      await expect(createGenerationRunner()(input)).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+      const result = expect(resumeMapGeneration(scope, pendingMap(scope)!, new AbortController().signal, jest.fn()))
+        .rejects.toMatchObject({ code: 'JOB_NOT_FOUND' });
+
+      await jest.advanceTimersByTimeAsync(1000);
+      await result;
+      expect(pendingMap(scope)).toBeUndefined();
+      await expect(createGenerationRunner()(input)).resolves.toMatchObject({ artifact: map });
+      expect(mockRequest.mock.calls[2][0].data.requestId).toEqual(mockRequest.mock.calls[0][0].data.requestId);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('Cancel during an in-flight submission after reopen stops that job exactly once', async () => {
+    let accept!: () => void;
+    const admission = new Promise((resolve) => { accept = () => resolve(response(active)); });
+    const original = new AbortController();
+    const next = new AbortController();
+
+    mockRequest.mockReturnValueOnce(admission).mockResolvedValueOnce(response(active))
+      .mockResolvedValueOnce(response({ ...active, state: 'canceled' }));
+    const detached = expect(createGenerationRunner()(input, original.signal)).rejects.toMatchObject({ name: 'AbortError' });
+
+    original.abort(DETACH_GENERATION_OBSERVER);
+    const pending = pendingMap(scope)!;
+
+    expect(pending.stage).toBe('submitting');
+    const canceled = expect(resumeMapGeneration(scope, pending, next.signal, jest.fn())).rejects.toMatchObject({ name: 'AbortError' });
+
+    next.abort();
+    accept();
+    await Promise.all([detached, canceled]);
+    expect(methods()).toEqual(['POST', 'GET', 'DELETE']);
+    expect(pendingMap(scope)).toBeUndefined();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  test.each([['wrong kind', job], ['wrong ID', { ...completed, id: 'other-job' }], ['another page', completed]])(
+    'rejects a result with %s without opening any artifact', async (_, result) => {
+      mockRequest.mockResolvedValueOnce(response(result)).mockResolvedValueOnce(response({ items: [{ ...map, id: 'other-map' }] }));
+      await expect(resumeMapGeneration(scope, pendingMap(scope, id)!, new AbortController().signal, jest.fn()))
+        .rejects.toMatchObject({ code: 'INVALID_JOB_RESULT' });
+      expect(pendingMap(scope)).toBeUndefined();
+      expect(mockRequest.mock.calls.some(([request]) => request.url.includes('/artifacts/'))).toBe(false);
+    }
+  );
 });

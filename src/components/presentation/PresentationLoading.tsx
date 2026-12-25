@@ -29,16 +29,19 @@ export default function PresentationLoading({ message, onClose }: { message: str
 }
 
 /** A mind map presentation before its map arrives: the map's surface and close button, with a spinner. */
-export function MindMapLoading({ onClose }: { onClose: () => void }) {
+export function MindMapLoading({ onClose, onCancel, message }: { onClose: () => void; onCancel?: () => void; message?: string }) {
+  const { t } = useTranslation();
+
   return (
     <div className='ps-root ps-map-loading'>
-      <Action className='ps-map-close' aria-label='Back to page' title='Close (Esc)' onClick={onClose}>
+      <Action className='ps-map-close' aria-label={t('presentation.deck.backToPage')} title={t('presentation.map.closeEsc')} onClick={onClose}>
         <X size={20} />
       </Action>
       <p role='status'>
         <span aria-hidden='true' className={spinner} />
-        Loading mind map…
+        {message ?? t('presentation.map.loading')}
       </p>
+      {onCancel && <Button variant='outline' onClick={onCancel}>{t('button.cancel')}</Button>}
     </div>
   );
 }
