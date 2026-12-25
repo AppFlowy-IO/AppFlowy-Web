@@ -108,14 +108,14 @@ through source preparation, saved-deck lookup, and either opening a match or ass
 and submitting a job. After submission, `waitForJob` reports the current stage to
 `PresentationStudio`. The disabled button keeps its action label.
 Web retries a transient slide submission at most twice with the same request body and ID in the
-same signed-in session. A pending slide job advertising `progressStream` also supplies SSE at
+same signed-in session. A pending slide or mind map job advertising `progressStream` also supplies SSE at
 `GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
 correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
 seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
 The server ends each stream after five minutes. Web opens another one if the last stayed open for
 a minute, and otherwise polls. Older servers use polling throughout. Web follows a job until the
 server reports its end, and polls every 30 seconds instead of 5 after ten minutes. It goes on when
-another tab renews the member's sign-in. Closing the slides panel, pressing Escape or navigating
+another tab renews the member's sign-in. Closing either panel, pressing Escape or navigating
 away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
 same page in the same tab follows the original submission, including when the first POST is
 still pending. The panel shows preparation until the server grants a job ID. It checks status
@@ -126,14 +126,14 @@ decks once more. If the member made a later one meanwhile, the panel shows its o
 selecting it, so the later one opens at the next visit.
 Only a worker recovery event shows “Resuming your presentation”.
 A 24-hour session storage record contains the job ID, request ID, request and settings hashes
-and timestamp scoped to account, workspace and page. No source or prompt text is stored.
+and timestamp scoped to account, workspace, page and generation kind. No source or prompt text is stored.
 An unfinished request also keeps its ID for 24 hours, so sending the same request again continues
 its job. If that job has failed in the meantime, the click starts a new one instead of showing the
 old failure. A finished deck or map that Cloud refuses to show also ends the request, so the next
 click makes a new one.
 While reconnecting, Web restores the saved deck or workspace settings only when they match
 the submission's settings hash. If neither matches, the instructions stay blank. A reload can
-restore the job once the server has returned its ID. Opening a specific shared deck takes
+restore the open panel while Cloud is still preparing the job. Opening a specific shared deck takes
 precedence over restoring the page job.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
@@ -165,7 +165,17 @@ the saved settings, for example because it followed a job with other ones. The t
 mode and the palette are saved together. Opening a deck saves all settings of that deck. A deck or map
 that another tab opened after the one of this tab was made stays selected.
 
-**Present AI mind map** checks the current page’s map catalog. It restores the selected version
+**Present AI mind map** requests the current member’s job with
+`GET /status?sourcePageId=…` and checks the page’s map catalog. An existing
+`mindmapJobId` takes precedence over automatic generation. If the submission response
+was lost, Web adds the original `mindmapRequestId` and retries the exact lookup while
+Cloud prepares the job. A server without the lookup field can still resume a known job ID.
+The saved artifact must belong to the page. A later style edit of that map stays visible.
+Cloud selects the model for maps and slides using the same `presentation` role. It resolves
+embedded views and applies their filters. Web sends page IDs and expected revisions and
+uses the returned cell citations and native revisions.
+
+With no pending job, Web restores the selected version
 if it belongs to this page, then falls back to the latest eligible map from the page. It skips
 legacy page-structure maps, including ones with style edits, without deleting them. On its first open
 or after a synced source edit, Web looks for a matching AI result. An editor with AI allowance

@@ -11,7 +11,7 @@ const MAX_FRAME = 4096;
  * authenticated status read. The stream never authorizes opening an artifact.
  * Resolves to true when the server reported "done". It answers only the author of the job.
  */
-export async function watchSlideProgress(
+export async function watchJobProgress(
   scope: PresentationScope,
   job: Pick<JobStatus, 'id'>,
   signal: AbortSignal | undefined,

@@ -74,7 +74,10 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
 }
 
 jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => ({ request: mockRequest }) }));
-jest.mock('@/application/session/token', () => ({ captureTokenSession: () => mockUserId, isTokenSessionCurrent: (actor: string) => actor === mockUserId }));
+jest.mock('@/application/session/token', () => ({
+  captureTokenSession: () => ({ generation: 0, userId: mockUserId }),
+  isTokenSessionCurrent: (session: { userId: string }) => session.userId === mockUserId,
+}));
 const mockToView = jest.fn(async () => undefined);
 let mockCover: ViewCover | undefined;
 const mockPermissions = { canRead: true, canWrite: true, hasLoadedViewActionPermissions: true };
@@ -137,6 +140,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionStorage.clear();
   mockPermissions.canRead = true;
   mockPermissions.canWrite = true;
   mockWorkspaceRole = 'Member';
@@ -263,6 +267,42 @@ it('opens Present AI mind map directly in the enlarged view and closes back to t
   fireEvent.click(await screen.findByRole('button', { name: 'Close enlarged mind map' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
   expect(screen.getByRole('button', { name: 'Present' })).toBeTruthy();
+});
+
+it('automatically restores a running mind map after pagehide only if its panel was open', async () => {
+  const job = { id: 'running-map', kind: 'mindmap', state: 'running' };
+  const jobs: string[] = [];
+
+  mockRequest.mockImplementation((config) => {
+    if (config.url.endsWith('/generate') || config.url.endsWith('/jobs/running-map')) {
+      jobs.push(config.method ?? 'GET');
+      return Promise.resolve({ status: 200, data: { code: 0, data: job }, headers: {} });
+    }
+
+    return mockWire(config);
+  });
+  const entry = render(<PresentEntry viewId='document' />);
+
+  await presentMindMap();
+  await waitFor(() => expect(jobs).toEqual(['POST']));
+  fireEvent(window, new Event('pagehide'));
+  entry.unmount();
+
+  const restored = render(<PresentEntry viewId='document' />);
+
+  await screen.findByRole('button', { name: 'Cancel' });
+  expect(jobs).toContain('GET');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to page' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent(window, new Event('pagehide'));
+  restored.unmount();
+
+  // The running job is still available, but a deliberate close leaves the panel closed.
+  render(<PresentEntry viewId='document' />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await presentMindMap();
+  await screen.findByRole('button', { name: 'Cancel' });
+  expect(jobs.filter((method) => method !== 'GET')).toEqual(['POST']);
 });
 
 it('opens the server-saved mind map with canonical source numbers and native source navigation', async () => {

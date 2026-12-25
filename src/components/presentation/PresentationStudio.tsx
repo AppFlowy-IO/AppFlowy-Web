@@ -24,7 +24,7 @@ import DocumentPresenter, { BlockContent } from './DocumentPresenter';
 import { mindMapNeedsRefresh } from './mindmap-freshness';
 import { resolveMapReferences } from './mindmap-references';
 import MindMapViewer from './MindMapViewer';
-import { DETACH_SLIDE_OBSERVER, pendingSlides } from './pending-slides';
+import { DETACH_GENERATION_OBSERVER, generationLookup, pendingMap, pendingSlides } from './pending-generation';
 import {
   createGenerationRunner,
   deckBelongsToPage,
@@ -32,10 +32,12 @@ import {
   tryOpenReusableGeneration,
   editMap,
   exportDeck,
+  getPresentationStatus,
   getSession,
   loadPageDeck,
   loadPresentation,
   PresentationAPIError,
+  resumeMapGeneration,
   resumeSlideGeneration,
   loadSavedMap,
   loadSourceSnapshot,
@@ -209,7 +211,7 @@ export default function PresentationStudio({
   const [runGeneration] = useState(createGenerationRunner);
   // Restoring a job must follow the latest selection callbacks without restarting
   // the status read every time a stage or preference changes.
-  const resumed = useLatest({ openDeck, report, persistSelection });
+  const resumed = useLatest({ openDeck, report, persistSelection, recoverMap, openMap });
   const assessmentCache = useRef(new Map<string, SlideAssessment>());
   const [status, setStatus] = useState<PresentationStatus>();
   const refreshStatus = usePresentationStatusRefresh(workspaceId, userId, setStatus);
@@ -350,7 +352,7 @@ export default function PresentationStudio({
   // Regenerate requests a new version even when the brief and source are unchanged.
   const checkSlideReuse = compactSetup && !activeDeck && !busy;
   const savedMapKnown = loadedIdentity === identity && savedMapIdentity === identity;
-  const checkMapReuse = mode === 'mindmap' && savedMapKnown && (!mapPresentationOpen || !currentArtifact || mapNeedsRefresh);
+  const checkMapReuse = mode === 'mindmap' && savedMapKnown && !busy && !mapGenerationError && (!mapPresentationOpen || !currentArtifact || mapNeedsRefresh);
   const reuseInput = {
     scope,
     task: mode === 'mindmap' ? ('mindmap' as const) : ('slides' as const),
@@ -460,6 +462,7 @@ export default function PresentationStudio({
         setNotice(loaded.warnings?.join(' ') ?? '');
         setUnreadable(loaded.unreadable);
 
+        if (initialMode === 'mindmap') resumed.current.recoverMap(loaded.status.mindmapJobId);
         if (pending) {
           const observer = new AbortController();
 
@@ -492,7 +495,8 @@ export default function PresentationStudio({
     return () => {
       controller.abort();
       window.clearTimeout(preferenceTimer.current);
-      generation.current?.abort(DETACH_SLIDE_OBSERVER);
+      generation.current?.abort(DETACH_GENERATION_OBSERVER);
+      generation.current = undefined;
     };
   }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt, resumed]);
 
@@ -504,18 +508,23 @@ export default function PresentationStudio({
     if (!savedMapDue) return;
     const controller = new AbortController();
 
-    void loadSavedMap(scope, session.current?.payload.narrative, controller.signal)
-      .then((artifact) => {
+    void Promise.all([
+      loadSavedMap(scope, session.current?.payload.narrative, controller.signal),
+      getPresentationStatus(scope, controller.signal, generationLookup(scope, 'mindmap')),
+    ])
+      .then(([artifact, status]) => {
         if (controller.signal.aborted) return;
         // A map opened or generated while this read ran is newer than the saved pointer.
         setMapArtifact((current) => current ?? artifact);
+        setStatus(status);
         setSavedMapIdentity(identity);
+        resumed.current.recoverMap(status.mindmapJobId);
       })
       .catch(() => {
         if (!controller.signal.aborted) setLoadFailed(true);
       });
     return () => controller.abort();
-  }, [savedMapDue, scope, identity]);
+  }, [savedMapDue, scope, identity, resumed]);
 
   useEffect(() => {
     if (!pageCheckDue || !deckId) return;
@@ -889,6 +898,60 @@ export default function PresentationStudio({
     return source;
   }
 
+  function openMap(artifact: Artifact<MindMap>, requestedView: string) {
+    const current = mapContext.current.artifact;
+
+    if (current && (current.id === artifact.id
+      ? current.version > artifact.version
+      : Date.parse(current.createdAt) > Date.parse(artifact.createdAt))) return;
+    setMapArtifact(artifact);
+    if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
+    setMode('mindmap');
+    const selected = { id: artifact.id, version: artifact.version };
+
+    persistSelection(selected, selected, artifact.mapStyle, { createdAt: artifact.createdAt });
+  }
+
+  function finishMapGeneration(observer: AbortController) {
+    if (generation.current !== observer) return;
+    setGenerationStage(undefined);
+    if (observer.signal.aborted && observer.signal.reason !== DETACH_GENERATION_OBSERVER) {
+      // Cancellation may have lost a race with admission or completion. Retry will
+      // reconnect to any remaining receipt before it can create another job.
+      setMapGenerationError(presentationMessage(pendingMap(scope) ? 'mapFailed' : 'canceled'));
+      void refreshStatus();
+    }
+  }
+
+  // A receipt takes precedence over both an older saved map and automatic refresh.
+  // Retrying an interrupted read must first follow the same job.
+  function recoverMap(serverId?: string | null) {
+    const pending = pendingMap(scope, serverId);
+
+    if (!pending) return false;
+    const observer = new AbortController();
+    const requestedView = mapContext.current.view;
+
+    defaultMapAttempt.current = identity;
+    generation.current = observer;
+    setGenerationStage(pending.stage);
+    setMapGenerationError(undefined);
+    setNotice('');
+    setUpgradeRequired(false);
+    void resumeMapGeneration(scope, pending, observer.signal, (job) => {
+      if (!observer.signal.aborted) setGenerationStage(job.progressStage ?? job.state);
+    }).then(({ artifact, status }) => {
+      if (observer.signal.aborted) return;
+      setStatus(status);
+      resumed.current.openMap(artifact, requestedView);
+    }).catch((error: unknown) => {
+      if (observer.signal.aborted) return;
+      resumed.current.report(error);
+      setMapGenerationError(error instanceof Error ? error.message : presentationMessage('mapFailed'));
+    }).finally(() => finishMapGeneration(observer));
+    return true;
+  }
+
   async function generate(task: 'slides' | 'mindmap', prepared?: PreparedSlideGeneration) {
     const options = task === 'mindmap' ? mapOptions : prepared?.options ?? preferences.current.options;
     const style = prepared?.style ?? preferences.current.style;
@@ -954,25 +1017,21 @@ export default function PresentationStudio({
       if (result.deck) {
         openDeck(result.deck, !result.hidesLaterDeck);
       } else if (result.map) {
-        setMapArtifact(result.artifact as Artifact<MindMap>);
-        if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
-        setMode('mindmap');
-        persistSelection(
-          { id: result.artifact.id, version: result.artifact.version },
-          { id: result.artifact.id, version: result.artifact.version },
-          undefined,
-          { createdAt: result.artifact.createdAt }
-        );
+        openMap(result.artifact as Artifact<MindMap>, requestedView);
       }
     } catch (error) {
       if (task === 'slides' && await lostTemplate(error, style.serverStyle?.reference)) return;
       if (!controller.signal.aborted) {
+        // A lost response may have reserved the last AI response. Ask for this
+        // request's job before offering a new submission.
+        if (task === 'mindmap' && error instanceof PresentationAPIError && error.code === 'TRANSPORT_ERROR' && recoverMap()) return;
         report(error);
         if (task === 'mindmap')
-          setMapGenerationError(error instanceof Error ? error.message : 'Mind-map generation failed.');
+          setMapGenerationError(error instanceof Error ? error.message : presentationMessage('mapFailed'));
       }
     } finally {
-      if (generation.current === controller) setGenerationStage(undefined);
+      if (task === 'mindmap') finishMapGeneration(controller);
+      else if (generation.current === controller) setGenerationStage(undefined);
     }
   }
 
@@ -981,6 +1040,7 @@ export default function PresentationStudio({
   const defaultMapAction = useRef<() => void>();
 
   defaultMapAction.current = () => {
+    if (recoverMap()) return;
     if (reuse.job) void openExisting(mapPresentationOpen);
     else void generate('mindmap');
   };
@@ -1053,8 +1113,8 @@ export default function PresentationStudio({
   }, [presentMindMap, onClose]);
 
   // Saved reads, reuse checks and first generation share the presentation's loading surface.
-  const defaultMapPending = !currentArtifact && !!status && (!mapUnavailable || !!reuse.job) && !mapGenerationError &&
-    !reuse.error && (busy || reuse.checking || defaultMapAttempt.current !== identity);
+  const defaultMapPending = !currentArtifact && (busy || (!!status && (!mapUnavailable || !!reuse.job) &&
+    !mapGenerationError && !reuse.error && (reuse.checking || defaultMapAttempt.current !== identity)));
   const mapLoading = !loadFailed && (!savedMapKnown || defaultMapPending);
   const mapPresentationError = mapPresentationOpen && !currentMap?.nodes.length && loadFailed;
 
@@ -1081,14 +1141,14 @@ export default function PresentationStudio({
     : !savedMapKnown
     ? { message: 'Loading saved mind map…', loading: true }
     : defaultMapPending
-    ? { message: busy ? 'Generating AI mind map…' : 'Checking saved mind maps…', loading: true }
+    ? { message: busy ? t('presentation.map.generating') : t('presentation.map.checking'), loading: true }
     : !currentArtifact && mapUnavailable
     ? { message: mapUpgrade ?? mapUnavailable, upgrade: !!mapUpgrade }
     : !currentArtifact && mapGenerationError
     ? {
-        title: 'Couldn’t generate your AI mind map',
+        title: t('presentation.map.generateFailed'),
         message: mapGenerationError,
-        retry: { label: 'Retry AI mind map', run: () => void generate('mindmap') },
+        retry: { label: t('presentation.map.retry'), run: () => defaultMapAction.current?.() },
       }
     : { message: currentMap ? 'The saved mind map has no nodes to display.' : 'No saved mind map is selected.' };
   // The map's retry screen already explains the failure. Keep other studio notices visible.
@@ -1119,11 +1179,13 @@ export default function PresentationStudio({
       map: readableMap(currentMap, snapshot, pageSources),
     };
   }, [showMap, currentMap, snapshot, t]);
+  const cancelMap = () => generation.current?.abort();
+  const canCancelMap = busy && !['checking', 'opening', 'succeeded', 'failed', 'canceled'].includes(generationStage);
   const refreshFailed = !!(mapGenerationError || reuse.error);
-  const refreshMessage = !mapNeedsRefresh ? undefined
-    : refreshFailed ? 'Couldn’t update this mind map. Showing the saved version.'
-    : busy || reuse.checking ? 'Updating mind map…'
-    : mapUnavailable ? 'The page has changed. Showing the saved mind map.'
+  const refreshMessage = !mapNeedsRefresh && !busy && !mapGenerationError ? undefined
+    : refreshFailed ? t('presentation.map.failed')
+    : busy || reuse.checking ? t('presentation.map.updating')
+    : mapUnavailable ? t('presentation.map.stale')
     : undefined;
   const retryMapRefresh = () => {
     if (reuse.error) {
@@ -1145,9 +1207,11 @@ export default function PresentationStudio({
       generationPaywall={canWrite && !reuse.job ? (upgradeRequired && notice ? notice : aiMapUpgradeMessage(status)) : undefined}
       canGenerate={!busy && !reuse.checking && !reuse.error && (!!reuse.job || canGenerateMap)}
       refreshMessage={refreshMessage}
-      onRetryRefresh={mapNeedsRefresh && !busy && !reuse.checking && (canGenerateMap || !!reuse.job) && refreshFailed ? retryMapRefresh : undefined}
-      generateLabel={reuse.job ? 'Open mind map' : 'Generate with AI'}
+      onCancelRefresh={mapPresentationOpen && canCancelMap ? cancelMap : undefined}
+      onRetryRefresh={!busy && !reuse.checking && (canGenerateMap || !!reuse.job) && refreshFailed ? retryMapRefresh : undefined}
+      generateLabel={reuse.job ? t('presentation.map.open') : t('presentation.map.generate')}
       onGenerate={() => {
+        if (recoverMap()) return;
         if (reuse.job) void openExisting();
         else void generate('mindmap');
       }}
@@ -1160,7 +1224,7 @@ export default function PresentationStudio({
           : undefined
       }
       onStyleChange={
-        currentArtifact && canWrite && !(mapNeedsRefresh && (busy || reuse.checking))
+        currentArtifact && canWrite && !busy && !(mapNeedsRefresh && reuse.checking)
           ? async (next) => {
               const wire: MindMapStyle = { structure: wireStructures[next.structure], branchLine: next.branchLine };
 
@@ -1186,7 +1250,12 @@ export default function PresentationStudio({
     />
   ) : mapPresentationOpen && (mapLoading || mapPresentationError) ? (
     // A map that failed to load keeps this surface until the effect above closes it.
-    <MindMapLoading onClose={closeMapPresentation} />
+    <MindMapLoading
+      onClose={closeMapPresentation}
+      onCancel={canCancelMap ? cancelMap : undefined}
+      message={generationStage === 'checking' ? t('presentation.map.checking')
+        : canCancelMap && generationStage !== 'submitting' ? t('presentation.map.generating') : undefined}
+    />
   ) : (
     <section
       className={mapPresentationOpen ? 'ps-map-presentation-status' : 'ps-page'}
@@ -1218,9 +1287,9 @@ export default function PresentationStudio({
             {!mapStatus.retry && !mapStatus.loading && (reuse.job || canGenerateMap) && (
               <Button
                 disabled={busy || reuse.checking || !!reuse.error}
-                onClick={() => (reuse.job ? void openExisting() : void generate('mindmap'))}
+                onClick={() => defaultMapAction.current?.()}
               >
-                {reuse.job ? 'Open mind map' : 'Generate AI mind map'}
+                {reuse.job ? t('presentation.map.open') : t('presentation.map.create')}
               </Button>
             )}
           </>
@@ -1278,15 +1347,14 @@ export default function PresentationStudio({
               <Action disabled={busy || preparing} onClick={() => void readAgain()}>{t('presentation.retry')}</Action>
             </Notice>
           )}
-          {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
+          {/* A presented mind map has its own cancel button. Closing only detaches. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>
               {mode === 'slides' ? <SlideProgressMessage stage={generationStage} /> :
                 generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
               <Action
-                onClick={() => {
-                  generation.current?.abort();
-                }}
+                disabled={mode === 'mindmap' && !canCancelMap}
+                onClick={mode === 'mindmap' ? cancelMap : () => generation.current?.abort()}
               >
                 {t('button.cancel')}
               </Action>

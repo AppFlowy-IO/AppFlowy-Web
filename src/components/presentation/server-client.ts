@@ -105,7 +105,7 @@ export async function presentationRequest<T>(config: AxiosRequestConfig, operati
 const slideParams = (task: GenerationRequest['task']) => task === 'slides' ? { compositeSlides: true } : undefined;
 
 export const getPresentationStatus = (
-  scope: WorkspaceScope, signal?: AbortSignal, params?: { sourcePageId: string; slideRequestId?: string }
+  scope: WorkspaceScope, signal?: AbortSignal, params?: { sourcePageId: string; slideRequestId?: string; mindmapRequestId?: string }
 ) => presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal, params });
 export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<SourceEnvelope>({ url: `${base(scope)}/sources`, method: 'POST', data: input, signal });
@@ -115,7 +115,7 @@ export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, sig
     params: slideParams('slides'), signal,
   });
 export const submitGeneration = (scope: WorkspaceScope, input: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: input.task === 'slides', params: slideParams(input.task), signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: true, params: slideParams(input.task), signal });
 export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, signal });
 export const cancelJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>

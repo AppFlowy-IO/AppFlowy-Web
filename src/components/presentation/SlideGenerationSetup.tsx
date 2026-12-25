@@ -18,7 +18,7 @@ import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 
 import DeleteTemplateConfirm from './DeleteTemplateConfirm';
 import { templateWasDeleted } from './deletion';
-import { slideSubmissionTime } from './pending-slides';
+import { slideSubmissionTime } from './pending-generation';
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
 import { presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';

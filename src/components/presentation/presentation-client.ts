@@ -2,8 +2,11 @@
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
 import { isGone } from './deletion';
-import { watchSlideProgress } from './job-progress';
-import { DETACH_SLIDE_OBSERVER, forgetSlides, forgetSubmission, pendingSlides, slideLookup, trackSlideSubmission, type PendingSlides } from './pending-slides';
+import { watchJobProgress } from './job-progress';
+import {
+  DETACH_GENERATION_OBSERVER, forgetJob, forgetSubmission, generationLookup,
+  jobLookup, rememberRecoveredJob, trackSubmission, type PendingGeneration,
+} from './pending-generation';
 import { jobFailedMessage, presentationErrorMessage, presentationMessage } from './presentation-errors';
 import { presentationQuotaReason } from './presentation-policy';
 import {
@@ -202,7 +205,7 @@ async function isOwnDeck(scope: PresentationScope, deck: ArtifactSummary, signal
   try {
     const { generationJobId } = await readArtifact(scope, deck.id, deck.version, signal, true);
 
-    return !!generationJobId && await watchSlideProgress(scope, { id: generationJobId }, signal, () => undefined);
+    return !!generationJobId && await watchJobProgress(scope, { id: generationJobId }, signal, () => undefined);
   } catch (error) {
     if (aborted(error, signal)) throw error;
     return false;
@@ -323,7 +326,8 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
     return withoutSession(error);
   });
   const [status, session, templates, mapArtifact, restored] = await Promise.all([
-    getPresentationStatus(scope, signal, restoreDeck ? slideLookup(scope) : undefined), sessionRead, listStyles(scope, signal),
+    getPresentationStatus(scope, signal, restoreDeck ? generationLookup(scope, 'slides')
+      : restoreMap ? generationLookup(scope, 'mindmap') : undefined), sessionRead, listStyles(scope, signal),
     // The saved map pointer restores the independent mind-map view, not PPT guidance.
     restoreMap ? sessionRead.then((stored) => loadSavedMap(scope, stored?.payload.narrative, signal)) : undefined,
     restoreDeck ? restorePageDeck(scope, sessionRead, signal) : undefined,
@@ -383,6 +387,13 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 
 const terminal = (job: JobStatus) => ['succeeded', 'failed', 'canceled'].includes(job.state);
 
+// Never let a malformed status reply redirect a later poll, artifact read or cancellation.
+function checkedJob(job: JobStatus, kind: JobStatus['kind'], id?: string): JobStatus {
+  if (!job?.id || job.kind !== kind || (id && job.id !== id))
+    throw new PresentationAPIError(jobFailedMessage(kind), 'INVALID_JOB_RESULT', 404);
+  return job;
+}
+
 /** First poll delay; later polls back off so long generations do not poll every second. */
 export const JOB_POLL_INITIAL_MS = 1000;
 /** Longest delay between polls of a running job. */
@@ -394,14 +405,14 @@ const LONG_JOB_POLL_MAX_MS = 30 * 1000;
 const WORKING_STREAM_MS = 60 * 1000;
 
 /** Stream or poll durable status until the server reports the end of the job, however long it
- * takes. Detaching the slide panel never cancels a job. */
+ * takes. Detaching the generation panel never cancels a job. */
 export async function waitForJob(scope: PresentationScope, initial: JobStatus, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<JobStatus> {
   const session = captureTokenSession();
   const started = Date.now();
   const longestDelay = () => Date.now() - started < LONG_JOB_MS ? JOB_POLL_MAX_MS : LONG_JOB_POLL_MAX_MS;
   let job = initial;
   let delay = JOB_POLL_INITIAL_MS;
-  let subscribe = initial.kind === 'slides' && initial.progressStream === true;
+  let subscribe = initial.kind !== 'export' && initial.progressStream === true;
   let retryStatus = false;
 
   try {
@@ -425,7 +436,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
       if (subscribe && !retryStatus) {
         const opened = Date.now();
 
-        await watchSlideProgress(scope, job, signal, (stage) => {
+        await watchJobProgress(scope, job, signal, (stage) => {
           const state = stage === 'queued' || stage === 'validating' ? stage : 'running';
 
           job = { ...job, state, progressStage: stage };
@@ -438,7 +449,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
 
       if (signal?.aborted || !isTokenSessionCurrent(session)) throw abortError();
       try {
-        const next = await getJob(scope, job.id, signal);
+        const next = checkedJob(await getJob(scope, initial.id, signal), initial.kind, initial.id);
 
         retryStatus = false;
         // A status read has no stage. Keep the last one until the next stream names it again.
@@ -454,11 +465,17 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
       }
     }
   } catch (error) {
-    const detached = job.kind === 'slides' && signal?.reason === DETACH_SLIDE_OBSERVER;
+    const detached = signal?.reason === DETACH_GENERATION_OBSERVER;
 
     // The same member may cancel after another tab renewed the sign-in, but nobody else may.
     if (signal?.aborted && !detached && !terminal(job) && captureTokenSession().userId === session.userId) {
-      try { onJob?.(await cancelJob(scope, job.id)); } catch { /* Keep the durable key so a retry can recover an uncertain cancellation. */ }
+      try {
+        const canceled = checkedJob(await cancelJob(scope, initial.id), initial.kind, initial.id);
+
+        onJob?.(canceled);
+      } catch {
+        // An uncertain cancellation keeps the receipt for the next retry.
+      }
     }
 
     throw error;
@@ -494,7 +511,7 @@ async function submitWithRetry(input: GenerateInput, requestId: string, signal?:
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted || !isTokenSessionCurrent(session)) throw abortError();
     try {
-      return await submitGeneration(input.scope, body, body.task === 'slides' ? undefined : signal);
+      return checkedJob(await submitGeneration(input.scope, body), body.task);
     } catch (error) {
       if (body.task !== 'slides' || attempt >= 2 || !(error instanceof PresentationAPIError) || !error.retryable) throw error;
       if ((error.retryAfterSecs ?? 0) > 15 || [401, 402, 403].includes(error.status)) throw error;
@@ -522,40 +539,46 @@ export async function runGeneration(input: GenerateInput, signal?: AbortSignal, 
   const session = captureTokenSession();
   const requestId = input.requestId ?? crypto.randomUUID();
   const admission = submitWithRetry(input, requestId, signal);
-  const initial = await (input.task === 'slides'
-    ? trackSlideSubmission(input.scope, admission, requestId, digest(generationKey(input)), slideSetupHash(input.options, input.style))
-    : admission);
+  const initial = await trackSubmission(
+    input.scope, input.task, admission, requestId, digest(generationKey(input)),
+    input.task === 'slides' ? slideSetupHash(input.options, input.style) : undefined
+  ).catch((error: unknown) => {
+    if (isTokenSessionCurrent(session) && error instanceof PresentationAPIError && !error.retryable)
+      forgetSubmission(input.scope, input.task, requestId);
+    throw error;
+  });
 
   if (!isTokenSessionCurrent(session)) throw abortError();
   const job = await waitForJob(input.scope, initial, signal, (next) => {
-    if (next.kind === 'slides' && (next.state === 'failed' || next.state === 'canceled')) forgetSlides(input.scope, next.id);
+    if (next.state === 'failed' || next.state === 'canceled') forgetJob(input.scope, input.task, next.id);
     onJob?.(next);
   });
   const [result, status] = await Promise.all([
-    endIfRefused(loadGenerationResult(input, job, signal), () => { forgetSlides(input.scope, job.id); onRefused?.(); }),
+    endIfRefused(loadGenerationResult(input, job, signal), () => { forgetJob(input.scope, input.task, job.id); onRefused?.(); }),
     getPresentationStatus(input.scope, signal),
   ]);
 
-  if (job.kind === 'slides' && !signal?.aborted) forgetSlides(input.scope, job.id);
+  if (!signal?.aborted) forgetJob(input.scope, input.task, job.id);
   return { ...result, status, hidesLaterDeck: !!result.deck && await hidesLaterDeck(input.scope, result.deck, signal) };
 }
 
 /** Reattach to the current page's accepted job. Never POST, re-assess, or spend another slide. */
 export function resumeSlideGeneration(
-  scope: PresentationScope, pending: PendingSlides,
+  scope: PresentationScope, pending: PendingGeneration,
   signal: AbortSignal, onJob: (job: JobStatus) => void
 ) {
   return acrossSignIns(() => followSlides(scope, pending, signal, onJob), signal);
 }
 
-async function followSlides(
-  scope: PresentationScope, pending: PendingSlides,
+async function followGeneration(
+  task: GenerateInput['task'],
+  scope: PresentationScope, pending: PendingGeneration,
   signal: AbortSignal, onJob: (job: JobStatus) => void
 ) {
   const session = captureTokenSession();
   const receipt = await pending.receipt;
 
-  if (!receipt || signal.reason === DETACH_SLIDE_OBSERVER || !isTokenSessionCurrent(session)) throw abortError();
+  if (!receipt || signal.reason === DETACH_GENERATION_OBSERVER || !isTokenSessionCurrent(session)) throw abortError();
   const { requestId, requestHash } = receipt;
   let jobId = receipt.jobId;
 
@@ -572,10 +595,12 @@ async function followSlides(
       if (!isTokenSessionCurrent(session)) throw abortError();
       await pause(Math.max(retryAfterMs, Math.min(1000 * 2 ** attempt, 10000)), signal);
       if (!isTokenSessionCurrent(session)) throw abortError();
-      let slideJobId: string | null | undefined;
+      let found: string | null | undefined;
 
       try {
-        ({ slideJobId } = await getPresentationStatus(scope, signal, { sourcePageId: scope.pageId, slideRequestId: requestId }));
+        const status = await getPresentationStatus(scope, signal, jobLookup(scope, task, requestId));
+
+        found = task === 'slides' ? status.slideJobId : status.mindmapJobId;
         retryAfterMs = 0;
       } catch (error) {
         if (!(error instanceof PresentationAPIError) || !error.retryable || attempt === attempts - 1 || (error.retryAfterSecs ?? 0) > 15) throw error;
@@ -584,34 +609,32 @@ async function followSlides(
       }
 
       if (!isTokenSessionCurrent(session)) throw abortError();
-      if (slideJobId === undefined) break;
-      if (!slideJobId) continue;
-      const recovered = await pendingSlides(scope, slideJobId)?.receipt;
-
-      jobId = recovered?.jobId;
+      if (found === undefined) break;
+      if (!found) continue;
+      rememberRecoveredJob(scope, task, requestId, found);
+      jobId = found;
       break;
     }
 
-    if (!jobId) forgetSubmission(scope, requestId);
+    if (!jobId) forgetSubmission(scope, task, requestId);
   }
 
-  if (!jobId) throw new PresentationAPIError(jobFailedMessage('slides'), 'JOB_NOT_FOUND', 404);
+  if (!jobId) throw new PresentationAPIError(jobFailedMessage(task), 'JOB_NOT_FOUND', 404);
   const acceptedId = jobId;
   const done = () => {
     if (captureTokenSession().userId !== session.userId) return;
-    forgetSlides(scope, acceptedId);
+    forgetJob(scope, task, acceptedId);
     if (requestHash && requestId && storedRequestId(requestHash) === requestId) storeRequestId(requestHash, undefined);
   };
 
   let initial: JobStatus;
 
   // Confirm the receipt before acting on Cancel, even when the click raced admission.
-  // waitForJob handles the aborted signal once we know this is a live slide job.
+  // waitForJob handles the aborted signal once we know this is a live job.
   for (let attempt = 0; ; attempt++) {
-    if (signal.reason === DETACH_SLIDE_OBSERVER || !isTokenSessionCurrent(session)) throw abortError();
+    if (signal.reason === DETACH_GENERATION_OBSERVER || !isTokenSessionCurrent(session)) throw abortError();
     try {
-      initial = await getJob(scope, jobId);
-      if (initial.id !== jobId || initial.kind !== 'slides') throw new PresentationAPIError(jobFailedMessage('slides'), 'INVALID_JOB_RESULT', 404);
+      initial = checkedJob(await getJob(scope, jobId), task, jobId);
       break;
     } catch (error) {
       if (!(error instanceof PresentationAPIError)) throw error;
@@ -627,6 +650,42 @@ async function followSlides(
     onJob(next);
   });
 
+  return { job, done };
+}
+
+/** Reconnect without paying for another map. Only open a result in this page's current catalog. */
+export function resumeMapGeneration(
+  scope: PresentationScope, pending: PendingGeneration,
+  signal: AbortSignal, onJob: (job: JobStatus) => void
+) {
+  return acrossSignIns(async () => {
+    const { job, done } = await followGeneration('mindmap', scope, pending, signal, onJob);
+    const selected = job.artifactId && job.resultVersion ? { id: job.artifactId, version: job.resultVersion } : undefined;
+    const map = selected && await endIfRefused(findPageMap(scope, selected, signal), done);
+
+    if (!selected || !map || map.id !== selected.id || map.version < selected.version) {
+      done();
+      throw new PresentationAPIError(presentationMessage('fileInvalid'), 'INVALID_JOB_RESULT', 404);
+    }
+
+    // A style edit can have advanced the version since this job finished.
+    const [artifact, status] = await Promise.all([
+      endIfRefused(readArtifact(scope, map.id, map.version, signal), done), getPresentationStatus(scope, signal),
+    ]);
+
+    if (signal.aborted) throw abortError();
+    done();
+    if (artifact.id !== map.id || artifact.version !== map.version || !isMapArtifact(artifact))
+      throw new PresentationAPIError(presentationMessage('general'), 'ARTIFACT_KIND_MISMATCH', 400);
+    return { artifact, status };
+  }, signal);
+}
+
+async function followSlides(
+  scope: PresentationScope, pending: PendingGeneration,
+  signal: AbortSignal, onJob: (job: JobStatus) => void
+) {
+  const { job, done } = await followGeneration('slides', scope, pending, signal, onJob);
   const decks = await listPageDecks(scope, signal);
 
   if (!job.artifactId || !job.resultVersion || !decks.some((deck) => deck.id === job.artifactId)) {
@@ -784,6 +843,9 @@ export function createGenerationRunner() {
         storeRequestId(key, undefined);
       }
 
+      // Recovery in the same panel may later finish this request. Read its current
+      // durable key on Retry instead of retaining an already completed ID in memory.
+      if (input.task === 'mindmap' && pending === operation && storedRequestId(key) === operation.requestId) pending = undefined;
       if (outdated) return run(input, signal, onJob);
       throw error;
     }

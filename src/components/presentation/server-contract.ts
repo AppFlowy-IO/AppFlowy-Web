@@ -107,8 +107,9 @@ export interface ReviewedStyle {
   analysis?: { name: string; description: string; guidelines: string };
 }
 export interface PresentationStatus {
-  /** Owner-only job lookup on slide panel entry. Older servers omit this field. */
+  /** Owner-only job lookup on panel entry. Older servers omit unsupported fields. */
   slideJobId?: string | null;
+  mindmapJobId?: string | null;
   schemaVersion: number; promptBundleVersion: string; plan: 'free' | 'paid';
   /** Optional during rollout; older servers expose plan and lifetime usage instead. */
   isPro?: boolean;
@@ -137,7 +138,7 @@ export const slideStages = ['queued', 'writing', 'retrying', 'resuming', 'correc
 export type SlideStage = (typeof slideStages)[number];
 
 export interface JobStatus {
-  /** Cloud advertises streaming only for pending slide generation. */
+  /** Cloud advertises streaming only for pending slide or mind map generation. */
   progressStream?: boolean;
   /** Local UI projection of an authenticated stage event. */
   progressStage?: SlideStage;
