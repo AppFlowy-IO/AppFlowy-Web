@@ -900,6 +900,13 @@
     }
   },
   "settings": {
+    "appearancePage": {
+      "description": "Choose how @:appName looks in this browser.",
+      "theme": {
+        "title": "Theme",
+        "description": "Select a theme for the interface."
+      }
+    },
     "connections": {
       "menuLabel": "Connections",
       "description": "Manage your connected accounts and app integrations across your workspace.",
