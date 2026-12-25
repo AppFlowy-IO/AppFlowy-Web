@@ -29,8 +29,8 @@
   font-optical-sizing: auto;
   overflow-wrap: anywhere;
   /* The primary actions need enough contrast for white text in either theme. */
-  --fill-theme-thick: #076ac6;
-  --fill-theme-thick-hover: #0659a8;
+  --fill-theme-thick: var(--af-primary-action);
+  --fill-theme-thick-hover: var(--af-primary-action-hover);
 }
 
 :root[data-dark-mode=true] .login-step {
@@ -71,7 +71,7 @@
 }
 
 .login-more-providers[data-trigger='pointer'] {
-  transition: opacity 160ms var(--af-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  transition: opacity 160ms var(--af-ease-out);
 }
 
 @starting-style {
