@@ -11,6 +11,7 @@ import { notify } from '@/components/_shared/notify';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import GalleryToolbar from '@/components/editor/components/blocks/gallery/GalleryToolbar';
 import ImageGallery from '@/components/editor/components/blocks/gallery/ImageGallery';
+import { GalleryPhoto, useDisplayPhotos } from '@/components/editor/components/blocks/gallery/useDisplayPhotos';
 import { EditorElementProps, GalleryBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { copyTextToClipboard } from '@/utils/copy';
@@ -56,12 +57,9 @@ const GalleryBlock = memo(
             responsive: [url.toString() + '&w=480&q=80 480', url.toString() + '&w=800&q=80 800'].join(', '),
           };
         })
-        .filter(Boolean) as {
-        src: string;
-        thumb: string;
-        responsive: string;
-      }[];
+        .filter(Boolean) as GalleryPhoto[];
     }, [images, workspaceId, viewId]);
+    const displayPhotos = useDisplayPhotos(photos);
 
     const handleOpenPreview = useCallback(() => {
       setOpenPreview(true);
@@ -124,7 +122,12 @@ const GalleryBlock = memo(
           {photos.length > 0 ? (
             layout === GalleryLayout.Carousel ? (
               <Suspense fallback={<div className='carousel-container w-full' aria-busy='true' />}>
-                <Carousel onPreview={handlePreviewIndex} images={photos} autoplay={!openPreview} />
+                <Carousel
+                  onPreview={handlePreviewIndex}
+                  photos={photos}
+                  images={displayPhotos}
+                  autoplay={!openPreview}
+                />
               </Suspense>
             ) : (
               <ImageGallery
@@ -132,7 +135,7 @@ const GalleryBlock = memo(
                   previewIndexRef.current = index;
                   handleOpenPreview();
                 }}
-                images={photos}
+                images={displayPhotos}
               />
             )
           ) : (
