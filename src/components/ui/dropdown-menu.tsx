@@ -39,7 +39,7 @@ function DropdownMenuContent({ className, sideOffset = 4, container, forceMount,
           'z-50 min-w-[240px] rounded-400 p-2 shadow-menu',
 
           // Size constraints and overflow behavior
-          'max-h-(--radix-dropdown-menu-content-available-height)',
+          'max-h-[var(--radix-dropdown-menu-content-available-height)]',
           'overflow-y-auto overflow-x-hidden',
           'af-popup origin-[var(--radix-dropdown-menu-content-transform-origin)]',
 
