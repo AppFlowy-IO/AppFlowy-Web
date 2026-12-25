@@ -222,6 +222,13 @@ export async function inferMeetingSpeakers({
         ragIds: [],
         completionHistory: [],
         customPrompt: buildSpeakerInferencePrompt({ transcript, defaultSpeakers, languageCode, workspaceMembers, notes }),
+        meetingPrompt: Object.keys(defaultSpeakers).length ? {
+          operation: 'speakers_and_title',
+          language_code: languageCode,
+          speakers: defaultSpeakers,
+          workspace_members: workspaceMembers.map(({ name }) => name.trim()).filter(Boolean),
+          notes,
+        } : { operation: 'title', language_code: languageCode },
         signal: controller.signal,
       }, (text) => { response = text; });
 

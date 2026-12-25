@@ -8,6 +8,8 @@ component library and recorded interactions.
 
 | Candidate | Status | Web uses | Composition and locations | First logged |
 | --- | --- | --- | --- | --- |
+| Person mention preview | Watching | 4 | `_shared/profile/ProfileHoverCard.tsx` combines Tooltip, Avatar, PreviewBanner and profile Markdown for document bodies, row bodies, row titles and Text properties. The trigger supplies the person and workspace. The shared card checks access before showing contact details. | 2026-12-22 |
+| Page mention preview | Watching | 2 | Row title and Text property in `CellMentionPreviews.tsx` use Tooltip, PageIcon and ViewCoverContent with the outline path. | 2026-12-22 |
 | Labeled checkbox | Discuss | 4 | `TemplateChoiceField` uses `Label`, the database `CheckboxIndicator` and native input semantics. Used twice in `ApplyTemplate`, once in `TemplateTextInput` and once in `TemplateRelationFilter`. | 2026-12-15 |
 | Single-choice field | Discuss | 3 | `TemplateSelect` uses `Label`, an outlined `Button` and `DropdownMenuRadioGroup` with selected ticks. Used twice in `TemplateRepeatDialog` and once in `ApplyTemplate`. | 2026-12-15 |
 | Truncated label | Discuss | 10 | `TemplateLabel` uses `Tooltip` for clipped names and default captions in the menu, the two-line editor banner, Repeat, Apply and the single-choice fields. It also handles keyboard focus on the enclosing control. | 2026-12-15 |

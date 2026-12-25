@@ -40,6 +40,25 @@ describe('LoginProvider', () => {
     mockSignInLdap.mockResolvedValue();
   });
 
+  it('reveals all remaining providers and transfers keyboard focus to the first new option', () => {
+    render(
+      <LoginProvider
+        redirectTo='/app'
+        availableProviders={[AuthProvider.GOOGLE, AuthProvider.APPLE, AuthProvider.GITHUB, AuthProvider.DISCORD]}
+      />
+    );
+
+    const more = screen.getByRole('button', { name: 'web.moreOptions' });
+
+    expect(screen.queryByRole('button', { name: 'web.continueWithGithub' })).toBeNull();
+    more.focus();
+    fireEvent.click(more, { detail: 0 });
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'web.continueWithGithub' }));
+    expect(screen.getByRole('button', { name: 'web.continueWithDiscord' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'web.moreOptions' })).toBeNull();
+  });
+
   it('renders a custom provider name without HTML entities', () => {
     const providerName = "R&D's <SSO>";
 

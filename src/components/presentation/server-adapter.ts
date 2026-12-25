@@ -28,8 +28,23 @@ export function entitlementForStatus(status: PresentationStatus): PresentationEn
   };
 }
 
+/** A .potx file can have pages for new slides and no sample slides. */
+export function isTemplate({ look, templateSlides }: ReviewedStyle): boolean {
+  return !!look || templateSlides.length > 0;
+}
+
+/** The style of a deck whose template could not be read. It names the template, but has no slides and no pages of it. */
+export function isUnreadTemplate({ serverStyle }: PresentationStyle): boolean {
+  return !!serverStyle && !isTemplate(serverStyle);
+}
+
+/** What is left of a style after its template was deleted. Slides that use it have a copy of their own. */
+export function withoutTemplate(style: PresentationStyle): PresentationStyle {
+  return { ...style, serverStyle: undefined, templateName: undefined, templateDeleted: true };
+}
+
 export function serverOptions(options?: Partial<GenerationOptions>, style?: PresentationStyle): ServerGenerationOptions {
-  const template = Boolean(style?.serverStyle && style.serverStyle.templateSlides.length > 0);
+  const template = Boolean(style?.serverStyle && isTemplate(style.serverStyle));
 
   return {
     allowWebSearch: options?.allowWebSearch ?? false,
@@ -68,11 +83,30 @@ export function themeToStyle(theme: Theme): PresentationStyle {
   return { ...theme, id: theme.id, company: false, reviewed: true, requiresReview: false };
 }
 
-export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings: string[] = [], company = false): PresentationStyle {
+/**
+ * A file can leave colors and fonts of its theme open, and the server saves no template without them. The form then
+ * starts with those of the content page, or with neutral ones, so it shows what it saves.
+ */
+function completeTheme({ theme, look }: ReviewedStyle): Theme {
+  const page = look?.content.direction;
+
   return {
-    ...themeToStyle(style.theme), id: style.reference.id, version: String(style.reference.version), serverVersion: style.reference.version,
-    serverStyle: style, reviewed: !requiresReview, requiresReview, compatibilityWarnings: warnings,
-    templateName: style.theme.name, company,
+    ...theme,
+    color: theme.color || page?.accent || '#20242B',
+    background: theme.background || page?.paper || '#FFFFFF',
+    textColor: theme.textColor || page?.ink || '#20242B',
+    font: theme.font || page?.headingFont || 'Arial',
+    bodyFont: theme.bodyFont || page?.bodyFont || 'Arial',
+  };
+}
+
+export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings?: string[], company = false): PresentationStyle {
+  const theme = completeTheme(style);
+
+  return {
+    ...themeToStyle(theme), id: style.reference.id, version: String(style.reference.version), serverVersion: style.reference.version,
+    serverStyle: { ...style, theme }, reviewed: !requiresReview, requiresReview, compatibilityWarnings: warnings,
+    templateName: theme.name, company,
     // Server geometry is rendered through the scene endpoint, never as caller-supplied SVG/image URLs.
   };
 }
@@ -162,8 +196,12 @@ export interface GenerateInput {
   targetSlideIds?: string[];
 }
 export function generationRequest(input: GenerateInput, requestId: string): GenerationRequest {
-  return { requestId, task: input.task, sources: sourceSelections(input.source), options: serverOptions(input.options, input.style),
-    style: styleReference(input.style), artifact: input.artifact,
+  // A mind map has no slide design. Cloud would refuse it for a template that is deleted or not chosen yet.
+  const { options, style } = input.task === 'slides' ? input
+    : { options: { ...input.options, designMode: 'auto' as const }, style: undefined };
+
+  return { requestId, task: input.task, sources: sourceSelections(input.source), options: serverOptions(options, style),
+    style: styleReference(style), artifact: input.artifact,
     targetSlideIds: input.targetSlideIds };
 }
 

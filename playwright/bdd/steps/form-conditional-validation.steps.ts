@@ -7,11 +7,12 @@ const { When, Then } = createBdd();
 
 When('I show question {int} only when the first checkbox is checked', async ({ page }, index: number) => {
   const card = FormSelectors.questionCardAt(page, index - 1).locator('..');
-  const summary = card.locator('summary').filter({ hasText: 'Show when' });
+  const toggle = card.getByRole('button', { name: /^Show when/ });
 
-  await summary.click();
-  await card.getByLabel('Add condition', { exact: true }).selectOption('0');
-  await expect(summary).toContainText('Show when ·');
+  await toggle.click();
+  await card.getByRole('button', { name: 'Add condition…', exact: true }).click();
+  await page.getByRole('menuitem').first().click();
+  await expect(toggle).toContainText('Show when ·');
 });
 
 When('I toggle the preview checkbox', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { Calendar } from '../FullCalendar';
 import { MobileCalendar } from '../MobileCalendar';
@@ -200,4 +200,44 @@ it('offers retry for an incomplete read and reports a refused move', async () =>
   expect(mockRetry).toHaveBeenCalledTimes(1);
   fireEvent.change(screen.getByLabelText('Move Lab'), { target: { value: '2026-12-22' } });
   expect(await screen.findByText(/Could not save/)).toBeTruthy();
+});
+
+it('announces loading without claiming that the day is empty', () => {
+  mockData.loading = true;
+  render(<Calendar />);
+  tap(/December 21, 2026/);
+  expect(screen.getByRole('status').textContent).toBe('Loading…');
+  expect(screen.queryByText('No events')).toBeNull();
+});
+
+it('does not claim that the day is empty after a failed read', () => {
+  mockData.failed = true;
+  render(<Calendar />);
+  tap(/December 21, 2026/);
+  expect(screen.getByRole('alert').textContent).toContain('Some events could not be loaded.');
+  expect(screen.queryByText('No events')).toBeNull();
+});
+
+it('locks the edit actions while saving, stays on the day when adding is refused and clears the error on retry', async () => {
+  let finish!: (rowId: string | null) => void;
+
+  mockReadOnly = false;
+  mockCreate.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  render(<Calendar />);
+  // Not today, so that going back to today would show.
+  tap(/December 17, 2026/);
+  tap('Add event');
+  for (const name of ['Add event', 'Undo']) {
+    expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true);
+  }
+
+  expect(screen.getByLabelText<HTMLInputElement>('Move Lab').disabled).toBe(true);
+  await act(async () => finish(null));
+  expect(screen.getByRole('alert').textContent).toContain('Could not save the event.');
+  expect(mockOpen).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /December 17, 2026/ }).getAttribute('aria-pressed')).toBe('true');
+  mockCreate.mockResolvedValueOnce('new');
+  await act(async () => tap('Add event'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(mockOpen).toHaveBeenCalledWith('new');
 });

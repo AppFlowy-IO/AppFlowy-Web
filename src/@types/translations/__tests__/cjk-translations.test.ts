@@ -1,11 +1,58 @@
 import { createInstance } from 'i18next';
 
+import en from '../en.json';
 import ja from '../ja-JP.json';
 import ko from '../ko-KR.json';
 import simplified from '../zh-CN.json';
 import traditional from '../zh-TW.json';
 
 const catalogs = { 'zh-CN': simplified, 'zh-TW': traditional, 'ja-JP': ja, 'ko-KR': ko };
+
+// Database screens pass English defaults inline, so a missing entry shows English without an error.
+const databaseKeys = [
+  'button.loading',
+  'button.undo',
+  'board.numberGrouping.invalidNumber',
+  ...[
+    'source',
+    'openOriginal',
+    'linkAnother',
+    'sharedFields',
+    'search',
+    'noMatch',
+    'linkFailed',
+    'permissionCheckFailed',
+    'viewInTrash',
+    'viewDeleted',
+    'noAccess',
+  ].map((name) => `document.inlineDatabase.${name}`),
+  ...[
+    'title',
+    'today',
+    'previousMonth',
+    'nextMonth',
+    'allDay',
+    'move',
+    'events',
+    'addEvent',
+    'noEvents',
+    'unscheduled',
+    'loadFailed',
+    'saveFailed',
+  ].map((name) => `calendar.${name}`),
+];
+
+it('includes the database screens’ copy in the English catalog', async () => {
+  const app = createInstance();
+
+  await app.init({ lng: 'en', fallbackLng: false, resources: { en: { translation: en } } });
+  for (const key of databaseKeys) {
+    expect({ key, value: app.getResource('en', 'translation', key) }).toEqual({
+      key,
+      value: expect.stringMatching(/\S/),
+    });
+  }
+});
 
 describe.each(Object.entries(catalogs))('%s Web translations', (language, translation) => {
   const app = createInstance();
@@ -57,6 +104,7 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
       'grid.defaultFields.name',
       'grid.defaultFields.type',
       'grid.defaultFields.done',
+      ...databaseKeys,
       ...['grid', 'board', 'calendar', 'chart', 'timeline', 'dashboard', 'list', 'gallery', 'feed'].map(
         (layout) => `${layout}.menuName`
       ),

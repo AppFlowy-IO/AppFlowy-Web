@@ -110,6 +110,15 @@ test('renders saved geometry and shares one authorized image read across preview
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
 });
 
+test.each([[undefined, 'left'], ['center', 'center'], ['right', 'right']] as const)('draws a text with the alignment %s at the %s', async (align, side) => {
+  const [title] = scene.slides[0].elements;
+
+  jest.mocked(getArtifactScene).mockResolvedValue({ ...scene, slides: [{ ...scene.slides[0], elements: [{ ...title, align }] }] } as DeckScene);
+  render(<Preview />);
+  // The slide and its thumbnail, which the presenter and the history draw in the same way.
+  expect((await screen.findAllByText('Server title')).map((text) => text.style.textAlign)).toEqual([side, side]);
+});
+
 test('a screen reader gets each slide as a named group with its title as a heading', async () => {
   const [title] = scene.slides[0].elements;
   const table = { id: 'table', kind: 'table', bounds: title.bounds, columns: ['Region'], rows: [['North']], accent: '112233', color: '112233', font: 'Arial' };
@@ -183,10 +192,18 @@ test('rejects unsupported image formats without hiding the rest of the deck', as
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
+// The head is two strokes long, which is 8 px in a frame of 12 px, or half of a very short arrow.
 test.each([
-  { geometry: 'right_connector', bounds: { x: 128, y: 72, width: 48, height: 20 }, along: 0 },
-  { geometry: 'down_connector', bounds: { x: 128, y: 72, width: 20, height: 48 }, along: 1 },
-] as const)('a $geometry has a shaft of a third of its frame and a head that ends at the frame', async ({ geometry, bounds, along }) => {
+  { geometry: 'right_connector', length: 48, thickness: 20, head: 13.33 },
+  { geometry: 'right_connector', length: 30, thickness: 12, head: 8 },
+  { geometry: 'right_connector', length: 400, thickness: 12, head: 8 },
+  { geometry: 'down_connector', length: 48, thickness: 20, head: 13.33 },
+  { geometry: 'down_connector', length: 30, thickness: 12, head: 8 },
+] as const)('a $geometry of $length px has a line of a third of its frame and a head of $head px', async ({ geometry, length, thickness, head }) => {
+  const along = geometry === 'right_connector' ? 0 : 1;
+  const size = along === 0 ? { width: length, height: thickness } : { width: thickness, height: length };
+  const bounds = { x: 128, y: 72, ...size };
+
   jest.mocked(getArtifactScene).mockResolvedValue({
     ...scene,
     slides: [{ ...scene.slides[0], elements: [{ id: 'arrow', kind: 'shape', geometry, bounds, fill: '112233', line: '112233' }] }],
@@ -205,9 +222,12 @@ test.each([
     return [Math.min(...sides), Math.max(...sides)];
   };
 
-  expect(across((position) => position === 0)).toEqual([33, 67]);
+  expect(across((position) => position === 0)).toEqual([33.33, 66.67]);
   expect(across((position) => position > 0)).toEqual([0, 100]);
-  expect(Math.max(...points.map((point) => point[along]))).toBe(100);
+  const ends = [...new Set(points.map((point) => point[along]))].sort((a, b) => a - b);
+
+  expect(ends).toEqual([0, expect.any(Number), 100]);
+  expect(((100 - ends[1]) / 100) * length).toBeCloseTo(head, 1);
 });
 
 test('horizontal charts keep the six category rows and zero values in source order', async () => {

@@ -5,6 +5,7 @@ import { DatabaseContextState, DatabaseRowPeekSource } from '@/application/datab
 import { getPublishedDatabaseRenderRowMap } from '@/application/publish-snapshot/database-yjs-render-bridge';
 import { LoadView, LoadViewMeta, UIVariant, YDoc } from '@/application/types';
 import { Database } from '@/components/database';
+import { Button } from '@/components/ui/button';
 
 import type { EmbeddedDatabasePermissionsStatus } from '../hooks/useEmbeddedDatabasePermissions';
 
@@ -161,9 +162,9 @@ export const DatabaseContent = ({
     return (
       <div role='alert' className='flex items-center justify-center gap-2 py-10 text-text-secondary'>
         {t('document.inlineDatabase.permissionCheckFailed', 'Could not check access to this database.')}
-        <button type='button' className='underline' onClick={retryPermission}>
+        <Button type='button' variant='outline' size='sm' onClick={retryPermission}>
           {t('button.retry', 'Retry')}
-        </button>
+        </Button>
       </div>
     );
   }

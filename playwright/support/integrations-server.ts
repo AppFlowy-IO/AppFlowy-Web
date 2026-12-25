@@ -90,6 +90,7 @@ export function fixtureHTML(
     | 'chart-settings'
     | 'person-cell'
     | 'row-text-page-link'
+    | 'mention-styles'
     | 'calendar-event-drag'
 ) {
   return `<!doctype html><html lang="en"><head><title>AppFlowy integration tests</title></head>

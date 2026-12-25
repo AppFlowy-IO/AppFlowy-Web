@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const reference = { id: 'saved-map', version: 3 };
+// Simulate a session saved when web search and slide counts were selectable.
 const options = {
-  allowWebSearch: false, design: 'auto', slideCountMode: 'preset', slideCount: 8, instructions: '',
+  allowWebSearch: true, design: 'auto', slideCountMode: 'preset', slideCount: 8, instructions: '',
   tone: 'auto', contentDensity: 'auto', reviewOutline: false, includeProperties: false,
   templateReuse: 'auto',
 };
@@ -81,6 +82,7 @@ async function openSetup(page: Page, configuration: { revision?: string; savedMa
   const generate = page.getByRole('button', { name: 'Generate presentation', exact: true });
 
   await expect(generate).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Allow web search' })).toHaveCount(0);
   await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit story plan' })).toHaveCount(0);
   await expect(page.getByRole('switch', { name: 'Use mind map as outline' })).toHaveCount(0);
@@ -116,7 +118,7 @@ for (const configuration of [{ savedMap: false }, { savedMap: true }, { savedMap
     await expect(page.getByRole('button', { name: /^(4|6|8|12|Custom|Auto)$/ })).toHaveCount(0);
     await generate.click();
     await expect.poll(() => calls.generate.length).toBe(1);
-    expect(calls.generate[0]).toMatchObject({ options: { slideCountMode: 'auto', slideCount: null } });
+    expect(calls.generate[0]).toMatchObject({ options: { allowWebSearch: false, slideCountMode: 'auto', slideCount: null } });
     expect(calls.generate[0]).not.toHaveProperty('narrative');
     expect(calls.reuse.length).toBeGreaterThan(0);
     for (const request of calls.reuse) expect(request).not.toHaveProperty('narrative');
@@ -220,7 +222,7 @@ test('the setup footer follows one job through queueing, writing, saving and can
   state = 'running';
   await expect(progress).toHaveText('Writing your slides…');
   await expect(instructions).toBeDisabled();
-  await expect(page.getByRole('switch', { name: 'Allow web search' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Import template' })).toBeDisabled();
   await expect(footer.getByRole('timer')).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 740 });
   await expect(progress).toBeInViewport();

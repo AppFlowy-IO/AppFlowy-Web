@@ -240,7 +240,6 @@ test('AI Slides prepares and analyzes sources only after Generate, then submits 
   await waitFor(() => expect(generate.disabled).toBe(false));
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
-  fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides and a navy background' } });
   await flush();
   expect(requests('POST', '/sources')).toBe(0);
@@ -262,7 +261,7 @@ test('AI Slides prepares and analyzes sources only after Generate, then submits 
   expect(requests('POST', '/slides/assess')).toBe(1);
   const submitted = mockRequest.mock.calls.find(([config]) => config.url.endsWith('/generate'))![0].data;
 
-  expect(submitted.options).toMatchObject({ allowWebSearch: true, instructions: 'Use 4 slides and a navy background', slideCountMode: 'auto', slideCount: null });
+  expect(submitted.options).toMatchObject({ allowWebSearch: false, instructions: 'Use 4 slides and a navy background', slideCountMode: 'auto', slideCount: null });
   expect(submitted.sources).toEqual([{ pageId: 'document', expectedRevision: 'native-document' }]);
   unmount();
 });
@@ -333,11 +332,7 @@ test('a permission re-check keeps the open AI Slides studio and its source analy
   const setup = await screen.findByRole('region', { name: 'Create presentation settings' }, { timeout: 5000 });
 
   await generateEnabled();
-  const reads = {
-    assess: requests('POST', '/slides/assess'),
-    status: requests('GET', '/status'),
-    session: requests('GET', '/session'),
-  };
+  const calls = mockRequest.mock.calls.length;
 
   // An access notification drops the page's permission until the server answers again.
   mockPermissions = { canRead: false, canWrite: false, hasLoadedViewActionPermissions: false };
@@ -352,12 +347,35 @@ test('a permission re-check keeps the open AI Slides studio and its source analy
 
   expect(screen.getByRole('region', { name: 'Create presentation settings' })).toBe(setup);
   await generateEnabled();
-  // Restored write access may re-extract the source (linked content can depend on access), but an
-  // unchanged source keeps its analysis, and the studio never reloads as if it were reopened.
+  // The studio never reloads as if it were reopened.
   expect(screen.queryByText('Analyzing your sources…')).toBeNull();
-  expect(requests('POST', '/slides/assess')).toBe(reads.assess);
-  expect(requests('GET', '/status')).toBe(reads.status);
-  expect(requests('GET', '/session')).toBe(reads.session);
+  expect(mockRequest.mock.calls.length).toBe(calls);
+});
+
+test('a running template upload outlives a permission re-check, but not the loss of edit access', async () => {
+  let signal: AbortSignal | undefined;
+
+  mockRequest.mockImplementation((config) => {
+    if (!config.url.endsWith('/template')) return mockWire(config);
+    signal = config.signal;
+    return new Promise(() => undefined);
+  });
+  const { rerender } = render(<PresentEntry viewId='document' slidesOnly />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate AI ppt' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Import template' }));
+  fireEvent.change(screen.getByLabelText('Import presentation template'), { target: { files: [new File(['deck'], 'brand.pptx')] } });
+  await waitFor(() => expect(signal).toBeDefined());
+
+  mockPermissions = { canRead: false, canWrite: false, hasLoadedViewActionPermissions: false };
+  rerender(<PresentEntry viewId='document' slidesOnly />);
+  await flush();
+  expect(signal?.aborted).toBe(false);
+
+  mockPermissions = { canRead: true, canWrite: false, hasLoadedViewActionPermissions: true };
+  rerender(<PresentEntry viewId='document' slidesOnly />);
+  await flush();
+  expect(signal?.aborted).toBe(true);
 });
 
 test('a settled denial still replaces the open AI Slides studio', async () => {

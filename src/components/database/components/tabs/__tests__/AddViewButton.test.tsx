@@ -7,6 +7,7 @@ import { AtomicCreationPendingError } from '@/application/atomic-creation/journa
 import { AtomicCreationRecord } from '@/application/atomic-creation/types';
 import { DatabaseViewLayout, YDatabase, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { AddViewButton } from '@/components/database/components/tabs/AddViewButton';
+import { LinkDatabaseContext } from '@/components/database/components/tabs/LinkDatabaseContext';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
 
@@ -59,6 +60,7 @@ jest.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuItem: ({ children, onSelect, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { onSelect?: () => void }) => (
     <button {...props} onClick={onSelect}>{children}</button>
   ),
+  DropdownMenuSeparator: () => <hr />,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
@@ -317,6 +319,31 @@ describe('AddViewButton', () => {
     expect(initialOnAfterAddView).not.toHaveBeenCalled();
     expect(nextOnViewAdded).not.toHaveBeenCalled();
     expect(nextOnAfterAddView).not.toHaveBeenCalled();
+  });
+
+  it('offers linking another database last, below a divider, only on the block that owns the sources', () => {
+    const open = jest.fn();
+    const menu = (viewId: string) => (
+      <MemoryRouter>
+        <LinkDatabaseContext.Provider value={{ viewId, open }}>
+          <AddViewButton databasePageId='database-page-id' onViewAdded={jest.fn()} />
+        </LinkDatabaseContext.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(menu('database-page-id'));
+    const link = screen.getByRole('button', { name: 'document.inlineDatabase.linkAnother' });
+
+    expect(link).toBe(screen.getAllByRole('button').at(-1));
+    expect(link.previousElementSibling).toBe(screen.getByRole('separator'));
+    expect(link.querySelector('svg')).toBeTruthy();
+    fireEvent.click(link);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(mockAddView).not.toHaveBeenCalled();
+
+    // A database nested in a row of this block sees the same provider.
+    rerender(menu('another-page'));
+    expect(screen.queryByRole('button', { name: 'document.inlineDatabase.linkAnother' })).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
   });
 
   it('offers Dashboard, Form and Timeline creation by default', () => {

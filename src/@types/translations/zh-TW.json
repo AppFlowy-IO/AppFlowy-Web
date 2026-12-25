@@ -451,7 +451,9 @@
     "download": "下載",
     "backToHome": "回首頁",
     "tryAGain": "再試一次",
-    "retry": "重試"
+    "retry": "重試",
+    "undo": "復原",
+    "loading": "載入中…"
   },
   "label": {
     "welcome": "歡迎！",
@@ -1079,7 +1081,18 @@
       "removeSource": "移除資料來源",
       "removeSourceTitle": "從此區塊移除這個資料來源？",
       "removeSourceDescription": "原始資料庫及其中的資料列將保持不變。",
-      "removeSourceFailed": "區塊已變更或無法編輯。請關閉此視窗，確認資料來源後再試一次。"
+      "removeSourceFailed": "區塊已變更或無法編輯。請關閉此視窗，確認資料來源後再試一次。",
+      "source": "資料來源",
+      "openOriginal": "開啟原始資料庫",
+      "linkAnother": "連結其他資料庫",
+      "sharedFields": "資料列和屬性會與原始資料庫共用，篩選和排序僅適用於此檢視。",
+      "search": "搜尋資料庫",
+      "noMatch": "沒有符合的資料庫",
+      "linkFailed": "無法連結資料庫。請檢查您的存取權限後再試一次。",
+      "permissionCheckFailed": "無法檢查您對此資料庫的存取權限。",
+      "viewInTrash": "參照的資料庫在垃圾桶中",
+      "viewDeleted": "參照的資料庫已永久刪除",
+      "noAccess": "您沒有檢視此資料庫的權限"
     },
     "menuName": "文件",
     "date": {
@@ -1357,6 +1370,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "請輸入數字，可以使用小數。"
+    },
     "column": {
       "createNewCard": "建立",
       "renameGroupTooltip": "點選以重新命名群組",
@@ -1403,6 +1419,18 @@
   },
   "calendar": {
     "menuName": "日曆",
+    "title": "日曆",
+    "today": "今天",
+    "previousMonth": "上個月",
+    "nextMonth": "下個月",
+    "allDay": "整天",
+    "move": "移動",
+    "events": "個事件",
+    "addEvent": "新增事件",
+    "noEvents": "沒有事件",
+    "unscheduled": "未排程",
+    "loadFailed": "部分事件無法載入。",
+    "saveFailed": "無法儲存事件。請檢查您的存取權限後再試一次。",
     "defaultNewCalendarTitle": "未命名",
     "newEventButtonTooltip": "新增事件",
     "navigation": {
@@ -2371,6 +2399,9 @@
     "itemInUse": "已儲存的簡報仍在使用此項目。請先刪除這些簡報。",
     "slidesInUse": "正在根據此版本產生新的投影片，或正在下載此版本。請幾分鐘後再試一次。",
     "slidesAccess": "你已沒有刪除這些投影片的權限。請聯絡工作區擁有者刪除。",
+    "templateInUse": "有投影片正在使用此範本，因此此伺服器無法刪除它。",
+    "templateAccess": "你沒有刪除此範本的權限。請聯絡工作區擁有者刪除。",
+    "templateDeleted": "所選範本已被刪除。請選擇其他範本，或讓 AI 選擇設計。",
     "templateTooLarge": "此 PowerPoint 範本過大。請選擇較小的檔案。",
     "templateTooComplex": "此範本過於複雜。請選擇投影片和物件較少的範本。",
     "templateUploadSlow": "上傳時間過長。請檢查網路連線後再試一次。",
@@ -2405,6 +2436,21 @@
     "document": "展示文件",
     "documentHint": "以投影片放映此頁面。",
     "mindMap": "展示 AI 心智圖",
+    "map": {
+      "closeEsc": "關閉 (Esc)",
+      "retryUpdate": "重試更新",
+      "generate": "使用 AI 產生",
+      "open": "開啟心智圖",
+      "create": "產生 AI 心智圖",
+      "failed": "無法更新心智圖。正在顯示已儲存的版本。",
+      "updating": "正在更新心智圖…",
+      "stale": "頁面已變更。正在顯示已儲存的心智圖。",
+      "loading": "正在載入心智圖…",
+      "checking": "正在檢查已儲存的心智圖…",
+      "generating": "正在產生 AI 心智圖…",
+      "generateFailed": "無法產生 AI 心智圖",
+      "retry": "重新產生 AI 心智圖"
+    },
     "mindMapHint": "透過 AI 心智圖整理想法。",
     "slides": "用 AI 產生投影片",
     "slidesHint": "使用 AI 製作投影片，可直接放映或匯出。",
@@ -2627,8 +2673,16 @@
       "freeSize": "免費方案支援最大 5 MB 的 PowerPoint 範本。",
       "maxSize": "請選擇不超過 {{size}} MB 的 PowerPoint 範本。",
       "unreviewed": "{{name}} · 需要檢閱",
+      "delete": "刪除 {{name}}",
+      "deleteTitle": "刪除此範本？",
+      "deleteText": "「{{name}}」將被刪除，此工作區中的所有人都無法再使用。已使用它的投影片會保留原有設計。此操作無法復原。",
       "layouts_one": "支援 {{count}} 個版面配置 · 請檢查色彩和字型。",
       "layouts_other": "支援 {{count}} 個版面配置 · 請檢查色彩和字型。",
+      "pages": "新投影片會以這些頁面為基礎進行設計。請檢查色彩和字型。",
+      "opening": "封面",
+      "content": "內容",
+      "closing": "結尾",
+      "importAgain": "重新匯入該檔案，新投影片即可採用範本的實際設計。",
       "analyzing": "正在用 AI 分析範本主題…",
       "analysis": "AI 主題分析",
       "guidance": "設計指南",
@@ -2644,7 +2698,7 @@
       "headingFontName": "範本標題字型",
       "bodyFont": "內文字型",
       "bodyFontName": "範本內文字型",
-      "reuse": "主題相似時沿用其投影片順序和章節",
+      "reuse": "主題相似時沿用範本的投影片順序",
       "sequence": "偵測到的投影片順序",
       "notes": "匯入說明",
       "use": "使用此範本"

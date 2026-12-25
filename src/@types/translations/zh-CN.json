@@ -545,7 +545,9 @@
     "Done": "完成",
     "Cancel": "取消",
     "OK": "确认",
-    "retry": "重试"
+    "retry": "重试",
+    "undo": "撤销",
+    "loading": "加载中…"
   },
   "label": {
     "welcome": "欢迎!",
@@ -1469,7 +1471,18 @@
       "removeSource": "移除数据源",
       "removeSourceTitle": "从此区块移除该数据源？",
       "removeSourceDescription": "原数据库及其中的行将保持不变。",
-      "removeSourceFailed": "区块已更改或无法编辑。请关闭此窗口，确认数据源后重试。"
+      "removeSourceFailed": "区块已更改或无法编辑。请关闭此窗口，确认数据源后重试。",
+      "source": "数据源",
+      "openOriginal": "打开原数据库",
+      "linkAnother": "链接其他数据库",
+      "sharedFields": "行和属性与原数据库共享，筛选和排序仅适用于此视图。",
+      "search": "搜索数据库",
+      "noMatch": "没有匹配的数据库",
+      "linkFailed": "无法链接数据库。请检查你的访问权限后重试。",
+      "permissionCheckFailed": "无法检查你对此数据库的访问权限。",
+      "viewInTrash": "引用的数据库在回收站中",
+      "viewDeleted": "引用的数据库已被永久删除",
+      "noAccess": "你没有查看此数据库的权限"
     },
     "menuName": "文档",
     "aiMeeting": {
@@ -1800,6 +1813,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "请输入数字，可以使用小数。"
+    },
     "column": {
       "createNewCard": "新建",
       "renameGroupTooltip": "按下以重命名群组",
@@ -1858,6 +1874,18 @@
   },
   "calendar": {
     "menuName": "日历",
+    "title": "日历",
+    "today": "今天",
+    "previousMonth": "上一月",
+    "nextMonth": "下一月",
+    "allDay": "全天",
+    "move": "移动",
+    "events": "个事件",
+    "addEvent": "添加事件",
+    "noEvents": "没有事件",
+    "unscheduled": "未安排",
+    "loadFailed": "部分事件无法加载。",
+    "saveFailed": "无法保存事件。请检查你的访问权限后重试。",
     "defaultNewCalendarTitle": "未命名",
     "newEventButtonTooltip": "添加新事件",
     "navigation": {
@@ -2827,6 +2855,9 @@
     "itemInUse": "已保存的演示文稿仍在使用此项目。请先删除这些演示文稿。",
     "slidesInUse": "正在根据此版本生成新的幻灯片，或正在下载此版本。请几分钟后重试。",
     "slidesAccess": "你已没有删除这些幻灯片的权限。请联系工作区所有者删除。",
+    "templateInUse": "有幻灯片正在使用此模板，因此此服务器无法删除它。",
+    "templateAccess": "你没有删除此模板的权限。请联系工作区所有者删除。",
+    "templateDeleted": "所选模板已被删除。请选择其他模板，或由 AI 选择设计。",
     "templateTooLarge": "此 PowerPoint 模板过大。请选择更小的文件。",
     "templateTooComplex": "此模板过于复杂。请选择幻灯片和对象较少的模板。",
     "templateUploadSlow": "上传时间过长。请检查网络连接后重试。",
@@ -2861,6 +2892,21 @@
     "document": "演示文档",
     "documentHint": "将页面作为幻灯片放映。",
     "mindMap": "演示 AI 思维导图",
+    "map": {
+      "closeEsc": "关闭 (Esc)",
+      "retryUpdate": "重试更新",
+      "generate": "用 AI 生成",
+      "open": "打开思维导图",
+      "create": "生成 AI 思维导图",
+      "failed": "无法更新思维导图。正在显示已保存的版本。",
+      "updating": "正在更新思维导图…",
+      "stale": "页面已更改。正在显示已保存的思维导图。",
+      "loading": "正在加载思维导图…",
+      "checking": "正在检查已保存的思维导图…",
+      "generating": "正在生成 AI 思维导图…",
+      "generateFailed": "无法生成 AI 思维导图",
+      "retry": "重试生成 AI 思维导图"
+    },
     "mindMapHint": "使用 AI 思维导图梳理想法。",
     "slides": "用 AI 生成幻灯片",
     "slidesHint": "使用 AI 生成幻灯片，可直接放映或导出。",
@@ -3083,8 +3129,16 @@
       "freeSize": "免费版支持最大 5 MB 的 PowerPoint 模板。",
       "maxSize": "请选择不超过 {{size}} MB 的 PowerPoint 模板。",
       "unreviewed": "{{name}} · 需要检查",
+      "delete": "删除 {{name}}",
+      "deleteTitle": "删除此模板？",
+      "deleteText": "“{{name}}”将被删除，此工作区中的所有人都无法再使用。已使用它的幻灯片会保留原有设计。此操作无法撤销。",
       "layouts_one": "支持 {{count}} 个版式 · 请检查颜色和字体。",
       "layouts_other": "支持 {{count}} 个版式 · 请检查颜色和字体。",
+      "pages": "新幻灯片将以这些页面为基础进行设计。请检查颜色和字体。",
+      "opening": "封面",
+      "content": "内容",
+      "closing": "结尾",
+      "importAgain": "重新导入该文件，新幻灯片即可采用模板的实际设计。",
       "analyzing": "正在用 AI 分析模板主题…",
       "analysis": "AI 主题分析",
       "guidance": "设计指南",
@@ -3100,7 +3154,7 @@
       "headingFontName": "模板标题字体",
       "bodyFont": "正文字体",
       "bodyFontName": "模板正文字体",
-      "reuse": "主题相似时沿用其幻灯片顺序和章节",
+      "reuse": "主题相似时沿用模板的幻灯片顺序",
       "sequence": "检测到的幻灯片顺序",
       "notes": "导入说明",
       "use": "使用此模板"

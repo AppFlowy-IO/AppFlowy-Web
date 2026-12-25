@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import type { SourceEnvelope } from '../../../src/components/presentation/server-contract';
+import type { JobStatus, PresentationStatus, SourceEnvelope } from '../../../src/components/presentation/server-contract';
 import type { MindMap } from '../../../src/components/presentation/types';
 
 const title = 'LLM Iteration Lab';
@@ -35,7 +35,10 @@ const olderMap = (page: Page) => page.evaluate(() => (window as unknown as { old
  * builds both from the blocks of the real editor. `view` is how its button opens the map:
  * presented, or in the studio's page view.
  */
-async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', remaining = 0, origin = 'ai') {
+async function openEditedPage(
+  page: Page, view: 'present' | 'page' = 'present', remaining = 0, origin = 'ai',
+  lookup?: (query: URLSearchParams) => Pick<PresentationStatus, 'slideJobId' | 'mindmapJobId'>
+) {
   const errors: string[] = [];
 
   page.on('pageerror', (error) => errors.push(error.message));
@@ -50,7 +53,8 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', 
       usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 },
       remainingSlides: 100, maxSlides: 30, themes: [theme], slideSchemas: [1],
       aiResponses: { accountingReady: true, limit: 20, remaining },
-    });
+      ...lookup?.(new URL(request.url()).searchParams),
+    } satisfies PresentationStatus);
     if (path.endsWith('/styles') || path.endsWith('/decks')) return reply({ items: [], nextCursor: null });
     if (path.endsWith('/map')) {
       expect(new URL(request.url()).searchParams.get('pageId')).toBe('older-map-page');
@@ -86,6 +90,136 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', 
   await expect(page.getByRole('button', { name: 'Open mind map', exact: true })).toBeVisible({ timeout: 60_000 });
   return errors;
 }
+
+/** The editor has no usable saved AI map. Cloud owns the job even after its first reader goes away. */
+async function startMap(page: Page, lostReply?: Promise<void>) {
+  await page.addInitScript(() => {
+    localStorage.setItem('token', JSON.stringify({
+      access_token: 'test-only', refresh_token: 'test-only', user: { id: 'actor' },
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    }));
+  });
+  const submissions: string[] = [];
+  const lookups: (string | null)[] = [];
+  const requests: string[] = [];
+  const job: JobStatus = {
+    id: 'accepted-map', kind: 'mindmap', state: 'running', progressStream: !lostReply,
+    sourceRevision: 'envelope-current', artifactId: null, resultVersion: null, committedUnits: 0, errorReason: null,
+  };
+  const errors = await openEditedPage(page, 'present', 2, 'structural', (query) => {
+    if (!query.has('sourcePageId')) return {};
+    expect(query.get('sourcePageId')).toBe('older-map-page');
+    expect(query.has('slideRequestId')).toBe(false);
+    const key = query.get('mindmapRequestId');
+
+    // After a reload, the first exact lookup can race the commit of the accepted request.
+    const found = key
+      ? key === submissions[0] && (!lostReply || lookups.includes(key))
+      : submissions.length > 0 && job.state === 'running';
+
+    lookups.push(key);
+    return { slideJobId: null, mindmapJobId: found ? job.id : null };
+  });
+  const { map, envelope } = await olderMap(page);
+
+  await page.route('**/sources', (route) => route.fulfill({ json: { code: 0, data: envelope } }));
+  await page.route('**/generate*', async (route) => {
+    const body = route.request().postDataJSON();
+
+    expect(body.task).toBe('mindmap');
+    submissions.push(body.requestId);
+    if (lostReply) {
+      await lostReply;
+      return route.abort();
+    }
+    return route.fulfill({ json: { code: 0, data: job } });
+  });
+  await page.route('**/jobs/accepted-map/events', (route) => {
+    requests.push('events');
+    return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"id":"accepted-map","stage":"writing"}\n\n' });
+  });
+  await page.route('**/jobs/accepted-map', (route) => {
+    const method = route.request().method();
+
+    requests.push(method);
+    if (method === 'DELETE') {
+      job.state = 'canceled';
+      job.progressStream = false;
+    }
+    return route.fulfill({ json: { code: 0, data: job } });
+  });
+  await page.route('**/map?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('pageId')).toBe('older-map-page');
+    const items = job.artifactId ? [{ id: job.artifactId, version: job.resultVersion, origin: 'ai', kind: 'map' }] : [];
+
+    return route.fulfill({ json: { code: 0, data: { items, nextCursor: null } } });
+  });
+  await page.route('**/artifacts/new-map*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('version')).toBe('1');
+    return route.fulfill({ json: { code: 0, data: {
+      id: 'new-map', version: 1, origin: 'ai', generationJobId: job.id, sourceRevision: envelope.revision,
+      options, mapStyle, content: map,
+    } } });
+  });
+  const open = page.getByRole('button', { name: 'Open mind map', exact: true });
+
+  await open.click();
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions[0]).toBeTruthy();
+  return { job, open, submissions, lookups, requests, errors };
+}
+
+test('closing a running AI mind map detaches and reopening follows the accepted job', async ({ page }) => {
+  const { job, open, submissions, lookups, requests, errors } = await startMap(page);
+
+  // The stream ends early. The same job remains available to poll after the panel closes.
+  await expect.poll(() => requests).toContain('GET');
+  await page.getByRole('button', { name: 'Back to page', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const previous = requests.length;
+
+  await open.click();
+  await expect.poll(() => requests.slice(previous)).toContain('GET');
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+  job.state = 'succeeded';
+  job.progressStream = false;
+  job.artifactId = 'new-map';
+  job.resultVersion = 1;
+  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  expect(requests.slice(0, previous)).toContain('events');
+  expect(lookups).toContain(null);
+  expect(submissions).toHaveLength(1);
+  expect(requests).not.toContain('DELETE');
+  expect(errors).toEqual([]);
+});
+
+test('reloading before the AI mind map reply recovers by request ID and only Cancel stops it', async ({ page }) => {
+  let release!: () => void;
+  const lostReply = new Promise<void>((resolve) => { release = resolve; });
+
+  try {
+    const { open, submissions, lookups, requests, errors } = await startMap(page, lostReply);
+
+    const previous = lookups.length;
+
+    await page.reload();
+    await open.click();
+    await expect.poll(() => requests).toContain('GET');
+    expect(lookups.slice(previous)).toEqual([submissions[0], submissions[0]]);
+    expect(requests).not.toContain('DELETE');
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+
+    await cancel.click();
+    await expect.poll(() => requests).toContain('DELETE');
+    await expect(page.getByRole('button', { name: 'Retry AI mind map', exact: true })).toBeVisible();
+    await expect(cancel).toHaveCount(0);
+    expect(requests.filter((method) => method === 'DELETE')).toHaveLength(1);
+    expect(submissions).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+  }
+});
 
 test('a legacy structural map is skipped and a failed AI request offers only an AI retry', async ({ page }) => {
   const errors = await openEditedPage(page, 'present', 2, 'structural');

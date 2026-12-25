@@ -47,6 +47,8 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Persist selected artifact/options | `GET /session`, revision-checked `PUT /session` |
 | Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
+| Pictures of a template, also before its review | `/styles/{id}/assets/{asset_id}` |
+| Delete a saved template for everybody | Version-checked `DELETE /artifacts/{id}` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
 | Rate a deck version | `GET` and `PUT /artifacts/{id}/feedback` |
 | List every result of a page, also the replaced versions | `GET /slides/history`, newest first, paged by `nextCursor` |
@@ -74,7 +76,7 @@ the current one.
 The three dots of an entry open a menu. **Download** opens the dialog of **Export PPTX** for that
 version without showing it. **Delete** is only there if the server says `canDelete`: for the member
 who made the slides and for owners of the workspace. It asks first
-([`DeleteSlidesConfirm.tsx`](./DeleteSlidesConfirm.tsx)), and the list stays open for the next one.
+([`DeleteConfirm.tsx`](./DeleteConfirm.tsx)), and the list stays open for the next one.
 If the deleted version was on the screen, or was the one that the page opens with, Web reads what the
 page opens with now, by the same rule as a new visit. An earlier version on the screen stays there.
 If nothing is left, the settings open.
@@ -99,7 +101,12 @@ reports only to the author. It checks the three newest decks at most.
 One deck or template that cannot be read does not block the panel. Settings open without it, and a
 notice says what is missing and offers **Try again**. That reads the decks and templates once more
 and opens a deck that came back. Otherwise the settings and a template under review stay as they
-are. A failed status, session or catalog read still fails the whole load.
+are. A template that somebody deleted after the list was read is left out without a notice. A failed
+status, session or catalog read still fails the whole load.
+
+Slides also open if only their own template cannot be read. The settings then name the template, and new slides can use
+it, but nothing of it can be edited. A review without its sample slides would remove them from the template. If the
+template was deleted, the slides open and export as before, and **Regenerate** asks for another choice.
 
 Pages without a saved deck open settings directly. Initial slide generation and mind maps check
 for a successful result with the same source and settings before assessment. A match offers
@@ -112,14 +119,14 @@ through source preparation, saved-deck lookup, and either opening a match or ass
 and submitting a job. After submission, `waitForJob` reports the current stage to
 `PresentationStudio`. The disabled button keeps its action label.
 Web retries a transient slide submission at most twice with the same request body and ID in the
-same signed-in session. A pending slide job advertising `progressStream` also supplies SSE at
+same signed-in session. A pending slide or mind map job advertising `progressStream` also supplies SSE at
 `GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
 correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
 seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
 The server ends each stream after five minutes. Web opens another one if the last stayed open for
 a minute, and otherwise polls. Older servers use polling throughout. Web follows a job until the
 server reports its end, and polls every 30 seconds instead of 5 after ten minutes. It goes on when
-another tab renews the member's sign-in. Closing the slides panel, pressing Escape or navigating
+another tab renews the member's sign-in. Closing either panel, pressing Escape or navigating
 away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
 same page in the same tab follows the original submission, including when the first POST is
 still pending. The panel shows preparation until the server grants a job ID. It checks status
@@ -130,14 +137,14 @@ decks once more. If the member made a later one meanwhile, the panel shows its o
 selecting it, so the later one opens at the next visit.
 Only a worker recovery event shows “Resuming your presentation”.
 A 24-hour session storage record contains the job ID, request ID, request and settings hashes
-and timestamp scoped to account, workspace and page. No source or prompt text is stored.
+and timestamp scoped to account, workspace, page and generation kind. No source or prompt text is stored.
 An unfinished request also keeps its ID for 24 hours, so sending the same request again continues
 its job. If that job has failed in the meantime, the click starts a new one instead of showing the
 old failure. A finished deck or map that Cloud refuses to show also ends the request, so the next
 click makes a new one.
 While reconnecting, Web restores the saved deck or workspace settings only when they match
 the submission's settings hash. If neither matches, the instructions stay blank. A reload can
-restore the job once the server has returned its ID. Opening a specific shared deck takes
+restore the open panel while Cloud is still preparing the job. Opening a specific shared deck takes
 precedence over restoring the page job.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
@@ -169,7 +176,17 @@ the saved settings, for example because it followed a job with other ones. The t
 mode and the palette are saved together. Opening a deck saves all settings of that deck. A deck or map
 that another tab opened after the one of this tab was made stays selected.
 
-**Present AI mind map** checks the current page’s map catalog. It restores the selected version
+**Present AI mind map** requests the current member’s job with
+`GET /status?sourcePageId=…` and checks the page’s map catalog. An existing
+`mindmapJobId` takes precedence over automatic generation. If the submission response
+was lost, Web adds the original `mindmapRequestId` and retries the exact lookup while
+Cloud prepares the job. A server without the lookup field can still resume a known job ID.
+The saved artifact must belong to the page. A later style edit of that map stays visible.
+Cloud selects the model for maps and slides using the same `presentation` role. It resolves
+embedded views and applies their filters. Web sends page IDs and expected revisions and
+uses the returned cell citations and native revisions.
+
+With no pending job, Web restores the selected version
 if it belongs to this page, then falls back to the latest eligible map from the page. It skips
 legacy page-structure maps, including ones with style edits, without deleting them. On its first open
 or after a synced source edit, Web looks for a matching AI result. An editor with AI allowance
@@ -180,7 +197,8 @@ expired research as an edit. A mentioned person or page that an older map did no
 either. On earlier Cloud versions Web checks the full source revision for AI maps generated without
 web search.
 
-All new mind maps use AI. If usage cannot be checked or the workspace has no AI responses
+All new mind maps use AI. They have no slide design, so the template that is chosen for the
+slides is not sent. If usage cannot be checked or the workspace has no AI responses
 left, Web explains why generation is unavailable. If the model fails, the user can retry
 or return to the page. Late AI results remain available without overriding a later view
 choice or its session selection.
@@ -223,8 +241,10 @@ fullscreen first, preserves the page/query/draft, and opens `action=change_plan`
 members receive the workspace-owner instruction. Comparison benefits use the Billing catalog,
 including server labels/values when new keys have no client translation.
 
-For new automatic slide requests Web sends `?compositeSlides=true` to `/slides/assess`, `/generate`
-and `/reusable`. This lets Cloud reuse its assessment, including checked image data. Older Cloud installations can ignore this capability. Plan v3 supports a native
+For every slide request Web sends `?compositeSlides=true` to `/slides/assess`, `/generate`
+and `/reusable`, also with a template. This lets Cloud reuse its assessment, including checked image data,
+and lay out new slides on the pages of the template. Older Cloud installations can ignore this capability.
+Plan v3 supports a native
 table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
 draws up to four series inside the supplied scene bounds. [`chart-text.ts`](./chart-text.ts) holds
 the text rules of the exported chart: which title, unit and category names appear, and how numbers
@@ -251,10 +271,15 @@ the approved frames and never triggers that review on preview or export.
 New automatic scenes provide the six
 model-selected series colors in `palette`. Preserve those colors as supplied. Only older
 scenes use the historical chart colors. The server resolves the model's per-slide
-`design` into scene elements for both Web and editable PowerPoint export. Template requests and mind maps omit the query. Keep the scene reader installed
+`design` into scene elements for both Web and editable PowerPoint export. Mind maps omit the query. Keep the scene reader installed
 when disabling new generation so saved presentations remain viewable.
 
 [`ServerSlideCanvas.tsx`](./ServerSlideCanvas.tsx) renders the saved server scene used by native PowerPoint export. All thumbnails share one scene load and deduplicated, bounded private image reads; a deck read with its scene reuses that scene and fetches only its images. Slides render before their images, and an image that cannot be shown is marked unavailable without hiding the deck. Images use authenticated Blob requests with workspace, artifact version and asset revision. Object URLs are revoked on replacement/unmount. Source changes or permission failures do not fall back to fixture generation.
+
+On a template the first element of a slide is the page that it stands on: an image with the id
+`template-page` that holds the background, logo and decoration of the template. It is read before all
+other images, has no name for a screen reader, and leaves the plain `background` of the slide while it
+loads or when it cannot be read. The words read on that color as well.
 
 Each asset revision publishes only to its own mounted image copies, so image arrivals and failures
 leave unrelated images, text and slide geometry untouched. Presenter shortcuts preserve native
@@ -282,6 +307,34 @@ Reopening an imported-template deck restores its exact immutable style version, 
 text slots and analysis; scene theme tokens alone do not constitute a complete template. A new
 generation reuses the already-resolved style when its reference matches, avoiding another read.
 Words baked into template images remain artwork; only native text slots can be rewritten.
+
+Cloud reads the opening, content and closing page of an imported file and stores them as `look` in the style.
+New slides are laid out on these pages. The settings show them as soon as the file is read, also while AI analyzes
+the theme ([`TemplatePages.tsx`](./TemplatePages.tsx)). A page without a picture, or whose picture cannot be read,
+has its plain color. Only Cloud writes `look`; a review sends it back unchanged. Cloud then gives a changed background to
+the pages without a picture that look like the content page, and the settings show that before it is saved.
+
+A template from before has no `look`: Cloud fills in its sample slides, and the settings ask to import the file again. If
+Cloud could not draw the pages, one of the notes says so. The settings show this note below the name of the template and
+do not ask. They do not ask on an older Cloud either: it reads no pages, and it sends no `importWarnings`.
+
+The notes of an import (`warnings` of the upload, `importWarnings` of a saved style) are open until the template is
+approved, unless they only say what is true for every file. What this file lost comes first. Cloud writes them in
+English.
+
+Cloud saves no template without its colors and fonts. The form fills in those that the file leaves open, from the
+content page if there is one, so it shows what it saves.
+
+Every saved template in the list has a button that deletes it for the whole workspace, for members who can import
+templates. It asks first ([`DeleteTemplateConfirm.tsx`](./DeleteTemplateConfirm.tsx)), and **Remove** in the style settings
+asks the same. Slides that use the template keep their design, because they have a copy of their own.
+[`deletion.ts`](./deletion.ts) deletes the version that Web knows. If somebody changed the template meanwhile, it reads the
+present version and deletes that one, once. A template that is gone already counts as deleted. An older Cloud refuses while
+slides use the template (`ARTIFACT_IN_USE`).
+
+Cloud refuses new work with a deleted template: `TEMPLATE_DELETED`, or only `RESOURCE_NOT_FOUND`, which can also mean the
+page. Web reads the template then to tell the two apart. The template leaves the list and the saved settings, and the
+settings say that it was deleted and wait for another choice. A job that runs already finishes with it.
 
 Canonical source references resolve through the server evidence envelope. A historical deck/map whose source envelope cannot be proven to match the open page remains viewable but cannot silently reuse that page's citations or regeneration evidence. The artifact catalog supports a captured source-page filter. Full regeneration after a page edit creates a new deck; targeted slide/story edits still require matching evidence.
 
@@ -351,11 +404,9 @@ collab-content reads after the page loaded; current permission/metadata/trash ch
 Regression coverage includes the full source/settings reuse matrix on Cloud, the Web Open path,
 late probes, quota-independent opening, mounted-resource reuse and live restore/session boundaries.
 
-### Optional web search
+### Web search
 
-The setup toggle sends `allowWebSearch` with the existing source/generation options. Cloud
-retrieves bounded external snippets through appflowy-ai only when it is enabled; the helper
-explains that page titles and headings become search queries. Toggle changes invalidate the
-source and assessment. Editing the brief also invalidates the assessment. External citation tooltips show the source hostname and snippet; citation
-navigation uses the validated web URL. Saved decks open directly as before. Cloud reuses web
-evidence for one hour while its provider configuration and native dependencies remain current.
+Slide setup hides the web search control and sends `allowWebSearch: false` for source reads,
+reuse checks, assessment and generation, even when a saved session or deck enabled it.
+Existing decks retain their external citations. Tooltips show the source hostname and snippet,
+and citation links open the validated web URL.

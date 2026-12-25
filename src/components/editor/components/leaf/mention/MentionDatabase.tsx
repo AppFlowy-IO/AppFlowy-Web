@@ -1,4 +1,4 @@
-import { type MouseEvent, useCallback, useEffect, useState } from 'react';
+import { type MouseEvent, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
@@ -6,6 +6,10 @@ import { ViewService } from '@/application/services/domains';
 import { ReactComponent as RefPageIcon } from '@/assets/icons/ref_page.svg';
 import { notify } from '@/components/_shared/notify';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { cn } from '@/lib/utils';
+
+import { CellMentionContext } from './CellMentionContext';
+import './style.css';
 
 interface MentionDatabaseProps {
   databaseId?: string;
@@ -16,6 +20,7 @@ interface MentionDatabaseProps {
 }
 
 function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, title }: MentionDatabaseProps) {
+  const cell = useContext(CellMentionContext);
   const { navigateToView, getViewIdFromDatabaseId, workspaceId } = useEditorContext();
   const { t } = useTranslation();
   // Keyed by the fallback inputs so a stale fetch result is never applied to
@@ -85,14 +90,20 @@ function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, tit
   return (
     <span
       onClick={handleClick}
-      className={`mention-inline select-none pr-1 underline ${canNavigate ? 'cursor-pointer' : 'cursor-default'}`}
+      className={cn(
+        'mention-inline select-none pr-1 underline',
+        canNavigate ? 'cursor-pointer' : 'cursor-default',
+        cell && 'text-text-primary'
+      )}
       contentEditable={false}
       data-mention-id={rowId ?? databaseId}
     >
       <span className={'mention-icon'}>
-        <RefPageIcon className={'h-[1.25em] w-[1.25em] text-text-primary'} />
+        <RefPageIcon
+          className={cn('h-[1.25em] w-[1.25em]', cell ? 'cell-reference-icon text-icon-secondary' : 'text-text-primary')}
+        />
       </span>
-      <span className={'mention-content max-w-[330px] truncate opacity-80'}>{content}</span>
+      <span className={cn('mention-content max-w-[330px] truncate', !cell && 'opacity-80')}>{content}</span>
     </span>
   );
 }

@@ -1,0 +1,18 @@
+.appflowy-workspace-header {
+  background: var(--bg-header);
+  backdrop-filter: saturate(180%) blur(16px);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .appflowy-workspace-header {
+    background: var(--surface-primary);
+    backdrop-filter: none;
+    border-bottom: 1px solid var(--border-primary);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .appflowy-workspace-header {
+    border-bottom-color: var(--border-secondary);
+  }
+}

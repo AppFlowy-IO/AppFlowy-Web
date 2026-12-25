@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DashboardGlobalFilter } from '@/application/database-yjs/dashboard.type';
@@ -7,6 +7,7 @@ import { getFieldTypeName } from '@/components/database/components/field/FieldLa
 import { FieldTypeIcon } from '@/components/database/components/field/FieldTypeIcon';
 import { useDashboardSources } from '@/components/database/dashboard/DashboardContext';
 import { Button } from '@/components/ui/button';
+import { isPointerActivation } from '@/components/ui/popup-motion';
 import { cn } from '@/lib/utils';
 
 import { MergedSelection } from './global-filter.options';
@@ -237,6 +238,34 @@ export function GlobalFilterMenu({
 
   const typeNameOf = useCallback((field: GlobalFilterSourceField) => getFieldTypeName(field.type, t), [t]);
   const inSheet = variant === 'sheet';
+  const menuRef = useRef<HTMLDivElement>(null);
+  const previousScreen = useRef(screen);
+
+  // Keep the sheet header and focus scope in place. Only the incoming page
+  // moves, so going back mid-transition cannot leave a second editor active.
+  useLayoutEffect(() => {
+    const from = previousScreen.current;
+    const menu = menuRef.current;
+
+    previousScreen.current = screen;
+    if (!inSheet || !menu?.animate || from.type === screen.type || !isPointerActivation()) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    const back = globalFilterSheetBackTarget(from, entry, canEdit)?.type === screen.type;
+    const style = getComputedStyle(menu);
+    const forwardOffset = style.direction === 'rtl' ? -16 : 16;
+    const distance = back ? -forwardOffset : forwardOffset;
+    const animation = menu.animate(
+      [
+        { transform: `translateX(${distance}px)`, opacity: 0.7 },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: 150, easing: style.getPropertyValue('--af-ease-out').trim() || 'ease-out' }
+    );
+
+    return () => animation.cancel();
+  }, [canEdit, entry, inSheet, screen]);
+
   // While the menu holds the screen, a sheet's header learns its back action
   // through an effect; a popover that holds the screen computes it itself.
   const reportsSheetBack = inSheet && controlledScreen === undefined;
@@ -373,6 +402,7 @@ export function GlobalFilterMenu({
   return (
     <div
       className='flex flex-col'
+      ref={menuRef}
       data-entry={entry}
       data-persist={actions.persist}
       data-screen={screen.type}

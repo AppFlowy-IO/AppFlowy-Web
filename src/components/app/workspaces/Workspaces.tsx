@@ -34,7 +34,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  dropdownMenuItemVariants,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -54,8 +53,6 @@ export function Workspaces() {
   const currentUser = useCurrentUser();
   const isHosted = useIsOfficialHosted();
   const [open, setOpen] = useState(false);
-  const [hoveredHeader, setHoveredHeader] = useState<boolean>(false);
-  const ref = useRef<HTMLDivElement | null>(null);
   const workspaceListScrollRef = useRef<HTMLDivElement | null>(null);
   const [changeLoading, setChangeLoading] = useState<string | null>(null);
   const { onChangeWorkspace: handleSelectedWorkspace } = useAppOperations();
@@ -139,31 +136,18 @@ export function Workspaces() {
     <>
       <div className='mx-1 flex-1 overflow-hidden' data-testid='sidebar-page-header'>
         <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
-          <DropdownMenuTrigger asChild>
-            <div
-              ref={ref}
-              data-testid='workspace-dropdown-trigger'
-              onMouseLeave={() => setHoveredHeader(false)}
-              onMouseEnter={() => setHoveredHeader(true)}
-              className={dropdownMenuItemVariants({ variant: 'default', className: 'w-full overflow-hidden' })}
-            >
-              <CurrentWorkspace
-                userWorkspaceInfo={userWorkspaceInfo}
-                selectedWorkspace={currentWorkspace}
-                onChangeWorkspace={handleChange}
-                avatarSize='sm'
-                changeLoading={changeLoading ? true : false}
-              />
-
-              <div
-                className='ml-auto transition-opacity duration-300'
-                style={{
-                  opacity: hoveredHeader ? 1 : 0,
-                }}
-              >
-                <ChevronDownIcon className='h-5 w-5' />
-              </div>
-            </div>
+          <DropdownMenuTrigger
+            data-testid='workspace-dropdown-trigger'
+            className='flex h-9 w-full items-center gap-1 overflow-hidden rounded-[10px] px-2 text-left text-sm text-text-primary hover:bg-fill-content-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick data-[state=open]:bg-fill-content-hover'
+          >
+            <CurrentWorkspace
+              userWorkspaceInfo={userWorkspaceInfo}
+              selectedWorkspace={currentWorkspace}
+              onChangeWorkspace={handleChange}
+              avatarSize='sm'
+              changeLoading={Boolean(changeLoading)}
+            />
+            <ChevronDownIcon className='h-4 w-4 shrink-0 text-icon-secondary' />
           </DropdownMenuTrigger>
 
           <DropdownMenuContent

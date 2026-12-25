@@ -135,6 +135,30 @@ test('keeps a template under review and lists the templates that came back', asy
   expect(screen.queryByText(/couldn’t load everything/)).toBeNull();
 });
 
+test.each([
+  ['brings back the template of slides that opened without it', false],
+  ['does not bring back a template that was removed meanwhile', true],
+])('%s', async (_, removed) => {
+  const cover = { id: 'cover', title: 'Cover', text: '', textSlots: {}, elements: [] };
+  const opened = (templateSlides: typeof cover[]) => ({
+    ...deck,
+    options: { audience: '', instructions: '', allowWebSearch: false, includeProperties: false, designMode: 'template' },
+    style: reviewedStyleToStyle({ reference: { id: 'brand', version: 2 }, theme, templateSlides }),
+  });
+
+  await open(true, { ...missing, deck: opened([]) });
+  fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+  type('Seven slides for the board');
+  expect(screen.queryByLabelText('Template name')).toBeNull();
+  if (removed) fireEvent.click(screen.getByRole('button', { name: 'Remove template' }));
+  const answer = nextRead();
+
+  fireEvent.click(again());
+  await answer({ ...found, deck: opened([cover]) });
+  expect(screen.queryAllByLabelText('Template name')).toHaveLength(removed ? 0 : 1);
+  expect(brief().value).toBe('Seven slides for the board');
+});
+
 test('waits while a click on Generate is being prepared', async () => {
   const run = jest.fn().mockReturnValue(new Promise(() => undefined));
   const sources = pending<PageSnapshot>();

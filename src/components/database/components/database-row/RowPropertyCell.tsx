@@ -115,6 +115,8 @@ function RowPropertyCell({
       className={cn(
         'relative flex h-fit min-h-[36px] flex-1 flex-wrap items-center overflow-x-hidden rounded-300 px-2 py-2 pr-1 text-sm',
         !isReadOnlyCell && !isChecklist && 'cursor-pointer hover:bg-fill-content-hover',
+        editing && fieldType === FieldType.RichText && !templateStyle &&
+          'focus-within:[outline-style:solid] focus-within:outline-1 focus-within:-outline-offset-1 focus-within:outline-border-theme-thick',
         templateStyle && 'min-h-[30px] py-1.5',
         property && 'min-w-0 flex-nowrap gap-1 py-1'
       )}

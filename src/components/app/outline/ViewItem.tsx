@@ -237,9 +237,9 @@ function ViewItem({
         ref={rowRef}
         data-testid={`page-${view.view_id}`}
         data-selected={selected}
+        aria-current={selected ? 'page' : undefined}
         data-drop-instruction={dropInstruction}
         style={{
-          backgroundColor: selected ? 'var(--fill-content-hover)' : undefined,
           cursor: 'pointer',
           paddingLeft: leftPadding + 'px',
         }}
@@ -255,7 +255,10 @@ function ViewItem({
           onClickView?.(firstChild?.view_id ?? viewId);
         }}
         className={cn(
-          'relative my-[1px] flex min-h-[30px] w-full cursor-pointer select-none items-center gap-1 rounded-[8px] px-0.5 py-0.5 text-sm hover:bg-fill-content-hover focus:outline-none',
+          'relative my-[1px] flex min-h-[30px] w-full cursor-pointer select-none items-center gap-1 rounded-[8px] px-0.5 py-0.5 text-sm focus:outline-none',
+          selected
+            ? 'bg-fill-theme-select before:absolute before:left-0 before:h-4 before:w-[3px] before:rounded-full before:bg-fill-theme-thick'
+            : 'hover:bg-fill-content-hover',
           dragState.type === 'dragging' && 'opacity-40',
           isMakeChildTarget && 'bg-fill-content-hover ring-1 ring-inset ring-border-theme-thick'
         )}
@@ -299,7 +302,7 @@ function ViewItem({
         ) : null}
 
         <div className={'flex flex-1 items-center gap-1 overflow-hidden text-sm'}>
-          <div data-testid='page-name' className={'w-full truncate'}>
+          <div data-testid='page-name' className={cn('w-full truncate', selected && 'font-medium')}>
             {view.name.trim() || t('menuAppHeader.defaultNewPageName')}
           </div>
         </div>

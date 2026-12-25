@@ -266,12 +266,12 @@ export function RollupVisualizationSettings({
                 aria-hidden
                 data-state={option.showNumber ? 'checked' : 'unchecked'}
                 className={
-                  'ml-auto inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full border border-transparent transition-all data-[state=checked]:bg-fill-theme-thick data-[state=unchecked]:bg-fill-secondary'
+                  'ml-auto inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full border border-transparent transition-[background-color] duration-150 [transition-timing-function:ease] data-[state=checked]:bg-fill-theme-thick data-[state=unchecked]:bg-fill-secondary'
                 }
               >
                 <span
                   className={
-                    'block h-4 w-4 rounded-full bg-background-primary transition-transform data-[state=checked]:translate-x-[calc(100%-4px)] data-[state=unchecked]:translate-x-[1px]'
+                    'block h-4 w-4 rounded-full bg-background-primary data-[state=checked]:translate-x-[calc(100%-4px)] data-[state=unchecked]:translate-x-[1px] motion-safe:transition-transform motion-safe:duration-150 motion-safe:[transition-timing-function:var(--af-ease-out)]'
                   }
                   data-state={option.showNumber ? 'checked' : 'unchecked'}
                 />

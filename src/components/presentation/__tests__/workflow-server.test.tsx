@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import {
   createGenerationRunner,
+  resumeMapGeneration,
   resumeSlideGeneration,
   deckBelongsToPage,
   exportDeck,
@@ -18,7 +19,7 @@ import {
   tryOpenReusableGeneration,
   uiOptions,
 } from '../presentation-client';
-import { DETACH_SLIDE_OBSERVER, pendingSlides } from '../pending-slides';
+import { DETACH_GENERATION_OBSERVER, pendingMap, pendingSlides } from '../pending-generation';
 import PresentationStudio from '../PresentationStudio';
 import { sourceToSnapshot } from '../server-adapter';
 import { regenerationReference } from '../workflow-state';
@@ -29,7 +30,7 @@ import { blockCitation, editedPageSource } from './fixtures/edited-page-source';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { PageSnapshot, SavedDeck } from '../types';
 
-jest.mock('../pending-slides', () => ({ DETACH_SLIDE_OBSERVER: Symbol('detach'), pendingSlides: jest.fn() }));
+jest.mock('../pending-generation', () => ({ DETACH_GENERATION_OBSERVER: Symbol('detach'), pendingSlides: jest.fn(), pendingMap: jest.fn(), generationLookup: jest.fn() }));
 jest.mock('../server-client', () => ({
   PresentationAPIError: class extends Error {
     constructor(message: string, public code: string, public status: number) {
@@ -41,6 +42,7 @@ jest.mock('../presentation-client', () => ({
   PresentationAPIError: jest.requireMock('../server-client').PresentationAPIError,
   createGenerationRunner: jest.fn(),
   resumeSlideGeneration: jest.fn(),
+  resumeMapGeneration: jest.fn(),
   deckBelongsToPage: jest.fn(),
   loadPresentation: jest.fn(),
   loadSavedDeck: jest.fn(),
@@ -629,6 +631,66 @@ test('a studio opened on the mind map takes the saved map from its load and read
   expect(run).not.toHaveBeenCalled();
 });
 
+const presentMap = () => render(
+  <PresentationStudio workspaceId='workspace' userId='user' snapshot={source} canWrite initialMode='mindmap' presentMindMap />
+);
+
+test('a detached map resumes before automatic generation, even with the last response reserved', async () => {
+  run.mockImplementationOnce((_input, signal: AbortSignal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Detached', 'AbortError')));
+  }));
+  const first = presentMap();
+
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  first.unmount();
+  expect(run.mock.calls[0][1].reason).toBe(DETACH_GENERATION_OBSERVER);
+  const completion = pending<{ artifact: typeof savedMapArtifact; status: typeof status }>();
+
+  (loadPresentation as jest.Mock).mockResolvedValueOnce({
+    status: { ...status, mindmapJobId: 'map-job', slideJobId: 'deck-job', aiResponses: { ...status.aiResponses, remaining: 0 } },
+    session: null, styles: [],
+  });
+  (pendingMap as jest.Mock).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'map-job' }) });
+  (resumeMapGeneration as jest.Mock).mockImplementationOnce((_scope, _receipt, _signal, update) => {
+    update({ state: 'running', progressStage: 'writing' });
+    return completion.promise;
+  });
+  presentMap();
+  await screen.findByRole('button', { name: 'Cancel' });
+  expect(pendingMap).toHaveBeenLastCalledWith({ workspaceId: 'workspace', pageId: 'page' }, 'map-job');
+  expect(resumeSlideGeneration).not.toHaveBeenCalled();
+  await act(async () => completion.resolve({ artifact: savedMapArtifact, status }));
+  await screen.findByText('Create presentation');
+  await waitFor(() => expect(saveSession).toHaveBeenCalledTimes(1));
+  expect(jest.mocked(saveSession).mock.calls[0][2]).toMatchObject({ narrative: reference, mapStyle: savedMapArtifact.mapStyle });
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
+});
+
+test('a lost POST response immediately follows the same request without another click', async () => {
+  run.mockRejectedValueOnce(new PresentationAPIError('Offline', 'TRANSPORT_ERROR', 0));
+  (pendingMap as jest.Mock).mockReturnValueOnce(undefined).mockReturnValueOnce(undefined)
+    .mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ requestId: 'submitted' }) });
+  (resumeMapGeneration as jest.Mock).mockResolvedValueOnce({ artifact: savedMapArtifact, status });
+  presentMap();
+  await screen.findByText('Create presentation');
+  expect(resumeMapGeneration).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+test('a failed map recovery waits for explicit Retry and never silently starts a replacement', async () => {
+  (pendingMap as jest.Mock).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'map-job' }) });
+  (resumeMapGeneration as jest.Mock).mockRejectedValueOnce(new PresentationAPIError('Job failed', 'GENERATION_FAILED', 409));
+  run.mockResolvedValue({ map: savedMapArtifact.content, artifact: savedMapArtifact, status });
+  presentMap();
+  await screen.findByText('Job failed');
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry AI mind map' }));
+  await screen.findByText('Create presentation');
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
+});
+
 test('closing the panel detaches, then reopening follows progress ahead of an old deck and opens the result', async () => {
   const first = openSavedDeck();
 
@@ -640,7 +702,7 @@ test('closing the panel detaches, then reopening follows progress ahead of an ol
   fireEvent.click(screen.getByText('Generate'));
   await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
   first.unmount();
-  expect(run.mock.calls[0][1].reason).toBe(DETACH_SLIDE_OBSERVER);
+  expect(run.mock.calls[0][1].reason).toBe(DETACH_GENERATION_OBSERVER);
 
   const completion = pending<{ deck: SavedDeck; status: typeof status }>();
 

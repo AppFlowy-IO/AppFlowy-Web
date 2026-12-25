@@ -5,10 +5,14 @@ import { FormShareTier } from '@/application/services/js-services/http';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { Button } from '@/components/ui/button';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
+import { ReactComponent as WarningIcon } from '@/assets/icons/warning.svg';
 import { cn } from '@/lib/utils';
 
 import { useFormShareContext } from './FormShareContext';
 import { FormSharePopover } from './FormSharePopover';
+
+const BANNER = 'flex items-center gap-3 rounded-400 py-3 pl-4 pr-3 text-sm';
+const WARNING = 'border border-border-warning-thick bg-fill-warning-light text-text-warning-on-fill';
 
 /**
  * At-rest banner that surfaces the current share tier (Image #9 /
@@ -32,10 +36,18 @@ export function FormAccessBanner({ brokenQuestion }: { brokenQuestion?: number }
 
   if (brokenQuestion) {
     return (
-      <div role='alert' className='flex items-center justify-between gap-2'>
-        Review the Show when rule on question {brokenQuestion} before sharing.
+      <div role='alert' className={cn(BANNER, WARNING)}>
+        <WarningIcon aria-hidden='true' className='h-5 w-5 shrink-0 text-icon-warning-thick' />
+        <span className='flex-1'>Review the Show when rule on question {brokenQuestion} before sharing.</span>
         {share.canUpdateSettings && tier && tier !== 'closed' && (
-          <Button size='sm' disabled={share.isSaving} onClick={() => void share.setTier('closed')}>
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            className='h-7'
+            disabled={share.isSaving}
+            onClick={() => void share.setTier('closed')}
+          >
             Close form
           </Button>
         )}
@@ -53,12 +65,7 @@ export function FormAccessBanner({ brokenQuestion }: { brokenQuestion?: number }
       data-tier={tier ?? 'unavailable'}
       data-anonymous={anonymous ? 'true' : 'false'}
       data-submission-access={submissionAccess}
-      className={cn(
-        'flex items-center gap-3 rounded-xl py-3 pl-4 pr-3 text-sm',
-        isPublic
-          ? 'border border-border-warning-thick bg-fill-warning-light text-text-warning-on-fill'
-          : 'bg-fill-content-visible text-text-primary'
-      )}
+      className={cn(BANNER, isPublic ? WARNING : 'bg-fill-content-visible text-text-primary')}
     >
       <BannerIcon isPublic={isPublic} isLoading={share.isLoading} unavailable={hasUnavailableLink} />
       <span className='flex-1' aria-live='polite'>

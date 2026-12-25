@@ -81,7 +81,6 @@ test('opening settings and changing options do not analyze sources before Genera
     expect(screen.queryByText('Analyzing your sources…')).toBeNull();
     expect(generateButton().disabled).toBe(false);
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides' } });
     await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
     expect(assessPresentation).not.toHaveBeenCalled();
@@ -90,7 +89,7 @@ test('opening settings and changing options do not analyze sources before Genera
     await act(async () => { await Promise.resolve(); });
     expect(assessPresentation).toHaveBeenCalledTimes(1);
     expect(assessPresentation).toHaveBeenCalledWith(expect.objectContaining({
-      options: expect.objectContaining({ allowWebSearch: true, instructions: 'Use 4 slides' }),
+      options: expect.objectContaining({ allowWebSearch: false, instructions: 'Use 4 slides' }),
     }), expect.any(AbortSignal));
     expect(base.onGenerate).toHaveBeenCalledTimes(1);
   } finally {
@@ -121,18 +120,12 @@ test('older instructions stay editable and generation resumes once they fit', ()
   expect(generateButton().disabled).toBe(false);
 });
 
-test('web search requires an explicit toggle and preserves the other generation settings', () => {
-  const props = setupProps();
-  const view = render(<SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);
-  const toggle = screen.getByRole('switch', { name: 'Allow web search' });
-
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
-  expect(screen.getByText('Search the web using page titles and headings. External sources include links.')).toBeTruthy();
-  fireEvent.click(toggle);
-  expect(props.onOptions).toHaveBeenLastCalledWith({ ...props.options, allowWebSearch: true });
-  view.rerender(<SlideGenerationSetup props={{ ...props, options: { ...props.options, allowWebSearch: true } }} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);
-  fireEvent.click(toggle);
-  expect(props.onOptions).toHaveBeenLastCalledWith({ ...props.options, allowWebSearch: false });
+test('source settings show the current page without the web search row', () => {
+  render(<SlideGenerationSetup props={setupProps()} />);
+  expect(screen.getByText('Current page')).toBeTruthy();
+  expect(screen.queryByRole('switch', { name: 'Allow web search' })).toBeNull();
+  expect(screen.queryByText('Allow web search')).toBeNull();
+  expect(screen.queryByText(/Search the web using page titles/)).toBeNull();
 });
 
 test('a failed source preparation can be retried without assessing or submitting its missing source', async () => {
@@ -158,12 +151,12 @@ test('a failed source preparation can be retried without assessing or submitting
   });
 });
 
-test('web search assessments stay separate, ignore late opted-in replies and reuse each prepared source', async () => {
+test('assessments with and without database properties stay separate, ignore late replies and reuse each prepared source', async () => {
   jest.useFakeTimers();
   try {
     const props = setupProps();
     const cache: NonNullable<SlidesWorkflowProps['assessmentCache']> = new Map();
-    let finishResearch!: (value: never) => void;
+    let finishAssessment!: (value: never) => void;
     const assess = jest.mocked(assessPresentation).mockReset().mockResolvedValue(clear);
 
     const ToggleSetup = () => {
@@ -171,37 +164,37 @@ test('web search assessments stay separate, ignore late opted-in replies and reu
 
       return <SlideGenerationSetup scope={{ workspaceId: 'workspace', pageId: 'page' }} props={{
         ...props, options, onOptions: setOptions, assessmentCache: cache,
-        snapshot: { ...props.snapshot, revision: options.allowWebSearch ? 'researched' : 'native' },
+        snapshot: { ...props.snapshot, kind: 'row', revision: options.includeProperties ? 'with-properties' : 'native' },
       }} />;
     };
 
     render(<ToggleSetup />);
     const settle = () => act(async () => { jest.advanceTimersByTime(400); });
-    const toggle = () => fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
+    const toggle = () => fireEvent.click(screen.getByRole('checkbox', { name: 'Include database properties' }));
 
     await settle();
     expect(assess).not.toHaveBeenCalled();
     fireEvent.click(generateButton());
     await settle();
     expect(assess).toHaveBeenCalledTimes(1);
-    expect(assess.mock.calls[0][0]).toMatchObject({ options: { allowWebSearch: false }, source: { revision: 'native' } });
+    expect(assess.mock.calls[0][0]).toMatchObject({ options: { includeProperties: false }, source: { revision: 'native' } });
     expect(generateButton().disabled).toBe(false);
 
-    assess.mockReturnValueOnce(new Promise((resolve) => { finishResearch = resolve; }));
+    assess.mockReturnValueOnce(new Promise((resolve) => { finishAssessment = resolve; }));
     toggle();
     await settle();
     expect(assess).toHaveBeenCalledTimes(1);
     fireEvent.click(generateButton());
     await settle();
-    expect(assess.mock.calls[1][0]).toMatchObject({ options: { allowWebSearch: true }, source: { revision: 'researched' } });
+    expect(assess.mock.calls[1][0]).toMatchObject({ options: { includeProperties: true }, source: { revision: 'with-properties' } });
     expect(generateButton().disabled).toBe(true);
     toggle();
     await settle();
     expect(generateButton().disabled).toBe(false);
     expect(assess).toHaveBeenCalledTimes(2);
 
-    await act(async () => finishResearch({ assessment: { condition: 'ambiguous', question: 'Obsolete web question' } } as never));
-    expect(screen.queryByText('Obsolete web question')).toBeNull();
+    await act(async () => finishAssessment({ assessment: { condition: 'ambiguous', question: 'Obsolete question' } } as never));
+    expect(screen.queryByText('Obsolete question')).toBeNull();
     expect(cache.size).toBe(1);
     toggle();
     fireEvent.click(generateButton());

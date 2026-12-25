@@ -1,13 +1,15 @@
 import './init-presentation-i18n';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 
-import { analyzePresentationTemplate, deleteArtifact, importPresentationTemplate, reviewPresentationStyle } from '../presentation-client';
+import { deleteTemplate } from '../deletion';
+import { analyzePresentationTemplate, importPresentationTemplate, reviewPresentationStyle } from '../presentation-client';
 import StyleSettings from '../StyleSettings';
 
 import type { PresentationStyle } from '../types';
 
+jest.mock('../deletion', () => ({ deleteTemplate: jest.fn(), deletionProblem: (error: Error) => error.message }));
 jest.mock('../presentation-client', () => ({
-  deleteArtifact: jest.fn(),
   importPresentationTemplate: jest.fn(),
   analyzePresentationTemplate: jest.fn(),
   reviewPresentationStyle: jest.fn(),
@@ -146,23 +148,88 @@ it('keeps an edit and its version after a failed review without publishing optim
   expect(jest.mocked(reviewPresentationStyle).mock.calls[0][1].serverVersion).toBe(7);
 });
 
-it('deletes only with the saved version and updates the catalog only after server success', async () => {
-  let finish!: () => void;
+describe('Remove', () => {
+  const second = { ...original, id: 'second-id', name: 'Second' };
+  const remove = () => screen.getAllByRole('button', { name: 'Remove' });
+  const question = () => screen.queryByRole('dialog', { name: 'Delete this template?' });
+  const answer = (name: string) => fireEvent.click(within(question()!).getByRole('button', { name }));
 
-  jest.mocked(deleteArtifact).mockImplementation(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      })
-  );
-  const changed = jest.fn();
+  it('asks first, and updates the catalog only after server success', async () => {
+    let finish!: () => void;
 
-  render(<StyleSettings styles={[original]} scope={{ workspaceId: 'workspace' }} onChange={changed} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-  expect(deleteArtifact).toHaveBeenCalledWith({ workspaceId: 'workspace' }, original.id, 7, expect.any(AbortSignal));
-  expect(changed).not.toHaveBeenCalled();
-  await act(async () => finish());
-  expect(changed).toHaveBeenCalledWith([]);
+    jest.mocked(deleteTemplate).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const changed = jest.fn();
+
+    render(<StyleSettings styles={[original, second]} scope={{ workspaceId: 'workspace' }} onChange={changed} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.click(remove()[0]);
+    expect(question()!.textContent).toContain('“Company” will be deleted for everyone in this workspace.');
+    answer('Cancel');
+    expect(question()).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(remove()[0]));
+    expect(deleteTemplate).not.toHaveBeenCalled();
+
+    fireEvent.click(remove()[0]);
+    answer('Delete');
+    expect(jest.mocked(deleteTemplate).mock.calls).toEqual([[{ workspaceId: 'workspace' }, { id: original.id, version: 7 }]]);
+    expect(changed).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(changed.mock.calls).toEqual([[[second]]]);
+    expect(question()).toBeNull();
+    expect(screen.getByText('Company style removed.')).toBeTruthy();
+    // It was open for an edit as well.
+    expect(screen.queryByLabelText('Style name')).toBeNull();
+  });
+
+  it('keeps the style after a failure, and says why in the question', async () => {
+    const changed = jest.fn();
+
+    jest.mocked(deleteTemplate).mockRejectedValue(new Error('Not now'));
+    render(<StyleSettings styles={[original]} scope={{ workspaceId: 'workspace' }} onChange={changed} />);
+    fireEvent.click(remove()[0]);
+    answer('Delete');
+    expect((await within(question()!).findByRole('alert')).textContent).toBe('Not now');
+    answer('Cancel');
+    expect(screen.getByText('Company')).toBeTruthy();
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('moves the focus on when the row is gone', async () => {
+    jest.mocked(deleteTemplate).mockResolvedValue(undefined);
+    const List = () => {
+      const [styles, setStyles] = useState([original, second]);
+
+      return <StyleSettings styles={styles} scope={{ workspaceId: 'workspace' }} onChange={setStyles} />;
+    };
+
+    render(<List />);
+    fireEvent.click(remove()[0]);
+    answer('Delete');
+    await waitFor(() => expect(remove()).toHaveLength(1));
+    expect(screen.getByText('Second')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' })));
+  });
+
+  it('does not ask any more after a workspace switch', async () => {
+    let finish!: () => void;
+
+    jest.mocked(deleteTemplate).mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const changed = jest.fn();
+    const rendered = render(<StyleSettings styles={[original]} scope={{ workspaceId: 'first' }} onChange={changed} />);
+
+    fireEvent.click(remove()[0]);
+    answer('Delete');
+    rendered.rerender(<StyleSettings styles={[second]} scope={{ workspaceId: 'second' }} onChange={changed} />);
+    expect(question()).toBeNull();
+    await act(async () => finish());
+    expect(changed).not.toHaveBeenCalled();
+    expect(screen.queryByText('Company style removed.')).toBeNull();
+  });
 });
 
 it('uploads the chosen file and ignores a completion after workspace switch', async () => {
@@ -196,5 +263,4 @@ it('keeps all mutations disabled when current workspace access is denied', () =>
   expect((screen.getByLabelText('Import template')).disabled).toBe(true);
   expect((screen.getByRole('button', { name: 'Edit' })).disabled).toBe(true);
   expect((screen.getByRole('button', { name: 'Remove' })).disabled).toBe(true);
-  expect(deleteArtifact).not.toHaveBeenCalled();
 });

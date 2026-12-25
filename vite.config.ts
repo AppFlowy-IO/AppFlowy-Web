@@ -256,8 +256,8 @@ export default defineConfig(async ({ command, mode }) => {
           },
         },
       }),
-      // Enable istanbul for code coverage (active if isTest is true)
-      isTest
+      // Local coverage flags must never instrument a distributable build.
+      isDev && isTest
         ? istanbul({
             requireEnv: false,
             include: ['src/**/*'],

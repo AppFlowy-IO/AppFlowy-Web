@@ -16,6 +16,7 @@ import {
   evidenceSettings,
   type EvidenceSettings,
 } from './deck-evidence';
+import { templateWasDeleted } from './deletion';
 import { documentOutline } from './document-outline';
 import DocumentContentProvider from './DocumentContentProvider';
 import { DocumentOutlineContext } from './DocumentOutline';
@@ -23,7 +24,7 @@ import DocumentPresenter, { BlockContent } from './DocumentPresenter';
 import { mindMapNeedsRefresh } from './mindmap-freshness';
 import { resolveMapReferences } from './mindmap-references';
 import MindMapViewer from './MindMapViewer';
-import { DETACH_SLIDE_OBSERVER, pendingSlides } from './pending-slides';
+import { DETACH_GENERATION_OBSERVER, generationLookup, pendingMap, pendingSlides } from './pending-generation';
 import {
   createGenerationRunner,
   deckBelongsToPage,
@@ -31,10 +32,12 @@ import {
   tryOpenReusableGeneration,
   editMap,
   exportDeck,
+  getPresentationStatus,
   getSession,
   loadPageDeck,
   loadPresentation,
   PresentationAPIError,
+  resumeMapGeneration,
   resumeSlideGeneration,
   loadSavedMap,
   loadSourceSnapshot,
@@ -47,6 +50,7 @@ import { presentationMessage } from './presentation-errors';
 import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
+import { isUnreadTemplate, withoutTemplate } from './server-adapter';
 import { savedDeckScene } from './server-scene';
 import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import { isSameVersion, type Version } from './slide-history';
@@ -207,7 +211,7 @@ export default function PresentationStudio({
   const [runGeneration] = useState(createGenerationRunner);
   // Restoring a job must follow the latest selection callbacks without restarting
   // the status read every time a stage or preference changes.
-  const resumed = useLatest({ openDeck, report, persistSelection });
+  const resumed = useLatest({ openDeck, report, persistSelection, recoverMap, openMap });
   const assessmentCache = useRef(new Map<string, SlideAssessment>());
   const [status, setStatus] = useState<PresentationStatus>();
   const refreshStatus = usePresentationStatusRefresh(workspaceId, userId, setStatus);
@@ -217,21 +221,35 @@ export default function PresentationStudio({
   const [mapPresentationOpen, setMapPresentationOpen] = useState(presentMindMap);
   const [stage, setStage] = useState<SlidesStage>(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
   const [storedOptions, setOptions] = useState<GenerationOptions>(DEFAULT_OPTIONS);
-  // Use the same design for setup, source assessment and reuse without rewriting saved decks.
-  const options = useMemo<GenerationOptions>(
-    () =>
-      mode === 'slides' && stage === 'setup' &&
-      (storedOptions.designMode === 'theme' ||
-        (storedOptions.designMode === 'auto' && !!storedOptions.layoutPreference && storedOptions.layoutPreference !== 'auto'))
-        ? { ...storedOptions, designMode: 'auto', layoutPreference: 'auto' }
-        : storedOptions,
-    [mode, stage, storedOptions]
+  // Keep setup, source assessment and reuse in sync without rewriting saved decks.
+  const options = useMemo<GenerationOptions>(() => {
+    if (mode !== 'slides' || stage !== 'setup') return storedOptions;
+
+    // A saved opt-in must not trigger a search while the control is hidden.
+    const setup = storedOptions.allowWebSearch ? { ...storedOptions, allowWebSearch: false } : storedOptions;
+
+    if (setup.designMode === 'theme' ||
+      (setup.designMode === 'auto' && setup.layoutPreference && setup.layoutPreference !== 'auto'))
+      return { ...setup, designMode: 'auto', layoutPreference: 'auto' };
+
+    return setup;
+  }, [mode, stage, storedOptions]);
+  // Templates that were deleted while the studio is open, here or by somebody else. What was read before still names them.
+  const [deletedTemplates, setDeletedTemplates] = useState<ReadonlySet<string>>(new Set());
+  const latestDeletedTemplates = useRef(deletedTemplates);
+  const [storedStyle, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
+  const style = useMemo(
+    () => (deletedTemplates.has(storedStyle.id) ? withoutTemplate(storedStyle) : storedStyle),
+    [deletedTemplates, storedStyle]
   );
-  const [style, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
   const preferences = useRef({ options, style });
 
   preferences.current = { options, style };
-  const [companyStyles, setCompanyStyles] = useState<PresentationStyle[]>([]);
+  const [storedTemplates, setCompanyStyles] = useState<PresentationStyle[]>([]);
+  const companyStyles = useMemo(
+    () => storedTemplates.filter(({ id }) => !deletedTemplates.has(id)),
+    [deletedTemplates, storedTemplates]
+  );
   const [activeDeck, setActiveDeck] = useState<SavedDeck | undefined>(initialDeck);
   // What the page opens with and its settings here, while an earlier version is on the screen. The deck is missing
   // after somebody deleted it, if the one that the page opens with instead could not be read.
@@ -334,7 +352,7 @@ export default function PresentationStudio({
   // Regenerate requests a new version even when the brief and source are unchanged.
   const checkSlideReuse = compactSetup && !activeDeck && !busy;
   const savedMapKnown = loadedIdentity === identity && savedMapIdentity === identity;
-  const checkMapReuse = mode === 'mindmap' && savedMapKnown && (!mapPresentationOpen || !currentArtifact || mapNeedsRefresh);
+  const checkMapReuse = mode === 'mindmap' && savedMapKnown && !busy && !mapGenerationError && (!mapPresentationOpen || !currentArtifact || mapNeedsRefresh);
   const reuseInput = {
     scope,
     task: mode === 'mindmap' ? ('mindmap' as const) : ('slides' as const),
@@ -352,7 +370,8 @@ export default function PresentationStudio({
       !style.requiresReview &&
       style.reviewed !== false &&
       (mode !== 'slides' || options.designMode !== 'template' || !!style.serverStyle),
-    userId
+    userId,
+    templateDeleted
   );
   const plan = activeDeck?.plan;
   const upgrade = onUpgrade ?? (() => setNotice(t('presentation.deck.comparePlans')));
@@ -443,6 +462,7 @@ export default function PresentationStudio({
         setNotice(loaded.warnings?.join(' ') ?? '');
         setUnreadable(loaded.unreadable);
 
+        if (initialMode === 'mindmap') resumed.current.recoverMap(loaded.status.mindmapJobId);
         if (pending) {
           const observer = new AbortController();
 
@@ -475,7 +495,8 @@ export default function PresentationStudio({
     return () => {
       controller.abort();
       window.clearTimeout(preferenceTimer.current);
-      generation.current?.abort(DETACH_SLIDE_OBSERVER);
+      generation.current?.abort(DETACH_GENERATION_OBSERVER);
+      generation.current = undefined;
     };
   }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt, resumed]);
 
@@ -487,18 +508,23 @@ export default function PresentationStudio({
     if (!savedMapDue) return;
     const controller = new AbortController();
 
-    void loadSavedMap(scope, session.current?.payload.narrative, controller.signal)
-      .then((artifact) => {
+    void Promise.all([
+      loadSavedMap(scope, session.current?.payload.narrative, controller.signal),
+      getPresentationStatus(scope, controller.signal, generationLookup(scope, 'mindmap')),
+    ])
+      .then(([artifact, status]) => {
         if (controller.signal.aborted) return;
         // A map opened or generated while this read ran is newer than the saved pointer.
         setMapArtifact((current) => current ?? artifact);
+        setStatus(status);
         setSavedMapIdentity(identity);
+        resumed.current.recoverMap(status.mindmapJobId);
       })
       .catch(() => {
         if (!controller.signal.aborted) setLoadFailed(true);
       });
     return () => controller.abort();
-  }, [savedMapDue, scope, identity]);
+  }, [savedMapDue, scope, identity, resumed]);
 
   useEffect(() => {
     if (!pageCheckDue || !deckId) return;
@@ -559,14 +585,16 @@ export default function PresentationStudio({
           : settingsOf(shown.options, shown.style)),
         ...changes,
       };
+      // The server refuses to save a template that is gone.
+      const deleted = !!style && latestDeletedTemplates.current.has(style.id);
       const payload: PresentationSession = {
         artifact: null,
         narrative: null,
         mapStyle: { structure: 'right-facing', branchLine: 'rounded' },
         ...known?.payload,
         ...pointers,
-        style,
-        options,
+        style: deleted ? null : style,
+        options: deleted ? { ...options, themeId: null } : options,
       };
 
       // A restored draft can exceed the current limit. Keep it editable until it fits.
@@ -585,6 +613,7 @@ export default function PresentationStudio({
         // A change made during the request has a save of its own.
         if (unsavedSettings.current === changes) unsavedSettings.current = {};
       } catch (error) {
+        if (await lostTemplate(error, payload.style)) return save(again);
         if (!(error instanceof PresentationAPIError) || error.code !== 'OPERATION_CONFLICT') throw error;
         if (!again) throw new Error(presentationMessage('settingsUnavailable'));
         // Another tab of this member saved the shared session first. Put this change on top of it.
@@ -660,6 +689,20 @@ export default function PresentationStudio({
 
     // Selecting a design mode can change options and style in one event, before React renders.
     changePreferences({ ...preferences.current, style: next });
+  }
+
+  function templateDeleted(id: string) {
+    // The next save can run before the next render.
+    latestDeletedTemplates.current = new Set(latestDeletedTemplates.current).add(id);
+    setDeletedTemplates(latestDeletedTemplates.current);
+  }
+
+  /** Tells whether a request failed because its template is deleted. The settings say so then, and offer another one. */
+  async function lostTemplate(error: unknown, template?: VersionedId | null): Promise<boolean> {
+    const lost = await templateWasDeleted(scope, error, template);
+
+    if (template && lost) templateDeleted(template.id);
+    return lost;
   }
 
   function report(error: unknown) {
@@ -778,6 +821,11 @@ export default function PresentationStudio({
       setNotice(loaded.warnings.join(' '));
       setCompanyStyles(loaded.styles);
       if (loaded.deck && loaded.deck.id !== pageDeck?.id) openDeck(loaded.deck, loaded.unopened && mapContext.current.canWrite);
+      const template = loaded.deck?.style;
+
+      // The slides may have opened without their template.
+      if (template) setStyle((shown) => isUnreadTemplate(shown) && shown.id === template.id
+        && shown.serverVersion === template.serverVersion ? template : shown);
       setUnreadable(loaded.unreadable);
     } catch (error) {
       if (!controller.signal.aborted) report(error);
@@ -812,6 +860,7 @@ export default function PresentationStudio({
         );
       }
     } catch (error) {
+      if (reuseInput.task === 'slides' && await lostTemplate(error, style.serverStyle?.reference)) return;
       if (!controller.signal.aborted) {
         report(error);
         if (reuseInput.task === 'mindmap')
@@ -847,6 +896,60 @@ export default function PresentationStudio({
     }
 
     return source;
+  }
+
+  function openMap(artifact: Artifact<MindMap>, requestedView: string) {
+    const current = mapContext.current.artifact;
+
+    if (current && (current.id === artifact.id
+      ? current.version > artifact.version
+      : Date.parse(current.createdAt) > Date.parse(artifact.createdAt))) return;
+    setMapArtifact(artifact);
+    if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
+    setMode('mindmap');
+    const selected = { id: artifact.id, version: artifact.version };
+
+    persistSelection(selected, selected, artifact.mapStyle, { createdAt: artifact.createdAt });
+  }
+
+  function finishMapGeneration(observer: AbortController) {
+    if (generation.current !== observer) return;
+    setGenerationStage(undefined);
+    if (observer.signal.aborted && observer.signal.reason !== DETACH_GENERATION_OBSERVER) {
+      // Cancellation may have lost a race with admission or completion. Retry will
+      // reconnect to any remaining receipt before it can create another job.
+      setMapGenerationError(presentationMessage(pendingMap(scope) ? 'mapFailed' : 'canceled'));
+      void refreshStatus();
+    }
+  }
+
+  // A receipt takes precedence over both an older saved map and automatic refresh.
+  // Retrying an interrupted read must first follow the same job.
+  function recoverMap(serverId?: string | null) {
+    const pending = pendingMap(scope, serverId);
+
+    if (!pending) return false;
+    const observer = new AbortController();
+    const requestedView = mapContext.current.view;
+
+    defaultMapAttempt.current = identity;
+    generation.current = observer;
+    setGenerationStage(pending.stage);
+    setMapGenerationError(undefined);
+    setNotice('');
+    setUpgradeRequired(false);
+    void resumeMapGeneration(scope, pending, observer.signal, (job) => {
+      if (!observer.signal.aborted) setGenerationStage(job.progressStage ?? job.state);
+    }).then(({ artifact, status }) => {
+      if (observer.signal.aborted) return;
+      setStatus(status);
+      resumed.current.openMap(artifact, requestedView);
+    }).catch((error: unknown) => {
+      if (observer.signal.aborted) return;
+      resumed.current.report(error);
+      setMapGenerationError(error instanceof Error ? error.message : presentationMessage('mapFailed'));
+    }).finally(() => finishMapGeneration(observer));
+    return true;
   }
 
   async function generate(task: 'slides' | 'mindmap', prepared?: PreparedSlideGeneration) {
@@ -914,24 +1017,21 @@ export default function PresentationStudio({
       if (result.deck) {
         openDeck(result.deck, !result.hidesLaterDeck);
       } else if (result.map) {
-        setMapArtifact(result.artifact as Artifact<MindMap>);
-        if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
-        setMode('mindmap');
-        persistSelection(
-          { id: result.artifact.id, version: result.artifact.version },
-          { id: result.artifact.id, version: result.artifact.version },
-          undefined,
-          { createdAt: result.artifact.createdAt }
-        );
+        openMap(result.artifact as Artifact<MindMap>, requestedView);
       }
     } catch (error) {
+      if (task === 'slides' && await lostTemplate(error, style.serverStyle?.reference)) return;
       if (!controller.signal.aborted) {
+        // A lost response may have reserved the last AI response. Ask for this
+        // request's job before offering a new submission.
+        if (task === 'mindmap' && error instanceof PresentationAPIError && error.code === 'TRANSPORT_ERROR' && recoverMap()) return;
         report(error);
         if (task === 'mindmap')
-          setMapGenerationError(error instanceof Error ? error.message : 'Mind-map generation failed.');
+          setMapGenerationError(error instanceof Error ? error.message : presentationMessage('mapFailed'));
       }
     } finally {
-      if (generation.current === controller) setGenerationStage(undefined);
+      if (task === 'mindmap') finishMapGeneration(controller);
+      else if (generation.current === controller) setGenerationStage(undefined);
     }
   }
 
@@ -940,6 +1040,7 @@ export default function PresentationStudio({
   const defaultMapAction = useRef<() => void>();
 
   defaultMapAction.current = () => {
+    if (recoverMap()) return;
     if (reuse.job) void openExisting(mapPresentationOpen);
     else void generate('mindmap');
   };
@@ -1012,8 +1113,8 @@ export default function PresentationStudio({
   }, [presentMindMap, onClose]);
 
   // Saved reads, reuse checks and first generation share the presentation's loading surface.
-  const defaultMapPending = !currentArtifact && !!status && (!mapUnavailable || !!reuse.job) && !mapGenerationError &&
-    !reuse.error && (busy || reuse.checking || defaultMapAttempt.current !== identity);
+  const defaultMapPending = !currentArtifact && (busy || (!!status && (!mapUnavailable || !!reuse.job) &&
+    !mapGenerationError && !reuse.error && (reuse.checking || defaultMapAttempt.current !== identity)));
   const mapLoading = !loadFailed && (!savedMapKnown || defaultMapPending);
   const mapPresentationError = mapPresentationOpen && !currentMap?.nodes.length && loadFailed;
 
@@ -1040,14 +1141,14 @@ export default function PresentationStudio({
     : !savedMapKnown
     ? { message: 'Loading saved mind map…', loading: true }
     : defaultMapPending
-    ? { message: busy ? 'Generating AI mind map…' : 'Checking saved mind maps…', loading: true }
+    ? { message: busy ? t('presentation.map.generating') : t('presentation.map.checking'), loading: true }
     : !currentArtifact && mapUnavailable
     ? { message: mapUpgrade ?? mapUnavailable, upgrade: !!mapUpgrade }
     : !currentArtifact && mapGenerationError
     ? {
-        title: 'Couldn’t generate your AI mind map',
+        title: t('presentation.map.generateFailed'),
         message: mapGenerationError,
-        retry: { label: 'Retry AI mind map', run: () => void generate('mindmap') },
+        retry: { label: t('presentation.map.retry'), run: () => defaultMapAction.current?.() },
       }
     : { message: currentMap ? 'The saved mind map has no nodes to display.' : 'No saved mind map is selected.' };
   // The map's retry screen already explains the failure. Keep other studio notices visible.
@@ -1078,11 +1179,13 @@ export default function PresentationStudio({
       map: readableMap(currentMap, snapshot, pageSources),
     };
   }, [showMap, currentMap, snapshot, t]);
+  const cancelMap = () => generation.current?.abort();
+  const canCancelMap = busy && !['checking', 'opening', 'succeeded', 'failed', 'canceled'].includes(generationStage);
   const refreshFailed = !!(mapGenerationError || reuse.error);
-  const refreshMessage = !mapNeedsRefresh ? undefined
-    : refreshFailed ? 'Couldn’t update this mind map. Showing the saved version.'
-    : busy || reuse.checking ? 'Updating mind map…'
-    : mapUnavailable ? 'The page has changed. Showing the saved mind map.'
+  const refreshMessage = !mapNeedsRefresh && !busy && !mapGenerationError ? undefined
+    : refreshFailed ? t('presentation.map.failed')
+    : busy || reuse.checking ? t('presentation.map.updating')
+    : mapUnavailable ? t('presentation.map.stale')
     : undefined;
   const retryMapRefresh = () => {
     if (reuse.error) {
@@ -1104,9 +1207,11 @@ export default function PresentationStudio({
       generationPaywall={canWrite && !reuse.job ? (upgradeRequired && notice ? notice : aiMapUpgradeMessage(status)) : undefined}
       canGenerate={!busy && !reuse.checking && !reuse.error && (!!reuse.job || canGenerateMap)}
       refreshMessage={refreshMessage}
-      onRetryRefresh={mapNeedsRefresh && !busy && !reuse.checking && (canGenerateMap || !!reuse.job) && refreshFailed ? retryMapRefresh : undefined}
-      generateLabel={reuse.job ? 'Open mind map' : 'Generate with AI'}
+      onCancelRefresh={mapPresentationOpen && canCancelMap ? cancelMap : undefined}
+      onRetryRefresh={!busy && !reuse.checking && (canGenerateMap || !!reuse.job) && refreshFailed ? retryMapRefresh : undefined}
+      generateLabel={reuse.job ? t('presentation.map.open') : t('presentation.map.generate')}
       onGenerate={() => {
+        if (recoverMap()) return;
         if (reuse.job) void openExisting();
         else void generate('mindmap');
       }}
@@ -1119,7 +1224,7 @@ export default function PresentationStudio({
           : undefined
       }
       onStyleChange={
-        currentArtifact && canWrite && !(mapNeedsRefresh && (busy || reuse.checking))
+        currentArtifact && canWrite && !busy && !(mapNeedsRefresh && reuse.checking)
           ? async (next) => {
               const wire: MindMapStyle = { structure: wireStructures[next.structure], branchLine: next.branchLine };
 
@@ -1145,7 +1250,12 @@ export default function PresentationStudio({
     />
   ) : mapPresentationOpen && (mapLoading || mapPresentationError) ? (
     // A map that failed to load keeps this surface until the effect above closes it.
-    <MindMapLoading onClose={closeMapPresentation} />
+    <MindMapLoading
+      onClose={closeMapPresentation}
+      onCancel={canCancelMap ? cancelMap : undefined}
+      message={generationStage === 'checking' ? t('presentation.map.checking')
+        : canCancelMap && generationStage !== 'submitting' ? t('presentation.map.generating') : undefined}
+    />
   ) : (
     <section
       className={mapPresentationOpen ? 'ps-map-presentation-status' : 'ps-page'}
@@ -1177,9 +1287,9 @@ export default function PresentationStudio({
             {!mapStatus.retry && !mapStatus.loading && (reuse.job || canGenerateMap) && (
               <Button
                 disabled={busy || reuse.checking || !!reuse.error}
-                onClick={() => (reuse.job ? void openExisting() : void generate('mindmap'))}
+                onClick={() => defaultMapAction.current?.()}
               >
-                {reuse.job ? 'Open mind map' : 'Generate AI mind map'}
+                {reuse.job ? t('presentation.map.open') : t('presentation.map.create')}
               </Button>
             )}
           </>
@@ -1237,15 +1347,14 @@ export default function PresentationStudio({
               <Action disabled={busy || preparing} onClick={() => void readAgain()}>{t('presentation.retry')}</Action>
             </Notice>
           )}
-          {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
+          {/* A presented mind map has its own cancel button. Closing only detaches. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>
               {mode === 'slides' ? <SlideProgressMessage stage={generationStage} /> :
                 generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
               <Action
-                onClick={() => {
-                  generation.current?.abort();
-                }}
+                disabled={mode === 'mindmap' && !canCancelMap}
+                onClick={mode === 'mindmap' ? cancelMap : () => generation.current?.abort()}
               >
                 {t('button.cancel')}
               </Action>
@@ -1294,6 +1403,7 @@ export default function PresentationStudio({
                   styles={companyStyles}
                   style={style}
                   onStyle={changeStyle}
+                  onTemplateDeleted={templateDeleted}
                   plan={plan}
                   stage={stage}
                   onStage={setStage}

@@ -1,20 +1,22 @@
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
-import type { JobStatus, PresentationScope } from './server-contract';
+import type { GenerationRequest, JobStatus, PresentationScope } from './server-contract';
 
 /** Closing the panel ends its observer. Only the Cancel action should stop the worker. */
-export const DETACH_SLIDE_OBSERVER = Symbol('detach slide observer');
+export const DETACH_GENERATION_OBSERVER = Symbol('detach generation observer');
 
+type Task = GenerationRequest['task'];
 type Receipt = { jobId?: string; requestId?: string; requestHash?: string; setupHash?: string; savedAt: number };
 const inFlight = new Map<string, Promise<JobStatus>>();
 const memory = new Map<string, Receipt>();
 const retention = 24 * 60 * 60 * 1000;
 const identifier = /^[a-zA-Z0-9_-]{1,128}$/;
 
-function storageKey(scope: PresentationScope) {
+function storageKey(scope: PresentationScope, task: Task) {
   const { userId } = captureTokenSession();
+  const kind = task === 'slides' ? 'slide' : 'mindmap';
 
-  return userId ? `appflowy.presentation.slide-job.${userId}.${scope.workspaceId}.${scope.pageId}` : undefined;
+  return userId ? `appflowy.presentation.${kind}-job.${userId}.${scope.workspaceId}.${scope.pageId}` : undefined;
 }
 
 function write(key: string, receipt?: Receipt) {
@@ -51,8 +53,10 @@ function read(key: string): Receipt | undefined {
 
 /** A reload can destroy the entire JS context before admission responds. Save the
  * request identity immediately. Never persist instructions, source text or tokens. */
-export function trackSlideSubmission(scope: PresentationScope, post: Promise<JobStatus>, requestId: string, requestHash: string, setupHash: string) {
-  const key = storageKey(scope);
+export function trackSubmission(
+  scope: PresentationScope, task: Task, post: Promise<JobStatus>, requestId: string, requestHash: string, setupHash?: string,
+) {
+  const key = storageKey(scope, task);
 
   if (!key) return post;
   const session = captureTokenSession();
@@ -66,7 +70,8 @@ export function trackSlideSubmission(scope: PresentationScope, post: Promise<Job
 
     return job;
   }, (error: unknown) => {
-    if (inFlight.get(key) === accepting && read(key)?.requestId === requestId) write(key);
+    // A lost map response may still have committed the job. Recover its ID by request.
+    if (task === 'slides' && inFlight.get(key) === accepting && read(key)?.requestId === requestId) write(key);
     throw error;
   }).finally(() => {
     if (inFlight.get(key) === accepting) inFlight.delete(key);
@@ -78,27 +83,41 @@ export function trackSlideSubmission(scope: PresentationScope, post: Promise<Job
 
 /** Keep elapsed generation time when the same job is reopened in this tab. */
 export function slideSubmissionTime(scope: PresentationScope) {
-  const key = storageKey(scope);
+  const key = storageKey(scope, 'slides');
 
   return key ? read(key)?.savedAt : undefined;
 }
 
 /** Recover a missed admission response using a read, never a second submission. */
-export function slideLookup(scope: PresentationScope) {
-  const key = storageKey(scope);
-  const record = key && !inFlight.has(key) ? read(key) : undefined;
+export function generationLookup(scope: PresentationScope, task: Task) {
+  const key = storageKey(scope, task);
+  const record = key ? read(key) : undefined;
 
-  return { sourcePageId: scope.pageId, slideRequestId: record?.requestId };
+  return jobLookup(scope, task, record?.requestId);
 }
 
-export interface PendingSlides {
+export function jobLookup(scope: PresentationScope, task: Task, requestId?: string) {
+  return task === 'slides'
+    ? { sourcePageId: scope.pageId, slideRequestId: requestId }
+    : { sourcePageId: scope.pageId, mindmapRequestId: requestId };
+}
+
+export interface PendingGeneration {
   stage: 'submitting' | 'checking';
   setupHash?: string;
   receipt: Promise<Receipt | undefined>;
 }
 
-export function pendingSlides(scope: PresentationScope, serverId?: string | null): PendingSlides | undefined {
-  const key = storageKey(scope);
+export function pendingSlides(scope: PresentationScope, serverId?: string | null) {
+  return pendingGeneration(scope, 'slides', serverId);
+}
+
+export function pendingMap(scope: PresentationScope, serverId?: string | null) {
+  return pendingGeneration(scope, 'mindmap', serverId);
+}
+
+function pendingGeneration(scope: PresentationScope, task: Task, serverId?: string | null): PendingGeneration | undefined {
+  const key = storageKey(scope, task);
   const accepting = key && inFlight.get(key);
 
   let record = key ? read(key) : undefined;
@@ -113,15 +132,25 @@ export function pendingSlides(scope: PresentationScope, serverId?: string | null
   return record && { stage: 'checking', setupHash: record.setupHash, receipt: Promise.resolve(record) };
 }
 
+// A lookup that started for an earlier request must not adopt a newer job or
+// overwrite its receipt, even when both requests used the same page.
+export function rememberRecoveredJob(scope: PresentationScope, task: Task, requestId: string, jobId: string) {
+  const key = storageKey(scope, task);
+  const record = key ? read(key) : undefined;
+
+  if (key && record?.requestId === requestId && !record.jobId && identifier.test(jobId))
+    write(key, { ...record, jobId });
+}
+
 /** A late observer must never clear a newer job on the same page. */
-export function forgetSlides(scope: PresentationScope, jobId: string) {
-  const key = storageKey(scope);
+export function forgetJob(scope: PresentationScope, task: Task, jobId: string) {
+  const key = storageKey(scope, task);
 
   if (key && read(key)?.jobId === jobId) write(key);
 }
 
-export function forgetSubmission(scope: PresentationScope, requestId: string) {
-  const key = storageKey(scope);
+export function forgetSubmission(scope: PresentationScope, task: Task, requestId: string) {
+  const key = storageKey(scope, task);
   const record = key ? read(key) : undefined;
 
   if (key && record?.requestId === requestId && !record.jobId) write(key);
@@ -129,15 +158,15 @@ export function forgetSubmission(scope: PresentationScope, requestId: string) {
 
 /** Only a reload while the panel was visible should reopen it automatically.
  * A deliberate close leaves the receipt available for the next manual open. */
-export function markSlidePanelForReload(scope: PresentationScope) {
-  const key = storageKey(scope);
+export function markGenerationPanelForReload(scope: PresentationScope, task: Task) {
+  const key = storageKey(scope, task);
 
   if (!key || !read(key)) return;
   try { sessionStorage.setItem(key + '.open', String(Date.now())); } catch { /* Optional UI state. */ }
 }
 
-export function restoreSlidePanel(scope: PresentationScope): boolean {
-  const key = storageKey(scope);
+export function restoreGenerationPanel(scope: PresentationScope, task: Task): boolean {
+  const key = storageKey(scope, task);
 
   if (!key) return false;
   try {

@@ -65,9 +65,9 @@ function MainLayoutContent() {
           overflowXHidden
           overflowYHidden={false}
           style={{
+            // Keep the document flush with the drawer on every resize, including direction changes.
             transform: drawerOpened ? `translateX(${drawerWidth}px)` : 'none',
             width: `calc(100% - ${contentOffset}px - ${sidePreviewOpen ? PAGE_PREVIEW_WIDTH : '0px'})`,
-            transition: 'width 0.2s ease-in-out, transform 0.2s ease-in-out',
           }}
           className={'appflowy-layout appflowy-scroll-container flex h-full transform flex-col bg-background-primary'}
         >

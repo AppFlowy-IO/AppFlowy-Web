@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ViewLayout } from '@/application/types';
-import { ReactComponent as Add } from '@/assets/icons/add_new_page.svg';
+import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import LoadingDots from '@/components/_shared/LoadingDots';
 import { NormalModal } from '@/components/_shared/modal';
 import { notify } from '@/components/_shared/notify';
@@ -14,8 +14,6 @@ import {
   useOpenPageModal,
 } from '@/components/app/app.hooks';
 import SpaceList from '@/components/publish/header/duplicate/SpaceList';
-import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
-import { cn } from '@/lib/utils';
 import { Log } from '@/utils/log';
 
 const CREATE_SPACE_INITIAL_PAGE = { layout: ViewLayout.Document };
@@ -195,14 +193,16 @@ function NewPage() {
 
   return (
     <>
-      <div
+      <button
+        type='button'
+        aria-haspopup='dialog'
         data-testid='new-page-button'
         onClick={openFlow}
-        className={cn(dropdownMenuItemVariants(), 'w-full')}
+        className='flex h-9 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[var(--af-primary-action)] px-2.5 text-sm font-semibold text-text-on-fill hover:bg-[var(--af-primary-action-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-theme-thick active:bg-[var(--af-primary-action-hover)]'
       >
-        <Add />
-        {t('newPageText')}
-      </div>
+        <PlusIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
+        <span className='truncate'>{t('newPageText')}</span>
+      </button>
       <NormalModal
         data-testid='new-page-modal'
         okText={t('button.add')}

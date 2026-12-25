@@ -106,6 +106,15 @@ test('keeps speaker notes and export controls without the technical source-versi
   expect(screen.queryByText(/Source version |Preview and editable PowerPoint use the same slide layouts/)).toBeNull();
 });
 
+test('the notes from the import of a template stay out of the download', () => {
+  const input = props(jest.fn());
+
+  render(<SlidesWorkflow {...input} style={{ ...input.style, compatibilityWarnings: ['A video was left out.'] }} />);
+  fireEvent.click(screen.getByText('Export PPTX'));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(screen.queryByText('A video was left out.')).toBeNull();
+});
+
 test('saved page links wait for the current page while saved web links open immediately', () => {
   const input = props(jest.fn());
   const deck = input.activeDeck!;

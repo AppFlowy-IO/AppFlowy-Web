@@ -28,14 +28,22 @@ jest.mock('@/components/login/LoginProvider', () => ({
   ),
 }));
 
-jest.mock('@/utils/platform', () => ({
-  getPlatform: () => ({ isMobile: false }),
-}));
-
 describe('Login provider first paint', () => {
   beforeEach(() => {
     localStorage.clear();
     mockGetAuthProviders.mockReset();
+  });
+
+  it('exposes the heading and both navigation links to keyboard users', async () => {
+    mockGetAuthProviders.mockResolvedValue({ providers: [], customProviders: [], ldapProviders: [] });
+
+    await act(async () => {
+      render(<Login redirectTo='/app' />);
+    });
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('welcomeTo AppFlowy');
+    expect(screen.getByRole('link', { name: 'AppFlowy' }).getAttribute('href')).toBe('/');
+    expect(screen.getByRole('link', { name: 'web.visitOurWebsite' }).getAttribute('href')).toBe('https://appflowy.com');
   });
 
   it('renders cached providers immediately and revalidates them in the background', async () => {

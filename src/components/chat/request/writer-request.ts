@@ -18,6 +18,18 @@ import { AvailableModel } from '@/components/chat/types/ai-model';
 
 import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
 
+type MeetingPrompt = { language_code: string } & (
+  | {
+    operation: 'summary';
+    template_id: string;
+    detail_id: string;
+    participants: { name: string; email: string }[];
+    speaker_labels: string[];
+  }
+  | { operation: 'speakers_and_title'; speakers: Record<string, string>; workspace_members: string[]; notes?: string }
+  | { operation: 'title' }
+);
+
 export class WriterRequest {
   private axiosInstance: AxiosInstance = createInitialInstance();
 
@@ -44,6 +56,7 @@ export class WriterRequest {
     completionHistory: CompletionResult[];
     promptId?: string;
     customPrompt?: string;
+    meetingPrompt?: MeetingPrompt;
     modelName?: string;
     webSearchEnabled?: boolean;
     signal?: AbortSignal;
@@ -74,6 +87,8 @@ export class WriterRequest {
       body: JSON.stringify({
         text: payload.inputText,
         completion_type: payload.assistantType,
+        // Pre-v1 servers ignore this field and use metadata.custom_prompt.system.
+        meeting_prompt_v1: payload.meetingPrompt,
         format: payload.format || {
           output_content: OutputContent.TEXT,
           output_layout: OutputLayout.Paragraph,

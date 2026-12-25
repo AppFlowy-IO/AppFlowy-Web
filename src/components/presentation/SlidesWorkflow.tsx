@@ -63,6 +63,8 @@ export interface SlidesWorkflowProps {
   styles: PresentationStyle[];
   style: PresentationStyle;
   onStyle: (style: PresentationStyle) => void;
+  /** A template was deleted, here or by somebody else. */
+  onTemplateDeleted?: (id: string) => void;
   plan?: StoryPlan;
   activeDeck?: SavedDeck;
   stage: SlidesStage;
@@ -451,9 +453,6 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
           <p>{t(!lab && !exportReady ? 'presentation.download.accessNeeded' : 'presentation.download.description')}</p>
           {!exportReady && <Notice>{t('presentation.download.reload')}</Notice>}
           {chosen && <p>{chosen.title} · {formatDate(chosen.createdAt)}</p>}
-          {!chosen && style.compatibilityWarnings?.map((w) => (
-            <Notice key={w}>{w}</Notice>
-          ))}
           {!downloadError && freeExportBlocked && (
             <PresentationPaywall message={exportMessage + ' ' + t('presentation.download.viewingFree')} onUpgrade={props.onUpgrade} />
           )}
