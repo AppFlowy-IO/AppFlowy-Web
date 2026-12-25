@@ -7,6 +7,7 @@ import { useDatabaseContext } from '@/application/database-yjs/context';
 import { DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT } from '@/application/database-yjs/database-view-doc-ops';
 import { useAddDatabaseView } from '@/application/database-yjs/dispatch';
 import { DatabaseViewLayout, ViewLayout } from '@/application/types';
+import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
 import { ViewIcon } from '@/components/_shared/view-icon';
@@ -16,7 +17,13 @@ import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-vie
 import { runAfterFeaturePrompt } from '@/components/feature-prompts/FeaturePromptProvider';
 import { Button } from '@/components/ui/button';
 import { LinkDatabaseContext } from './LinkDatabaseContext';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -276,9 +283,13 @@ export function AddViewButton({ databasePageId, onBeforeAddView, onAfterAddView,
           </DatabaseViewCreationItem>
         ))}
         {link?.viewId === databasePageId && (
-          <DropdownMenuItem onSelect={link.open}>
-            {t('document.inlineDatabase.linkAnother', 'Link another database')}
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={link.open}>
+              <LinkIcon aria-hidden='true' />
+              {t('document.inlineDatabase.linkAnother', 'Link another database')}
+            </DropdownMenuItem>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

@@ -1,11 +1,28 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactElement,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { createEditor, Editor, Transforms } from 'slate';
 import { HistoryEditor, withHistory } from 'slate-history';
 import { Editable, ReactEditor, RenderLeafProps, Slate, useSlateStatic, withReact } from 'slate-react';
 
 import { richTextDeltaKey } from '@/application/database-yjs/fields/text/rich-text';
-import { Mention, MentionTargetKind, MentionType, ViewComponentProps, ViewMetaProps } from '@/application/types';
+import {
+  Mention,
+  MentionTargetKind,
+  MentionType,
+  TimeFormat,
+  ViewComponentProps,
+  ViewMetaProps,
+} from '@/application/types';
+import { MetadataKey } from '@/application/user-metadata';
 import { notify } from '@/components/_shared/notify';
 import {
   richTextToSlateValue,
@@ -17,6 +34,9 @@ import { MentionPanel } from '@/components/editor/components/panels/mention-pane
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
+import { useCurrentUserOptional } from '@/components/main/app.hooks';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { getTimeFormat, renderDate } from '@/utils/time';
 
 import { encodeDatabaseTitle, readDatabaseTitle } from './database-title-value';
 
@@ -32,24 +52,59 @@ type TitleProps = Pick<ViewMetaProps, 'extra' | 'updatePage' | 'updatePageName' 
   readOnly: boolean;
 };
 
+/** The date's picker opens in a portal, but React still passes its events on to the date. */
+function ignorePicker(event: SyntheticEvent) {
+  if (!event.currentTarget.contains(event.target as Node)) event.preventDefault();
+}
+
+/** Adds the weekday to the short date in the heading, and the time only when the mention has one. */
+function TitleDateTooltip({
+  date,
+  includeTime,
+  children,
+}: {
+  date: string;
+  includeTime?: boolean;
+  children: ReactElement;
+}) {
+  const timeFormat = useCurrentUserOptional()?.metadata?.[MetadataKey.TimeFormat] as TimeFormat | undefined;
+  const day = new Date(date).toLocaleDateString(undefined, { dateStyle: 'full' });
+
+  return (
+    <Tooltip delayDuration={500}>
+      <TooltipTrigger asChild onPointerMove={ignorePicker} onFocus={ignorePicker}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent sideOffset={4} className='max-w-xs break-words'>
+        {includeTime ? `${day} ${renderDate(date, getTimeFormat(timeFormat))}` : day}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function renderLeaf({ attributes, leaf, text, children }: RenderLeafProps) {
   const mention = leaf.mention as Mention | undefined;
 
   if (!mention) return <span {...attributes}>{children}</span>;
-  const date = mention.type === MentionType.Date && mention.date ? new Date(mention.date) : undefined;
-  const overdue = date && mention.reminder_id && date.getTime() < Date.now();
-
-  return (
+  const date = mention.type === MentionType.Date ? mention.date : undefined;
+  const overdue = date && mention.reminder_id && new Date(date).getTime() < Date.now();
+  const chip = (
     <span
       {...attributes}
       className='relative inline-block'
-      title={date?.toLocaleString()}
       style={overdue ? ({ '--text-primary': 'var(--text-error)' } as React.CSSProperties) : undefined}
     >
       <MentionLeaf text={text} mention={mention}>
         {children}
       </MentionLeaf>
     </span>
+  );
+
+  if (!date) return chip;
+  return (
+    <TitleDateTooltip date={date} includeTime={mention.include_time}>
+      {chip}
+    </TitleDateTooltip>
   );
 }
 

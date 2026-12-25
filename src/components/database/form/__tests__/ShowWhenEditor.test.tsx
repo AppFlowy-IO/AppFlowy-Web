@@ -1,22 +1,57 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { DragDropContext, Draggable, Droppable } from 'react-beautiful-dnd';
 
 import { readShowWhen, visibleResponse } from '@/application/database-yjs/form-conditions';
-import type { FormAnswerValue, PublicQuestion, ShowWhenCondition } from '@/application/types/form';
+import type { FormAnswerValue, PublicQuestion, ShowWhen, ShowWhenCondition } from '@/application/types/form';
 
 import { ShowWhenEditor, invalidRule } from '../ShowWhenEditor';
+
+// Labels opt into a tooltip only when their text is cut off.
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 const consent: ShowWhenCondition = { question_id: 'consent', operator: 'checked' };
 const track: ShowWhenCondition = { question_id: 'team', operator: 'equals', option_id: 'eng' };
 const skill: ShowWhenCondition = { question_id: 'skills', operator: 'contains', option_id: 'rust' };
 const choices = [consent, track, skill].map((condition, index) => ({ condition, index, label: condition.question_id }));
 
-it('offers only earlier choices and flags reordered or deleted choices', () => {
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+// Not by role: a draggable card is a button too, and takes its name from its contents.
+const toggle = () => screen.getByText(/^Show when/).closest('button')!;
+
+/** Opens a menu from the keyboard and picks an item once its choices are checked. */
+async function pick(trigger: HTMLElement, item: string, offered: string[]) {
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  const items = Array.from((await screen.findByRole('menu')).querySelectorAll<HTMLElement>('[role^="menuitem"]'));
+
+  expect(items.map((option) => option.textContent)).toEqual(offered);
+  fireEvent.click(items[offered.indexOf(item)]);
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+}
+
+function Editor({ initial, onChange }: { initial?: ShowWhen; onChange?: (rule?: ShowWhen) => void }) {
+  const [rule, setRule] = useState(initial);
+
+  return (
+    <ShowWhenEditor
+      index={3}
+      rule={rule}
+      choices={choices}
+      onChange={(next) => {
+        onChange?.(next);
+        setRule(next);
+      }}
+    />
+  );
+}
+
+it('offers only earlier choices and flags reordered or deleted choices', async () => {
   const onChange = jest.fn();
   const rule = { mode: 'all' as const, conditions: [track] };
   const { rerender } = render(<ShowWhenEditor index={2} choices={choices} onChange={onChange} />);
 
-  expect(screen.queryByText('skills')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Add condition'), { target: { value: '1' } });
+  fireEvent.click(toggle());
+  await pick(button('Add condition…'), 'team', ['consent', 'team']);
   expect(onChange).toHaveBeenCalledWith(rule);
   rerender(<ShowWhenEditor index={1} rule={rule} choices={choices} onChange={onChange} />);
   expect(screen.getByRole('alert')).toBeTruthy();
@@ -36,6 +71,113 @@ it('offers only earlier choices and flags reordered or deleted choices', () => {
   ).toBe(false);
   fireEvent.click(screen.getByText('Always show'));
   expect(onChange).toHaveBeenCalledWith();
+});
+
+it('adds, changes and removes conditions and matches all or any of them', async () => {
+  const onChange = jest.fn();
+
+  render(<Editor onChange={onChange} />);
+  expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('button', { name: 'Add condition…' })).toBeNull();
+  fireEvent.click(toggle());
+  expect(toggle().getAttribute('aria-expanded')).toBe('true');
+  expect(document.getElementById(toggle().getAttribute('aria-controls')!)).toBeTruthy();
+
+  await pick(button('Add condition…'), 'consent', ['consent', 'team', 'skills']);
+  expect(onChange).toHaveBeenLastCalledWith({ mode: 'all', conditions: [consent] });
+  // One condition has nothing to combine.
+  expect(screen.queryByRole('button', { name: /^Match conditions/ })).toBeNull();
+  await pick(button('Add condition…'), 'team', ['team', 'skills']);
+  expect(toggle().textContent).toBe('Show when · consent and team');
+
+  await pick(button(/^Match conditions/), 'Any condition', ['All conditions', 'Any condition']);
+  expect(onChange).toHaveBeenLastCalledWith({ mode: 'any', conditions: [consent, track] });
+  expect(toggle().textContent).toBe('Show when · consent or team');
+  await pick(button(/^Condition 2/), 'skills', ['consent', 'team', 'skills']);
+  expect(onChange).toHaveBeenLastCalledWith({ mode: 'any', conditions: [consent, skill] });
+
+  fireEvent.click(button('Remove condition 1'));
+  expect(onChange).toHaveBeenLastCalledWith({ mode: 'any', conditions: [skill] });
+  fireEvent.click(button('Remove condition 1'));
+  expect(onChange).toHaveBeenLastCalledWith(undefined);
+  expect(toggle().textContent).toBe('Show when');
+  expect(screen.queryByRole('button', { name: 'Always show' })).toBeNull();
+});
+
+it('opens for a missing choice, repairs it in place and closes again', async () => {
+  const onChange = jest.fn();
+  const missing: ShowWhenCondition = { question_id: 'team', operator: 'equals', option_id: 'deleted' };
+
+  render(<Editor initial={{ mode: 'all', conditions: [missing] }} onChange={onChange} />);
+  expect(toggle().getAttribute('aria-expanded')).toBe('true');
+  expect(toggle().textContent).toBe('Show when · Missing choice');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  const offered = ['Missing choice', 'consent', 'team', 'skills'];
+
+  await pick(button(/^Condition 1/), 'Missing choice', offered);
+  expect(onChange).not.toHaveBeenCalled();
+  await pick(button(/^Condition 1/), 'team', offered);
+  expect(onChange).toHaveBeenLastCalledWith({ mode: 'all', conditions: [track] });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(toggle().getAttribute('aria-expanded')).toBe('false');
+});
+
+it('opens again when an edit to an earlier question breaks the rule', () => {
+  const rule = { mode: 'all' as const, conditions: [track] };
+  const { rerender } = render(<ShowWhenEditor index={3} rule={rule} choices={choices} onChange={jest.fn()} />);
+
+  expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  rerender(<ShowWhenEditor index={3} rule={rule} choices={[choices[0], choices[2]]} onChange={jest.fn()} />);
+  expect(toggle().getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+it('never cuts off the answer that tells two choices of one question apart', async () => {
+  render(<Editor initial={{ mode: 'all', conditions: [consent] }} />);
+  fireEvent.click(toggle());
+  for (const trigger of [button('Add condition…'), button(/^Condition 1/)]) {
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+
+    expect(menu.querySelectorAll('[role^="menuitem"]').length).toBeGreaterThan(1);
+    expect(menu.querySelector('.truncate')).toBeNull();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  }
+});
+
+it('responds to Space inside a draggable question card and never starts a drag from its controls', async () => {
+  const onDragStart = jest.fn();
+
+  render(
+    <DragDropContext onDragStart={onDragStart} onDragEnd={jest.fn()}>
+      <Droppable droppableId='questions'>
+        {(list) => (
+          <div ref={list.innerRef} {...list.droppableProps}>
+            <Draggable draggableId='question' index={0}>
+              {(card) => (
+                <div ref={card.innerRef} {...card.draggableProps} {...card.dragHandleProps} data-testid='card'>
+                  <Editor initial={{ mode: 'all', conditions: [consent, track] }} />
+                </div>
+              )}
+            </Draggable>
+            {list.placeholder}
+          </div>
+        )}
+      </Droppable>
+    </DragDropContext>
+  );
+  // The browser presses a button on Space unless the drag sensor cancels the key.
+  const keepsSpace = (element: HTMLElement) => fireEvent.keyDown(element, { key: ' ', keyCode: 32 });
+
+  expect(keepsSpace(toggle())).toBe(true);
+  fireEvent.click(toggle());
+  for (const name of ['Remove condition 1', 'Always show']) expect(keepsSpace(button(name))).toBe(true);
+  await pick(button('Add condition…'), 'skills', ['skills']);
+  expect(toggle().textContent).toBe('Show when · consent and team and skills');
+  expect(onDragStart).not.toHaveBeenCalled();
+  // The card itself still lifts on Space.
+  expect(keepsSpace(screen.getByTestId('card'))).toBe(false);
 });
 
 it('keeps corrupt authoring data visible for repair', () => {

@@ -11,10 +11,13 @@ import {
 } from '@/application/services/domains/view';
 import type { YjsEditor } from '@/application/slate-yjs';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { DatabaseViewLayout, type LinkedDatabaseSource, UIVariant } from '@/application/types';
+import { DatabaseViewLayout, type LinkedDatabaseSource, UIVariant, ViewLayout } from '@/application/types';
+import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
 import { findAncestors } from '@/components/_shared/outline/utils';
+import { ViewIcon } from '@/components/_shared/view-icon';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { LinkDatabaseContext } from '@/components/database/components/tabs/LinkDatabaseContext';
+import { rowFocus, TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import type { DatabaseNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import {
@@ -22,7 +25,18 @@ import {
   captureExistingDatabaseBlock,
 } from '@/components/editor/utils/block-creation-target';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
+import { Progress } from '@/components/ui/progress';
+import { SearchInput } from '@/components/ui/search-input';
+import { cn } from '@/lib/utils';
 
 import { EmbeddedDatabasePermissionsResolver } from '../hooks/useEmbeddedDatabasePermissions';
 import { detachLinkedSource, getLinkedSources, getViewIds } from '../utils/databaseBlockUtils';
@@ -33,6 +47,13 @@ type Props = {
   readOnly: boolean;
   children: (source?: LinkedDatabaseSource) => ReactElement;
 };
+
+/** Layouts a linked view can start with. */
+const LINK_LAYOUTS = [
+  { value: DatabaseViewLayout.Grid, icon: ViewLayout.Grid, labelKey: 'grid.menuName' },
+  { value: DatabaseViewLayout.Board, icon: ViewLayout.Board, labelKey: 'board.menuName' },
+  { value: DatabaseViewLayout.List, icon: ViewLayout.List, labelKey: 'list.menuName' },
+] as const;
 
 export function DatabaseSources({ node, readOnly, children }: Props) {
   const context = useEditorContext();
@@ -63,9 +84,11 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
   const [saving, setSaving] = useState(false);
   const [query, search] = useState('');
   const [layout, setLayout] = useState(DatabaseViewLayout.Grid);
-  const [failure, setFailure] = useState(false);
+  const [linkFailed, setLinkFailed] = useState(false);
   const [catalog, setCatalog] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const editable =
     !readOnly &&
     context.canWrite !== false &&
@@ -94,7 +117,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
     let cancelled = false;
 
     setLoading(true);
-    setFailure(false);
+    setLoadFailed(false);
     const load = open ? refreshWorkspaceDatabaseCatalog : getWorkspaceDatabaseCatalog;
 
     void load(workspaceId)
@@ -104,7 +127,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
       .catch(() => {
         if (!cancelled) {
           setCatalog([]);
-          setFailure(true);
+          setLoadFailed(true);
         }
       })
       .finally(() => {
@@ -113,7 +136,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, open, hasLinks]);
+  }, [workspaceId, open, hasLinks, loadAttempt]);
 
   function editableBlock() {
     const currentBlock = findSlateEntryByBlockId(editor, node.blockId);
@@ -153,7 +176,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
   async function add(entry: Entry) {
     if (!live.current || saving || seen.has(entry.databaseId)) return;
     setSaving(true);
-    setFailure(false);
+    setLinkFailed(false);
     try {
       const target = captureBlockCreationTarget(editor, node.blockId);
       const assertCurrent = () => {
@@ -197,10 +220,14 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
         setOpen(false);
       }
     } catch {
-      if (live.current) setFailure(true);
+      if (live.current) setLinkFailed(true);
     } finally {
       if (live.current) setSaving(false);
     }
+  }
+
+  function nameOf(entry: Entry) {
+    return entry.container.name || t('menuAppHeader.defaultNewPageName');
   }
 
   function location(entry: Entry) {
@@ -211,14 +238,14 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
   }
 
   const candidates = catalog.filter(
-    ({ databaseId, container }) =>
-      !seen.has(databaseId) && container.name.toLowerCase().includes(query.trim().toLowerCase())
+    (entry) => !seen.has(entry.databaseId) && nameOf(entry).toLowerCase().includes(query.trim().toLowerCase())
   );
   const link = editable
     ? {
         viewId: getViewIds(active ?? node.data)[0],
         open: () => {
           search('');
+          setLinkFailed(false);
           setOpen(true);
         },
       }
@@ -230,7 +257,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
         <div
           data-testid='database-source-tabs'
           contentEditable={false}
-          className='relative flex flex-wrap items-center gap-2 py-1 text-sm'
+          className='relative flex flex-wrap items-center gap-2 py-1'
         >
           {[...seen].map((databaseId, index) => {
             const entry = catalog.find((item) => item.databaseId === databaseId);
@@ -250,36 +277,43 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
 
                   return (
                     <>
-                      <button
+                      <Button
                         type='button'
+                        variant='ghost'
+                        size='sm'
                         aria-pressed={current === databaseId}
                         onClick={() => select(databaseId)}
-                        className='rounded px-2 py-1 hover:bg-fill-list-hover aria-pressed:bg-fill-list-active aria-pressed:font-medium'
+                        className='max-w-[200px] justify-start aria-pressed:bg-fill-theme-select'
                       >
-                        {available
-                          ? entry.container.name
-                          : t('document.inlineDatabase.source', 'Source') + ' ' + (index + 1)}
-                      </button>
+                        <DatabaseIcon aria-hidden='true' className='h-5 w-5 text-icon-primary' />
+                        <TemplateLabel>
+                          {available ? nameOf(entry) : t('document.inlineDatabase.source', 'Source') + ' ' + (index + 1)}
+                        </TemplateLabel>
+                      </Button>
                       {available && current === databaseId && navigateToView && (
-                        <button
+                        <Button
                           type='button'
-                          className='text-text-caption hover:underline'
+                          variant='ghost'
+                          size='sm'
+                          className='text-text-secondary'
                           onClick={() => void navigateToView(entry.container.view_id)}
                         >
                           {t('document.inlineDatabase.openOriginal', 'Open original')}
-                        </button>
+                        </Button>
                       )}
                       {editable && source && current === databaseId && (
-                        <button
+                        <Button
                           type='button'
-                          className='text-text-caption hover:underline'
+                          variant='ghost'
+                          size='sm'
+                          className='text-text-secondary'
                           onClick={() => {
                             setRemoveFailed(false);
                             setRemoving(source);
                           }}
                         >
                           {t('document.inlineDatabase.removeSource')}
-                        </button>
+                        </Button>
                       )}
                     </>
                   );
@@ -292,10 +326,21 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
       {children(active)}
       {editable && removing && (
         <Dialog open onOpenChange={(value) => !value && setRemoving(undefined)}>
-          <DialogContent contentEditable={false} className='max-w-md p-5' onKeyDown={(event) => event.stopPropagation()}>
-            <DialogTitle>{t('document.inlineDatabase.removeSourceTitle')}</DialogTitle>
-            <DialogDescription>{t('document.inlineDatabase.removeSourceDescription')}</DialogDescription>
-            {removeFailed && <p role='alert'>{t('document.inlineDatabase.removeSourceFailed')}</p>}
+          <DialogContent
+            contentEditable={false}
+            size='sm'
+            closeLabel={t('button.close')}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <DialogHeader>
+              <DialogTitle className='pr-10'>{t('document.inlineDatabase.removeSourceTitle')}</DialogTitle>
+              <DialogDescription>{t('document.inlineDatabase.removeSourceDescription')}</DialogDescription>
+            </DialogHeader>
+            {removeFailed && (
+              <p role='alert' className='text-sm text-text-error'>
+                {t('document.inlineDatabase.removeSourceFailed')}
+              </p>
+            )}
             <DialogFooter>
               <Button variant='outline' onClick={() => setRemoving(undefined)}>
                 {t('button.cancel')}
@@ -314,59 +359,114 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
             if (!saving) setOpen(value);
           }}
         >
-          <DialogContent contentEditable={false} className='max-w-md p-5' onKeyDown={(event) => event.stopPropagation()}>
-            <DialogTitle>{t('document.inlineDatabase.linkAnother', 'Link another database')}</DialogTitle>
-            <p className='text-sm text-text-caption'>
-              {t(
-                'document.inlineDatabase.sharedFields',
-                'Rows and properties are shared with the original. Filters and sorting belong to this view.'
-              )}
-            </p>
-            <input
-              autoFocus
-              className='my-2 rounded border border-line-divider bg-transparent px-3 py-2'
-              placeholder={t('document.inlineDatabase.search', 'Search databases')}
-              value={query}
-              onChange={(event) => search(event.target.value)}
-            />
-            <select
-              aria-label={t('document.inlineDatabase.layout', 'Layout')}
-              disabled={saving}
-              className='rounded bg-background-primary p-2'
-              value={layout}
-              onChange={(event) => setLayout(Number(event.target.value))}
-            >
-              <option value={DatabaseViewLayout.Grid}>{t('document.inlineDatabase.layoutGrid', 'Grid')}</option>
-              <option value={DatabaseViewLayout.Board}>{t('document.inlineDatabase.layoutBoard', 'Board')}</option>
-              <option value={DatabaseViewLayout.List}>{t('document.inlineDatabase.layoutList', 'List')}</option>
-            </select>
-            <div className='max-h-60 overflow-y-auto'>
-              {loading && <p role='status'>{t('button.loading', 'Loading…')}</p>}
-              {failure && (
-                <p role='alert'>
+          <DialogContent
+            contentEditable={false}
+            size='sm'
+            className='flex flex-col'
+            closeLabel={t('button.close')}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <DialogHeader>
+              <DialogTitle className='pr-10'>
+                {t('document.inlineDatabase.linkAnother', 'Link another database')}
+              </DialogTitle>
+              <DialogDescription className='text-text-secondary'>
+                {t(
+                  'document.inlineDatabase.sharedFields',
+                  'Rows and properties are shared with the original. Filters and sorting belong to this view.'
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            {/* A short window shrinks the list to two rows. Below that everything under the heading scrolls. */}
+            <div className='-m-1 flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-1'>
+              <SearchInput
+                autoFocus
+                className='shrink-0'
+                aria-label={t('document.inlineDatabase.search', 'Search databases')}
+                placeholder={t('document.inlineDatabase.search', 'Search databases')}
+                value={query}
+                onChange={(event) => search(event.target.value)}
+              />
+              <div role='group' aria-label={t('grid.settings.layout')} className='flex flex-wrap gap-2'>
+                {LINK_LAYOUTS.map(({ value, icon, labelKey }) => (
+                  <Button
+                    type='button'
+                    key={value}
+                    variant='outline'
+                    size='sm'
+                    aria-pressed={layout === value}
+                    disabled={saving}
+                    onClick={() => setLayout(value)}
+                    className='aria-pressed:border-border-theme-thick aria-pressed:bg-fill-theme-select'
+                  >
+                    <ViewIcon aria-hidden='true' layout={icon} size='small' />
+                    {t(labelKey)}
+                  </Button>
+                ))}
+              </div>
+              {linkFailed && (
+                <p role='alert' className='text-sm text-text-error'>
                   {t(
                     'document.inlineDatabase.linkFailed',
                     'Could not link the database. Check your access and try again.'
                   )}
                 </p>
               )}
-              {!loading && !failure && !candidates.length && (
-                <p>{t('document.inlineDatabase.noMatch', 'No matching databases')}</p>
-              )}
-              {!loading &&
-                candidates.map((entry) => (
-                  <button
-                    type='button'
-                    key={entry.databaseId}
-                    disabled={saving}
-                    onClick={() => void add(entry)}
-                    data-testid='link-source-option'
-                    className='flex w-full rounded px-3 py-2 text-left hover:bg-fill-list-hover'
-                  >
-                    <span className='truncate'>{entry.container.name}</span>
-                    <span className='ml-auto truncate pl-3 text-text-caption'>{location(entry)}</span>
-                  </button>
-                ))}
+              <div className='appflowy-scroller max-h-60 min-h-24 overflow-y-auto'>
+                {loading && (
+                  <div role='status' className='flex items-center justify-center gap-2 py-2 text-sm text-text-secondary'>
+                    <Progress aria-hidden='true' variant='primary' />
+                    {t('button.loading', 'Loading…')}
+                  </div>
+                )}
+                {!loading && loadFailed && (
+                  <div role='alert' className='flex flex-col items-center gap-2 py-2 text-sm text-text-error'>
+                    {t('grid.rowTemplate.failedToLoadDatabase', 'Failed to load database')}
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                    >
+                      {t('button.retry', 'Retry')}
+                    </Button>
+                  </div>
+                )}
+                {!loading && !loadFailed && !candidates.length && (
+                  <p className='py-2 text-center text-sm text-text-secondary'>
+                    {t('document.inlineDatabase.noMatch', 'No matching databases')}
+                  </p>
+                )}
+                {!loading &&
+                  candidates.map((entry) => {
+                    const path = location(entry);
+
+                    return (
+                      <button
+                        type='button'
+                        key={entry.databaseId}
+                        disabled={saving}
+                        data-disabled={saving ? '' : undefined}
+                        onClick={() => void add(entry)}
+                        data-testid='link-source-option'
+                        className={cn(dropdownMenuItemVariants(), rowFocus, 'group w-full text-left')}
+                      >
+                        <DatabaseIcon
+                          aria-hidden='true'
+                          className='text-icon-primary group-disabled:text-icon-tertiary'
+                        />
+                        <span className='flex min-w-0 flex-1 flex-col'>
+                          <TemplateLabel>{nameOf(entry)}</TemplateLabel>
+                          {path && (
+                            <span className='truncate text-xs text-text-secondary group-disabled:text-text-tertiary'>
+                              {path}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           </DialogContent>
         </Dialog>

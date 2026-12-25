@@ -451,7 +451,9 @@
     "download": "下載",
     "backToHome": "回首頁",
     "tryAGain": "再試一次",
-    "retry": "重試"
+    "retry": "重試",
+    "undo": "復原",
+    "loading": "載入中…"
   },
   "label": {
     "welcome": "歡迎！",
@@ -1079,7 +1081,18 @@
       "removeSource": "移除資料來源",
       "removeSourceTitle": "從此區塊移除這個資料來源？",
       "removeSourceDescription": "原始資料庫及其中的資料列將保持不變。",
-      "removeSourceFailed": "區塊已變更或無法編輯。請關閉此視窗，確認資料來源後再試一次。"
+      "removeSourceFailed": "區塊已變更或無法編輯。請關閉此視窗，確認資料來源後再試一次。",
+      "source": "資料來源",
+      "openOriginal": "開啟原始資料庫",
+      "linkAnother": "連結其他資料庫",
+      "sharedFields": "資料列和屬性會與原始資料庫共用，篩選和排序僅適用於此檢視。",
+      "search": "搜尋資料庫",
+      "noMatch": "沒有符合的資料庫",
+      "linkFailed": "無法連結資料庫。請檢查您的存取權限後再試一次。",
+      "permissionCheckFailed": "無法檢查您對此資料庫的存取權限。",
+      "viewInTrash": "參照的資料庫在垃圾桶中",
+      "viewDeleted": "參照的資料庫已永久刪除",
+      "noAccess": "您沒有檢視此資料庫的權限"
     },
     "menuName": "文件",
     "date": {
@@ -1357,6 +1370,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "請輸入數字，可以使用小數。"
+    },
     "column": {
       "createNewCard": "建立",
       "renameGroupTooltip": "點選以重新命名群組",
@@ -1403,6 +1419,18 @@
   },
   "calendar": {
     "menuName": "日曆",
+    "title": "日曆",
+    "today": "今天",
+    "previousMonth": "上個月",
+    "nextMonth": "下個月",
+    "allDay": "整天",
+    "move": "移動",
+    "events": "個事件",
+    "addEvent": "新增事件",
+    "noEvents": "沒有事件",
+    "unscheduled": "未排程",
+    "loadFailed": "部分事件無法載入。",
+    "saveFailed": "無法儲存事件。請檢查您的存取權限後再試一次。",
     "defaultNewCalendarTitle": "未命名",
     "newEventButtonTooltip": "新增事件",
     "navigation": {
