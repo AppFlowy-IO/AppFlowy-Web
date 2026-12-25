@@ -466,6 +466,8 @@
     "editing": "편집 중",
     "gotIt": "알겠습니다",
     "retry": "다시 시도",
+    "undo": "실행 취소",
+    "loading": "로드 중…",
     "uploadFailed": "업로드 실패.",
     "copyLinkOriginal": "원본 링크 복사",
     "search": "검색"
@@ -1800,7 +1802,18 @@
       "removeSource": "데이터 소스 제거",
       "removeSourceTitle": "이 블록에서 데이터 소스를 제거할까요?",
       "removeSourceDescription": "원본 데이터베이스와 행은 그대로 유지됩니다.",
-      "removeSourceFailed": "블록이 변경되었거나 편집할 수 없습니다. 창을 닫고 데이터 소스를 확인한 후 다시 시도하세요."
+      "removeSourceFailed": "블록이 변경되었거나 편집할 수 없습니다. 창을 닫고 데이터 소스를 확인한 후 다시 시도하세요.",
+      "source": "데이터 소스",
+      "openOriginal": "원본 열기",
+      "linkAnother": "다른 데이터베이스 연결",
+      "sharedFields": "행과 속성은 원본과 공유됩니다. 필터와 정렬은 이 보기에만 적용됩니다.",
+      "search": "데이터베이스 검색",
+      "noMatch": "일치하는 데이터베이스가 없습니다",
+      "linkFailed": "데이터베이스를 연결할 수 없습니다. 액세스 권한을 확인한 후 다시 시도하세요.",
+      "permissionCheckFailed": "이 데이터베이스에 대한 액세스 권한을 확인할 수 없습니다.",
+      "viewInTrash": "참조된 데이터베이스가 휴지통에 있습니다",
+      "viewDeleted": "참조된 데이터베이스가 영구적으로 삭제되었습니다",
+      "noAccess": "이 데이터베이스를 볼 권한이 없습니다"
     },
     "menuName": "문서",
     "date": {
@@ -2256,6 +2269,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "숫자를 입력하세요. 소수도 사용할 수 있습니다."
+    },
     "column": {
       "label": "열",
       "createNewCard": "새로 만들기",
@@ -2319,6 +2335,18 @@
   },
   "calendar": {
     "menuName": "캘린더",
+    "title": "캘린더",
+    "today": "오늘",
+    "previousMonth": "이전 달",
+    "nextMonth": "다음 달",
+    "allDay": "하루 종일",
+    "move": "이동",
+    "events": "개의 이벤트",
+    "addEvent": "이벤트 추가",
+    "noEvents": "이벤트 없음",
+    "unscheduled": "날짜 없음",
+    "loadFailed": "일부 이벤트를 불러올 수 없습니다.",
+    "saveFailed": "이벤트를 저장할 수 없습니다. 액세스 권한을 확인한 후 다시 시도하세요.",
     "defaultNewCalendarTitle": "제목 없음",
     "newEventButtonTooltip": "새 이벤트 추가",
     "navigation": {

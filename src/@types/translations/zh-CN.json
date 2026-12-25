@@ -545,7 +545,9 @@
     "Done": "完成",
     "Cancel": "取消",
     "OK": "确认",
-    "retry": "重试"
+    "retry": "重试",
+    "undo": "撤销",
+    "loading": "加载中…"
   },
   "label": {
     "welcome": "欢迎!",
@@ -1469,7 +1471,18 @@
       "removeSource": "移除数据源",
       "removeSourceTitle": "从此区块移除该数据源？",
       "removeSourceDescription": "原数据库及其中的行将保持不变。",
-      "removeSourceFailed": "区块已更改或无法编辑。请关闭此窗口，确认数据源后重试。"
+      "removeSourceFailed": "区块已更改或无法编辑。请关闭此窗口，确认数据源后重试。",
+      "source": "数据源",
+      "openOriginal": "打开原数据库",
+      "linkAnother": "链接其他数据库",
+      "sharedFields": "行和属性与原数据库共享，筛选和排序仅适用于此视图。",
+      "search": "搜索数据库",
+      "noMatch": "没有匹配的数据库",
+      "linkFailed": "无法链接数据库。请检查你的访问权限后重试。",
+      "permissionCheckFailed": "无法检查你对此数据库的访问权限。",
+      "viewInTrash": "引用的数据库在回收站中",
+      "viewDeleted": "引用的数据库已被永久删除",
+      "noAccess": "你没有查看此数据库的权限"
     },
     "menuName": "文档",
     "aiMeeting": {
@@ -1800,6 +1813,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "请输入数字，可以使用小数。"
+    },
     "column": {
       "createNewCard": "新建",
       "renameGroupTooltip": "按下以重命名群组",
@@ -1858,6 +1874,18 @@
   },
   "calendar": {
     "menuName": "日历",
+    "title": "日历",
+    "today": "今天",
+    "previousMonth": "上一月",
+    "nextMonth": "下一月",
+    "allDay": "全天",
+    "move": "移动",
+    "events": "个事件",
+    "addEvent": "添加事件",
+    "noEvents": "没有事件",
+    "unscheduled": "未安排",
+    "loadFailed": "部分事件无法加载。",
+    "saveFailed": "无法保存事件。请检查你的访问权限后重试。",
     "defaultNewCalendarTitle": "未命名",
     "newEventButtonTooltip": "添加新事件",
     "navigation": {

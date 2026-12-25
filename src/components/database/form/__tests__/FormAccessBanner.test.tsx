@@ -50,6 +50,28 @@ describe('FormAccessBanner', () => {
     expect(state.setTier).toHaveBeenCalledWith('closed');
   });
 
+  it('gives a broken rule the same warning banner as a public link', () => {
+    mockUseFormShareContext.mockReturnValue(shareState());
+    const { rerender } = render(<FormAccessBanner />);
+    const banner = screen.getByTestId('form-access-banner').className;
+
+    rerender(<FormAccessBanner brokenQuestion={2} />);
+    const alert = screen.getByRole('alert');
+
+    expect(alert.className).toBe(banner);
+    expect(alert.querySelector('svg')).toBeTruthy();
+  });
+
+  it.each([
+    ['cannot change the settings', { canUpdateSettings: false }],
+    ['already closed the form', { info: { ...shareState().info!, tier: 'closed' as const } }],
+  ])('shows the broken rule without a close action to someone who %s', (_, overrides) => {
+    mockUseFormShareContext.mockReturnValue(shareState(overrides));
+    render(<FormAccessBanner brokenQuestion={3} />);
+    expect(screen.getByRole('alert').textContent).toContain('question 3');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('does not present an active share as healthy when its respondent URL is invalid', () => {
     mockUseFormShareContext.mockReturnValue(shareState({ resolveShareUrl: () => '' }));
 

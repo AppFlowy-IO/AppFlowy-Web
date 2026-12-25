@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Editor, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
-import { MentionType, ViewComponentProps, ViewLayout, ViewMetaProps } from '@/application/types';
+import { MentionType, TimeFormat, ViewComponentProps, ViewLayout, ViewMetaProps } from '@/application/types';
+import { MetadataKey } from '@/application/user-metadata';
+import { AFConfigContext } from '@/components/main/app.hooks';
 
 import { TitleAutoFocusContext } from '../TitleAutoFocusContext';
 import ViewMetaPreview from '../ViewMetaPreview';
@@ -17,6 +19,9 @@ jest.mock('@/components/editor/components/leaf/mention/MentionLeaf', () => ({
   MentionLeaf: ({ mention, children }: { mention?: { date?: string }; children: React.ReactNode }) => (
     <span data-testid={mention ? 'mention' : undefined} data-date={mention?.date}>
       {children}
+      {mention &&
+        mockPickerOpen &&
+        jest.requireActual('react-dom').createPortal(<button>Next month</button>, document.body)}
     </span>
   ),
 }));
@@ -30,6 +35,7 @@ jest.mock('@/components/editor/components/panels/mention-panel/MentionPanel', ()
 }));
 
 let mockEditor: Editor | undefined;
+let mockPickerOpen = false;
 const date = '2026-06-20T12:00:00.000Z';
 const name = 'Launch review @June 20';
 const stored = JSON.stringify({
@@ -61,6 +67,7 @@ function heading(options: Partial<ViewMetaProps> = {}, canWrite = true, autoFocu
 beforeEach(() => {
   updatePage.mockClear();
   mockEditor = undefined;
+  mockPickerOpen = false;
 });
 
 it('focuses the database title when opening a page with no active editor', async () => {
@@ -125,6 +132,75 @@ it('renders a stored date even when the viewer cannot edit', async () => {
   expect(document.querySelector('[contenteditable=true]')).toBeNull();
   expect(mockEditor).toBeUndefined();
   expect(updatePage).not.toHaveBeenCalled();
+});
+
+it.each([
+  { include_time: undefined, format: TimeFormat.TwelveHour },
+  { include_time: true, format: TimeFormat.TwelveHour },
+  { include_time: true, format: TimeFormat.TwentyFourHour },
+])('explains a date after 500 ms with its time only when set: %j', async ({ include_time, format }) => {
+  // Local time, so the expected text does not depend on the machine's zone.
+  const value = new Date(2026, 5, 20, 16, 5);
+  const title_rich_text = JSON.stringify({
+    v: 1,
+    text: name,
+    delta: [
+      { insert: 'Launch review ' },
+      { insert: '@', attributes: { mention: { type: 'date', date: value.toISOString(), include_time } } },
+    ],
+  });
+  const user = { metadata: { [MetadataKey.TimeFormat]: format } };
+
+  render(
+    <AFConfigContext.Provider value={{ currentUser: user } as unknown as React.ContextType<typeof AFConfigContext>}>
+      {heading({ extra: { database_id: 'records', title_rich_text } })}
+    </AFConfigContext.Provider>
+  );
+  const mention = await screen.findByTestId('mention', {}, { timeout: 6000 });
+
+  act(() => Transforms.select(mockEditor!, Editor.start(mockEditor!, [])));
+  const caret = mockEditor!.selection;
+  const heading_html = screen.getByTestId('page-title-input').textContent;
+
+  expect(document.querySelector('[title]')).toBeNull();
+  jest.useFakeTimers();
+  try {
+    fireEvent.pointerMove(mention);
+    act(() => void jest.advanceTimersByTime(499));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => void jest.advanceTimersByTime(1));
+    const day = value.toLocaleDateString(undefined, { dateStyle: 'full' });
+    const time = format === TimeFormat.TwelveHour ? '4:05 PM' : '16:05';
+
+    expect(screen.getByRole('tooltip').textContent).toBe(include_time ? `${day} ${time}` : day);
+  } finally {
+    jest.useRealTimers();
+  }
+
+  expect(mockEditor!.selection).toEqual(caret);
+  expect(screen.getByTestId('page-title-input').textContent).toBe(heading_html);
+  expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('explains the date only over the date itself, not while its picker is in use', async () => {
+  mockPickerOpen = true;
+  render(heading());
+  const mention = await screen.findByTestId('mention', {}, { timeout: 6000 });
+  const picker = screen.getByRole('button', { name: 'Next month' });
+
+  jest.useFakeTimers();
+  try {
+    fireEvent.pointerMove(picker);
+    act(() => void jest.advanceTimersByTime(500));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => picker.focus());
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.pointerMove(mention);
+    act(() => void jest.advanceTimersByTime(500));
+    expect(screen.getByRole('tooltip')).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('discards the previous formatting after a plain rename or a switch to another view', async () => {

@@ -15,6 +15,11 @@ import { canEditCalendarEvents } from '@/application/database-yjs/calendar-layou
 import { useUpdateStartEndTimeCells } from '@/application/database-yjs/dispatch/cell';
 import { useDatabaseHistory } from '@/application/database-yjs/history';
 import { DatabaseViewLayout, YjsDatabaseKey } from '@/application/types';
+import { ReactComponent as ChevronLeft } from '@/assets/icons/alt_arrow_left.svg';
+import { ReactComponent as ChevronRight } from '@/assets/icons/alt_arrow_right.svg';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
+import { cn } from '@/lib/utils';
 import { dateToUnixTimestamp } from '@/utils/time';
 
 import { dateKey, monthAgenda, moveCalendarEvent } from './mobileDates';
@@ -151,7 +156,13 @@ function Agenda({ scope }: { scope: string }) {
           )}
         </button>
         {editable && (
-          <label>
+          <label
+            className={cn(
+              buttonVariants({ variant: 'ghost' }),
+              'focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-border-theme-thick focus-within:[outline-style:solid]',
+              '[&:has(:disabled)]:text-text-tertiary'
+            )}
+          >
             {t('calendar.move', 'Move')}
             <input
               type='date'
@@ -179,23 +190,27 @@ function Agenda({ scope }: { scope: string }) {
         <strong aria-live='polite'>
           {first.toDate().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
         </strong>
-        <button
+        <Button
           type='button'
+          variant='ghost'
+          size='icon-xl'
           aria-label={t('calendar.previousMonth', 'Previous month')}
           onClick={() => select(selected.subtract(1, 'month'))}
         >
-          ‹
-        </button>
-        <button type='button' onClick={() => select(dayjs().startOf('day'))}>
+          <ChevronLeft aria-hidden='true' className='h-5 w-5' />
+        </Button>
+        <Button type='button' variant='outline' onClick={() => select(dayjs().startOf('day'))}>
           {t('calendar.today', 'Today')}
-        </button>
-        <button
+        </Button>
+        <Button
           type='button'
+          variant='ghost'
+          size='icon-xl'
           aria-label={t('calendar.nextMonth', 'Next month')}
           onClick={() => select(selected.add(1, 'month'))}
         >
-          ›
-        </button>
+          <ChevronRight aria-hidden='true' className='h-5 w-5' />
+        </Button>
       </header>
       <div
         className='mobile-calendar-days'
@@ -242,29 +257,38 @@ function Agenda({ scope }: { scope: string }) {
       <header>
         <strong aria-live='polite'>{fullDate(selected)}</strong>
         {editable && canUndo && (
-          <button type='button' disabled={saving} onClick={undo}>
+          <Button type='button' variant='ghost' disabled={saving} onClick={undo}>
             {t('button.undo', 'Undo')}
-          </button>
+          </Button>
         )}
         {editable && (
-          <button type='button' disabled={saving} onClick={() => void save()}>
+          <Button type='button' variant='outline' disabled={saving} onClick={() => void save()}>
             {t('calendar.addEvent', 'Add event')}
-          </button>
+          </Button>
         )}
       </header>
-      {loading && <p role='status'>{t('button.loading', 'Loading…')}</p>}
+      {loading && (
+        <div role='status' className='flex items-center justify-center gap-2 py-4 text-sm text-text-secondary'>
+          <Progress aria-hidden='true' variant='primary' />
+          {t('button.loading', 'Loading…')}
+        </div>
+      )}
       {failed && (
-        <p role='alert'>
+        <div role='alert' className='flex items-center justify-between gap-2 py-2 text-sm text-text-error'>
           {t('calendar.loadFailed', 'Some events could not be loaded.')}
-          <button type='button' onClick={retry}>
+          <Button type='button' variant='outline' onClick={retry}>
             {t('button.retry', 'Retry')}
-          </button>
-        </p>
+          </Button>
+        </div>
       )}
       {saveFailed && (
-        <p role='alert'>{t('calendar.saveFailed', 'Could not save the event. Check your access and try again.')}</p>
+        <p role='alert' className='py-2 text-sm text-text-error'>
+          {t('calendar.saveFailed', 'Could not save the event. Check your access and try again.')}
+        </p>
       )}
-      {!loading && !failed && !agenda.length && <p>{t('calendar.noEvents', 'No events')}</p>}
+      {!loading && !failed && !agenda.length && (
+        <p className='py-4 text-center text-sm text-text-secondary'>{t('calendar.noEvents', 'No events')}</p>
+      )}
       <ul>{agenda.map(renderEvent)}</ul>
       {emptyEvents.length > 0 && (
         <>
