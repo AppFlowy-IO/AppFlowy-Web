@@ -1,4 +1,14 @@
-import { type ReactElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  memo,
+  type ReactElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Transforms } from 'slate';
 import { useSlateStatic } from 'slate-react';
@@ -13,9 +23,10 @@ import type { YjsEditor } from '@/application/slate-yjs';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { DatabaseViewLayout, type LinkedDatabaseSource, UIVariant, ViewLayout } from '@/application/types';
 import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
-import { findAncestors } from '@/components/_shared/outline/utils';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { indexViews } from '@/components/database/components/property/relation/relationDatabaseCandidates';
 import { LinkDatabaseContext } from '@/components/database/components/tabs/LinkDatabaseContext';
 import { rowFocus, TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import type { DatabaseNode } from '@/components/editor/editor.type';
@@ -54,6 +65,40 @@ const LINK_LAYOUTS = [
   { value: DatabaseViewLayout.Board, icon: ViewLayout.Board, labelKey: 'board.menuName' },
   { value: DatabaseViewLayout.List, icon: ViewLayout.List, labelKey: 'list.menuName' },
 ] as const;
+
+/** Memoized, so that a search only renders the rows it brings back. */
+const SourceOption = memo(function SourceOption({
+  entry,
+  name,
+  location,
+  disabled,
+  onSelect,
+}: {
+  entry: Entry;
+  name: string;
+  location: string;
+  disabled: boolean;
+  onSelect: (entry: Entry) => void;
+}) {
+  return (
+    <button
+      type='button'
+      disabled={disabled}
+      data-disabled={disabled ? '' : undefined}
+      onClick={() => onSelect(entry)}
+      data-testid='link-source-option'
+      className={cn(dropdownMenuItemVariants(), rowFocus, 'group w-full text-left')}
+    >
+      <DatabaseIcon aria-hidden='true' className='text-icon-primary group-disabled:text-icon-tertiary' />
+      <span className='flex min-w-0 flex-1 flex-col'>
+        <TemplateLabel>{name}</TemplateLabel>
+        {location && (
+          <span className='truncate text-xs text-text-secondary group-disabled:text-text-tertiary'>{location}</span>
+        )}
+      </span>
+    </button>
+  );
+});
 
 export function DatabaseSources({ node, readOnly, children }: Props) {
   const context = useEditorContext();
@@ -106,6 +151,9 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
     };
   }, [editable]);
 
+  // Unlocking the page later must not bring the dialog back on its own.
+  if (open && !editable) setOpen(false);
+
   const linked = getLinkedSources(node.data);
   const seen = new Set([primary, ...linked.map((entry) => entry.database_id)]);
   const active = linked.find((source) => source.database_id === selected);
@@ -125,10 +173,8 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
         if (!cancelled) setCatalog(getDatabaseContainerEntries(databases, { includeStandalone: true }));
       })
       .catch(() => {
-        if (!cancelled) {
-          setCatalog([]);
-          setLoadFailed(true);
-        }
+        // The tabs keep the names they already have.
+        if (!cancelled) setLoadFailed(true);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -220,36 +266,51 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
         setOpen(false);
       }
     } catch {
-      if (live.current) setLinkFailed(true);
+      setLinkFailed(true);
     } finally {
-      if (live.current) setSaving(false);
+      setSaving(false);
     }
   }
 
-  function nameOf(entry: Entry) {
-    return entry.container.name || t('menuAppHeader.defaultNewPageName');
+  const latestAdd = useLatest(add);
+  const choose = useCallback((entry: Entry) => void latestAdd.current(entry), [latestAdd]);
+
+  function nameOf(view: { name: string }) {
+    return view.name || t('menuAppHeader.defaultNewPageName');
   }
 
-  function location(entry: Entry) {
-    const parent = entry.container.parent_view_id;
-    const path = parent && findAncestors(outline?.outline ?? [], parent);
+  // Index the pages once. Searching for each row's parents walks the whole outline again.
+  const pages = useMemo(() => (open ? indexViews(outline?.outline ?? []) : undefined), [open, outline?.outline]);
 
-    return path ? path.map((view) => view.name).join(' / ') : '';
+  function locationOf({ container }: Entry) {
+    const parent = container.parent_view_id && pages?.get(container.parent_view_id);
+
+    return parent ? parent.ancestry.map(nameOf).join(' / ') : '';
   }
 
+  const needle = query.trim().toLowerCase();
   const candidates = catalog.filter(
-    (entry) => !seen.has(entry.databaseId) && nameOf(entry).toLowerCase().includes(query.trim().toLowerCase())
+    (entry) => !seen.has(entry.databaseId) && nameOf(entry.container).toLowerCase().includes(needle)
   );
-  const link = editable
-    ? {
-        viewId: getViewIds(active ?? node.data)[0],
-        open: () => {
-          search('');
-          setLinkFailed(false);
-          setOpen(true);
-        },
-      }
-    : undefined;
+  const activeViewId = getViewIds(active ?? node.data)[0];
+  const link = useMemo(
+    () =>
+      editable
+        ? {
+            viewId: activeViewId,
+            open: () => {
+              search('');
+              setLinkFailed(false);
+              setOpen(true);
+            },
+          }
+        : undefined,
+    [activeViewId, editable]
+  );
+
+  // Every key in the search and every sidebar change renders this component.
+  // The embedded database only has to follow its own source.
+  const database = useMemo(() => children(active), [children, active]);
 
   return (
     <LinkDatabaseContext.Provider value={link}>
@@ -287,7 +348,9 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
                       >
                         <DatabaseIcon aria-hidden='true' className='h-5 w-5 text-icon-primary' />
                         <TemplateLabel>
-                          {available ? nameOf(entry) : t('document.inlineDatabase.source', 'Source') + ' ' + (index + 1)}
+                          {available
+                            ? nameOf(entry.container)
+                            : t('document.inlineDatabase.source', 'Source') + ' ' + (index + 1)}
                         </TemplateLabel>
                       </Button>
                       {available && current === databaseId && navigateToView && (
@@ -323,7 +386,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
           })}
         </div>
       )}
-      {children(active)}
+      {database}
       {editable && removing && (
         <Dialog open onOpenChange={(value) => !value && setRemoving(undefined)}>
           <DialogContent
@@ -438,34 +501,17 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
                   </p>
                 )}
                 {!loading &&
-                  candidates.map((entry) => {
-                    const path = location(entry);
-
-                    return (
-                      <button
-                        type='button'
-                        key={entry.databaseId}
-                        disabled={saving}
-                        data-disabled={saving ? '' : undefined}
-                        onClick={() => void add(entry)}
-                        data-testid='link-source-option'
-                        className={cn(dropdownMenuItemVariants(), rowFocus, 'group w-full text-left')}
-                      >
-                        <DatabaseIcon
-                          aria-hidden='true'
-                          className='text-icon-primary group-disabled:text-icon-tertiary'
-                        />
-                        <span className='flex min-w-0 flex-1 flex-col'>
-                          <TemplateLabel>{nameOf(entry)}</TemplateLabel>
-                          {path && (
-                            <span className='truncate text-xs text-text-secondary group-disabled:text-text-tertiary'>
-                              {path}
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  !loadFailed &&
+                  candidates.map((entry) => (
+                    <SourceOption
+                      key={entry.databaseId}
+                      entry={entry}
+                      name={nameOf(entry.container)}
+                      location={locationOf(entry)}
+                      disabled={saving}
+                      onSelect={choose}
+                    />
+                  ))}
               </div>
             </div>
           </DialogContent>

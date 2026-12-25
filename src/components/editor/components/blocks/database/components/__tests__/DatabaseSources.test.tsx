@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useContext } from 'react';
+import { type ReactNode, useContext, useState } from 'react';
 
 import { BlockType, DatabaseViewLayout, UIVariant } from '@/application/types';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { LinkDatabaseContext } from '@/components/database/components/tabs/LinkDatabaseContext';
 import type { DatabaseNode } from '@/components/editor/editor.type';
 
@@ -22,6 +23,13 @@ jest.mock('@/application/slate-yjs/utils/editor', () => ({ findSlateEntryByBlock
 jest.mock('@/components/app/contexts/AppOutlineContext', () => ({
   AppOutlineContext: jest.requireActual('react').createContext({
     ensureViewVisibleInOutline: () => Promise.resolve([{ view_id: 'launch' }]),
+    outline: [
+      {
+        view_id: 'design',
+        name: 'Design',
+        children: [{ view_id: 'q3', name: '', children: [{ view_id: 'research', name: 'Research', children: [] }] }],
+      },
+    ],
   }),
 }));
 jest.mock('@/application/database-yjs/creation/create-linked-default-view', () => ({
@@ -45,9 +53,6 @@ jest.mock('@/components/editor/EditorContext', () => ({
 }));
 jest.mock('@/components/editor/utils/block-creation-target', () => ({
   captureBlockCreationTarget: () => ({ assertCurrent: jest.fn() }),
-}));
-jest.mock('@/components/_shared/outline/utils', () => ({
-  findAncestors: () => [{ name: 'Design' }, { name: 'Research' }],
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, text?: string) => text ?? key }) }));
 jest.mock('../../hooks/useEmbeddedDatabasePermissions', () => ({
@@ -248,7 +253,7 @@ it('links the chosen database with the chosen layout and closes the dialog', asy
 
   // Linked sources are left out. A name repeated elsewhere is told apart by its location.
   expect(options.map((option) => option.textContent)).toEqual([
-    'Interview notesDesign / Research',
+    'Interview notesDesign / menuAppHeader.defaultNewPageName / Research',
     'menuAppHeader.defaultNewPageName',
   ]);
   fireEvent.click(options[0]);
@@ -354,4 +359,76 @@ it('says when no database matches the search and restores the list when it is cl
   // An unnamed database is found by the name that its row shows.
   fireEvent.change(search, { target: { value: 'defaultnewpage' } });
   expect(dialog.getByTestId('link-source-option').textContent).toBe('menuAppHeader.defaultNewPageName');
+});
+
+it('leaves the embedded database alone while a link is chosen or the sidebar changes', async () => {
+  const rendered = jest.fn();
+  let changeSidebar!: () => void;
+
+  function Sidebar({ children }: { children: ReactNode }) {
+    const [outline, setOutline] = useState([]);
+
+    changeSidebar = () => setOutline([]);
+    return (
+      <AppOutlineContext.Provider value={{ outline, ensureViewVisibleInOutline: () => Promise.resolve(['launch']) }}>
+        {children}
+      </AppOutlineContext.Provider>
+    );
+  }
+
+  function EmbeddedDatabase() {
+    rendered();
+    return <LinkAnother />;
+  }
+
+  render(
+    <Sidebar>
+      <DatabaseSources node={node} readOnly={false}>
+        {() => <EmbeddedDatabase />}
+      </DatabaseSources>
+    </Sidebar>
+  );
+  await screen.findByText('Tasks');
+  rendered.mockClear();
+  act(() => changeSidebar());
+  expect(rendered).not.toHaveBeenCalled();
+
+  const dialog = await reopenLinkDialog();
+
+  await dialog.findAllByTestId('link-source-option');
+  fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'interview' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'board.menuName' }));
+  expect(rendered).not.toHaveBeenCalled();
+});
+
+it('keeps the source names when the list of databases cannot be refreshed', async () => {
+  mockRefresh.mockReset().mockRejectedValue(new Error('offline'));
+  const dialog = await openLinkDialog();
+
+  await dialog.findByRole('alert');
+  expect(screen.getByText('Private tickets')).toBeTruthy();
+  expect(screen.getByText('Tasks')).toBeTruthy();
+});
+
+it('can be used again when the page was locked while it linked a database', async () => {
+  let fail!: (error: Error) => void;
+
+  mockCreate.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+  const result = render(block(false));
+
+  await screen.findByText('Tasks');
+  let dialog = await reopenLinkDialog();
+
+  fireEvent.click((await dialog.findAllByTestId('link-source-option'))[0]);
+  result.rerender(block(true));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async () => fail(new Error('locked')));
+
+  // Unlocking the page does not bring the dialog back on its own.
+  result.rerender(block(false));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  dialog = await reopenLinkDialog();
+  expect((await dialog.findAllByTestId<HTMLButtonElement>('link-source-option'))[0].disabled).toBe(false);
+  fireEvent.click(dialog.getByRole('button', { name: 'button.close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
