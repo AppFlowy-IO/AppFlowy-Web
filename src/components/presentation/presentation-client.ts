@@ -1,13 +1,14 @@
 /** Cloud presentation workflows: request identity, job polling and UI projections. */
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
+import { isGone } from './deletion';
 import { watchSlideProgress } from './job-progress';
 import { DETACH_SLIDE_OBSERVER, forgetSlides, forgetSubmission, pendingSlides, slideLookup, trackSlideSubmission, type PendingSlides } from './pending-slides';
 import { jobFailedMessage, presentationErrorMessage, presentationMessage } from './presentation-errors';
 import { presentationQuotaReason } from './presentation-policy';
 import {
-  artifactToDeck, generationRequest, isMapArtifact, reviewedStyleToStyle, serverOptions, sourceSelections,
-  sourceToSnapshot, styleReference, type GenerateInput,
+  artifactToDeck, generationRequest, isMapArtifact, isTemplate, reviewedStyleToStyle, serverOptions, sourceSelections,
+  sourceToSnapshot, styleReference, withoutTemplate, type GenerateInput,
 } from './server-adapter';
 import {
   cancelJob, downloadExport, getArtifactScene, getJob, getPresentationStatus,
@@ -60,11 +61,18 @@ async function restoreDeckStyle(scope: PresentationScope, deck: SavedDeck, known
   if (!reference) return deck;
   const known = knownStyle?.serverStyle;
 
-  if (knownStyle && known?.reference.id === reference.id && known.reference.version === reference.version && known.templateSlides.length)
+  if (knownStyle && known?.reference.id === reference.id && known.reference.version === reference.version && isTemplate(known))
     return { ...deck, style: knownStyle };
-  const style = reviewedStyleToStyle((await readArtifact<ReviewedStyle>(scope, reference.id, reference.version, signal)).content);
 
-  return { ...deck, style };
+  try {
+    const record = await readArtifact<ReviewedStyle>(scope, reference.id, reference.version, signal);
+
+    return { ...deck, style: reviewedStyleToStyle(record.content, false, record.importWarnings) };
+  } catch (error) {
+    if (aborted(error, signal)) throw error;
+    // The slides are finished and their scene has all that they show. Only the settings need more of the template.
+    return isGone(error) ? { ...deck, style: withoutTemplate(deck.style) } : deck;
+  }
 }
 
 /** The panel closed or the signed-in session ended, so the caller must stop. */
@@ -124,10 +132,11 @@ export async function listStyles(
         try {
           const record = await readArtifact<ReviewedStyle>(scope, item.id, item.version, signal);
 
-          return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', [], record.company ?? item.company);
+          return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', record.importWarnings, record.company ?? item.company);
         } catch (error) {
           if (aborted(error, signal)) throw error;
-          unreadable = true;
+          // Somebody can delete a template after this list was read. Nothing is missing then.
+          if (!isGone(error)) unreadable = true;
           return [];
         }
       }));
@@ -333,21 +342,27 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
 export async function importPresentationTemplate(scope: Pick<PresentationScope, 'workspaceId'>, file: File, signal?: AbortSignal): Promise<PresentationStyle> {
   const candidate = await uploadTemplate(scope, file, signal);
 
-  return reviewedStyleToStyle(candidate.style, candidate.requiresReview, candidate.warnings);
+  return { ...reviewedStyleToStyle(candidate.style, candidate.requiresReview, candidate.warnings), justImported: true };
 }
 
 export async function reviewPresentationStyle(scope: Pick<PresentationScope, 'workspaceId'>, style: PresentationStyle, signal?: AbortSignal, company?: boolean): Promise<PresentationStyle> {
   if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError(presentationMessage('templateInvalid'), 'TEMPLATE_NOT_SAVED', 400);
   const record = await reviewStyle(scope, style.id, style.serverVersion, style.serverStyle, signal, company);
 
-  return reviewedStyleToStyle(record.content, false, style.compatibilityWarnings, record.company ?? style.company);
+  return {
+    ...reviewedStyleToStyle(record.content, false, style.compatibilityWarnings, record.company ?? style.company),
+    justImported: style.justImported,
+  };
 }
 
 export async function analyzePresentationTemplate(scope: Pick<PresentationScope, 'workspaceId'>, style: PresentationStyle, signal?: AbortSignal): Promise<PresentationStyle> {
   if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError(presentationMessage('templateInvalid'), 'TEMPLATE_NOT_SAVED', 400);
   const record = await analyzeTemplate(scope, style.id, style.serverVersion, signal);
 
-  return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', style.compatibilityWarnings, record.company ?? style.company);
+  return {
+    ...reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', style.compatibilityWarnings, record.company ?? style.company),
+    justImported: style.justImported,
+  };
 }
 
 export const reviewPresentationTemplate = reviewPresentationStyle;

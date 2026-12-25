@@ -178,7 +178,12 @@ export interface PresentationStyle {
   logo?: string;
   templateName?: string;
   layoutMapping?: Partial<Record<Layout, string>>;
+  /** The notes of its import. Missing if the server does not send them with a saved template. */
   compatibilityWarnings?: string[];
+  /** Read from its file since the page was opened, so another import would not find more in it. */
+  justImported?: boolean;
+  /** Its template was deleted, so nothing new can be made with it. */
+  templateDeleted?: boolean;
   palette?: string[];
   bodyFont?: string;
   textColor?: string;

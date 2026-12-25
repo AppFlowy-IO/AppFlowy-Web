@@ -16,15 +16,18 @@ import { Label } from '@/components/ui/label';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 
+import DeleteTemplateConfirm from './DeleteTemplateConfirm';
+import { templateWasDeleted } from './deletion';
 import { slideSubmissionTime } from './pending-slides';
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
 import { presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
-import { serverOptions } from './server-adapter';
+import { isUnreadTemplate, serverOptions } from './server-adapter';
 import { slideStages } from './server-contract';
 import { effectiveSlideOptions, instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import SlideProgressMessage from './SlideProgressMessage';
+import TemplatePages from './TemplatePages';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
@@ -36,12 +39,27 @@ type AnalysisRetry = 'template' | 'sources';
 
 const BACKGROUND_HINT_DELAY_MS = 30_000;
 
-/** The colors of a template that can be changed, with the keys of their label and full name. */
+/**
+ * The colors of a template that can be changed, with the keys of their label and full name. Where the content page is a
+ * picture, the picture is the background, and the server keeps the text color that reads on it.
+ */
 const TEMPLATE_COLORS = [
-  { key: 'color', label: 'accent', name: 'accentColor' },
-  { key: 'background', label: 'background', name: 'backgroundColor' },
-  { key: 'textColor', label: 'text', name: 'textColor' },
+  { key: 'color', label: 'accent', name: 'accentColor', onPicture: true },
+  { key: 'background', label: 'background', name: 'backgroundColor', onPicture: false },
+  { key: 'textColor', label: 'text', name: 'textColor', onPicture: false },
 ] as const;
+
+/** The server says this about every file. Any other note names something that the file lost. */
+const GENERAL_NOTES = [
+  'Font files are not embedded; unavailable fonts require a reviewed fallback.',
+  'Imported text is reference content, not evidence for new claims. Review detected tokens, artwork and text slots before saving.',
+];
+
+/** Why a template has no pages. The server says one of them in the notes, and the settings show it below the name. */
+const NO_PAGES_NOTES = [
+  'The pages of this template could not be drawn. New slides will fill its sample slides instead.',
+  'The server was busy and could not draw the pages of this template. New slides will fill its sample slides until you import the file again.',
+];
 
 export default function SlideGenerationSetup({
   props,
@@ -70,7 +88,8 @@ export default function SlideGenerationSetup({
       revision,
       selectedOptions.includeProperties,
       selectedOptions.allowWebSearch,
-      selectedStyle.serverStyle?.reference ?? null,
+      // The assessment of a deck was made for its template, also if that one is deleted now.
+      selectedStyle.serverStyle?.reference ?? selectedStyle.templateDeleted ?? null,
       bundle,
       brief.purpose,
       brief.audience,
@@ -114,6 +133,9 @@ export default function SlideGenerationSetup({
   const [importing, setImporting] = useState(false);
   const [analyzingTemplate, setAnalyzingTemplate] = useState(false);
   const templateRequest = useRef<AbortController>();
+  const templates = useRef<HTMLDivElement>(null);
+  // The saved template that is deleted after a question.
+  const [toDelete, setToDelete] = useState<PresentationStyle>();
   const canImport = props.canImportTemplates ?? canGenerate;
   const controlsId = useId();
   const { remainingSlides } = props;
@@ -138,7 +160,9 @@ export default function SlideGenerationSetup({
   ]);
   const [feedback, setFeedback] = useState<{ key: string; message: string; upgrade: boolean; retry?: AnalysisRetry }>();
   const activeFeedback = feedback && feedback.key === noticeKey(feedback.retry) ? feedback : undefined;
-  const notice = activeFeedback?.message ?? '';
+  // Nothing can be generated before another choice. A job that runs already finishes with the template.
+  const needsOtherTemplate = designMode === 'template' && !!style.templateDeleted && !draft && !importing && !busy;
+  const notice = activeFeedback?.message ?? (needsOtherTemplate ? presentationMessage('templateDeleted') : '');
   const noticeUpgrade = activeFeedback?.upgrade ?? false;
   const setNotice = (message: string, upgrade = false, retry?: AnalysisRetry) =>
     setFeedback(message ? { key: noticeKey(retry), message, upgrade, retry } : undefined);
@@ -186,9 +210,19 @@ export default function SlideGenerationSetup({
   async function analyzeCandidate(candidate: PresentationStyle, signal: AbortSignal) {
     if (!scope || signal.aborted) return;
     setAnalyzingTemplate(true);
-    const analyzed = await analyzePresentationTemplate(scope, candidate, signal);
+    const analyzed = await analyzePresentationTemplate(scope, candidate, signal)
+      .catch((error: unknown) => leaveIfDeleted(candidate, error, signal));
 
     if (!signal.aborted) setDraft(analyzed);
+  }
+
+  /** Everybody can delete a template that is under review here. Then nothing is chosen. */
+  async function leaveIfDeleted(template: PresentationStyle, error: unknown, signal: AbortSignal): Promise<never> {
+    if (!scope || !(await templateWasDeleted(scope, error, template.serverStyle?.reference)) || signal.aborted) throw error;
+    setDraft(undefined);
+    onStyle(AUTOMATIC_STYLE);
+    props.onTemplateDeleted?.(template.id);
+    throw new Error(presentationMessage('templateDeleted'));
   }
 
   const hasSource =
@@ -303,7 +337,7 @@ export default function SlideGenerationSetup({
     setDraft(undefined);
     setNotice('');
     change({ designMode: mode, ...(mode === 'auto' && { layoutPreference: 'auto' }) });
-    if (mode === 'auto' && style.serverStyle) onStyle(AUTOMATIC_STYLE);
+    if (mode === 'auto' && (style.serverStyle || style.templateDeleted)) onStyle(AUTOMATIC_STYLE);
   };
 
   async function analyzeAndGenerate() {
@@ -352,7 +386,11 @@ export default function SlideGenerationSetup({
       // selection carries styling into a new full generation.
       onGenerate({ source, options, style: designMode === 'template' ? style : AUTOMATIC_STYLE });
     } catch (error) {
-      if (!controller.signal.aborted) {
+      const deleted = await templateWasDeleted(scope, error, style.serverStyle?.reference);
+
+      if (controller.signal.aborted) return;
+      if (deleted) props.onTemplateDeleted?.(style.id);
+      else {
         setAssessed(undefined);
         setNotice(error instanceof Error ? error.message : presentationMessage('general'), presentationUpgradeRequired(error), 'sources');
         if (presentationUpgradeRequired(error)) void props.onStatusRefresh?.();
@@ -373,6 +411,19 @@ export default function SlideGenerationSetup({
   };
 
   const review = draft ?? (style.templateName ? style : undefined);
+  // Saving it here would take the slides of the template away.
+  const unread = !draft && isUnreadTemplate(style);
+  const look = review?.serverStyle?.look;
+  const warnings = review?.compatibilityWarnings;
+  const noPages = warnings?.find((note) => NO_PAGES_NOTES.includes(note));
+  const notes = warnings?.filter((note) => note !== noPages) ?? [];
+  const losses = notes.filter((note) => !GENERAL_NOTES.includes(note));
+  // An older server cannot read the pages of a file, so another import would not help. It sends the notes only in the answer
+  // to the upload.
+  const importAgain = !look && !noPages && !!warnings && !review?.justImported;
+  const samples = review?.serverStyle?.templateSlides ?? [];
+  // The server skips a sample slide without a title as well.
+  const sequence = samples.filter(({ title }) => title.trim());
   const needsReview = !!draft || !!review?.requiresReview || review?.reviewed === false;
   const requiresAnalysis = (!!review?.requiresReview || review?.reviewed === false) && !review?.serverStyle?.analysis;
   const analyzeTemplate = canImport && review && requiresAnalysis && !importing
@@ -403,6 +454,28 @@ export default function SlideGenerationSetup({
     });
   };
 
+  function templateDeleted({ id }: PresentationStyle) {
+    setToDelete(undefined);
+    props.onTemplateDeleted?.(id);
+    if (review?.id === id) clearTemplate();
+    // It was chosen, but another one is under review.
+    else if (style.id === id) onStyle(AUTOMATIC_STYLE);
+  }
+
+  const templateHeading = (
+    <div className='ps-inline ps-between'>
+      <strong>{review?.templateName}</strong>
+      <AppTooltip delayDuration={500}>
+        <TooltipTrigger asChild>
+          <Button variant='ghost' size='icon' aria-label={t('presentation.removeTemplate')} onClick={clearTemplate}>
+            <CloseIcon className='h-5 w-5' aria-hidden='true' />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent className='z-[1500]'>{t('presentation.removeTemplate')}</TooltipContent>
+      </AppTooltip>
+    </div>
+  );
+
   return (
     <section className='ps-ppt-setup' aria-label={t('presentation.settings')}>
       <header className='ps-ppt-heading'>
@@ -419,425 +492,419 @@ export default function SlideGenerationSetup({
           </Button>
         )}
       </header>
-      <fieldset className='ps-ppt-setup-body min-w-0' disabled={busy || analysisStage === 'opening'}>
-        <div className='ps-ppt-section-heading ps-ppt-source-heading'>
-          <h2>{t('presentation.sources')}</h2>
-          <AppTooltip>
-            <TooltipTrigger asChild>
-              <Button variant='ghost' size='icon-sm' aria-label={t('presentation.aboutSources')} className='text-icon-secondary'>
-                <InfoIcon className='h-5 w-5' aria-hidden='true' />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side='top' sideOffset={6} className='z-[1500] max-w-[320px] break-normal'>
-              {t('presentation.sourcesHint')}
-            </TooltipContent>
-          </AppTooltip>
-        </div>
-        <div className='ps-ppt-source-card' aria-label={t('presentation.selectedSource')}>
-          <PageIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
-          <strong>{snapshot.title}</strong>
-          <span>{t('presentation.currentPage')}</span>
-        </div>
-        <div className='ps-ppt-section-heading'>
-          <h2>{t('presentation.design')}</h2>
-        </div>
-        <div className='ps-ppt-design-choices' role='group' aria-label={t('presentation.design')}>
-          {(
-            [
-              { id: 'template', label: t('presentation.importTemplate'), Icon: Upload },
-              { id: 'auto', label: t('presentation.aiChoice'), Icon: AIIcon },
-            ] as const
-          ).map(({ id, label, Icon }) => (
-            <Button
-              key={id}
-              variant='outline'
-              className='min-w-0 whitespace-normal py-3'
-              aria-pressed={designMode === id}
-              onClick={() => chooseDesign(id)}
-            >
-              {designMode === id && <Icon className='h-5 w-5' aria-hidden='true' />}
-              {label}
-            </Button>
-          ))}
-        </div>
-        {designMode === 'template' && (
-          <div className='ps-ppt-import'>
-            {!!savedTemplates.length && (
-              <PresentationSettingsDropdown
-                className='mb-3 flex min-w-0 flex-col gap-2'
-                labelClassName='text-sm text-text-primary'
-                label={t('presentation.savedTemplates')}
-                value={savedTemplates.some((item) => item.id === review?.id) ? review!.id : ''}
-                options={[
-                  { value: '', label: t('presentation.newTemplate') },
-                  ...savedTemplates.map((item) => ({
-                    value: item.id,
-                    label: item.requiresReview || item.reviewed === false
-                      ? t('presentation.template.unreviewed', { name: item.name, interpolation: { escapeValue: false } })
-                      : item.name,
-                  })),
-                ]}
-                disabled={importing || busy}
-                onValueChange={(id) => {
-                  const selected = savedTemplates.find((item) => item.id === id);
-
-                  if (!selected) {
-                    clearTemplate();
-                    return;
-                  }
-
-                  cancelTemplateRequest();
-                  setNotice('');
-                  if (selected.requiresReview || selected.reviewed === false) setDraft(selected);
-                  else {
-                    setDraft(undefined);
-                    onStyle(selected);
-                  }
-                }}
-              />
-            )}
-            {!review && (
-              <label className={`ps-ppt-upload ${importing ? 'ps-disabled' : ''}`}>
-                <Upload className='h-5 w-5 text-icon-secondary' aria-hidden='true' />
-                <strong>
-                  {importing ? t('presentation.reading') : t('presentation.upload')}
-                </strong>
-                <span>{templateUploadHint(maxTemplateBytes)}</span>
-                <input
-                  aria-label={t('presentation.importLabel')}
-                  type='file'
-                  accept='.pptx,.potx'
-                  disabled={importing || !scope || !canImport}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-
-                    e.target.value = '';
-                    if (!file || !scope) return;
-                    if (maxTemplateBytes !== null && file.size > maxTemplateBytes) {
-                      setNotice(templateUploadSizeMessage(maxTemplateBytes), props.isPro === false);
-                      return;
-                    }
-
-                    void runTemplateRequest(async (signal) => {
-                      const candidate = await importPresentationTemplate(scope, file, signal);
-
-                      if (!signal.aborted) setDraft(candidate);
-                      await analyzeCandidate(candidate, signal);
-                    });
-                  }}
-                />
-              </label>
-            )}
-            {!review && (
-              <p className='ps-muted'>
-                {t('presentation.importHint')}
-              </p>
-            )}
-            {review && (
-              <div className='ps-ppt-template-review'>
-                <div className='ps-inline ps-between'>
-                  <strong>{review.templateName}</strong>
-                  <AppTooltip delayDuration={500}>
-                    <TooltipTrigger asChild>
-                      <Button variant='ghost' size='icon' aria-label={t('presentation.removeTemplate')} onClick={clearTemplate}>
-                        <CloseIcon className='h-5 w-5' aria-hidden='true' />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent className='z-[1500]'>{t('presentation.removeTemplate')}</TooltipContent>
-                  </AppTooltip>
-                </div>
-                <p className='ps-muted'>
-                  {t('presentation.template.layouts', { count: review.serverStyle?.templateSlides.length ?? 0 })}
-                </p>
-                {analyzingTemplate && <p role='status' className='ps-muted'>{t('presentation.template.analyzing')}</p>}
-                {review.serverStyle?.analysis && (
-                  <div className='flex flex-col gap-1 text-sm text-text-secondary' aria-label={t('presentation.template.analysis')}>
-                    <strong>{t('presentation.template.analysis')}</strong>
-                    <p>{review.serverStyle.analysis.description}</p>
-                    <details>
-                      <summary>{t('presentation.template.guidance')}</summary>
-                      <p>{review.serverStyle.analysis.guidelines}</p>
-                      </details>
-                  </div>
-                )}
-                {analyzeTemplate && (
-                  <Button variant='outline' className='self-start' onClick={analyzeTemplate}>
-                    {t('presentation.template.analyze')}
-                  </Button>
-                )}
-                <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
-                  {t('presentation.template.name')}
-                  <Input
-                    className='w-full font-normal'
-                    aria-label={t('presentation.template.name')}
-                    value={review.name}
-                    maxLength={80}
-                    disabled={importing}
-                    onChange={(event) => updateReview({ name: event.target.value, templateName: event.target.value })}
-                  />
-                </Label>
-                <div className='ps-ppt-detected-colors'>
-                  {review.palette?.map((color, i) => (
-                    <span key={`${color}-${i}`} style={{ background: color }} title={color} />
-                  ))}
-                </div>
-                <div className='ps-ppt-theme-fields'>
-                  {TEMPLATE_COLORS.map(({ key, label, name }) => (
-                    <label key={key}>
-                      {t(`presentation.template.${label}`)}
-                      <input
-                        aria-label={t(`presentation.template.${name}`)}
-                        type='color'
-                        disabled={importing}
-                        value={review[key] ?? '#20242B'}
-                        onChange={(e) => updateReview({ [key]: e.target.value })}
-                      />
-                    </label>
-                  ))}
-                </div>
-                <div className='grid grid-cols-2 gap-3'>
-                  <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
-                    {t('presentation.template.headingFont')}
-                    <Input
-                      className='w-full font-normal'
-                      aria-label={t('presentation.template.headingFontName')}
-                      disabled={importing}
-                      value={review.font}
-                      onChange={(e) =>
-                        updateReview({
-                          font: e.target.value,
-                          templateSlides: review.templateSlides?.map((s) => ({
-                            ...s,
-                            elements: s.elements.map((el) =>
-                              el.type === 'text' && el.role === 'title' ? { ...el, font: e.target.value } : el
-                            ),
-                          })),
-                        })
-                      }
-                    />
-                  </Label>
-                  <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
-                    {t('presentation.template.bodyFont')}
-                    <Input
-                      className='w-full font-normal'
-                      aria-label={t('presentation.template.bodyFontName')}
-                      disabled={importing}
-                      value={review.bodyFont ?? review.font}
-                      onChange={(e) =>
-                        updateReview({
-                          bodyFont: e.target.value,
-                          templateSlides: review.templateSlides?.map((s) => ({
-                            ...s,
-                            elements: s.elements.map((el) =>
-                              el.type === 'text' && el.role !== 'title' ? { ...el, font: e.target.value } : el
-                            ),
-                          })),
-                        })
-                      }
-                    />
-                  </Label>
-                </div>
-                <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
-                  <input
-                    className='peer sr-only'
-                    type='checkbox'
-                    checked={options.templateReuse !== 'style-only'}
-                    onChange={(e) => change({ templateReuse: e.target.checked ? 'auto' : 'style-only' })}
-                  />
-                  <CheckboxIndicator
-                    checked={options.templateReuse !== 'style-only'}
-                    className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
-                  />
-                  {t('presentation.template.reuse')}
-                </Label>
-                {review.templateSlides?.length ? (
-                  <details>
-                    <summary>{t('presentation.template.sequence')}</summary>
-                    <ol>
-                      {review.templateSlides.map((s) => (
-                        <li key={s.id}>{s.title}</li>
-                      ))}
-                    </ol>
-                    </details>
-                ) : null}
-                {!!review.compatibilityWarnings?.length && (
-                  <details>
-                    <summary>{t('presentation.template.notes')}</summary>
-                    {review.compatibilityWarnings.map((w) => (
-                      <p key={w}>{w}</p>
-                    ))}
-                    </details>
-                )}
-                {needsReview && (
-                  <Button
-                    className='self-start'
-                    disabled={!canImport || importing || !review.name.trim() || requiresAnalysis}
-                    onClick={() => {
-                      if (!scope) return;
-                      if (review.company && props.companyStyles === false) {
-                        setNotice(presentationMessage('companyStyleNeedsPro'), true);
-                        return;
-                      }
-
-                      void runTemplateRequest(async (signal) => {
-                        const selected = await reviewPresentationTemplate(scope, review, signal);
-
-                        if (signal.aborted) return;
-                        onStyle(selected);
-                        setDraft(undefined);
-                        setNotice('');
-                      });
-                    }}
-                  >
-                    {t('presentation.template.use')}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-        {purposeQuestion && (
-          <Label className='mt-4 flex-col items-stretch gap-2 text-sm text-text-primary'>
-            {purposeQuestion.question}
-            <Input
-              className='w-full font-normal'
-              aria-label={t('presentation.purpose')}
-              placeholder={t('presentation.purposeExample')}
-              value={options.purpose ?? ''}
-              onChange={(e) => change({ purpose: e.target.value })}
-            />
-          </Label>
-        )}
-        <section className='ps-ppt-instructions-section' aria-labelledby={`${controlsId}-instructions-heading`}>
-          <div className='ps-ppt-section-heading'>
-            <h2 id={`${controlsId}-instructions-heading`}>{t('presentation.instructions')}</h2>
-            <span>{t('presentation.optional')}</span>
+      <div className='ps-ppt-setup-body'>
+        <fieldset className='min-w-0' disabled={busy || analysisStage === 'opening'}>
+          <div className='ps-ppt-section-heading ps-ppt-source-heading'>
+            <h2>{t('presentation.sources')}</h2>
             <AppTooltip>
               <TooltipTrigger asChild>
-                <Button
-                  variant='ghost'
-                  size='icon-sm'
-                  aria-label={t('presentation.aboutInstructions')}
-                  className='text-icon-secondary'
-                >
+                <Button variant='ghost' size='icon-sm' aria-label={t('presentation.aboutSources')} className='text-icon-secondary'>
                   <InfoIcon className='h-5 w-5' aria-hidden='true' />
                 </Button>
               </TooltipTrigger>
               <TooltipContent side='top' sideOffset={6} className='z-[1500] max-w-[320px] break-normal'>
-                {designMode === 'template' ? t('presentation.templateInstructionsHint') : t('presentation.instructionsHint')}
+                {t('presentation.sourcesHint')}
               </TooltipContent>
             </AppTooltip>
-            <span id={`${controlsId}-instruction-count`} className='ml-auto whitespace-nowrap tabular-nums'>
-              {instructionCount.toLocaleString(i18n.resolvedLanguage)} / {instructionLimitLabel}
-              <span className='sr-only'> {t('presentation.characters')}</span>
-            </span>
           </div>
-          <textarea
-            className='ps-ppt-instructions'
-            aria-label={t('presentation.instructions')}
-            aria-describedby={`${controlsId}-instruction-count`}
-            aria-invalid={instructionsTooLong}
-            rows={3}
-            placeholder={
-              designMode === 'template' ? t('presentation.templateInstructionsExample') : t('presentation.instructionsExample')
-            }
-            value={presetOptions.instructions}
-            onChange={(e) => changeInstructions(e.currentTarget)}
-          />
-          {instructionsTooLong && (
-            <p className='mt-1 text-xs text-text-error' role='alert'>
-              {t('presentation.instructionsTooLong', { limit: instructionLimitLabel })}
-            </p>
-          )}
-          <details className='ps-ppt-advanced'>
-            <summary>
-              <ChevronIcon className='h-5 w-5 text-icon-secondary' aria-hidden='true' />
-              {t('presentation.moreSettings')}
-            </summary>
-            <div className='ps-ppt-presets' role='group' aria-label={t('presentation.presets')}>
-              <PresentationSettingsDropdown
-                label={t('presentation.audience')}
-                labelClassName='text-sm font-medium leading-5 text-text-primary'
-                value={presetOptions.audience || 'Auto'}
-                options={(['Auto', 'Executives', 'Team', 'Clients', 'General'] as const).map((value) => ({
-                  value,
-                  label: value === 'Auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
-                }))}
-                onValueChange={(audience) => changePreset({ audience })}
-              />
-              <PresentationSettingsDropdown
-                label={t('presentation.tone')}
-                labelClassName='text-sm font-medium leading-5 text-text-primary'
-                value={presetOptions.tone ?? 'auto'}
-                options={SLIDE_TONES.map((value) => ({
-                  value,
-                  label: value === 'auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
-                }))}
-                onValueChange={(tone) => changePreset({ tone: tone as typeof options.tone })}
-              />
-              <PresentationSettingsDropdown
-                label={t('presentation.density')}
-                labelClassName='text-sm font-medium leading-5 text-text-primary'
-                value={presetOptions.contentDensity ?? 'auto'}
-                options={SLIDE_DENSITIES.map((value) => ({
-                  value,
-                  label: value === 'auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
-                }))}
-                onValueChange={(contentDensity) =>
-                  changePreset({ contentDensity: contentDensity as typeof options.contentDensity })
-                }
-              />
-            </div>
-          </details>
-        </section>
-        {snapshot.kind === 'row' && (
-          <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
-            <input
-              className='peer sr-only'
-              type='checkbox'
-              checked={options.includeProperties}
-              onChange={(e) => change({ includeProperties: e.target.checked })}
-            />
-            <CheckboxIndicator
-              checked={options.includeProperties}
-              className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
-            />
-            {t('presentation.properties')}
-          </Label>
-        )}
-        {!allowancePaywall && limitMessage && !openSaved && <Notice>{limitMessage}</Notice>}
-        {requiresUpgrade && (
-          <div
-            role='status'
-            className='mt-2 flex items-start gap-3 rounded-300 border border-border-primary bg-surface-primary p-4 text-sm'
-            data-testid='presentation-upgrade-prompt'
-          >
-            <UpgradeIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
-            <div className='min-w-0 flex-1'>
-              <p className='font-medium text-text-primary'>
-                {allowancePaywall ? t('presentation.limit') : t('presentation.upgradeRequired')}
-              </p>
-              <p className='mt-1 text-text-secondary'>{allowancePaywall ?? notice}</p>
-            </div>
+          <div className='ps-ppt-source-card' aria-label={t('presentation.selectedSource')}>
+            <PageIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
+            <strong>{snapshot.title}</strong>
+            <span>{t('presentation.currentPage')}</span>
           </div>
-        )}
-        {props.reuse?.error && (
-          <Notice>
-            {props.reuse.error} <Button variant='link' size='sm' className='p-0' onClick={props.reuse.onRetry}>{t('presentation.retry')}</Button>
-          </Notice>
-        )}
+          <div className='ps-ppt-section-heading'>
+            <h2>{t('presentation.design')}</h2>
+          </div>
+          <div className='ps-ppt-design-choices' role='group' aria-label={t('presentation.design')}>
+            {(
+              [
+                { id: 'template', label: t('presentation.importTemplate'), Icon: Upload },
+                { id: 'auto', label: t('presentation.aiChoice'), Icon: AIIcon },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <Button
+                key={id}
+                variant='outline'
+                className='min-w-0 whitespace-normal py-3'
+                aria-pressed={designMode === id}
+                onClick={() => chooseDesign(id)}
+              >
+                {designMode === id && <Icon className='h-5 w-5' aria-hidden='true' />}
+                {label}
+              </Button>
+            ))}
+          </div>
+          {designMode === 'template' && (
+            <div ref={templates} className='ps-ppt-import'>
+              {!!savedTemplates.length && (
+                <PresentationSettingsDropdown
+                  className='mb-3 flex min-w-0 flex-col gap-2'
+                  labelClassName='text-sm text-text-primary'
+                  label={t('presentation.savedTemplates')}
+                  value={savedTemplates.some((item) => item.id === review?.id) ? review!.id : ''}
+                  options={[
+                    { value: '', label: t('presentation.newTemplate') },
+                    ...savedTemplates.map((item) => ({
+                      value: item.id,
+                      label: item.requiresReview || item.reviewed === false
+                        ? t('presentation.template.unreviewed', { name: item.name, interpolation: { escapeValue: false } })
+                        : item.name,
+                      deletion: canImport ? {
+                        label: t('presentation.template.delete', { name: item.name, interpolation: { escapeValue: false } }),
+                        onSelect: () => setToDelete(item),
+                      } : undefined,
+                    })),
+                  ]}
+                  disabled={importing || busy}
+                  onValueChange={(id) => {
+                    const selected = savedTemplates.find((item) => item.id === id);
 
-        {notice && !openSaved && !requiresUpgrade && (
-          <Notice>
-            {notice}{' '}
-            {retryAnalysis && (
-              <Button variant='link' size='sm' className='p-0' onClick={retryAnalysis}>{t('presentation.retryAnalysis')}</Button>
+                    if (!selected) {
+                      clearTemplate();
+                      return;
+                    }
+
+                    cancelTemplateRequest();
+                    setNotice('');
+                    if (selected.requiresReview || selected.reviewed === false) setDraft(selected);
+                    else {
+                      setDraft(undefined);
+                      onStyle(selected);
+                    }
+                  }}
+                />
+              )}
+              {!review && (
+                <label className={`ps-ppt-upload ${importing ? 'ps-disabled' : ''}`}>
+                  <Upload className='h-5 w-5 text-icon-secondary' aria-hidden='true' />
+                  <strong>
+                    {importing ? t('presentation.reading') : t('presentation.upload')}
+                  </strong>
+                  <span>{templateUploadHint(maxTemplateBytes)}</span>
+                  <input
+                    aria-label={t('presentation.importLabel')}
+                    type='file'
+                    accept='.pptx,.potx'
+                    disabled={importing || !scope || !canImport}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+
+                      e.target.value = '';
+                      if (!file || !scope) return;
+                      if (maxTemplateBytes !== null && file.size > maxTemplateBytes) {
+                        setNotice(templateUploadSizeMessage(maxTemplateBytes), props.isPro === false);
+                        return;
+                      }
+
+                      void runTemplateRequest(async (signal) => {
+                        const candidate = await importPresentationTemplate(scope, file, signal);
+
+                        if (!signal.aborted) setDraft(candidate);
+                        await analyzeCandidate(candidate, signal);
+                      });
+                    }}
+                  />
+                </label>
+              )}
+              {!review && (
+                <p className='ps-muted'>
+                  {t('presentation.importHint')}
+                </p>
+              )}
+              {unread && <div className='ps-ppt-template-review'>{templateHeading}</div>}
+              {review && !unread && (
+                <div key={review.id} className='ps-ppt-template-review'>
+                  {templateHeading}
+                  <p className='ps-muted'>
+                    {noPages ?? (look ? t('presentation.template.pages')
+                      : t('presentation.template.layouts', { count: samples.length }))}
+                    {importAgain && <span className='mt-1 block'>{t('presentation.template.importAgain')}</span>}
+                  </p>
+                  {look && scope && review.serverStyle && (
+                    <TemplatePages
+                      workspaceId={scope.workspaceId}
+                      reference={review.serverStyle.reference}
+                      look={look}
+                      background={review.background}
+                    />
+                  )}
+                  {analyzingTemplate && <p role='status' className='ps-muted'>{t('presentation.template.analyzing')}</p>}
+                  {review.serverStyle?.analysis && (
+                    <div className='flex flex-col gap-1 text-sm text-text-secondary' aria-label={t('presentation.template.analysis')}>
+                      <strong>{t('presentation.template.analysis')}</strong>
+                      <p>{review.serverStyle.analysis.description}</p>
+                      <details>
+                        <summary>{t('presentation.template.guidance')}</summary>
+                        <p>{review.serverStyle.analysis.guidelines}</p>
+                        </details>
+                    </div>
+                  )}
+                  {analyzeTemplate && (
+                    <Button variant='outline' className='self-start' onClick={analyzeTemplate}>
+                      {t('presentation.template.analyze')}
+                    </Button>
+                  )}
+                  <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
+                    {t('presentation.template.name')}
+                    <Input
+                      className='w-full font-normal'
+                      aria-label={t('presentation.template.name')}
+                      value={review.name}
+                      maxLength={80}
+                      disabled={importing}
+                      onChange={(event) => updateReview({ name: event.target.value, templateName: event.target.value })}
+                    />
+                  </Label>
+                  <div className='ps-ppt-detected-colors'>
+                    {review.palette?.map((color, i) => (
+                      <span key={`${color}-${i}`} style={{ background: color }} title={color} />
+                    ))}
+                  </div>
+                  <div className='ps-ppt-theme-fields'>
+                    {TEMPLATE_COLORS.filter(({ onPicture }) => onPicture || !look?.content.art).map(({ key, label, name }) => (
+                      <label key={key}>
+                        {t(`presentation.template.${label}`)}
+                        <input
+                          aria-label={t(`presentation.template.${name}`)}
+                          type='color'
+                          disabled={importing}
+                          value={review[key]}
+                          onChange={(e) => updateReview({ [key]: e.target.value })}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className='grid grid-cols-2 gap-3'>
+                    <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
+                      {t('presentation.template.headingFont')}
+                      <Input
+                        className='w-full font-normal'
+                        aria-label={t('presentation.template.headingFontName')}
+                        disabled={importing}
+                        value={review.font}
+                        onChange={(e) => updateReview({ font: e.target.value })}
+                      />
+                    </Label>
+                    <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
+                      {t('presentation.template.bodyFont')}
+                      <Input
+                        className='w-full font-normal'
+                        aria-label={t('presentation.template.bodyFontName')}
+                        disabled={importing}
+                        value={review.bodyFont ?? review.font}
+                        onChange={(e) => updateReview({ bodyFont: e.target.value })}
+                      />
+                    </Label>
+                  </div>
+                  {!!samples.length && (
+                    <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
+                      <input
+                        className='peer sr-only'
+                        type='checkbox'
+                        checked={options.templateReuse !== 'style-only'}
+                        onChange={(e) => change({ templateReuse: e.target.checked ? 'auto' : 'style-only' })}
+                      />
+                      <CheckboxIndicator
+                        checked={options.templateReuse !== 'style-only'}
+                        className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
+                      />
+                      {t('presentation.template.reuse')}
+                    </Label>
+                  )}
+                  {!!sequence.length && (
+                    <details>
+                      <summary>{t('presentation.template.sequence')}</summary>
+                      <ol>
+                        {sequence.map(({ id, title }) => (
+                          <li key={id}>{title}</li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
+                  {!!notes.length && (
+                    <details open={!!review.requiresReview && !!losses.length}>
+                      <summary>{t('presentation.template.notes')}</summary>
+                      <ul>
+                        {[...losses, ...GENERAL_NOTES.filter((note) => notes.includes(note))].map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  {needsReview && (
+                    <Button
+                      className='self-start'
+                      disabled={!canImport || importing || !review.name.trim() || requiresAnalysis}
+                      onClick={() => {
+                        if (!scope) return;
+                        if (review.company && props.companyStyles === false) {
+                          setNotice(presentationMessage('companyStyleNeedsPro'), true);
+                          return;
+                        }
+
+                        void runTemplateRequest(async (signal) => {
+                          const selected = await reviewPresentationTemplate(scope, review, signal)
+                            .catch((error: unknown) => leaveIfDeleted(review, error, signal));
+
+                          if (signal.aborted) return;
+                          onStyle(selected);
+                          setDraft(undefined);
+                          setNotice('');
+                        });
+                      }}
+                    >
+                      {t('presentation.template.use')}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {purposeQuestion && (
+            <Label className='mt-4 flex-col items-stretch gap-2 text-sm text-text-primary'>
+              {purposeQuestion.question}
+              <Input
+                className='w-full font-normal'
+                aria-label={t('presentation.purpose')}
+                placeholder={t('presentation.purposeExample')}
+                value={options.purpose ?? ''}
+                onChange={(e) => change({ purpose: e.target.value })}
+              />
+            </Label>
+          )}
+          <section className='ps-ppt-instructions-section' aria-labelledby={`${controlsId}-instructions-heading`}>
+            <div className='ps-ppt-section-heading'>
+              <h2 id={`${controlsId}-instructions-heading`}>{t('presentation.instructions')}</h2>
+              <span>{t('presentation.optional')}</span>
+              <AppTooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant='ghost'
+                    size='icon-sm'
+                    aria-label={t('presentation.aboutInstructions')}
+                    className='text-icon-secondary'
+                  >
+                    <InfoIcon className='h-5 w-5' aria-hidden='true' />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side='top' sideOffset={6} className='z-[1500] max-w-[320px] break-normal'>
+                  {designMode === 'template' ? t('presentation.templateInstructionsHint') : t('presentation.instructionsHint')}
+                </TooltipContent>
+              </AppTooltip>
+              <span id={`${controlsId}-instruction-count`} className='ml-auto whitespace-nowrap tabular-nums'>
+                {instructionCount.toLocaleString(i18n.resolvedLanguage)} / {instructionLimitLabel}
+                <span className='sr-only'> {t('presentation.characters')}</span>
+              </span>
+            </div>
+            <textarea
+              className='ps-ppt-instructions'
+              aria-label={t('presentation.instructions')}
+              aria-describedby={`${controlsId}-instruction-count`}
+              aria-invalid={instructionsTooLong}
+              rows={3}
+              placeholder={
+                designMode === 'template' ? t('presentation.templateInstructionsExample') : t('presentation.instructionsExample')
+              }
+              value={presetOptions.instructions}
+              onChange={(e) => changeInstructions(e.currentTarget)}
+            />
+            {instructionsTooLong && (
+              <p className='mt-1 text-xs text-text-error' role='alert'>
+                {t('presentation.instructionsTooLong', { limit: instructionLimitLabel })}
+              </p>
             )}
-          </Notice>
-        )}
-        {!busy && !hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
-      </fieldset>
+            <details className='ps-ppt-advanced'>
+              <summary>
+                <ChevronIcon className='h-5 w-5 text-icon-secondary' aria-hidden='true' />
+                {t('presentation.moreSettings')}
+              </summary>
+              <div className='ps-ppt-presets' role='group' aria-label={t('presentation.presets')}>
+                <PresentationSettingsDropdown
+                  label={t('presentation.audience')}
+                  labelClassName='text-sm font-medium leading-5 text-text-primary'
+                  value={presetOptions.audience || 'Auto'}
+                  options={(['Auto', 'Executives', 'Team', 'Clients', 'General'] as const).map((value) => ({
+                    value,
+                    label: value === 'Auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
+                  }))}
+                  onValueChange={(audience) => changePreset({ audience })}
+                />
+                <PresentationSettingsDropdown
+                  label={t('presentation.tone')}
+                  labelClassName='text-sm font-medium leading-5 text-text-primary'
+                  value={presetOptions.tone ?? 'auto'}
+                  options={SLIDE_TONES.map((value) => ({
+                    value,
+                    label: value === 'auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
+                  }))}
+                  onValueChange={(tone) => changePreset({ tone: tone as typeof options.tone })}
+                />
+                <PresentationSettingsDropdown
+                  label={t('presentation.density')}
+                  labelClassName='text-sm font-medium leading-5 text-text-primary'
+                  value={presetOptions.contentDensity ?? 'auto'}
+                  options={SLIDE_DENSITIES.map((value) => ({
+                    value,
+                    label: value === 'auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
+                  }))}
+                  onValueChange={(contentDensity) =>
+                    changePreset({ contentDensity: contentDensity as typeof options.contentDensity })
+                  }
+                />
+              </div>
+            </details>
+          </section>
+          {snapshot.kind === 'row' && (
+            <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
+              <input
+                className='peer sr-only'
+                type='checkbox'
+                checked={options.includeProperties}
+                onChange={(e) => change({ includeProperties: e.target.checked })}
+              />
+              <CheckboxIndicator
+                checked={options.includeProperties}
+                className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
+              />
+              {t('presentation.properties')}
+            </Label>
+          )}
+        </fieldset>
+      </div>
       <footer className='ps-ppt-setup-footer'>
+        {/* Beside the buttons that they are about, so that nobody has to scroll to learn why nothing happens. */}
+        <div className='flex min-w-0 basis-full flex-col gap-3 empty:hidden'>
+          {!allowancePaywall && limitMessage && !openSaved && <Notice>{limitMessage}</Notice>}
+          {requiresUpgrade && (
+            <div
+              role='status'
+              className='flex items-start gap-3 rounded-300 border border-border-primary bg-surface-primary p-4 text-sm'
+              data-testid='presentation-upgrade-prompt'
+            >
+              <UpgradeIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
+              <div className='min-w-0 flex-1'>
+                <p className='font-medium text-text-primary'>
+                  {allowancePaywall ? t('presentation.limit') : t('presentation.upgradeRequired')}
+                </p>
+                <p className='mt-1 text-text-secondary'>{allowancePaywall ?? notice}</p>
+              </div>
+            </div>
+          )}
+          {props.reuse?.error && (
+            <Notice>
+              {props.reuse.error} <Button variant='link' size='sm' className='p-0' onClick={props.reuse.onRetry}>{t('presentation.retry')}</Button>
+            </Notice>
+          )}
+          {notice && !openSaved && !requiresUpgrade && (
+            <Notice>
+              {notice}{' '}
+              {retryAnalysis && (
+                <Button variant='link' size='sm' className='p-0' onClick={retryAnalysis}>{t('presentation.retryAnalysis')}</Button>
+              )}
+            </Notice>
+          )}
+          {!busy && !hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
+        </div>
         {submitting && (
           <div className='ps-ppt-setup-progress'>
             <span
@@ -875,6 +942,17 @@ export default function SlideGenerationSetup({
             : t('presentation.generate')}
         </Button>
       </footer>
+      {toDelete && scope && (
+        <DeleteTemplateConfirm
+          scope={scope}
+          template={toDelete}
+          container={templates.current?.closest('[role="dialog"]')}
+          onDeleted={() => templateDeleted(toDelete)}
+          onClose={() => setToDelete(undefined)}
+          // The list, or the upload after the last template is gone.
+          onCloseAutoFocus={() => templates.current?.querySelector<HTMLElement>('button, input')?.focus()}
+        />
+      )}
     </section>
   );
 }

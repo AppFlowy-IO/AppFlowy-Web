@@ -21,12 +21,13 @@ import { getArtifactAsset, getArtifactScene } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
 import { sceneFontRevision, subscribeToSceneFonts } from './scene-fonts';
 import { registerSceneTable } from './scene-tables';
-import { savedDeckScene } from './server-scene';
+import { isScenePicture, savedDeckScene } from './server-scene';
 
 import type { PresentationScope } from './server-contract';
 import type { DeckScene, SceneElement } from './server-scene';
 import type { SavedDeck } from './types';
 
+type ScenePicture = Extract<SceneElement, { kind: 'image' }>;
 type SceneState = {
   key: string;
   scene?: DeckScene;
@@ -36,6 +37,9 @@ type SceneState = {
 const SceneContext = createContext<SceneState | undefined>(undefined);
 const assetKey = (id: string, revision: string) => `${id}:${revision}`;
 const rgb = (color: string) => (/^#?[0-9a-f]{6}$/i.test(color) ? `#${color.replace(/^#/, '')}` : 'transparent');
+const isPicture = (element: SceneElement): element is ScenePicture => element.kind === 'image';
+/** The page of a template that a slide stands on: its background, logo and decoration in one picture, and no content. */
+const isTemplatePage = (picture: ScenePicture) => picture.id === 'template-page';
 const supported = (scene: DeckScene) => scene.schemaVersion === 1 && scene.width === 1280 && scene.height === 720;
 
 /** Each asset revision notifies only its mounted image copies, leaving scene geometry stable. */
@@ -102,13 +106,12 @@ export function ServerSlideSceneProvider({
 
         if (controller.signal.aborted) return;
         if (!supported(scene)) throw new Error(presentationMessage('madeByNewerVersion'));
-        const assets = new Map<string, Extract<SceneElement, { kind: 'image' }>>();
+        const pictures = scene.slides.flatMap((slide) => slide.elements.filter(isPicture));
+        const assets = new Map<string, ScenePicture>();
 
-        scene.slides.forEach((slide) =>
-          slide.elements.forEach((element) => {
-            if (element.kind === 'image') assets.set(assetKey(element.asset_id, element.revision), element);
-          })
-        );
+        // The pages of a template come first, because one of them is behind every slide.
+        for (const picture of [...pictures.filter(isTemplatePage), ...pictures])
+          assets.set(assetKey(picture.asset_id, picture.revision), picture);
         // Scene context changes only when the scene changes; images publish to their own subscribers.
         setState((current) =>
           current.key === key && current.scene === scene && current.images === images && !current.error
@@ -132,7 +135,7 @@ export function ServerSlideSceneProvider({
               );
 
               if (controller.signal.aborted) return;
-              if (!['image/png', 'image/jpeg'].includes(blob.type)) throw new Error('Unsupported presentation image.');
+              if (!isScenePicture(blob)) throw new Error('Unsupported presentation image.');
               images.publish(id, URL.createObjectURL(blob));
             } catch {
               if (controller.signal.aborted) return;
@@ -185,7 +188,7 @@ function SceneImage({
   images,
   unavailable,
 }: {
-  element: Extract<SceneElement, { kind: 'image' }>;
+  element: ScenePicture;
   box: CSSProperties;
   images: SceneState['images'];
   unavailable: string;
@@ -194,6 +197,9 @@ function SceneImage({
   const subscribe = useCallback((listener: () => void) => images.subscribe(id, listener), [images, id]);
   const read = useCallback(() => images.read(id), [images, id]);
   const src = useSyncExternalStore(subscribe, read, () => undefined);
+
+  // Without it the slide has the plain color of the page, on which its words read as well.
+  if (isTemplatePage(element)) return src ? <img alt='' draggable={false} src={src} style={box} /> : null;
 
   // Keep the frame in place while this image loads or when it cannot be shown.
   return src ? (
@@ -327,13 +333,35 @@ const shapeClips: Partial<Record<Extract<SceneElement, { kind: 'shape' }>['geome
   up_arrow: 'polygon(25% 100%,75% 100%,75% 40%,100% 40%,50% 0,0 40%,25% 40%)',
   right_arrow: 'polygon(0 25%,65% 25%,65% 0,100% 50%,65% 100%,65% 75%,0 75%)',
   left_arrow: 'polygon(100% 25%,35% 25%,35% 0,0 50%,35% 100%,35% 75%,100% 75%)',
-  right_connector: 'polygon(0 33%,85% 33%,85% 0,100% 50%,85% 100%,85% 67%,0 67%)',
-  down_connector: 'polygon(33% 0,67% 0,67% 85%,100% 85%,50% 100%,0 85%,33% 85%)',
   triangle: 'polygon(0 100%,50% 0,100% 100%)',
   diamond: 'polygon(50% 0,100% 50%,50% 100%,0 50%)',
   chevron: 'polygon(0 0,75% 0,100% 50%,75% 100%,0 100%,25% 50%)',
   hexagon: 'polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)',
 };
+
+/**
+ * A line with an arrowhead, as in the server's pictures and in PowerPoint: the head is three strokes
+ * wide and two long, however long the line is.
+ */
+function connectorClip({ width, height }: SceneElement['bounds'], down: boolean) {
+  const [length, thickness] = down ? [height, width] : [width, height];
+  const stroke = Math.min(thickness / 3, length / 4);
+  const neck = length - 2 * stroke;
+  const corners = [[0, -0.5], [neck, -0.5], [neck, -1.5], [length, 0], [neck, 1.5], [neck, 0.5], [0, 0.5]];
+  const points = corners.map(([along, strokes]) => {
+    const point = [along / length, 0.5 + (strokes * stroke) / thickness].map((share) => `${+(share * 100).toFixed(2)}%`);
+
+    return (down ? point.reverse() : point).join(' ');
+  });
+
+  return `polygon(${points.join(',')})`;
+}
+
+function shapeClip({ geometry, bounds }: Extract<SceneElement, { kind: 'shape' }>) {
+  const isDown = geometry === 'down_connector';
+
+  return isDown || geometry === 'right_connector' ? connectorClip(bounds, isDown) : shapeClips[geometry];
+}
 
 type ChartElement = Extract<SceneElement, { kind: 'chart' }>;
 /** `widest` is the width in em of the longest number, which `print` keeps on one line. */
@@ -533,7 +561,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
                 fontSize: `${(element.size / scene.width) * 100}cqw`,
                 fontWeight: element.bold ? 700 : 400,
                 lineHeight: 1.25,
-                textAlign: 'left',
+                textAlign: element.align ?? 'left',
                 whiteSpace: 'pre-wrap',
                 overflowWrap: 'anywhere',
                 letterSpacing: 0,
@@ -550,7 +578,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
               style={{
                 ...box,
                 background: rgb(element.fill),
-                clipPath: shapeClips[element.geometry],
+                clipPath: shapeClip(element),
                 border: `1px solid ${rgb(element.line)}`,
                 borderRadius:
                   element.geometry === 'ellipse' ? '50%' : element.geometry === 'rounded_rectangle' ? '1cqw' : 0,

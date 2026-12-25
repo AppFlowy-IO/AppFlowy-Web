@@ -11,7 +11,7 @@ import { templateUploadSizeMessage } from './presentation-policy';
 import type {
   Artifact, ArtifactPage, AssessmentInput, AssessmentResponse, DeckFeedback, GenerationRequest, JobStatus,
   MindMapStyle, PresentationScope, PresentationSession, PresentationStatus, ReviewedStyle,
-  ServerSlidePlan, SlideHistoryPage, SourceEnvelope, StoredSession, TemplateCandidate, VersionedId,
+  ServerSlidePlan, SlideHistoryPage, SourceEnvelope, StoredSession, TemplateCandidate, TemplatePicture, VersionedId,
 } from './server-contract';
 import type { DeckScene } from './server-scene';
 import type { MindMap } from './types';
@@ -101,6 +101,9 @@ export async function presentationRequest<T>(config: AxiosRequestConfig, operati
   }
 }
 
+/** This client draws slides that the model laid out, also on the pages of a template. A mind map has no slides. */
+const slideParams = (task: GenerationRequest['task']) => task === 'slides' ? { compositeSlides: true } : undefined;
+
 export const getPresentationStatus = (
   scope: WorkspaceScope, signal?: AbortSignal, params?: { sourcePageId: string; slideRequestId?: string }
 ) => presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal, params });
@@ -109,10 +112,10 @@ export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, si
 export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<AssessmentResponse>({
     url: `${base(scope)}/slides/assess`, method: 'POST', data: input,
-    params: input.style ? undefined : { compositeSlides: true }, signal,
+    params: slideParams('slides'), signal,
   });
 export const submitGeneration = (scope: WorkspaceScope, input: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: input.task === 'slides', params: input.task === 'slides' && !input.style ? { compositeSlides: true } : undefined, signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: input.task === 'slides', params: slideParams(input.task), signal });
 export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, signal });
 export const cancelJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
@@ -153,12 +156,18 @@ export const analyzeTemplate = (scope: WorkspaceScope, id: string, expectedVersi
   presentationRequest<Artifact<ReviewedStyle>>({ url: `${base(scope)}/styles/${segment(id)}/analyze`, method: 'POST', data: { expectedVersion }, signal });
 export const getArtifactScene = (scope: WorkspaceScope, id: string, version: number, signal?: AbortSignal) =>
   presentationRequest<DeckScene>({ url: `${base(scope)}/artifacts/${segment(id)}/scene`, params: { version }, signal });
-export async function getArtifactAsset(scope: WorkspaceScope, id: string, version: number, assetId: string, revision: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await presentationRequest<{ data: Blob }>({ url: `${base(scope)}/artifacts/${segment(id)}/assets/${segment(assetId)}`,
-    params: { version, revision }, responseType: 'blob', signal });
+
+async function readPicture(url: string, version: number, revision: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await presentationRequest<{ data: Blob }>({ url, params: { version, revision }, responseType: 'blob', signal });
 
   return response.data;
 }
+
+export const getArtifactAsset = (scope: WorkspaceScope, id: string, version: number, assetId: string, revision: string, signal?: AbortSignal) =>
+  readPicture(`${base(scope)}/artifacts/${segment(id)}/assets/${segment(assetId)}`, version, revision, signal);
+/** A picture that a template names, also before it is reviewed or a deck uses it. An older server answers 404. */
+export const getStyleAsset = (scope: WorkspaceScope, { id, version }: VersionedId, { assetId, revision }: TemplatePicture, signal?: AbortSignal) =>
+  readPicture(`${base(scope)}/styles/${segment(id)}/assets/${segment(assetId)}`, version, revision, signal);
 
 export const getDeckFeedback = (scope: WorkspaceScope, id: string, version: number, signal?: AbortSignal) =>
   presentationRequest<DeckFeedback>({ url: `${base(scope)}/artifacts/${segment(id)}/feedback`, params: { version }, signal });
@@ -175,7 +184,7 @@ export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, reque
   presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');
 
 export const findReusableResult = (scope: WorkspaceScope, request: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, params: request.task === 'slides' && !request.style ? { compositeSlides: true } : undefined, signal });
+  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, params: slideParams(request.task), signal });
 export async function downloadExport(scope: WorkspaceScope, jobId: string, signal?: AbortSignal): Promise<{ blob: Blob; fileName: string }> {
   const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal }, 'export');
   const fileName = /filename="([^"\r\n]+)"/.exec(response.headers['content-disposition'] || '')?.[1] || 'presentation.pptx';

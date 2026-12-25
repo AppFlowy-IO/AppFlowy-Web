@@ -91,22 +91,24 @@ export default function PresentationDialog({
   );
   const [error, setError] = useState('');
   const [setupPopover, setSetupPopover] = useState(false);
-  const { canRead, canWrite, hasLoadedViewActionPermissions } = useViewActionPermissions(view, !!mode, permissionViewId);
-  // An access notification makes the permission report "not loaded" until the server answers
-  // again. Keep presenting a source this dialog already read: only a settled answer changes read
-  // access, so a re-check never tears down the studio, its analysis, or a running generation.
-  const [readableIdentity, setReadableIdentity] = useState<string>();
-  const sourceReadable = hasLoadedViewActionPermissions ? canRead : readableIdentity === identity;
+  const permissions = useViewActionPermissions(view, !!mode, permissionViewId);
+  const { hasLoadedViewActionPermissions } = permissions;
+  // An access notification makes the permission report "not loaded" until the server answers again.
+  // The last answer for this source counts until then, so a re-check never tears down the studio,
+  // its analysis, a template upload, or a running generation. The server checks every request itself.
+  const [answered, setAnswered] = useState<{ identity: string; canRead: boolean; canWrite: boolean }>();
+  const { canRead, canWrite } =
+    !hasLoadedViewActionPermissions && answered?.identity === identity ? answered : permissions;
 
   useEffect(() => {
-    if (hasLoadedViewActionPermissions) setReadableIdentity(canRead ? identity : undefined);
-  }, [hasLoadedViewActionPermissions, canRead, identity]);
+    if (hasLoadedViewActionPermissions) setAnswered({ identity, canRead, canWrite });
+  }, [hasLoadedViewActionPermissions, canRead, canWrite, identity]);
   // Only onUpgrade and canManageStyles are used here; the studio reads presentation status itself.
   const access = usePresentationAccess(false);
 
   const readSource = useCallback(
     async (signal?: AbortSignal): Promise<SourceRead> => {
-      if (!sourceReadable) throw new Error(presentationMessage('pageAccess'));
+      if (!canRead) throw new Error(presentationMessage('pageAccess'));
       if (mode === 'slides') {
         // Open the scene immediately. The studio resolves citations once it knows the saved deck.
         return {
@@ -153,11 +155,11 @@ export default function PresentationDialog({
     },
     // Reader callbacks can change as background database rows load. Only the selected source
     // changes this read; callback churn must not cancel and restart expensive preparation.
-    [sourceReadable, mode, workspaceId, viewId, isRow]
+    [canRead, mode, workspaceId, viewId, isRow]
   );
 
   useEffect(() => {
-    if (!mode || !sourceReadable) return;
+    if (!mode || !canRead) return;
     const controller = new AbortController();
 
     // A refresh for the same identity keeps presenting the previous source until the new one arrives.
@@ -174,7 +176,7 @@ export default function PresentationDialog({
     return () => {
       controller.abort();
     };
-  }, [mode, sourceReadable, identity, readSource]);
+  }, [mode, canRead, identity, readSource]);
 
   function close() {
     onClose();
@@ -257,7 +259,7 @@ export default function PresentationDialog({
       anchorEl={anchorEl}
       paperClassName={mode === 'mindmap' ? 'ps-map-preview-dialog' : undefined}
     >
-      {snapshot && sourceReadable ? (
+      {snapshot && canRead ? (
         <Suspense
           fallback={
             mode === 'mindmap' ? (
@@ -278,7 +280,7 @@ export default function PresentationDialog({
               onSetupChange={setSetupPopover}
               initialMode={mode}
               presentMindMap={mode === 'mindmap'}
-              canWrite={!!canWrite}
+              canWrite={canWrite}
               onUpgrade={access.onUpgrade}
               canManageStyles={access.canManageStyles}
               initialDeck={deck}
