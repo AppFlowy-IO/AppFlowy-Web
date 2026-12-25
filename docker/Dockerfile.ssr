@@ -57,8 +57,11 @@ COPY docker/nginx-ssr.conf /etc/nginx/nginx.conf
 COPY docker/supervisord-ssr.conf /etc/supervisor/conf.d/supervisord.conf
 COPY docker/entrypoint-ssr.sh /docker-entrypoint.sh
 
-# Make entrypoint executable
-RUN chmod +x /docker-entrypoint.sh
+# Check both final browser roots before publishing. The checker stays out of the image.
+RUN --mount=type=bind,source=scripts/check-browser-build.mjs,target=/tmp/check-browser-build.mjs \
+    test ! -e /app/deploy/dist && \
+    bun /tmp/check-browser-build.mjs /usr/share/nginx/html /app/dist && \
+    chmod +x /docker-entrypoint.sh
 
 # Set version as environment variable (from build arg)
 ARG VERSION
