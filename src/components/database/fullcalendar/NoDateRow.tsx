@@ -1,7 +1,7 @@
 import { Draggable } from '@fullcalendar/interaction';
 import { useEffect, useRef } from 'react';
 
-import { useCellSelector, useDatabaseContext } from '@/application/database-yjs';
+import { useCellSelector } from '@/application/database-yjs';
 import { useReadOnly } from '@/application/database-yjs/context';
 import { ReactComponent as DragIcon } from '@/assets/icons/drag.svg';
 import { Cell } from '@/components/database/components/cell';
@@ -9,17 +9,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { Log } from '@/utils/log';
 
-
 interface NoDateRowProps {
   rowId: string;
   primaryFieldId: string;
   isWeekView: boolean;
+  onOpen: (rowId: string) => void;
   onDragStart?: (rowId: string) => void;
   isDragging?: boolean;
 }
 
-export function NoDateRow({ rowId, primaryFieldId, isWeekView, onDragStart, isDragging = false }: NoDateRowProps) {
-  const toRow = useDatabaseContext()?.navigateToRow;
+export function NoDateRow({ rowId, primaryFieldId, isWeekView, onOpen, onDragStart, isDragging = false }: NoDateRowProps) {
   const readOnly = useReadOnly();
   const cell = useCellSelector({
     rowId,
@@ -91,7 +90,7 @@ export function NoDateRow({ rowId, primaryFieldId, isWeekView, onDragStart, isDr
             onMouseDownCapture={(e) => {
               e.stopPropagation();
               e.preventDefault();
-              toRow?.(rowId);
+              onOpen(rowId);
             }}
             className='flex h-[28px] flex-1 cursor-pointer items-center truncate rounded-300 bg-surface-container-layer-01 px-2 text-sm hover:bg-surface-container-layer-02'
           >
