@@ -32,6 +32,7 @@ import {
   getSummaryDetailId,
   getSummaryLanguageCode,
   getSummaryTemplateId,
+  meetingParticipants,
   normalizeGeneratedSummaryMarkdown,
   replaceBlockChildrenWithMarkdown,
   SUMMARY_LANGUAGE_OPTIONS,
@@ -256,6 +257,15 @@ export function useAIMeetingRegenerate({
           ragIds: [],
           completionHistory: [],
           customPrompt,
+          meetingPrompt: {
+            operation: 'summary',
+            language_code: languageCode,
+            template_id: templateId,
+            detail_id: detailId,
+            speaker_labels: Array.from(new Set(sources.flatMap(({ speakerName }) => speakerName ? [speakerName] : []))),
+            // The offline template has never requested participant emails.
+            participants: activeTemplateConfig.fixedPrompt.trim() ? meetingParticipants(speakerInfoMap) : [],
+          },
           signal: controller.signal,
         },
         (text, comment) => {

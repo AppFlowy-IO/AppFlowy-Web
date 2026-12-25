@@ -29,6 +29,7 @@ describe('speaker preprocessing through the shared completion API', () => {
     await streamPromise;
     const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
 
+    expect(body).not.toHaveProperty('meeting_prompt_v1');
     if (webSearchEnabled === undefined) expect(body.metadata).not.toHaveProperty('web_search_enabled');
     else expect(body.metadata.web_search_enabled).toBe(webSearchEnabled);
   });
@@ -46,6 +47,7 @@ describe('speaker preprocessing through the shared completion API', () => {
     const { streamPromise } = await request.fetchAIAssistant({
       inputText: 'Speaker A: Hi, I am Annie.', assistantType: AIAssistantType.CustomPrompt,
       ragIds: [], completionHistory: [], customPrompt: 'Infer speaker names.', signal: controller.signal,
+      meetingPrompt: { operation: 'speakers_and_title', language_code: 'en', speakers: { A: 'Speaker A' }, workspace_members: [] },
     }, jest.fn());
 
     await streamPromise;
@@ -57,6 +59,7 @@ describe('speaker preprocessing through the shared completion API', () => {
 
     expect(JSON.parse(options.body as string)).toMatchObject({
       text: 'Speaker A: Hi, I am Annie.', completion_type: 8,
+      meeting_prompt_v1: { operation: 'speakers_and_title', language_code: 'en', speakers: { A: 'Speaker A' }, workspace_members: [] },
       metadata: { object_id: 'document', workspace_id: 'workspace', rag_ids: ['document'], custom_prompt: { system: 'Infer speaker names.' } },
     });
   });
