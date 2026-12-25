@@ -1,0 +1,62 @@
+:root {
+  --af-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --af-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Animate the surface independently of Radix positioning and dialog centering.
+   Exits stay synchronous so Radix immediately releases focus and scroll locks. */
+@keyframes af-surface-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes af-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.af-popup[data-state='open'] {
+  animation: af-surface-in 160ms var(--af-ease-out);
+}
+
+.af-dialog[data-state='open'] {
+  animation: af-surface-in 200ms var(--af-ease-out);
+}
+
+.af-overlay[data-state='open'] {
+  animation: af-fade-in 200ms var(--af-ease-out);
+}
+
+.af-tooltip[data-state='delayed-open'] {
+  animation: af-fade-in 125ms var(--af-ease-out);
+}
+
+.af-action:enabled:not([aria-haspopup]) {
+  transition: scale 160ms var(--af-ease-out);
+}
+
+.af-action:enabled:not([aria-haspopup]):active:not(:focus-visible) {
+  scale: 0.97;
+  transition-duration: 100ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-popup[data-state='open'],
+  .af-dialog[data-state='open'],
+  .af-overlay[data-state='open'],
+  .af-tooltip[data-state='delayed-open'] {
+    animation: af-fade-in 100ms ease;
+  }
+
+  .af-action:enabled:not([aria-haspopup]) {
+    transition: opacity 100ms ease;
+  }
+
+  .af-action:enabled:not([aria-haspopup]):active:not(:focus-visible) {
+    scale: none;
+    opacity: 0.8;
+  }
+}

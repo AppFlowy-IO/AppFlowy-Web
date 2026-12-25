@@ -111,19 +111,7 @@ const PopoverTrigger = forwardRef<HTMLButtonElement, React.ComponentProps<typeof
 const CONTENT_CLASS = cn(
   'z-50 min-w-[240px] rounded-400 bg-surface-layer-03  p-0 shadow-popover',
 
-  'origin-(--radix-popover-content-transform-origin)',
-
-  'data-[state=open]:animate-in',
-
-  'data-[state=open]:fade-in-0',
-
-  'data-[state=open]:zoom-in-95',
-
-  'data-[side=bottom]:slide-in-from-top-2',
-  'data-[side=left]:slide-in-from-right-2',
-  'data-[side=right]:slide-in-from-left-2',
-  'data-[side=top]:slide-in-from-bottom-2',
-
+  'af-popup origin-[var(--radix-popover-content-transform-origin)]',
   'focus:outline-none focus-visible:outline-none'
 );
 

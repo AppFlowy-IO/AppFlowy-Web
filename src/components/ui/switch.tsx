@@ -32,7 +32,7 @@ function Switch ({
         'focus-visible:ring-ring/50',
 
         // Transition effects
-        'transition-all',
+        'transition-[background-color] duration-150 [transition-timing-function:ease]',
 
         // Disabled states
         'disabled:bg-fill-theme-thick-hover',
@@ -57,7 +57,7 @@ function Switch ({
           'bg-background-primary',
 
           // Transition and positioning
-          'transition-transform',
+          'motion-safe:transition-transform motion-safe:duration-150 motion-safe:[transition-timing-function:var(--af-ease-out)]',
           'data-[state=checked]:translate-x-[calc(100%-4px)]',
           'data-[state=unchecked]:translate-x-[1px]',
         )}

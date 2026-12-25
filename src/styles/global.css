@@ -6,6 +6,7 @@
 @import "./variables/semantic.light.css";
 @import "./variables/semantic.dark.css";
 @import "./dashboard-tokens.css";
+@import "./ui-motion.css";
 @import "./template.css";
 
 /* Try the installed font before fetching a matching subset. */
