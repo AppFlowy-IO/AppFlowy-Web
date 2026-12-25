@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Text } from 'slate';
 import { ReactEditor, useSlate } from 'slate-react';
@@ -13,6 +13,8 @@ import { useEditorContext } from '@/components/editor/EditorContext';
 import { revealDocumentElement } from '@/components/editor/utils/reveal-document-block';
 
 import { blockReferenceText } from './block-reference-text';
+import { CellMentionContext } from './CellMentionContext';
+import { CellPagePreview } from './CellMentionPreviews';
 import { MentionPageIcon, pageMentionClassName, PageMentionLabel } from './MentionLabel';
 import { PageReferenceError } from './PageReferenceError';
 import { usePageReferenceMetadata } from './usePageReferenceMetadata';
@@ -28,6 +30,7 @@ function MentionPage({
   type?: MentionType;
 }) {
   const context = useEditorContext();
+  const cell = useContext(CellMentionContext) && !blockId;
   const editor = useSlate();
   const currentViewId = context.viewId;
   const eventEmitter = context.eventEmitter;
@@ -155,11 +158,17 @@ function MentionPage({
       style={{
         cursor: error || (!meta && !hasCurrentBlockContent) ? 'default' : undefined,
       }}
-      className={`${pageMentionClassName} cursor-pointer select-none`}
+      className={
+        cell
+          ? `mention-inline !inline ![white-space:inherit] cursor-pointer underline ${error ? 'text-text-tertiary' : 'text-text-primary'}`
+          : `${pageMentionClassName} cursor-pointer select-none`
+      }
       contentEditable={false}
       data-mention-id={pageId}
     >
-      {error ? (
+      {cell && error !== 'load_failed' ? (
+        <CellPagePreview pageId={pageId} view={meta} error={error} name={content} />
+      ) : error ? (
         <PageReferenceError
           key={`${pageId}:${error}`}
           pageId={pageId}

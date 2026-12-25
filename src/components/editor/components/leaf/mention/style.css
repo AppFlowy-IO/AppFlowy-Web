@@ -1,3 +1,7 @@
 .link-arrow-overlay .link_arrow-__outline {
   stroke: var(--bg-body);
 }
+
+.cell-reference-icon {
+  --icon-secondary: var(--semantic-icon-secondary);
+}

@@ -794,6 +794,8 @@
     }
   },
   "contactsPage": {
+    "contact": "Contact",
+    "invitedMember": "Member (Invited)",
     "title": "Contacts",
     "whatsHappening": "What's happening this week?",
     "addContact": "Add Contact",
