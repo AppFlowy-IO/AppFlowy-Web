@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ViewLayout } from '@/application/types';
-import { ReactComponent as Add } from '@/assets/icons/add_new_page.svg';
+import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import LoadingDots from '@/components/_shared/LoadingDots';
 import { NormalModal } from '@/components/_shared/modal';
 import { notify } from '@/components/_shared/notify';
@@ -198,9 +198,9 @@ function NewPage() {
         aria-haspopup='dialog'
         data-testid='new-page-button'
         onClick={openFlow}
-        className='flex h-9 w-full items-center gap-2 rounded-[10px] border border-transparent bg-fill-theme-select px-2.5 text-sm font-medium text-text-primary hover:bg-fill-text-select active:border-border-theme-thick focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-theme-thick'
+        className='flex h-9 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[var(--af-primary-action)] px-2.5 text-sm font-semibold text-text-on-fill hover:bg-[var(--af-primary-action-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-theme-thick active:bg-[var(--af-primary-action-hover)]'
       >
-        <Add className='h-5 w-5 shrink-0' />
+        <PlusIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
         <span className='truncate'>{t('newPageText')}</span>
       </button>
       <NormalModal
