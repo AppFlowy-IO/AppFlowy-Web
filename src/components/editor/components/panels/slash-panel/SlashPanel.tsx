@@ -1,8 +1,7 @@
-import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
-import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
 import { autoUpdate } from '@floating-ui/react';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
+import isEqual from 'lodash-es/isEqual';
 import { type FC, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +10,7 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { isDatabaseBlockType } from '@/application/database-block';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
+import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
 import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
@@ -54,6 +54,7 @@ import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_tran
 import { ReactComponent as AudioIcon } from '@/assets/icons/audio.svg';
 import { ReactComponent as BoardIcon } from '@/assets/icons/board.svg';
 import { ReactComponent as BookmarkIcon } from '@/assets/icons/bookmark/bookmark.svg';
+import { ReactComponent as BreadcrumbIcon } from '@/assets/icons/breadcrumbs.svg';
 import { ReactComponent as BulletedListIcon } from '@/assets/icons/bulleted_list.svg';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as CalloutIcon } from '@/assets/icons/callout.svg';
@@ -61,7 +62,6 @@ import { ReactComponent as ChartIcon } from '@/assets/icons/chart.svg';
 import { ReactComponent as ContinueWritingIcon } from '@/assets/icons/continue_writing.svg';
 import { ReactComponent as DashboardIcon } from '@/assets/icons/dashboard.svg';
 import { ReactComponent as DateIcon } from '@/assets/icons/date.svg';
-import { ReactComponent as BreadcrumbIcon } from '@/assets/icons/breadcrumbs.svg';
 import { ReactComponent as DividerIcon } from '@/assets/icons/divider.svg';
 import { ReactComponent as OutlineIcon } from '@/assets/icons/doc.svg';
 import { ReactComponent as FeedIcon } from '@/assets/icons/feed.svg';
@@ -101,9 +101,9 @@ import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewC
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { useAIWriter } from '@/components/chat';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
+import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
-import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
 import { DEFAULT_MERMAID_CODE } from '@/components/editor/components/blocks/code/constants';
 import {
@@ -120,6 +120,7 @@ import { captureBlockCreationTarget, captureExistingDatabaseBlock } from '@/comp
 import { insertDatabaseBlockWithLoading } from '@/components/editor/utils/loading-database-block';
 import { insertInlineEquation } from '@/components/editor/utils/math-equation';
 import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { Button as OutlineButton } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -250,6 +251,23 @@ const DatabaseTreeItem: FC<{
   );
 };
 
+function slashMenuPlacement(position: { top: number; left: number }) {
+  const margin = 16;
+  const lineOffset = 30;
+  const menuHeight = 400;
+  const above = position.top - margin;
+  const below = window.innerHeight - position.top - lineOffset - margin;
+  const openAbove = below < menuHeight && above > below;
+  const { transformOrigin } = calculateOptimalOrigins(position, 320, menuHeight, undefined, margin);
+
+  // MUI shifts an oversized popover back over the caret. Limit the scroll area to one side of the line.
+  return {
+    position,
+    transformOrigin: { ...transformOrigin, vertical: openAbove ? 'bottom' : -lineOffset } as PopoverOrigin,
+    maxHeight: Math.min(menuHeight, openAbove ? above : below),
+  };
+}
+
 export function SlashPanel({
   setEmojiPosition,
 }: {
@@ -294,9 +312,8 @@ export function SlashPanel({
 
   const { t } = useTranslation();
   const [menu, setMenu] = useState<HTMLDivElement | null>(null);
-  const [panelPosition, setPanelPosition] = useState(origin);
+  const [placement, setPlacement] = useState<ReturnType<typeof slashMenuPlacement>>();
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [transformOrigin, setTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
   const selectedOptionRef = useRef<string | null>(null);
   const { openPopover } = usePopoverContext();
   const [inlineEquation, setInlineEquation] = useState<{ range: RangeRef; position: { top: number; left: number } }>();
@@ -318,7 +335,7 @@ export function SlashPanel({
   useLayoutEffect(() => {
     if (!open) return;
     if (!menu || !origin) {
-      setPanelPosition(origin);
+      setPlacement(origin ? slashMenuPlacement(origin) : undefined);
       return;
     }
 
@@ -334,7 +351,9 @@ export function SlashPanel({
       const top = origin.top + (rect.top - initial.top);
       const left = origin.left + (rect.left - initial.left);
 
-      setPanelPosition((prev) => prev?.top === top && prev.left === left ? prev : { top, left });
+      const next = slashMenuPlacement({ top, left });
+
+      setPlacement((prev) => (isEqual(prev, next) ? prev : next));
     });
   }, [editor, menu, open, origin]);
 
@@ -2109,22 +2128,6 @@ export function SlashPanel({
   }, [editor, open, orderedOptions, executeOption]);
 
   useEffect(() => {
-    if (open && panelPosition) {
-      const origins = calculateOptimalOrigins(panelPosition, 320, 400, undefined, 16);
-      const isAlignBottom = origins.transformOrigin.vertical === 'bottom';
-
-      setTransformOrigin(
-        isAlignBottom
-          ? origins.transformOrigin
-          : {
-              vertical: -30,
-              horizontal: origins.transformOrigin.horizontal,
-            }
-      );
-    }
-  }, [open, panelPosition]);
-
-  useEffect(() => {
     if (!linkedPicker) return;
     const origins = calculateOptimalOrigins(linkedPicker.position, 360, 360, undefined, 16);
 
@@ -2153,18 +2156,17 @@ export function SlashPanel({
         open={open}
         onClose={closePanel}
         anchorReference={'anchorPosition'}
-        anchorPosition={panelPosition}
+        anchorPosition={placement?.position ?? origin}
         disableAutoFocus={true}
         disableRestoreFocus={true}
         disableEnforceFocus={true}
-        transformOrigin={transformOrigin}
+        transformOrigin={placement?.transformOrigin}
         onMouseDown={(e) => e.preventDefault()}
       >
         <div
           ref={setMenu}
-          className={
-            'appflowy-scroller flex max-h-[400px] w-[320px] flex-col gap-2 overflow-y-auto overflow-x-hidden p-2'
-          }
+          style={{ maxHeight: placement?.maxHeight }}
+          className='appflowy-scroller flex w-[320px] flex-col gap-2 overflow-y-auto overflow-x-hidden p-2'
         >
           {optionGroups.length > 0 ? (
             optionGroups.map(({ group, options: groupOptions }) => (
