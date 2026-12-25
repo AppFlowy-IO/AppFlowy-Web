@@ -10,7 +10,6 @@ import { NotificationBell } from '@/components/notifications';
 import Outline from 'src/components/app/outline/Outline';
 import { Search } from 'src/components/app/search';
 
-
 const SideBarBottom = lazy(() => import('@/components/app/SideBarBottom'));
 
 interface SideBarProps {
@@ -21,10 +20,10 @@ interface SideBarProps {
 }
 
 function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWidth }: SideBarProps) {
-  const [scrollTop, setScrollTop] = React.useState<number>(0);
+  const [scrolled, setScrolled] = React.useState(false);
 
   const handleOnScroll = React.useCallback((scrollTop: number) => {
-    setScrollTop(scrollTop);
+    setScrolled(scrollTop > 10);
   }, []);
 
   const userWorkspaceInfo = useUserWorkspaceInfo();
@@ -39,7 +38,7 @@ function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWi
       variant={UIVariant.App}
       onClose={() => toggleOpenDrawer(false)}
       header={
-        <div className="flex flex-1 items-center overflow-hidden">
+        <div className='flex flex-1 items-center overflow-hidden'>
           <Workspaces />
         </div>
       }
@@ -48,19 +47,11 @@ function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWi
     >
       <div className={'flex w-full flex-1 flex-col gap-1'}>
         <div
-          className={'sticky top-12 z-[1] mx-1 flex-col items-center justify-around gap-2 bg-surface-container-layer-00'}
+          className='sticky top-12 z-[1] flex flex-col gap-1.5 border-b border-transparent bg-surface-container-layer-00 px-3 pb-3 pt-1'
+          style={{ borderColor: scrolled ? 'var(--border-primary)' : undefined }}
         >
           <Search />
-          {role === Role.Guest ? null : (
-            <div
-              style={{
-                borderColor: scrollTop > 10 ? 'var(--border-primary)' : undefined,
-              }}
-              className={'flex w-full border-b border-transparent pb-3'}
-            >
-              <NewPage />
-            </div>
-          )}
+          {role !== Role.Guest && <NewPage />}
         </div>
 
         <Outline width={drawerWidth} />

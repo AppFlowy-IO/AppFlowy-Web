@@ -111,7 +111,7 @@ function ViewList({
 
         if (el) {
           el.scrollIntoView({
-            behavior: 'smooth',
+            behavior: 'auto',
             block: 'nearest',
             inline: 'nearest',
           });
@@ -126,9 +126,9 @@ function ViewList({
   }, [navigateToView, onClose, listItems, selectedItemId, selectionKey]);
 
   return (
-    <div ref={ref} className={'flex flex-col'}>
+    <div ref={ref} className='flex shrink-0 flex-col'>
       {header}
-      <div className={'flex items-center gap-4 px-4 pb-2 pt-5'}>
+      <div className='flex items-center gap-2 px-4 pb-1 pt-3 text-sm font-semibold text-text-secondary'>
         {!loading && listItems && listItems.length === 0 ? (
           t('noSearchResults')
         ) : (
@@ -138,7 +138,7 @@ function ViewList({
           </>
         )}
       </div>
-      <div className={'appflowy-scroller flex max-h-[360px]  min-h-[280px] flex-col overflow-y-auto'}>
+      <div className='appflowy-scroller flex max-h-[min(360px,50vh)] flex-col overflow-y-auto'>
         {listItems?.map((item) => (
           <ListItem
             key={item.id}
@@ -178,9 +178,9 @@ function ViewList({
           </button>
         )}
       </div>
-      <div className={'flex w-full items-center gap-2 p-4 text-xs text-text-secondary'}>
-        <span className={'rounded bg-fill-content-hover p-1'}>TAB</span>
-        to navigate
+      <div className='mt-2 flex w-full items-center gap-2 border-t border-border-primary px-4 py-2.5 text-xs text-text-secondary'>
+        <kbd className='rounded-100 border border-border-primary bg-surface-container-layer-00 px-1.5 py-px font-sans'>Tab</kbd>
+        {t('commandPalette.navigateHint')}
       </div>
     </div>
   );

@@ -14,8 +14,6 @@ import {
   useOpenPageModal,
 } from '@/components/app/app.hooks';
 import SpaceList from '@/components/publish/header/duplicate/SpaceList';
-import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
-import { cn } from '@/lib/utils';
 import { Log } from '@/utils/log';
 
 const CREATE_SPACE_INITIAL_PAGE = { layout: ViewLayout.Document };
@@ -195,14 +193,16 @@ function NewPage() {
 
   return (
     <>
-      <div
+      <button
+        type='button'
+        aria-haspopup='dialog'
         data-testid='new-page-button'
         onClick={openFlow}
-        className={cn(dropdownMenuItemVariants(), 'w-full')}
+        className='flex h-9 w-full items-center gap-2 rounded-[10px] border border-transparent bg-fill-theme-select px-2.5 text-sm font-medium text-text-primary hover:bg-fill-text-select active:border-border-theme-thick focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-theme-thick'
       >
-        <Add />
-        {t('newPageText')}
-      </div>
+        <Add className='h-5 w-5 shrink-0' />
+        <span className='truncate'>{t('newPageText')}</span>
+      </button>
       <NormalModal
         data-testid='new-page-modal'
         okText={t('button.add')}
