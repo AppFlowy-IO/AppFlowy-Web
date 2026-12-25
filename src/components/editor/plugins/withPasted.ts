@@ -17,6 +17,9 @@ import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { assertDocExists, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, MentionType, YjsEditorKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
+import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
+import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
+import { tableTextRuns } from '@/components/editor/clipboard/table-fragment';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 import type { PasteAsMenuPayload } from '@/components/editor/components/panels/paste-as-panel/constants';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
@@ -74,7 +77,9 @@ export const withPasted = (editor: ReactEditor) => {
       if (blockId && isInsideSimpleTableCell(editor as YjsEditor, blockId)) {
         const plainText = text?.trim();
 
-        const rows: (string | Text[])[][] = /<(table|tr)\b/i.test(html) ? extractTableCells(html) : [];
+        const fragment = extractAppFlowyClipboardFragment(data)?.fragment;
+        const richRows = fragment && tableTextRuns(stripInlineCommentIds(fragment));
+        const rows: (string | Text[])[][] = richRows ?? (/<(table|tr)\b/i.test(html) ? extractTableCells(html) : []);
 
         if (!rows.length && text.includes('\t')) {
           // Ignore only a spreadsheet's final record separator. Blank rows, edge

@@ -3,7 +3,7 @@ import { Element } from 'slate';
 import { BlockType, YjsEditorKey } from '@/application/types';
 
 import { appFlowyDocumentToSlateFragment } from '../appflowy-fragment';
-import { containsSimpleTableBlocks, extractTSVFromTableFragment } from '../table-fragment';
+import { containsSimpleTableBlocks, extractTSVFromTableFragment, tableTextRuns } from '../table-fragment';
 
 describe('table clipboard fragment helpers', () => {
   it('extracts TSV from desktop table fragments without counting text wrappers as rows or cells', () => {
@@ -51,6 +51,50 @@ describe('table clipboard fragment helpers', () => {
 
     expect(fragment).not.toBeNull();
     expect(extractTSVFromTableFragment(fragment ?? [])).toBe('A1\tB1');
+  });
+
+  it('keeps Desktop rich runs, blank cells and paragraph boundaries without source cell styles', () => {
+    const marks = { href: 'https://example.org/echo', font_color: '0xff22aa66', bold: true };
+    const paragraph = (insert: string) => ({
+      type: BlockType.Paragraph,
+      data: { delta: [{ insert, attributes: marks }] },
+    });
+    const fragment = appFlowyDocumentToSlateFragment({
+      type: BlockType.SimpleTableBlock,
+      children: [{
+        type: BlockType.SimpleTableRowBlock,
+        children: [
+          { type: BlockType.SimpleTableCellBlock, data: { align: 'Right' }, children: [paragraph(' A '), paragraph('中')] },
+          { type: BlockType.SimpleTableCellBlock, children: [paragraph('')] },
+        ],
+      }],
+    });
+
+    expect(tableTextRuns(fragment ?? [])).toEqual([[
+      [{ text: ' A ', ...marks }, { text: '\n' }, { text: '中', ...marks }],
+      [],
+    ]]);
+    expect(tableTextRuns([createCell('partial')])).toBeUndefined();
+  });
+
+  it('defers nested cell content to the portable HTML reader', () => {
+    const fragment = appFlowyDocumentToSlateFragment({
+      type: BlockType.SimpleTableBlock,
+      children: [{
+        type: BlockType.SimpleTableRowBlock,
+        children: [{
+          type: BlockType.SimpleTableCellBlock,
+          children: [{
+            type: BlockType.Paragraph,
+            data: { delta: [{ insert: 'Parent' }] },
+            children: [{ type: BlockType.Paragraph, data: { delta: [{ insert: 'Nested' }] } }],
+          }],
+        }],
+      }],
+    });
+
+    expect(fragment).not.toBeNull();
+    expect(tableTextRuns(fragment ?? [])).toBeUndefined();
   });
 
   it('extracts TSV from row and cell fragments', () => {

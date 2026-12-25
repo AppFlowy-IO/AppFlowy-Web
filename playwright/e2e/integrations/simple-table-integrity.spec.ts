@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, Locator, Page } from '@playwright/test';
 
 import { fixtureHTML, test as base } from '../../support/integrations-server';
@@ -18,20 +20,28 @@ type Grid = {
   widths?: Record<number, number>;
 };
 const test = base.extend<{ grid: Grid; isolatedDraft: boolean }>({ grid: { rows: initial }, isolatedDraft: false });
+const styledCells: Record<string, object> = {
+  Delta: { row_align_override: 'center/right' },
+  Echo: { bgColor: 'appflowy_them_color_tint1', align: 'Center', font_color: 'appflowy_them_color_tint2' },
+  Fox: { align: 'Right' },
+};
 const seed = ({ rows, rowAligns, widths, styled }: Grid) => ({
   type: 'simple_table',
-  data: { row_aligns: rowAligns, column_widths: widths, enable_header_row: styled, enable_header_column: styled },
+  data: {
+    row_aligns: rowAligns, column_widths: widths, enable_header_row: styled, enable_header_column: styled,
+    ...(styled && { column_aligns: { 0: 'Right', 1: 'left', 2: 'Center' } }),
+  },
   children: rows.map((row) => ({
     type: 'simple_table_row',
     data: {},
     children: row.map((text) => ({
       type: 'simple_table_cell',
-      data: styled && text === 'Echo' ? { bgColor: 'appflowy_them_color_tint1' } : {},
+      data: styled ? styledCells[text] ?? {} : {},
       children: [
         {
           type: 'paragraph',
           data: {},
-          children: [{ type: 'text', children: [styled && text === 'Echo' ? { text, italic: true } : { text }] }],
+          children: [{ type: 'text', children: [styled && text === 'Echo' ? { text, italic: true, bold: true, href: 'https://example.org/echo' } : { text }] }],
         },
       ],
     })),
@@ -190,7 +200,43 @@ test('copy excludes cells outside the rectangle in plain text and HTML', async (
 });
 
 test.describe('full table clipboard', () => {
-  test.use({ grid: { rows: initial, widths: { 0: 240, 1: 180 }, rowAligns: { 1: 'center' }, styled: true } });
+  test.use({ grid: { rows: initial, widths: { 0: 240, 1: 180 }, rowAligns: { 1: 'Center' }, styled: true } });
+
+  test('paste as plain text keeps the copied grid as literal text inside one cell', async ({ page }) => {
+    await drag(page, [2, 2], [0, 0]);
+    await page.keyboard.press('ControlOrMeta+c');
+    const text = initial.map(row => row.join('\t')).join('\n');
+
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+    await cell(page, 0, 0).locator('[data-slate-string]').click();
+    const offset = await cell(page, 0, 0).evaluate((td) => {
+      const selection = window.getSelection();
+
+      if (!selection?.isCollapsed || !td.contains(selection.anchorNode)) throw new Error('Expected a caret inside Alpha');
+
+      return selection.anchorOffset;
+    });
+
+    expect(offset).toBeGreaterThan(0);
+    expect(offset).toBeLessThan(initial[0][0].length);
+    const pasted = 'Alpha'.slice(0, offset) + text + 'Alpha'.slice(offset);
+
+    await page.keyboard.press('ControlOrMeta+Shift+v');
+    const verify = async () => {
+      await check(page, [[pasted, 'Beta', 'Gamma'], initial[1], initial[2]]);
+      await expect(cell(page, 0, 0).locator('strong, em, [role=link], a, table')).toHaveCount(0);
+      await expect(cell(page, 1, 1).getByRole('link')).toHaveText('Echo');
+      await expect(cell(page, 0, 0)).toHaveCSS('width', '240px');
+    };
+
+    await verify();
+    await undo(page);
+    await check(page, initial);
+    await redo(page);
+    await verify();
+    await page.reload();
+    await verify();
+  });
 
   test('copy all cells preserves table settings and creates independent blocks', async ({ page }) => {
     const sourceId = await cell(page, 0, 0).getAttribute('data-block-cell');
@@ -226,6 +272,124 @@ test.describe('full table clipboard', () => {
     await page.getByRole('button', { name: 'Second page' }).click();
     await verify();
   });
+});
+
+const desktopRows = [initial[1], initial[0], initial[2]];
+
+// Flutter moved row 1 to 0 and reopened the Web table through protobuf. The native
+// clipboard service puts its UTF-8 document in a separate HTML marker.
+async function copyDesktopTable(page: Page, withInlineColor = false) {
+  const desktop = JSON.parse(readFileSync(new URL('../../fixtures/editor/desktop-simple-table.json', import.meta.url), 'utf8'));
+  if (withInlineColor) {
+    // Desktop exports inline color in the fragment only. HTML still carries the link and emphasis.
+    const echo = desktop.document.children[0].children[0].children[1].children[0];
+
+    echo.data.delta[0].attributes.font_color = '0xffbd2162';
+  }
+
+  const payload = Buffer.from(JSON.stringify({ document: desktop.document })).toString('base64');
+  const html = `<span data-appflowy-fragment="${payload}" style="display:none"></span>${desktop.html}`;
+
+  await page.evaluate((value) => navigator.clipboard.write([
+    new ClipboardItem({ 'text/html': new Blob([value], { type: 'text/html' }) }),
+  ]), html);
+}
+
+test('Desktop paste into existing cells keeps destination layout and rich runs', async ({ page }) => {
+  const width = await cell(page, 0, 0).evaluate(td => td.clientWidth);
+
+  await drag(page, [0, 0], [2, 2]);
+  await page.keyboard.press('Backspace');
+  await check(page, initial.map(row => row.map(() => '')));
+
+  await copyDesktopTable(page);
+  await drag(page, [0, 0], [2, 2]);
+  await page.keyboard.press('ControlOrMeta+v');
+  const verify = async () => {
+    await check(page, desktopRows);
+    await expect(cell(page, 0, 1).locator('strong')).toHaveText('Echo');
+    await expect(cell(page, 0, 1).locator('em')).toHaveText('Echo');
+    await expect(table(page)).not.toHaveClass(/enable-header/);
+    await expect.poll(() => cell(page, 0, 0).evaluate(td => td.clientWidth)).toBe(width);
+    expect(await cell(page, 0, 1).evaluate(td => td.style.backgroundColor)).toBe('');
+    await expect(cell(page, 0, 2)).not.toHaveAttribute('data-table-cell-horizontal-align', 'right');
+  };
+
+  await verify();
+  await undo(page);
+  await check(page, initial.map(row => row.map(() => '')));
+  await redo(page);
+  await verify();
+  await page.reload();
+  await verify();
+});
+
+test('Desktop rich paste keeps inline color and every destination cell ID across history and reload', async ({ page }) => {
+  const layout = () => table(page).locator('td').evaluateAll(cells => cells.map(td => ({
+    id: td.getAttribute('data-block-cell'),
+    width: td.clientWidth,
+    color: td.style.backgroundColor,
+    alignment: td.getAttribute('data-table-cell-horizontal-align'),
+  })));
+  const original = await layout();
+
+  expect(new Set(original.map(({ id }) => id)).size).toBe(9);
+  await copyDesktopTable(page, true);
+  await drag(page, [2, 2], [0, 0]);
+  await page.keyboard.press('ControlOrMeta+v');
+  await page.mouse.move(1, 1);
+
+  const verify = async () => {
+    await check(page, desktopRows);
+    await expect(cell(page, 0, 1).locator('[data-slate-string]')).toHaveCSS('color', 'rgb(189, 33, 98)');
+    await expect(cell(page, 0, 1).getByRole('link')).toHaveText('Echo');
+    expect(await layout()).toEqual(original);
+  };
+
+  await verify();
+  await undo(page);
+  await check(page, initial);
+  await redo(page);
+  await verify();
+  await page.reload();
+  await verify();
+});
+
+test('Desktop full table paste preserves layout, alignment conflicts and rich text', async ({ page }) => {
+  await copyDesktopTable(page);
+  await page.getByRole('button', { name: 'Second page' }).click();
+  await page.getByText('Notes', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+v');
+  const verify = async () => {
+    await check(page, desktopRows);
+    await expect(table(page)).toHaveClass(/enable-header-row/);
+    await expect(table(page)).toHaveClass(/enable-header-column/);
+    await expect(cell(page, 0, 0)).toHaveCSS('width', '240px');
+    await expect(cell(page, 0, 1)).toHaveCSS('width', '180px');
+    await expect(cell(page, 1, 0)).toHaveAttribute('data-table-cell-horizontal-align', 'right');
+    await expect(cell(page, 0, 0)).toHaveAttribute('data-table-cell-horizontal-align', 'center');
+    await expect(cell(page, 0, 2)).toHaveAttribute('data-table-cell-horizontal-align', 'right');
+    await expect(cell(page, 2, 1)).toHaveCSS('font-weight', '700');
+    expect(await cell(page, 2, 1).evaluate(td => td.style.backgroundColor)).toBeTruthy();
+    expect(await cell(page, 2, 2).evaluate(td => td.style.color)).toBeTruthy();
+    await expect(cell(page, 0, 1).getByRole('link')).toHaveText('Echo');
+    await expect(page.getByTestId('snapshot')).toContainText('https://example.org/echo');
+    expect(await cell(page, 0, 1).evaluate(td => td.style.color)).toBeTruthy();
+    await expect(cell(page, 0, 1)).toHaveAttribute('data-table-cell-horizontal-align', 'center');
+    await expect(cell(page, 0, 1).locator('em')).toHaveText('Echo');
+    expect(await cell(page, 0, 1).evaluate(td => td.style.backgroundColor)).toBeTruthy();
+  };
+
+  await verify();
+  await undo(page);
+  await expect(table(page)).toHaveCount(0);
+  await redo(page);
+  await verify();
+  await page.reload();
+  await page.getByRole('button', { name: 'Second page' }).click();
+  await verify();
 });
 
 test('rich table paste preserves links and nested marks at the caret and in adjacent cells', async ({ page }) => {

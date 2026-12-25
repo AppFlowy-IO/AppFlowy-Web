@@ -36,7 +36,9 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
     );
 
     const horizontalAlign = effectiveAlign(tableData ?? {}, rowIndex, colIndex, node.data);
-    const bgColor = node.data?.bgColor || tableData?.column_colors?.[colIndex];
+    const bgColor = node.data?.bgColor || tableData?.column_colors?.[colIndex] || tableData?.row_colors?.[rowIndex];
+    const textColor = node.data?.font_color || tableData?.column_text_colors?.[colIndex] || tableData?.row_text_colors?.[rowIndex];
+    const bold = tableData?.column_bold_attributes?.[colIndex] || tableData?.row_bold_attributes?.[rowIndex];
     const width = tableData?.column_widths?.[colIndex] || DEFAULT_COLUMN_WIDTH;
 
     // Report hover state to parent context
@@ -60,7 +62,8 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
         onMouseEnter={handleMouseEnter}
         style={{
           ...attributes.style,
-          color: node.data?.font_color ? renderColor(node.data.font_color) : undefined,
+          color: textColor ? renderColor(textColor) : undefined,
+          fontWeight: bold ? 'bold' : undefined,
           backgroundColor: bgColor ? renderColor(bgColor) : undefined,
           minWidth: width ? `${width}px` : undefined,
           width: width ? `${width}px` : undefined,
