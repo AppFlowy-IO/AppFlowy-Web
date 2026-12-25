@@ -7,15 +7,13 @@ import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
 import { prefetchDatabaseBlobDiff } from '@/application/database-blob';
 import { DatabaseCopyCancelled } from '@/application/database-block';
-import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
-import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { ViewService } from '@/application/services/domains';
 import { getAxios, executeAPIRequest, APIResponse } from '@/application/services/js-services/http/core';
 import { getView } from '@/application/services/js-services/http/view-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { BlockType, DatabaseViewLayout, View, ViewLayout } from '@/application/types';
+import { BlockType, View } from '@/application/types';
 import { getDatabaseIdFromExtra } from '@/application/view-utils';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
@@ -60,10 +58,7 @@ import {
   OutlineNode,
 } from '@/components/editor/editor.type';
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
-import {
-  captureBlockCreationTarget,
-  captureExistingDatabaseBlock,
-} from '@/components/editor/utils/block-creation-target';
+import { captureBlockCreationTarget } from '@/components/editor/utils/block-creation-target';
 import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { getErrorMessage } from '@/utils/errors';
@@ -81,6 +76,7 @@ import {
   loadDatabaseDuplicateSourceViews,
 } from './databaseDuplicateUtils';
 import { duplicateBlockSelection, finalizeDuplicatedBlockData } from './duplicateBlockSelection';
+import { duplicateLinkedSources, duplicateLinkedView, LinkedViewCopyTarget } from './duplicateLinkedViews';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { useBlockMenuNode } from './useBlockMenuNode';
 
@@ -302,17 +298,7 @@ function ControlsMenu({
   const creationRef = useRef({ context: editorContext, outline });
 
   creationRef.current = { context: editorContext, outline };
-  const {
-    workspaceId,
-    loadViewMeta,
-    loadView,
-    bindViewSync,
-    scheduleDeferredCleanup,
-    duplicatePage,
-    createDatabaseView,
-    deletePage,
-    updatePage,
-  } = editorContext;
+  const { workspaceId, loadViewMeta, duplicatePage } = editorContext;
   const editor = useSlateStatic() as YjsEditor;
   const onlySingleBlockSelected = selectedBlockIds?.length === 1;
   const selectedBlockId = selectedBlockIds?.[0];
@@ -372,7 +358,11 @@ function ControlsMenu({
   );
 
   const resolveDuplicatedDatabaseBlockData = useCallback(
-    async (sourceNode: DatabaseNode, targetBlockId: string): Promise<DatabaseNode['data']> => {
+    async (
+      sourceNode: DatabaseNode,
+      targetBlockId: string,
+      onMissingLinkedView: () => void
+    ): Promise<DatabaseNode['data']> => {
       const target = captureBlockCreationTarget(editor, targetBlockId);
       const parentId = sourceNode.data.parent_id;
       const sourceViewIds = sourceNode.data.view_ids?.length
@@ -397,6 +387,27 @@ function ControlsMenu({
         throw new Error(t('document.plugins.subPage.errors.failedDuplicateFindView'));
       }
 
+      const copyTarget: LinkedViewCopyTarget = {
+        editor,
+        context: editorContext,
+        parentId,
+        assertBlock: target.assertCurrent,
+        assertCurrent: () => {
+          const { context } = creationRef.current;
+
+          target.assertCurrent();
+          if (context.workspaceId !== workspaceId || context.viewId !== editorContext.viewId || editor.firstBody) {
+            throw new Error('Linked Database creation owner changed');
+          }
+        },
+        getEnsureViewVisible: () => creationRef.current.outline?.ensureViewVisibleInOutline,
+      };
+      // The linked databases come last. A copy that fails before has no views to clean up, and the
+      // search for a new inline database below must not find one of them.
+      const createData = async (viewIds: string[], copiedDatabaseId: string) => ({
+        ...createDatabaseNodeData({ parentId, viewIds, databaseId: copiedDatabaseId }),
+        ...(await duplicateLinkedSources(copyTarget, sourceNode.data, onMissingLinkedView)),
+      });
       const isLinkedDuplicate = firstSourceView.parent_view_id === parentId;
 
       if (isLinkedDuplicate) {
@@ -414,7 +425,7 @@ function ControlsMenu({
         assertLinkedDatabaseBlockDuplicateIsSafe(sourceViews);
 
         const duplicatedViewIds = await Promise.all(
-          sourceViewIds.map(async (_, i) => {
+          sourceViewIds.map(async (viewId, i) => {
             const sourceView = sourceViews[i];
             const layout = sourceView?.layout ?? getDatabaseLayoutFromBlockType(sourceNode.type);
 
@@ -422,91 +433,16 @@ function ControlsMenu({
               throw new Error(t('document.plugins.subPage.errors.failedDuplicateFindView'));
             }
 
-            if (layout === ViewLayout.Dashboard) {
-              if (!createDatabaseView) throw new Error('Dashboard duplication is unavailable');
-            // The copy of a dashboard keeps the source's widgets, with its own copies of the views they own.
-            const { response } = await createLinkedDatabaseViewForLayout(layout, {
-              requestViewId: parentId,
-              sourceViewId: sourceView?.view_id ?? sourceViewIds[i],
-              duplicate: true,
-              payload: {
-                parent_view_id: parentId,
-                database_id: databaseId,
-                name: sourceView?.name,
-                embedded: true,
-              },
-              createDatabaseView,
-              loadView,
-              loadViewMeta,
-              updatePage,
-              deletePage,
-              bindViewSync,
-              scheduleDeferredCleanup,
-              });
-
-              target.assertCurrent();
-              return response.view_id;
-            }
-
-            if (!workspaceId || editor.firstBody) throw new Error('Linked Database creation is unavailable');
-            const layouts: Partial<Record<ViewLayout, DatabaseViewLayout>> = {
-              [ViewLayout.Grid]: DatabaseViewLayout.Grid,
-              [ViewLayout.Board]: DatabaseViewLayout.Board,
-              [ViewLayout.Calendar]: DatabaseViewLayout.Calendar,
-              [ViewLayout.Chart]: DatabaseViewLayout.Chart,
-              [ViewLayout.List]: DatabaseViewLayout.List,
-              [ViewLayout.Gallery]: DatabaseViewLayout.Gallery,
-              [ViewLayout.Feed]: DatabaseViewLayout.Feed,
-              [ViewLayout.Form]: DatabaseViewLayout.Form,
-              [ViewLayout.Timeline]: DatabaseViewLayout.Timeline,
-            };
-            const requestedLayout = layouts[layout];
-            const assertCurrent = () => {
-              const current = creationRef.current;
-
-              target.assertCurrent();
-              if (
-                current.context.workspaceId !== workspaceId ||
-                current.context.viewId !== editorContext.viewId ||
-                editor.firstBody
-              ) {
-                throw new Error('Linked Database creation owner changed');
-              }
-            };
-
-            if (requestedLayout === undefined) throw new Error('Unsupported Database view layout');
-            const response = await createLinkedDefaultDatabaseView({
-              workspaceId,
-              requestViewId: parentId,
-              sourceViewId: sourceView?.view_id ?? sourceViewIds[i],
-              layout: requestedLayout,
-              payload: { parent_view_id: parentId, database_id: databaseId, name: sourceView?.name, embedded: true },
-              loadView,
-              bindViewSync,
-              scheduleDeferredCleanup,
-              assertCurrent,
-              findExistingActivation: (id) => captureExistingDatabaseBlock(editor, parentId, databaseId, id),
-              activate: async (id) => {
-                const ensure = creationRef.current.outline?.ensureViewVisibleInOutline;
-
-                if (!ensure) throw new Error('The sidebar creation owner is unavailable');
-                assertCurrent();
-                const ancestors = await ensure(id);
-
-                assertCurrent();
-                if (ancestors.length === 0) throw new Error('Created view is absent from the sidebar');
-              },
+            return duplicateLinkedView(copyTarget, {
+              viewId: sourceView?.view_id ?? viewId,
+              databaseId,
+              layout,
+              name: sourceView?.name,
             });
-
-            return response.view_id;
           })
         );
 
-        return createDatabaseNodeData({
-          parentId,
-          viewIds: duplicatedViewIds,
-          databaseId,
-        });
+        return createData(duplicatedViewIds, databaseId);
       }
 
       if (!workspaceId || !duplicatePage) {
@@ -577,11 +513,7 @@ function ControlsMenu({
         await waitForDatabaseBlobSeeds(workspaceId, rowPageDuplicate.databaseId);
 
         target.assertCurrent();
-        return createDatabaseNodeData({
-          parentId,
-          viewIds: [rowPageDuplicate.viewId],
-          databaseId: rowPageDuplicate.databaseId,
-        });
+        return createData([rowPageDuplicate.viewId], rowPageDuplicate.databaseId);
       }
 
       // Normal-document case (unchanged): duplicate the container under the document
@@ -634,29 +566,9 @@ function ControlsMenu({
           ? duplicatedChildIds.slice(0, sourceViewIds.length)
           : [duplicatedContainer.primaryViewId];
 
-      return createDatabaseNodeData({
-        parentId,
-        viewIds: allDuplicatedViewIds,
-        databaseId: duplicatedContainer.databaseId,
-      });
+      return createData(allDuplicatedViewIds, duplicatedContainer.databaseId);
     },
-    [
-      editor,
-      editorContext.viewId,
-      editorContext.readOnly,
-      editorContext.canWrite,
-      bindViewSync,
-      duplicateCopySuffix,
-      createDatabaseView,
-      deletePage,
-      duplicatePage,
-      loadView,
-      loadViewMeta,
-      scheduleDeferredCleanup,
-      t,
-      updatePage,
-      workspaceId,
-    ]
+    [editor, editorContext, duplicateCopySuffix, duplicatePage, loadViewMeta, t, workspaceId]
   );
 
   const duplicateSelectedBlocks = useCallback(async () => {
@@ -678,6 +590,7 @@ function ControlsMenu({
     );
     const newBlockIds = duplicated.map(({ blockId }) => blockId);
     let hasDatabaseBlock = false;
+    let missesLinkedView = false;
 
     for (const { source: selectedNode, blockId: newBlockId } of duplicated) {
       const isDatabaseBlock = isDatabaseBlockType(selectedNode.type as BlockType);
@@ -688,7 +601,10 @@ function ControlsMenu({
         try {
           const nextDatabaseBlockData = await resolveDuplicatedDatabaseBlockData(
             selectedNode as DatabaseNode,
-            newBlockId
+            newBlockId,
+            () => {
+              missesLinkedView = true;
+            }
           );
 
           setDatabaseBlockData(newBlockId, nextDatabaseBlockData);
@@ -705,10 +621,14 @@ function ControlsMenu({
     }
 
     if (hasDatabaseBlock) {
-      notify.success(t('button.duplicateSuccessfully'));
-    }
+      if (missesLinkedView) {
+        notify.warning(
+          t('document.inlineDatabase.linkFailed', 'Could not link the database. Check your access and try again.')
+        );
+      } else {
+        notify.success(t('button.duplicateSuccessfully'));
+      }
 
-    if (hasDatabaseBlock) {
       Transforms.deselect(editor);
       return;
     }
