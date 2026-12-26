@@ -2864,6 +2864,7 @@ export interface UpdateWorkspacePayload {
 export enum SettingMenuItem {
   ACCOUNT = 'ACCOUNT',
   PROFILE = 'PROFILE',
+  APPEARANCE = 'APPEARANCE',
   WORKSPACE = 'WORKSPACE',
   MEMBERS = 'MEMBERS',
   MANAGE_DATA = 'MANAGE_DATA',
