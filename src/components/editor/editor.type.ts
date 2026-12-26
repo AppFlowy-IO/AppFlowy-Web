@@ -169,6 +169,7 @@ export interface SimpleTableRowNode extends BlockNode {
 }
 
 export interface SimpleTableCellBlockNode extends BlockNode {
+  data?: BlockData & { merge_id?: string; row_span?: number; column_span?: number };
   type: BlockType.SimpleTableCellBlock;
   blockId: string;
 }

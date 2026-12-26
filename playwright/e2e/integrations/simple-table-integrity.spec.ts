@@ -16,6 +16,8 @@ type Grid = {
   rows: string[][];
   secondTable?: boolean;
   styled?: boolean;
+  linkedEcho?: boolean;
+  explicitPlain?: boolean;
   rowAligns?: Record<number, string>;
   widths?: Record<number, number>;
 };
@@ -25,7 +27,7 @@ const styledCells: Record<string, object> = {
   Echo: { bgColor: 'appflowy_them_color_tint1', align: 'Center', font_color: 'appflowy_them_color_tint2' },
   Fox: { align: 'Right' },
 };
-const seed = ({ rows, rowAligns, widths, styled }: Grid) => ({
+const seed = ({ rows, rowAligns, widths, styled, linkedEcho, explicitPlain }: Grid) => ({
   type: 'simple_table',
   data: {
     row_aligns: rowAligns, column_widths: widths, enable_header_row: styled, enable_header_column: styled,
@@ -41,7 +43,7 @@ const seed = ({ rows, rowAligns, widths, styled }: Grid) => ({
         {
           type: 'paragraph',
           data: {},
-          children: [{ type: 'text', children: [styled && text === 'Echo' ? { text, italic: true, bold: true, href: 'https://example.org/echo' } : { text }] }],
+          children: [{ type: 'text', children: [(styled || linkedEcho) && text === 'Echo' ? { text, italic: true, bold: true, href: 'https://example.org/echo' } : { text, ...(explicitPlain && { bold: false }) }] }],
         },
       ],
     })),
@@ -64,7 +66,7 @@ async function check(page: Page, expected: string[][]) {
     .toEqual(expected);
 }
 
-async function drag(page: Page, from: number[], to: number[]) {
+async function drag(page: Page, from: number[], to: number[], fromRight = false) {
   const origin = cell(page, from[0], from[1]);
 
   await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
@@ -73,7 +75,7 @@ async function drag(page: Page, from: number[], to: number[]) {
   const end = await cell(page, to[0], to[1]).boundingBox();
 
   if (!start || !end) throw new Error('Missing table endpoints');
-  await page.mouse.move(start.x + 14, start.y + 17);
+  await page.mouse.move(start.x + (fromRight ? start.width - 26 : 14), start.y + 17);
   await page.mouse.down();
   // Wait for the browser to anchor the selection before dragging across cells.
   await expect.poll(() => origin.evaluate((td) => td.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
@@ -280,6 +282,7 @@ const desktopRows = [initial[1], initial[0], initial[2]];
 // clipboard service puts its UTF-8 document in a separate HTML marker.
 async function copyDesktopTable(page: Page, withInlineColor = false) {
   const desktop = JSON.parse(readFileSync(new URL('../../fixtures/editor/desktop-simple-table.json', import.meta.url), 'utf8'));
+
   if (withInlineColor) {
     // Desktop exports inline color in the fragment only. HTML still carries the link and emphasis.
     const echo = desktop.document.children[0].children[0].children[1].children[0];
@@ -287,6 +290,10 @@ async function copyDesktopTable(page: Page, withInlineColor = false) {
     echo.data.delta[0].attributes.font_color = '0xffbd2162';
   }
 
+  await writeDesktopClipboard(page, desktop);
+}
+
+async function writeDesktopClipboard(page: Page, desktop: { document: unknown; html: string }) {
   const payload = Buffer.from(JSON.stringify({ document: desktop.document })).toString('base64');
   const html = `<span data-appflowy-fragment="${payload}" style="display:none"></span>${desktop.html}`;
 
@@ -294,6 +301,34 @@ async function copyDesktopTable(page: Page, withInlineColor = false) {
     new ClipboardItem({ 'text/html': new Blob([value], { type: 'text/html' }) }),
   ]), html);
 }
+
+test('Web merge returns from Desktop after protobuf reload with a formatted link', async ({ page }) => {
+  const fixture = new URL('../../fixtures/editor/desktop-merged-table.json', import.meta.url);
+
+  await writeDesktopClipboard(page, JSON.parse(readFileSync(fixture, 'utf8')));
+  await page.getByRole('button', { name: 'Second page' }).click();
+  await page.getByText('Notes', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+v');
+  const verify = async () => {
+    const anchor = cell(page, 1, 1);
+
+    await expect(anchor).toHaveAttribute('rowspan', '2');
+    await expect(anchor).toHaveAttribute('colspan', '2');
+    await expect(anchor.locator('[data-slate-string]')).toHaveText(['Ana Lee', 'Plan', 'Bo', 'Sent']);
+    await expect(anchor.locator('strong')).toHaveText('Ana Lee');
+    await expect(anchor.getByRole('link')).toHaveText('Plan');
+    await expect(page.getByTestId('snapshot')).toContainText('https://example.org/plan');
+    await expect(cell(page, 2, 2)).toBeHidden();
+    await expect(cell(page, 2, 3)).toHaveText('$735');
+  };
+
+  await verify();
+  await page.reload();
+  await page.getByRole('button', { name: 'Second page' }).click();
+  await verify();
+});
 
 test('Desktop paste into existing cells keeps destination layout and rich runs', async ({ page }) => {
   const width = await cell(page, 0, 0).evaluate(td => td.clientWidth);
@@ -390,6 +425,35 @@ test('Desktop full table paste preserves layout, alignment conflicts and rich te
   await page.reload();
   await page.getByRole('button', { name: 'Second page' }).click();
   await verify();
+});
+
+test('oversized spans reject the entire paste including TSV fallback', async ({ page }) => {
+  await cell(page, 0, 0).locator('[data-slate-string]').click();
+  await expect(cell(page, 0, 0)).toHaveClass(/simple-table-cell-selected/);
+  await page.keyboard.press('Home');
+  const paste = async (count: number) => {
+    await page.evaluate((rows) => {
+      const row = '<tr><td colspan="100">A</td><td>Z</td></tr>';
+      const html = '<table>' + row.repeat(rows) + '</table>';
+
+      return navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob(['A\tZ'], { type: 'text/plain' }),
+      })]);
+    }, count);
+    await page.keyboard.press('ControlOrMeta+v');
+  };
+
+  await paste(101);
+  await check(page, initial);
+  // A supported span at the same caret must land in column 101.
+  await paste(1);
+  await expect(cell(page, 0, 100)).toHaveText('Z');
+  await expect(cell(page, 0, 0)).toHaveText('AAlpha');
+  await undo(page);
+  await check(page, initial);
+  await page.reload();
+  await check(page, initial);
 });
 
 test('rich table paste preserves links and nested marks at the caret and in adjacent cells', async ({ page }) => {
@@ -618,6 +682,359 @@ test.describe('table interactions', () => {
     await expect(page.locator('.simple-table-context-menu')).toBeVisible();
   }
 
+  test.describe('partial merged clipboard', () => {
+    const rows = Array.from({ length: 5 }, (_, r) =>
+      Array.from({ length: 5 }, (_, c) => String.fromCharCode(65 + c) + (r + 1)));
+
+    // Restoring explicit false marks triggers Yjs formatting cleanup on Undo.
+    test.use({ grid: { rows, explicitPlain: true } });
+
+    test('Desktop spans reserve covered slots in a populated grid and on a new page', async ({ page }) => {
+      const html = '<table><tr><td>North</td><td rowspan="2" colspan="2">Ana<br>Plan</td>' +
+        '<td>420</td></tr><tr><td>East</td><td>735</td></tr></table>';
+
+      await page.evaluate(value => navigator.clipboard.write([
+        new ClipboardItem({ 'text/html': new Blob([value], { type: 'text/html' }) }),
+      ]), html);
+      const ids = () => table(page).locator('td').evaluateAll(cells => cells.map(td => td.dataset.blockCell));
+      const before = await ids();
+
+      await cell(page, 1, 1).click({ position: { x: 14, y: 15 } });
+      await page.keyboard.press('ControlOrMeta+v');
+      await expect(cell(page, 1, 4)).toHaveText('420');
+      await expect(cell(page, 2, 4)).toHaveText('735');
+      await expect(cell(page, 1, 2)).toHaveAttribute('colspan', '1');
+      await expect(cell(page, 3, 4)).toHaveText('E4');
+      for (let cycle = 0; cycle < 2; cycle++) {
+        await undo(page);
+        await check(page, rows);
+        await redo(page);
+        await expect(cell(page, 1, 4)).toHaveText('420');
+        await expect(cell(page, 2, 4)).toHaveText('735');
+        await expect(cell(page, 1, 2)).toContainText('Plan');
+      }
+
+      expect(await ids()).toEqual(before);
+
+      await page.getByRole('button', { name: 'Second page' }).click();
+      await page.getByText('Notes', { exact: true }).click();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ControlOrMeta+v');
+      await expect(cell(page, 0, 1)).toHaveAttribute('rowspan', '2');
+      await expect(cell(page, 0, 1)).toHaveAttribute('colspan', '2');
+      await expect(cell(page, 1, 2)).toBeHidden();
+      await expect(cell(page, 1, 3)).toHaveText('735');
+    });
+  });
+
+  test.describe('copying across a merged link', () => {
+    const rows = [['Region', 'Lead', 'Status', 'Budget'], ['North', 'Ana', 'Echo', '420'],
+      ['East', 'Bo', 'Sent', '735'], ['South', 'Cam', 'Final', '980']];
+
+    test.use({ grid: { rows, linkedEcho: true } });
+
+    test('keeps line breaks and excludes the link when only covered cells are selected', async ({ page }) => {
+      await drag(page, [1, 1], [2, 2]);
+      await open(page, 'Cell', 2, 2);
+      await button(page, 'Merge cells').click();
+      await expect(cell(page, 1, 1)).toHaveAttribute('rowspan', '2');
+      const copy = async (from: number[], to: number[], expected: string) => {
+        await cell(page, 0, 3).click({ position: { x: 18, y: 15 } });
+        await drag(page, from, to);
+        // Dragging across the anchor briefly selects a 2×2 area, also four cells.
+        await expect(cell(page, to[0], to[1])).toHaveClass(/range-cell/);
+        await page.keyboard.press('ControlOrMeta+c');
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+        return page.evaluate(async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text());
+      };
+
+      const included = await copy([1, 0], [2, 3], 'North\tAna\nEcho\nBo\nSent\t\t420\nEast\t\t\t735');
+
+      expect(included).toContain('data-appflowy-table-range');
+      expect(included).toContain('https://example.org/echo');
+      expect(included.match(/<br>/g)).toHaveLength(3);
+      expect(included).not.toContain('data-appflowy-fragment');
+      const excluded = await copy([0, 2], [3, 2], 'Status\n\n\nFinal');
+
+      expect(excluded).toContain('Final');
+      expect(excluded).not.toContain('https://example.org/echo');
+      expect(excluded).not.toContain('data-appflowy-fragment');
+    });
+  });
+
+  test('Clear contents uses the highlighted rectangle as one undo step', async ({ page }) => {
+    await drag(page, [1, 1], [0, 0]);
+    await open(page, 'Cell', 0, 0);
+    await expect(table(page).locator('.range-cell')).toHaveCount(4);
+    await button(page, 'Clear contents').click();
+    const cleared = [['', '', 'Gamma'], ['', '', 'Fox'], initial[2]];
+
+    await check(page, cleared);
+    await undo(page);
+    await check(page, initial);
+    await redo(page);
+    await check(page, cleared);
+    await page.reload();
+    await check(page, cleared);
+  });
+
+  test.describe('merged cell boundaries', () => {
+    const rows = [...initial.map((row, i) => [...row, 'Right' + i]), ['South', 'Cam', 'Final', 'End']];
+
+    test.use({ grid: { rows, widths: { 1: 205, 2: 165 } } });
+    test.beforeEach(async ({ page }) => {
+      await drag(page, [1, 1], [2, 2]);
+      await open(page, 'Cell', 2, 2);
+      await button(page, 'Merge cells').click();
+      await expect(cell(page, 1, 1)).toHaveAttribute('rowspan', '2');
+    });
+
+    test('Clear contents keeps the mixed rectangle when merge is unavailable', async ({ page }) => {
+      await drag(page, [1, 0], [2, 3]);
+      await open(page, 'Cell', 2, 3);
+      await expect(table(page).locator('.range-cell')).toHaveCount(8);
+      await expect(button(page, 'Merge cells')).toHaveCount(0);
+      await button(page, 'Clear contents').click();
+      await check(page, [rows[0], ['', '', '', ''], ['', '', '', ''], rows[3]]);
+      await expect(cell(page, 1, 1)).toHaveAttribute('rowspan', '2');
+    });
+
+    test('arrows enter all merge edges and Tab continues along the entry row', async ({ page }) => {
+      const caretIn = (r: number, c: number) =>
+        expect.poll(() => cell(page, r, c).evaluate(td => td.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
+
+      for (const [r, c, key] of [[3, 2, 'ArrowUp'], [0, 2, 'ArrowDown'], [2, 3, 'ArrowLeft'], [2, 0, 'ArrowRight']] as const) {
+        const source = cell(page, r, c);
+
+        await source.click({ position: { x: 14, y: 16 } });
+        await expect(source).toHaveClass(/simple-table-cell-selected/);
+        await caretIn(r, c);
+        await page.keyboard.press(key === 'ArrowRight' ? 'End' : 'Home');
+        await page.keyboard.press(key);
+        await caretIn(1, 1);
+      }
+
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.anchorOffset)).toBe(1);
+      await page.keyboard.press('Tab');
+      await caretIn(2, 3);
+      await page.keyboard.press('Shift+Tab');
+      await caretIn(1, 1);
+      await page.keyboard.press('Shift+Tab');
+      await caretIn(2, 0);
+      await page.keyboard.press('Tab');
+      await caretIn(1, 1);
+      await page.keyboard.press('Tab');
+      await caretIn(2, 3);
+      await page.keyboard.press('Tab');
+      await caretIn(3, 0);
+
+      await cell(page, 1, 3).click();
+      await page.keyboard.press('Shift+Tab');
+      await caretIn(1, 1);
+      await page.keyboard.press('ArrowDown');
+      await caretIn(3, 1);
+    });
+
+    test('column outline matches the single column deleted from a merged cell', async ({ page }) => {
+      const bounds = await cell(page, 0, 1).boundingBox();
+
+      await open(page, 'Column', 1, 1);
+      const outline = table(page).locator('.simple-table-menu-selection.column');
+
+      await expect.poll(async () => (await outline.boundingBox())?.width).toBe(bounds?.width);
+      await expect.poll(async () => (await outline.boundingBox())?.x).toBeCloseTo(bounds!.x, 0);
+      await button(page, 'Delete').click();
+      await expect(table(page).locator('tr').first().locator('td')).toHaveText(['Alpha', 'Gamma', 'Right0']);
+      await undo(page);
+      await expect(cell(page, 1, 1)).toHaveAttribute('colspan', '2');
+    });
+  });
+
+  for (const empty of [false, true]) {
+    test.describe('Cell actions merge ' + (empty ? 'empty' : 'populated'), () => {
+      const rows = empty ? initial.map(row => row.map(() => '')) : initial;
+
+      test.use({ grid: { rows } });
+      test('offers merge only in Cell actions and outlines the whole result', async ({ page }) => {
+        await drag(page, [0, 0], [1, 1]);
+        const toolbar = page.getByTestId('selection-toolbar');
+
+        await expect(toolbar).toHaveCSS('opacity', '1');
+        await expect(toolbar.getByTestId('toolbar-bold-button')).toBeVisible();
+        await expect(toolbar.getByRole('button', { name: 'Merge cells', exact: true })).toHaveCount(0);
+        await open(page, 'Cell', 1, 1);
+        await button(page, 'Merge cells').click();
+        const anchor = cell(page, 0, 0);
+
+        await expect(anchor).toHaveAttribute('rowspan', '2');
+        await expect(anchor).toHaveAttribute('colspan', '2');
+        await expect(cell(page, 1, 1)).toBeHidden();
+        if (!empty) await expect(anchor.locator('[data-slate-string]')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+        await undo(page);
+        await check(page, rows);
+        await redo(page);
+        await expect(cell(page, 1, 1)).toBeHidden();
+        await open(page, 'Cell', 0, 0);
+        const outline = table(page).locator('.simple-table-menu-selection.cell');
+
+        await expect.poll(async () => (await outline.boundingBox())?.height).toBe((await anchor.boundingBox())?.height);
+        await button(page, 'Unmerge cells').click();
+        await expect(cell(page, 1, 1)).toBeVisible();
+      });
+    });
+  }
+
+  test.describe('structural merge', () => {
+    test.use({ grid: { rows: initial, styled: true } });
+
+    for (const axis of ['Row', 'Column']) {
+      const row = axis === 'Row';
+
+      for (const action of ['Delete', 'Duplicate', row ? 'Insert below' : 'Insert right']) {
+        test(axis + ' ' + action + ' preserves merged content through history and reload', async ({ page }) => {
+          const anchor = cell(page, 0, 0);
+          const size = action === 'Delete' ? 1 : 3;
+          const survivor = await cell(page, row ? 1 : 0, row ? 0 : 1).getAttribute('data-block-cell');
+
+          // The first column is right aligned, with its Cell actions button on the left.
+          await drag(page, [0, 0], [1, 1], true);
+          await open(page, 'Cell', 0, 0);
+          await button(page, 'Merge cells').click();
+          await expect(anchor).toHaveAttribute('rowspan', '2');
+          await open(page, axis, row ? 0 : 2, row ? 2 : 0);
+          await button(page, action).click();
+
+          const verify = async (extent: number) => {
+            await expect(anchor).toHaveAttribute('rowspan', String(row ? extent : 2));
+            await expect(anchor).toHaveAttribute('colspan', String(row ? 2 : extent));
+            await expect(anchor.locator('[data-slate-string]')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+            await expect(table(page).getByRole('link')).toHaveText('Echo');
+            await expect(anchor.locator('em')).toHaveText('Echo');
+            await expect(page.getByTestId('snapshot')).toContainText('https://example.org/echo');
+            await expect(cell(page, row ? extent : 2, row ? 2 : extent)).toHaveText('Ink');
+            if (extent === 1) await expect(anchor).toHaveAttribute('data-block-cell', survivor!);
+          };
+
+          await verify(size);
+          await undo(page);
+          await verify(2);
+          await redo(page);
+          await verify(size);
+          await page.reload();
+          await verify(size);
+        });
+      }
+    }
+  });
+
+  for (const [r, c] of [[0, 1], [1, 0]]) {
+    test('merge cells along one axis ending at ' + r + ',' + c, async ({ page }) => {
+      await drag(page, [0, 0], [r, c]);
+      await open(page, 'Cell', r, c);
+      await page.getByRole('button', { name: 'Merge cells', exact: true }).click();
+      const first = cell(page, 0, 0);
+
+      await expect(first).toHaveAttribute('rowspan', String(r + 1));
+      await expect(first).toHaveAttribute('colspan', String(c + 1));
+      await expect(cell(page, r, c)).toBeHidden();
+      await first.locator('[data-slate-string]').first().click();
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('!');
+      await expect(cell(page, 0, c + 1)).toHaveText('!' + initial[0][c + 1]);
+    });
+  }
+
+  test('copying a merged table preserves the span on a new page', async ({ page }) => {
+    await drag(page, [0, 0], [1, 1]);
+    await open(page, 'Cell', 1, 1);
+    await page.getByRole('button', { name: 'Merge cells', exact: true }).click();
+    await expect(cell(page, 1, 1)).toBeHidden();
+    await drag(page, [2, 2], [0, 0]);
+    await page.keyboard.press('ControlOrMeta+c');
+    const html = await page.evaluate(async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text());
+
+    expect(html).toContain('rowspan="2"');
+    expect(html).toContain('colspan="2"');
+    await page.getByRole('button', { name: 'Second page' }).click();
+    await page.getByText('Notes', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(cell(page, 0, 0)).toHaveAttribute('rowspan', '2');
+    await expect(cell(page, 0, 0)).toHaveAttribute('colspan', '2');
+    await expect(cell(page, 1, 1)).toBeHidden();
+    await expect(cell(page, 0, 0).locator('[data-slate-string]')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+  });
+
+  test('Cell actions keeps the full merge selection until dismissal or merge', async ({ page }) => {
+    const selected = table(page).locator('.range-cell');
+    const outline = table(page).locator('.simple-table-menu-selection.cell');
+    const selectionStyle = () => selected.evaluateAll(cells => cells.map(td => {
+      const style = getComputedStyle(td, '::after');
+
+      return [td.getAttribute('data-block-cell'), style.backgroundColor, style.borderWidth];
+    }));
+
+    await drag(page, [1, 1], [0, 0]);
+    const before = await selectionStyle();
+
+    await open(page, 'Cell', 1, 0);
+    await expect(button(page, 'Merge cells')).toBeVisible();
+    await expect.poll(selectionStyle).toEqual(before);
+    await expect(outline).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(selected).toHaveCount(0);
+
+    await drag(page, [0, 0], [1, 1]);
+    await open(page, 'Cell', 2, 2);
+    await expect(button(page, 'Merge cells')).toHaveCount(0);
+    await expect(outline).toBeVisible();
+    await expect(selected).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await drag(page, [0, 0], [1, 1]);
+    await open(page, 'Cell', 1, 1);
+    await expect.poll(selectionStyle).toEqual(before);
+    await button(page, 'Merge cells').click();
+    await expect(selected).toHaveCount(0);
+    await expect(cell(page, 0, 0).locator('[data-slate-string]')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+  });
+
+  test('reverse merge and unmerge preserve cell identities, content and history', async ({ page }) => {
+    const ids = () => table(page).locator('td').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-block-cell')));
+    const original = await ids();
+    const anchor = cell(page, 0, 0);
+    const verify = async () => {
+      await expect(anchor).toHaveAttribute('rowspan', '2');
+      await expect(anchor).toHaveAttribute('colspan', '2');
+      await expect(anchor.locator('[data-slate-string]')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+      await expect(cell(page, 1, 1)).toBeHidden();
+      await expect(cell(page, 0, 2)).toHaveText('Gamma');
+      expect(await ids()).toEqual(original);
+    };
+
+    await drag(page, [1, 1], [0, 0]);
+    await open(page, 'Cell', 0, 0);
+    await page.getByRole('button', { name: 'Merge cells', exact: true }).click();
+    await verify();
+    await undo(page);
+    await check(page, initial);
+    await redo(page);
+    await verify();
+    await page.reload();
+    await verify();
+    await open(page, 'Cell', 0, 0);
+    await page.getByRole('button', { name: 'Unmerge cells', exact: true }).click();
+    await expect(anchor).toHaveAttribute('rowspan', '1');
+    await expect(cell(page, 1, 1)).toBeVisible();
+    await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveCount(0);
+    expect(await ids()).toEqual(original);
+    await undo(page);
+    await verify();
+  });
+
   async function pull(page: Page, selector: string, dx: number, dy: number, cancel = false) {
     const handle = table(page).locator(selector);
 
@@ -653,7 +1070,10 @@ test.describe('table interactions', () => {
         doc.transact(() => {
           for (const block of blocks.values()) {
             if (block.get('ty') !== type) continue;
-            const order = children.get(block.get('children')!)!;
+            const childKey = block.get('children');
+
+            if (!childKey) throw new Error('Missing table child key');
+            const order = children.get(childKey)!;
             const last = order.get(2);
 
             order.delete(2);
@@ -899,6 +1319,36 @@ test.describe('table interactions', () => {
     await align.click();
     await page.getByRole('button', { name: 'Center', exact: true }).click();
     await expect(page.locator('[data-slate-string]').first()).toHaveCSS('text-align', 'center');
+  });
+
+  test('Merge and Unmerge have distinct icons matching the Cell actions stroke and size', async ({ page }) => {
+    const metrics = (icon: Locator) => icon.evaluate((svg: SVGSVGElement) => {
+      const style = getComputedStyle(svg);
+      const stroke = getComputedStyle(svg.querySelector('path')!).strokeWidth;
+
+      return {
+        width: style.width,
+        height: style.height,
+        stroke: Number.parseFloat(stroke) * Number.parseFloat(style.width) / svg.viewBox.baseVal.width,
+        color: style.color,
+      };
+    });
+    const checkIcon = async (label: string) => {
+      const icon = button(page, label).locator('svg');
+
+      await expect(icon).toBeVisible();
+      expect(await metrics(icon)).toEqual(await metrics(button(page, 'Text color').locator('svg').first()));
+      return icon.locator('path').evaluateAll(paths => paths.map(path => path.getAttribute('d')));
+    };
+
+    await drag(page, [1, 0], [1, 1]);
+    await open(page, 'Cell', 1, 1);
+    const merge = await checkIcon('Merge cells');
+
+    await button(page, 'Merge cells').click();
+    await expect(cell(page, 1, 1)).toBeHidden();
+    await open(page, 'Cell', 1, 0);
+    expect(await checkIcon('Unmerge cells')).not.toEqual(merge);
   });
 
   test('cell actions reuse the toolbar color icons and keep the eraser compact', async ({ page }) => {

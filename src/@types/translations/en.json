@@ -2922,6 +2922,8 @@
           "insertBelow": "Insert below",
           "headerColumn": "Header column",
           "headerRow": "Header row",
+          "mergeCells": "Merge cells",
+          "unmergeCells": "Unmerge cells",
           "clearContents": "Clear contents",
           "setToPageWidth": "Set to page width",
           "distributeColumnsWidth": "Distribute columns evenly",

@@ -1,3 +1,4 @@
+import { nanoid } from 'nanoid';
 
 import { BlockData, BlockType } from '@/application/types';
 
@@ -8,6 +9,8 @@ import { ParsedBlock } from './types';
 import type { Element as HastElement } from 'hast';
 import type { Table as MdastTable, TableRow, TableCell } from 'mdast';
 
+export class TablePasteLimitError extends Error {}
+
 /**
  * Parses HTML table element to SimpleTable structure
  * @param node HAST table element
@@ -17,87 +20,80 @@ export function parseHTMLTable(node: HastElement): ParsedBlock | null {
   if (node.tagName !== 'table') return null;
 
   const rows: ParsedBlock[] = [];
+  const size = { width: 0, height: 0 };
+  const direct: HastElement[] = [];
 
-  // Clipboard HTML can contain multiple row groups, including a footer.
+  // A rowspan ends at its row group, even when another tbody follows.
   for (const child of node.children) {
     if (child.type !== 'element') continue;
     if (child.tagName === 'tr') {
-      const row = parseHTMLTableRow(child, false);
-
-      if (row) rows.push(row);
-    } else if (child.tagName === 'thead' || child.tagName === 'tbody' || child.tagName === 'tfoot') {
-      processTableSection(child, rows, child.tagName === 'thead');
+      direct.push(child);
+    } else if (['thead', 'tbody', 'tfoot'].includes(child.tagName)) {
+      appendRows(rows, size, direct.splice(0), false);
+      appendRows(rows, size, child.children.filter((row): row is HastElement =>
+        row.type === 'element' && row.tagName === 'tr'), child.tagName === 'thead');
     }
   }
 
-  if (rows.length === 0) return null;
+  appendRows(rows, size, direct, false);
+  return rows.length ? { type: BlockType.SimpleTableBlock, data: {}, text: '', formats: [], children: rows } : null;
+}
 
+function tableCell(data: BlockData, element?: HastElement): ParsedBlock {
   return {
-    type: BlockType.SimpleTableBlock,
-    data: {},
-    text: '',
-    formats: [],
-    children: rows,
+    type: BlockType.SimpleTableCellBlock, data, text: '', formats: [],
+    children: [{
+      type: BlockType.Paragraph, data: {}, children: [],
+      ...(element ? extractInlineContentFromHAST(element) : { text: '', formats: [] }),
+    }],
   };
 }
 
-/**
- * Processes a table section (thead, tbody or tfoot)
- */
-function processTableSection(section: HastElement, rows: ParsedBlock[], isHeader: boolean): void {
-  section.children.forEach((child) => {
-    if (child.type === 'element') {
-      const elem = child;
+// Reserve covered coordinates before reading the next physical td. Both the
+// document importer and paste into an existing grid use this logical grid.
+function appendRows(rows: ParsedBlock[], size: { width: number; height: number }, group: HastElement[], header: boolean) {
+  size.height += group.length;
+  if (size.height > 1000 || size.width * size.height > 10000) throw new TablePasteLimitError();
+  const grid = group.map(() => [] as ParsedBlock[]);
 
-      if (elem.tagName === 'tr') {
-        const row = parseHTMLTableRow(elem, isHeader);
+  group.forEach((row, y) => {
+    let x = 0;
 
-        if (row) {
-          rows.push(row);
+    for (const cell of row.children) {
+      if (cell.type !== 'element' || !['td', 'th'].includes(cell.tagName)) continue;
+      while (grid[y][x]) x++;
+      const height = Number(cell.properties.rowSpan ?? 1);
+      const width = Number(cell.properties.colSpan ?? 1);
+      const h = Number.isSafeInteger(height) && height >= 0 ? Math.min(height || group.length, group.length - y) : 1;
+      const w = Number.isSafeInteger(width) && width > 0 ? width : 1;
+      const data = { isHeader: header || cell.tagName === 'th' };
+
+      // Never shrink a span to fit the budget. That shifts later values into unrelated cells.
+      size.width = Math.max(size.width, x + w);
+      if (width > 1000 || size.width > 1000 || size.width * size.height > 10000) throw new TablePasteLimitError();
+      if (h * w > 1 && !grid[y].slice(x, x + w).some(Boolean)) {
+        const merge_id = nanoid(8);
+
+        for (let r = y; r < y + h; r++) {
+          for (let c = x; c < x + w; c++) {
+            grid[r][c] = r === y && c === x
+              ? tableCell({ ...data, merge_id, row_span: h, column_span: w } as BlockData, cell)
+              : tableCell({ merge_id } as BlockData);
+          }
         }
+
+        x += w;
+      } else {
+        grid[y][x++] = tableCell(data as BlockData, cell);
       }
     }
+
+    const cells = grid[y];
+
+    if (!cells.length) return;
+    for (let c = 0; c < cells.length; c++) cells[c] ??= tableCell({});
+    rows.push({ type: BlockType.SimpleTableRowBlock, data: {}, text: '', formats: [], children: cells });
   });
-}
-
-/**
- * Parses a single table row
- */
-function parseHTMLTableRow(node: HastElement, isHeader: boolean): ParsedBlock | null {
-  const cells: ParsedBlock[] = [];
-
-  node.children.forEach((child) => {
-    if (child.type === 'element') {
-      const elem = child;
-
-      if (elem.tagName === 'td' || elem.tagName === 'th') {
-        cells.push({
-          type: BlockType.SimpleTableCellBlock,
-          data: { isHeader: isHeader || elem.tagName === 'th' } as BlockData,
-          text: '',
-          formats: [],
-          children: [
-            {
-              type: BlockType.Paragraph,
-              data: {},
-              ...extractInlineContentFromHAST(elem),
-              children: [],
-            },
-          ],
-        });
-      }
-    }
-  });
-
-  if (cells.length === 0) return null;
-
-  return {
-    type: BlockType.SimpleTableRowBlock,
-    data: {},
-    text: '',
-    formats: [],
-    children: cells,
-  };
 }
 
 /**

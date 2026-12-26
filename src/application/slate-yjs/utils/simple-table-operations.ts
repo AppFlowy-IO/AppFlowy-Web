@@ -205,15 +205,15 @@ function deepCopyTableBlock(
         const childId = sourceChildren.get(i);
         const childBlock = getBlock(childId, sharedRoot);
 
-        if (!childBlock) continue;
+        if (!childBlock) return null;
 
         const newChildId = deepCopyTableBlock(sharedRoot, childBlock, stripInlineCommentIds);
 
-        if (!newChildId) continue;
+        if (!newChildId) return null;
 
         const newChild = getBlock(newChildId, sharedRoot);
 
-        if (!newChild) continue;
+        if (!newChild) return null;
 
         updateBlockParent(sharedRoot, newChild, newBlock, i);
       }
@@ -260,6 +260,139 @@ function createEmptyRow(sharedRoot: ReturnType<typeof getSharedRoot>, colCount: 
   return row;
 }
 
+type MergeMember = { block: YBlock; row: number; column: number };
+type MergeGroup = { id: string; members: MergeMember[]; rows: number; columns: number };
+
+function clearMerge(block: YBlock) {
+  const data = getTableData(block);
+
+  delete data.merge_id;
+  delete data.row_span;
+  delete data.column_span;
+  setTableData(block, data);
+}
+
+function emptyMember(root: YjsEditor['sharedRoot'], cell: YBlock) {
+  const children = getChildrenArray(cell.get(YjsEditorKey.block_children), root);
+  const paragraph = children.length === 1 && getBlock(children.get(0), root);
+
+  return paragraph && paragraph.get(YjsEditorKey.block_type) === BlockType.Paragraph &&
+    !getChildrenArray(paragraph.get(YjsEditorKey.block_children), root).length &&
+    getText(paragraph.get(YjsEditorKey.block_external_id), root)?.length === 0;
+}
+
+// Run inside the structural transaction. Never hide a concurrent edit or
+// overwrite it when promoting an anchor. Repair old incomplete groups in place.
+function liveMerges(root: YjsEditor['sharedRoot'], table: YBlock, repair = true) {
+  const groups = new Map<string, MergeMember[]>();
+  const valid: MergeGroup[] = [];
+
+  getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock).forEach((row, r) => {
+    getChildEntriesOfType(root, row.block, BlockType.SimpleTableCellBlock).forEach(({ block }, column) => {
+      const data = getTableData(block);
+      const id = data.merge_id;
+
+      if (typeof id !== 'string' || !id) {
+        if (repair && ('merge_id' in data || 'row_span' in data || 'column_span' in data)) clearMerge(block);
+        return;
+      }
+
+      const members = groups.get(id) ?? [];
+
+      members.push({ block, row: r, column });
+      groups.set(id, members);
+    });
+  });
+  for (const [id, members] of groups) {
+    const first = members[0];
+    const { row_span: rows, column_span: columns } = getTableData(first.block);
+
+    if (typeof rows === 'number' && typeof columns === 'number' &&
+        Number.isSafeInteger(rows) && Number.isSafeInteger(columns) && rows > 0 && columns > 0 &&
+        members.length > 1 && rows * columns === members.length &&
+        members.every(({ block, row, column }, i) => {
+          const data = getTableData(block);
+
+          return row === first.row + Math.floor(i / columns) && column === first.column + i % columns &&
+            (!i || (data.row_span === undefined && data.column_span === undefined && emptyMember(root, block)));
+        })) {
+      valid.push({ id, members, rows, columns });
+    } else if (repair) {
+      members.forEach(({ block }) => clearMerge(block));
+    }
+  }
+
+  return valid;
+}
+
+function setSpan(cell: YBlock, rows: number, columns: number) {
+  if (rows === 1 && columns === 1) clearMerge(cell);
+  else setTableData(cell, { ...getTableData(cell), row_span: rows, column_span: columns });
+}
+
+// The duplicate is placed after its source. A whole span on one axis is an
+// independent copy. A slice of a larger span adds empty covered cells only.
+function extendMerges(
+  root: YjsEditor['sharedRoot'], groups: MergeGroup[], axis: 'row' | 'column',
+  index: number, added: YBlock[], duplicate = false
+) {
+  for (const { id, members, rows, columns } of groups) {
+    const first = members[0];
+    const size = axis === 'row' ? rows : columns;
+    const offset = index - first[axis];
+
+    if (offset < (duplicate ? 0 : 1) || offset >= size) continue;
+    const start = axis === 'row' ? first.column : first.row;
+    const cells = added.slice(start, start + (axis === 'row' ? columns : rows));
+
+    if (duplicate && size === 1) {
+      const fresh = generateBlockId();
+
+      for (const cell of cells) setTableData(cell, { ...getTableData(cell), merge_id: fresh });
+      continue;
+    }
+
+    setSpan(first.block, rows + Number(axis === 'row'), columns + Number(axis === 'column'));
+    for (const cell of cells) {
+      if (duplicate) writeCell(root, cell, '');
+      const data = getTableData(cell);
+
+      delete data.row_span;
+      delete data.column_span;
+      setTableData(cell, { ...data, merge_id: id });
+    }
+  }
+}
+
+function shrinkMerges(root: YjsEditor['sharedRoot'], table: YBlock, axis: 'row' | 'column', index: number) {
+  for (const { members, rows, columns } of liveMerges(root, table)) {
+    const first = members[0];
+    const size = axis === 'row' ? rows : columns;
+    const offset = index - first[axis];
+
+    if (offset < 0 || offset >= size || size === 1) continue;
+    const anchor = offset === 0 ? members[axis === 'row' ? columns : 1].block : first.block;
+
+    if (anchor !== first.block) {
+      // Cross-parent moves leave stale Slate paths. Copy into the survivor
+      // before removing the old axis, keeping the surviving cell ID.
+      const source = getChildrenArray(first.block.get(YjsEditorKey.block_children), root);
+      const target = getChildrenArray(anchor.get(YjsEditorKey.block_children), root);
+      const copies = source.toArray().map(id => {
+        const copy = deepCopyTableBlock(root, getBlock(id, root));
+
+        if (!copy) throw new Error('Could not preserve merged cell content');
+        return getBlock(copy, root);
+      });
+
+      deleteBlock(root, target.get(0));
+      copies.forEach((block, i) => updateBlockParent(root, block, anchor, i));
+    }
+
+    setSpan(anchor, rows - Number(axis === 'row'), columns - Number(axis === 'column'));
+  }
+}
+
 // ============================================================================
 // Row Operations
 // ============================================================================
@@ -279,6 +412,8 @@ export function addRowToTable(editor: YjsEditor, tableBlockId: string) {
     const colCount = getColumnCount(sharedRoot, tableBlock);
     const rowChildren = getChildrenArray(tableBlock.get(YjsEditorKey.block_children), sharedRoot);
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
+
+    liveMerges(sharedRoot, tableBlock);
     const rawInsertIndex = getRawInsertionIndex(rowEntries, rowEntries.length, rowChildren?.length ?? 0);
     const newRow = createEmptyRow(sharedRoot, colCount);
 
@@ -303,6 +438,7 @@ export function insertRowAtIndex(editor: YjsEditor, tableBlockId: string, rowInd
     const rowChildren = getChildrenArray(tableBlock.get(YjsEditorKey.block_children), sharedRoot);
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
     const colCount = getColumnCount(sharedRoot, tableBlock);
+    const merges = liveMerges(sharedRoot, tableBlock);
     const newRow = createEmptyRow(sharedRoot, colCount);
 
     updateBlockParent(
@@ -313,6 +449,7 @@ export function insertRowAtIndex(editor: YjsEditor, tableBlockId: string, rowInd
     );
 
     // Remap row attributes
+    extendMerges(sharedRoot, merges, 'row', rowIndex, getChildEntriesOfType(sharedRoot, newRow, BlockType.SimpleTableCellBlock).map(cell => cell.block));
     const data = getTableData(tableBlock);
     const newData = remapRowAttributes(data, 'insert', rowIndex);
 
@@ -343,6 +480,7 @@ export function deleteRow(editor: YjsEditor, tableBlockId: string, rowIndex: num
 
     if (!rowEntry) return;
 
+    shrinkMerges(sharedRoot, tableBlock, 'row', rowIndex);
     deleteBlock(sharedRoot, rowEntry.id);
 
     // Remap row attributes
@@ -376,6 +514,7 @@ export function duplicateRow(editor: YjsEditor, tableBlockId: string, rowIndex: 
 
     if (!sourceRow) return;
 
+    const merges = liveMerges(sharedRoot, tableBlock);
     const newRowId = deepCopyTableBlock(sharedRoot, sourceRow, true);
 
     if (!newRowId) return;
@@ -387,6 +526,7 @@ export function duplicateRow(editor: YjsEditor, tableBlockId: string, rowIndex: 
     updateBlockParent(sharedRoot, newRow, tableBlock, rowEntry.rawIndex + 1);
 
     // Remap row attributes
+    extendMerges(sharedRoot, merges, 'row', rowIndex, getChildEntriesOfType(sharedRoot, newRow, BlockType.SimpleTableCellBlock).map(cell => cell.block), true);
     const data = getTableData(tableBlock);
     const newData = remapRowAttributes(data, 'duplicate', rowIndex);
 
@@ -416,6 +556,7 @@ export function addColumnToTable(editor: YjsEditor, tableBlockId: string) {
     const colCount = getColumnCount(sharedRoot, tableBlock);
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
 
+    liveMerges(sharedRoot, tableBlock);
     for (const rowEntry of rowEntries) {
       const row = rowEntry.block;
       const cellChildren = getChildrenArray(row.get(YjsEditorKey.block_children), sharedRoot);
@@ -454,16 +595,21 @@ export function insertColumnAtIndex(editor: YjsEditor, tableBlockId: string, col
 
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
 
+    const merges = liveMerges(sharedRoot, tableBlock);
+    const added: YBlock[] = [];
+
     for (const rowEntry of rowEntries) {
       const row = rowEntry.block;
       const cellChildren = getChildrenArray(row.get(YjsEditorKey.block_children), sharedRoot);
       const cellEntries = getChildEntriesOfType(sharedRoot, row, BlockType.SimpleTableCellBlock);
       const cell = createEmptyCell(sharedRoot);
 
+      added.push(cell);
       updateBlockParent(sharedRoot, cell, row, getRawInsertionIndex(cellEntries, colIndex, cellChildren?.length ?? 0));
     }
 
     // Remap column attributes
+    extendMerges(sharedRoot, merges, 'column', colIndex, added);
     const data = getTableData(tableBlock);
     const newData = remapColumnAttributes(data, 'insert', colIndex);
 
@@ -498,6 +644,7 @@ export function deleteColumn(editor: YjsEditor, tableBlockId: string, colIndex: 
 
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
 
+    shrinkMerges(sharedRoot, tableBlock, 'column', colIndex);
     for (const rowEntry of rowEntries) {
       const cellEntry = getChildEntriesOfType(sharedRoot, rowEntry.block, BlockType.SimpleTableCellBlock)[colIndex];
 
@@ -530,23 +677,25 @@ export function duplicateColumn(editor: YjsEditor, tableBlockId: string, colInde
 
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
 
-    for (const rowEntry of rowEntries) {
+    const merges = liveMerges(sharedRoot, tableBlock);
+    const added: YBlock[] = [];
+    const insertions: (() => void)[] = [];
+
+    for (const [r, rowEntry] of rowEntries.entries()) {
       const cellEntry = getChildEntriesOfType(sharedRoot, rowEntry.block, BlockType.SimpleTableCellBlock)[colIndex];
 
       if (!cellEntry) continue;
-
       const newCellId = deepCopyTableBlock(sharedRoot, cellEntry.block, true);
+      const newCell = newCellId && getBlock(newCellId, sharedRoot);
 
-      if (!newCellId) continue;
-
-      const newCell = getBlock(newCellId, sharedRoot);
-
-      if (!newCell) continue;
-
-      updateBlockParent(sharedRoot, newCell, rowEntry.block, cellEntry.rawIndex + 1);
+      if (!newCell) return;
+      added[r] = newCell;
+      insertions.push(() => updateBlockParent(sharedRoot, newCell, rowEntry.block, cellEntry.rawIndex + 1));
     }
 
-    // Remap column attributes
+    if (!insertions.length) return;
+    insertions.forEach(insert => insert());
+    extendMerges(sharedRoot, merges, 'column', colIndex, added, true);
     const data = getTableData(tableBlock);
     const newData = remapColumnAttributes(data, 'duplicate', colIndex);
 
@@ -685,6 +834,7 @@ export function reorderRow(editor: YjsEditor, tableBlockId: string, fromIndex: n
 
     moveChild(sharedRoot, tableBlock, rowEntries, fromIndex, toIndex);
 
+    liveMerges(sharedRoot, tableBlock);
     // Remap row attributes
     const data = getTableData(tableBlock);
     const newData = remapRowAttributes(data, 'reorder', fromIndex, toIndex);
@@ -716,6 +866,7 @@ export function reorderColumn(editor: YjsEditor, tableBlockId: string, fromIndex
     if (cells.some(row => !row[fromIndex] || !row[toIndex])) return;
     rowEntries.forEach((row, i) => moveChild(sharedRoot, row.block, cells[i], fromIndex, toIndex));
 
+    liveMerges(sharedRoot, tableBlock);
     // Remap column attributes
     const data = getTableData(tableBlock);
     const newData = remapColumnAttributes(data, 'reorder', fromIndex, toIndex);
@@ -828,7 +979,19 @@ export function replaceTableCells(editor: YjsEditor, ids: string[], text: string
 
   if (cells.some(cell => cell?.get(YjsEditorKey.block_type) !== BlockType.SimpleTableCellBlock)) return;
   executeOperations(root, [() => {
-    cells.forEach((cell, i) => writeCell(root, cell, i === 0 ? text : ''));
+    const tables = new Set<YBlock>();
+
+    cells.forEach((cell, i) => {
+      if (getTableData(cell).merge_id) {
+        const row = getBlock(cell.get(YjsEditorKey.block_parent), root);
+        const table = row && getBlock(row.get(YjsEditorKey.block_parent), root);
+
+        if (table) tables.add(table);
+      }
+
+      writeCell(root, cell, i === 0 ? text : '');
+    });
+    tables.forEach(table => liveMerges(root, table));
   }], 'replaceTableCells');
 }
 
@@ -875,6 +1038,7 @@ export function pasteTableCells(editor: YjsEditor, cellId: string, values: (stri
         if (r !== top || c !== 0 || replaceFirst) writeCell(root, cells[left+c], value);
       });
     });
+    liveMerges(root, table);
   }], 'pasteTableCells');
   // A normal paste into an editing cell inserts at its caret.
   if (!replaceFirst) {
@@ -938,6 +1102,16 @@ export function resizeTableGrid(editor: YjsEditor, id: string, height: number, w
     [
       () => {
         let data = getTableData(table);
+
+        for (const { members, rows: h, columns: w } of liveMerges(root, table)) {
+          const first = members[0];
+          const remainingRows = Math.min(h, height - first.row);
+          const remainingCols = Math.min(w, width - first.column);
+
+          if (remainingRows > 0 && remainingCols > 0 && (remainingRows !== h || remainingCols !== w)) {
+            setSpan(first.block, remainingRows, remainingCols);
+          }
+        }
 
         for (let r = rows.length - 1; r >= height; r--) {
           deleteBlock(root, rows[r].id);
@@ -1024,4 +1198,104 @@ export function alignTableAxis(
     ],
     'alignTableAxis'
   );
+}
+
+// The merge lives on the original cells. Copy rich paragraphs into the anchor
+// before clearing their source. Cross-parent moves can leave stale Slate paths.
+export function mergeTableCells(editor: YjsEditor, tableId: string, ids: string[][]): boolean {
+  if (editor.readOnly || !YjsEditor.connected(editor)) return false;
+  editor.flushLocalChanges();
+  const root = editor.sharedRoot;
+  const table = getBlock(tableId, root);
+  const width = ids[0]?.length;
+
+  if (!table || table.get(YjsEditorKey.block_type) !== BlockType.SimpleTableBlock ||
+      !width || ids.length * width < 2 || ids.some(row => row.length !== width)) return false;
+  const grid = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock)
+    .map(row => getChildEntriesOfType(root, row.block, BlockType.SimpleTableCellBlock));
+  const top = grid.findIndex(row => row.some(cell => cell.id === ids[0][0]));
+
+  if (top < 0) return false;
+  const left = grid[top].findIndex(cell => cell.id === ids[0][0]);
+  const existing = new Set(liveMerges(root, table, false).map(group => group.id));
+  const cells: YBlock[] = [];
+
+  for (const [r, row] of ids.entries()) {
+    for (const [c, id] of row.entries()) {
+      const cell = grid[top + r]?.[left + c];
+
+      if (cell?.id !== id || existing.has(String(getTableData(cell.block).merge_id))) return false;
+      cells.push(cell.block);
+    }
+  }
+
+  const children = (block: YBlock) => getChildrenArray(block.get(YjsEditorKey.block_children), root);
+  const parts = cells.map(cell => children(cell).toArray().map(id => getBlock(id, root)));
+
+  if (parts.some(blocks => !blocks.length || blocks.some(block => !block ||
+      block.get(YjsEditorKey.block_type) !== BlockType.Paragraph || children(block).length))) return false;
+  const blank = (blocks: YBlock[]) => blocks.length === 1 &&
+    blocks[0].get(YjsEditorKey.block_type) === BlockType.Paragraph &&
+    !children(blocks[0]).length && getText(blocks[0].get(YjsEditorKey.block_external_id), root)?.length === 0;
+  const group = generateBlockId();
+  const anchor = cells[0];
+
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+  executeOperations(root, [() => {
+    liveMerges(root, table);
+    setTableData(anchor, { ...getTableData(anchor), merge_id: group, row_span: ids.length, column_span: width });
+    const destination = children(anchor);
+    let empty = blank(parts[0]);
+
+    for (let i = 1; i < cells.length; i++) {
+      const cell = cells[i];
+
+      setTableData(cell, { ...getTableData(cell), merge_id: group });
+      if (blank(parts[i])) continue;
+      if (empty) {
+        deleteBlock(root, destination.get(0));
+        empty = false;
+      }
+
+      for (const block of parts[i]) {
+        const copy = createBlock(root, { ty: BlockType.Paragraph, data: getTableData(block) });
+
+        copyBlockText(root, block, copy);
+        updateBlockParent(root, copy, anchor, destination.length);
+      }
+
+      writeCell(root, cell, '');
+    }
+  }], 'mergeTableCells');
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+  return true;
+}
+
+export function unmergeTableCells(editor: YjsEditor, tableId: string, cellId: string): boolean {
+  if (editor.readOnly || !YjsEditor.connected(editor)) return false;
+  editor.flushLocalChanges();
+  const root = editor.sharedRoot;
+  const table = getBlock(tableId, root);
+
+  if (!table || table.get(YjsEditorKey.block_type) !== BlockType.SimpleTableBlock) return false;
+  const cells = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock)
+    .flatMap(row => getChildEntriesOfType(root, row.block, BlockType.SimpleTableCellBlock));
+  const target = cells.find(cell => cell.id === cellId);
+  const group = target && getTableData(target.block).merge_id;
+
+  if (typeof group !== 'string' || !group) return false;
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+  executeOperations(root, [() => {
+    for (const cell of cells) {
+      const data = getTableData(cell.block);
+
+      if (data.merge_id !== group) continue;
+      delete data.merge_id;
+      delete data.row_span;
+      delete data.column_span;
+      setTableData(cell.block, data);
+    }
+  }], 'unmergeTableCells');
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+  return true;
 }

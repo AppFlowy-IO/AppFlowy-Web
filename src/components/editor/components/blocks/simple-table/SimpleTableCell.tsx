@@ -39,7 +39,13 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
     const bgColor = node.data?.bgColor || tableData?.column_colors?.[colIndex] || tableData?.row_colors?.[rowIndex];
     const textColor = node.data?.font_color || tableData?.column_text_colors?.[colIndex] || tableData?.row_text_colors?.[rowIndex];
     const bold = tableData?.column_bold_attributes?.[colIndex] || tableData?.row_bold_attributes?.[rowIndex];
-    const width = tableData?.column_widths?.[colIndex] || DEFAULT_COLUMN_WIDTH;
+    const span = context?.spans?.get(blockId);
+    const covered = span && span.anchor !== blockId;
+    const lastColumn = covered ? colIndex : colIndex + (span?.columns ?? 1) - 1;
+    const lastWidth = tableData?.column_widths?.[lastColumn] || DEFAULT_COLUMN_WIDTH;
+    let width = lastWidth;
+
+    for (let i = colIndex; i < lastColumn; i++) width += tableData?.column_widths?.[i] || DEFAULT_COLUMN_WIDTH;
 
     // Report hover state to parent context
     const handleMouseEnter = useCallback(() => {
@@ -56,12 +62,15 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
         ref={ref}
         {...attributes}
         className={context?.highlights?.get(blockId)}
-        rowSpan={1}
-        colSpan={1}
+        rowSpan={covered ? 1 : span?.rows ?? 1}
+        colSpan={covered ? 1 : span?.columns ?? 1}
+        hidden={covered}
+        aria-hidden={covered}
         data-table-cell-horizontal-align={horizontalAlign?.toLowerCase()}
         onMouseEnter={handleMouseEnter}
         style={{
           ...attributes.style,
+          display: covered ? 'none' : undefined,
           color: textColor ? renderColor(textColor) : undefined,
           fontWeight: bold ? 'bold' : undefined,
           backgroundColor: bgColor ? renderColor(bgColor) : undefined,
@@ -71,7 +80,7 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
         }}
       >
         <div className={'cell-children'}>{renderedChildren}</div>
-        {!readOnly && <SimpleTableColumnResizer colIndex={colIndex} initialWidth={width || MIN_WIDTH} />}
+        {!readOnly && !covered && <SimpleTableColumnResizer colIndex={lastColumn} initialWidth={lastWidth || MIN_WIDTH} />}
       </td>
     );
   }

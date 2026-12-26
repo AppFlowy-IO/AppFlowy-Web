@@ -17,3 +17,28 @@ A paste into existing cells transfers content. The destination owns its headers,
 The Flutter fixture is the decoded Web editor copy with ephemeral IDs removed. Flutter's widget test drives the paste command using an in-memory clipboard. The return fixture in `playwright/fixtures/editor/desktop-simple-table.json` comes from Flutter's copy operation after moving row 1 to 0, setting axis styles and reopening through DocumentDataPB. The inline color test adds a color to the JSON only, so an HTML fallback cannot pass it. Playwright wraps that output as the Desktop clipboard service does, writes browser HTML and uses keyboard paste in the Slate/Yjs editor in both themes.
 
 These checks cover the two clipboard formats and local persistence. They do not exercise a running Desktop app exchanging the system clipboard with Chrome, a live Cloud session, or arbitrary third-party HTML.
+
+## Phase 4 merge and unmerge
+
+The table keeps every row, cell and cell ID. Each member stores a table-local string `merge_id`. The top-left cell also stores positive integer `row_span` and `column_span`. The numbers include the anchor itself. For example, a two-column header has a row span of 1 and a column span of 2.
+
+Merge appends nonempty cells as paragraphs in row order. It preserves inline formatting and skips empty placeholders. Covered cells retain their own layout and one empty paragraph. Unmerge removes the three attributes and leaves the combined paragraphs in the anchor. Undo restores the original content distribution.
+
+Both readers verify the full rectangle and check that every covered cell is empty before hiding it. If the dimensions or membership no longer match, or a covered cell has been edited, render the individual cells. Unmerge can remove stale membership. This is a display safeguard. Concurrent structural changes still need independent conflict tests.
+
+| Flutter | Web | Scenario |
+| --- | --- | --- |
+| `simple_table_merge_test.dart` | `SimpleTable.interactions.test.ts` | Horizontal, vertical and rectangular selections, history, cell identities, persistence and Web replica projection |
+| `simple_table_interaction_regression_test.dart` | `simple-table-integrity.spec.ts` | Drag, Cell actions, Tab, merge and unmerge. Flutter also checks a tap below the anchor row. |
+| `web_table_clipboard_test.dart` | Web merge returns from Desktop in `simple-table-integrity.spec.ts` | A 4×4 Web table with a 2×2 merge containing Ana Lee, Plan, Bo and Sent. Flutter reads the Web fragment, renders 13 visible cells, reopens DocumentDataPB and exports the clipboard document and HTML. Web pastes the returned fixture and checks the span, rich text, link and neighbor after reload. |
+
+The return fixture is `desktop-merged-table.json`. The original Web fragment is `web_merged_table_fragment.json` in the Flutter tests. Both use fictional data. These tests exchange serialized clipboard data and exercise local history. Live Cloud collaboration, OS clipboard handoff and mobile gestures require separate validation.
+
+## Structural edits inside a merge
+
+- Inserting strictly inside a span extends it. Inserting at an outer edge leaves it unchanged.
+- Deleting one axis reduces the corresponding span. If the top-left member disappears, the first surviving cell takes its rich blocks and keeps its own cell ID. A single remaining cell becomes ordinary. Removing the entire region deletes its contents.
+- Duplicating an axis containing a whole merge creates a fresh group. Duplicating a slice extends the existing group with empty members and copies unmerged neighbors normally.
+- An edit that breaks a rectangle removes its merge fields. New content in covered cells stays visible. Validation alone does not write to the document.
+
+Regression coverage pairs Flutter's `simple_table_merge_test.dart` and native clipboard widget test with Web's `SimpleTable.interactions.test.ts` and the Playwright structural merge cases. The latter exercise both axes from the menus through Undo, Redo and reload.

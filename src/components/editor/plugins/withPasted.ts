@@ -79,8 +79,9 @@ export const withPasted = (editor: ReactEditor) => {
 
         const fragment = extractAppFlowyClipboardFragment(data)?.fragment;
         const richRows = fragment && tableTextRuns(stripInlineCommentIds(fragment));
-        const rows: (string | Text[])[][] = richRows ?? (/<(table|tr)\b/i.test(html) ? extractTableCells(html) : []);
+        const rows: (string | Text[])[][] | null = richRows ?? (/<(table|tr)\b/i.test(html) ? extractTableCells(html) : []);
 
+        if (!rows) return true;
         if (!rows.length && text.includes('\t')) {
           // Ignore only a spreadsheet's final record separator. Blank rows, edge
           // cells and whitespace inside a value all have positional meaning.
@@ -123,10 +124,23 @@ export const withPasted = (editor: ReactEditor) => {
   return editor;
 };
 
+// A rejected grid must consume the paste, including any lossy TSV fallback.
+function parseClipboardHTML(html: string, preserveBlockStructure = false) {
+  let rejected = false;
+  const blocks = parseHTML(html, { preserveBlockStructure, onTableLimit: () => { rejected = true; } });
+
+  if (!rejected) return blocks;
+  notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+  return null;
+}
+
 // Use the same sanitized HTML and inline marks as a paste outside a table.
 // Keep empty cells in place so later values land in their original columns.
-function extractTableCells(html: string): Text[][][] {
-  return parseHTML(html, { preserveBlockStructure: true })
+function extractTableCells(html: string): Text[][][] | null {
+  const blocks = parseClipboardHTML(html, true);
+
+  if (!blocks) return null;
+  return blocks
     .filter((block) => block.type === BlockType.SimpleTableBlock)
     .flatMap((table) => table.children.map((row) =>
       row.children.map((cell) => cell.children.flatMap(parsedBlockToTextNodes))
@@ -139,7 +153,9 @@ function extractTableCells(html: string): Text[][][] {
 function handleHTMLPaste(editor: ReactEditor, html: string, fallbackText?: string): boolean {
   try {
     // Parse HTML to structured blocks
-    const blocks = parseHTML(html);
+    const blocks = parseClipboardHTML(html);
+
+    if (!blocks) return true;
 
     console.log('[AppFlowy] Parsed HTML blocks:', JSON.stringify(blocks, null, 2));
 
