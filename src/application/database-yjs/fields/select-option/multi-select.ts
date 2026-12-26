@@ -78,15 +78,19 @@ export function readCellData(cell: YDatabaseCell) {
   return [...selected, ...extra.sort(compareUtf8)].join(',');
 }
 
+export function multiSelectChanged(event: Y.YEvent, fieldId: string) {
+  if (!(event instanceof Y.YMapEvent)) return false;
+
+  for (const key of event.keysChanged) {
+    if (key.startsWith(PREFIX) && key.startsWith(fieldPrefix(fieldId))) return true;
+  }
+
+  return false;
+}
+
 export function observeMultiSelect(row: YDatabaseRow, fieldId: string, refresh: () => void) {
-  const prefix = fieldPrefix(fieldId);
   const changed = (event: Y.YMapEvent<unknown>) => {
-    for (const key of event.keysChanged) {
-      if (key.startsWith(prefix)) {
-        refresh();
-        return;
-      }
-    }
+    if (multiSelectChanged(event, fieldId)) refresh();
   };
 
   row.observe(changed);

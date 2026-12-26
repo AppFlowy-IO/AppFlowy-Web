@@ -16,7 +16,7 @@ import {
 import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
-import { observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
+import { multiSelectChanged, observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
 import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
@@ -2040,12 +2040,13 @@ function yjsEventChangesKey(event: unknown, key: string) {
   return keysChanged?.has(key) ?? false;
 }
 
-function yjsEventTouchesGroupingCell(event: { path: Array<string | number> }, fieldId: string) {
+function yjsEventTouchesGroupingCell(event: YEvent, fieldId: string) {
   const { path } = event;
 
   if (path.length === 0) return yjsEventChangesKey(event, YjsEditorKey.database_row);
   if (path[0] !== YjsEditorKey.database_row) return false;
-  if (path.length === 1) return yjsEventChangesKey(event, YjsDatabaseKey.cells);
+  // A concurrent option change can survive even when its scalar cell write loses.
+  if (path.length === 1) return yjsEventChangesKey(event, YjsDatabaseKey.cells) || multiSelectChanged(event, fieldId);
   if (path[1] !== YjsDatabaseKey.cells) return false;
   if (path.length === 2) return yjsEventChangesKey(event, fieldId);
 
