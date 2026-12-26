@@ -135,7 +135,7 @@ describe('GridProvider interaction isolation', () => {
     }
 
     function Controls() {
-      const { setActiveCell, setHoverRowKey } = useGridInteractionActions();
+      const { setActiveCell, clearActiveCell, setHoverRowKey } = useGridInteractionActions();
 
       return (
         <>
@@ -147,6 +147,12 @@ describe('GridProvider interaction isolation', () => {
           </button>
           <button onClick={() => setActiveCell({ fieldId: 'status', rowId: 'row-b', rowKey: 'row-b' })} type='button'>
             Activate B
+          </button>
+          <button onClick={() => clearActiveCell('row-a', 'status')} type='button'>
+            Close A
+          </button>
+          <button onClick={() => clearActiveCell('row-b', 'status')} type='button'>
+            Close B
           </button>
         </>
       );
@@ -179,6 +185,12 @@ describe('GridProvider interaction isolation', () => {
     expect(screen.getByTestId('activeA').textContent).toBe('false');
     expect(screen.getByTestId('activeB').textContent).toBe('true');
     expect(renders).toEqual({ activeA: 3, activeB: 2, base: 1, hoverA: 2, hoverB: 1 });
+
+    // A's editor finishes saving late: B, which is being edited by now, stays open.
+    fireEvent.click(screen.getByRole('button', { name: 'Close A' }));
+    expect(screen.getByTestId('activeB').textContent).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Close B' }));
+    expect(screen.getByTestId('activeB').textContent).toBe('false');
   });
 
   it('scopes wheel suppression to the Grid without provider rerenders', () => {

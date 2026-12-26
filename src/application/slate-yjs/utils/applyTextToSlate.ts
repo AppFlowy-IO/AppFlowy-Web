@@ -27,7 +27,7 @@ function applyTextYEvent(editor: YjsEditor, textId: string, event: Y.YTextEvent)
     return;
   }
 
-  const [targetElement, textPath] = entry as [Element, number[]];
+  const [, textPath] = entry as [Element, number[]];
   const delta = event.delta as Delta[];
 
   Log.debug('📝 Applying YText event', {
@@ -37,24 +37,15 @@ function applyTextYEvent(editor: YjsEditor, textId: string, event: Y.YTextEvent)
   });
 
   Editor.withoutNormalizing(editor, () => {
-    const operations = applyDelta(targetElement, textPath, delta);
-
-    Log.debug(`🔄 Generated ${operations.length} operations from delta:`, operations);
-
-    operations.forEach((op, index) => {
-      Log.debug(`Applying operation ${index + 1}/${operations.length}:`, op);
-      editor.apply(op);
-    });
+    applyDelta(editor, textPath, delta);
   });
 }
 
 /**
- * Apply delta changes to generate Slate operations
+ * Apply delta changes to the Slate element, the last one first
  * Based on the reference implementation
  */
-function applyDelta(node: Element, slatePath: Path, delta: Delta[]): Operation[] {
-  const ops: Operation[] = [];
-
+function applyDelta(editor: YjsEditor, slatePath: Path, delta: Delta[]) {
   // Calculate total offset for reverse processing
   let yOffset = delta.reduce((length, change) => {
     if ('retain' in change && change.retain) {
@@ -73,6 +64,10 @@ function applyDelta(node: Element, slatePath: Path, delta: Delta[]): Operation[]
     .slice()
     .reverse()
     .forEach((change) => {
+      // A later change at the same offset has already moved the leaves behind it.
+      const [node] = Editor.node(editor, slatePath) as [Element, Path];
+      const ops: Operation[] = [];
+
       if ('attributes' in change && 'retain' in change && change.retain) {
         // Handle formatting operations
         const formatOps = handleAttributeChange(
@@ -104,9 +99,9 @@ function applyDelta(node: Element, slatePath: Path, delta: Delta[]): Operation[]
 
         ops.push(...insertOps);
       }
-    });
 
-  return ops;
+      ops.forEach((op) => editor.apply(op));
+    });
 }
 
 /**

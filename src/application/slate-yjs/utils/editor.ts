@@ -23,6 +23,7 @@ import {
   SOFT_BREAK_TYPES,
   TEXT_BLOCK_TYPES,
 } from '@/application/slate-yjs/command/const';
+import { recordMove } from '@/application/slate-yjs/utils/moved-text';
 import {
   appendEmptyParagraph,
   assertDocExists,
@@ -256,6 +257,12 @@ export function removeRangeWithTxn(editor: YjsEditor, sharedRoot: YSharedRoot, r
     deleteSlateRangeInBlock(sharedRoot, editor, startBlock[0], startRange);
     if (!isSameBlock) {
       deleteSlateRangeInBlock(sharedRoot, editor, endBlock[0], endRange);
+      const start = getBlock(startBlock[0].blockId as string, sharedRoot);
+
+      // Nothing of the lines in between stays, but what others add to them after an undo has to go somewhere in a redo.
+      middleBlocks.forEach(([{ blockId }]) =>
+        recordMove(sharedRoot, 'join', getBlock(blockId as string, sharedRoot), start, Infinity, Infinity)
+      );
       mergeBlocks(sharedRoot, endBlock[0], startBlock[0]);
 
       middleBlocks.forEach((block) => {
@@ -450,6 +457,8 @@ export function mergeBlocks(sharedRoot: YSharedRoot, sourceBlock: Element, targe
   const targetYText = getText(targetTextId, sharedRoot);
 
   const sourceOps = sourceYText.toDelta() as Op[];
+  // Old documents have text that is not in the shared map yet.
+  const joinedAt = targetYText?.length ?? 0;
 
   sourceOps.forEach((op) => {
     if (op.insert && typeof op.insert === 'string') {
@@ -459,9 +468,12 @@ export function mergeBlocks(sharedRoot: YSharedRoot, sourceBlock: Element, targe
 
   const sourceBlockId = sourceBlock.blockId as string;
   const targetBlockId = targetBlock.blockId as string;
+  const source = getBlock(sourceBlockId, sharedRoot);
+  const target = getBlock(targetBlockId, sharedRoot);
 
-  mergeBlockChildren(sharedRoot, getBlock(sourceBlockId, sharedRoot), getBlock(targetBlockId, sharedRoot));
-  deleteBlock(sharedRoot, sourceBlock.blockId as string);
+  recordMove(sharedRoot, 'join', source, target, 0, joinedAt);
+  mergeBlockChildren(sharedRoot, source, target);
+  deleteBlock(sharedRoot, sourceBlockId);
 }
 
 export function getBreakInfo(editor: YjsEditor, sharedRoot: YSharedRoot, at: BaseRange) {

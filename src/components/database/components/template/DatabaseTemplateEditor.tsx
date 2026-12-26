@@ -23,6 +23,7 @@ import { ReactComponent as InfoIcon } from '@/assets/icons/info.svg';
 import { notify } from '@/components/_shared/notify';
 import { DatabaseRowProperties } from '@/components/database/components/database-row';
 import DatabaseRowHeader from '@/components/database/components/header/DatabaseRowHeader';
+import { saveEditedCell } from '@/components/database/utils/save-edited-cell';
 import { Editor } from '@/components/editor';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogPortal, DialogTitle } from '@/components/ui/dialog';
@@ -235,6 +236,7 @@ function DatabaseTemplateEditor({
   };
 
   const close = () => {
+    saveEditedCell();
     if (save()) finish();
   };
 

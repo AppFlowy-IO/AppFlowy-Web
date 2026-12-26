@@ -1,5 +1,6 @@
 import { ComponentProps } from 'react';
 
+import { saveEditedCell } from '@/components/database/utils/save-edited-cell';
 import { PopoverContent } from '@/components/ui/popover';
 
 /**
@@ -20,6 +21,8 @@ export function CalendarEventPopover(props: ComponentProps<typeof PopoverContent
         maxHeight: 'var(--radix-popover-content-available-height)',
         overflowY: 'auto',
       }}
+      onEscapeKeyDown={saveEditedCell}
+      onPointerDownOutside={saveEditedCell}
       {...props}
     />
   );

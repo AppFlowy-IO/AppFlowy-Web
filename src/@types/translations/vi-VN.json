@@ -1407,7 +1407,7 @@
       "action": "Hành động",
       "add": "Nhấp vào thêm vào bên dưới",
       "drag": "Kéo để di chuyển",
-      "deleteRowPrompt": "Bạn có chắc chắn muốn xóa hàng này không? Hành động này không thể hoàn tác",
+      "deleteRowPrompt": "Bạn có chắc chắn muốn xóa hàng này không?",
       "deleteCardPrompt": "Bạn có chắc chắn muốn xóa thẻ này không? Hành động này không thể hoàn tác",
       "dragAndClick": "Kéo để di chuyển, nhấp để mở menu",
       "insertRecordAbove": "Chèn bản ghi ở trên",

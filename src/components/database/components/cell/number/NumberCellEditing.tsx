@@ -1,4 +1,4 @@
-import React, { forwardRef, memo, useCallback, useState } from 'react';
+import React, { forwardRef, memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
@@ -23,13 +23,21 @@ function NumberCellEditing ({
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
 
   const [inputValue, setInputValue] = useState<string>(defaultValue);
+  // The number can change elsewhere while the editor is open. Only what was typed here is saved over it.
+  const isTyped = useRef(false);
+  const rejectedInput = useRef<string>();
 
   const commit = useCallback((keepInvalidInput: boolean) => {
-    if (inputValue !== defaultValue) {
+    if (isTyped.current && inputValue !== defaultValue) {
       const decimal = inputValue.trim() === '' ? '' : parseNumberInput(inputValue);
 
       if (decimal === null) {
-        notify.error(t('board.numberGrouping.invalidNumber', 'Enter a number. Decimals are allowed.'));
+        // Enter has already explained an input that is then given up.
+        if (keepInvalidInput || rejectedInput.current !== inputValue) {
+          notify.error(t('board.numberGrouping.invalidNumber', 'Enter a number. Decimals are allowed.'));
+        }
+
+        rejectedInput.current = inputValue;
         if (keepInvalidInput) return;
       } else {
         void onUpdateCell(decimal);
@@ -48,6 +56,7 @@ function NumberCellEditing ({
       autoFocus
       value={inputValue}
       onChange={e => {
+        isTyped.current = true;
         setInputValue(e.target.value);
       }}
       onKeyDown={e => {
@@ -57,7 +66,7 @@ function NumberCellEditing ({
           commit(true);
         } else if (createHotkey(HOT_KEY_NAME.ESCAPE)(e.nativeEvent)) {
           e.stopPropagation();
-          onExit?.();
+          commit(false);
         }
       }}
       onBlur={() => commit(false)}

@@ -45,10 +45,13 @@ export function useRelativeDateFilterRefresh(
 
     schedule();
     filters.observeDeep(schedule);
+    // A changed property can turn the rules of a group on or off.
+    fields.observeDeep(schedule);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(timer);
       filters.unobserveDeep(schedule);
+      fields.unobserveDeep(schedule);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [filters, fields, refresh]);

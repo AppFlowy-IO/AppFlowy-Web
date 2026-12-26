@@ -1,20 +1,18 @@
 import React, { useCallback, useMemo } from 'react';
 
+import type { GalleryPhoto } from './useDisplayPhotos';
+
 const GROUP_SIZE = 4;
 
-interface ImageType {
-  src: string;
-  thumb: string;
-  responsive: string;
-}
-
 interface ImageGalleryProps {
-  images: ImageType[];
+  images: GalleryPhoto[];
   onPreview: (index: number) => void;
 }
 
 const ImageGallery: React.FC<ImageGalleryProps> = ({ images, onPreview }) => {
   const optimizeImageUrl = useCallback((src: string, width: number, height: number): string => {
+    // An upload, or the pixel that stands in for it, has only one size.
+    if (/^(blob|data):/.test(src)) return src;
     const url = new URL(src);
 
     url.searchParams.set('auto', 'format');
@@ -23,7 +21,7 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({ images, onPreview }) => {
     return `${url.toString()}&w=${width}&h=${height}`;
   }, []);
 
-  const groupImages = useCallback((images: ImageType[], groupSize: number = GROUP_SIZE): string[][] => {
+  const groupImages = useCallback((images: GalleryPhoto[], groupSize: number = GROUP_SIZE): string[][] => {
     return images.reduce((acc, _, index) => {
       if (index % groupSize === 0) {
         acc.push(images.slice(index, index + groupSize).map(img => img.src));
