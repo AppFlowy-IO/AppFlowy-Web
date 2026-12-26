@@ -95,18 +95,42 @@ export function readCellData(cell: YDatabaseCell) {
   return [...selected, ...extra.sort(compareUtf8)].join(',');
 }
 
-export function multiSelectChanged(event: Y.YEvent, fieldId: string) {
-  if (!(event instanceof Y.YMapEvent)) return false;
+// A peer's cell scalar can lose while its row-level option survives.
+// Check only the displayed field or the fields contributing to a chart.
+function isSelectionKey(key: string, fieldId: string) {
+  return key === versionKey(fieldId) || (key.startsWith(PREFIX) && key.startsWith(fieldPrefix(fieldId)));
+}
 
-  for (const key of event.keysChanged) {
-    if (key === versionKey(fieldId)) return true;
-    if (key.startsWith(PREFIX) && key.startsWith(fieldPrefix(fieldId))) return true;
+export function multiSelectKeysChanged(keys: Iterable<string>, fields: string | ReadonlySet<string>) {
+  for (const key of keys) {
+    if (typeof fields === 'string') {
+      if (isSelectionKey(key, fields)) return true;
+    } else {
+      for (const field of fields) {
+        if (isSelectionKey(key, field)) return true;
+      }
+    }
   }
 
   return false;
 }
 
-export function observeMultiSelect(row: YDatabaseRow, fieldId: string, refresh: () => void) {
+export function multiSelectChanged(event: Y.YEvent, fields: string | ReadonlySet<string>) {
+  const keys = (event as { keysChanged?: Set<string> }).keysChanged;
+
+  return keys ? multiSelectKeysChanged(keys, fields) : false;
+}
+
+export function observeMultiSelect(
+  row: YDatabaseRow | undefined,
+  fieldId: string,
+  fieldType: FieldType,
+  cell: YDatabaseCell | undefined,
+  refresh: () => void
+) {
+  if (!row) return;
+  if (fieldType !== FieldType.MultiSelect && (!cell || getStoredCellFieldType(cell) !== FieldType.MultiSelect)) return;
+
   const changed = (event: Y.YMapEvent<unknown>) => {
     if (multiSelectChanged(event, fieldId)) refresh();
   };

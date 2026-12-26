@@ -23,6 +23,7 @@ import { getCell } from '@/application/database-yjs/const';
 import { DateGroupCondition, FieldType } from '@/application/database-yjs/database.type';
 import { SelectOptionColor } from '@/application/database-yjs/fields';
 import { safeParseTimestamp } from '@/application/database-yjs/fields/date/utils';
+import { multiSelectKeysChanged } from '@/application/database-yjs/fields/select-option/multi-select';
 import { getRowIdentifierGroupIds } from '@/application/database-yjs/group';
 import { RowId, YDatabaseField, YDatabaseRow, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
@@ -68,6 +69,7 @@ export function touchesChartedRowData(
 
     return (
       keys.has(YjsDatabaseKey.cells) ||
+      multiSelectKeysChanged(keys.keys(), watched.fieldIds) ||
       (watched.rowTimes &&
         (keys.has(YjsDatabaseKey.created_at) ||
           keys.has(YjsDatabaseKey.last_modified) ||

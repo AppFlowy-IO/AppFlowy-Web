@@ -16,7 +16,6 @@ import {
 import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
-import { multiSelectChanged, observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
 import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
@@ -70,6 +69,7 @@ import {
   SelectOption,
 } from '@/application/database-yjs/fields';
 import { calendarDateFromText } from '@/application/database-yjs/fields/date/desktop-parse';
+import { multiSelectChanged, observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import {
   combineFilters,
   filterBy,
@@ -4625,8 +4625,7 @@ export function useCellSelector({ rowId, fieldId }: { rowId: string; fieldId: st
 
     cells.observe(onCellsChange);
     cell?.observeDeep(bump);
-    const watchesTags = fieldType === FieldType.MultiSelect || (cell && getStoredCellFieldType(cell) === FieldType.MultiSelect);
-    const stopObserving = row && watchesTags ? observeMultiSelect(row, fieldId, bump) : undefined;
+    const stopObserving = observeMultiSelect(row, fieldId, fieldType, cell, bump);
 
     // A mutation can land between render (which parsed the cell) and this
     // effect (which attaches the observers), and nothing reports it. Re-render

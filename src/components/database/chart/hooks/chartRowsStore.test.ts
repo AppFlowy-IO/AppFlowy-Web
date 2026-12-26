@@ -32,6 +32,8 @@ describe('yjsEventTouchesChartRow', () => {
   it.each([
     ['the row data arriving in an empty document', event([], [ROW])],
     ['the cells map being replaced', event([ROW], [CELLS])],
+    ['a watched option change', event([ROW], ['ms1:["status","Rose"]'])],
+    ['a watched selection version change', event([ROW], ['ms2:status'])],
     ['a watched row key', event([ROW], [YjsDatabaseKey.height, YjsDatabaseKey.last_modified])],
     ['a watched cell being set', event([ROW, CELLS], ['status'])],
     ['a watched cell being edited', event([ROW, CELLS, 'status'], [YjsDatabaseKey.data])],
@@ -41,6 +43,7 @@ describe('yjsEventTouchesChartRow', () => {
   });
 
   it.each([
+    ['an unwatched option change', event([ROW], ['ms1:["other","Rose"]', 'ms2:other'])],
     ['another root key', event([], [YjsEditorKey.meta])],
     ['row keys the axes do not read', event([ROW], [YjsDatabaseKey.created_at, YjsDatabaseKey.height])],
     ['another cell being set', event([ROW, CELLS], ['amount'])],

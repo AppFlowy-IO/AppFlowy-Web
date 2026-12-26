@@ -1368,6 +1368,14 @@ describe('touchesChartedRowData', () => {
     expect(touchesChartedRowData(event([row], [cells]), watched)).toBe(true);
   });
 
+  it('reacts to option and version changes only for charted fields', () => {
+    const tags = { fieldIds: new Set(['tags']), rowTimes: false };
+
+    expect(touchesChartedRowData(event([row], ['ms1:["tags","Rose"]']), tags)).toBe(true);
+    expect(touchesChartedRowData(event([row], ['ms2:tags']), tags)).toBe(true);
+    expect(touchesChartedRowData(event([row], ['ms1:["other","Rose"]', 'ms2:other']), tags)).toBe(false);
+  });
+
   it('reacts to watched cells only', () => {
     expect(touchesChartedRowData(event([row, cells], ['amount']), watched)).toBe(true);
     expect(touchesChartedRowData(event([row, cells], ['notes']), watched)).toBe(false);

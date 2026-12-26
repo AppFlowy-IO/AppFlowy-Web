@@ -5,7 +5,9 @@ import * as Y from 'yjs';
 import { DatabaseContext, DatabaseContextState, FieldType } from '@/application/database-yjs';
 import { createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
 import type { TextCell } from '@/application/database-yjs/cell.type';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { serializeRichTextCellValue } from '@/application/database-yjs/fields/text/rich-text';
+import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { useCellSelector } from '@/application/database-yjs/selector';
 import {
   MentionType,
@@ -13,6 +15,7 @@ import {
   YDatabaseCell,
   YDatabaseField,
   YDatabaseFields,
+  YDatabaseRow,
   YDatabaseView,
   YDatabaseViews,
   YDoc,
@@ -64,6 +67,7 @@ const FIELDS = {
   number: { id: 'number-field', type: FieldType.Number, data: '42' },
   checkbox: { id: 'checkbox-field', type: FieldType.Checkbox, data: 'Yes' },
   url: { id: 'url-field', type: FieldType.URL, data: 'https://appflowy.io' },
+  tags: { id: 'tag', type: FieldType.MultiSelect, data: 'Stone' },
   formula: { id: 'formula-field', type: FieldType.Formula, data: undefined },
   rollup: { id: 'rollup-field', type: FieldType.Rollup, data: undefined },
 } as const;
@@ -119,7 +123,7 @@ function createFixture({ seedOnly = false, history = false } = {}) {
     YjsDatabaseKey.cells
   ) as Y.Map<YDatabaseCell>;
 
-  return { wrapper, cells, fields };
+  return { wrapper, cells, fields, rowDoc, databaseDoc };
 }
 
 describe('Cell values are read with the hooks their field type needs (W17)', () => {
@@ -172,6 +176,71 @@ describe('Cell values are read with the hooks their field type needs (W17)', () 
     );
 
     expect(screen.getByTestId('value').textContent).toBe(String(field.data));
+    expect(mockUseCellSelector).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 3])('refreshes the visible tag cell on undo and redo around a peer edit (client %d)', (client) => {
+    const { wrapper, rowDoc, databaseDoc } = createFixture();
+    const fieldId = FIELDS.tags.id;
+    const peer = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(rowDoc));
+    rowDoc.clientID = client;
+    peer.clientID = 2;
+    const history = getOrCreateDatabaseHistoryManager(databaseDoc);
+
+    history.registerRowDoc(rowId, rowDoc);
+    const write = (doc: YDoc, data: string) => {
+      const row = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+      writeCellToRow({
+        rowDoc: doc, row, cells: row.get(YjsDatabaseKey.cells), fieldId, fieldType: FieldType.MultiSelect, rowId, data,
+      });
+    };
+    const sync = () => {
+      Y.applyUpdate(rowDoc, Y.encodeStateAsUpdate(peer));
+      Y.applyUpdate(peer, Y.encodeStateAsUpdate(rowDoc));
+    };
+    const renderTags = jest.fn((cell?: { data?: unknown }) => (
+      <span data-testid='tags'>{String(cell?.data).split(',').sort().join(',')}</span>
+    ));
+
+    render(
+      <CellValue rowId={rowId} fieldId={fieldId} fieldType={FieldType.MultiSelect}>
+        {renderTags}
+      </CellValue>,
+      { wrapper }
+    );
+    const visible = () => screen.getByTestId('tags').textContent;
+
+    expect(visible()).toBe('Stone');
+    act(() => {
+      write(rowDoc, 'Stone,Rose');
+      write(peer, 'Stone,Lime');
+      sync();
+    });
+    expect(visible()).toBe('Lime,Rose,Stone');
+
+    // When our scalar lost, undo and redo only change a row-level marker.
+    act(() => { history.undo(); });
+    const afterUndo = visible();
+
+    act(() => {
+      write(peer, 'Stone,Lime,Rose,Violet');
+      sync();
+    });
+    expect(visible()).toBe('Lime,Stone,Violet');
+    act(() => { history.redo(); });
+    expect([afterUndo, visible()]).toEqual(['Lime,Stone', 'Lime,Rose,Stone,Violet']);
+
+    renderTags.mockClear();
+    act(() => {
+      const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+      row.set('ms1:["another","Rose"]', true);
+      row.set('ms2:another', 'unrelated');
+    });
+    expect(renderTags).not.toHaveBeenCalled();
     expect(mockUseCellSelector).not.toHaveBeenCalled();
   });
 
