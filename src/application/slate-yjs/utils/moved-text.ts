@@ -84,6 +84,25 @@ export type MoveKind = 'copy' | 'split' | 'join' | 'above';
 /** `text` pairs the characters with their copies. `inFront` was in front of them where the line was split or joined. */
 export type Move = { kind: MoveKind; from: string; to: string; text: [Piece, Piece][]; inFront: string };
 
+type IdSet = Y.UndoManager['undoStack'][number]['insertions'];
+export const runsOf = ({ clients }: IdSet) =>
+  [...clients].flatMap(([client, ranges]) => ranges.map(({ clock, len }): Run => ({ client, clock, length: len })));
+
+export function idSetOf(runs: Run[]): IdSet {
+  const clients: IdSet['clients'] = new Map();
+
+  for (const { client, clock, length } of runs) {
+    const ranges = clients.get(client) ?? [];
+
+    clients.set(client, ranges);
+    ranges.push({ clock, len: length });
+  }
+
+  // Yjs looks ids up with a binary search.
+  clients.forEach((ranges) => ranges.sort((a, b) => a.clock - b.clock));
+  return { clients };
+}
+
 type Part<T> = { start: number; length: number; value?: T; offset: number };
 
 /** Finds what is known about a character by its id. */
@@ -268,6 +287,32 @@ export function pair(sources: Piece[], copies: Piece[]) {
   return pairs;
 }
 
+// Splitting a Y.Text copies one side into a new text with fresh character IDs.
+// Leave a correspondence for a peer who edited that side before receiving the
+// split. The attribute is invisible to the rendered delta and contains no text.
+export const splitKey = 'af:split';
+
+function recordSplit(kind: MoveKind, texts: YTextMap | undefined, sourceId: string, targetId: string, pairs: Move['text']) {
+  if (!pairs.length || (kind !== 'above' && kind !== 'split')) return;
+  const source = texts?.get(sourceId)?._item;
+  const target = texts?.get(targetId);
+  const copy = target?._item;
+
+  if (!source || !target || !copy) return;
+  target.setAttribute(
+    splitKey,
+    JSON.stringify([
+      kind,
+      sourceId,
+      source.id.client,
+      source.id.clock,
+      copy.id.client,
+      copy.id.clock,
+      pairs.map(([a, b]) => [a.client, a.clock, b.client, b.clock, a.length]),
+    ])
+  );
+}
+
 type ChangedTypes = Y.Transaction['changedParentTypes'];
 
 const recorded = new WeakMap<Y.Doc, { changed: ChangedTypes; moves: Move[] }>();
@@ -299,11 +344,14 @@ export function recordMove(
 
   doc?.transact(({ changedParentTypes: changed }) => {
     if (recorded.get(doc)?.changed !== changed) recorded.set(doc, { changed, moves: [] });
+    const text = lengthOf(sources) === lengthOf(copies) ? pair(sources, copies) : [];
+
+    recordSplit(kind, texts, from.get(YjsEditorKey.block_external_id), to.get(YjsEditorKey.block_external_id), text);
     recorded.get(doc)?.moves.push({
       kind,
       from: from.get(YjsEditorKey.block_id),
       to: to.get(YjsEditorKey.block_id),
-      text: lengthOf(sources) === lengthOf(copies) ? pair(sources, copies) : [],
+      text,
       inFront: stringOf(kind === 'join' ? read(to, 0, toOffset) : read(from, 0, fromOffset)),
     });
   });

@@ -2,6 +2,7 @@ import { Editor, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 import * as Y from 'yjs';
 
+import { replaySplitEdits } from '@/application/slate-yjs/utils/peer-split';
 import { relativeRangeToSlateRange, slateRangeToRelativeRange } from '@/application/slate-yjs/utils/positions';
 import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
@@ -155,6 +156,7 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
 
   const handleTransaction = (transaction: Y.Transaction) => {
     noteOutsideEdits(e.sharedRoot, e.undoManager, transaction);
+    replaySplitEdits(e.sharedRoot, e.undoManager, transaction);
   };
 
   const { connect } = e;
