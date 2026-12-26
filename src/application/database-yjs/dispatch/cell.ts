@@ -74,21 +74,9 @@ type WritableRowTarget = {
   cells: YDatabaseCells;
 };
 
-/**
- * Helper: Update date cell with optional end timestamp, range, etc.
- */
-function updateDateCell(
-  cell: YDatabaseCell,
-  payload: {
-    data: string;
-    endTimestamp?: string;
-    includeTime?: boolean;
-    isRange?: boolean;
-    reminderId?: string;
-  }
-) {
-  cell.set(YjsDatabaseKey.data, payload.data);
-
+// Write the start once alongside other cell types. A second data assignment
+// in the same transaction would mask the competing value's causal parent.
+function updateDateOptions(cell: YDatabaseCell, payload: DateCellOptions) {
   if (payload.endTimestamp !== undefined) {
     cell.set(YjsDatabaseKey.end_timestamp, payload.endTimestamp);
   }
@@ -275,10 +263,7 @@ export function writeCellToRow({
       newCell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
 
       if (dateOpts && (typeof data === 'string' || typeof data === 'number')) {
-        updateDateCell(newCell, {
-          data,
-          ...dateOpts,
-        });
+        updateDateOptions(newCell, dateOpts);
       }
 
       cells.set(fieldId, newCell);
@@ -312,10 +297,7 @@ export function writeCellToRow({
       }
 
       if (dateOpts && (typeof data === 'string' || typeof data === 'number')) {
-        updateDateCell(cell, {
-          data,
-          ...dateOpts,
-        });
+        updateDateOptions(cell, dateOpts);
       }
 
       if (!multi) setCellStoredType(cell, fieldType);
@@ -615,8 +597,8 @@ export function useUpdateStartEndTimeCells() {
 
                 setCellStoredType(cell, FieldType.DateTime);
                 cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
-                updateDateCell(cell, {
-                  data: startTimestamp,
+                cell.set(YjsDatabaseKey.data, startTimestamp);
+                updateDateOptions(cell, {
                   endTimestamp,
                   isRange: !!endTimestamp,
                   includeTime: !isAllDay,

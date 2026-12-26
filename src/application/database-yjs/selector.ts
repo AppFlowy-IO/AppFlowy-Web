@@ -4665,6 +4665,13 @@ export interface CalendarEvent {
   isRange?: boolean;
 }
 
+function eventTimestamp(row: YDatabaseRow, fieldType: FieldType, value?: DateTimeCell) {
+  // Older rows can be missing either timestamp. Only consult the date source this view uses.
+  if (fieldType === FieldType.CreatedTime) return row.get(YjsDatabaseKey.created_at)?.toString();
+  if (fieldType === FieldType.LastEditedTime) return row.get(YjsDatabaseKey.last_modified)?.toString();
+  return value?.data;
+}
+
 export function useCalendarEventsSelector() {
   const setting = useCalendarLayoutSetting();
 
@@ -4713,12 +4720,7 @@ export function useTimelineEventsSelector() {
         const cell = getCell(rowId, fieldId, docs);
         const value = cell ? (parseYDatabaseCellToCell(cell, field) as DateTimeCell) : undefined;
         const event: CalendarEvent = { id: rowId, rowId, title, allDay: !value?.includeTime };
-        const timestamp =
-          fieldType === FieldType.CreatedTime
-            ? row.get(YjsDatabaseKey.created_at)?.toString()
-            : fieldType === FieldType.LastEditedTime
-            ? row.get(YjsDatabaseKey.last_modified)?.toString()
-            : value?.data;
+        const timestamp = eventTimestamp(row, fieldType, value);
 
         if (!timestamp) return event;
         event.start = getDate(timestamp);
@@ -4871,17 +4873,11 @@ export function useDateFieldEventsSelector(fieldId: string) {
 
         if (!databaseRow) return;
 
-        const rowCreatedTime = databaseRow.get(YjsDatabaseKey.created_at).toString();
-        const rowLastEditedTime = databaseRow.get(YjsDatabaseKey.last_modified).toString();
-
         const value = cell ? (parseYDatabaseCellToCell(cell, field) as DateTimeCell) : undefined;
         const allDay = !value?.includeTime;
+        const timestamp = eventTimestamp(databaseRow, fieldType, value);
 
-        if (
-          (!value?.data && fieldType !== FieldType.CreatedTime && fieldType !== FieldType.LastEditedTime) ||
-          (fieldType === FieldType.CreatedTime && !rowCreatedTime) ||
-          (fieldType === FieldType.LastEditedTime && !rowLastEditedTime)
-        ) {
+        if (!timestamp) {
           emptyEvents.push({
             id: `${row.id}`,
             title,
@@ -4900,7 +4896,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
         if ([FieldType.CreatedTime, FieldType.LastEditedTime].includes(fieldType)) {
           newEvents.push({
             id: `${row.id}`,
-            start: fieldType === FieldType.CreatedTime ? getDate(rowCreatedTime) : getDate(rowLastEditedTime),
+            start: getDate(timestamp),
             title,
             allDay,
             rowId: row.id,
@@ -4910,7 +4906,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
             cell && getStoredCellFieldType(cell, fieldType) === FieldType.RichText
               ? calendarDateFromText(cell.get(YjsDatabaseKey.data))
               : undefined;
-          const start = localDay ?? getDate(value.data);
+          const start = localDay ?? getDate(timestamp);
 
           newEvents.push({
             id: `${row.id}`,

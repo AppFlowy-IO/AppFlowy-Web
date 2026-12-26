@@ -224,6 +224,40 @@ describe('field-schema-aware selectors', () => {
     });
   });
 
+  it('keeps a dated event visible even when the row has no timestamps', async () => {
+    const { rowDoc, wrapper } = createCalendarFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    row.delete(YjsDatabaseKey.created_at);
+    row.delete(YjsDatabaseKey.last_modified);
+    const before = Y.encodeStateAsUpdate(rowDoc);
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.events[0]?.start).toEqual(new Date('2025-01-02T00:00:00')));
+    expect(result.current.emptyEvents).toEqual([]);
+    expect(Y.encodeStateAsUpdate(rowDoc)).toEqual(before);
+  });
+
+  it.each([
+    [FieldType.CreatedTime, YjsDatabaseKey.created_at],
+    [FieldType.LastEditedTime, YjsDatabaseKey.last_modified],
+  ] as const)('keeps an event undated until its %s timestamp arrives', async (fieldType, key) => {
+    const { calendarField, rowDoc, wrapper } = createCalendarFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    calendarField.set(YjsDatabaseKey.type, fieldType);
+    row.delete(key);
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.emptyEvents[0]?.rowId).toBe(rowId));
+    expect(result.current.events).toEqual([]);
+    act(() => {
+      row.set(key, 1735776000);
+    });
+    await waitFor(() => expect(result.current.events[0]?.start).toEqual(new Date(1735776000000)));
+    expect(result.current.emptyEvents).toEqual([]);
+  });
+
   it('says the calendar loads while a row document has not arrived, and settles once it has', async () => {
     const { contextValue, rowDoc, wrapper } = createCalendarFixture({ rowDocLoaded: false });
     const { result, rerender } = renderHook(() => useCalendarEventsSelector(), { wrapper });
