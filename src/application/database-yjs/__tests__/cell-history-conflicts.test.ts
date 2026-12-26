@@ -221,6 +221,33 @@ it('restores the latest peer selection in a batch and protects a newer selection
   expect(winner.cell().get(K.data)).toBe('Cherry');
 });
 
+it('follows the peer selection across separate updates before the peer sees our write', () => {
+  const source = seed('Slate');
+  const winner = client(source, 3);
+  const peer = client(source, 2);
+
+  winner.write('Amber');
+  peer.write('Cherry');
+  sync(peer, winner);
+  peer.write('Indigo');
+  sync(peer, winner);
+  expect(winner.cell().get(K.data)).toBe('Amber');
+  sync(winner, peer);
+
+  winner.history.undo();
+  sync(winner, peer);
+  expect(peer.cell().get(K.data)).toBe('Indigo');
+  expect(client(peer.doc, 4).cell().get(K.data)).toBe('Indigo');
+  winner.history.redo();
+  sync(winner, peer);
+  expect(peer.cell().get(K.data)).toBe('Amber');
+
+  peer.write('Cherry');
+  sync(peer, winner);
+  expect(winner.history.undo()).toBeNull();
+  expect(winner.cell().get(K.data)).toBe('Cherry');
+});
+
 it('restores a concurrently created first selection over two Undo and Redo cycles', () => {
   const source = seed();
   const winner = client(source, 3);

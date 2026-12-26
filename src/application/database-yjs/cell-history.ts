@@ -10,7 +10,7 @@ type Edit = {
   created: boolean;
   value: Y.ID | null;
   cell: Y.ID | null;
-  competing?: Map<Y.Item, Scalar>;
+  competing?: Map<Y.Item, { id: Y.ID; value: Scalar | undefined }>;
   // Null means a competing creation was observed but cannot be safely restored.
   competingCell?: Map<string, Scalar> | null;
 };
@@ -158,12 +158,18 @@ export function captureCompetingValues(transaction: Y.Transaction, manager: Y.Un
       first = first.left;
     }
 
-    if (!Y.compareIDs(first.origin, winner.origin)) return;
     for (const stack of [manager.undoStack, manager.redoStack]) {
       const entry = stack.find((candidate) => Y.isDeleted(candidate.insertions, winner.id));
       const edit = entry && getCellEdit(entry);
 
       if (!edit) continue;
+
+      // Later frames may extend the losing branch before the peer sees our
+      // write. Follow its exact predecessor without rescanning old frames.
+      const previous = edit.competing?.get(winner);
+
+      if (!Y.compareIDs(first.origin, winner.origin) && !(previous && Y.compareIDs(first.origin, previous.id))) return;
+
       if (
         item.parent === cells &&
         edit.created &&
@@ -175,9 +181,7 @@ export function captureCompetingValues(transaction: Y.Transaction, manager: Y.Un
       }
 
       if (!belongsToEdit(winner, edit, transaction.doc)) continue;
-      const value = scalar(item);
-
-      if (value !== undefined) (edit.competing ??= new Map()).set(winner, value);
+      (edit.competing ??= new Map()).set(winner, { id: item.id, value: scalar(item) });
       return;
     }
   });
@@ -211,7 +215,7 @@ export function restoreCompetingCellValue(item: Y.Item, entry: Entry) {
 
   while (target.left && !Y.isDeleted(entry.insertions, target.id)) target = target.left;
   while (target.left && Y.isDeleted(entry.insertions, target.left.id)) target = target.left;
-  let value = edit.competing?.get(target);
+  let value = edit.competing?.get(target)?.value;
 
   // A relayed update can arrive with the losing payload already collected.
   // In that case the pre-edit value retained by Undo is the safe fallback.
