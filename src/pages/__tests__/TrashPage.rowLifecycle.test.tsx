@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
 let mockDialogConfirm: () => void;
@@ -94,6 +94,7 @@ import {
 } from '@/application/database-yjs/dispatch/row-lifecycle';
 import { ERROR_CODE } from '@/application/constants';
 import { getOrCreateDatabaseHistoryManager, runDatabaseAction } from '@/application/database-yjs/history';
+import { setCurrentSession } from '@/application/sync-outbox';
 import {
   AccessLevel,
   Role,
@@ -466,9 +467,102 @@ describe('TrashPage row lifecycle ordering', () => {
         databaseId: 'database-id',
         databaseMetadataOnly: true,
         forceFetch: true,
+        ...(action === 'delete' && { signal: expect.any(AbortSignal) }),
       });
     }
   );
+
+  describe('while the database is being read', () => {
+    /** Starts the action and returns how to let the server answer it. */
+    async function start(action: 'restore' | 'delete') {
+      let answer!: () => void;
+
+      mockLoadView.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = () => resolve(createDatabaseFixture().doc);
+        })
+      );
+      fireEvent.click(screen.getByTestId(`trash-${action}-button`));
+      if (action === 'delete') fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+      return () => act(async () => answer());
+    }
+
+    function expectNoChange() {
+      expect(restoreSoftDeletedRowsInDatabase).not.toHaveBeenCalled();
+      expect(removeRowsFromDatabase).not.toHaveBeenCalled();
+      expect(mockRestorePage).not.toHaveBeenCalled();
+      expect(mockDeleteTrash).not.toHaveBeenCalled();
+    }
+
+    beforeEach(() => {
+      setCurrentSession({ userId: 'user-id', workspaceId: 'workspace-id' });
+      render(<TrashPage />);
+    });
+    afterEach(() => setCurrentSession(null));
+
+    it.each([
+      ['restore', ['other-workspace-id']],
+      ['delete', ['other-workspace-id']],
+      // Also when the first workspace is open again.
+      ['restore', ['other-workspace-id', 'workspace-id']],
+    ] as const)('does not %s after a switch to %p, because the server would not get the row', async (action, opened) => {
+      const answer = await start(action);
+
+      for (const workspaceId of opened) setCurrentSession({ userId: 'user-id', workspaceId });
+      await answer();
+      expectNoChange();
+      expect(mockNotifyError.mock.calls).toEqual([[`Failed to ${action} page: The workspace was switched or closed`]]);
+    });
+
+    it.each(['close', 'cancel'])('cancels the deletion with %s', async (button) => {
+      const answer = await start('delete');
+
+      fireEvent.click(screen.getByText(button));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mockLoadView.mock.calls[0][3].signal.aborted).toBe(true);
+      // The answer can already be on its way.
+      await answer();
+      expectNoChange();
+      expect(mockNotifyError).not.toHaveBeenCalled();
+    });
+
+    it('deletes only once when it is confirmed again', async () => {
+      const answer = await start('delete');
+
+      // Enter confirms, too.
+      mockDialogConfirm();
+      expect(mockLoadView).toHaveBeenCalledTimes(1);
+      await answer();
+      expect(mockDeleteTrash.mock.calls).toEqual([['row-page-id']]);
+    });
+
+    it('does not cancel once the rows have changed, even before the next redraw', async () => {
+      const answer = await start('delete');
+
+      mockDeleteTrash.mockImplementationOnce(async () => {
+        fireEvent.click(screen.getByText('cancel'));
+        throw new Error('offline');
+      });
+      await answer();
+      expect(removeRowsFromDatabase).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(mockNotifyError.mock.calls).toEqual([['Failed to delete page: offline']]);
+    });
+
+    it('goes on with the next deletion when a cancelled one ends', async () => {
+      const answerCancelled = await start('delete');
+
+      fireEvent.click(screen.getByText('cancel'));
+      const answer = await start('delete');
+
+      await answerCancelled();
+      expect(screen.getByTestId<HTMLButtonElement>('confirm-permanent-delete').disabled).toBe(true);
+      expectNoChange();
+      await answer();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mockDeleteTrash.mock.calls).toEqual([['row-page-id']]);
+    });
+  });
 
   it.each([
     ['the database is gone', { code: ERROR_CODE.RECORD_NOT_FOUND, message: 'Record not found' }],
@@ -581,7 +675,7 @@ describe('TrashPage row lifecycle ordering', () => {
       await waitFor(() => expect(mockRestorePage).toHaveBeenCalled());
       mockTrashRows = [deletedPage];
       rerender(<TrashPage />);
-      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(screen.getByRole('dialog').textContent).toContain('trash.confirmDeleteAll.title');
       expect(screen.queryByText('close')).toBeNull();
       expect(screen.getByText<HTMLButtonElement>('cancel').disabled).toBe(true);
       expect(screen.getByTestId<HTMLButtonElement>('confirm-permanent-delete').disabled).toBe(true);
