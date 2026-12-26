@@ -18,18 +18,17 @@ function OutlineIcon({
       aria-expanded={isExpanded}
       data-testid={isExpanded ? 'outline-toggle-collapse' : 'outline-toggle-expand'}
       style={{
-        // The extra 0.5rem is hit area to the left of the 20px triangle. The
-        // matching -ml-2 keeps the icon and the following content in place,
-        // so the target grows into the sidebar padding instead of shifting
-        // the row. Height grows from 20px to 28px, within the 30px row.
-        paddingLeft: `calc(${1.125 * level}em + 0.5rem)`,
+        // Indent is margin, not padding: the button itself stays exactly
+        // 24x28px (w-6/h-7) inside its slot, so it never overlaps the
+        // neighbouring control and fits the 30px row.
+        marginLeft: 1.125 * level + 'em',
       }}
       onClick={(e) => {
         e.stopPropagation();
         setIsExpanded(!isExpanded);
       }}
       className={
-        '-ml-2 flex h-7 items-center justify-end opacity-50 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+        'flex h-7 w-6 shrink-0 items-center justify-center opacity-50 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
       }
     >
       <ToggleListIcon

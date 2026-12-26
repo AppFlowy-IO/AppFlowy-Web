@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import OutlineIcon from '../OutlineIcon';
 
 describe('OutlineIcon touch area', () => {
-  it('gives the expand triangle a 28px tall target that extends into the sidebar padding', () => {
+  it('gives the expand triangle a 24x28px target inside its slot', () => {
     const setIsExpanded = jest.fn();
     const onRowClick = jest.fn();
 
@@ -15,10 +15,11 @@ describe('OutlineIcon touch area', () => {
 
     const button = screen.getByTestId('outline-toggle-expand');
 
-    // 20px icon + 8px of extra hit area on the left, offset by a negative
-    // margin so the icon and the page name keep their current positions.
+    // Exactly 24x28px: no negative margin or extra padding, so the hit
+    // area cannot overlap the neighbouring control or be clipped.
     expect(button.classList.contains('h-7')).toBe(true);
-    expect(button.classList.contains('-ml-2')).toBe(true);
+    expect(button.classList.contains('w-6')).toBe(true);
+    expect(button.classList.contains('-ml-2')).toBe(false);
     expect(button.getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(button);
@@ -34,7 +35,8 @@ describe('OutlineIcon touch area', () => {
     const button = screen.getByTestId('outline-toggle-collapse');
 
     expect(button.classList.contains('h-7')).toBe(true);
-    expect(button.classList.contains('-ml-2')).toBe(true);
+    expect(button.classList.contains('w-6')).toBe(true);
+    expect(button.style.marginLeft).toBe('2.25em');
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(button.querySelector('svg')?.classList.contains('rotate-90')).toBe(true);
 
