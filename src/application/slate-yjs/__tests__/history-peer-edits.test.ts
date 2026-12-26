@@ -348,6 +348,24 @@ describe('editing a paragraph while another writer splits it', () => {
     expectBoth([a, b], ['Schedule', 'Meeting']);
   });
 
+  it.each([
+    [5, 5, ['North', '', 'South']],
+    [2, 5, ['No', 'rth', 'South']],
+    [5, 2, ['No', 'rth', 'South']],
+  ] as const)('keeps both simultaneous breaks at %i and %i without dropping the suffix', (first, second, expected) => {
+    const [a, b] = open([{ ...paragraph, text: 'NorthSouth' }]);
+
+    atOnce(
+      () => enter(a, 0, first),
+      () => enter(b, 0, second)
+    );
+    expectBoth([a, b], [...expected]);
+    a.editor.undo();
+    expectBoth([a, b], ['NorthSouth'.slice(0, second), 'NorthSouth'.slice(second)]);
+    a.editor.redo();
+    expectBoth([a, b], [...expected]);
+  });
+
   it('keeps styled Unicode together without consuming an earlier edit on another line', () => {
     const [a, b] = open([paragraph, { ...paragraph, id: 'other', text: 'Notes' }]);
 

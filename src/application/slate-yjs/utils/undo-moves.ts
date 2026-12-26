@@ -75,7 +75,8 @@ type IdSet = StackItem['insertions'];
 const META_KEY = 'moves';
 /** The `outsideEditsSeen` of any step, also of one that has moved nothing. */
 const SEEN_KEY = 'outsideEditsSeen';
-const movesOf = (item: StackItem) => item.meta.get(META_KEY) as Moves | undefined;
+
+export const movesOf = (item: StackItem) => item.meta.get(META_KEY) as Moves | undefined;
 const noMoves = (): Moves => ({ text: [], lines: [], knownText: [], parents: new Set(), outsideEditsSeen: 0 });
 
 /**

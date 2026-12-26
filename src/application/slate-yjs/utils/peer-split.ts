@@ -2,7 +2,11 @@ import * as Y from 'yjs';
 
 import { YjsEditorKey, YMeta, YSharedRoot, YTextMap } from '@/application/types';
 
-import { idSetOf, Piece, piecesOf, Run, RunMap, runsOf, slice, splitKey } from './moved-text';
+import { idSetOf, lengthOf, Piece, piecesOf, Run, RunMap, runsOf, slice, splitKey } from './moved-text';
+import { movesOf } from './undo-moves';
+import { getBlock, getChildrenArray } from './yjs';
+
+import type { Moves } from './peer-edits';
 
 type Entry = Y.UndoManager['undoStack'][number];
 type Copies = [Run, Run][];
@@ -158,7 +162,59 @@ function keepForUndo(item: Y.Item) {
   for (let part: Y.Item | null = item; part && !part.keep; part = (part.parent as Y.Text)._item) part.keep = true;
 }
 
-function applySplit(manager: Y.UndoManager, split: Split) {
+// When both writers split the same paragraph, the shorter suffix is
+// a split of the longer one. Only the owner of the later break rebases.
+function rebaseSecondBreak(root: YSharedRoot, split: Split, map: RunMap<Run>, entry: Entry, moves: Moves) {
+  if (moves.lines.length !== 1 || !moves.text.length || split.kind !== 'split') return;
+  const [line] = moves.lines;
+
+  if (line.kind !== 'split') return;
+  const before = moves.text.map((both) => both.before);
+
+  // Exact containment establishes the order even in a repeated word. Equal
+  // offsets create a blank line, with the writer IDs breaking the tie.
+  if (before.some((run) => map.cut(run).some((part) => !part.value))) return;
+  if (
+    lengthOf(before) === lengthOf(split.copies.map(([run]) => run)) &&
+    moves.text[0].after.client < split.copies[0][1].client
+  )
+    return;
+
+  const block = getBlock(line.after, root);
+  const parent = block && getBlock(block.get(YjsEditorKey.block_parent), root);
+
+  if (!parent || !root.doc) return;
+  const doc = root.doc;
+  const siblings = getChildrenArray(parent.get(YjsEditorKey.block_children), root);
+  const ids = siblings?.toArray() ?? [];
+  const index = ids.indexOf(line.after);
+  const other = [index - 1, index + 1].find(
+    (i) => ids[i] && getBlock(ids[i], root)?.get(YjsEditorKey.block_external_id) === split.target._item?.parentSub
+  );
+
+  if (index < 0 || other === undefined) return;
+
+  return () => {
+    // Undo of the second break should join the last two lines, without
+    // restoring their text a second time in the original paragraph.
+    line.before = ids[other];
+    moves.text = moves.text.flatMap(({ before, after }) =>
+      map.cut(before).map(({ start, offset, length, value }) => ({
+        before: { ...slice(value!, offset, length), marks: before.marks },
+        after: slice(after, start, length),
+      }))
+    );
+    if (other < index) return;
+    const client = doc.clientID;
+    const clock = Y.getState(doc.store, client);
+
+    siblings.delete(index, 1);
+    siblings.insert(other, [line.after]);
+    entry.insertions = idSetOf([...runsOf(entry.insertions), { client, clock, length: 1 }]);
+  };
+}
+
+function applySplit(root: YSharedRoot, manager: Y.UndoManager, split: Split) {
   const { doc, undoStack: history } = manager;
   const { source, target, copies } = split;
 
@@ -167,14 +223,28 @@ function applySplit(manager: Y.UndoManager, split: Split) {
 
   const map = new RunMap(copies);
   const moves = localInserts(doc, history, split, map);
-  const removed = history.flatMap((entry) =>
-    runsOf(entry.deletions).flatMap((run) =>
+  const reorder: (() => void)[] = [];
+  const removed = history.flatMap((entry) => {
+    const cuts = runsOf(entry.deletions).flatMap((run) =>
       map.cut(run).flatMap(({ value, offset, length }) => (value ? [{ entry, to: slice(value, offset, length) }] : []))
-    )
-  );
+    );
+
+    if (!cuts.length) return [];
+    const structural = movesOf(entry);
+
+    if (!structural) return cuts;
+    // A move also deletes characters. Treating that as a user deletion on
+    // both clients would erase both copies of the same text.
+    const reconcile = rebaseSecondBreak(root, split, map, entry, structural);
+
+    if (!reconcile) return [];
+    reorder.push(reconcile);
+    return cuts;
+  });
 
   if (!moves.length && !removed.length) return;
 
+  for (const order of reorder) doc.transact(order, correction);
   doc.transact(() => {
     // An insertion can include opening and closing format items. Undo must
     // own the entire write or it can leave an empty marked span behind.
@@ -239,6 +309,6 @@ export function replaySplitEdits(sharedRoot: YSharedRoot, manager: Y.UndoManager
 
     // Slate may already have opened another transaction in an observer. Wait
     // until it closes so this repair has its own untracked origin.
-    if (split) manager.doc.once('afterAllTransactions', () => applySplit(manager, split));
+    if (split) manager.doc.once('afterAllTransactions', () => applySplit(sharedRoot, manager, split));
   }
 }

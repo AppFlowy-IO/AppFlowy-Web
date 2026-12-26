@@ -159,8 +159,8 @@ export function captureCompetingValues(transaction: Y.Transaction, manager: Y.Un
     }
 
     for (const stack of [manager.undoStack, manager.redoStack]) {
-      const entry = stack.find((candidate) => Y.isDeleted(candidate.insertions, winner.id));
-      const edit = entry && getCellEdit(entry);
+      const entry = stack.find((candidate): boolean => Y.isDeleted(candidate.insertions, winner.id));
+      const edit: Edit | undefined = entry && getCellEdit(entry);
 
       if (!edit) continue;
 
