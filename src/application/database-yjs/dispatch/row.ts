@@ -17,6 +17,7 @@ import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
 import { DatabaseCopyCancelled } from '@/application/database-block';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { canEditCalendarEvents } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
@@ -98,6 +99,7 @@ import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-vie
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
+import { writeCellToRow } from './cell';
 import { populateNewRowCells, NewRowCellsData } from './new-row-cells';
 import { applyRelationReciprocalInserts } from './relation';
 import { removeRowsFromDatabase, softDeleteRowsInDatabase } from './row-lifecycle';
@@ -241,16 +243,44 @@ export function useMoveCardDispatch() {
             }
 
             let refused = false;
+            const row = (rowDoc as YDoc)
+              .getMap(YjsEditorKey.data_section)
+              .get(YjsEditorKey.database_row) as YDatabaseRow;
+
+            if (fieldType === FieldType.MultiSelect) {
+              if (startColumnId !== finishColumnId) {
+                const cells = row.get(YjsDatabaseKey.cells);
+                const cell = cells.get(fieldId);
+                const data = cell && parseYDatabaseCellToCell(cell, field).data;
+                const selected = typeof data === 'string' ? data.split(',').filter(Boolean) : [];
+                const index = selected.indexOf(startColumnId);
+
+                if (index >= 0) selected.splice(index, 1);
+                if (finishColumnId !== fieldId && !selected.includes(finishColumnId)) {
+                  selected.splice(index < 0 ? selected.length : index, 0, finishColumnId);
+                }
+
+                const status = writeCellToRow({
+                  rowDoc: rowDoc as YDoc, row, cells, fieldId, fieldType, rowId,
+                  data: selected.join(','), historyOptions: { historyGroup }, actorUid,
+                });
+
+                if (status === 'refused-rich-text-newer') {
+                  notifyRichTextNewer();
+                  return;
+                }
+              }
+
+              if (!sorted) reorderRow(rowId, beforeRowId, view);
+              return;
+            }
 
             runDatabaseRowAction(
               rowDoc as YDoc,
               { type: 'row.move-card-cell', rowId, fieldId, fieldType, historyGroup },
               () => {
-                const row = (rowDoc as YDoc)
-                  .getMap(YjsEditorKey.data_section)
-                  .get(YjsEditorKey.database_row) as YDatabaseRow;
                 const cells = row.get(YjsDatabaseKey.cells);
-                const isSelectOptionField = [FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType);
+                const isSelectOptionField = fieldType === FieldType.SingleSelect;
                 let cellChanged = false;
                 let cell = cells.get(fieldId);
 
@@ -283,6 +313,7 @@ export function useMoveCardDispatch() {
                     cells.set(fieldId, cell);
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, value);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
@@ -329,6 +360,7 @@ export function useMoveCardDispatch() {
                     return;
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, newCellData);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));

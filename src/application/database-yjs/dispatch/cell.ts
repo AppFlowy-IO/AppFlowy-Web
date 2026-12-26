@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import * as Y from 'yjs';
 
 import { AttributionUid, resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
+import { clearMultiSelect, prepareMultiSelect, writeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
@@ -53,6 +54,8 @@ type DateCellOptions = {
 
 type CellHistoryOptions = {
   historyGroup?: object;
+  /** Selection displayed when toggling a tag. Omit for a full replacement. */
+  displayedIds?: readonly string[];
   policy?: DatabaseHistoryPolicy;
   /**
    * Serialized Text-cell formatting (see fields/text/rich-text.ts), written in
@@ -233,16 +236,23 @@ export function writeCellToRow({
   historyOptions?: CellHistoryOptions;
   actorUid?: AttributionUid;
 }): CellWriteStatus {
-  const { richText: requestedRichText, shouldWrite, ...historyDescriptor } = historyOptions ?? {};
+  const { richText: requestedRichText, shouldWrite, displayedIds, ...historyDescriptor } = historyOptions ?? {};
   // Formatting belongs to Text cells only (URL cells share the text editor).
   const richText = fieldType === FieldType.RichText ? requestedRichText : undefined;
   let status: CellWriteStatus = 'written';
+
+  const multi = fieldType === FieldType.MultiSelect && typeof data === 'string';
+
+  if (multi && shouldWrite && !shouldWrite(cells.get(fieldId))) return 'cancelled';
+  const selection = multi ? prepareMultiSelect(row, fieldId, data, displayedIds) : undefined;
+
+  if (selection === 'noop') return 'noop';
 
   runDatabaseRowAction(rowDoc, { type: 'cell.update', rowId, fieldId, fieldType, ...historyDescriptor }, () => {
     // Read in the transaction that writes, so nothing comes in between (R50).
     const cell = cells.get(fieldId);
 
-    if (shouldWrite && !shouldWrite(cell)) {
+    if (!multi && shouldWrite && !shouldWrite(cell)) {
       status = 'cancelled';
       return;
     }
@@ -274,7 +284,12 @@ export function writeCellToRow({
 
       const previousData = cell.get(YjsDatabaseKey.data);
 
-      cell.set(YjsDatabaseKey.data, data);
+      if (selection) {
+        writeMultiSelect(row, cell, selection);
+      } else {
+        clearMultiSelect(row, fieldId, cell);
+        cell.set(YjsDatabaseKey.data, data);
+      }
 
       if (richText) {
         cell.set(YjsDatabaseKey.rich_text, richText);
@@ -295,7 +310,8 @@ export function writeCellToRow({
         });
       }
 
-      setCellStoredType(cell, fieldType);
+      if (!multi) setCellStoredType(cell, fieldType);
+
       cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
     }
 

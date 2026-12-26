@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import * as Y from 'yjs';
 
 import { FieldType } from '@/application/database-yjs/database.type';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import {
   ChecklistCellData,
   parseChecklistData,
@@ -37,7 +38,7 @@ export function parseYDatabaseCommonCellToCell(cell: YDatabaseCell, fieldType?: 
     createdAt: Number(cell.get(YjsDatabaseKey.created_at)),
     lastModified: Number(cell.get(YjsDatabaseKey.last_modified)),
     fieldType: fieldType ?? getCellFieldTypeContext(cell).targetType,
-    data: cell.get(YjsDatabaseKey.data),
+    data: readCellData(cell),
   };
 }
 
@@ -150,7 +151,7 @@ function transformCellData(
   targetType: FieldType,
   field?: YDatabaseField
 ): unknown {
-  const data = cell.get(YjsDatabaseKey.data);
+  const data = readCellData(cell);
 
   if (data === undefined || data === null) return data;
 
@@ -511,7 +512,7 @@ function stringifyFromSource(
   sourceType: FieldType,
   currentUser?: User
 ): string {
-  const data = cell.get(YjsDatabaseKey.data);
+  const data = readCellData(cell);
 
   switch (sourceType) {
     case FieldType.Number:

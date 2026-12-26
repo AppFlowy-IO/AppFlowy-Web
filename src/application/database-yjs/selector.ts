@@ -16,6 +16,7 @@ import {
 import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
+import { observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
 import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
@@ -4623,6 +4624,8 @@ export function useCellSelector({ rowId, fieldId }: { rowId: string; fieldId: st
 
     cells.observe(onCellsChange);
     cell?.observeDeep(bump);
+    const watchesTags = fieldType === FieldType.MultiSelect || (cell && getStoredCellFieldType(cell) === FieldType.MultiSelect);
+    const stopObserving = row && watchesTags ? observeMultiSelect(row, fieldId, bump) : undefined;
 
     // A mutation can land between render (which parsed the cell) and this
     // effect (which attaches the observers), and nothing reports it. Re-render
@@ -4637,8 +4640,9 @@ export function useCellSelector({ rowId, fieldId }: { rowId: string; fieldId: st
     return () => {
       cells.unobserve(onCellsChange);
       cell?.unobserveDeep(bump);
+      stopObserving?.();
     };
-  }, [cells, cell, field, fieldId]);
+  }, [cells, cell, field, fieldId, fieldType, row]);
 
   if (fieldType === FieldType.Rollup && dataSource?.type !== 'history') {
     return rollupCell;
@@ -5320,7 +5324,9 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
       nextCells.set(row.id, getCellValue());
       if (isHistory) return;
       // Formula inputs include created/edited timestamps and actors on the row.
-      const observed = evaluateFormula ? databaseRow : cells;
+      const observed = evaluateFormula || Number(field?.get(YjsDatabaseKey.type)) === FieldType.MultiSelect
+        ? databaseRow
+        : cells;
 
       observed?.observeDeep(observerEvent);
 

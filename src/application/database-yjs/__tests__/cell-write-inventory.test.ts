@@ -35,6 +35,10 @@ const ALLOWED: Record<string, string> = {
   'application/database-yjs/dispatch.ts:materializeFormulaResult': 'skips newer cells',
   'application/database-yjs/cell.field-type.ts:normalizeLegacyCellFieldType': 'skips newer cells',
   'application/database-yjs/cell.field-type.ts:setCellStoredType': 'the primitive; its callers are listed',
+  'application/database-yjs/fields/select-option/multi-select.ts:prepareMultiSelect':
+    'skips newer cells and bootstraps only the initial map and undo baseline',
+  'application/database-yjs/fields/select-option/multi-select.ts:writeMultiSelect':
+    'called only by guarded cell and board writers',
   // Copies into cells that do not exist yet (R47).
   'application/database-yjs/cell.clone.ts:cloneDatabaseCell': 'builds a new cell (verbatim copy)',
   'application/database-yjs/dispatch.ts:useDuplicatePropertyDispatch': 'new field: no existing cell',

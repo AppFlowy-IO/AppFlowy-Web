@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import * as Y from 'yjs';
 
 import { atomicRead, captureAtomicCreationOwner } from '@/application/atomic-creation';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { boardNeedsGroupingField } from '@/application/database-yjs/board-default-group';
 import {
@@ -2481,6 +2482,7 @@ export function useClearCellsWithFieldDispatch() {
                 // Re-checked in the transaction that writes (R50).
                 if (checkExistingCellWrite(cells.get(fieldId), null) !== 'proceed') return;
 
+                clearMultiSelect(row, fieldId, cells.get(fieldId));
                 cells.delete(fieldId);
 
                 if (hadCell && !isAttributionFieldType(fieldType)) {
