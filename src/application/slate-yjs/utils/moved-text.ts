@@ -1,6 +1,72 @@
+import { Editor, Operation, Point } from 'slate';
 import * as Y from 'yjs';
 
 import { YBlock, YjsEditorKey, YMeta, YSharedRoot, YTextMap } from '@/application/types';
+
+// A break immediately after typing at the start of an existing paragraph
+// creates a line above it. Anchor to the first existing character so a
+// coincidentally equal offset in a different or replaced text cannot match.
+type Prefix = { text: Y.Text; first: Y.RelativePosition; length: number; caret?: Point };
+const prefixes = new WeakMap<Editor, Prefix>();
+
+function atBoundary(prefix: Prefix, text: Y.Text, offset: number) {
+  return (
+    prefix.length === offset &&
+    offset < text.length &&
+    Y.compareRelativePositions(prefix.first, Y.createRelativePositionFromTypeIndex(text, offset))
+  );
+}
+
+export function noteInsertion(editor: Editor, text: Y.Text, offset: number, length: number, caret?: Point) {
+  if (!length) return;
+
+  if (offset === 0 && text.length > 0) {
+    prefixes.set(editor, { text, first: Y.createRelativePositionFromTypeIndex(text, 0), length, caret });
+    return;
+  }
+
+  const prefix = prefixes.get(editor);
+
+  if (!prefix) return;
+  if (atBoundary(prefix, text, offset)) {
+    prefix.length += length;
+    prefix.caret = caret;
+  } else {
+    prefixes.delete(editor);
+  }
+}
+
+export function resetPrefixOnChange(editor: Editor, op: Operation) {
+  if (op.type === 'insert_text' || (op.type === 'insert_node' && 'text' in op.node)) return;
+
+  // Inserting a marked leaf moves the selection to its end in a separate Slate operation.
+  if (op.type === 'set_selection' && op.newProperties) {
+    const { anchor, focus } = op.newProperties;
+    const caret = prefixes.get(editor)?.caret;
+
+    if (caret && anchor && focus && Point.equals(anchor, caret) && Point.equals(focus, caret)) return;
+  }
+
+  prefixes.delete(editor);
+}
+
+// An equal-length replacement or a style change leaves the boundary
+// intact, but copying it would detach the peer's Undo from their edit.
+export function observePrefix(editor: Editor, event: Y.YTextEvent) {
+  const prefix = prefixes.get(editor);
+
+  if (!prefix || prefix.text !== event.target) return;
+  const first = event.delta[0];
+
+  if (first && (first.attributes || (first.retain ?? 0) < prefix.length)) prefixes.delete(editor);
+}
+
+export function takePrefix(editor: Editor, text: Y.Text, offset: number) {
+  const prefix = prefixes.get(editor);
+
+  prefixes.delete(editor);
+  return !!prefix && atBoundary(prefix, text, offset);
+}
 
 /** Consecutive characters, by the ids Yjs gave them. */
 export type Run = { client: number; clock: number; length: number };
@@ -10,8 +76,8 @@ export type Piece = MarkedRun & { insert: string | object };
 
 /**
  * What another line got from this one. `copy`: everything, as when a line is indented. `split`: the
- * end of its text. `join`: all of its text, behind that of the other line. `above`: nothing, the
- * other one is a blank line added in front.
+ * end of its text. `join`: all of its text, behind that of the other line. `above`: a line added
+ * in front, optionally taking a freshly typed prefix.
  */
 export type MoveKind = 'copy' | 'split' | 'join' | 'above';
 
@@ -226,7 +292,7 @@ export function recordMove(
   const read = (block: YBlock, start: number, end?: number) =>
     piecesOf(texts?.get(block.get(YjsEditorKey.block_external_id)), start, end);
   const copies = read(to, toOffset);
-  let sources = read(from, fromOffset);
+  let sources = read(from, fromOffset, kind === 'above' ? lengthOf(copies) : undefined);
 
   // Joining lines leaves out what is not text.
   if (lengthOf(sources) !== lengthOf(copies)) sources = sources.filter(({ insert }) => typeof insert === 'string');

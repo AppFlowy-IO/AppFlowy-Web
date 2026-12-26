@@ -23,7 +23,7 @@ import {
   SOFT_BREAK_TYPES,
   TEXT_BLOCK_TYPES,
 } from '@/application/slate-yjs/command/const';
-import { recordMove } from '@/application/slate-yjs/utils/moved-text';
+import { recordMove, takePrefix } from '@/application/slate-yjs/utils/moved-text';
 import {
   appendEmptyParagraph,
   assertDocExists,
@@ -216,11 +216,14 @@ export function handleCollapsedBreakWithTxn(editor: YjsEditor, sharedRoot: YShar
     }
   }
 
-  const { operations, select } = getSplitBlockOperations(sharedRoot, block, startOffset);
+  const above = blockType === BlockType.Paragraph && takePrefix(editor, yText, startOffset);
+  const { operations, select } = getSplitBlockOperations(sharedRoot, block, startOffset, above);
 
   executeOperations(sharedRoot, operations, 'insertBreak');
 
-  if (select) {
+  if (above) {
+    Transforms.select(editor, Editor.start(editor, Path.next(path)));
+  } else if (select) {
     moveToNextLine(editor, block, at, blockId);
   } else {
     Transforms.select(editor, Editor.start(editor, at));

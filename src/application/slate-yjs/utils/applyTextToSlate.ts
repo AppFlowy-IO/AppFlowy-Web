@@ -4,6 +4,8 @@ import * as Y from 'yjs';
 import { YjsEditor } from '@/application/slate-yjs';
 import { Log } from '@/utils/log';
 
+import { observePrefix } from './moved-text';
+
 interface Delta {
   retain?: number;
   insert?: string | object;
@@ -15,6 +17,7 @@ interface Delta {
  * Applies incremental text changes to the Slate editor
  */
 function applyTextYEvent(editor: YjsEditor, textId: string, event: Y.YTextEvent) {
+  observePrefix(editor, event);
   // Find the text node in Slate
   const [entry] = editor.nodes({
     match: (n) => !Editor.isEditor(n) && Element.isElement(n) && n.textId === textId,
