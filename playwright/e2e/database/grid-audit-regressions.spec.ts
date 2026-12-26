@@ -257,6 +257,68 @@ test('a moved row is not covered by the column header and leaves scrolling to th
   await expect(cellWith(page, numberId, String(covered + 3.5))).not.toBeInViewport();
 });
 
+// AppFlowy-Premium #1819
+test('a number typed right after Tab is complete, although its row moves meanwhile', async ({ page, request }) => {
+  const { numberId } = await createSortedGrid(page, request, 32);
+  const secondId = await addFieldWithType(page, FieldType.Number);
+  const second = DatabaseGridSelectors.dataRowCellsForField(page, secondId);
+
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await cellWith(page, numberId, '11').click();
+  await page.locator('.grid-row-cell textarea:visible').fill('900');
+  // As on a slow computer: the row moves when the user is typing in the next cells already.
+  await page.evaluate(() => {
+    const requestFrame = window.requestAnimationFrame.bind(window);
+
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => requestFrame(callback), 500);
+  });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('-');
+  await expect(cellWith(page, numberId, '900')).toBeInViewport({ ratio: 1 });
+  await expect(second.last().locator('textarea:visible')).toBeFocused();
+  await page.keyboard.type('12.5');
+  await page.keyboard.press('Enter');
+  await expect(second.last()).toHaveText('-12.5');
+});
+
+test('a number and a link stay in their open cell when the user scrolls it away', async ({ page, request }) => {
+  await loginAndCreateGrid(page, request, generateRandomEmail());
+  const numberId = await addFieldWithType(page, FieldType.Number);
+  const linkId = await addFieldWithType(page, FieldType.URL);
+
+  // Tall enough to render every row while they are added.
+  await page.setViewportSize({ width: 1440, height: 1800 });
+  await ensureRowCount(page, 40);
+  await page.setViewportSize({ width: 1440, height: 500 });
+  const nextRow = await DatabaseGridSelectors.dataRows(page).nth(1).getAttribute('data-testid');
+  const scrollUntilNextRow = async (by: number, count: number) => {
+    await page.mouse.move(700, 300);
+    // Firefox scrolls by one window at most each time.
+    await expect(async () => {
+      await page.mouse.wheel(0, by);
+      await expect(page.getByTestId(nextRow as string)).toHaveCount(count, { timeout: 500 });
+    }).toPass();
+  };
+
+  for (const [fieldId, text] of [
+    [numberId, '-12.5'],
+    [linkId, 'appflowy.com'],
+  ]) {
+    const cell = DatabaseGridSelectors.dataRowCellsForField(page, fieldId).first();
+
+    await cell.click();
+    await expect(cell.locator('textarea:visible')).toBeFocused();
+    await page.keyboard.type(text);
+    await scrollUntilNextRow(3000, 0);
+    // A click anywhere else leaves the cell and saves it.
+    await page.mouse.click(1420, 250);
+    await scrollUntilNextRow(-3000, 1);
+    await expect(cell.locator('textarea')).toHaveCount(0);
+    await expect(cell).toHaveText(text);
+  }
+});
+
 // AppFlowy-Premium #1805
 test('Select All in the title of an embedded grid stays in the cell', async ({ page, request }) => {
   await signInAndWaitForApp(page, request, generateRandomEmail(), 0);

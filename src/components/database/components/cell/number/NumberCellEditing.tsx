@@ -70,6 +70,7 @@ function NumberCellEditing ({
         }
       }}
       onBlur={() => commit(false)}
+      data-unsaved={(isTyped.current && inputValue !== defaultValue) || undefined}
       variant={'ghost'}
       size={'sm'}
       className={'w-full px-0 rounded-none'}
