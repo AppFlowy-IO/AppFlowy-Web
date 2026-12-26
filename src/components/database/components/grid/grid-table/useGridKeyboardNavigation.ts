@@ -5,7 +5,7 @@ import { ATTRIBUTION_FIELD_TYPES, FieldType } from '@/application/database-yjs/d
 import { type RenderColumn } from '@/components/database/components/grid/grid-column/useRenderFields';
 import { getRenderRowKey, type RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row';
 
-type ScrollAxis = { scrollToIndex: (index: number) => void };
+type ScrollAxis = { scrollToIndex: (index: number, options?: { align: 'center' }) => void };
 type Destination = {
   grid: HTMLElement;
   from: HTMLElement;
@@ -16,6 +16,9 @@ type Destination = {
   /** Tab continues typing in the next cell; arrows only select it. */
   edit?: boolean;
 };
+
+/** How long the selection follows a row whose value was just saved. A sorted grid moves it a frame later. */
+const FOLLOW_MS = 1000;
 
 /** Cells that take typing in place. Others open a menu, so Tab only selects them. */
 const TYPING_FIELDS = [FieldType.RichText, FieldType.Number, FieldType.URL, FieldType.Time];
@@ -56,10 +59,17 @@ export function useGridKeyboardNavigation(
 ) {
   const pending = useRef<Destination>();
   const latestRows = useRef(rows);
+  const saved = useRef<{ goToRow: () => void; until: number }>();
 
   useLayoutEffect(() => {
+    const isReordered = latestRows.current !== rows;
+
     latestRows.current = rows;
     if (pending.current && focusCell(pending.current)) pending.current = undefined;
+    // The selected cell can also be gone because the user scrolled away from it. Only follow a row that moved.
+    const isCellGone = isReordered && document.activeElement === document.body;
+
+    if (isCellGone && saved.current && performance.now() < saved.current.until) saved.current.goToRow();
   });
 
   return (event: KeyboardEvent<HTMLDivElement>) => {
@@ -72,13 +82,36 @@ export function useGridKeyboardNavigation(
     if (!from || !grid.contains(from)) return;
     const row = Number(from.dataset.gridRow);
     const column = Number(from.dataset.gridColumn);
+    /** Returns how to go to a cell of the edited row. The value just saved can move the row, now or a frame later. */
+    const followRow = (next: number, edit = false) => {
+      const goToRow = () => {
+        const nextRow = latestRows.current.findIndex((item) =>
+          from.isConnected ? getRenderRowKey(item) === from.dataset.rowKey : item.rowId === rows[row].rowId
+        );
+
+        if (nextRow < 0) return;
+        const { fieldId = '' } = columns[next];
+        const rowKey = getRenderRowKey(latestRows.current[nextRow]);
+        const destination = { grid, from, row: nextRow, column: next, rowKey, fieldId, edit };
+
+        if (focusCell(destination)) return;
+        pending.current = destination;
+        horizontal.scrollToIndex(next);
+        if (!from.isConnected) vertical.scrollToIndex(nextRow, { align: 'center' });
+      };
+
+      saved.current = { goToRow, until: performance.now() + FOLLOW_MS };
+      return goToRow;
+    };
 
     if (event.key === 'Escape' && target.tagName === 'TEXTAREA' && columns[column]?.fieldType === FieldType.Number) {
-      // Let the editor unmount first. Focusing its parent early would commit the cancelled draft on blur.
+      // Let the editor save and unmount first. Focusing its parent early would save the draft again on blur.
       requestAnimationFrame(() => {
-        if (from.isConnected && !target.isConnected && document.activeElement === document.body) {
-          from.focus({ preventScroll: true });
-        }
+        if (target.isConnected || document.activeElement !== document.body) return;
+        const goToRow = followRow(column);
+
+        if (from.isConnected) from.focus({ preventScroll: true });
+        else goToRow();
       });
       return;
     }
@@ -110,27 +143,7 @@ export function useGridKeyboardNavigation(
         }
       }
 
-      // The value just saved can have moved the row to another group.
-      const nextRow = latestRows.current.findIndex((item) =>
-        from.isConnected ? getRenderRowKey(item) === from.dataset.rowKey : item.rowId === rows[row].rowId
-      );
-
-      if (nextRow < 0) return;
-      const { fieldId = '', fieldType } = columns[next];
-      const destination = {
-        grid,
-        from,
-        row: nextRow,
-        column: next,
-        rowKey: getRenderRowKey(latestRows.current[nextRow]),
-        fieldId,
-        edit: editing && !isEnd && TYPING_FIELDS.includes(fieldType as FieldType),
-      };
-
-      if (focusCell(destination)) return;
-      pending.current = destination;
-      horizontal.scrollToIndex(next);
-      if (!from.isConnected) vertical.scrollToIndex(nextRow);
+      followRow(next, editing && !isEnd && TYPING_FIELDS.includes(columns[next].fieldType as FieldType))();
       return;
     }
 

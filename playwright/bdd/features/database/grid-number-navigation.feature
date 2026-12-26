@@ -10,17 +10,17 @@ Feature: Move between cells after leaving a Number editor
       | ArrowLeft  | 49    |
       | ArrowUp    | 0     |
       | ArrowDown  | 49    |
-    When I replace the selected number with "999" and cancel with Escape
-    Then the selected grid cell is "49"
+    When I replace the selected number with "999" and press Escape
+    Then the selected grid cell is "999"
 
     When I open the adjacent property menu, scroll to its last action and press Escape
-    And I dismiss the editor for 49 with Escape
-    Then the selected grid cell is "49"
+    And I dismiss the editor for 999 with Escape
+    Then the selected grid cell is "999"
     And the following keys move focus without opening a cell editor
       | key        | value |
       | ArrowRight | Birch |
-      | ArrowLeft  | 49    |
+      | ArrowLeft  | 999   |
       | ArrowUp    | 0     |
-      | ArrowDown  | 49    |
-    When I replace the selected number with "999" and cancel with Escape
-    Then the selected grid cell is "49"
+      | ArrowDown  | 999   |
+    When I replace the selected number with "1/2" and press Escape
+    Then the selected grid cell is "999"
