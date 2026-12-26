@@ -3,6 +3,7 @@ import { validate as isUuid } from 'uuid';
 import * as Y from 'yjs';
 
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
@@ -260,7 +261,7 @@ export function extractTemplateCellsFromRow(row: YDatabaseRow, database: YDataba
     if (!cell) return;
 
     const fieldType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
-    const raw = cell.get(YjsDatabaseKey.data);
+    const raw = readCellData(cell);
     const rawString = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
 
     if (TEXT_FIELD_TYPES.has(fieldType) && rawString.trim()) {

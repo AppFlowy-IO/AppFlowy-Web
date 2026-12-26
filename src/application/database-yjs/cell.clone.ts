@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 import { getStoredCellFieldType, isTextWrittenCell, setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import { YDatabaseCell, YjsDatabaseKey } from '@/application/types';
 
 /**
@@ -17,6 +18,7 @@ export function cloneDatabaseCell(fieldType: FieldType, referenceCell?: YDatabas
   const cell = new Y.Map() as YDatabaseCell;
 
   referenceCell?.forEach((value, key) => {
+    if (key === '_ms_base' || key === '_ms_data') return;
     let newValue = value;
 
     if (
@@ -34,6 +36,14 @@ export function cloneDatabaseCell(fieldType: FieldType, referenceCell?: YDatabas
 
     cell.set(key, newValue);
   });
+
+  // A clone has its own row or field id. Snapshot the effective selection,
+  // leaving the source row's per-option edits behind.
+  if (referenceCell && getStoredCellFieldType(referenceCell) === FieldType.MultiSelect) {
+    const projected = readCellData(referenceCell);
+
+    if (typeof projected === 'string') cell.set(YjsDatabaseKey.data, projected);
+  }
 
   if (!referenceCell) {
     setCellStoredType(cell, fieldType);

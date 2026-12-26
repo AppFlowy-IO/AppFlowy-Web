@@ -1,4 +1,5 @@
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import { DateTimeCell } from '@/application/database-yjs/cell.type';
 import { decodeCellForSort, decodeCellToText } from '@/application/database-yjs/decode';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
@@ -72,7 +73,7 @@ function getCellRevision(cell?: YDatabaseCell) {
   if (!cell) return 'missing';
 
   return [
-    cell.get(YjsDatabaseKey.data),
+    readCellData(cell),
     cell.get(YjsDatabaseKey.field_type),
     cell.get(YjsDatabaseKey.source_field_type),
     cell.get(YjsDatabaseKey.end_timestamp),

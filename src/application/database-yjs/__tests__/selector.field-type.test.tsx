@@ -7,6 +7,7 @@ import {
   DatabaseContextState,
   FieldType,
   useCalendarEventsSelector,
+  useCellSelector,
   useFieldCellsSelector,
   useRowPrimaryContentSelector,
 } from '@/application/database-yjs';
@@ -169,6 +170,35 @@ function createCalendarFixture({ rowDocLoaded = true, date = '2025-01-02', store
 }
 
 describe('field-schema-aware selectors', () => {
+  it('refreshes an open multi-select cell and aggregate when only a remote row flag changes', async () => {
+    const { rowDoc, wrapper } = createFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row);
+    const cell = row.get(YjsDatabaseKey.cells).get(fieldId);
+
+    cell.set('_ms_data', 'option-a,option-b');
+    const { result } = renderHook(
+      () => ({
+        value: useCellSelector({ rowId, fieldId })?.data,
+        cells: useFieldCellsSelector(fieldId).cells,
+      }),
+      { wrapper }
+    );
+
+    await waitFor(() => expect(result.current.value).toBe('option-a,option-b'));
+    const remote = new Y.Doc();
+
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(rowDoc));
+    const peer = remote.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    peer.set('ms1:["field-id","option-a"]', false);
+    act(() => Y.applyUpdate(rowDoc, Y.encodeStateAsUpdate(remote)));
+    await waitFor(() => {
+      expect(result.current.value).toBe('option-b');
+      expect(result.current.cells?.get(rowId)).toBe('option-b');
+    });
+    expect(cell.get(YjsDatabaseKey.data)).toBe('option-a,option-b');
+  });
+
   it('recomputes aggregate and primary content without rewriting the stored cell', async () => {
     const { field, rowDoc, wrapper } = createFixture();
     const { result } = renderHook(
@@ -192,6 +222,40 @@ describe('field-schema-aware selectors', () => {
       expect(result.current.cells?.get(rowId)).toBe('Alpha,Beta');
       expect(result.current.primaryContent).toBe('Alpha,Beta');
     });
+  });
+
+  it('keeps a dated event visible even when the row has no timestamps', async () => {
+    const { rowDoc, wrapper } = createCalendarFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    row.delete(YjsDatabaseKey.created_at);
+    row.delete(YjsDatabaseKey.last_modified);
+    const before = Y.encodeStateAsUpdate(rowDoc);
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.events[0]?.start).toEqual(new Date('2025-01-02T00:00:00')));
+    expect(result.current.emptyEvents).toEqual([]);
+    expect(Y.encodeStateAsUpdate(rowDoc)).toEqual(before);
+  });
+
+  it.each([
+    [FieldType.CreatedTime, YjsDatabaseKey.created_at],
+    [FieldType.LastEditedTime, YjsDatabaseKey.last_modified],
+  ] as const)('keeps an event undated until its %s timestamp arrives', async (fieldType, key) => {
+    const { calendarField, rowDoc, wrapper } = createCalendarFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    calendarField.set(YjsDatabaseKey.type, fieldType);
+    row.delete(key);
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.emptyEvents[0]?.rowId).toBe(rowId));
+    expect(result.current.events).toEqual([]);
+    act(() => {
+      row.set(key, 1735776000);
+    });
+    await waitFor(() => expect(result.current.events[0]?.start).toEqual(new Date(1735776000000)));
+    expect(result.current.emptyEvents).toEqual([]);
   });
 
   it('says the calendar loads while a row document has not arrived, and settles once it has', async () => {

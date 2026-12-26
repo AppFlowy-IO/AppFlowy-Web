@@ -983,14 +983,15 @@ export function getNextSiblings(sharedRoot: YSharedRoot, block: YBlock) {
 export function getSplitBlockOperations(
   sharedRoot: YSharedRoot,
   block: YBlock,
-  offset: number
+  offset: number,
+  movePrefix = false
 ): {
   select: boolean;
   operations: (() => void)[];
 } {
   const operations: (() => void)[] = [];
 
-  if (offset === 0 && block.get(YjsEditorKey.block_type) !== BlockType.CalloutBlock) {
+  if (movePrefix || (offset === 0 && block.get(YjsEditorKey.block_type) !== BlockType.CalloutBlock)) {
     operations.push(() => {
       const type = block.get(YjsEditorKey.block_type);
       const data = dataStringTOJson(block.get(YjsEditorKey.block_data));
@@ -1005,7 +1006,17 @@ export function getSplitBlockOperations(
       const prevIndex = index <= 0 ? 0 : index;
 
       updateBlockParent(sharedRoot, newBlock, parent, prevIndex);
+
+      const original = movePrefix ? getText(block.get(YjsEditorKey.block_external_id), sharedRoot) : undefined;
+
+      if (original) {
+        const leading = getText(newBlock.get(YjsEditorKey.block_external_id), sharedRoot);
+
+        leading.applyDelta(new Delta(original.toDelta()).slice(0, offset).ops);
+      }
+
       recordMove(sharedRoot, 'above', block, newBlock);
+      original?.delete(0, offset);
     });
 
     return { operations, select: true };

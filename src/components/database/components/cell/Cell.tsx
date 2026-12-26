@@ -6,6 +6,7 @@ import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse'
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { useCellSelector, useFieldSelector, useRowDataSelector } from '@/application/database-yjs/selector';
 import { YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { AITextCell } from '@/components/database/components/cell/ai-text/AITextCell';
@@ -84,6 +85,7 @@ export function useStoredCellValue({ rowId, fieldId }: { rowId: string; fieldId:
 
     cells.observe(onCellsChange);
     cell?.observeDeep(bump);
+    const stopObserving = observeMultiSelect(row, fieldId, fieldType, cell, bump);
 
     // A mutation between render and this effect is reported by nothing:
     // render once more when the value the UI rendered is already stale.
@@ -97,8 +99,9 @@ export function useStoredCellValue({ rowId, fieldId }: { rowId: string; fieldId:
     return () => {
       cells.unobserve(onCellsChange);
       cell?.unobserveDeep(bump);
+      stopObserving?.();
     };
-  }, [cells, cell, field, fieldId]);
+  }, [cells, cell, field, fieldId, fieldType, row]);
 
   return cellValue;
 }

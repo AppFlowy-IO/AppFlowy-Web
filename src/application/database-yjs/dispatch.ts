@@ -54,9 +54,9 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
-import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
-import { withAnchoredViewRepair } from '@/application/database-yjs/dispatch/utils';
+import { useBulkDeleteRowDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import {
   collectFormulaExternalReferences,
   evaluateFormulaCell,
@@ -76,6 +76,7 @@ import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
 import { readChoices, writeChoices } from '@/application/database-yjs/fields/select-option/choices';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -109,7 +110,6 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import type { DatabaseHistoryAction, DatabaseHistoryPolicy } from '@/application/database-yjs/history';
-import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import {
   initializeListLayoutSetting,
 } from '@/application/database-yjs/list-layout';
@@ -139,8 +139,6 @@ import {
   TimelineLayoutUpdate,
   updateTimelineLayoutSetting,
 } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB } from '@/application/db';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
   DatabaseViewLayout,
   DateFormat,
@@ -1624,85 +1622,7 @@ export function useReorderRowDispatch() {
 }
 
 // Keep the public and modular dispatch entry points on the same mutation path.
-export { useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
-
-export function useDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, [rowId], (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        }),
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
-    },
-    [sharedRoot, database]
-  );
-}
-
-export function useBulkDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, rowIds, (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        }),
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
-    },
-    [sharedRoot, database]
-  );
-}
+export { useBulkDeleteRowDispatch, useDeleteRowDispatch, useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
 
 // One implementation of the footer calculation hooks: this module shadows
 // `dispatch/index.ts` in Vite, so the dashboard-widget guard (WP07 P0-5) must
@@ -2443,11 +2363,8 @@ export function useClearCellsWithFieldDispatch() {
             }
 
             const rows = Object.keys(rowMap);
-            const fieldType = Number(database.get(YjsDatabaseKey.fields)?.get(fieldId)?.get(YjsDatabaseKey.type));
-
-            if (!rows) {
-              throw new Error(`Row orders not found`);
-            }
+            const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+            const fieldType = Number(field?.get(YjsDatabaseKey.type));
 
             // Clearing is refused as a whole, before any cell changes, when a
             // cell holds formatting that needs a newer client (rich text spec R49).
@@ -2472,18 +2389,27 @@ export function useClearCellsWithFieldDispatch() {
                 return;
               }
 
-              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
-                const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-                const row = rowSharedRoot.get(YjsEditorKey.database_row);
-                const cells = row.get(YjsDatabaseKey.cells);
-                const hadCell = cells.has(fieldId);
+              const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+              const row = rowSharedRoot.get(YjsEditorKey.database_row);
+              const cells = row?.get(YjsDatabaseKey.cells);
 
+              if (!cells?.has(fieldId)) return;
+
+              // Delete only the observed tags. Deleting the cell map also
+              // discards any concurrent additions made against that map.
+              if (fieldType === FieldType.MultiSelect) {
+                writeCellToRow({ rowDoc, row, cells, fieldId, field, fieldType, rowId, data: '', actorUid });
+                return;
+              }
+
+              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
                 // Re-checked in the transaction that writes (R50).
                 if (checkExistingCellWrite(cells.get(fieldId), null) !== 'proceed') return;
 
+                clearMultiSelect(row, fieldId, cells.get(fieldId));
                 cells.delete(fieldId);
 
-                if (hadCell && !isAttributionFieldType(fieldType)) {
+                if (!isAttributionFieldType(fieldType)) {
                   touchRowAttribution(row, actorUid);
                 }
               });

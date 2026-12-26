@@ -81,11 +81,16 @@ export function removeRowsFromDatabase(
   sharedRoot: YSharedRoot,
   database: YDatabase,
   rowIds: string[],
-  options: { cleanupLocalCollab?: boolean } = {}
+  options: {
+    cleanupLocalCollab?: boolean;
+    operationName?: 'deleteRowDispatch' | 'bulkDeleteRowDispatch';
+    historyGroup?: object;
+  } = {}
 ) {
   if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
 
-  const { cleanupLocalCollab = true } = options;
+  const { cleanupLocalCollab = true, operationName = 'removeRowsFromDatabase', historyGroup } = options;
+  const ids = new Set(rowIds);
 
   executeOperationWithAllViews(
     sharedRoot,
@@ -97,20 +102,29 @@ export function removeRowsFromDatabase(
         throw new Error('Row orders not found');
       }
 
-      rowIds.forEach((rowId) => {
-        const rowArray = rows.toJSON() as RowOrderEntry[];
-        const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
+      // Concurrent moves can leave several placements for one visible row.
+      // Delete matching runs backwards so earlier indices stay valid.
+      const entries = rows.toArray();
 
-        if (sourceIndex !== -1) {
-          rows.delete(sourceIndex);
+      for (let end = entries.length; end > 0; ) {
+        if (!ids.has(entries[end - 1].id)) {
+          end--;
+          continue;
         }
-      });
+
+        let start = end - 1;
+
+        while (start > 0 && ids.has(entries[start - 1].id)) start--;
+        rows.delete(start, end - start);
+        end = start;
+      }
     }),
-    'removeRowsFromDatabase'
+    operationName,
+    historyGroup
   );
 
   if (cleanupLocalCollab) {
-    rowIds.forEach((rowId) => {
+    ids.forEach((rowId) => {
       void deleteOutboxByObjectId(rowId);
       void deleteCollabDB(rowId, { destroyDoc: false });
     });

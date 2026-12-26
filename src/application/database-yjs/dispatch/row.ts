@@ -36,6 +36,7 @@ import { CommittedRowActivationError, createCloudRow } from '@/application/datab
 import { FieldType, isAttributionFieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { useEffectiveViewFilters } from '@/application/database-yjs/effective-conditions';
 import { createCheckboxCell } from '@/application/database-yjs/fields/checkbox/utils';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { createSelectOptionCell } from '@/application/database-yjs/fields/select-option/utils';
 import { CellWriteIntent, checkExistingCellWrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -70,7 +71,7 @@ import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/appli
 import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
 import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
+import { getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
 import {
   ensureRowDocumentView,
@@ -80,7 +81,6 @@ import {
 } from '@/application/row-document/lifecycle';
 import { PageService } from '@/application/services/domains';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
   DatabaseViewLayout,
   FieldId,
@@ -98,11 +98,12 @@ import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-vie
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
+import { writeCellToRow } from './cell';
 import { populateNewRowCells, NewRowCellsData } from './new-row-cells';
 import { applyRelationReciprocalInserts } from './relation';
 import { removeRowsFromDatabase, softDeleteRowsInDatabase } from './row-lifecycle';
 import { moveRowPagesToTrash } from './row-page-trash';
-import { executeOperationWithAllViews, withAnchoredViewRepair } from './utils';
+import { executeOperationWithAllViews } from './utils';
 
 export { collectNewRowPrefillFilters } from './new-row-cells';
 
@@ -241,16 +242,44 @@ export function useMoveCardDispatch() {
             }
 
             let refused = false;
+            const row = (rowDoc as YDoc)
+              .getMap(YjsEditorKey.data_section)
+              .get(YjsEditorKey.database_row) as YDatabaseRow;
+
+            if (fieldType === FieldType.MultiSelect) {
+              if (startColumnId !== finishColumnId) {
+                const cells = row.get(YjsDatabaseKey.cells);
+                const cell = cells.get(fieldId);
+                const data = cell && parseYDatabaseCellToCell(cell, field).data;
+                const selected = typeof data === 'string' ? data.split(',').filter(Boolean) : [];
+                const index = selected.indexOf(startColumnId);
+
+                if (index >= 0) selected.splice(index, 1);
+                if (finishColumnId !== fieldId && !selected.includes(finishColumnId)) {
+                  selected.splice(index < 0 ? selected.length : index, 0, finishColumnId);
+                }
+
+                const status = writeCellToRow({
+                  rowDoc: rowDoc as YDoc, row, cells, fieldId, field, fieldType, rowId,
+                  data: selected.join(','), historyOptions: { historyGroup }, actorUid,
+                });
+
+                if (status === 'refused-rich-text-newer') {
+                  notifyRichTextNewer();
+                  return;
+                }
+              }
+
+              if (!sorted) reorderRow(rowId, beforeRowId, view);
+              return;
+            }
 
             runDatabaseRowAction(
               rowDoc as YDoc,
               { type: 'row.move-card-cell', rowId, fieldId, fieldType, historyGroup },
               () => {
-                const row = (rowDoc as YDoc)
-                  .getMap(YjsEditorKey.data_section)
-                  .get(YjsEditorKey.database_row) as YDatabaseRow;
                 const cells = row.get(YjsDatabaseKey.cells);
-                const isSelectOptionField = [FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType);
+                const isSelectOptionField = fieldType === FieldType.SingleSelect;
                 let cellChanged = false;
                 let cell = cells.get(fieldId);
 
@@ -283,6 +312,7 @@ export function useMoveCardDispatch() {
                     cells.set(fieldId, cell);
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, value);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
@@ -329,6 +359,7 @@ export function useMoveCardDispatch() {
                     return;
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, newCellData);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
@@ -365,30 +396,7 @@ export function useDeleteRowDispatch() {
 
   return useCallback(
     (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, [rowId], (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        }),
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
+      removeRowsFromDatabase(sharedRoot, database, [rowId], { operationName: 'deleteRowDispatch' });
     },
     [sharedRoot, database]
   );
@@ -400,38 +408,7 @@ export function useBulkDeleteRowDispatch() {
 
   return useCallback(
     (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, rowIds, (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        }),
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
+      removeRowsFromDatabase(sharedRoot, database, rowIds, { operationName: 'bulkDeleteRowDispatch', historyGroup });
     },
     [sharedRoot, database]
   );

@@ -69,6 +69,7 @@ import {
   SelectOption,
 } from '@/application/database-yjs/fields';
 import { calendarDateFromText } from '@/application/database-yjs/fields/date/desktop-parse';
+import { multiSelectChanged, observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import {
   combineFilters,
   filterBy,
@@ -2039,12 +2040,13 @@ function yjsEventChangesKey(event: unknown, key: string) {
   return keysChanged?.has(key) ?? false;
 }
 
-function yjsEventTouchesGroupingCell(event: { path: Array<string | number> }, fieldId: string) {
+function yjsEventTouchesGroupingCell(event: YEvent, fieldId: string) {
   const { path } = event;
 
   if (path.length === 0) return yjsEventChangesKey(event, YjsEditorKey.database_row);
   if (path[0] !== YjsEditorKey.database_row) return false;
-  if (path.length === 1) return yjsEventChangesKey(event, YjsDatabaseKey.cells);
+  // A concurrent option change can survive even when its scalar cell write loses.
+  if (path.length === 1) return yjsEventChangesKey(event, YjsDatabaseKey.cells) || multiSelectChanged(event, fieldId);
   if (path[1] !== YjsDatabaseKey.cells) return false;
   if (path.length === 2) return yjsEventChangesKey(event, fieldId);
 
@@ -4623,6 +4625,7 @@ export function useCellSelector({ rowId, fieldId }: { rowId: string; fieldId: st
 
     cells.observe(onCellsChange);
     cell?.observeDeep(bump);
+    const stopObserving = observeMultiSelect(row, fieldId, fieldType, cell, bump);
 
     // A mutation can land between render (which parsed the cell) and this
     // effect (which attaches the observers), and nothing reports it. Re-render
@@ -4637,8 +4640,9 @@ export function useCellSelector({ rowId, fieldId }: { rowId: string; fieldId: st
     return () => {
       cells.unobserve(onCellsChange);
       cell?.unobserveDeep(bump);
+      stopObserving?.();
     };
-  }, [cells, cell, field, fieldId]);
+  }, [cells, cell, field, fieldId, fieldType, row]);
 
   if (fieldType === FieldType.Rollup && dataSource?.type !== 'history') {
     return rollupCell;
@@ -4659,6 +4663,13 @@ export interface CalendarEvent {
   allDay: boolean;
   rowId: string;
   isRange?: boolean;
+}
+
+function eventTimestamp(row: YDatabaseRow, fieldType: FieldType, value?: DateTimeCell) {
+  // Older rows can be missing either timestamp. Only consult the date source this view uses.
+  if (fieldType === FieldType.CreatedTime) return row.get(YjsDatabaseKey.created_at)?.toString();
+  if (fieldType === FieldType.LastEditedTime) return row.get(YjsDatabaseKey.last_modified)?.toString();
+  return value?.data;
 }
 
 export function useCalendarEventsSelector() {
@@ -4709,12 +4720,7 @@ export function useTimelineEventsSelector() {
         const cell = getCell(rowId, fieldId, docs);
         const value = cell ? (parseYDatabaseCellToCell(cell, field) as DateTimeCell) : undefined;
         const event: CalendarEvent = { id: rowId, rowId, title, allDay: !value?.includeTime };
-        const timestamp =
-          fieldType === FieldType.CreatedTime
-            ? row.get(YjsDatabaseKey.created_at)?.toString()
-            : fieldType === FieldType.LastEditedTime
-            ? row.get(YjsDatabaseKey.last_modified)?.toString()
-            : value?.data;
+        const timestamp = eventTimestamp(row, fieldType, value);
 
         if (!timestamp) return event;
         event.start = getDate(timestamp);
@@ -4867,17 +4873,11 @@ export function useDateFieldEventsSelector(fieldId: string) {
 
         if (!databaseRow) return;
 
-        const rowCreatedTime = databaseRow.get(YjsDatabaseKey.created_at).toString();
-        const rowLastEditedTime = databaseRow.get(YjsDatabaseKey.last_modified).toString();
-
         const value = cell ? (parseYDatabaseCellToCell(cell, field) as DateTimeCell) : undefined;
         const allDay = !value?.includeTime;
+        const timestamp = eventTimestamp(databaseRow, fieldType, value);
 
-        if (
-          (!value?.data && fieldType !== FieldType.CreatedTime && fieldType !== FieldType.LastEditedTime) ||
-          (fieldType === FieldType.CreatedTime && !rowCreatedTime) ||
-          (fieldType === FieldType.LastEditedTime && !rowLastEditedTime)
-        ) {
+        if (!timestamp) {
           emptyEvents.push({
             id: `${row.id}`,
             title,
@@ -4896,7 +4896,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
         if ([FieldType.CreatedTime, FieldType.LastEditedTime].includes(fieldType)) {
           newEvents.push({
             id: `${row.id}`,
-            start: fieldType === FieldType.CreatedTime ? getDate(rowCreatedTime) : getDate(rowLastEditedTime),
+            start: getDate(timestamp),
             title,
             allDay,
             rowId: row.id,
@@ -4906,7 +4906,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
             cell && getStoredCellFieldType(cell, fieldType) === FieldType.RichText
               ? calendarDateFromText(cell.get(YjsDatabaseKey.data))
               : undefined;
-          const start = localDay ?? getDate(value.data);
+          const start = localDay ?? getDate(timestamp);
 
           newEvents.push({
             id: `${row.id}`,
@@ -5320,7 +5320,9 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
       nextCells.set(row.id, getCellValue());
       if (isHistory) return;
       // Formula inputs include created/edited timestamps and actors on the row.
-      const observed = evaluateFormula ? databaseRow : cells;
+      const observed = evaluateFormula || Number(field?.get(YjsDatabaseKey.type)) === FieldType.MultiSelect
+        ? databaseRow
+        : cells;
 
       observed?.observeDeep(observerEvent);
 

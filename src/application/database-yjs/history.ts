@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import * as Y from 'yjs';
 
+import {
+  captureCompetingValues,
+  getCellEdit,
+  ownsCellEdit,
+  recordCellEdit,
+  restoreCompetingCellValue,
+} from '@/application/database-yjs/cell-history';
 import { useDatabaseContext, useRow } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
+import {
+  isSelection,
+  recordSelection,
+  replaySelection,
+} from '@/application/database-yjs/fields/select-option/multi-select-history';
 import { replayChangesNewerCell } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
@@ -43,6 +55,7 @@ const MAX_HISTORY_ENTRIES = 100;
 
 type StackItemAddedEvent = {
   stackItem: StackItem;
+  changedParentTypes: Y.Transaction['changedParentTypes'];
   origin?: unknown;
   type: 'undo' | 'redo';
 };
@@ -52,6 +65,7 @@ type HistorySourceKind = 'database' | 'row';
 class DatabaseHistorySourceController {
   readonly undoManager: Y.UndoManager;
 
+  private replayingCell?: StackItem;
   private subscribers = new Set<HistorySubscriber>();
   private stackItemAddedSubscribers = new Set<
     (event: StackItemAddedEvent, source: DatabaseHistorySourceController) => void
@@ -70,6 +84,11 @@ class DatabaseHistorySourceController {
     this.undoManager = new Y.UndoManager(this.scope, {
       trackedOrigins,
       captureTimeout: 0,
+      deleteFilter: (item) => {
+        if (this.replayingCell) restoreCompetingCellValue(item, this.replayingCell);
+
+        return true;
+      },
     });
 
     this.undoManager.on('stack-item-added', this.handleStackItemAdded);
@@ -139,6 +158,10 @@ class DatabaseHistorySourceController {
   undo() {
     if (this.refuseReplayOfLatest('undo')) return null;
 
+    const stack = this.undoManager.undoStack;
+    const latest = stack[stack.length - 1];
+
+    if (latest && (isSelection(latest) || getCellEdit(latest))) return this.replayStackItem('undo', latest);
     const result = this.undoManager.undo();
 
     this.notify();
@@ -148,6 +171,10 @@ class DatabaseHistorySourceController {
   redo() {
     if (this.refuseReplayOfLatest('redo')) return null;
 
+    const stack = this.undoManager.redoStack;
+    const latest = stack[stack.length - 1];
+
+    if (latest && (isSelection(latest) || getCellEdit(latest))) return this.replayStackItem('redo', latest);
     const result = this.undoManager.redo();
 
     this.notify();
@@ -174,21 +201,35 @@ class DatabaseHistorySourceController {
     return true;
   }
 
-  replayStackItem(type: 'undo' | 'redo', stackItem: StackItem) {
+  replayStackItem(type: 'undo' | 'redo', stackItem: StackItem, databaseDoc?: YDoc) {
     const stackKey = type === 'undo' ? 'undoStack' : 'redoStack';
     const sourceStack = this.undoManager[stackKey];
     const stackItemIndex = sourceStack.lastIndexOf(stackItem);
 
     if (stackItemIndex < 0) return null;
+    if (isSelection(stackItem)) {
+      this.discardStackItem(type, stackItem);
+      return replaySelection(this.doc, this.undoManager, type, stackItem, databaseDoc);
+    }
+
+    const cellEdit = getCellEdit(stackItem);
+
+    // Never delete a cell we created if a peer has since populated it.
+    if (cellEdit && !ownsCellEdit(this.doc, cellEdit)) {
+      this.discardStackItem(type, stackItem);
+      return null;
+    }
 
     sourceStack.splice(stackItemIndex, 1);
     const isolatedStack = [stackItem];
 
     this.undoManager[stackKey] = isolatedStack;
+    if (cellEdit) this.replayingCell = stackItem;
 
     try {
       return type === 'undo' ? this.undoManager.undo() : this.undoManager.redo();
     } finally {
+      this.replayingCell = undefined;
       // Restore the source stack without the selected item. If replay threw
       // before consuming it, put it back at its original position.
       this.undoManager[stackKey] = sourceStack;
@@ -246,11 +287,24 @@ class DatabaseHistorySourceController {
   }
 
   private handleStackItemAdded = (event: StackItemAddedEvent) => {
+    if (this.kind === 'row' && event.origin instanceof DatabaseHistoryOrigin) {
+      const { type, fieldType, fieldId } = event.origin.action;
+
+      if (type === 'cell.update' && fieldType === FieldType.MultiSelect && fieldId) {
+        recordSelection(this.doc, fieldId, event.stackItem, event.changedParentTypes);
+      } else if ((type === 'cell.update' || type === 'cell.update-date-range') && fieldId && fieldType !== undefined) {
+        recordCellEdit(this.doc, event.stackItem, fieldId);
+      }
+    } else if (event.origin === this.undoManager && this.replayingCell) {
+      recordCellEdit(this.doc, event.stackItem, getCellEdit(this.replayingCell)!.fieldId);
+    }
+
     this.stackItemAddedSubscribers.forEach((subscriber) => subscriber(event, this));
     this.notify();
   };
 
   private handleTrackedTransactionBeforeUndoManager = (transaction: Y.Transaction) => {
+    if (this.kind === 'row' && !transaction.local) captureCompetingValues(transaction, this.undoManager);
     if (!(transaction.origin instanceof DatabaseHistoryOrigin)) return;
     if (
       !this.undoManager.trackedOrigins.has(transaction.origin) &&
@@ -644,7 +698,7 @@ export class DatabaseHistoryManager {
         // compound action atomic while respecting dependencies between docs.
         for (let index = group.entries.length - 1; index >= 0; index -= 1) {
           const entry = group.entries[index];
-          const replayed = entry.source.replayStackItem(type, entry.stackItem);
+          const replayed = entry.source.replayStackItem(type, entry.stackItem, this.databaseDoc);
 
           result = result ?? replayed;
         }
@@ -663,10 +717,10 @@ export class DatabaseHistoryManager {
         this.notify();
       }
 
-      // A remote edit can make a selected item ineffective. Only that exact
-      // item was consumed, so continue at the next global action instead of
-      // allowing the source UndoManager to scan into older local history.
-      if (result) return result;
+      // Keep the default skip for ineffective native entries. An explicit
+      // cell edit consumes one click even if superseded, or that click could
+      // silently revert an unrelated row.
+      if (result || group.entries.some(({ stackItem }) => isSelection(stackItem) || getCellEdit(stackItem))) return result;
     }
 
     this.notify();
