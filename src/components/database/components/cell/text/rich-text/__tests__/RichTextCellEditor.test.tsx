@@ -1079,6 +1079,25 @@ describe('RichTextCellEditor', () => {
     });
   });
 
+  it.each(['Hello', 'Hello\nthere', ''])('has the cursor behind %j when it gets the focus', async (value) => {
+    const textsBeforeCursor: string[] = [];
+    const onFocus = () => {
+      const selection = window.getSelection();
+      const range = document.createRange();
+
+      if (!selection?.focusNode) return;
+      range.selectNodeContents(screen.getByTestId('rich-text-cell-editor'));
+      range.setEnd(selection.focusNode, selection.focusOffset);
+      textsBeforeCursor.push(range.toString().replace('\uFEFF', ''));
+    };
+
+    document.addEventListener('focusin', onFocus);
+    await renderEditor({ value });
+    document.removeEventListener('focusin', onFocus);
+    // A key pressed at once goes to where the browser has the cursor.
+    expect(textsBeforeCursor).toEqual([value]);
+  });
+
   it('tells end-to-end tests which text Slate holds selected', async () => {
     const { editor, editable } = await renderEditor({ value: 'Hello world' });
 
