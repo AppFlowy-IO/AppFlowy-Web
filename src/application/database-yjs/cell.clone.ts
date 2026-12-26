@@ -2,8 +2,8 @@ import dayjs from 'dayjs';
 import * as Y from 'yjs';
 
 import { getStoredCellFieldType, isTextWrittenCell, setCellStoredType } from '@/application/database-yjs/cell.field-type';
-import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import { YDatabaseCell, YjsDatabaseKey } from '@/application/types';
 
 /**
@@ -39,8 +39,10 @@ export function cloneDatabaseCell(fieldType: FieldType, referenceCell?: YDatabas
 
   // A clone has its own row or field id. Snapshot the effective selection,
   // leaving the source row's per-option edits behind.
-  if (referenceCell?.has('_ms_data') || referenceCell?.has('_ms_base')) {
-    cell.set(YjsDatabaseKey.data, readCellData(referenceCell));
+  if (referenceCell && getStoredCellFieldType(referenceCell) === FieldType.MultiSelect) {
+    const projected = readCellData(referenceCell);
+
+    if (typeof projected === 'string') cell.set(YjsDatabaseKey.data, projected);
   }
 
   if (!referenceCell) {

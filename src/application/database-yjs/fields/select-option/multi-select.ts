@@ -6,6 +6,8 @@ import { shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/ri
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import { YDatabaseCell, YDatabaseRow, YDoc, YjsDatabaseKey } from '@/application/types';
 
+import { recordWrite, scalarSource, scalarVersion, versionKey } from './multi-select-version';
+
 // The row exists before either editor creates a cell. Concurrent creations of
 // the cell map itself compete, so each option belongs directly to the row.
 const PREFIX = 'ms1:';
@@ -33,28 +35,41 @@ function compareUtf8(a: string, b: string) {
   return a.length - b.length;
 }
 
-function projection(cell: YDatabaseCell, raw = cell.get(YjsDatabaseKey.data)) {
-  if (typeof raw === 'string' && raw === cell.get(MIRROR)) return raw;
+function projection(row: YDatabaseRow, fieldId: string, cell: YDatabaseCell) {
+  const raw = cell.get(YjsDatabaseKey.data);
 
-  // Undoing a winning concurrent scalar write can remove data altogether.
-  const base = raw === undefined ? cell.get(BASE) : undefined;
+  // Undo can remove the scalar altogether. The baseline preserves the order.
+  if (raw === undefined) {
+    const base = cell.get(BASE);
 
-  return typeof base === 'string' ? base : undefined;
+    return typeof base === 'string' ? { csv: base, native: true } : undefined;
+  }
+
+  if (typeof raw !== 'string') return;
+  const source = scalarSource(row, fieldId, cell, MIRROR);
+
+  if (!source) return;
+  if (source === 'native') return { csv: raw, native: true };
+  // A concurrent legacy write shares the original selection. Preserve only
+  // changes since that selection. A subsequent legacy write saw the raw CSV,
+  // so its explicit changes take precedence over the older flags.
+  if ('concurrent' in source) return { csv: raw, native: false, concurrent: new Set(ids(source.concurrent)) };
+  return { csv: raw, native: false, following: new Set(ids(source.following)) };
 }
 
 export function readCellData(cell: YDatabaseCell) {
   const raw = cell.get(YjsDatabaseKey.data);
-  const csv = projection(cell, raw);
 
-  if (csv === undefined || getStoredCellFieldType(cell) !== FieldType.MultiSelect) return raw;
+  if (getStoredCellFieldType(cell) !== FieldType.MultiSelect) return raw;
   const fieldId = cell._item?.parentSub;
   const row = cell.parent?.parent;
 
-  // An older client's scalar overwrite invalidates the markers.
   if (!fieldId || !(row instanceof Y.Map)) return raw;
+  const state = projection(row as YDatabaseRow, fieldId, cell);
 
+  if (!state) return raw;
   const prefix = fieldPrefix(fieldId);
-  const selected = new Set(ids(csv));
+  const selected = new Set(ids(state.csv));
   const extra: string[] = [];
 
   row.forEach((present, key) => {
@@ -71,6 +86,8 @@ export function readCellData(cell: YDatabaseCell) {
     const id: unknown = pair[1];
 
     if (typeof id !== 'string' || !id || id.includes(',')) return;
+    if (state.concurrent && state.concurrent.has(id) === present) return;
+    if (state.following && state.following.has(id) !== selected.has(id)) return;
     if (!present) selected.delete(id);
     else if (!selected.has(id)) extra.push(id);
   });
@@ -82,6 +99,7 @@ export function multiSelectChanged(event: Y.YEvent, fieldId: string) {
   if (!(event instanceof Y.YMapEvent)) return false;
 
   for (const key of event.keysChanged) {
+    if (key === versionKey(fieldId)) return true;
     if (key.startsWith(PREFIX) && key.startsWith(fieldPrefix(fieldId))) return true;
   }
 
@@ -97,23 +115,39 @@ export function observeMultiSelect(row: YDatabaseRow, fieldId: string, refresh: 
   return () => row.unobserve(changed);
 }
 
-function clearFlags(row: YDatabaseRow, fieldId: string) {
+function clearFlags(row: YDatabaseRow, fieldId: string, preserve?: ReadonlyMap<string, boolean>) {
   const prefix = fieldPrefix(fieldId);
 
+  row.delete(versionKey(fieldId));
   for (const key of row.keys()) {
-    if (key.startsWith(prefix)) row.delete(key);
+    if (key.startsWith(prefix) && !preserve?.has(key)) row.delete(key);
   }
 }
 
 export function clearMultiSelect(row: YDatabaseRow, fieldId: string, cell: YDatabaseCell | undefined) {
-  if (!cell || (!cell.has(MIRROR) && !cell.has(BASE))) return;
+  if (!row.has(versionKey(fieldId)) && !cell?.has(MIRROR) && !cell?.has(BASE)) return;
   clearFlags(row, fieldId);
-  cell.delete(MIRROR);
-  cell.delete(BASE);
+  cell?.delete(MIRROR);
+  cell?.delete(BASE);
+}
+
+function optionChanges(fieldId: string, from: Set<string>, to: Set<string>) {
+  const flags = new Map<string, boolean>();
+
+  for (const id of new Set([...from, ...to])) {
+    if (from.has(id) !== to.has(id)) {
+      flags.set(PREFIX + JSON.stringify([fieldId, id]), to.has(id));
+    }
+  }
+
+  return flags;
 }
 
 type SelectionChange = {
   csv: string;
+  fieldId: string;
+  previousRaw: string;
+  previous: string | null;
   flags: Map<string, boolean>;
 };
 
@@ -153,15 +187,13 @@ export function prepareMultiSelect(
 
   if (native && before === csv) return 'noop';
 
-  const flags = new Map<string, boolean>();
-
-  for (const id of new Set([...current, ...selected])) {
-    if (current.has(id) !== selected.has(id)) {
-      flags.set(PREFIX + JSON.stringify([fieldId, id]), selected.has(id));
-    }
-  }
-
-  const tracked = cell && native && projection(cell) !== undefined;
+  const flags = optionChanges(fieldId, current, selected);
+  // An older writer sees only the raw CSV. The projected selection can also
+  // include changes from an earlier merge that the older writer never saw.
+  const raw = cell?.get(YjsDatabaseKey.data);
+  const previousRaw = native && typeof raw === 'string' ? raw : '';
+  const tracked = cell && native && projection(row, fieldId, cell)?.native;
+  const change = { csv, fieldId, previousRaw, previous: scalarVersion(cell), flags };
   const stored: unknown = cell?.get(YjsDatabaseKey.field_type);
   const normalizeType = native && (
     (stored !== FieldType.MultiSelect && stored !== BigInt(FieldType.MultiSelect)) ||
@@ -169,15 +201,22 @@ export function prepareMultiSelect(
   );
 
   if (tracked && cell.get(BASE) === before && !normalizeType && [...flags.keys()].every((key) => row.has(key))) {
-    return { csv, flags };
+    return change;
   }
 
   doc.transact(() => {
-    if (!tracked) clearFlags(row, fieldId);
+    if (!tracked) {
+      // Keep the flags behind earlier merged changes. Rewriting them here
+      // would compete with another editor explicitly toggling those tags.
+      const merged =
+        native && previousRaw !== before ? optionChanges(fieldId, new Set(ids(previousRaw)), current) : undefined;
+
+      clearFlags(row, fieldId, merged);
+    }
+
     if (!cell) {
       cell = new Y.Map() as YDatabaseCell;
       cell.set(YjsDatabaseKey.created_at, String(Math.floor(Date.now() / 1000)));
-      cell.set(YjsDatabaseKey.data, '');
       cells.set(fieldId, cell);
     }
 
@@ -185,13 +224,22 @@ export function prepareMultiSelect(
     // The winning CSV can disappear on undo. Preserve its pre-edit order and
     // let the independent flags decide which members still belong.
     if (cell.get(BASE) !== before) cell.set(BASE, before);
-    if (!tracked) cell.set(MIRROR, before);
+    if (!tracked) {
+      // Give a legacy scalar and its mirror the same untracked history.
+      // Otherwise Undo can restore just the mirror over a peer's newer data.
+      if (native) cell.set(YjsDatabaseKey.data, before);
+      cell.set(MIRROR, before);
+      // Undo restores this pair. Keep its version too, so an older client
+      // returning to the same CSV cannot reactivate a stale option flag.
+      if (native) recordWrite(row, fieldId, cell, change.previous, previousRaw, before);
+    }
+
     for (const [key, present] of flags) {
       if (!row.has(key)) row.set(key, !present);
     }
   }, BOOTSTRAP);
 
-  return { csv, flags };
+  return change;
 }
 
 /** Apply just the touched options in the guarded, undoable transaction. */
@@ -203,4 +251,5 @@ export function writeMultiSelect(row: YDatabaseRow, cell: YDatabaseCell, change:
   if (getStoredCellFieldType(cell) !== FieldType.MultiSelect) setCellStoredType(cell, FieldType.MultiSelect);
   cell.set(YjsDatabaseKey.data, change.csv);
   cell.set(MIRROR, change.csv);
+  recordWrite(row, change.fieldId, cell, change.previous, change.previousRaw, change.csv);
 }

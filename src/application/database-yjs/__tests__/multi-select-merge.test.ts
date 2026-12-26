@@ -96,6 +96,208 @@ describe.each([1, 3])('concurrent multi-select writes with local client %d and p
   });
 });
 
+describe('legacy scalar writers', () => {
+  function replace(doc: YDoc, csv: string) {
+    if (!cells(doc).has(fieldId)) {
+      const cell = new Y.Map();
+
+      cell.set(YjsDatabaseKey.field_type, multi);
+      cell.set(YjsDatabaseKey.data, csv);
+      cells(doc).set(fieldId, cell);
+    } else {
+      cells(doc).get(fieldId).set(YjsDatabaseKey.data, csv);
+    }
+  }
+
+  function expectSelection(doc: YDoc, expected: string) {
+    expect((selection(doc) as string).split(',').sort().join(',')).toBe(expected);
+    expect(selection(fork(doc, 42))).toBe(selection(doc));
+  }
+
+  it.each([
+    [undefined, 'a', 'b', 'a,b'],
+    ['', 'a', 'b', 'a,b'],
+    ['x', 'x,a', 'x,b', 'a,b,x'],
+    ['x,a,b', 'x,b', 'x,a', 'x'],
+    ['x,a', 'x', 'x,a,b', 'b,x'],
+    ['x,a', 'x,a,b', 'x', 'b,x'],
+  ] as const)('merges surviving concurrent legacy scalar on %s', (initial, currentCsv, legacyCsv, expected) => {
+    const source = seed(initial);
+    const current = fork(source, 1);
+    const legacy = fork(source, 2);
+
+    write(current, currentCsv);
+    replace(legacy, legacyCsv);
+    merge(current, legacy);
+    expect(cells(current).get(fieldId).get(YjsDatabaseKey.data)).toBe(legacyCsv);
+    expectSelection(current, expected);
+    expectSelection(legacy, expected);
+    cells(current).set('duplicate', cloneDatabaseCell(multi, cells(current).get(fieldId)));
+    expect(cells(current).get('duplicate').get(YjsDatabaseKey.data)).toBe(selection(current));
+  });
+
+  it.each([
+    ['x', 'x,a', 'x,b', 'x,b,c', 'a,b,c,x'],
+    ['x,a,b', 'x,b', 'x,a', 'x,a,c', 'c,x'],
+    ['x', 'x,a', 'x,b', '', ''],
+  ])('applies a later legacy edit to the selection it displayed (%s)', (initial, left, right, edited, expected) => {
+    const source = seed(initial);
+    const a = fork(source, 1);
+    const b = fork(source, 2);
+
+    write(a, left);
+    write(b, right);
+    merge(a, b);
+    const legacy = fork(a, 3);
+
+    expect(cells(legacy).get(fieldId).get(YjsDatabaseKey.data)).toBe(right);
+    replace(legacy, edited);
+    merge(a, legacy);
+    expectSelection(a, expected);
+    write(a, 'z');
+    expectSelection(a, 'z');
+  });
+
+  it.each([
+    ['x', 'x,a', 'x,b', 'a,b,c,d,x', 'a,b,c,d,e,f,x'],
+    ['x,a', 'x', 'x,a,b', 'b,c,d,x', 'b,c,d,e,f,x'],
+  ])('preserves unseen changes in repeated legacy races (%s)', (initial, left, right, expected, final) => {
+    const source = seed(initial);
+    const a = fork(source, 1);
+    const b = fork(source, 2);
+
+    write(a, left);
+    write(b, right);
+    merge(a, b);
+
+    const current = fork(a, 3);
+    const legacy = fork(a, 4);
+
+    expect(cells(legacy).get(fieldId).get(YjsDatabaseKey.data)).toBe(right);
+    write(current, selection(current) + ',c');
+    replace(legacy, right + ',d');
+    merge(current, legacy);
+    expect(cells(current).get(fieldId).get(YjsDatabaseKey.data)).toBe(right + ',d');
+    expectSelection(current, expected);
+    expectSelection(legacy, expected);
+
+    // The next upgraded edit replaces legacy metadata. A second race must
+    // preserve the same hidden additions or removals through that reset.
+    const next = fork(current, 5);
+    const older = fork(current, 6);
+
+    write(next, selection(next) + ',e');
+    replace(older, right + ',d,f');
+    merge(next, older);
+    expectSelection(next, final);
+    expectSelection(older, final);
+  });
+
+  it.each([
+    ['x', 'x,b', 'a,b,d,x', 'b,d,x'],
+    ['x,b', 'x', 'a,d,x', 'd,x'],
+  ])('keeps peer toggles through legacy writes after Undo or Redo (%s)', (initial, peerEdit, redone, undone) => {
+    const source = seed(initial);
+    const local = fork(source, 3);
+    const peer = fork(source, 2);
+    const history = getOrCreateDatabaseHistoryManager(new Y.Doc() as YDoc);
+
+    history.registerRowDoc(rowId, local);
+    write(local, initial + ',a');
+    write(peer, peerEdit);
+    merge(local, peer);
+
+    const checkLegacy = (expected: string) => {
+      const legacy = fork(local, 4);
+
+      replace(legacy, cells(legacy).get(fieldId).get(YjsDatabaseKey.data) + ',d');
+      expectSelection(legacy, expected);
+    };
+
+    history.undo();
+    checkLegacy(undone);
+    history.redo();
+    checkLegacy(redone);
+  });
+
+  it.each([
+    ['x', 'x,a', 'b,c,x'],
+    ['x,a', 'x', 'a,b,c,x'],
+  ])('lets upgraded peers toggle a hidden option after a legacy merge (%s)', (initial, edit, expected) => {
+    const source = seed(initial);
+    const current = fork(source, 1);
+    const legacy = fork(source, 2);
+
+    write(current, edit);
+    replace(legacy, initial + ',b');
+    merge(current, legacy);
+
+    const toggle = fork(current, 3);
+    const add = fork(current, 4);
+
+    write(toggle, initial + ',b');
+    write(add, selection(add) + ',c');
+    merge(toggle, add);
+    expectSelection(toggle, expected);
+    expectSelection(add, expected);
+  });
+
+  it.each([
+    [undefined, 'a', 'b'],
+    ['x', 'x,a', 'x,b'],
+    ['x,b', 'x,b,a', 'x'],
+  ] as const)('honors a legacy toggle back to the original CSV after Undo (%s)', (initial, edit, peerEdit) => {
+    const source = seed(initial);
+    const local = fork(source, 3);
+    const peer = fork(source, 2);
+    const history = getOrCreateDatabaseHistoryManager(new Y.Doc() as YDoc);
+
+    history.registerRowDoc(rowId, local);
+    write(local, edit);
+    write(peer, peerEdit);
+    merge(local, peer);
+    history.undo();
+    expect(selection(local)).toBe(peerEdit);
+
+    const legacy = fork(local, 5);
+    const original = initial ?? '';
+
+    expect(cells(legacy).get(fieldId).get(YjsDatabaseKey.data)).toBe(original);
+    replace(legacy, peerEdit);
+    replace(legacy, original);
+    merge(local, legacy);
+    expect(selection(local)).toBe(original);
+    expect(selection(fork(legacy, 6))).toBe(original);
+  });
+
+  it('ignores malformed version metadata without applying stale flags', () => {
+    const current = seed('x');
+
+    write(current, 'x,a');
+    row(current).set('ms2:tags', '["not an ID","","42:1","a"]');
+    replace(current, 'replacement');
+    expectSelection(current, 'replacement');
+    row(current).set('ms2:tags', '{');
+    expectSelection(current, 'replacement');
+  });
+
+  it('does not revive an option after a legacy peer returns to an earlier CSV', () => {
+    const source = seed('x');
+    const a = fork(source, 1);
+    const b = fork(source, 2);
+
+    write(a, 'x,a');
+    write(b, 'x,b');
+    merge(a, b);
+    const legacy = fork(a, 3);
+
+    replace(legacy, 'x,b,a');
+    replace(legacy, 'x,b');
+    merge(a, legacy);
+    expectSelection(a, 'b,x');
+  });
+});
+
 it('rebases toggle intent on the live value but honors an explicit set and clear', () => {
   const doc = seed('x');
 
@@ -121,6 +323,7 @@ it('resets markers on a legacy overwrite, type replacement and missing cell', ()
   write(doc, 'ordinary', undefined, FieldType.SingleSelect);
   expect(selection(doc)).toBe('ordinary');
   expect([...row(doc).keys()].some((key) => key.startsWith('ms1:'))).toBe(false);
+  expect(row(doc).has('ms2:tags')).toBe(false);
   write(doc, 'fresh');
   cells(doc).delete(fieldId);
   write(doc, 'again');
@@ -189,9 +392,42 @@ it('turns a converted cell into a native selection without carrying old text int
   expect(cells(doc).get(fieldId).get('_ms_base')).toBe('');
   expect(row(doc).toJSON()['ms1:["tags","alpha-id"]']).toBe(true);
   expect(row(doc).toJSON()['ms1:["tags","Alpha"]']).toBeUndefined();
+  expect(JSON.parse(row(doc).toJSON()['ms2:tags'] as string)[1]).toBe('');
 });
 
 describe.each([1, 3])('multi-select history on client %d with concurrent client 2', (client) => {
+  it.each([
+    ['x', 'x,b', 'a,b,c,x', 'a,c,x'],
+    ['x,b', 'x', 'a,c,x', 'a,b,c,x'],
+  ])('retains Undo crossing a peer edit on an unmarked cell (%s)', (initial, edit, redone, undone) => {
+    // Legacy cells and fresh duplicates both start with a scalar but no per-option metadata.
+    const source = seed(initial);
+    const local = fork(source, client);
+    const peer = fork(source, 2);
+    const history = getOrCreateDatabaseHistoryManager(new Y.Doc() as YDoc);
+
+    history.registerRowDoc(rowId, local);
+    write(local, edit);
+    write(peer, initial + ',a');
+    merge(local, peer);
+
+    const syncAndCheck = (expected: string) => {
+      merge(local, peer);
+      expect((selection(local) as string).split(',').sort().join(',')).toBe(expected);
+      expect(selection(peer)).toBe(selection(local));
+      expect(selection(fork(local, 4))).toBe(selection(local));
+    };
+
+    // The peer includes the pre-undo selection in its write.
+    history.undo();
+    write(peer, selection(peer) + ',c');
+    syncAndCheck(undone);
+    history.redo();
+    syncAndCheck(redone);
+    history.undo();
+    syncAndCheck(undone);
+  });
+
   it('restores a desktop-created selection in its original order', () => {
     const source = seed('x,y');
     const cell = cells(source).get(fieldId);
