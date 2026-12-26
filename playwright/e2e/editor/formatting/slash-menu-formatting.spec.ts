@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 import { signInAndWaitForApp } from '../../../support/auth-flow-helpers';
+import { signInAndCreateDatabaseView, waitForGridReady } from '../../../support/database-ui-helpers';
 import { createDocumentPageAndNavigate } from '../../../support/page-utils';
+import { openRowDetail, typeInRowDocument } from '../../../support/row-detail-helpers';
 import { EditorSelectors } from '../../../support/selectors';
 import { generateRandomEmail } from '../../../support/test-config';
 
@@ -64,6 +66,30 @@ test.describe('Slash Menu - Text Formatting', () => {
 
     await page.keyboard.press('Escape');
     await expect(option).toBeHidden();
+  });
+
+  test('keeps an empty search result off the first command in a database row', async ({ page, request }) => {
+    await signInAndCreateDatabaseView(page, request, generateRandomEmail(), 'Grid', { verify: waitForGridReady });
+    await openRowDetail(page);
+    const prompt = page.getByTestId('blank-page-new-template');
+
+    await expect(prompt).toBeVisible();
+    await typeInRowDocument(page, '/summ');
+    await expect(prompt).toBeHidden();
+
+    const command = page.getByText('/summ', { exact: true });
+    const menu = page.getByTestId('slash-panel').locator('.appflowy-scroller').first();
+
+    await expect(menu).toContainText('No results');
+    await expect.poll(async () => {
+      const line = await command.boundingBox();
+      const panel = await menu.boundingBox();
+
+      return !!line && !!panel && panel.y + panel.height <= line.y;
+    }).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(command).toBeVisible();
   });
 
   test('keeps slash commands visible when the full menu fits on neither side', async ({ page, request }) => {

@@ -273,7 +273,7 @@ export function SlashPanel({
 }: {
   setEmojiPosition: (position: { top: number; left: number }) => void;
 }) {
-  const { isPanelOpen, panelPosition: origin, closePanel, searchText, removeContent, openPanel } = usePanelContext();
+  const { isPanelOpen, activeTrigger, panelPosition: origin, closePanel, searchText, removeContent, openPanel } = usePanelContext();
   const {
     addPage,
     openPageModal,
@@ -345,17 +345,20 @@ export function SlashPanel({
     const block = root.ownerDocument.getSelection()?.anchorNode?.parentElement?.closest('[data-block-type]');
     const reference = block && root.contains(block) ? block : root;
     const initial = reference.getBoundingClientRect();
+    // In an empty row, typing the slash removes the template prompt before the menu mounts.
+    // Measure the updated line once. The block's movement still tracks scrolling and banners.
+    const lineTop = activeTrigger === '/' && reference !== root ? getRangeRect()?.top ?? origin.top : origin.top;
 
     return autoUpdate(reference, menu, () => {
       const rect = reference.getBoundingClientRect();
-      const top = origin.top + (rect.top - initial.top);
+      const top = lineTop + (rect.top - initial.top);
       const left = origin.left + (rect.left - initial.left);
 
       const next = slashMenuPlacement({ top, left });
 
       setPlacement((prev) => (isEqual(prev, next) ? prev : next));
     });
-  }, [editor, menu, open, origin]);
+  }, [activeTrigger, editor, menu, open, origin]);
 
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const checkCreationRef = useRef<ReturnType<typeof useDatabaseViewCreation>['checkCreation']>(() => false);
