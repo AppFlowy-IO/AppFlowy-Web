@@ -1538,6 +1538,26 @@ describe('useChartData WP11 configuration', () => {
     expect(toCategoryItems(result.current.seriesData).map((item) => item.key)).toEqual(['o-todo', 'o-doing', 'o-done']);
   });
 
+  it('resolves each retained tag after converting a multi-select field to single-select', async () => {
+    const status = createCell(FieldType.MultiSelect, 'o-done,o-todo');
+    const { result } = setup(statusFields, [{ id: 'r1', cells: { status } }], {});
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(toCategoryItems(result.current.seriesData).map(({ key, label, rowIds }) => [key, label, rowIds])).toEqual([
+      ['o-todo', 'Todo', ['r1']],
+      ['o-done', 'Done', ['r1']],
+    ]);
+
+    const fields = new Y.Doc().getMap('fields') as YDatabaseFields;
+    const field = addField(fields, 'status', FieldType.SingleSelect, STATUS);
+    const row = createRowDoc('r1', databaseId, { status });
+
+    expect(chartCompute.readChartYCell('r1', field, FieldType.SingleSelect, { r1: row }).tokens).toEqual([
+      'o-done',
+      'o-todo',
+    ]);
+  });
+
   it('keeps two options with the same name as two categories (desktop #23)', async () => {
     const { result } = setup(
       (fields) => addField(fields, 'status', FieldType.SingleSelect, [...STATUS, { id: 'o-doing-2', name: 'Doing', color: 3 }]),

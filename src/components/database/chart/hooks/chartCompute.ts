@@ -148,9 +148,11 @@ function readText(data: unknown): string {
   return '';
 }
 
-function readSelectIds(data: unknown, fieldType: FieldType): string[] {
+// A Multi-select → Single-select conversion keeps the original option IDs
+// until the cell is edited. Both chart axes need those IDs separately.
+function readSelectIds(data: unknown): string[] {
   if (typeof data !== 'string' || data.length === 0) return [];
-  return fieldType === FieldType.MultiSelect ? data.split(',').filter(Boolean) : [data];
+  return data.includes(',') ? data.split(',').filter(Boolean) : [data];
 }
 
 /**
@@ -173,7 +175,7 @@ export function readChartCellValue(
   switch (fieldType) {
     case FieldType.SingleSelect:
     case FieldType.MultiSelect:
-      return { kind: 'select', ids: readSelectIds(cellData(rowId, field, rowDocs), fieldType) };
+      return { kind: 'select', ids: readSelectIds(cellData(rowId, field, rowDocs)) };
     case FieldType.Checkbox:
       return { kind: 'checkbox', checked: isChecked(cellData(rowId, field, rowDocs)) };
     case FieldType.DateTime:
@@ -237,7 +239,7 @@ export function readChartYCell(rowId: RowId, field: YDatabaseField, fieldType: F
 
     case FieldType.SingleSelect:
     case FieldType.MultiSelect: {
-      const ids = readSelectIds(cellData(rowId, field, rowDocs), fieldType);
+      const ids = readSelectIds(cellData(rowId, field, rowDocs));
 
       return { empty: ids.length === 0, tokens: ids };
     }
