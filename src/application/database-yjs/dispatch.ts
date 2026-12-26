@@ -43,7 +43,6 @@ import {
   DatabaseViewDocDeps,
   deleteDatabaseViewInDoc,
 } from '@/application/database-yjs/database-view-doc-ops';
-import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   AITranslateLanguage,
   CalculationType,
@@ -134,6 +133,7 @@ import {
 } from '@/application/database-yjs/row-placements-doc';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { useCalendarLayoutSetting, useFieldType } from '@/application/database-yjs/selector';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   initializeTimelineLayoutSetting,
   TimelineLayoutUpdate,
@@ -4136,24 +4136,13 @@ export function useAddSelectOptionDispatch() {
             if (!typeOption) {
               typeOption = new Y.Map() as YMapFieldTypeOption;
 
-              typeOption.set(
-                YjsDatabaseKey.content,
-                JSON.stringify({
-                  disable_color: false,
-                  options: [],
-                })
-              );
-
               typeOptionMap.set(String(fieldType), typeOption);
             }
 
+            // The fields API can create an empty map before the first choice is added.
             const content = typeOption.get(YjsDatabaseKey.content);
-
-            if (!content) {
-              throw new Error(`Content not found`);
-            }
-
-            const options = readChoices(typeOption, content);
+            const options =
+              content === undefined ? { disable_color: false, options: [] } : readChoices(typeOption, content);
             const newOptions = [...options.options, option];
 
             writeChoices(typeOption, { ...options, options: newOptions });

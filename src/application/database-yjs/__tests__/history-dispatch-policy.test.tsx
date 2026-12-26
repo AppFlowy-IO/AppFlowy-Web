@@ -599,6 +599,35 @@ describe('database history production dispatch policies', () => {
     ]);
   });
 
+  it.each([FieldType.SingleSelect, FieldType.MultiSelect])(
+    'adds choices to an empty type option from the fields API (type %s)',
+    (type) => {
+      const field = createField(fieldId, type);
+      const typeOptions = new Y.Map() as YDatabaseFieldTypeOption;
+      const entry = new Y.Map() as YMapFieldTypeOption;
+
+      typeOptions.set(String(type), entry);
+      field.set(YjsDatabaseKey.type_option, typeOptions);
+      const fixture = createFixture([[fieldId, field]]);
+      const hook = renderHook(() => useAddSelectOption(fieldId), { wrapper: createWrapper(fixture.databaseDoc) });
+      const first = { id: 'a', name: '確認 검토', color: SelectOptionColor.OptionColor1 };
+      const second = { id: 'b', name: '削除用 임시', color: SelectOptionColor.OptionColor2 };
+
+      act(() => {
+        hook.result.current(first);
+        hook.result.current(second);
+      });
+
+      expect(parseSelectOptionTypeOptions(field).options).toEqual([first, second]);
+      const history = getOrCreateDatabaseHistoryManager(fixture.databaseDoc);
+
+      void act(() => history.undo());
+      expect(parseSelectOptionTypeOptions(field).options).toEqual([first]);
+      void act(() => history.redo());
+      expect(parseSelectOptionTypeOptions(field).options).toEqual([first, second]);
+    }
+  );
+
   it('groups select option catalog and board-column creation into one action', () => {
     const selectField = createSelectField(fieldId);
     const fixture = createFixture([[fieldId, selectField]]);

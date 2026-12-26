@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarEvent, usePrimaryFieldId } from '@/application/database-yjs';
+import { CalendarEvent, useDatabaseContext, usePrimaryFieldId } from '@/application/database-yjs';
 import { ReactComponent as DropdownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuLabel } from '@/components/ui/dropdown-menu';
@@ -22,6 +22,12 @@ export const NoDateButton = memo(
     const [open, setOpen] = useState(false);
     const { t } = useTranslation();
     const primaryFieldId = usePrimaryFieldId();
+    const navigateToRow = useDatabaseContext()?.navigateToRow;
+
+    const openRow = (rowId: string) => {
+      setOpen(false);
+      navigateToRow?.(rowId);
+    };
 
     if (emptyEvents.length === 0 || !primaryFieldId) {
       return null;
@@ -79,6 +85,7 @@ export const NoDateButton = memo(
                     rowId={rowId}
                     key={event.id}
                     isWeekView={isWeekView}
+                    onOpen={openRow}
                     onDragStart={onDragStart}
                     isDragging={draggingRowId === rowId}
                   />
