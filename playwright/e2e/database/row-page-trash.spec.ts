@@ -11,10 +11,17 @@ import {
   openRowDetail,
   typeInRowDocument,
 } from '../../support/row-detail-helpers';
-import { DatabaseGridSelectors, RowControlsSelectors, TrashSelectors } from '../../support/selectors';
+import {
+  DatabaseGridSelectors,
+  RowControlsSelectors,
+  TrashSelectors,
+  WorkspaceSelectors,
+} from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 
 const PAGE_TEXT = 'Notes about Maple';
+/** How the Trash asks for the rows of a database. */
+const DATABASE_READ = /\/collab\/[0-9a-f-]{36}(\/full-sync)?(\?|$)/;
 
 const pageMove = (page: Page, action: 'move-to-trash' | 'restore-from-trash') =>
   page.waitForResponse((response) => response.url().endsWith(`/${action}`), { timeout: 30000 });
@@ -137,5 +144,69 @@ test.describe('Rows in Trash', () => {
     await other.goto(gridUrl);
     await expectRows(other, ['Cedar', 'Maple', 'Orchid']);
     await otherContext.close();
+  });
+
+  test('Restore changes nothing when another workspace opens before the database is read', async ({ page, request }) => {
+    await createGridWithRowPage(page, request);
+    const gridUrl = page.url();
+
+    await WorkspaceSelectors.dropdownTrigger(page).click();
+    await page.getByRole('menuitem', { name: 'Create workspace' }).click();
+    await page.getByRole('dialog').getByRole('textbox').fill('Second place');
+    await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByTestId('current-workspace-name')).toHaveText('Second place', { timeout: 30000 });
+    await page.goto(gridUrl);
+    await expectRows(page, ['Cedar', 'Maple', 'Orchid']);
+
+    await deleteMaple(page);
+    await openTrash(page);
+    let answer!: () => void;
+    const isAnswered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+
+    await page.route(DATABASE_READ, async (route) => {
+      await isAnswered;
+      await route.continue();
+    });
+    const asked = page.waitForRequest(DATABASE_READ);
+
+    await TrashSelectors.restoreButton(page).click();
+    await asked;
+    await WorkspaceSelectors.dropdownTrigger(page).click();
+    await WorkspaceSelectors.item(page).filter({ hasText: 'Second place' }).click();
+    await expect(page.getByTestId('current-workspace-name')).toHaveText('Second place', { timeout: 30000 });
+    answer();
+    await expect(page.getByText('The workspace was switched or closed')).toBeVisible();
+
+    await page.goto(gridUrl);
+    await expectRows(page, ['Cedar', 'Orchid']);
+    await openTrash(page);
+    await TrashSelectors.restoreButton(page).click();
+    await expect(TrashSelectors.rows(page)).toHaveCount(0, { timeout: 15000 });
+    await page.goto(gridUrl);
+    await expectRows(page, ['Cedar', 'Maple', 'Orchid']);
+  });
+
+  test('Cancel stops a deletion while the server does not answer', async ({ page, request }) => {
+    await createGridWithRowPage(page, request);
+    const gridUrl = page.url();
+
+    await deleteMaple(page);
+    await openTrash(page);
+    await page.route(DATABASE_READ, () => undefined);
+    const asked = page.waitForRequest(DATABASE_READ);
+
+    await TrashSelectors.deleteButton(page).click();
+    await page.getByTestId('confirm-delete-button').click();
+    await asked;
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click({ timeout: 5000 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.unroute(DATABASE_READ);
+
+    await TrashSelectors.restoreButton(page).click();
+    await expect(TrashSelectors.rows(page)).toHaveCount(0, { timeout: 15000 });
+    await page.goto(gridUrl);
+    await expectRows(page, ['Cedar', 'Maple', 'Orchid']);
   });
 });

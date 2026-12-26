@@ -89,6 +89,7 @@ function TextCellEditing(
       }}
       placeholder={placeholder}
       data-database-history-hotkeys={inputValue === defaultValue ? 'true' : undefined}
+      data-unsaved={inputValue !== defaultValue || undefined}
       variant={'ghost'}
       size={'sm'}
       className={'w-full rounded-none  px-0 text-text-primary'}

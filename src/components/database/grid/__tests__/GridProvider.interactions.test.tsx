@@ -193,6 +193,51 @@ describe('GridProvider interaction isolation', () => {
     expect(screen.getByTestId('activeB').textContent).toBe('false');
   });
 
+  it('forgets an open cell that is off the screen once something else gets the focus', () => {
+    const contextValue = createContextValue();
+
+    function Cell() {
+      const { setActiveCell } = useGridInteractionActions();
+      const active = useIsGridCellActive('row-a', 'status');
+
+      return (
+        <button
+          data-active-cell={active || undefined}
+          onClick={() => setActiveCell({ fieldId: 'status', rowId: 'row-a', rowKey: 'row-a' })}
+          type='button'
+        >
+          {String(active)}
+        </button>
+      );
+    }
+
+    const view = (isOnScreen: boolean) => (
+      <DatabaseContext.Provider value={contextValue}>
+        <input />
+        <GridProvider grouping={grouping}>{isOnScreen && <Cell />}</GridProvider>
+      </DatabaseContext.Provider>
+    );
+    const { rerender } = render(view(true));
+    const input = screen.getByRole('textbox');
+    const isOpen = () => screen.getByRole('button').textContent;
+
+    fireEvent.click(screen.getByRole('button'));
+    act(() => input.focus());
+    // On the screen, only its editor closes it. The user can be in a menu of the cell.
+    expect(isOpen()).toBe('true');
+    input.blur();
+
+    // Its row can be gone for a moment only.
+    rerender(view(false));
+    rerender(view(true));
+    expect(isOpen()).toBe('true');
+
+    rerender(view(false));
+    act(() => input.focus());
+    rerender(view(true));
+    expect(isOpen()).toBe('false');
+  });
+
   it('scopes wheel suppression to the Grid without provider rerenders', () => {
     let baseRenderCount = 0;
 

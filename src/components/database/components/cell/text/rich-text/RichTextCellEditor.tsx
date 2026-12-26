@@ -689,8 +689,12 @@ function RichTextCellEditorInner({
     // focus from an editor the user already moved to (e.g. the row document
     // below it).
     if (isTitle && (!autoFocusTitle || isEditableElement(document.activeElement))) return;
+    const end = Editor.end(editor, []);
+
+    // The cursor must be there before the focus. Slate moves it a moment later, and a key pressed until then
+    // would go to the start. Set without an operation, because Slate delays the focus while one is pending.
+    editor.selection = { anchor: end, focus: end };
     ReactEditor.focus(editor);
-    Transforms.select(editor, Editor.end(editor, []));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
