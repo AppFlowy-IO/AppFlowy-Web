@@ -270,6 +270,63 @@ describe('legacy scalar writers', () => {
     expect(selection(fork(legacy, 6))).toBe(original);
   });
 
+  it.each(['cell', 'cells map'])('drops stale flags on legacy edits after replacing the %s', (target) => {
+    const current = fork(seed(), 1);
+
+    write(current, 'x');
+    const older = fork(current, 2);
+
+    if (target === 'cell') cells(older).delete(fieldId);
+    else row(older).set(YjsDatabaseKey.cells, new Y.Map());
+    replace(older, 'a');
+    expectSelection(older, 'a');
+    const reopened = fork(older, 3);
+
+    replace(reopened, 'a,z');
+    expectSelection(reopened, 'a,z');
+  });
+
+  it('preserves unseen options on a second legacy edit after concurrent creation', () => {
+    const base = seed();
+    const current = fork(base, 1);
+    const older = fork(base, 2);
+
+    write(current, 'x');
+    replace(older, 'a');
+    merge(current, older);
+    expectSelection(older, 'a,x');
+    const reopened = fork(older, 3);
+
+    replace(reopened, 'a,z');
+    expectSelection(reopened, 'a,x,z');
+  });
+
+  it('preserves both concurrent additions through a second edit on the legacy branch', () => {
+    const base = seed('a');
+    const left = fork(base, 1);
+    const right = fork(base, 2);
+    const legacy = fork(base, 3);
+
+    write(left, 'a,x');
+    write(right, 'a,y');
+    replace(legacy, 'a,z');
+    merge(left, right);
+    merge(legacy, left);
+    expectSelection(legacy, 'a,x,y,z');
+
+    const reopened = fork(legacy, 4);
+
+    replace(reopened, 'a,z,u');
+    merge(right, reopened);
+    expectSelection(right, 'a,u,x,y,z');
+    expectSelection(reopened, 'a,u,x,y,z');
+
+    const clear = fork(legacy, 5);
+
+    replace(clear, '');
+    expectSelection(clear, '');
+  });
+
   it('ignores malformed version metadata without applying stale flags', () => {
     const current = seed('x');
 

@@ -15,7 +15,7 @@ const MIRROR = '_ms_data';
 const BASE = '_ms_base';
 const BOOTSTRAP = Symbol('multi-select-bootstrap');
 
-function fieldPrefix(fieldId: string) {
+export function fieldPrefix(fieldId: string) {
   return PREFIX + '[' + JSON.stringify(fieldId) + ',';
 }
 
@@ -57,6 +57,27 @@ function projection(row: YDatabaseRow, fieldId: string, cell: YDatabaseCell) {
   return { csv: raw, native: false, following: new Set(ids(source.following)) };
 }
 
+// One replay receipt per membership. Its clock must match the live flag.
+export function restoredKey(key: string) {
+  return 'msu:' + key.slice(PREFIX.length);
+}
+
+export function optionId(key: string, fieldId: string) {
+  let pair: unknown;
+
+  try {
+    pair = JSON.parse(key.slice(PREFIX.length));
+  } catch {
+    return;
+  }
+
+  if (!Array.isArray(pair) || pair.length !== 2 || pair[0] !== fieldId) return;
+  const id: unknown = pair[1];
+
+  if (typeof id !== 'string' || !id || id.includes(',')) return;
+  return id;
+}
+
 export function readCellData(cell: YDatabaseCell) {
   const raw = cell.get(YjsDatabaseKey.data);
 
@@ -74,18 +95,9 @@ export function readCellData(cell: YDatabaseCell) {
 
   row.forEach((present, key) => {
     if (!key.startsWith(prefix) || typeof present !== 'boolean') return;
-    let pair: unknown;
+    const id = optionId(key, fieldId);
 
-    try {
-      pair = JSON.parse(key.slice(PREFIX.length));
-    } catch {
-      return;
-    }
-
-    if (!Array.isArray(pair) || pair.length !== 2 || pair[0] !== fieldId) return;
-    const id: unknown = pair[1];
-
-    if (typeof id !== 'string' || !id || id.includes(',')) return;
+    if (!id) return;
     if (state.concurrent && state.concurrent.has(id) === present) return;
     if (state.following && state.following.has(id) !== selected.has(id)) return;
     if (!present) selected.delete(id);
@@ -139,12 +151,20 @@ export function observeMultiSelect(
   return () => row.unobserve(changed);
 }
 
-function clearFlags(row: YDatabaseRow, fieldId: string, preserve?: ReadonlyMap<string, boolean>) {
+function clearFlags(row: YDatabaseRow, fieldId: string, preserve?: ReadonlySet<string>) {
   const prefix = fieldPrefix(fieldId);
 
   row.delete(versionKey(fieldId));
   for (const key of row.keys()) {
-    if (key.startsWith(prefix) && !preserve?.has(key)) row.delete(key);
+    if (!key.startsWith(prefix)) continue;
+    if (preserve) {
+      const id = optionId(key, fieldId);
+
+      if (id && preserve.has(id) === (row as Y.Map<unknown>).get(key)) continue;
+    }
+
+    row.delete(key);
+    row.delete(restoredKey(key));
   }
 }
 
@@ -219,25 +239,24 @@ export function prepareMultiSelect(
   // include changes from an earlier merge that the older writer never saw.
   const raw = cell?.get(YjsDatabaseKey.data);
   const previousRaw = native && typeof raw === 'string' ? raw : before;
-  const tracked = cell && native && projection(row, fieldId, cell)?.native;
+  const state = cell && native ? projection(row, fieldId, cell) : undefined;
+  const tracked = state?.native;
   const change = { csv, fieldId, previousRaw, previous: scalarVersion(cell), flags };
   const stored: unknown = cell?.get(YjsDatabaseKey.field_type);
   const normalizeType =
     (stored !== FieldType.MultiSelect && stored !== BigInt(FieldType.MultiSelect)) ||
     cell?.has(YjsDatabaseKey.source_field_type);
 
-  if (tracked && cell.get(BASE) === before && !normalizeType && [...flags.keys()].every((key) => row.has(key))) {
+  if (cell && tracked && cell.get(BASE) === before && !normalizeType && [...flags.keys()].every((key) => row.has(key))) {
     return change;
   }
 
   doc.transact(() => {
     if (!tracked) {
-      // Keep the flags behind earlier merged changes. Rewriting them here
-      // would compete with another editor explicitly toggling those tags.
-      const merged =
-        native && previousRaw !== before ? optionChanges(fieldId, new Set(ids(previousRaw)), current) : undefined;
-
-      clearFlags(row, fieldId, merged);
+      // Preserve the version of every still-valid membership, including
+      // those the older CSV happens to agree with. Removing a peer's flag
+      // here invalidates its Undo even though this writer never touched it.
+      clearFlags(row, fieldId, state ? current : undefined);
     }
 
     if (!cell) {

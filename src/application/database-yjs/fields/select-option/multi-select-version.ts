@@ -1,6 +1,6 @@
-import { YDatabaseCell, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
+import * as Y from 'yjs';
 
-import type * as Y from 'yjs';
+import { YDatabaseCell, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 
 // The row survives when a concurrent legacy writer wins creation of a cell.
 // Keep the original and resulting scalar versions here for both Web and Rust.
@@ -107,6 +107,24 @@ export function scalarSource(
 
   const parent = version(item.origin);
 
+  if (parent === current) return raw === '' ? undefined : { following: written };
+  // Missing scalar origins also match after the cell or its cells map
+  // was replaced. Only first assignments can be concurrent creations.
+  if (previous === null && (cell._item?.origin !== null || cell.parent?._item?.origin !== null)) return;
   if (parent === previous) return { concurrent: before };
-  if (parent === current && raw !== '') return { following: written };
+
+  // A second scalar edit can descend from the concurrent branch, without
+  // ever having seen our paired CSV. Check that exact predecessor, never
+  // its position among competing items or the value of a deleted entry.
+  if (origin && raw !== '' && cell.doc) {
+    const prior = Y.getItem(cell.doc.store, origin);
+
+    if (!(prior instanceof Y.Item) || prior.parent !== cell || prior.parentSub !== YjsDatabaseKey.data) return;
+    // Yjs can merge adjacent deleted items only when their origins
+    // point to the immediately preceding clock.
+    const ancestor =
+      prior.id.clock < origin.clock ? origin.client + ':' + (origin.clock - 1) : version(prior.origin);
+
+    if (ancestor === previous) return { concurrent: before };
+  }
 }
