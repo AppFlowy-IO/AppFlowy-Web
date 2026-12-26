@@ -657,7 +657,8 @@
       "isDeleted": "is deleted",
       "isRestored": "is restored"
     },
-    "confirmDeleteTitle": "Are you sure you want to delete this page permanently?"
+    "confirmDeleteTitle": "Are you sure you want to delete this page permanently?",
+    "keptRowsInUse": "Pages of rows that are in use again were moved out of Trash instead of being deleted."
   },
   "deletePagePrompt": {
     "text": "This page is in Trash",

@@ -1,4 +1,9 @@
-import { isAnchoredView, RowOrderEntry, viewRowOrdersJSON } from '@/application/database-yjs/row-placements-doc';
+import {
+  isAnchoredView,
+  RowOrderEntry,
+  viewMembershipRowOrders,
+  viewRowOrdersJSON,
+} from '@/application/database-yjs/row-placements-doc';
 import { YDatabase, YDatabaseRowOrders, YDatabaseView, YjsDatabaseKey } from '@/application/types';
 
 export interface RowOrderVisibilityEntry {
@@ -100,4 +105,27 @@ export function readVisibleRowOrders(
   const rows = showsInlineList ? canonical : viewRowOrdersJSON(database, view);
 
   return materializeVisibleRowOrders(rows ?? fallback, canonical);
+}
+
+/**
+ * Tells for each row whether it is deleted, as the views show it: the inline view decides about
+ * the rows it holds, and any other row is there while one view shows it. A row that no view holds
+ * has no entry.
+ */
+export function readDeletedFlags(database: YDatabase, rowIds: string[]): Map<string, boolean> {
+  const flags = new Map<string, boolean>();
+  const unknown = new Set(rowIds);
+
+  getInlineViewRowOrders(database)?.forEach(({ id, is_deleted }) => {
+    if (unknown.has(id)) flags.set(id, Boolean(is_deleted));
+  });
+  flags.forEach((_, id) => unknown.delete(id));
+  if (unknown.size === 0) return flags;
+
+  database.get(YjsDatabaseKey.views)?.forEach((view) => {
+    viewMembershipRowOrders(database, view)?.forEach(({ id, is_deleted }) => {
+      if (unknown.has(id)) flags.set(id, Boolean(is_deleted) && flags.get(id) !== false);
+    });
+  });
+  return flags;
 }
