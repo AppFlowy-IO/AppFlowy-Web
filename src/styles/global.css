@@ -17,8 +17,6 @@
 
 :root {
     --shadow-color: rgba(31, 35, 41, 0.10);
-    --af-primary-action: #076ac6;
-    --af-primary-action-hover: #0659a8;
     /* new shadow */
     --custom-shadow-sm: 0px 4px 20px 0px var(--shadow-color);
         --custom-shadow-md: 0px 4px 32px 0px var(--shadow-color);
