@@ -14,7 +14,7 @@ async function insertTranscript(page: Page, origin: string) {
       json: { code: 0, data: { ai_transcription_seconds: 0, ai_transcription_seconds_limit: 3600 } },
     })
   );
-  await page.route('**/api/meeting/summary_templates', (route) => route.fulfill({ json: { code: 0, data: null } }));
+  await page.route('**/api/meeting/summary_templates{,?**}', (route) => route.fulfill({ json: { code: 0, data: null } }));
   await page.route('**' + path, (route) => route.fulfill({ contentType: 'text/html', body: fixtureHTML('code-block') }));
   await page.goto(new URL(path, origin).href);
   await expect(saved(page)).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });

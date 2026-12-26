@@ -84,75 +84,6 @@ export function buildSpeakerInferenceTranscript(transcriptNode: Node | undefined
   return buildTranscriptCopyText(transcriptNode, resolveName) || buildCopyText(transcriptNode);
 }
 
-/** Port of AIMeetingTemplateManager.buildAutoGuessPrompt; this is a separate completion from the summary. */
-export function buildSpeakerInferencePrompt({
-  transcript,
-  defaultSpeakers,
-  languageCode,
-  workspaceMembers = [],
-  notes,
-}: {
-  transcript: string;
-  defaultSpeakers: Record<string, string>;
-  languageCode: string;
-  workspaceMembers?: readonly { name: string }[];
-  notes?: string;
-}) {
-  const speakerList = Object.entries(defaultSpeakers).map(([id, name]) => `- ${id}: Currently labeled as "${name}"`).join('\n');
-  const examples = Object.keys(defaultSpeakers).map((id) => `${JSON.stringify(id)}: "Detected Name or null if unknown"`).join(', ');
-  const members = workspaceMembers.map((member) => member.name.trim()).filter(Boolean);
-  const memberSection = members.length ? `
-## Known Workspace Members (Reference Only)
-The following people are members of this workspace and may be participating in this meeting:
-${members.map((name) => `- ${name}`).join('\n')}
-
-Note: Meeting participants are NOT limited to this list. External guests, clients, or partners may also be present.
-When identifying speakers, prefer matching to these known members if the transcript clearly indicates they are participating.
-However, if a speaker is not in this list, identify them from the transcript context.
-` : '';
-  const notesSection = notes?.trim() ? `
-## Meeting Notes (Reference Only)
-The following meeting notes provide additional context about the meeting content and may help identify speakers:
-
-${notes}
-
-Note: Use this context to better understand speaker roles and relationships, but always verify speaker identities from the transcript.
-` : '';
-
-  return `You are analyzing a meeting transcript to identify speaker names and generate a meeting title.
-
-## Instructions
-
-1. **Speaker Names**: Analyze the transcript to identify real names for each speaker. Look for:
-   - Self-introductions ("Hi, I'm John...", "This is Sarah speaking...")
-   - Others addressing speakers by name ("Thank you, Sarah...", "John, what do you think?")
-   - Context clues about roles and names
-   ${members.length ? '- When possible, match to known workspace members (see below)' : ''}
-
-2. **Meeting Title**: Generate a concise, descriptive title for this meeting based on the main topics discussed.
-   - Generate the title in the language specified by code: ${languageCode}
-   - Keep it under 60 characters
-   - Focus on the main purpose/topic
-
-## Current Speaker Labels
-${speakerList}
-${memberSection}${notesSection}
-
-## Response Format
-Respond ONLY with valid JSON in this exact format (no markdown code blocks, no explanations):
-{"speakers": {${examples}}, "title": "Generated meeting title in ${languageCode}"}
-
-You MUST include ALL speaker IDs that are in the "Current Speaker Labels" list above.
-For each speaker:
-- If you can confidently detect their name from the transcript or meeting notes, provide the name
-- If you cannot confidently detect a name, use null
-If you cannot determine a good title from the transcript, use null for the title.
-
-## Transcript
-${transcript}
-`;
-}
-
 export function parseSpeakerInferenceResponse(response: string, defaultSpeakers: Record<string, string>): SpeakerInferenceResult | null {
   try {
     const cleanResponse = response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
@@ -221,7 +152,6 @@ export async function inferMeetingSpeakers({
         assistantType: AIAssistantType.CustomPrompt,
         ragIds: [],
         completionHistory: [],
-        customPrompt: buildSpeakerInferencePrompt({ transcript, defaultSpeakers, languageCode, workspaceMembers, notes }),
         meetingPrompt: Object.keys(defaultSpeakers).length ? {
           operation: 'speakers_and_title',
           language_code: languageCode,

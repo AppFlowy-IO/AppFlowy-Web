@@ -72,7 +72,7 @@ async function savedMeetingData(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/workspace/*/usage-and-limit', (route) => route.fulfill({ json: { code: 0, data: {} } }));
   // Summary options fall back to the built-in templates without a configured server.
-  await page.route('**/api/meeting/summary_templates', (route) => route.fulfill({ json: { code: 0, data: null } }));
+  await page.route('**/api/meeting/summary_templates{,?**}', (route) => route.fulfill({ json: { code: 0, data: null } }));
   await page.route(`**${path}?server-info*`, (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('code-block') })
   );

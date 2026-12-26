@@ -25,7 +25,7 @@ import { parsedBlockToSlateElement } from '@/components/editor/parsers/parsed-bl
 import { insertBlocksAtCaret } from '@/components/editor/utils/insert-blocks-at-caret';
 import { Button } from '@/components/ui/button';
 
-import { equationPrompts, extractGeneratedEquation, parseEquationResponse } from './math-equation-ai';
+import { extractGeneratedEquation, parseEquationResponse } from './math-equation-ai';
 import { MathEquationAILoading } from './MathEquationAILoading';
 import { MathEquationResponse } from './MathEquationResponse';
 
@@ -97,7 +97,7 @@ export default function MathEquationAI({
           {
             inputText: input,
             assistantType: AIAssistantType.CustomPrompt,
-            customPrompt: equationPrompts[session.action],
+            editorPrompt: { block: 'equation', action: session.action },
             ragIds: [],
             completionHistory: previous,
             modelName: modelRef.current,
