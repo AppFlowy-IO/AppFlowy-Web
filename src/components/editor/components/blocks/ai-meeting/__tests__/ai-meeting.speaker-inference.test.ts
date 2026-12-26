@@ -3,7 +3,6 @@ import { Element } from 'slate';
 import { BlockType } from '@/application/types';
 
 import {
-  buildSpeakerInferencePrompt,
   getDefaultSpeakers,
   inferMeetingSpeakers,
   isDefaultSpeakerName,
@@ -64,26 +63,7 @@ describe('Flutter SpeakerUtil default speaker cases', () => {
   });
 });
 
-describe('Flutter inference prompt and response', () => {
-  it('requests conservative names and title, accepts external guests, and passes only member names', () => {
-    const prompt = buildSpeakerInferencePrompt({
-      transcript: 'Speaker A: Hi, I am Annie.', defaultSpeakers: { A: 'Speaker A', B: 'Speaker B' },
-      languageCode: 'DE', notes: 'Annie is presenting.', workspaceMembers: [{ name: '  Annie  ' }, { name: '' }],
-    });
-
-    expect(prompt).toContain('code: DE');
-    expect(prompt).toContain('Keep it under 60 characters');
-    expect(prompt).toContain('use null');
-    expect(prompt).toContain('External guests, clients, or partners may also be present');
-    expect(prompt).toContain('- Annie\n');
-    expect(prompt).toContain('## Meeting Notes (Reference Only)');
-    expect(prompt).toContain('Speaker A: Hi, I am Annie.');
-    const withoutContext = buildSpeakerInferencePrompt({ transcript: 'Hi', defaultSpeakers: {}, languageCode: 'EN' });
-
-    expect(withoutContext).not.toContain('## Known Workspace Members');
-    expect(withoutContext).not.toContain('## Meeting Notes');
-  });
-
+describe('Flutter inference response', () => {
   it.each(['', '```json\n', '```\n'])('accepts native JSON with fence %j', (fence) => {
     const response = `${fence}{"speakers":{"A":"Annie","B":null,"C":"Unknown","D":"null","E":"  ","F":42,"invented":"Name"},"title":"Planning"}${fence ? '\n```' : ''}`;
 
@@ -158,7 +138,6 @@ describe('speaker completion streaming and recovery', () => {
     expect(result).toEqual({ speakers: {}, title: 'Search planning' });
     expect(fetchAIAssistant).toHaveBeenCalledTimes(1);
     expect(fetchAIAssistant.mock.calls[0][0].meetingPrompt).toEqual({ operation: 'title', language_code: 'en' });
-    expect(fetchAIAssistant.mock.calls[0][0].customPrompt).toContain('generate a meeting title');
   });
 
   it('reads cumulative answer chunks and ignores assistant comments', async () => {
@@ -182,7 +161,7 @@ describe('speaker completion streaming and recovery', () => {
       return { streamPromise: Promise.resolve() };
     });
     expect(await run()).toEqual({ speakers: { A: 'Annie' } });
-    expect(fetchAIAssistant.mock.calls[0][0].customPrompt).not.toContain('## Known Workspace Members');
+    expect(fetchAIAssistant.mock.calls[0][0].meetingPrompt).toMatchObject({ operation: 'speakers_and_title', workspace_members: [] });
   });
 
   it('recovers from stream failures', async () => {

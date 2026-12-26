@@ -16,7 +16,6 @@ export interface SummaryTemplateOption {
   id: string;
   labelKey?: string;
   defaultLabel: string;
-  prompt: string;
   icon?: string;
 }
 
@@ -24,7 +23,6 @@ export interface SummaryDetailOption {
   id: string;
   labelKey?: string;
   defaultLabel: string;
-  prompt: string;
 }
 
 export interface SummaryLanguageOption {
@@ -42,29 +40,21 @@ export const SUMMARY_TEMPLATE_OPTIONS: SummaryTemplateOption[] = [
     id: 'auto',
     labelKey: 'document.aiMeeting.regenerate.template.auto',
     defaultLabel: 'Auto',
-    prompt:
-      'Create a structured meeting summary with key outcomes, rationale, and practical follow-ups. Prefer clear headings and bullet lists.',
   },
   {
     id: 'meeting_minutes',
     labelKey: 'document.aiMeeting.regenerate.template.meetingMinutes',
     defaultLabel: 'Meeting minutes',
-    prompt:
-      'Write formal meeting minutes. Focus on chronology, decisions, attendees mentioned in context, and action ownership.',
   },
   {
     id: 'action_focused',
     labelKey: 'document.aiMeeting.regenerate.template.actionFocused',
     defaultLabel: 'Action focused',
-    prompt:
-      'Prioritize actionable outcomes. Emphasize next steps, owners, deadlines, and risks that can block execution.',
   },
   {
     id: 'executive',
     labelKey: 'document.aiMeeting.regenerate.template.executive',
     defaultLabel: 'Executive',
-    prompt:
-      'Write an executive-level summary with concise business impact, major decisions, and strategic implications.',
   },
 ];
 
@@ -73,19 +63,16 @@ export const SUMMARY_DETAIL_OPTIONS: SummaryDetailOption[] = [
     id: 'concise',
     labelKey: 'document.aiMeeting.regenerate.detail.concise',
     defaultLabel: 'Concise',
-    prompt: 'Keep it short and high-signal. Minimize wording and avoid repetition.',
   },
   {
     id: 'balanced',
     labelKey: 'document.aiMeeting.regenerate.detail.balanced',
     defaultLabel: 'Balanced',
-    prompt: 'Keep a balanced level of detail suitable for cross-functional collaboration.',
   },
   {
     id: 'detailed',
     labelKey: 'document.aiMeeting.regenerate.detail.detailed',
     defaultLabel: 'Detailed',
-    prompt: 'Provide comprehensive detail, including context, tradeoffs, and nuanced decisions.',
   },
 ];
 
@@ -120,7 +107,8 @@ export interface SummaryRegenerateTemplateConfig {
   templateSections: SummaryTemplateSection[];
   templateOptions: SummaryTemplateOption[];
   detailOptions: SummaryDetailOption[];
-  fixedPrompt: string;
+  /** Whether the server supplied the options, rather than the built-in list shown offline. */
+  isRemote: boolean;
 }
 
 interface APIResponse<T> {
@@ -131,7 +119,6 @@ interface APIResponse<T> {
 
 interface RemoteSummaryTemplateItem {
   prompt_name?: string;
-  prompt?: string;
   icon?: string;
 }
 
@@ -146,34 +133,9 @@ type RemoteSummaryInstruction = Record<string, string>;
 interface RemoteSummaryTemplatePayload {
   sections?: Array<RemoteSummaryTemplateSectionV1 | RemoteSummaryTemplateSectionV2>;
   instructions?: RemoteSummaryInstruction[];
-  fixed_prompt?: string;
 }
 
 const FALLBACK_TEMPLATE_SECTION_TITLE = 'AI Template';
-// Matches Flutter's SummaryTemplates.buildSummaryPrompt reference contract.
-const SUMMARY_REFERENCE_INSTRUCTIONS = [
-  '## E. INLINE SOURCE REFERENCES (CRITICAL - ALWAYS APPLY)',
-  'Every key claim, decision, action item, or important statement must include an inline reference to its supporting source content.',
-  'Source paragraphs are prefixed with [BLOCK:block_id].',
-  'Reference format: {ref:block_id} or {ref:block_id1,block_id2}, with comma-separated IDs when multiple sources support the same statement.',
-  'References MUST appear at the absolute END of a complete thought, statement, or paragraph, AFTER its final period.',
-  'NEVER place a reference in the middle of a paragraph between sentences that form a continuous narrative.',
-  'Group sentences about the same topic together and place references ONLY after the FINAL sentence of that entire group.',
-  'For example: The interview covered investment and risk. Attendees discussed the outlook. This was an executive interview. {ref:block_id1,block_id2}',
-  'Include references for information from Manual Notes, including attendee lists, clarifications, and corrections. Use the supporting notes block IDs.',
-  'Use only the exact block IDs supplied in the transcript and notes. Never invent source IDs or numeric citations.',
-  'Only cite blocks that directly support the statement. Aim for at least one reference per major point.',
-  'Each block ID should only be used ONCE across the entire summary. If several statements share a source, cite it once with the most relevant complete thought.',
-  'Do not create a separate Source References or References section. All references must be inline, like footnotes at the end of complete paragraphs or thought units.',
-].join('\n');
-const SUMMARY_FORMATTING_INSTRUCTIONS = [
-  '## Summary presentation',
-  'Use sentence case for section headings, for example "Overview", rather than ALL CAPS. Preserve acronyms, proper names, and the requested output language.',
-  'Write the Overview as one cohesive paragraph covering the context, participants, purpose, and meeting type when supported by the sources.',
-  'Integrate attendees and the detected meeting type naturally into that paragraph instead of separate metadata-style lines or labels.',
-  'Use Markdown bold to emphasize meaningful phrases, such as the meeting type or key outcomes, without bolding entire paragraphs.',
-  'Use blank lines between headings, paragraphs, and lists. Retain nested bullets for supporting context and details.',
-].join('\n');
 
 export const FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG: SummaryRegenerateTemplateConfig = {
   templateSections: [
@@ -185,7 +147,7 @@ export const FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG: SummaryRegenerateTempl
   ],
   templateOptions: SUMMARY_TEMPLATE_OPTIONS,
   detailOptions: SUMMARY_DETAIL_OPTIONS,
-  fixedPrompt: '',
+  isRemote: false,
 };
 
 const TEMPLATE_CONFIG_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -199,11 +161,6 @@ export const clearSummaryRegenerateTemplateConfigCache = () => {
   remoteTemplateConfigCacheTime = 0;
   remoteTemplateConfigRequest = null;
 };
-
-const languageNameByCode = SUMMARY_LANGUAGE_OPTIONS.reduce<Record<string, string>>((acc, language) => {
-  acc[language.code.toLowerCase()] = language.defaultLabel;
-  return acc;
-}, {});
 
 const normalizeOptionId = (value: string) => value.trim().toLowerCase().replace(/\s+/g, '_');
 
@@ -246,14 +203,12 @@ const normalizeRemoteTemplateSections = (
       const options = templates
         .map((template) => {
           const defaultLabel = typeof template?.prompt_name === 'string' ? template.prompt_name.trim() : '';
-          const prompt = typeof template?.prompt === 'string' ? template.prompt.trim() : '';
 
-          if (!defaultLabel || !prompt) return null;
+          if (!defaultLabel) return null;
 
           return {
             id: normalizeOptionId(defaultLabel),
             defaultLabel,
-            prompt,
             icon: typeof template?.icon === 'string' ? template.icon : undefined,
           } as SummaryTemplateOption;
         })
@@ -278,18 +233,13 @@ const normalizeRemoteDetailOptions = (
   return instructions
     .map((instruction) => {
       if (!instruction || typeof instruction !== 'object') return null;
-      const [label, prompt] = Object.entries(instruction)[0] ?? [];
+      const defaultLabel = Object.keys(instruction)[0]?.trim();
 
-      if (typeof label !== 'string' || typeof prompt !== 'string') return null;
-      const defaultLabel = label.trim();
-      const promptText = prompt.trim();
-
-      if (!defaultLabel || !promptText) return null;
+      if (!defaultLabel) return null;
 
       return {
         id: normalizeOptionId(defaultLabel),
         defaultLabel,
-        prompt: promptText,
       } as SummaryDetailOption;
     })
     .filter((option): option is SummaryDetailOption => Boolean(option));
@@ -307,13 +257,12 @@ const normalizeRemoteTemplateConfig = (
   if (templateSections.length === 0 || detailOptions.length === 0) return null;
 
   const templateOptions = templateSections.flatMap((section) => section.options);
-  const fixedPrompt = typeof templatePayload.fixed_prompt === 'string' ? templatePayload.fixed_prompt.trim() : '';
 
   return {
     templateSections,
     templateOptions,
     detailOptions,
-    fixedPrompt,
+    isRemote: true,
   };
 };
 
@@ -328,7 +277,11 @@ export const fetchSummaryRegenerateTemplateConfig = async (
   remoteTemplateConfigRequest = (async () => {
     try {
       const axiosInstance = createTemplateRequestInstance(requestInstance);
-      const response = await axiosInstance.get<APIResponse<unknown> | unknown>('/api/meeting/summary_templates', { timeout: 10_000 });
+      const response = await axiosInstance.get<APIResponse<unknown> | unknown>('/api/meeting/summary_templates', {
+        // The server writes the prompts; the menu needs only the option names.
+        params: { include_prompts: false },
+        timeout: 10_000,
+      });
       const responseData = response.data;
       const payload =
         responseData &&
@@ -411,81 +364,6 @@ export const meetingParticipants = (speakerInfoMap?: Record<string, Record<strin
 
     return name && email ? [{ name, email }] : [];
   });
-
-// Compatibility prompt for servers without meeting_prompt_v1.
-export const buildSummaryRegeneratePrompt = ({
-  templateId,
-  detailId,
-  languageCode,
-  templateConfig,
-  speakerInfoMap,
-}: {
-  templateId: string;
-  detailId: string;
-  languageCode: string;
-  templateConfig?: SummaryRegenerateTemplateConfig | null;
-  speakerInfoMap?: Record<string, Record<string, unknown>> | null;
-}) => {
-  const activeTemplateConfig = templateConfig ?? FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG;
-  const templateOptions = activeTemplateConfig.templateOptions.length
-    ? activeTemplateConfig.templateOptions
-    : FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG.templateOptions;
-  const detailOptions = activeTemplateConfig.detailOptions.length
-    ? activeTemplateConfig.detailOptions
-    : FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG.detailOptions;
-  const effectiveTemplateId = getSummaryTemplateId(templateId, templateOptions);
-  const effectiveDetailId = getSummaryDetailId(detailId, detailOptions);
-  const templatePrompt =
-    templateOptions.find((option) => option.id === effectiveTemplateId)?.prompt ||
-    templateOptions[0]?.prompt ||
-    '';
-  const detailPrompt =
-    detailOptions.find((option) => option.id === effectiveDetailId)?.prompt ||
-    detailOptions[0]?.prompt ||
-    '';
-  const normalizedLanguage = getSummaryLanguageCode(languageCode);
-  const languageLabel = languageNameByCode[normalizedLanguage.toLowerCase()] || 'English';
-  const hasFixedPrompt = Boolean(activeTemplateConfig.fixedPrompt.trim());
-
-  if (hasFixedPrompt) {
-    const participants = meetingParticipants(speakerInfoMap).map(({ name, email }) => `- ${name} (email: ${email})`);
-    const participantsSection =
-      participants.length > 0
-        ? ['Meeting Participants:', ...participants].join('\n')
-        : '';
-    const prompt = [
-      activeTemplateConfig.fixedPrompt,
-      '',
-      `Detail Instruction: ${detailPrompt}`,
-      '',
-      `Meeting Type Template Prompt: ${templatePrompt}`,
-      participantsSection ? `\n${participantsSection}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    return `${prompt.replace(/\$\{LANGUAGE_CODE\}/g, normalizedLanguage.toUpperCase())}\n\n${SUMMARY_REFERENCE_INSTRUCTIONS}\n\n${SUMMARY_FORMATTING_INSTRUCTIONS}`;
-  }
-
-  return [
-    'You are generating a meeting summary in markdown format.',
-    `Output language: ${languageLabel} (${normalizedLanguage}).`,
-    `Template style requirement: ${templatePrompt}`,
-    `Detail requirement: ${detailPrompt}`,
-    'Use markdown headings and bullet lists to keep the summary scannable.',
-    'Do not use fenced code blocks in the output.',
-    SUMMARY_REFERENCE_INSTRUCTIONS,
-    SUMMARY_FORMATTING_INSTRUCTIONS,
-    'Suggested section structure:',
-    '1. Overview',
-    '2. Discussion summary',
-    '3. Next steps or future considerations',
-    '4. Decisions / Recommendations / Conclusions',
-    '5. Action items',
-    'For action items, use bullet points and include owner/deadline only if clearly present in source content.',
-    'Do not invent facts, attendees, or deadlines.',
-  ].join('\n');
-};
 
 const parsedBlockToTextNodes = (block: ParsedBlock): Text[] => {
   const { text, formats } = block;

@@ -1,19 +1,30 @@
 import { Divider } from '@mui/material';
-import React, { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { SubscriptionPlan } from '@/application/types';
-import { NormalModal } from '@/components/_shared/modal';
-import { notify } from '@/components/_shared/notify';
 import { BillingService } from '@/application/services/domains';
+import { SubscriptionPlan } from '@/application/types';
+import { ConfirmModal, NormalModal } from '@/components/_shared/modal';
+import { notify } from '@/components/_shared/notify';
 import { useCurrentWorkspaceId } from '@/components/app/app.hooks';
+import { fillNamedPlaceholder, workspacePlanLabel } from '@/components/app/settings/billing/labels';
 
-function CancelSubscribe({ open, onClose, onCanceled }: { open: boolean; onClose: () => void; onCanceled: () => void }) {
+type CancelActions = { onClose: () => void; onCanceled: () => void };
+
+function CancelSubscribe({ open, ...actions }: CancelActions & { open: boolean }) {
+  const workspaceId = useCurrentWorkspaceId();
+
+  // A confirmation and its survey answers belong to one workspace and one visit.
+  if (!open || !workspaceId) return null;
+
+  return <DowngradeFlow key={workspaceId} currentWorkspaceId={workspaceId} {...actions} />;
+}
+
+function DowngradeFlow({ currentWorkspaceId, onClose, onCanceled }: CancelActions & { currentWorkspaceId: string }) {
   const { t } = useTranslation();
-  const [page, setPage] = React.useState<number>(0);
-  const [loading, setLoading] = React.useState<boolean>(false);
-  const currentWorkspaceId = useCurrentWorkspaceId();
-  const [answers, setAnswers] = React.useState<
+  const [page, setPage] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [answers, setAnswers] = useState<
     {
       questionIndex: number;
       answer: string;
@@ -124,7 +135,7 @@ function CancelSubscribe({ open, onClose, onCanceled }: { open: boolean; onClose
   const question = questions[page];
 
   const handleCancel = useCallback(async () => {
-    if (!currentWorkspaceId) return;
+    if (loading) return;
     setLoading(true);
     const plan = SubscriptionPlan.Pro;
 
@@ -152,7 +163,7 @@ function CancelSubscribe({ open, onClose, onCanceled }: { open: boolean; onClose
     }
 
     setLoading(false);
-  }, [answers, currentWorkspaceId, onClose, onCanceled, questions, t]);
+  }, [answers, currentWorkspaceId, loading, onClose, onCanceled, questions, t]);
 
   const handlePrevious = () => {
     if (page === 0) {
@@ -163,76 +174,85 @@ function CancelSubscribe({ open, onClose, onCanceled }: { open: boolean; onClose
     setPage((prev) => prev - 1);
   };
 
-  const handleNext = useCallback(
-    (currentPage: number) => {
-      if (currentPage === 3) {
-        void handleCancel();
-        return;
-      }
+  if (!question) {
+    const label = t('settings.comparePlanDialog.downgradeDialog.downgradeLabel');
 
-      setPage(currentPage + 1);
-    },
-    [handleCancel]
-  );
+    return (
+      <ConfirmModal
+        open
+        title={label}
+        description={
+          <div className='flex flex-col gap-3'>
+            <p>
+              {fillNamedPlaceholder(
+                t('settings.billingPage.addons.removeDialog.description'),
+                'plan',
+                workspacePlanLabel(t, SubscriptionPlan.Pro)
+              )}
+            </p>
+            <p>{t('settings.comparePlanDialog.downgradeDialog.description')}</p>
+          </div>
+        }
+        confirmText={label}
+        loading={loading}
+        onConfirm={handleCancel}
+        onClose={onClose}
+      />
+    );
+  }
 
   return (
     <NormalModal
       title={<div className={'flex items-center gap-2 text-left font-bold'}>{t('subscribe.cancelPlan.title')}</div>}
-      open={open}
-      onClose={() => onClose()}
+      open
+      onClose={onClose}
       onCancel={handlePrevious}
       cancelText={page === 0 ? t('button.cancel') : t('button.previous')}
-      okLoading={loading}
-      okButtonProps={{
-        disabled: loading,
-      }}
-      okText={page === 3 ? t('button.done') : t('button.next')}
-      onOk={() => handleNext(page)}
+      okText={t('button.next')}
+      onOk={() => setPage(page + 1)}
     >
       <div className={'text-text-secondary'}>{t('subscribe.cancelPlan.description')}</div>
       <Divider className={'my-4'} />
-      {question && (
-        <div className={'flex flex-col gap-4'}>
-          <div className={'text-lg font-medium'}>{question.title}</div>
-          <div className={'flex flex-col gap-2'}>
-            {question.choices.map((choice) => {
-              const selected = answers[page]?.answer === choice.value;
+      <div className={'flex flex-col gap-4'}>
+        <div className={'text-lg font-medium'}>{question.title}</div>
+        <div className={'flex flex-col gap-2'}>
+          {question.choices.map((choice) => {
+            const selected = answers[page]?.answer === choice.value;
 
-              return (
-                <div
-                  onClick={() => {
-                    setAnswers((prev) => {
-                      const newAnswers = [...prev];
+            return (
+              <div
+                onClick={() => {
+                  setAnswers((prev) => {
+                    const newAnswers = [...prev];
 
-                      newAnswers[page] = {
-                        questionIndex: page,
-                        answer: choice.value,
-                      };
+                    newAnswers[page] = {
+                      questionIndex: page,
+                      answer: choice.value,
+                    };
 
-                      return newAnswers;
-                    });
+                    return newAnswers;
+                  });
+                }}
+                key={choice.value}
+                className={
+                  'flex cursor-pointer items-center gap-2 rounded-[8px] border border-fill-content-hover p-1 font-medium hover:bg-fill-content-hover'
+                }
+              >
+                <span
+                  style={{
+                    backgroundColor: selected ? 'var(--content-blue-300)' : undefined,
+                    color: selected ? 'var(--content-on-fill)' : undefined,
                   }}
-                  key={choice.value}
-                  className={
-                    'flex cursor-pointer items-center gap-2 rounded-[8px] border border-fill-content-hover p-1 font-medium hover:bg-fill-content-hover'
-                  }
+                  className={'flex h-6 w-6 items-center justify-center rounded bg-fill-content-hover text-sm'}
                 >
-                  <span
-                    style={{
-                      backgroundColor: selected ? 'var(--content-blue-300)' : undefined,
-                      color: selected ? 'var(--content-on-fill)' : undefined,
-                    }}
-                    className={'flex h-6 w-6 items-center justify-center rounded bg-fill-content-hover text-sm'}
-                  >
-                    {choice.value}
-                  </span>
-                  <span>{choice.label}</span>
-                </div>
-              );
-            })}
-          </div>
+                  {choice.value}
+                </span>
+                <span>{choice.label}</span>
+              </div>
+            );
+          })}
         </div>
-      )}
+      </div>
     </NormalModal>
   );
 }

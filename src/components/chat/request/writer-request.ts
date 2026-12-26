@@ -1,4 +1,5 @@
 import { AxiosInstance } from 'axios';
+import { t } from 'i18next';
 
 import {
   createInitialInstance,
@@ -15,6 +16,7 @@ import {
   View,
 } from '@/components/chat/types';
 import { AvailableModel } from '@/components/chat/types/ai-model';
+import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
 
@@ -29,6 +31,19 @@ type MeetingPrompt = { language_code: string } & (
   | { operation: 'speakers_and_title'; speakers: Record<string, string>; workspace_members: string[]; notes?: string }
   | { operation: 'title' }
 );
+
+/** The code and equation menus name an action; the server owns its instructions. */
+type EditorPrompt =
+  | { block: 'code'; action: 'generate' | 'explain' | 'check' | 'comments' }
+  | { block: 'equation'; action: 'generate' | 'explain' | 'check' };
+
+/** A server that ignores the action would answer without instructions, so stop before asking it. */
+function assertServerPrompts() {
+  const { status, info } = getServerInfoSnapshot();
+
+  if (status === 'unsupported' || (status === 'available' && info?.enable_server_prompts !== true))
+    throw new Error(t('chat.errors.serverPromptsUnsupported'));
+}
 
 export class WriterRequest {
   private axiosInstance: AxiosInstance = createInitialInstance();
@@ -57,10 +72,12 @@ export class WriterRequest {
     promptId?: string;
     customPrompt?: string;
     meetingPrompt?: MeetingPrompt;
+    editorPrompt?: EditorPrompt;
     modelName?: string;
     webSearchEnabled?: boolean;
     signal?: AbortSignal;
   }, onMessage: (text: string, comment: string, done?: boolean) => void) => {
+    if (payload.meetingPrompt || payload.editorPrompt) assertServerPrompts();
     const baseUrl = this.axiosInstance.defaults.baseURL;
     const url = `${baseUrl}/api/ai/${this.workspaceId}/v2/complete/stream`;
 
@@ -87,8 +104,8 @@ export class WriterRequest {
       body: JSON.stringify({
         text: payload.inputText,
         completion_type: payload.assistantType,
-        // Pre-v1 servers ignore this field and use metadata.custom_prompt.system.
         meeting_prompt_v1: payload.meetingPrompt,
+        editor_prompt_v1: payload.editorPrompt,
         format: payload.format || {
           output_content: OutputContent.TEXT,
           output_layout: OutputLayout.Paragraph,
