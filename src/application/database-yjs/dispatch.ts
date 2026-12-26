@@ -56,8 +56,7 @@ import {
   SortCondition,
 } from '@/application/database-yjs/database.type';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
-import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
-import { withAnchoredViewRepair } from '@/application/database-yjs/dispatch/utils';
+import { useBulkDeleteRowDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import {
   collectFormulaExternalReferences,
   evaluateFormulaCell,
@@ -110,7 +109,6 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import type { DatabaseHistoryAction, DatabaseHistoryPolicy } from '@/application/database-yjs/history';
-import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import {
   initializeListLayoutSetting,
 } from '@/application/database-yjs/list-layout';
@@ -140,8 +138,6 @@ import {
   TimelineLayoutUpdate,
   updateTimelineLayoutSetting,
 } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB } from '@/application/db';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
   DatabaseViewLayout,
   DateFormat,
@@ -1625,85 +1621,7 @@ export function useReorderRowDispatch() {
 }
 
 // Keep the public and modular dispatch entry points on the same mutation path.
-export { useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
-
-export function useDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, [rowId], (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        }),
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
-    },
-    [sharedRoot, database]
-  );
-}
-
-export function useBulkDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, rowIds, (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        }),
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
-    },
-    [sharedRoot, database]
-  );
-}
+export { useBulkDeleteRowDispatch, useDeleteRowDispatch, useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
 
 // One implementation of the footer calculation hooks: this module shadows
 // `dispatch/index.ts` in Vite, so the dashboard-widget guard (WP07 P0-5) must

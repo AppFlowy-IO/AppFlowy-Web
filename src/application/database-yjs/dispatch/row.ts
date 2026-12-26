@@ -71,7 +71,7 @@ import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/appli
 import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
 import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
+import { getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
 import {
   ensureRowDocumentView,
@@ -81,7 +81,6 @@ import {
 } from '@/application/row-document/lifecycle';
 import { PageService } from '@/application/services/domains';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
   DatabaseViewLayout,
   FieldId,
@@ -104,7 +103,7 @@ import { populateNewRowCells, NewRowCellsData } from './new-row-cells';
 import { applyRelationReciprocalInserts } from './relation';
 import { removeRowsFromDatabase, softDeleteRowsInDatabase } from './row-lifecycle';
 import { moveRowPagesToTrash } from './row-page-trash';
-import { executeOperationWithAllViews, withAnchoredViewRepair } from './utils';
+import { executeOperationWithAllViews } from './utils';
 
 export { collectNewRowPrefillFilters } from './new-row-cells';
 
@@ -397,30 +396,7 @@ export function useDeleteRowDispatch() {
 
   return useCallback(
     (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, [rowId], (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        }),
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
+      removeRowsFromDatabase(sharedRoot, database, [rowId], { operationName: 'deleteRowDispatch' });
     },
     [sharedRoot, database]
   );
@@ -432,38 +408,7 @@ export function useBulkDeleteRowDispatch() {
 
   return useCallback(
     (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, rowIds, (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        }),
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
+      removeRowsFromDatabase(sharedRoot, database, rowIds, { operationName: 'bulkDeleteRowDispatch', historyGroup });
     },
     [sharedRoot, database]
   );
