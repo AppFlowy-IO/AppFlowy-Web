@@ -915,16 +915,15 @@ Then('the stored rich text cell in row {int} has a person mention', async ({ pag
     .toBe(true);
 });
 
-/** Expects two boxes side by side on one line, as a laid-out chip draws its parts. */
-function expectOnOneLine(first: { x: number; y: number; height: number } | null, second: typeof first) {
-  expect(first, 'first part is shown').toBeTruthy();
-  expect(second, 'second part is shown').toBeTruthy();
-  expect(Math.abs(first!.y + first!.height / 2 - (second!.y + second!.height / 2))).toBeLessThan(6);
-  expect(first!.x).toBeLessThan(second!.x);
+// Cell mentions flow with the surrounding text. An inline element has a
+// separate client rect for each line it occupies.
+async function expectSingleLineMention(chip: Locator) {
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveCSS('display', 'inline');
+  expect(await chip.evaluate((element) => element.getClientRects().length)).toBe(1);
+  expect((await chip.boundingBox())!.height).toBeLessThan(30);
 }
 
-// Chips are laid out by the leaf stylesheet, which must load with the cell
-// even when no document editor (and its stylesheet) has loaded.
 Then(
   'the rich text cell in row {int} shows its page mention {string} on one line',
   async ({ page }, row: number, name: string) => {
@@ -934,13 +933,9 @@ Then(
       .filter({ hasText: name })
       .first();
 
-    await expect(chip).toBeVisible({ timeout: 15000 });
-    await expect(chip).toHaveCSS('display', 'inline-flex');
-    expectOnOneLine(
-      await chip.locator('.mention-icon').first().boundingBox(),
-      await chip.locator('.mention-content').first().boundingBox()
-    );
-    expect((await chip.boundingBox())?.height ?? 0).toBeLessThan(30);
+    await expect(chip.locator('.cell-reference-icon')).toBeVisible();
+    await expect(chip).toHaveCSS('text-decoration-line', 'underline');
+    await expectSingleLineMention(chip);
   }
 );
 
@@ -951,13 +946,9 @@ Then('the rich text cell in row {int} shows its date mention on one line', async
     .filter({ hasText: '@' })
     .first();
 
-  await expect(chip).toBeVisible({ timeout: 15000 });
-  await expect(chip).toHaveCSS('display', 'inline-flex');
-  expectOnOneLine(
-    await chip.locator('.mention-content').first().boundingBox(),
-    await chip.locator('svg').last().boundingBox()
-  );
-  expect((await chip.boundingBox())?.height ?? 0).toBeLessThan(30);
+  // A plain date has an @ prefix. Only reminders have an alarm icon.
+  await expect(chip).toHaveText(/^@\s*\S+/);
+  await expectSingleLineMention(chip);
 });
 
 Then('row {int} of the rich text grid keeps its default height', async ({ page }, row: number) => {

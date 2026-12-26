@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { BillingService } from '@/application/services/domains';
@@ -135,6 +135,7 @@ describe('Workspace billing entry points', () => {
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     expect(screen.queryByTestId('workspace-dropdown-content')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('workspace-dropdown-trigger')));
     mockGetSubscriptions.mockResolvedValue([subscription(SubscriptionPlan.Pro)]);
     await openWorkspaceMenu();
 
