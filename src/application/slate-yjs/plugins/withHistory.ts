@@ -52,6 +52,8 @@ export const YHistoryEditor = {
   },
 };
 
+const HISTORY_TEXT_CLEANUP = Symbol('history-text-cleanup');
+
 export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor {
   const e = editor as T & YHistoryEditor;
 
@@ -95,6 +97,16 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
   };
 
   e.applyRemoteEvents = (events, transaction) => {
+    // Yjs computes text deltas lazily and can delete redundant formatting
+    // markers while doing so. Keep that cleanup out of the inverse stack.
+    if (transaction.origin === e.undoManager) {
+      transaction.doc.transact(() => {
+        for (const event of events) {
+          if (event instanceof Y.YTextEvent) void event.delta;
+        }
+      }, HISTORY_TEXT_CLEANUP);
+    }
+
     applyRemoteEvents(events, transaction);
     // The caret can only be anchored in the shared text after promotion.
     if (transaction.origin === LEGACY_TEXT_PROMOTION) rememberSelection();

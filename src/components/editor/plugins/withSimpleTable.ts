@@ -10,6 +10,8 @@ import { BlockType } from '@/application/types';
 import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
+import { mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
+import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 const CELL_MARK_TAGS = [
   ['bold', 'strong'], ['italic', 'em'], ['underline', 'u'], ['strikethrough', 's'], ['code', 'code'],
@@ -17,10 +19,9 @@ const CELL_MARK_TAGS = [
 
 // Other applications and pastes into existing grids consume the HTML fallback.
 // Serialize the selected leaves only, without toolbar DOM or comment metadata.
-function appendCellContent(parent: HTMLElement, node: Node) {
+function appendCellContent(parent: HTMLElement, node: Node): string {
   if (Element.isElement(node) && node.type !== BlockType.EquationBlock) {
-    for (const child of node.children) appendCellContent(parent, child);
-    return;
+    return node.children.map(child => appendCellContent(parent, child)).join('');
   }
 
   let target = parent;
@@ -43,7 +44,13 @@ function appendCellContent(parent: HTMLElement, node: Node) {
     }
   }
 
-  target.append(CustomEditor.getBlockTextContent(node));
+  const text = CustomEditor.getBlockTextContent(node);
+
+  text.split('\n').forEach((line, i) => {
+    if (i) target.append(document.createElement('br'));
+    target.append(line);
+  });
+  return text;
 }
 
 /** Never send a multi-cell range to Slate's linear deletion (which merges the endpoints). */
@@ -164,20 +171,38 @@ export const withSimpleTable = (editor: ReactEditor) => {
       }
     }
 
+    const spans = mergedTableCells(source as SimpleTableNode);
+    const included = new Set<string>();
     const text = rows
-      .map((row) => {
+      .map((row, r) => {
         const tr = table.insertRow();
 
         return row
-          .map(({ node }) => {
+          .map(({ node }, c) => {
+            const span = node.blockId ? spans.get(node.blockId) : undefined;
+
+            if (span && included.has(span.anchor)) return '';
             const cell = tr.insertCell();
+
+            // A clipped merge contributes empty slots, never the anchor's marks or URL.
+            if (span && node.blockId !== span.anchor) return '';
+
+            if (span && !table.hasAttribute(APPFLOWY_HTML_FRAGMENT_ATTR)) {
+              table.setAttribute('data-appflowy-table-range', '');
+            }
+
+            if (span && r + span.rows <= rows.length && c + span.columns <= row.length) {
+              included.add(span.anchor);
+              cell.rowSpan = span.rows;
+              cell.colSpan = span.columns;
+            }
+
             const blocks = node.children.filter((child) => !Text.isText(child) && child.type !== 'text');
 
-            blocks.forEach((block, index) => {
-              if (index) cell.append('\n');
-              appendCellContent(cell, block);
-            });
-            return cell.textContent;
+            return blocks.map((block, index) => {
+              if (index) cell.append(document.createElement('br'));
+              return appendCellContent(cell, block);
+            }).join('\n');
           })
           .join('\t');
       })

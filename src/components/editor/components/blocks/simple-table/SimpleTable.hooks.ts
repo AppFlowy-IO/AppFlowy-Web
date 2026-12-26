@@ -13,6 +13,7 @@ import {
   handleArrowUp,
   handleShiftTab,
   handleTab,
+  resetTableEntry,
 } from './SimpleTable.keyboard';
 
 type TableSelection = { range: Range; table: SimpleTableNode } | 'intersection' | null;
@@ -27,7 +28,7 @@ function sameTableSelection(a: TableSelection, b: TableSelection) {
   );
 }
 
-export function useSimpleTable(node: SimpleTableNode, readOnly: boolean) {
+export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selectedRange?: string[][]) {
   const editor = useSlateStatic();
   const selection = useSlateSelector(
     useCallback((): TableSelection => {
@@ -48,15 +49,19 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean) {
   const highlights = useMemo(() => {
     const classesByCellId = new Map<string, string>();
 
-    if (!selection || selection === 'intersection') return classesByCellId;
-    const rows = tableRange(editor, selection.range, true) ?? [];
+    // Cell actions releases Slate's text selection but still owns the merge rectangle.
+    const rows = selectedRange ?? (selection && selection !== 'intersection'
+      ? tableRange(editor, selection.range, true)?.map(row => row.map(({ node }) => node.blockId))
+      : undefined);
+
+    if (!rows) return classesByCellId;
     const multi = rows.length > 1 || rows[0]?.length > 1;
 
     rows.forEach((row, r) =>
-      row.forEach(({ node: cell }, c) => {
-        if (!cell.blockId) return;
+      row.forEach((id, c) => {
+        if (!id) return;
         classesByCellId.set(
-          cell.blockId,
+          id,
           [
             'simple-table-cell-selected',
             multi && 'range-cell',
@@ -72,13 +77,29 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean) {
     );
 
     return classesByCellId;
-  }, [editor, selection]);
+  }, [editor, selection, selectedRange]);
 
   useEffect(() => {
     if (!active) return;
     const editorDom = ReactEditor.toDOMNode(editor, editor);
 
     const handleKeydown = (event: KeyboardEvent) => {
+      if (event.isComposing || ReactEditor.isComposing(editor)) return;
+      // This native listener runs before React's shortcut handler. Home/End
+      // can have moved the browser caret before Slate sees selectionchange.
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const dom = editorDom.ownerDocument.getSelection();
+
+        if (dom?.isCollapsed && dom.anchorNode && editorDom.contains(dom.anchorNode)) {
+          const range = ReactEditor.toSlateRange(editor, dom, { exactMatch: false, suppressThrow: true });
+
+          if (range && editor.selection && Range.isCollapsed(editor.selection) &&
+              Path.equals(range.anchor.path, editor.selection.anchor.path) && !Range.equals(range, editor.selection)) {
+            editor.select(range);
+          }
+        }
+      }
+
       switch (true) {
         case createHotkey(HOT_KEY_NAME.UP)(event): {
           if (handleArrowUp(editor)) {
@@ -136,9 +157,14 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean) {
       }
     };
 
+    const resetEntry = () => resetTableEntry(editor);
+
+    editorDom.addEventListener('pointerdown', resetEntry, true);
     editorDom.addEventListener('keydown', handleKeydown);
 
     return () => {
+      resetEntry();
+      editorDom.removeEventListener('pointerdown', resetEntry, true);
       editorDom.removeEventListener('keydown', handleKeydown);
     };
   }, [editor, active]);

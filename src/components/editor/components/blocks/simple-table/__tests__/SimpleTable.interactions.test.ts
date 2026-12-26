@@ -1,4 +1,4 @@
-import { createEditor } from 'slate';
+import { createEditor, Node } from 'slate';
 import * as Y from 'yjs';
 
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
@@ -10,7 +10,14 @@ import {
   createSimpleTable,
   deleteColumn,
   deleteRow,
+  duplicateColumn,
+  duplicateRow,
+  insertColumnAtIndex,
+  insertRowAtIndex,
   isTableLayoutCurrent,
+  mergeTableCells,
+  pasteTableCells,
+  unmergeTableCells,
   reorderColumn,
   reorderRow,
   replaceTableCells,
@@ -21,6 +28,7 @@ import { CollabOrigin, TableAlignType, YDoc } from '@/application/types';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '../simple-table.utils';
+import { mergedTableCells } from '../SimpleTable.merge';
 import { effectiveAlign } from '../SimpleTable.styles';
 import { tableCommand } from '../useTableDrag';
 
@@ -169,4 +177,171 @@ test('shrinking rechecks the persisted edge, including whitespace, before deleti
   expect(ids()).toEqual([[before[0][0]]]);
   resizeTableGrid(editor, id, 0, 0);
   expect(ids()).toEqual([[before[0][0]]]);
+});
+
+test.each([[1, 2], [2, 1], [2, 2]])('merge and unmerge %i x %i across replicas and history', (height, width) => {
+  const { editor, replica, id, sync, table, ids } = setup(true);
+  const original = ids();
+  const selection = original.slice(0, height).map(row => row.slice(0, width));
+  const text = () => table().children.filter(isSimpleTableRowNode)[0].children.filter(isSimpleTableCellNode)
+    .map(cell => Node.string(cell));
+
+  selection.flat().forEach((cell, i) => replaceTableCells(editor, [cell], String(i)));
+  expect(mergeTableCells(editor, id, selection)).toBe(true);
+  expect(mergeTableCells(editor, id, selection)).toBe(false);
+  sync();
+  expect(mergedTableCells(table(replica)).size).toBe(height * width);
+  const combined = selection.flat().map((_, i) => String(i)).join('');
+
+  expect(text()[0]).toBe(combined);
+  expect(unmergeTableCells(editor, id, original[0][0])).toBe(true);
+  expect(mergedTableCells(table()).size).toBe(0);
+  expect(text()[0]).toBe(combined);
+  editor.undo();
+  expect(mergedTableCells(table()).size).toBe(height * width);
+  editor.undo();
+  expect(text()[0]).toBe('0');
+  editor.redo();
+  sync();
+  expect(ids(replica)).toEqual(original);
+  expect(text()[0]).toBe(combined);
+  replaceTableCells(editor, [selection[height - 1][width - 1]], 'new edit');
+  expect(mergedTableCells(table()).size).toBe(0);
+});
+
+test('an empty anchor adopts rich paragraphs without a leading blank and rejects stale rectangles', () => {
+  const { editor, id, ids, table } = setup(true);
+  const [a, b, c] = ids()[0];
+
+  replaceTableCells(editor, [b], '  next  ');
+  expect(mergeTableCells(editor, id, [[a, c]])).toBe(false);
+  expect(mergeTableCells(editor, id, [[a]])).toBe(false);
+  expect(mergeTableCells(editor, id, [[a, b]])).toBe(true);
+  const first = () => table().children.filter(isSimpleTableRowNode)[0].children.filter(isSimpleTableCellNode)[0];
+
+  expect(Node.string(first())).toBe('  next  ');
+  expect(first().children).toHaveLength(1);
+  editor.undo();
+  expect(Node.string(first())).toBe('');
+  expect(mergedTableCells(table()).size).toBe(0);
+});
+
+describe.each(['row', 'column'])('merged %s edits', axis => {
+  const row = axis === 'row';
+  const remove = row ? deleteRow : deleteColumn;
+  const insert = row ? insertRowAtIndex : insertColumnAtIndex;
+  const duplicate = row ? duplicateRow : duplicateColumn;
+  const grid = (node: SimpleTableNode) => node.children.filter(isSimpleTableRowNode)
+    .map(line => line.children.filter(isSimpleTableCellNode));
+
+  function merged() {
+    const state = setup(true);
+    const { editor, id, ids, sync } = state;
+    const selection = ids().slice(0, 2).map(line => line.slice(0, 2));
+
+    selection.flat().forEach((cell, i) => replaceTableCells(editor, [cell], String(i)));
+    expect(mergeTableCells(editor, id, selection)).toBe(true);
+    sync();
+    return state;
+  }
+
+  test('promotes the surviving cell and retains rich paragraphs on both replicas through history', () => {
+    const { editor, id, ids, table, sync, replica } = merged();
+    const original = ids();
+    const survivor = row ? original[1][0] : original[0][1];
+    const verify = () => {
+      sync();
+      for (const source of [editor, replica]) {
+        const anchor = grid(table(source))[0][0];
+
+        expect(anchor.blockId).toBe(survivor);
+        expect(anchor.children.map(Node.string)).toEqual(['0', '1', '2', '3']);
+        expect(mergedTableCells(table(source)).size).toBe(2);
+      }
+    };
+
+    remove(editor, id, 0);
+    verify();
+    editor.undo();
+    sync();
+    expect(ids(replica)).toEqual(original);
+    expect(mergedTableCells(table(replica)).size).toBe(4);
+    editor.redo();
+    verify();
+    (row ? deleteColumn : deleteRow)(editor, id, 0);
+    expect(Node.string(grid(table())[0][0])).toBe('0123');
+    expect(grid(table()).flat().every(cell => !cell.data?.merge_id)).toBe(true);
+  });
+
+  test.each(['insert', 'duplicate'])('%s grows a crossing span once', action => {
+    const { editor, id, table, sync, replica } = merged();
+
+    if (action === 'insert') insert(editor, id, 1);
+    else duplicate(editor, id, 0);
+    sync();
+    for (const source of [editor, replica]) {
+      expect(mergedTableCells(table(source)).size).toBe(6);
+      expect(Node.string(table(source))).toBe('0123');
+    }
+    editor.undo();
+    expect(mergedTableCells(table()).size).toBe(4);
+    editor.redo();
+    expect(mergedTableCells(table()).size).toBe(6);
+  });
+
+  test('duplicates complete merges independently and cleans stale groups without hiding new edits', () => {
+    const { editor, id, table, ids } = merged();
+
+    remove(editor, id, 1);
+    duplicate(editor, id, 0);
+    const cells = grid(table());
+
+    expect(mergedTableCells(table()).size).toBe(4);
+    expect(cells[0][0].data?.merge_id).not.toBe((row ? cells[1][0] : cells[0][1]).data?.merge_id);
+    replaceTableCells(editor, [row ? ids()[0][1] : ids()[1][0]], 'peer');
+    insert(editor, id, 1);
+    expect(grid(table())[0][0].data?.merge_id).toBeUndefined();
+    expect(Node.string(table())).toContain('peer');
+    expect(mergedTableCells(table()).size).toBe(2);
+  });
+});
+
+test.each(['resize', 'reorder', 'paste', 'stale'])('%s cleans invalid spans and preserves visible content', action => {
+  const { editor, table, id, ids, sync, replica } = setup(true);
+  const selection = ids().slice(0, 2).map(row => row.slice(0, 2));
+
+  replaceTableCells(editor, [selection[0][0]], 'anchor');
+  expect(mergeTableCells(editor, id, selection)).toBe(true);
+  if (action === 'resize') resizeTableGrid(editor, id, 1, 1);
+  if (action === 'reorder') reorderRow(editor, id, 1, 2);
+  if (action === 'paste') pasteTableCells(editor, selection[0][0], [['anchor', 'second']], true);
+  if (action === 'stale') {
+    updateTableData(editor, selection[0][0], { row_span: 99 });
+    insertRowAtIndex(editor, id, 1);
+  }
+  sync();
+  for (const source of [editor, replica]) {
+    const cells = table(source).children.filter(isSimpleTableRowNode).flatMap(row => row.children.filter(isSimpleTableCellNode));
+
+    expect(Node.string(table(source))).toBe(action === 'paste' ? 'anchorsecond' : 'anchor');
+    for (const cell of cells) {
+      expect(cell.data?.merge_id).toBeUndefined();
+      expect(cell.data?.row_span).toBeUndefined();
+      expect(cell.data?.column_span).toBeUndefined();
+    }
+  }
+});
+
+test('merge lookup reuses a Slate snapshot and immediately reveals edits to covered cells', () => {
+  const { editor, id, table, ids } = setup();
+  const [first, second] = ids()[0];
+
+  expect(mergeTableCells(editor, id, [[first, second]])).toBe(true);
+  const spans = mergedTableCells(table());
+
+  expect(spans.size).toBe(2);
+  expect(mergedTableCells(table())).toBe(spans);
+  replaceTableCells(editor, [second], 'visible');
+  expect(mergedTableCells(table()).size).toBe(0);
+  expect(Node.string(table())).toContain('visible');
 });

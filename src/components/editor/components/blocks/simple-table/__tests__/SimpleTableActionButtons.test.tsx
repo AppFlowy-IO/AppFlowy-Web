@@ -21,7 +21,7 @@ const originalResizeObserver = Object.getOwnPropertyDescriptor(window, 'ResizeOb
 function Harness({ readOnly = false, tableNode = node }: { readOnly?: boolean; tableNode?: SimpleTableNode }) {
   const context: SimpleTableContextValue = {
     tableNode, rowCount: 2, columnCount: 2, cellPositionById: new Map(),
-    isHoveringTable: true, hoveringCell: null, readOnly,
+    readOnly,
     setHoveringCell: jest.fn(), interaction: null, setInteraction: jest.fn(),
   };
 
