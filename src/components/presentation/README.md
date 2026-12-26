@@ -24,6 +24,17 @@ Presentation style management and prompt administration remain implemented witho
 
 [`server-client.ts`](./server-client.ts) uses the application's Axios instance, runtime server URL, and token refresh. An answer still counts when another tab renews the member's sign-in during the request, and is dropped when somebody else signs in. If the renewal comes before the request is sent, the shared client holds it back, and the panel sends it again. [`server-contract.ts`](./server-contract.ts) contains the wire DTOs. [`server-adapter.ts`](./server-adapter.ts) projects those DTOs into UI state. [`presentation-client.ts`](./presentation-client.ts) coordinates job polling, cancellation and artifact loading through those APIs.
 
+MCP and chat can link to an existing job at `/app/{workspaceId}/presentation-jobs/{jobId}`.
+Web signs the viewer in and follows the job with the viewer's credentials. A completed slide job
+opens its exact saved version in the read-only presenter. An export offers a PowerPoint download.
+`/app/{workspaceId}/presentation-exports/{jobId}` accepts only export jobs. Both routes use only
+presentation reads, leave the editing session alone and detach from work when closed.
+Retry reopens the same job after an interrupted read or download. A failed or canceled job
+directs the viewer to send a new request in AI Chat or their MCP client.
+If the viewer needs to sign in, Web keeps the validated route in the originating tab for up
+to 15 minutes. Only the matching login can resume it. An expired login or unavailable session
+storage sends the viewer to `/app`, where they can reopen the original link.
+
 All business calls are under `/api/presentation/{workspace_id}`:
 
 | Operation | Server contract |

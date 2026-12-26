@@ -6179,6 +6179,7 @@
       "openFailed": "Couldn’t open the presentation",
       "loadFailed": "Couldn’t load your presentation",
       "loadFailedHint": "Something went wrong while loading your saved presentation. Please try again.",
+      "newRequest": "Send a new request in AI Chat or your MCP client.",
       "backToPage": "Back to page",
       "comparePlans": "Open workspace billing to compare plans."
     },

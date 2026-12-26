@@ -1,5 +1,6 @@
 import { buildMcpConsentExpiredPath, isMcpConsentPathname, MCP_CONSENT_PATH } from '@/application/mcp/consentUrl';
 import { Log } from '@/utils/log';
+import { isPresentationJobPath } from '@/utils/url';
 
 const REDIRECT_TO_STORAGE_KEY = 'redirectTo';
 const AUTH_FLOW_ID_PATTERN = /^[a-f0-9]{32}$/;
@@ -44,7 +45,7 @@ interface AuthFlowChannelMessage {
 /**
  * A destination that must survive one sign-in but not a later, unrelated one,
  * and must stay out of login and auth callback URLs (browser history, access
- * logs, referrer headers): a public Form bearer link or an MCP consent request.
+ * logs, referrer headers). Examples include Form bearer links and private jobs.
  * It is kept in this tab's session storage behind an opaque flow ID. Login and
  * callback URLs carry only that ID, and only a URL carrying it resumes the flow.
  */
@@ -96,7 +97,23 @@ const MCP_CONSENT_CONTINUATION: AuthContinuationKind = {
   expiredLanding: (continuation) => buildMcpConsentExpiredPath(continuation.redirectTo),
 };
 
-const AUTH_CONTINUATION_KINDS: readonly AuthContinuationKind[] = [PUBLIC_FORM_CONTINUATION, MCP_CONSENT_CONTINUATION];
+// A job can be opened from a chat or external MCP client. Keep the two IDs bound
+// to the login that the viewer just started, including a retry after a 401.
+const PRESENTATION_CONTINUATION: AuthContinuationKind = {
+  label: 'presentation',
+  storageKey: 'presentationAuthContinuation',
+  flowParam: 'presentationAuth',
+  channelName: 'appflowy-presentation-auth',
+  ttlMs: 15 * 60 * 1000,
+  matches: (url) => url.href === url.origin + url.pathname && isPresentationJobPath(url.pathname),
+  logPath: '/app/[workspace]/presentation-[job]',
+};
+
+const AUTH_CONTINUATION_KINDS: readonly AuthContinuationKind[] = [
+  PUBLIC_FORM_CONTINUATION,
+  MCP_CONSENT_CONTINUATION,
+  PRESENTATION_CONTINUATION,
+];
 
 const authFlowChannels = new Map<AuthContinuationKind, BroadcastChannel | null>();
 
@@ -412,9 +429,8 @@ export function saveMcpConsentRedirectTo(
 }
 
 /**
- * Starts the flow-bound continuation `redirectTo` belongs to (a public Form
- * link or an MCP consent request). Returns the login query parameter and the
- * flow ID it carries; null for any other destination or when storage fails.
+ * Starts the flow-bound continuation `redirectTo` belongs to. Returns the login
+ * query parameter and flow ID, or null for other destinations or storage failure.
  */
 export function saveFlowBoundRedirectTo(
   redirectTo: string,
@@ -634,8 +650,7 @@ export function isPublicFormRedirectUrl(value: string): boolean {
 }
 
 /**
- * A destination kept behind a flow ID (a public Form link or an MCP consent
- * request), never in login URLs or persistent storage.
+ * A destination kept behind a flow ID, never in login URLs or persistent storage.
  */
 export function isFlowBoundRedirectUrl(value: string): boolean {
   return authContinuationKindOf(value) !== null;
@@ -693,7 +708,7 @@ export function afterAuth() {
   clearAuthContinuation(flow.kind);
 
   if (stored && !stored.expired) {
-    navigateAfterAuth(stored.continuation.redirectTo);
+    navigateAfterAuth(stored.continuation.redirectTo, flow.kind);
     return;
   }
 
@@ -710,7 +725,7 @@ export function afterAuth() {
   window.location.href = '/app';
 }
 
-function navigateAfterAuth(redirectTo: string | null) {
+function navigateAfterAuth(redirectTo: string | null, continuation?: AuthContinuationKind) {
   if (!redirectTo) {
     Log.info('[Auth] afterAuth: no redirectTo saved, going to /app');
     window.location.href = '/app';
@@ -738,8 +753,9 @@ function navigateAfterAuth(redirectTo: string | null) {
     // require a second sign-in attempt.
     Log.info('[Auth] afterAuth: blocking authentication-route redirect, going to /app', { pathname: logPathname });
     window.location.href = '/app';
-  } else if (hasUserSpecificIds) {
-    // Don't redirect to user-specific pages from previous sessions
+  } else if (hasUserSpecificIds && continuation !== PRESENTATION_CONTINUATION) {
+    // A workspace destination is valid only for the exact, unexpired presentation
+    // flow that checked both IDs and matched this tab's sign-in above.
     Log.info('[Auth] afterAuth: blocking user-specific redirect, going to /app', { pathname: logPathname });
     window.location.href = '/app';
   } else if (pathname === '/' || !pathname) {

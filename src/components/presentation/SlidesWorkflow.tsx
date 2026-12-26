@@ -16,7 +16,7 @@ import { ReactComponent as RegenerateIcon } from '@/assets/icons/regenerate.svg'
 import { Button } from '@/components/ui/button';
 
 import DeckSourceWarning from './DeckSourceWarning';
-import { exportFileName } from './export-file-name';
+import { savePowerPoint } from './export-file-name';
 import FullscreenControl from './FullscreenControl';
 import { PresentationAPIError } from './presentation-client';
 import { presentationUpgradeRequired } from './presentation-policy';
@@ -286,13 +286,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
       }, chosen);
 
       if (controller.signal.aborted) return;
-      const url = URL.createObjectURL(result.blob);
-      const link = document.createElement('a');
-
-      link.href = url;
-      link.download = exportFileName((chosen ?? plan)?.title ?? '', result.fileName);
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      savePowerPoint(result, (chosen ?? plan)?.title);
       retryId.current = undefined;
       setDownloadOpen(false);
       setNotice(t('presentation.download.done'));
@@ -495,7 +489,17 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   );
 }
 
-function DeckPresenter({ plan, initialIndex, onClose }: { plan: StoryPlan; initialIndex: number; onClose: () => void }) {
+export function DeckPresenter({
+  plan,
+  initialIndex,
+  onClose,
+  startFullscreen = true,
+}: {
+  plan: StoryPlan;
+  initialIndex: number;
+  onClose: () => void;
+  startFullscreen?: boolean;
+}) {
   const { t } = useTranslation();
   const [index, setIndex] = useState(initialIndex);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -509,12 +513,12 @@ function DeckPresenter({ plan, initialIndex, onClose }: { plan: StoryPlan; initi
   const enterFullscreen = fullscreen.toggle;
 
   useEffect(() => {
-    if (mounted) void enterFullscreen();
-  }, [mounted, enterFullscreen]);
+    if (mounted && startFullscreen) void enterFullscreen();
+  }, [mounted, enterFullscreen, startFullscreen]);
   useEffect(() => {
     if (fullscreen.active) entered.current = true;
-    else if (entered.current) onClose();
-  }, [fullscreen.active, onClose]);
+    else if (entered.current && startFullscreen) onClose();
+  }, [fullscreen.active, onClose, startFullscreen]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

@@ -405,8 +405,14 @@ const LONG_JOB_POLL_MAX_MS = 30 * 1000;
 const WORKING_STREAM_MS = 60 * 1000;
 
 /** Stream or poll durable status until the server reports the end of the job, however long it
- * takes. Detaching the generation panel never cancels a job. */
-export async function waitForJob(scope: PresentationScope, initial: JobStatus, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<JobStatus> {
+ * takes. Detaching the generation panel or leaving a job link never cancels a job. */
+export async function waitForJob(
+  scope: Pick<PresentationScope, 'workspaceId'>,
+  initial: JobStatus,
+  signal?: AbortSignal,
+  onJob?: (job: JobStatus) => void,
+  onAbort: 'cancel' | 'detach' = 'cancel'
+): Promise<JobStatus> {
   const session = captureTokenSession();
   const started = Date.now();
   const longestDelay = () => Date.now() - started < LONG_JOB_MS ? JOB_POLL_MAX_MS : LONG_JOB_POLL_MAX_MS;
@@ -465,7 +471,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
       }
     }
   } catch (error) {
-    const detached = signal?.reason === DETACH_GENERATION_OBSERVER;
+    const detached = onAbort === 'detach' || signal?.reason === DETACH_GENERATION_OBSERVER;
 
     // The same member may cancel after another tab renewed the sign-in, but nobody else may.
     if (signal?.aborted && !detached && !terminal(job) && captureTokenSession().userId === session.userId) {
@@ -480,6 +486,44 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
 
     throw error;
   }
+}
+
+/** A link opens an existing job under the viewer's sign-in. Leaving the page only detaches
+ * this observer, even for exports. Never select the deck in the viewer's editing session. */
+export function observePresentationJob(
+  workspaceId: string,
+  jobId: string,
+  exportOnly: boolean,
+  signal: AbortSignal,
+  onJob: (job: JobStatus) => void
+): Promise<SavedDeck | 'download'> {
+  const scope = { workspaceId };
+  const invalid = () => new PresentationAPIError(presentationMessage('fileInvalid'), 'INVALID_PRESENTATION_JOB', 400);
+
+  return acrossSignIns(async () => {
+    const initial = await getJob(scope, jobId, signal);
+
+    if (initial.kind !== 'export' && (exportOnly || initial.kind !== 'slides')) throw invalid();
+    const job = await waitForJob(scope, initial, signal, (current) => {
+      if (current.id !== jobId || current.kind !== initial.kind) throw invalid();
+      if (!terminal(current) && !['queued', 'running', 'validating'].includes(current.state)) throw invalid();
+      onJob(current);
+    }, 'detach');
+
+    if (job.kind === 'export') return 'download' as const;
+    const { artifactId, resultVersion } = job;
+
+    if (!artifactId || !resultVersion || !Number.isSafeInteger(resultVersion) || resultVersion < 1) throw invalid();
+    const [artifact, scene] = await Promise.all([
+      readArtifact<ServerSlidePlan>(scope, artifactId, resultVersion, signal),
+      getArtifactScene(scope, artifactId, resultVersion, signal),
+    ]);
+
+    if (artifact.workspaceId !== workspaceId || artifact.id !== artifactId || artifact.version !== resultVersion ||
+      !Array.isArray(artifact.content.slides) || !artifact.content.slides.length ||
+      artifact.content.slides.length !== scene.slides.length) throw invalid();
+    return artifactToDeck(artifact, scene);
+  }, signal);
 }
 
 /** Another tab can renew the sign-in of the same member. The job goes on, so `follow` it again. */

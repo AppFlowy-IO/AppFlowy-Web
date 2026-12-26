@@ -12,7 +12,7 @@ import { templateLook } from './fixtures/template-look';
 import { DETACH_GENERATION_OBSERVER, generationLookup, markGenerationPanelForReload, pendingMap, pendingSlides, restoreGenerationPanel } from '../pending-generation';
 import {
   resumeMapGeneration, resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSavedDeck, loadSourceSnapshot, openReusableGeneration,
-  reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate, slideSetupHash,
+  reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate, slideSetupHash, observePresentationJob,
 } from '../presentation-client';
 import {
   entitlementForStatus, generationRequest, reviewedStyleToStyle, serverOptions, sourceToSnapshot, styleReference, themeToStyle, uiOptions,
@@ -86,6 +86,34 @@ function route(config: AxiosRequestConfig) {
 let generatedIds = 0;
 beforeAll(() => { Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => `00000000-0000-4000-8000-${String(++generatedIds).padStart(12, '0')}` }); });
 beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; mockActor = 'slide-owner'; sessionStorage.clear(); });
+
+test.each(['slides', 'export'])('leaving a running %s job link never cancels its work', async (kind) => {
+  const controller = new AbortController();
+
+  mockRequest.mockResolvedValue(response({ ...job, kind, state: 'running' }));
+  const read = observePresentationJob(scope.workspaceId, id, false, controller.signal, () => controller.abort());
+
+  await expect(read).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  expect(mockRequest.mock.calls[0][0].method ?? 'GET').toBe('GET');
+});
+
+test.each([
+  { ...job, id: scope.pageId }, { ...job, kind: 'mindmap' }, { ...job, resultVersion: null }, { ...job, state: 'unknown' },
+])('a link rejects a mismatched or incomplete job instead of loading the latest deck', async (invalid) => {
+  mockRequest.mockResolvedValue(response(invalid));
+  await expect(observePresentationJob(scope.workspaceId, id, false, new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code: 'INVALID_PRESENTATION_JOB' });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+test('a slide job link reads only the saved version and rejects a reply for a different version', async () => {
+  mockRequest.mockResolvedValueOnce(response(job)).mockResolvedValueOnce(response({ ...artifact, version: 4 }))
+    .mockResolvedValueOnce(response({ ...scene, slides: [{ id: 'slide-a' }] }));
+  await expect(observePresentationJob(scope.workspaceId, id, false, new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code: 'INVALID_PRESENTATION_JOB' });
+  expect(mockRequest.mock.calls.slice(1).map(([config]) => config.params)).toEqual([{ version: 3 }, { version: 3 }]);
+});
 
 test('generation sends IDs and version fences, never prototype authority or source snapshots', () => {
   const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', narrative: { id: 'legacy-map', version: 3 }, style: undefined };

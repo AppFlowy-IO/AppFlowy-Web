@@ -12,7 +12,7 @@ const MAX_FRAME = 4096;
  * Resolves to true when the server reported "done". It answers only the author of the job.
  */
 export async function watchJobProgress(
-  scope: PresentationScope,
+  scope: Pick<PresentationScope, 'workspaceId'>,
   job: Pick<JobStatus, 'id'>,
   signal: AbortSignal | undefined,
   emit: (stage: SlideStage) => void

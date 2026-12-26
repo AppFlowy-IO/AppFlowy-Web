@@ -2152,6 +2152,8 @@ export function SlashPanel({
         data-testid={'slash-panel'}
         open={open}
         onClose={closePanel}
+        // Release the backdrop immediately when a command opens another dialog.
+        TransitionProps={{ exit: false }}
         anchorReference={'anchorPosition'}
         anchorPosition={panelPosition}
         disableAutoFocus={true}

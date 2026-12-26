@@ -21,6 +21,7 @@ const ImportPage = lazy(() => import('@/pages/ImportPage'));
 const PublishPage = lazy(() => import('@/pages/PublishPage'));
 const McpAuthorizePage = lazy(() => import('@/pages/McpAuthorizePage'));
 const McpSetupPage = lazy(() => import('@/pages/McpSetupPage'));
+const PresentationJobPage = lazy(() => import('@/pages/PresentationJobPage'));
 
 /** Follows the account and the page by itself, so that the routes do not render again with them. */
 function RouteFeaturePrompts({ children }: { children: ReactNode }) {
@@ -47,6 +48,9 @@ const WrappedRoutes = withAppWrapper(() => {
         <Route path={MCP_CONSENT_PATH} element={<McpAuthorizePage />} caseSensitive />
         <Route path={MCP_SETUP_PAGE_PATH} element={<McpSetupPage />} caseSensitive />
         <Route path='/' element={<Navigate to='/app' replace />} />
+        {/* A job belongs to a workspace, but has no single page for the editor to mount. */}
+        <Route path='/app/:workspaceId/presentation-jobs/:jobId' element={<PresentationJobPage />} />
+        <Route path='/app/:workspaceId/presentation-exports/:jobId' element={<PresentationJobPage exportOnly />} />
         <Route path='/app/*' element={<AppRouter />} />
         <Route path='*' element={<NotFound />} />
       </Routes>

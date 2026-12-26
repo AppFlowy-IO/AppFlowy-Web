@@ -82,7 +82,7 @@ export function ServerSlideSceneProvider({
   children,
 }: {
   deck: SavedDeck;
-  scope: PresentationScope;
+  scope: Pick<PresentationScope, 'workspaceId'>;
   children: ReactNode;
 }) {
   const key = `${scope.workspaceId}:${deck.id}:${deck.version}`;

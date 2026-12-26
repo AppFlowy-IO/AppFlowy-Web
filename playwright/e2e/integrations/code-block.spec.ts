@@ -885,8 +885,13 @@ test('wrap toggles long lines, grows vertically, and preserves long reverse sele
   await insertCode(page, text);
   expect(await source(page).evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
   expect(await source(page).evaluate((node) => node.clientHeight)).toBeGreaterThan(1300);
-  await (await menu(page)).getByRole('menuitemcheckbox', { name: 'Wrap code' }).click();
-  await page.keyboard.press('Escape');
+  const options = await menu(page);
+  const wrap = options.getByRole('menuitemcheckbox', { name: 'Wrap code' });
+
+  await wrap.click();
+  await expect(wrap).toHaveAttribute('aria-checked', 'true');
+  await wrap.press('Escape');
+  await expect(options).toBeHidden();
   await expect(source(page)).toHaveCSS('white-space', 'pre-wrap');
   expect(await source(page).evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await source(page).click();
