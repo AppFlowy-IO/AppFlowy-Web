@@ -270,6 +270,8 @@ function RichTextCellEditorInner({
   const baseKeyRef = useRef(incomingKey);
   const [dirty, setDirty] = useState(false);
   const [empty, setEmpty] = useState(() => Editor.string(editor, []) === '');
+  // The draft is too long to be saved, and stays open until it is shortened.
+  const [refused, setRefused] = useState(false);
   const dirtyRef = useRef(false);
   const exitedRef = useRef(false);
   const sessionRef = useRef<symbol>();
@@ -400,6 +402,7 @@ function RichTextCellEditorInner({
 
   /** Reports a draft that cannot be saved once, until it changes. */
   const reportTooLong = useCallback(() => {
+    setRefused(true);
     if (tooLargeReportedRef.current) return;
     tooLargeReportedRef.current = true;
     notify.error(t('grid.row.textTooLong'));
@@ -698,6 +701,7 @@ function RichTextCellEditorInner({
     // Selection-only changes are not edits.
     if (key === changeKeyRef.current) return;
     changeKeyRef.current = key;
+    setRefused(false);
 
     const isDirty = key !== baseKeyRef.current;
 
@@ -881,6 +885,7 @@ function RichTextCellEditorInner({
         aria-placeholder={placeholder}
         // Slate marks every editor multi-line; a title has one line.
         {...(isTitle ? { 'aria-multiline': false } : {})}
+        aria-invalid={refused || undefined}
         data-database-history-hotkeys={dirty ? undefined : 'true'}
         className={cn(
           'relative w-full cursor-text whitespace-pre-wrap break-words text-text-primary outline-none',

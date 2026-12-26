@@ -11,6 +11,8 @@ import {
   dateFilterCheck,
   dateFilterFillData,
   filterBy,
+  getEffectiveFiltersSnapshot,
+  hasEffectiveFilters,
   numberFilterCheck,
   personFilterCheck,
   parseFilter,
@@ -1759,22 +1761,115 @@ describe('desktop grid filter parity', () => {
     expect(result).toEqual([fixture.rowIds[0], fixture.rowIds[1], fixture.rowIds[3], fixture.rowIds[5]]);
   });
 
-  it('ignores blank input filters inside OR groups', () => {
+  // A rule matches every row until it has its value.
+  describe('rules without a value', () => {
     const { makeDataFilter, makeGroupFilter, makeFilters } = buildFilterHarness();
-    const blankTextFilter = makeDataFilter(
-      fixture.fieldIds.text,
-      FieldType.RichText,
-      TextFilterCondition.TextContains,
-      ''
-    );
-    const checkboxFilter = makeDataFilter(
-      fixture.fieldIds.checkbox,
-      FieldType.Checkbox,
-      CheckboxFilterCondition.IsChecked
-    );
-    const orGroup = makeGroupFilter(FilterType.Or, [blankTextFilter, checkboxFilter]);
+    const { And, Or } = FilterType;
+    const blankText = () => makeDataFilter('field-text', FieldType.RichText, TextFilterCondition.TextContains);
+    const blankNumber = () => makeDataFilter('field-number', FieldType.Number, NumberFilterCondition.Equal);
+    const isChecked = () => makeDataFilter('field-checkbox', FieldType.Checkbox, CheckboxFilterCondition.IsChecked);
+    const hasNumber = () => makeDataFilter('field-number', FieldType.Number, NumberFilterCondition.NumberIsNotEmpty);
+    const noSuchField = () => makeDataFilter('deleted', FieldType.RichText, TextFilterCondition.TextContains, 'A');
+    // Its property was a checkbox once. As a text rule it has no value.
+    const otherType = () => makeDataFilter('field-text', FieldType.Checkbox, CheckboxFilterCondition.IsChecked);
+    const checkedRows = ['row-0', 'row-1', 'row-5'];
 
-    expect(applyFilters(makeFilters([orGroup]))).toEqual([fixture.rowIds[0], fixture.rowIds[1], fixture.rowIds[5]]);
+    it.each<[string, string, FieldType, number, string]>([
+      ['text', 'text', FieldType.RichText, TextFilterCondition.TextContains, ''],
+      ['text that must match', 'text', FieldType.RichText, TextFilterCondition.TextIs, ''],
+      ['number', 'number', FieldType.Number, NumberFilterCondition.Equal, ''],
+      ['number of spaces', 'number', FieldType.Number, NumberFilterCondition.GreaterThan, ' '],
+      ['time', 'time', FieldType.Time, NumberFilterCondition.LessThan, ''],
+      ['select', 'single-select', FieldType.SingleSelect, SelectOptionFilterCondition.OptionIs, ''],
+      ['multi select', 'multi-select', FieldType.MultiSelect, SelectOptionFilterCondition.OptionContains, ''],
+      ['relation', 'relation', FieldType.Relation, RelationFilterCondition.RelationContains, '[]'],
+      ['date', 'date', FieldType.DateTime, DateFilterCondition.DateStartsOn, '{"timestamp":null}'],
+      ['date range', 'date', FieldType.DateTime, DateFilterCondition.DateStartsBetween, '{"start":1651366800}'],
+    ])('show every row next to another rule in an OR group: %s', (_name, field, type, condition, content) => {
+      const blank = () => makeDataFilter(`field-${field}`, type, condition, content);
+
+      for (const children of [
+        [blank(), isChecked()],
+        [isChecked(), blank()],
+      ]) {
+        const filters = makeFilters([makeGroupFilter(Or, children)]);
+
+        expect(applyFilters(filters)).toEqual(fixture.rowIds);
+        expect(hasEffectiveFilters(filters, fixture.fields)).toBe(false);
+      }
+    });
+
+    it.each<[string, FieldType, number]>([
+      ['URL', FieldType.URL, TextFilterCondition.TextContains],
+      ['person', FieldType.Person, PersonFilterCondition.PersonContains],
+      ['created by', FieldType.CreatedBy, PersonFilterCondition.PersonContains],
+      ['last edited time', FieldType.LastEditedTime, DateFilterCondition.DateStartsOn],
+      ['rollup', FieldType.Rollup, NumberFilterCondition.Equal],
+      ['formula', FieldType.Formula, TextFilterCondition.TextContains],
+    ])('show every row in an OR group, with and without a saved type: %s', (_name, type, condition) => {
+      const blank = makeDataFilter('other', type, condition);
+      const filters = makeFilters([makeGroupFilter(Or, [blank, isChecked()])]);
+
+      fixture.fields.set('other', createField('other', type));
+      expect(applyFilters(filters)).toEqual(fixture.rowIds);
+      blank.delete(YjsDatabaseKey.type);
+      expect(applyFilters(filters)).toEqual(fixture.rowIds);
+    });
+
+    it('add nothing to an AND group', () => {
+      const filters = makeFilters([makeGroupFilter(And, [blankText(), isChecked(), blankNumber()])]);
+
+      expect(applyFilters(filters)).toEqual(checkedRows);
+      expect(getEffectiveFiltersSnapshot(filters, fixture.fields)).toMatchObject([
+        { filterType: And, children: [{ fieldId: 'field-checkbox' }] },
+      ]);
+    });
+
+    it.each<[string, () => YDatabaseFilter, string[] | undefined]>([
+      [
+        'an OR group with one leaves the rest of an AND group',
+        () => makeGroupFilter(And, [isChecked(), makeGroupFilter(Or, [hasNumber(), blankText()])]),
+        checkedRows,
+      ],
+      [
+        'an AND group of nothing else decides an OR group',
+        () => makeGroupFilter(Or, [isChecked(), makeGroupFilter(And, [blankText(), blankNumber()])]),
+        undefined,
+      ],
+      [
+        'an AND group with another rule still narrows an OR group',
+        () => makeGroupFilter(Or, [makeGroupFilter(And, [blankText(), isChecked()]), noSuchField()]),
+        checkedRows,
+      ],
+      ['a rule for a deleted field is left out', () => makeGroupFilter(Or, [noSuchField(), isChecked()]), checkedRows],
+      [
+        'a group of nothing but such rules is left out too',
+        () => makeGroupFilter(Or, [makeGroupFilter(And, [noSuchField()]), isChecked()]),
+        checkedRows,
+      ],
+      ['a rule for an earlier type of its field has no value', () => makeGroupFilter(Or, [otherType(), isChecked()]), undefined],
+      [
+        'a rule for a deleted field does not hide the one without a value',
+        () => makeGroupFilter(Or, [noSuchField(), blankText()]),
+        undefined,
+      ],
+    ])('in nested groups: %s', (_name, group, expected) => {
+      const filters = makeFilters([group()]);
+
+      expect(applyFilters(filters)).toEqual(expected ?? fixture.rowIds);
+      expect(hasEffectiveFilters(filters, fixture.fields)).toBe(Boolean(expected));
+    });
+
+    it('stop matching every row once the value is there', () => {
+      const text = blankText();
+      const filters = makeFilters([makeGroupFilter(Or, [text, isChecked()])]);
+
+      expect(applyFilters(filters)).toEqual(fixture.rowIds);
+      text.set(YjsDatabaseKey.content, 'A');
+      expect(applyFilters(filters)).not.toEqual(fixture.rowIds);
+      expect(applyFilters(filters)).toEqual(expect.arrayContaining(checkedRows));
+      expect(hasEffectiveFilters(filters, fixture.fields)).toBe(true);
+    });
   });
 
   it('applies nested filters with mixed group order', () => {

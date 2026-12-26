@@ -27,8 +27,16 @@ describe('withYHistory', () => {
     );
 
     expect(YHistoryEditor.isYHistoryEditor(editor)).toBe(true);
-    editor.undoManager.undoStack.push({} as never);
-    editor.undoManager.redoStack.push({} as never);
+    editor.undoManager.undoStack.push({
+      meta: new Map(),
+      insertions: { clients: new Map() },
+      deletions: { clients: new Map() },
+    } as never);
+    editor.undoManager.redoStack.push({
+      meta: new Map(),
+      insertions: { clients: new Map() },
+      deletions: { clients: new Map() },
+    } as never);
     expect(YHistoryEditor.canUndo(editor)).toBe(false);
     expect(YHistoryEditor.canRedo(editor)).toBe(false);
 

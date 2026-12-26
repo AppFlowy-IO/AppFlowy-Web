@@ -1434,6 +1434,28 @@ describe('formula filter result changes', () => {
     expect(f.filters.toJSON()).toEqual(saved);
   });
 
+  it('leaves a paused rule out of an OR group, unlike a rule without its value', async () => {
+    const f = fixture('"high"');
+    const [price, otherPrice] = ['price-first', 'price-second'].map((fieldId) => {
+      const rule = dataFilter(NumberFilterCondition.GreaterThan, '100');
+
+      rule.set(YjsDatabaseKey.id, fieldId);
+      rule.set(YjsDatabaseKey.field_id, fieldId);
+      rule.set(YjsDatabaseKey.type, FieldType.Number);
+      return rule;
+    });
+
+    addNumberRule(f.filters, true, 'Web');
+    f.filters.get(0).get(YjsDatabaseKey.children).push([price, otherPrice]);
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current).toEqual([]));
+    act(() => {
+      price.set(YjsDatabaseKey.content, '');
+    });
+    await waitFor(() => expect(result.current?.map((row) => row.id)).toEqual([f.rowId]));
+  });
+
   it('keeps a paused Desktop number predicate through an advanced filter rebuild and sync', () => {
     const f = fixture('"high"');
 

@@ -657,7 +657,8 @@
       "isDeleted": "is deleted",
       "isRestored": "is restored"
     },
-    "confirmDeleteTitle": "Are you sure you want to delete this page permanently?"
+    "confirmDeleteTitle": "Are you sure you want to delete this page permanently?",
+    "keptRowsInUse": "Pages of rows that are in use again were moved out of Trash instead of being deleted."
   },
   "deletePagePrompt": {
     "text": "This page is in Trash",
@@ -2267,9 +2268,9 @@
       "action": "Action",
       "add": "Click add to below",
       "drag": "Drag to move",
-      "deleteRowPrompt_one": "Are you sure you want to delete {{count}} row? This action cannot be undone.",
-      "deleteRowPrompt_many": "Are you sure you want to delete {{count}} rows? This action cannot be undone.",
-      "deleteRowPrompt_other": "Are you sure you want to delete {{count}} rows? This action cannot be undone.",
+      "deleteRowPrompt_one": "Are you sure you want to delete {{count}} row?",
+      "deleteRowPrompt_many": "Are you sure you want to delete {{count}} rows?",
+      "deleteRowPrompt_other": "Are you sure you want to delete {{count}} rows?",
       "deleteCardPrompt": "Are you sure you want to delete this card? This action cannot be undone.",
       "dragAndClick": "Drag to move, click to open menu",
       "insertRecordAbove": "Insert record above",
@@ -3623,8 +3624,8 @@
     "referencedCalendarPrefix": "View of",
     "quickJumpYear": "Jump to",
     "duplicateEvent": "Duplicate event",
-    "deleteEventPrompt_one": "Are you sure you want to delete this event? This action cannot be undone.",
-    "deleteEventPrompt_other": "Are you sure you want to delete these events? This action cannot be undone."
+    "deleteEventPrompt_one": "Are you sure you want to delete this event?",
+    "deleteEventPrompt_other": "Are you sure you want to delete these events?"
   },
   "errorDialog": {
     "title": "@:appName Error",

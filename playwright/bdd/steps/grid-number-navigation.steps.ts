@@ -96,7 +96,7 @@ Then('the following keys move focus without opening a cell editor', async ({ pag
   }
 });
 
-When('I replace the selected number with {string} and cancel with Escape', async ({ page }, draft: string) => {
+When('I replace the selected number with {string} and press Escape', async ({ page }, draft: string) => {
   const input = cells(page).numbers.locator('textarea:visible');
 
   await page.keyboard.press('Enter');

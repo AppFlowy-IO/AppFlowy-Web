@@ -104,7 +104,7 @@ export const formats = [
     value: NumberFormat.Shekel,
   },
   {
-    label: 'Cheilean peso',
+    label: 'Chilean peso',
     value: NumberFormat.ChileanPeso,
   },
   {

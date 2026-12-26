@@ -157,7 +157,7 @@ export async function addFieldWithType(page: Page, fieldType: FieldType): Promis
 
 /**
  * Type text into a cell at the specified index
- * NOTE: Uses Enter to save the value, not Escape.
+ * NOTE: Uses Enter to save the value.
  */
 export async function typeTextIntoCell(page: Page, fieldId: string, cellIndex: number, text: string): Promise<void> {
   // Close any open popover from previous operations

@@ -101,6 +101,7 @@ import { Log } from '@/utils/log';
 import { populateNewRowCells, NewRowCellsData } from './new-row-cells';
 import { applyRelationReciprocalInserts } from './relation';
 import { removeRowsFromDatabase, softDeleteRowsInDatabase } from './row-lifecycle';
+import { moveRowPagesToTrash } from './row-page-trash';
 import { executeOperationWithAllViews, withAnchoredViewRepair } from './utils';
 
 export { collectNewRowPrefillFilters } from './new-row-cells';
@@ -466,7 +467,8 @@ function readPrimaryCellText(rowDoc: Y.Doc, database: ReturnType<typeof useDatab
  * - rows without document content are hard-deleted with no trash entry.
  *
  * The tombstone is applied synchronously so the UI updates immediately; the
- * trash HTTP calls run afterwards and never resurrect the row on failure.
+ * trash HTTP calls run afterwards and never resurrect the row on failure. The
+ * pages follow when Undo or Redo changes the tombstones again.
  */
 export function useTrashAwareDeleteRowsDispatch() {
   const database = useDatabase();
@@ -541,9 +543,11 @@ export function useTrashAwareDeleteRowsDispatch() {
         );
 
         if (workspaceId && databaseId && databaseViewId) {
-          void (async () => {
-            for (const { rowId, documentId, title } of softTargets) {
-              try {
+          moveRowPagesToTrash(
+            database,
+            softTargets.map(({ rowId, documentId, title }) => ({
+              rowId,
+              moveToTrash: async () => {
                 await ensureRowDocumentView(workspaceId, documentId, {
                   database_id: databaseId,
                   database_view_id: databaseViewId,
@@ -556,15 +560,10 @@ export function useTrashAwareDeleteRowsDispatch() {
                 }
 
                 await PageService.moveToTrash(workspaceId, documentId);
-              } catch (e) {
-                Log.error('[useTrashAwareDeleteRowsDispatch] move row page to trash failed', {
-                  rowId,
-                  documentId,
-                  error: e,
-                });
-              }
-            }
-          })();
+              },
+              restore: () => PageService.restore(workspaceId, documentId),
+            }))
+          );
         } else {
           Log.error('[useTrashAwareDeleteRowsDispatch] missing ids for trash call', {
             workspaceId,

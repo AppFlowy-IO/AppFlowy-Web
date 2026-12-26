@@ -39,7 +39,39 @@ describe('NumberCellEditing', () => {
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
-  it('commits once when Enter closes the number editor', () => {
+  it('leaves a newer number alone unless something is typed', () => {
+    const { rerender } = render(<NumberCellEditing defaultValue='49' fieldId='number' rowId='row' />);
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox');
+
+    // A number selected to be replaced stays selected.
+    input.setSelectionRange(0, 2);
+    rerender(<NumberCellEditing defaultValue='50' fieldId='number' rowId='row' />);
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['49', 0, 2]);
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 27, which: 27 });
+    expect(updateCell).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '7' } });
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 27, which: 27 });
+    expect(updateCell).toHaveBeenCalledWith('7');
+  });
+
+  it('explains invalid input again on Enter, but not when it is given up', () => {
+    render(<NumberCellEditing defaultValue='42' fieldId='number' rowId='row' />);
+    const input = screen.getByRole('textbox');
+    const press = (key: string, keyCode: number) => fireEvent.keyDown(input, { key, keyCode, which: keyCode });
+
+    fireEvent.change(input, { target: { value: '1/2' } });
+    press('Enter', 13);
+    press('Enter', 13);
+    expect(notify.error).toHaveBeenCalledTimes(2);
+    press('Escape', 27);
+    expect(notify.error).toHaveBeenCalledTimes(2);
+    expect(updateCell).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Enter', 13],
+    ['Escape', 27],
+  ])('commits once when %s closes the number editor', (key, keyCode) => {
     function EditingCell() {
       const [editing, setEditing] = useState(true);
 
@@ -52,7 +84,7 @@ describe('NumberCellEditing', () => {
 
     render(<EditingCell />);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '2.0' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', keyCode: 13, which: 13 });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key, keyCode, which: keyCode });
     expect(updateCell).toHaveBeenCalledTimes(1);
     expect(updateCell).toHaveBeenCalledWith('2');
     expect(screen.queryByRole('textbox')).toBeNull();
@@ -65,7 +97,16 @@ describe('NumberCellEditing', () => {
     expect(updateCell).toHaveBeenCalledWith(value);
   });
 
-  describe.each(['Enter', 'blur'])('number cell commit on %s', (action) => {
+  it('leaves the number alone when Escape closes an unchanged editor', () => {
+    const onExit = jest.fn();
+
+    render(<NumberCellEditing rowId='row' fieldId='amount' defaultValue='42' onExit={onExit} />);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape', keyCode: 27, which: 27 });
+    expect(updateCell).not.toHaveBeenCalled();
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each(['Enter', 'Escape', 'blur'])('number cell commit on %s', (action) => {
     function edit(value: string) {
       const onExit = jest.fn();
 
@@ -74,7 +115,11 @@ describe('NumberCellEditing', () => {
 
       fireEvent.change(input, { target: { value } });
       if (action === 'blur') fireEvent.blur(input);
-      else fireEvent.keyDown(input, { key: 'Enter', keyCode: 13, which: 13 });
+      else {
+        const keyCode = action === 'Enter' ? 13 : 27;
+
+        fireEvent.keyDown(input, { key: action, keyCode, which: keyCode });
+      }
 
       return onExit;
     }
@@ -98,9 +143,12 @@ describe('NumberCellEditing', () => {
     });
 
     it.each(['1/2', 'oops', '1e29', '1e-29'])('keeps 42 and explains invalid input %s', (value) => {
-      edit(value);
+      const onExit = edit(value);
+
       expect(updateCell).not.toHaveBeenCalled();
       expect(notify.error).toHaveBeenCalledTimes(1);
+      // Only Enter stays, so that the input can be corrected.
+      expect(onExit).toHaveBeenCalledTimes(action === 'Enter' ? 0 : 1);
     });
   });
 });
