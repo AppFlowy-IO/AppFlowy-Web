@@ -66,7 +66,7 @@ export function AppHeader({ onOpenDrawer, openDrawer, onCloseDrawer }: AppHeader
           >
             <IconButton
               aria-label={t('sideBar.openSidebar')}
-              className='h-7 w-7 rounded-300 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+              className='h-9 w-9 rounded-300 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
               size={'small'}
               {...{
                 onMouseEnter: debounceOpenPopover,

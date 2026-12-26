@@ -39,7 +39,7 @@ function OutlineItem({
 
   const getIcon = useCallback(() => {
     return (
-      <span className={'mt-1 text-sm'}>
+      <span className={'flex shrink-0 items-center text-sm'}>
         <OutlineIcon level={level} isExpanded={isExpanded} setIsExpanded={setIsExpanded} />
       </span>
     );
