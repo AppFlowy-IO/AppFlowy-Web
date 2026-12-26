@@ -134,6 +134,18 @@ function GridProviderContent({
   const isWheelingRef = useRef(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
+  // The open cell can be off the screen, because its row has left the grid or is scrolled away. Once the user goes on
+  // somewhere else, it is no longer open. Otherwise its editor would come back with the row and take the focus.
+  useEffect(() => {
+    const forgetUnseenCell = () => {
+      if (!interactionStore.getActiveCell() || ref.current?.querySelector('[data-active-cell]')) return;
+      interactionStore.setActiveCell(undefined);
+    };
+
+    document.addEventListener('focusin', forgetUnseenCell);
+    return () => document.removeEventListener('focusin', forgetUnseenCell);
+  }, [interactionStore]);
+
   useEffect(() => {
     setVisibleRowLimit(EMBEDDED_GRID_INITIAL_ROW_LIMIT);
     clearHistoryScope?.();

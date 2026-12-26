@@ -319,6 +319,60 @@ test('a number and a link stay in their open cell when the user scrolls it away'
   }
 });
 
+test('an open cell that is off the screen does not take the focus from a search', async ({ page, request }) => {
+  const { numberId, textId } = await createSortedGrid(page, request, 32);
+  const rows = DatabaseGridSelectors.dataRows(page);
+  const texts = DatabaseGridSelectors.dataRowCellsForField(page, textId);
+  const search = page.getByTestId('database-actions-search-input');
+  const changeNumber = async () => {
+    await search.fill('11');
+    await expect(rows).toHaveCount(1);
+    await cellWith(page, numberId, '11').click();
+    await page.locator('.grid-row-cell textarea:visible').fill('900');
+    await page.keyboard.press('Tab');
+    // The next cell is open, but the row does not match any more.
+    await expect(rows).toHaveCount(0);
+  };
+  const searchFor900 = async () => {
+    await search.fill('9');
+    await expect(cellWith(page, numberId, '900')).toBeVisible();
+    // The search result has been drawn, and an editor would have the focus by now.
+    await page.waitForTimeout(500);
+    await page.keyboard.type('00');
+    await expect(search).toHaveValue('900');
+    await expect(texts).toHaveText(['next']);
+  };
+
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await page.getByTestId('database-actions-search').click();
+  await changeNumber();
+  // Until the user goes on elsewhere, the cell comes back with its row.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(DatabaseGridSelectors.textCellEditor(texts.first())).toBeFocused();
+  await page.keyboard.type('next');
+  await page.keyboard.press('Enter');
+  await expect(texts).toHaveText(['next']);
+
+  await changeNumber();
+  await searchFor900();
+
+  await search.fill('');
+  await page.mouse.move(700, 300);
+  await expect(async () => {
+    await page.mouse.wheel(0, 3000);
+    await expect(cellWith(page, textId, 'next')).toBeInViewport({ ratio: 1, timeout: 500 });
+  }).toPass();
+  await cellWith(page, textId, 'next').click();
+  await expect(DatabaseGridSelectors.textCellEditor(cellWith(page, textId, 'next'))).toBeFocused();
+  await expect(async () => {
+    await page.mouse.wheel(0, -3000);
+    await expect(cellWith(page, textId, 'next')).toHaveCount(0, { timeout: 500 });
+  }).toPass();
+  // The empty search field has closed.
+  await page.getByTestId('database-actions-search').click();
+  await searchFor900();
+});
+
 // AppFlowy-Premium #1805
 test('Select All in the title of an embedded grid stays in the cell', async ({ page, request }) => {
   await signInAndWaitForApp(page, request, generateRandomEmail(), 0);
