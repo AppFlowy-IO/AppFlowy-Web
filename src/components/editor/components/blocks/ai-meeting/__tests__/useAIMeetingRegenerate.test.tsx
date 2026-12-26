@@ -92,11 +92,9 @@ describe('Flutter speaker preprocessing before summary generation', () => {
     const [preprocess, summary] = mockFetch.mock.calls.map(([payload]) => payload);
 
     expect(preprocess).toMatchObject({ assistantType: 8, inputText: 'Speaker A: The search shortcut is broken.' });
-    expect(preprocess.customPrompt).toContain('## Current Speaker Labels\n- A: Currently labeled as "Speaker A"');
-    expect(preprocess.customPrompt).toContain('code: fr');
-    expect(preprocess.customPrompt).toContain('Annie is presenting.');
-    expect(preprocess.customPrompt).toContain('- Annie Wang');
-    expect(preprocess.customPrompt).not.toContain('private@example.com');
+    // Only member names are sent, never their email addresses, and no instructions.
+    expect(preprocess.customPrompt).toBeUndefined();
+    expect(summary.customPrompt).toBeUndefined();
     expect(preprocess.meetingPrompt).toEqual({
       operation: 'speakers_and_title', language_code: 'fr',
       speakers: { A: 'Speaker A' }, workspace_members: ['Annie Wang'], notes: expect.stringContaining('Annie is presenting.'),
@@ -232,7 +230,7 @@ describe('Flutter speaker preprocessing before summary generation', () => {
     await act(async () => { await result.current.handleRegenerateSummary(); });
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0][0].inputText).toContain('Manual Notes:');
-    expect(mockFetch.mock.calls[0][0].customPrompt).not.toContain('## Current Speaker Labels');
+    expect(mockFetch.mock.calls[0][0].meetingPrompt).toMatchObject({ operation: 'summary' });
   });
 
   it.each(['unmount', 'read-only', 'AI disabled', 'deleted block'])('ignores stale inference after %s', async (change) => {
@@ -416,21 +414,17 @@ describe('transcription to cited summary lifecycle', () => {
     expect(mockFetch).not.toHaveBeenCalled();
     await act(async () => {
       finishTemplate({
-        fixedPrompt: 'Native summary template in ${LANGUAGE_CODE}.',
-        templateOptions: [{ id: 'interview', defaultLabel: 'Interview', prompt: 'Native interview structure' }],
+        isRemote: true,
+        templateOptions: [{ id: 'interview', defaultLabel: 'Interview' }],
         templateSections: [],
-        detailOptions: [{ id: 'brief', defaultLabel: 'Brief', prompt: 'Native brief instruction' }],
+        detailOptions: [{ id: 'brief', defaultLabel: 'Brief' }],
       });
       await running;
     });
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(mockFetch.mock.calls[0][0].customPrompt).toContain('Native summary template in EN.');
     expect(mockFetch.mock.calls[0][0].meetingPrompt).toMatchObject({
       operation: 'summary', language_code: 'en', template_id: 'interview', detail_id: 'brief',
     });
-    expect(mockFetch.mock.calls[0][0].customPrompt).toContain('Meeting Type Template Prompt: Native interview structure');
-    expect(mockFetch.mock.calls[0][0].customPrompt).toContain('Detail Instruction: Native brief instruction');
-    expect(mockFetch.mock.calls[0][0].customPrompt).toContain('AFTER its final period');
     expect(result.current.isRegeneratingSummary).toBe(false);
   });
 
@@ -478,7 +472,6 @@ describe('transcription to cited summary lifecycle', () => {
     act(() => { running = result.current.handleRegenerateSummary(); });
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     expect(mockFetch.mock.calls[0][0]).toMatchObject({ inputText: `Transcript:\n[BLOCK:${sourceId}] Annie: The search shortcut is broken.` });
-    expect(mockFetch.mock.calls[0][0].customPrompt).toContain('{ref:block_id}');
     expect(result.current.isRegeneratingSummary).toBe(true);
     expect(dataStringTOJson(meeting.get(YjsEditorKey.block_data))).toMatchObject({ selected_tab_index: 0, show_notes_directly: false });
     await act(async () => { await result.current.handleRegenerateSummary(); });

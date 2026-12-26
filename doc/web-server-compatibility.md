@@ -667,3 +667,10 @@ failed server info lists nothing either.
 Everything above reads only fields released servers send, plus the optional `reason` and the
 existing Suggested section kind, which no server sends without the opt-in. Servers before
 MEN-CLOUD-05 send no `mention_features`, so they receive exactly what released Web sends.
+
+The server writes the instructions for AI meeting summaries, speaker names and titles, and for the
+code and equation AI menus. Web sends only the chosen action in `meeting_prompt_v1` or
+`editor_prompt_v1`. These requests need `enable_server_prompts: true` in server-info. When server-info
+is available without the flag, or unsupported, Web asks for a server update and sends nothing. While
+server-info is loading or unavailable, the request goes ahead. Prompts that people write themselves
+still travel in `metadata.custom_prompt` and work on every server. Deploy AI and Cloud before Web.

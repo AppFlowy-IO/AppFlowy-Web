@@ -492,6 +492,7 @@
     },
     "generating": "Generating response...",
     "errors": {
+      "serverPromptsUnsupported": "This AI feature needs a newer AppFlowy server. Ask your administrator to update it.",
       "copied": "Error copying to clipboard",
       "responseLimit": "Your workspace has run out of free AI responses. Please ask your workspace owner to upgrade to the Pro Plan.",
       "responseUnavailable": "Unable to generate a response. Please contact your workspace administrator.",
