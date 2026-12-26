@@ -184,7 +184,8 @@ export function prepareMultiSelect(
   row: YDatabaseRow,
   fieldId: string,
   next: string,
-  displayedIds?: readonly string[]
+  displayedIds: readonly string[] | undefined,
+  readConverted: (cell: YDatabaseCell) => unknown
 ): SelectionChange | 'noop' | undefined {
   const doc = row.doc as YDoc;
   const cells = row.get(YjsDatabaseKey.cells);
@@ -192,13 +193,15 @@ export function prepareMultiSelect(
 
   if (isDatabaseHistoryDocumentImmutable(doc) || shouldSkipBulkRewrite(cell)) return;
   const native = !cell || getStoredCellFieldType(cell, FieldType.MultiSelect) === FieldType.MultiSelect;
-  const live = cell && native ? readCellData(cell) : '';
+  // A field switch leaves the old payload in place. Diff the IDs that the
+  // field projects, so retaining a tag never races a peer removing it.
+  const live = !cell ? '' : native ? readCellData(cell) : readConverted(cell);
   const before = typeof live === 'string' ? live : '';
   const current = new Set(ids(before));
   const wanted = new Set(ids(next));
   let selected = wanted;
 
-  if (native && displayedIds) {
+  if (displayedIds) {
     // The menu may still display the previous render when a remote edit arrives.
     const displayed = new Set(displayedIds);
 
@@ -209,20 +212,19 @@ export function prepareMultiSelect(
 
   const csv = [...selected].join(',');
 
-  if (native && before === csv) return 'noop';
+  if (before === csv && (native || displayedIds)) return 'noop';
 
   const flags = optionChanges(fieldId, current, selected);
   // An older writer sees only the raw CSV. The projected selection can also
   // include changes from an earlier merge that the older writer never saw.
   const raw = cell?.get(YjsDatabaseKey.data);
-  const previousRaw = native && typeof raw === 'string' ? raw : '';
+  const previousRaw = native && typeof raw === 'string' ? raw : before;
   const tracked = cell && native && projection(row, fieldId, cell)?.native;
   const change = { csv, fieldId, previousRaw, previous: scalarVersion(cell), flags };
   const stored: unknown = cell?.get(YjsDatabaseKey.field_type);
-  const normalizeType = native && (
+  const normalizeType =
     (stored !== FieldType.MultiSelect && stored !== BigInt(FieldType.MultiSelect)) ||
-    cell?.has(YjsDatabaseKey.source_field_type)
-  );
+    cell?.has(YjsDatabaseKey.source_field_type);
 
   if (tracked && cell.get(BASE) === before && !normalizeType && [...flags.keys()].every((key) => row.has(key))) {
     return change;
@@ -244,6 +246,8 @@ export function prepareMultiSelect(
       cells.set(fieldId, cell);
     }
 
+    // Materialize the shared pre-edit value outside Undo. Undoing one user's
+    // first edit must not restore the old encoding over the peer's tags.
     if (normalizeType) setCellStoredType(cell, FieldType.MultiSelect);
     // The winning CSV can disappear on undo. Preserve its pre-edit order and
     // let the independent flags decide which members still belong.
@@ -251,11 +255,11 @@ export function prepareMultiSelect(
     if (!tracked) {
       // Give a legacy scalar and its mirror the same untracked history.
       // Otherwise Undo can restore just the mirror over a peer's newer data.
-      if (native) cell.set(YjsDatabaseKey.data, before);
+      cell.set(YjsDatabaseKey.data, before);
       cell.set(MIRROR, before);
       // Undo restores this pair. Keep its version too, so an older client
       // returning to the same CSV cannot reactivate a stale option flag.
-      if (native) recordWrite(row, fieldId, cell, change.previous, previousRaw, before);
+      recordWrite(row, fieldId, cell, change.previous, previousRaw, before);
     }
 
     for (const [key, present] of flags) {

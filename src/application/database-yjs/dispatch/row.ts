@@ -17,7 +17,6 @@ import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
 import { DatabaseCopyCancelled } from '@/application/database-block';
-import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { canEditCalendarEvents } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
@@ -37,6 +36,7 @@ import { CommittedRowActivationError, createCloudRow } from '@/application/datab
 import { FieldType, isAttributionFieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { useEffectiveViewFilters } from '@/application/database-yjs/effective-conditions';
 import { createCheckboxCell } from '@/application/database-yjs/fields/checkbox/utils';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { createSelectOptionCell } from '@/application/database-yjs/fields/select-option/utils';
 import { CellWriteIntent, checkExistingCellWrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -260,7 +260,7 @@ export function useMoveCardDispatch() {
                 }
 
                 const status = writeCellToRow({
-                  rowDoc: rowDoc as YDoc, row, cells, fieldId, fieldType, rowId,
+                  rowDoc: rowDoc as YDoc, row, cells, fieldId, field, fieldType, rowId,
                   data: selected.join(','), historyOptions: { historyGroup }, actorUid,
                 });
 

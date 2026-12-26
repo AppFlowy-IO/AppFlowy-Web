@@ -384,15 +384,62 @@ it('orders additional UTF-8 ids consistently and ignores malformed flags', () =>
   expect(selection(doc)).toBe('b,a,\ue000,😀');
 });
 
+describe.each([1, 3])('first tag edits after field conversion on client %d', (client) => {
+  it.each([
+    { left: 'g', right: 'a', expected: '', displayed: ['a', 'g'] },
+    { left: 'b,g', right: 'a,d', expected: 'b,d', displayed: undefined },
+  ])('merges $left with $right through reload, Undo and Redo', ({ left, right, expected, displayed }) => {
+    const field = createField(fieldId, multi, {
+      options: [
+        { id: 'a', name: 'Alpha' },
+        { id: 'g', name: 'Gamma' },
+        { id: 'b', name: 'Beta' },
+        { id: 'd', name: 'Delta' },
+      ],
+    });
+    const source = createRowDoc(rowId, 'database', { [fieldId]: createCell(FieldType.RichText, 'Alpha,Gamma') });
+    const local = fork(source, client);
+    const peer = fork(source, 2);
+    const history = getOrCreateDatabaseHistoryManager(new Y.Doc() as YDoc);
+    const edit = (doc: YDoc, data: string) => writeCellToRow({
+      rowDoc: doc, row: row(doc), cells: cells(doc), fieldId, field, fieldType: multi, rowId, data,
+      historyOptions: { displayedIds: displayed },
+    });
+    const verify = (value: string) => {
+      merge(local, peer);
+      for (const doc of [local, peer, fork(local, 4)]) {
+        expect((selection(doc) as string).split(',').sort().join(',')).toBe(value);
+      }
+    };
+
+    history.registerRowDoc(rowId, local);
+    edit(local, left);
+    edit(peer, right);
+    verify(expected);
+    history.undo();
+    verify(right);
+    history.redo();
+    verify(expected);
+  });
+});
+
+it('leaves the original text untouched when the converted selection did not change', () => {
+  const doc = createRowDoc(rowId, 'database', { [fieldId]: createCell(FieldType.RichText, 'Alpha') });
+  const before = Y.encodeStateAsUpdate(doc);
+
+  expect(write(doc, 'a', ['a'])).toBe('noop');
+  expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+});
+
 it('turns a converted cell into a native selection without carrying old text into flags', () => {
   const doc = createRowDoc(rowId, 'database', { [fieldId]: createCell(FieldType.RichText, 'Alpha') });
 
   write(doc, 'alpha-id,beta-id', ['alpha-id']);
   expect(selection(doc)).toBe('alpha-id,beta-id');
-  expect(cells(doc).get(fieldId).get('_ms_base')).toBe('');
-  expect(row(doc).toJSON()['ms1:["tags","alpha-id"]']).toBe(true);
+  expect(cells(doc).get(fieldId).get('_ms_base')).toBe('alpha-id');
+  expect(row(doc).toJSON()['ms1:["tags","alpha-id"]']).toBeUndefined();
   expect(row(doc).toJSON()['ms1:["tags","Alpha"]']).toBeUndefined();
-  expect(JSON.parse(row(doc).toJSON()['ms2:tags'] as string)[1]).toBe('');
+  expect(JSON.parse(row(doc).toJSON()['ms2:tags'] as string)[1]).toBe('alpha-id');
 });
 
 describe.each([1, 3])('multi-select history on client %d with concurrent client 2', (client) => {

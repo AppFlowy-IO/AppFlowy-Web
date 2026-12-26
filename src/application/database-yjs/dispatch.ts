@@ -5,7 +5,6 @@ import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import * as Y from 'yjs';
 
 import { atomicRead, captureAtomicCreationOwner } from '@/application/atomic-creation';
-import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { boardNeedsGroupingField } from '@/application/database-yjs/board-default-group';
 import {
@@ -55,6 +54,7 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
 import { useBulkDeleteRowDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import {
@@ -76,6 +76,7 @@ import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
 import { readChoices, writeChoices } from '@/application/database-yjs/fields/select-option/choices';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -2362,11 +2363,8 @@ export function useClearCellsWithFieldDispatch() {
             }
 
             const rows = Object.keys(rowMap);
-            const fieldType = Number(database.get(YjsDatabaseKey.fields)?.get(fieldId)?.get(YjsDatabaseKey.type));
-
-            if (!rows) {
-              throw new Error(`Row orders not found`);
-            }
+            const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+            const fieldType = Number(field?.get(YjsDatabaseKey.type));
 
             // Clearing is refused as a whole, before any cell changes, when a
             // cell holds formatting that needs a newer client (rich text spec R49).
@@ -2391,19 +2389,27 @@ export function useClearCellsWithFieldDispatch() {
                 return;
               }
 
-              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
-                const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-                const row = rowSharedRoot.get(YjsEditorKey.database_row);
-                const cells = row.get(YjsDatabaseKey.cells);
-                const hadCell = cells.has(fieldId);
+              const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+              const row = rowSharedRoot.get(YjsEditorKey.database_row);
+              const cells = row?.get(YjsDatabaseKey.cells);
 
+              if (!cells?.has(fieldId)) return;
+
+              // Delete only the observed tags. Deleting the cell map also
+              // discards any concurrent additions made against that map.
+              if (fieldType === FieldType.MultiSelect) {
+                writeCellToRow({ rowDoc, row, cells, fieldId, field, fieldType, rowId, data: '', actorUid });
+                return;
+              }
+
+              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
                 // Re-checked in the transaction that writes (R50).
                 if (checkExistingCellWrite(cells.get(fieldId), null) !== 'proceed') return;
 
                 clearMultiSelect(row, fieldId, cells.get(fieldId));
                 cells.delete(fieldId);
 
-                if (hadCell && !isAttributionFieldType(fieldType)) {
+                if (!isAttributionFieldType(fieldType)) {
                   touchRowAttribution(row, actorUid);
                 }
               });

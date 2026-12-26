@@ -11,10 +11,11 @@ import { useCallback, useEffect, useMemo } from 'react';
 import * as Y from 'yjs';
 
 import { AttributionUid, resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
-import { clearMultiSelect, prepareMultiSelect, writeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
+import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { clearMultiSelect, prepareMultiSelect, writeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import {
   CellWriteIntent,
   CellWriteStatus,
@@ -32,6 +33,7 @@ import { useFieldSelector } from '@/application/database-yjs/selector';
 import {
   YDatabaseCell,
   YDatabaseCells,
+  YDatabaseField,
   YDatabaseRow,
   YDoc,
   YjsDatabaseKey,
@@ -218,6 +220,7 @@ export function writeCellToRow({
   row,
   cells,
   fieldId,
+  field,
   fieldType,
   rowId,
   data,
@@ -229,6 +232,7 @@ export function writeCellToRow({
   row: YDatabaseRow;
   cells: YDatabaseCells;
   fieldId: string;
+  field?: YDatabaseField;
   fieldType: FieldType;
   rowId: string;
   data: CellUpdateData;
@@ -244,7 +248,11 @@ export function writeCellToRow({
   const multi = fieldType === FieldType.MultiSelect && typeof data === 'string';
 
   if (multi && shouldWrite && !shouldWrite(cells.get(fieldId))) return 'cancelled';
-  const selection = multi ? prepareMultiSelect(row, fieldId, data, displayedIds) : undefined;
+  const selection = multi
+    ? prepareMultiSelect(row, fieldId, data, displayedIds, (cell) =>
+        field ? parseYDatabaseCellToCell(cell, field).data : displayedIds?.join(',')
+      )
+    : undefined;
 
   if (selection === 'noop') return 'noop';
 
@@ -366,6 +374,7 @@ export function useUpdateCellDispatch(rowId: string, fieldId: string) {
           row: target.row,
           cells: target.cells,
           fieldId,
+          field,
           fieldType: Number(field.get(YjsDatabaseKey.type)) as FieldType,
           rowId,
           data,
@@ -431,6 +440,7 @@ export function useUpdateAnyCellDispatch() {
           row: target.row,
           cells: target.cells,
           fieldId,
+          field,
           fieldType: Number(field.get(YjsDatabaseKey.type)) as FieldType,
           rowId,
           data,
