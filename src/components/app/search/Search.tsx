@@ -23,6 +23,7 @@ import ViewList from '@/components/app/search/ViewList';
 import { findAncestors } from '@/components/chat/lib/views';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
+import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
 import { preventTooltipOnFocus, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, createHotKeyLabel, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -178,16 +179,10 @@ export function Search() {
             aria-label={t('search.sidebarSearchIcon')}
             aria-haspopup='dialog'
             onClick={() => setOpen(true)}
-            className='flex h-9 w-full items-center gap-2 rounded-[10px] border border-border-primary bg-surface-primary px-2.5 text-sm text-text-primary hover:border-border-primary-hover active:bg-surface-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-theme-thick'
+            className={dropdownMenuItemVariants({ className: 'w-full' })}
           >
-            <SearchIcon className='h-5 w-5 shrink-0 text-icon-secondary' />
-            <span className='truncate'>{t('button.search')}</span>
-            <kbd
-              aria-hidden='true'
-              className='ml-auto hidden shrink-0 rounded-100 border border-border-primary bg-surface-container-layer-00 px-1.5 py-px font-sans text-[11px] font-medium leading-4 text-text-secondary lg:block'
-            >
-              {createHotKeyLabel(HOT_KEY_NAME.SEARCH)}
-            </kbd>
+            <SearchIcon />
+            {t('button.search')}
           </button>
         </TooltipTrigger>
         <TooltipContent side='right'>

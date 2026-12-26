@@ -46,12 +46,16 @@ function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWi
       onScroll={handleOnScroll}
     >
       <div className={'flex w-full flex-1 flex-col gap-1'}>
-        <div
-          className='sticky top-12 z-[1] flex flex-col gap-1.5 border-b border-transparent bg-surface-container-layer-00 px-3 pb-3 pt-1'
-          style={{ borderColor: scrolled ? 'var(--border-primary)' : undefined }}
-        >
+        <div className='sticky top-12 z-[1] mx-1 bg-surface-container-layer-00'>
           <Search />
-          {role !== Role.Guest && <NewPage />}
+          {role !== Role.Guest && (
+            <div
+              className='flex w-full border-b border-transparent pb-3'
+              style={{ borderColor: scrolled ? 'var(--border-primary)' : undefined }}
+            >
+              <NewPage />
+            </div>
+          )}
         </div>
 
         <Outline width={drawerWidth} />
