@@ -5,7 +5,7 @@
  */
 
 import type { Op } from 'quill-delta';
-import { Editor, Element, Path, Range, Text, Transforms } from 'slate';
+import { Editor, Element, Path, Point, Range, Text, Transforms } from 'slate';
 import * as Y from 'yjs';
 
 import {
@@ -36,7 +36,7 @@ import { slateNodeToDeltaInsert } from './convert';
 import { deleteSlateRangeInBlock } from './editor';
 import { promoteLegacyText } from './promoteLegacyText';
 import { remapColumnAttributes, remapRowAttributes } from './simple-table-attributes';
-import { exceedsTablePasteLimit } from './simple-table-range';
+import { exceedsTablePasteLimit, mergedTextRanges } from './simple-table-range';
 import {
   copyBlockText,
   createBlock,
@@ -45,8 +45,10 @@ import {
   executeOperations,
   generateBlockId,
   getBlock,
+  getBlockIndex,
   getChildrenArray,
   getDocument,
+  getParent,
   getText,
   stripInlineCommentIdsFromDelta,
   updateBlockParent,
@@ -1063,6 +1065,8 @@ function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string | 
     ? getText(first.get(YjsEditorKey.block_external_id), root) : undefined;
 
   for (const id of children.slice(text ? 1 : 0)) deleteBlock(root, id);
+  // The lines below a paragraph can be nested in it.
+  if (first && text) getChildBlocks(root, first).forEach(nested => deleteBlock(root, nested.get(YjsEditorKey.block_id)));
   if (!text) {
     const paragraph = createBlock(root, {ty: BlockType.Paragraph, data: {}});
 
@@ -1139,9 +1143,20 @@ export function replaceTableCells(editor: YjsEditor, ids: string[], text: string
   }], 'replaceTableCells');
 }
 
-// Each range lies in one member of a merged cell. What remains of two members is never joined.
-export function removeMergedText(editor: YjsEditor, ranges: Range[]) {
-  if (editor.readOnly) return;
+/**
+ * Removes the selected text of a merged cell and puts the caret where that text started. What remains of two members
+ * is never joined. A paste passes the cells that it writes as `write`, so that both are one undo step.
+ */
+export function removeMergedText(editor: YjsEditor, write?: () => void): boolean {
+  const { selection } = editor;
+  const ranges = mergedTextRanges(editor);
+
+  if (!selection || !ranges) return false;
+  if (editor.readOnly) return true;
+  // There is no line left when somebody else has emptied the selected ones.
+  const first = ranges[0]?.anchor ?? Range.start(selection);
+  const firstCell = Editor.above(editor, { at: first, match: isSimpleTableCellNode })?.[1] ?? [];
+
   editor.flushLocalChanges();
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
   const root = editor.sharedRoot;
@@ -1168,8 +1183,23 @@ export function removeMergedText(editor: YjsEditor, ranges: Range[]) {
     });
 
     for (const [block, at] of Array.from(blocks)) {
-      if (!Path.isAncestor(at, edge.path) || isEmbedBlockTypes(block.type as BlockType)) {
-        operations.push(() => deleteBlock(root, block.blockId as string));
+      const id = block.blockId as string;
+      // Between a block and its caret is a text element, but not in an image.
+      const isImage = Path.equals(at, Path.parent(edge.path));
+
+      if (isImage || !Path.isAncestor(at, edge.path)) {
+        operations.push(() => {
+          const parent = getParent(id, root);
+
+          // An empty line takes the place of an image where the selection starts, so that the caret has a line.
+          if (parent && isImage && !fromStart) {
+            const line = createBlock(root, { ty: BlockType.Paragraph, data: {} });
+
+            updateBlockParent(root, line, parent, getBlockIndex(id, root));
+          }
+
+          deleteBlock(root, id);
+        });
         continue;
       }
 
@@ -1178,12 +1208,17 @@ export function removeMergedText(editor: YjsEditor, ranges: Range[]) {
         Range.intersection(range, Editor.range(editor, [...at, 0]));
 
       if (!selected || Range.isCollapsed(selected)) continue;
-      if (text.textId === block.blockId) promoteLegacyText(root, block.blockId as string, block.data as BlockData);
+      if (text.textId === id) promoteLegacyText(root, id, block.data as BlockData);
       operations.push(() => deleteSlateRangeInBlock(root, editor, block, selected));
     }
   }
 
+  if (write) operations.push(write);
   executeOperations(root, operations, 'removeMergedText');
+  // Nothing is left behind the start of the selection in its line. Somebody else can have emptied that line before.
+  Transforms.select(editor, Point.equals(first, Range.start(selection))
+    ? Editor.end(editor, firstCell) : Editor.start(editor, firstCell));
+  return true;
 }
 
 export function pasteTableCells(
@@ -1223,9 +1258,8 @@ export function pasteTableCells(
     if (height > rows.length || rows.some(needsPadding)) return 'too-large';
   }
 
-  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-  executeOperations(root, [() => {
-    // Grow and fill in one transaction so replicas and Undo see a complete rectangle.
+  // Grow and fill in one transaction so replicas and Undo see a complete rectangle.
+  const write = () => {
     const targets = rows.map(entry => entry.block);
     const writes = new Map<YBlock, string | Text[]>();
 
@@ -1251,7 +1285,13 @@ export function pasteTableCells(
       });
     });
     writeTableValues(root, [table], writes);
-  }], 'pasteTableCells');
+  };
+
+  if (replaceFirst || !removeMergedText(editor, write)) {
+    if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+    executeOperations(root, [write], 'pasteTableCells');
+  }
+
   // A normal paste into an editing cell inserts at its caret.
   if (!replaceFirst) {
     const first = values[0][0];

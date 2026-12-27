@@ -279,6 +279,27 @@ describe('arrow keys in a cell with nested lines', () => {
     await press('ArrowUp', 38);
     expect(text()).toBe('Toggle');
   });
+
+  // Arrow Right at the end of a collapsed toggle puts the caret of the editor into the hidden text.
+  test.each<[string, number, 'Up' | 'Down', string]>([
+    ['a cell', 2, 'Down', 'Below'],
+    ['a cell', 5, 'Up', 'Above'],
+    ['a line of a merged cell', 1, 'Down', 'C'],
+    ['a line of a merged cell', 3, 'Up', 'B'],
+  ])('a collapsed toggle that is %s (%i): after Arrow Right, Arrow %s goes to %s', async (_, index, key, to) => {
+    const { editor } = renderMergedTable(['A', 'B', 'Above', 'C', 'D', 'Below'], 0, { [index]: collapsed });
+    const text = () => (Node.get(editor, editor.selection!.anchor.path) as Text).text;
+
+    await act(async () => {
+      Transforms.select(editor, { path: pathOf(editor, 'Toggle'), offset: 'Toggle'.length });
+      Transforms.move(editor);
+    });
+    expect(text()).toBe('hidden');
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Arrow' + key, which: key === 'Up' ? 38 : 40 });
+    });
+    expect(text()).toBe(to);
+  });
 });
 
 test('the table lets Shift+Right extend from the native Home position', async () => {

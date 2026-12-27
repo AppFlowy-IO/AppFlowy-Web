@@ -530,6 +530,22 @@ describe.each(['row', 'column'])('merged %s edits', axis => {
     expect(mergedTableCells(table()).size).toBe(6);
   });
 
+  test('duplicate adds no second copy of an indented line in a merged cell', () => {
+    const { editor, id, ids, table, sync, replica, doc } = merged();
+    const { childrenMap } = getTestingDocData(doc);
+
+    doc.transact(() => slateContentInsertToYData(childrenMap.get(ids()[0][0]).get(0), 0, [{
+      type: BlockType.Paragraph, data: {}, children: [{ type: YjsEditorKey.text, children: [{ text: ' indented' }] }],
+    } as Element], doc));
+    expect(Node.string(table())).toBe('0 indented123');
+    duplicate(editor, id, 0);
+    sync();
+    for (const source of [editor, replica]) {
+      expect(mergedTableCells(table(source)).size).toBe(6);
+      expect(Node.string(table(source))).toBe('0 indented123');
+    }
+  });
+
   test('duplicates complete merges independently and cleans stale groups without hiding new edits', () => {
     const { editor, id, table, ids } = merged();
 
