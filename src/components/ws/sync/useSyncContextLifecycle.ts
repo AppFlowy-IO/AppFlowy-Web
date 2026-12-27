@@ -196,7 +196,12 @@ export function useSyncContextLifecycle(
 
         // Different doc instance - clean up old context and register new one
         Log.debug(`Replacing stale sync context for objectId ${context.doc.guid} (different doc instance)`);
+        const ownerCount = refs.contextRefCounts.current.get(context.doc.guid);
+
         unregisterSyncContext(context.doc.guid);
+        // The owners of the old doc release it by its id later. Without their count, that would end the sync of the
+        // new doc while its page is open.
+        if (ownerCount) refs.contextRefCounts.current.set(context.doc.guid, ownerCount);
       }
 
       Log.debug(`Registering sync context for objectId ${context.doc.guid} with collabType ${context.collabType}`);
