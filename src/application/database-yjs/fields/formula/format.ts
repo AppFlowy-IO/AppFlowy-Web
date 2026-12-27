@@ -43,6 +43,7 @@ export function formatFormulaValue(value: FormulaValue, options: FormulaFormatOp
   switch (value.type) {
     case 'empty':
       return '';
+    case 'page':
     case 'text':
       return value.value;
     case 'number':

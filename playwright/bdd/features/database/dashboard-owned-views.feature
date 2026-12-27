@@ -210,7 +210,8 @@ Feature: Dashboard-owned widget views
     And a "Tasks" database with a "Grid" view
     And the user creates a new "Board" view of "Projects" from the widget picker
     And the user adds the "Grid" view of "Tasks" from the widget picker
+    Then the view of widget 2 belongs to the dashboard
     When the user duplicates the "Projects" database page from the sidebar
     Then the copied dashboard's "Board" widget shows a view of the copied database
-    And the copied dashboard's "Grid" widget owns another copy of the "Grid" view of "Tasks"
+    And the sidebar copy's "Grid" widget keeps the original dashboard's "Grid" view of "Tasks"
     And the copied "Board" view is not a tab of the copied database

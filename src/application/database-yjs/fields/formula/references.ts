@@ -5,7 +5,9 @@ import { YDatabaseField, YDatabaseFields, YjsDatabaseKey } from '@/application/t
 import { collectPropRefs, formulaUsesClock } from './ast';
 import { compileFormula } from './compile';
 import { parseFormulaTypeOption } from './parse';
-import { FormulaFieldSchema, resolveFormulaField, stringifyFormulaConfig } from './schema';
+import { FormulaFieldSchema, formulaSchemaSignature, resolveFormulaField, stringifyFormulaConfig } from './schema';
+
+import type { FormulaRelatedContext } from './cell-values';
 
 /** Fields whose formula values come from outside the row document. */
 export interface FormulaExternalReferences {
@@ -13,6 +15,8 @@ export interface FormulaExternalReferences {
   clock?: boolean;
   /** Person, Created by or Last edited by: names come from the workspace members. */
   people: boolean;
+  /** Recompile as related schemas arrive to discover the next hop of a nested read. */
+  pages?: { expression: string; schema: FormulaFieldSchema[]; ownerId?: string }[];
   /** Relation fields: titles come from the related database. */
   relations: FormulaFieldSchema[];
   /** Rollup fields: values are computed from related rows. */
@@ -35,17 +39,22 @@ export function collectExpressionExternalReferences(
 ): FormulaExternalReferences {
   let people = false;
   let clock = false;
+  let readsPages = false;
   const relations = new Map<string, FormulaFieldSchema>();
   const rollups = new Map<string, FormulaFieldSchema>();
   const visited = new Set<string>(ownerId ? [ownerId] : []);
-  const pending: Array<{ source: string; fieldId?: string } | { ref: string }> = [{ source: expression, fieldId: ownerId }];
+  const pending: Array<{ source: string; fieldId?: string } | { ref: string }> = [
+    { source: expression, fieldId: ownerId },
+  ];
 
   while (pending.length > 0) {
     const next = pending.pop()!;
 
     if ('source' in next) {
       // Compiles are cached, and evaluation compiles the same expression anyway.
-      const { ast } = compileFormula(next.source, schema, next.fieldId);
+      const { ast, relatedAccesses } = compileFormula(next.source, schema, next.fieldId);
+
+      readsPages ||= Boolean(relatedAccesses?.size);
 
       // Invalid formulas retain discoverable references (for example a cycle
       // reading a Person). Both AST and field traversals are iterative.
@@ -78,7 +87,13 @@ export function collectExpressionExternalReferences(
   }
 
   if (!clock && !people && relations.size === 0 && rollups.size === 0) return NO_EXTERNAL_REFERENCES;
-  return { clock, people, relations: Array.from(relations.values()), rollups: Array.from(rollups.values()) };
+  return {
+    clock,
+    people,
+    relations: Array.from(relations.values()),
+    rollups: Array.from(rollups.values()),
+    ...(readsPages && { pages: [{ expression, schema, ownerId }] }),
+  };
 }
 
 /** `collectExpressionExternalReferences` for a formula field's saved expression. */
@@ -95,8 +110,15 @@ export function collectFormulaExternalReferences(
   );
 }
 
-/** Identity includes configuration: an unchanged field id can read different data. */
-export function formulaExternalReferencesKey(references: FormulaExternalReferences): string {
+/**
+ * Identity includes configuration: an unchanged field id can read different data.
+ * For editor drafts, compare both expressions against the same live schemas.
+ * This discovers nested reads without treating literal edits as new subscriptions.
+ */
+export function formulaExternalReferencesKey(
+  references: FormulaExternalReferences,
+  context?: FormulaRelatedContext
+): string {
   if (references === NO_EXTERNAL_REFERENCES) return '';
   const fieldKey = (entry: FormulaFieldSchema) => {
     const relationId =
@@ -111,5 +133,16 @@ export function formulaExternalReferencesKey(references: FormulaExternalReferenc
     references.people,
     references.relations.map(fieldKey),
     references.rollups.map(fieldKey),
+    references.pages?.map(({ expression, schema, ownerId }) => {
+      const compiled = context && compileFormula(expression, schema, ownerId, undefined, context);
+      const reads = compiled?.relatedAccesses
+        ? [
+            Array.from(compiled.relatedAccesses, ([id, refs]) => [id, [...refs]]),
+            Array.from(compiled.relatedPaths ?? [], ([path, refs]) => [path, [...refs]]),
+          ]
+        : expression;
+
+      return [reads, ownerId, formulaSchemaSignature(schema)];
+    }),
   ]);
 }
