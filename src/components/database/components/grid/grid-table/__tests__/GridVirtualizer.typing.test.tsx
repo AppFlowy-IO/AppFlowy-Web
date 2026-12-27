@@ -120,11 +120,11 @@ function createGrid({
     rowOrdersStore: createRowOrdersStore(),
   };
 
-  render(
+  const grid = (canWrite: boolean) => (
     <AFConfigContext.Provider
       value={{ isAuthenticated: true, updateCurrentUser: async () => undefined, openLoginModal: () => undefined }}
     >
-      <DatabaseContext.Provider value={context}>
+      <DatabaseContext.Provider value={{ ...context, readOnly: !canWrite, canWrite }}>
         <div className='appflowy-scroll-container' style={{ overflowY: 'auto', borderWidth: 0 }}>
           <GridGroupingProvider>
             <Grid />
@@ -133,8 +133,10 @@ function createGrid({
       </DatabaseContext.Provider>
     </AFConfigContext.Provider>
   );
+  const { rerender } = render(grid(true));
 
   return {
+    setCanWrite: (canWrite: boolean) => rerender(grid(canWrite)),
     stored: (rowId: string, fieldId: FieldId) => {
       const row = rowMap[rowId].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
       const cells = row.get(YjsDatabaseKey.cells) as Y.Map<Y.Map<unknown>>;
@@ -231,6 +233,23 @@ it.each([
 
   while (queryCell('row-1', fieldId)) await wait(20);
   expect(queryCell('row-2', fieldId)).toBeInTheDocument();
+  expect(stored('row-1', fieldId)).toBe(text);
+});
+
+it.each([
+  { fieldId: 'cost', text: '25' },
+  { fieldId: 'link', text: 'appflowy.com' },
+] as const)('keeps the $fieldId that is being typed while the access is checked again', async ({ fieldId, text }) => {
+  const { setCanWrite, stored } = createGrid({ rowCount: 5 });
+  const isOpen = () => queryCell('row-1', fieldId)?.contains(document.activeElement);
+
+  fireEvent.click(await findCell('row-1', fieldId));
+  type(text);
+  setCanWrite(false);
+  expect(isOpen()).toBe(false);
+  setCanWrite(true);
+  expect(isOpen()).toBe(true);
+  expect(document.activeElement).toHaveValue(text);
   expect(stored('row-1', fieldId)).toBe(text);
 });
 
