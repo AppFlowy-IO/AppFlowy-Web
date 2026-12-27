@@ -6,6 +6,8 @@ A full Web selection writes a URI-encoded, base64 Slate fragment on the HTML tab
 
 A paste into existing cells transfers content. The destination owns its headers, widths, colors, alignment and cell identities. Extra rows and columns are appended when needed. A full table pasted outside a grid keeps source styling.
 
+When pasting into an existing grid, Web checks the combined dimensions of all pasted tables and any growth of the destination. The limits are 1,000 rows, 1,000 columns and 10,000 cells. An oversized paste leaves the document unchanged and consumes the clipboard event, including any TSV fallback.
+
 ## Regression mapping
 
 | Flutter | Web | What to verify |
@@ -22,7 +24,7 @@ These checks cover the two clipboard formats and local persistence. They do not 
 
 The table keeps every row, cell and cell ID. Each member stores a table-local string `merge_id`. The top-left cell also stores positive integer `row_span` and `column_span`. The numbers include the anchor itself. For example, a two-column header has a row span of 1 and a column span of 2.
 
-Merge appends nonempty cells as paragraphs in row order. It preserves inline formatting and skips empty placeholders. Covered cells retain their own layout and one empty paragraph. Unmerge removes the three attributes and leaves the combined paragraphs in the anchor. Undo restores the original content distribution.
+Merge appends nonempty cells as paragraphs in row order. It preserves inline formatting, including legacy paragraphs stored in `data.delta`, and skips empty placeholders. Covered cells retain their own layout and one empty paragraph. Unmerge removes the three attributes and leaves the combined paragraphs in the anchor. Undo restores the original content distribution.
 
 Both readers verify the full rectangle and check that every covered cell is empty before hiding it. If the dimensions or membership no longer match, or a covered cell has been edited, render the individual cells. Unmerge can remove stale membership. This is a display safeguard. Concurrent structural changes still need independent conflict tests.
 
@@ -37,7 +39,9 @@ The return fixture is `desktop-merged-table.json`. The original Web fragment is 
 ## Structural edits inside a merge
 
 - Inserting strictly inside a span extends it. Inserting at an outer edge leaves it unchanged.
-- Deleting one axis reduces the corresponding span. If the top-left member disappears, the first surviving cell takes its rich blocks and keeps its own cell ID. A single remaining cell becomes ordinary. Removing the entire region deletes its contents.
+- Deleting a covered row or column reduces the corresponding span. A single remaining cell becomes ordinary. Removing the entire region deletes its contents.
+- In an isolated Web draft, deleting the anchor row or column moves its rich blocks into the first surviving cell and preserves that cell's ID. In a document that can sync, Web disables deletion when it would require that move. Concurrent row and column deletions could otherwise erase both copies. Unmerge first and move any content you want to keep out of the row or column before deleting it.
+- Clearing contents keeps the original cell IDs, styles and merge. Clearing a covered row or column leaves the anchor's text intact.
 - Duplicating an axis containing a whole merge creates a fresh group. Duplicating a slice extends the existing group with empty members and copies unmerged neighbors normally.
 - An edit that breaks a rectangle removes its merge fields. New content in covered cells stays visible. Validation alone does not write to the document.
 

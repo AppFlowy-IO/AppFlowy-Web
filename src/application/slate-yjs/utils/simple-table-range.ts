@@ -4,6 +4,12 @@ import { BlockType } from '@/application/types';
 
 export type TableCell = { node: Element; path: Path };
 
+export const MAX_TABLE_PASTE_DIMENSION = 1000;
+
+export function exceedsTablePasteLimit(width: number, height: number) {
+  return width > MAX_TABLE_PASTE_DIMENSION || height > MAX_TABLE_PASTE_DIMENSION || width * height > 10000;
+}
+
 /** A drag spanning cells is rectangular, even though the browser's DOM Range is linear. */
 export function tableRange(editor: Editor, range = editor.selection, includeSingle = false): TableCell[][] | undefined {
   if (!range || (!includeSingle && Range.isCollapsed(range))) return;

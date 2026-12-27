@@ -20,6 +20,7 @@ import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { tableTextRuns } from '@/components/editor/clipboard/table-fragment';
+import { visibleTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 import type { PasteAsMenuPayload } from '@/components/editor/components/panels/paste-as-panel/constants';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
@@ -96,7 +97,17 @@ export const withPasted = (editor: ReactEditor) => {
           if (!cellId) return false;
           const handled = pasteTableCells(editor as YjsEditor, cellId, rows, !!anchor);
 
-          if (handled && anchor) Transforms.select(editor, Editor.end(editor, anchor.path));
+          if (handled === 'too-large') {
+            notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+            return true;
+          }
+
+          if (handled && range) {
+            const first = visibleTableCells(editor, range)[0];
+
+            if (first) Transforms.select(editor, Editor.end(editor, first.path));
+          }
+
           return handled;
         }
 

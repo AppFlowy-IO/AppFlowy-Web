@@ -2924,6 +2924,7 @@
           "headerRow": "Header row",
           "mergeCells": "Merge cells",
           "unmergeCells": "Unmerge cells",
+          "unmergeBeforeDelete": "Unmerge cells and move any text you want to keep before deleting.",
           "clearContents": "Clear contents",
           "setToPageWidth": "Set to page width",
           "distributeColumnsWidth": "Distribute columns evenly",

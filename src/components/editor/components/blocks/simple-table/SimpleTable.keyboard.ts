@@ -116,7 +116,16 @@ export function getCellAt(editor: Editor, tableEntry: NodeEntry<Element>, rowInd
 // Slate replaces its Range on every caret move inside the same anchor.
 const entryRows = new WeakMap<Editor, { anchor: string; row: number }>();
 
-export function resetTableEntry(editor: Editor) {
+export function resetTableEntry(editor: Editor, target?: EventTarget | null) {
+  const entry = entryRows.get(editor);
+
+  if (!entry) return;
+  if (target instanceof HTMLElement) {
+    const cell = findTableCell(editor);
+
+    if (cell?.[0].blockId === entry.anchor && ReactEditor.toDOMNode(editor, cell[0]).contains(target)) return;
+  }
+
   entryRows.delete(editor);
 }
 

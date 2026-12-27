@@ -431,23 +431,24 @@ test('oversized spans reject the entire paste including TSV fallback', async ({ 
   await cell(page, 0, 0).locator('[data-slate-string]').click();
   await expect(cell(page, 0, 0)).toHaveClass(/simple-table-cell-selected/);
   await page.keyboard.press('Home');
-  const paste = async (count: number) => {
-    await page.evaluate((rows) => {
-      const row = '<tr><td colspan="100">A</td><td>Z</td></tr>';
-      const html = '<table>' + row.repeat(rows) + '</table>';
-
+  const row = '<tr><td colspan="100">A</td><td>Z</td></tr>';
+  const paste = async (html: string) => {
+    await page.evaluate((html) => {
       return navigator.clipboard.write([new ClipboardItem({
         'text/html': new Blob([html], { type: 'text/html' }),
         'text/plain': new Blob(['A\tZ'], { type: 'text/plain' }),
       })]);
-    }, count);
+    }, html);
     await page.keyboard.press('ControlOrMeta+v');
   };
 
-  await paste(101);
+  await paste('<table>' + row.repeat(101) + '</table>');
+  await check(page, initial);
+  // Each table fits individually, but the combined rectangle exceeds 10,000 cells.
+  await paste('<table>' + row + '</table><table>' + '<tr><td>B</td></tr>'.repeat(100) + '</table>');
   await check(page, initial);
   // A supported span at the same caret must land in column 101.
-  await paste(1);
+  await paste('<table>' + row + '</table>');
   await expect(cell(page, 0, 100)).toHaveText('Z');
   await expect(cell(page, 0, 0)).toHaveText('AAlpha');
   await undo(page);
@@ -794,10 +795,42 @@ test.describe('table interactions', () => {
       await drag(page, [1, 0], [2, 3]);
       await open(page, 'Cell', 2, 3);
       await expect(table(page).locator('.range-cell')).toHaveCount(8);
+      await expect.poll(() => cell(page, 1, 1).evaluate(td => getComputedStyle(td, '::after').borderBottomWidth))
+        .toBe('2px');
       await expect(button(page, 'Merge cells')).toHaveCount(0);
       await button(page, 'Clear contents').click();
       await check(page, [rows[0], ['', '', '', ''], ['', '', '', ''], rows[3]]);
       await expect(cell(page, 1, 1)).toHaveAttribute('rowspan', '2');
+    });
+
+    for (const edit of ['Delete', 'typing', 'paste']) {
+      test('a clipped rectangle focuses its first visible cell after ' + edit, async ({ page }) => {
+        await drag(page, [1, 3], [3, 2]);
+        await expect(cell(page, 3, 2)).toHaveClass(/range-cell/);
+        if (edit === 'paste') {
+          // The first value lands in a covered slot and must stay blank.
+          await page.evaluate(() => navigator.clipboard.writeText('\tA'));
+          await page.keyboard.press('ControlOrMeta+v');
+        } else if (edit === 'typing') {
+          await page.keyboard.type('A');
+        } else {
+          await page.keyboard.press('Delete');
+        }
+
+        await expect(cell(page, 1, 3)).toHaveClass(/simple-table-cell-selected/);
+        await expect.poll(() => cell(page, 1, 3).evaluate(td => td.contains(window.getSelection()?.anchorNode ?? null)))
+          .toBe(true);
+        await page.keyboard.type('Z');
+        await expect(cell(page, 1, 3)).toHaveText(edit === 'Delete' ? 'Z' : 'AZ');
+        await expect(cell(page, 1, 1)).toHaveAttribute('colspan', '2');
+        await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveText(['Echo', 'Fox', 'Hat', 'Ink']);
+      });
+    }
+
+    test('a merged cell paints the right edge of a selection spanning its columns', async ({ page }) => {
+      await drag(page, [0, 0], [3, 2]);
+      await expect.poll(() => cell(page, 1, 1).evaluate(td => getComputedStyle(td, '::after').borderRightWidth))
+        .toBe('2px');
     });
 
     test('arrows enter all merge edges and Tab continues along the entry row', async ({ page }) => {
@@ -825,6 +858,8 @@ test.describe('table interactions', () => {
       await caretIn(2, 0);
       await page.keyboard.press('Tab');
       await caretIn(1, 1);
+      await cell(page, 1, 1).locator('[data-slate-string]').last().click();
+      await caretIn(1, 1);
       await page.keyboard.press('Tab');
       await caretIn(2, 3);
       await page.keyboard.press('Tab');
@@ -837,18 +872,43 @@ test.describe('table interactions', () => {
       await caretIn(3, 1);
     });
 
-    test('column outline matches the single column deleted from a merged cell', async ({ page }) => {
-      const bounds = await cell(page, 0, 1).boundingBox();
+    for (const axis of ['Row', 'Column']) {
+      test('shared ' + axis + ' actions protect the anchor and clear covered cells in place', async ({ page }) => {
+        const row = axis === 'Row';
+        const ids = () => table(page).locator('td').evaluateAll(tds => tds.map(td => td.dataset.blockCell));
+        const before = await ids();
 
-      await open(page, 'Column', 1, 1);
-      const outline = table(page).locator('.simple-table-menu-selection.column');
+        await open(page, axis, 1, 1);
+        await expect(button(page, 'Delete')).toBeDisabled();
+        await expect(page.getByText('Unmerge cells and move any text you want to keep before deleting.')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await open(page, axis, row ? 2 : 0, row ? 0 : 2);
+        await expect(button(page, 'Delete')).toBeEnabled();
+        await button(page, 'Clear contents').click();
+        await expect(cell(page, row ? 2 : 0, row ? 0 : 2).locator('[data-slate-string]')).toHaveCount(0);
+        await expect(cell(page, 1, 1)).toHaveAttribute('rowspan', '2');
+        await expect(cell(page, 1, 1)).toHaveAttribute('colspan', '2');
+        expect(await ids()).toEqual(before);
+        await undo(page);
+        await expect(cell(page, row ? 2 : 0, row ? 0 : 2)).toHaveText(row ? 'Golf' : 'Gamma');
+      });
+    }
 
-      await expect.poll(async () => (await outline.boundingBox())?.width).toBe(bounds?.width);
-      await expect.poll(async () => (await outline.boundingBox())?.x).toBeCloseTo(bounds!.x, 0);
-      await button(page, 'Delete').click();
-      await expect(table(page).locator('tr').first().locator('td')).toHaveText(['Alpha', 'Gamma', 'Right0']);
-      await undo(page);
-      await expect(cell(page, 1, 1)).toHaveAttribute('colspan', '2');
+    test.describe('isolated draft', () => {
+      test.use({ isolatedDraft: true });
+      test('column outline matches the single column deleted from a merged cell', async ({ page }) => {
+        const bounds = await cell(page, 0, 1).boundingBox();
+
+        await open(page, 'Column', 1, 1);
+        const outline = table(page).locator('.simple-table-menu-selection.column');
+
+        await expect.poll(async () => (await outline.boundingBox())?.width).toBe(bounds?.width);
+        await expect.poll(async () => (await outline.boundingBox())?.x).toBeCloseTo(bounds!.x, 0);
+        await button(page, 'Delete').click();
+        await expect(table(page).locator('tr').first().locator('td')).toHaveText(['Alpha', 'Gamma', 'Right0']);
+        await undo(page);
+        await expect(cell(page, 1, 1)).toHaveAttribute('colspan', '2');
+      });
     });
   });
 
@@ -886,13 +946,14 @@ test.describe('table interactions', () => {
     });
   }
 
-  test.describe('structural merge', () => {
-    test.use({ grid: { rows: initial, styled: true } });
+  for (const operation of ['Delete', 'Duplicate', 'Insert']) {
+    test.describe('structural merge', () => {
+      test.use({ grid: { rows: initial, styled: true }, isolatedDraft: operation === 'Delete' });
 
-    for (const axis of ['Row', 'Column']) {
-      const row = axis === 'Row';
+      for (const axis of ['Row', 'Column']) {
+        const row = axis === 'Row';
+        const action = operation === 'Insert' ? (row ? 'Insert below' : 'Insert right') : operation;
 
-      for (const action of ['Delete', 'Duplicate', row ? 'Insert below' : 'Insert right']) {
         test(axis + ' ' + action + ' preserves merged content through history and reload', async ({ page }) => {
           const anchor = cell(page, 0, 0);
           const size = action === 'Delete' ? 1 : 3;
@@ -926,8 +987,8 @@ test.describe('table interactions', () => {
           await verify(size);
         });
       }
-    }
-  });
+    });
+  }
 
   for (const [r, c] of [[0, 1], [1, 0]]) {
     test('merge cells along one axis ending at ' + r + ',' + c, async ({ page }) => {

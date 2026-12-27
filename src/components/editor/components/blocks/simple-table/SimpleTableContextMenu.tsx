@@ -5,7 +5,14 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { alignTableAxis, canReorderTable, mergeTableCells, replaceTableCells, unmergeTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
+import {
+  alignTableAxis,
+  canReorderTable,
+  mergeTableCells,
+  replaceTableCells,
+  requiresUnmergeForDeletion,
+  unmergeTableCells,
+} from '@/application/slate-yjs/utils/simple-table-operations';
 import { AlignType } from '@/application/types';
 import { ReactComponent as More } from '@/assets/icons/more.svg';
 import { Button } from '@/components/ui/button';
@@ -128,6 +135,20 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
       : undefined;
 
   if (axis === 'cell' && !cell) return null;
+  let requiresUnmerge = false;
+
+  if (open && axis !== 'cell' && context.spans) {
+    for (const [cellId, span] of context.spans) {
+      if (cellId !== span.anchor) continue;
+      const position = context.cellPositionById.get(cellId);
+
+      if ((row ? position?.row : position?.col) === index && requiresUnmergeForDeletion(editor, axis, span)) {
+        requiresUnmerge = true;
+        break;
+      }
+    }
+  }
+
   const target = row ? { row: index } : cell ? { row: index, column } : { column: index };
   const header = row ? 'enable_header_row' : 'enable_header_column';
   const colorKey = row ? 'row_colors' : 'column_colors';
@@ -340,8 +361,13 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
               row ? icons.deleteRow : icons.deleteColumn,
               () => remove(editor, id, index),
               true,
-              (row ? rowCount : columnCount) <= 1
+              requiresUnmerge || (row ? rowCount : columnCount) <= 1
             )}
+          {requiresUnmerge && (
+            <p className='px-2 py-1 text-xs text-text-secondary'>
+              {label('unmergeBeforeDelete', 'Unmerge cells and move any text you want to keep before deleting.')}
+            </p>
+          )}
         </PopoverContent>
       </Popover>
     </>

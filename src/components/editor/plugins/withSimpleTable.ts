@@ -10,7 +10,7 @@ import { BlockType } from '@/application/types';
 import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
-import { mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
+import { mergedTableCells, visibleTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 const CELL_MARK_TAGS = [
@@ -79,11 +79,13 @@ export const withSimpleTable = (editor: ReactEditor) => {
 
     if (!rows) return false;
     if (e.readOnly) return true;
-    const first = rows[0][0];
+    const cells = visibleTableCells(editor, rows);
+    const first = cells[0];
 
+    if (!first) return true;
     replaceTableCells(
       e,
-      rows.flat().map(({ node }) => node.blockId as string),
+      cells.map(({ node }) => node.blockId as string),
       text
     );
     if (Node.has(editor, first.path)) Transforms.select(editor, Editor.end(editor, first.path));

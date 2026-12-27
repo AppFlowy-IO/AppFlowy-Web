@@ -1,6 +1,6 @@
 import { type Editor, Element, Node } from 'slate';
 
-import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { type TableCell, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
 import type { SimpleTableCellBlockNode, SimpleTableNode, SimpleTableRowNode } from '@/components/editor/editor.type';
 
@@ -8,12 +8,20 @@ import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.util
 
 export type TableSpan = { anchor: string; anchorRow: number; anchorCol: number; rows: number; columns: number };
 
-function blank(cell: SimpleTableCellBlockNode) {
-  const blocks = cell.children.filter(child => Element.isElement(child) && child.type !== YjsEditorKey.text);
+// An edit creates a new table and row, but leaves unaffected cell objects intact.
+const blankCells = new WeakMap<SimpleTableCellBlockNode, boolean>();
 
-  return blocks.length === 1 && Element.isElement(blocks[0]) && blocks[0].type === BlockType.Paragraph &&
+function blank(cell: SimpleTableCellBlockNode) {
+  const cached = blankCells.get(cell);
+
+  if (cached !== undefined) return cached;
+  const blocks = cell.children.filter(child => Element.isElement(child) && child.type !== YjsEditorKey.text);
+  const empty = blocks.length === 1 && Element.isElement(blocks[0]) && blocks[0].type === BlockType.Paragraph &&
     blocks[0].children.every(child => Element.isElement(child) && child.type === YjsEditorKey.text) &&
     Node.string(blocks[0]) === '';
+
+  blankCells.set(cell, empty);
+  return empty;
 }
 
 // Slate replaces edited nodes along the path to the root. Cache by immutable
@@ -77,6 +85,21 @@ export function mergedTableCells(table: SimpleTableNode) {
 
   tableSpans.set(table, spans);
   return spans;
+}
+
+// A reverse drag can start its rectangle on a covered slot whose anchor is
+// outside the selection. Never redirect an edit into that unselected anchor.
+export function visibleTableCells(editor: Editor, rows: TableCell[][]) {
+  const table = Node.get(editor, rows[0][0].path.slice(0, -2)) as SimpleTableNode;
+  const spans = mergedTableCells(table);
+  const cells = rows.flat();
+
+  if (!spans.size) return cells;
+  return cells.filter(({ node }) => {
+    const span = node.blockId && spans.get(node.blockId);
+
+    return !span || span.anchor === node.blockId;
+  });
 }
 
 export function selectedCellIds(editor: Editor, target: string) {

@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
 
+import { exceedsTablePasteLimit, MAX_TABLE_PASTE_DIMENSION } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockData, BlockType } from '@/application/types';
 
 import { extractInlineContentFromHAST } from './inline-converters';
@@ -53,7 +54,7 @@ function tableCell(data: BlockData, element?: HastElement): ParsedBlock {
 // document importer and paste into an existing grid use this logical grid.
 function appendRows(rows: ParsedBlock[], size: { width: number; height: number }, group: HastElement[], header: boolean) {
   size.height += group.length;
-  if (size.height > 1000 || size.width * size.height > 10000) throw new TablePasteLimitError();
+  if (exceedsTablePasteLimit(size.width, size.height)) throw new TablePasteLimitError();
   const grid = group.map(() => [] as ParsedBlock[]);
 
   group.forEach((row, y) => {
@@ -70,7 +71,10 @@ function appendRows(rows: ParsedBlock[], size: { width: number; height: number }
 
       // Never shrink a span to fit the budget. That shifts later values into unrelated cells.
       size.width = Math.max(size.width, x + w);
-      if (width > 1000 || size.width > 1000 || size.width * size.height > 10000) throw new TablePasteLimitError();
+      if (width > MAX_TABLE_PASTE_DIMENSION || exceedsTablePasteLimit(size.width, size.height)) {
+        throw new TablePasteLimitError();
+      }
+
       if (h * w > 1 && !grid[y].slice(x, x + w).some(Boolean)) {
         const merge_id = nanoid(8);
 

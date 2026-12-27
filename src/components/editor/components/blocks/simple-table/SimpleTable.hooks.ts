@@ -15,6 +15,7 @@ import {
   handleTab,
   resetTableEntry,
 } from './SimpleTable.keyboard';
+import { mergedTableCells } from './SimpleTable.merge';
 
 type TableSelection = { range: Range; table: SimpleTableNode } | 'intersection' | null;
 
@@ -56,19 +57,25 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
 
     if (!rows) return classesByCellId;
     const multi = rows.length > 1 || rows[0]?.length > 1;
+    const spans = mergedTableCells(node);
 
     rows.forEach((row, r) =>
       row.forEach((id, c) => {
         if (!id) return;
+        const span = spans.get(id);
+
+        // Only the anchor paints the far edges of a merged cell.
+        const anchor = span?.anchor === id ? span : undefined;
+
         classesByCellId.set(
           id,
           [
             'simple-table-cell-selected',
             multi && 'range-cell',
             r === 0 && 'sel-top',
-            r === rows.length - 1 && 'sel-bottom',
+            r + (anchor?.rows ?? 1) >= rows.length && 'sel-bottom',
             c === 0 && 'sel-left',
-            c === row.length - 1 && 'sel-right',
+            c + (anchor?.columns ?? 1) >= row.length && 'sel-right',
           ]
             .filter(Boolean)
             .join(' ')
@@ -77,7 +84,7 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
     );
 
     return classesByCellId;
-  }, [editor, selection, selectedRange]);
+  }, [editor, node, selection, selectedRange]);
 
   useEffect(() => {
     if (!active) return;
@@ -157,13 +164,13 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
       }
     };
 
-    const resetEntry = () => resetTableEntry(editor);
+    const resetEntry = (event: PointerEvent) => resetTableEntry(editor, event.target);
 
     editorDom.addEventListener('pointerdown', resetEntry, true);
     editorDom.addEventListener('keydown', handleKeydown);
 
     return () => {
-      resetEntry();
+      resetTableEntry(editor);
       editorDom.removeEventListener('pointerdown', resetEntry, true);
       editorDom.removeEventListener('keydown', handleKeydown);
     };

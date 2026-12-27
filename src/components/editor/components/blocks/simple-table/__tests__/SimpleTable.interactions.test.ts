@@ -1,12 +1,15 @@
 import { createEditor, Node } from 'slate';
 import * as Y from 'yjs';
 
-import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
+import { getTestingDocData, withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
 import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
 import { withYjs } from '@/application/slate-yjs/plugins/withYjs';
+import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import {
   alignTableAxis,
   canReorderTable,
+  clearColumnContent,
+  clearRowContent,
   createSimpleTable,
   deleteColumn,
   deleteRow,
@@ -24,7 +27,7 @@ import {
   resizeTableGrid,
   updateTableData,
 } from '@/application/slate-yjs/utils/simple-table-operations';
-import { CollabOrigin, TableAlignType, YDoc } from '@/application/types';
+import { CollabOrigin, TableAlignType, YDoc, YjsEditorKey } from '@/application/types';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '../simple-table.utils';
@@ -37,7 +40,7 @@ jest.unmock('lodash-es/isEqual');
 jest.mock('@/components/editor/parsers/html-parser', () => ({ parseHTML: jest.fn() }));
 jest.mock('@/components/editor/parsers/markdown-parser', () => ({ parseMarkdown: jest.fn() }));
 
-function setup(isolated = false) {
+function setup(isolated = false, seed?: (doc: YDoc, tableId: string) => void) {
   const doc = withTestingYDoc('page') as YDoc;
 
   if (isolated) doc.isIsolatedDraft = true;
@@ -45,6 +48,8 @@ function setup(isolated = false) {
     withYHistory(withYjs(createEditor(), document, { readOnly: false, localOrigin: CollabOrigin.Local }));
   const editor = bind(doc);
   const id = createSimpleTable(editor, 'page', 3, 3)!;
+
+  seed?.(doc, id);
   const peer = new Y.Doc();
 
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
@@ -226,6 +231,110 @@ test('an empty anchor adopts rich paragraphs without a leading blank and rejects
   expect(mergedTableCells(table()).size).toBe(0);
 });
 
+test('merge reads legacy inline text and formatting before clearing its source', () => {
+  const { editor, id, ids, table, doc, sync, replica } = setup(false, (doc, tableId) => {
+    const { childrenMap, blocks, textMap } = getTestingDocData(doc);
+    const row = childrenMap.get(tableId).get(0);
+
+    const deltas = [[{ insert: '' }], [{ insert: 'Legacy value', attributes: { bold: true } }], []];
+
+    for (const [column, delta] of deltas.entries()) {
+      const cell = childrenMap.get(row).get(column);
+      const paragraph = blocks.get(childrenMap.get(cell).get(0));
+
+      textMap.delete(paragraph.get(YjsEditorKey.block_external_id));
+      paragraph.delete(YjsEditorKey.block_external_id);
+      paragraph.delete(YjsEditorKey.block_external_type);
+      paragraph.set(YjsEditorKey.block_data, JSON.stringify({ delta }));
+    }
+  });
+  const selection = [ids()[0]];
+  const check = () => {
+    sync();
+    for (const node of [table(), table(replica), yDocToSlateContent(doc)!.children[0] as SimpleTableNode]) {
+      expect(mergedTableCells(node).size).toBe(3);
+      expect(Node.string(node)).toBe('Legacy value');
+      expect(Node.get(node, [0, 0])).toHaveProperty('children.length', 1);
+      expect(Node.leaf(node, [0, 0, 0, 0, 0])).toMatchObject({ text: 'Legacy value', bold: true });
+    }
+  };
+
+  expect(mergeTableCells(editor, id, selection)).toBe(true);
+  check();
+  editor.undo();
+  expect(Node.string(Node.get(table(), [0, 1]))).toBe('Legacy value');
+  expect(mergedTableCells(table()).size).toBe(0);
+  editor.redo();
+  check();
+});
+
+test('merge leaves earlier cells untouched if a later paragraph cannot be read', () => {
+  const { editor, id, ids, doc, table } = setup(false, (doc, tableId) => {
+    const { childrenMap, blocks, textMap } = getTestingDocData(doc);
+    const row = childrenMap.get(tableId).get(0);
+    const cell = childrenMap.get(row).get(2);
+    const paragraph = blocks.get(childrenMap.get(cell).get(0));
+
+    textMap.delete(paragraph.get(YjsEditorKey.block_external_id));
+  });
+  const selection = ids()[0];
+
+  replaceTableCells(editor, [selection[1]], 'keep me');
+  const changed = jest.fn();
+
+  doc.on('update', changed);
+  expect(mergeTableCells(editor, id, [selection])).toBe(false);
+  expect(changed).not.toHaveBeenCalled();
+  expect(Node.string(Node.get(table(), [0, 1]))).toBe('keep me');
+});
+
+test('shared editors cannot promote competing anchors, even before the next sync', () => {
+  const { editor, replica, id, ids, table, doc, peer, sync } = setup();
+  const before = ids();
+  const selection = before.slice(0, 2).map(row => row.slice(0, 2));
+
+  selection.flat().forEach((cell, i) => replaceTableCells(editor, [cell], String(i)));
+  expect(mergeTableCells(editor, id, selection)).toBe(true);
+  updateTableData(editor, before[2][2], { merge_id: 'incomplete' });
+  sync();
+  const changed = jest.fn();
+
+  doc.on('update', changed);
+  peer.on('update', changed);
+  deleteRow(editor, id, 0);
+  deleteColumn(replica, id, 0);
+  sync();
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(doc)));
+  expect(changed).not.toHaveBeenCalled();
+  for (const source of [editor, replica]) {
+    expect(ids(source)).toEqual(before);
+    expect(Node.string(table(source))).toBe('0123');
+    expect(mergedTableCells(table(source)).size).toBe(4);
+  }
+
+  deleteRow(editor, id, 1);
+  expect(mergedTableCells(table()).size).toBe(2);
+  deleteColumn(editor, id, 1);
+  expect(Node.string(table())).toBe('0123');
+  expect(mergedTableCells(table()).size).toBe(0);
+});
+
+test('paste rejects oversized combined grids and destination growth without adding an undo step', () => {
+  const { editor, ids, doc } = setup();
+  const before = ids();
+  const changed = jest.fn();
+  const wide = Array<string>(100).fill('');
+  const tall = Array.from({ length: 100 }, () => ['value']);
+
+  doc.on('update', changed);
+  expect(pasteTableCells(editor, before[0][0], [wide, ...tall], true)).toBe('too-large');
+  expect(pasteTableCells(editor, before[1][0], [wide, ...tall.slice(1)], true)).toBe('too-large');
+  expect(pasteTableCells(editor, before[0][1], [Array<string>(1000).fill('')], true)).toBe('too-large');
+  expect(ids()).toEqual(before);
+  expect(changed).not.toHaveBeenCalled();
+  expect(editor.undoManager.undoStack).toHaveLength(0);
+});
+
 describe.each(['row', 'column'])('merged %s edits', axis => {
   const row = axis === 'row';
   const remove = row ? deleteRow : deleteColumn;
@@ -244,6 +353,34 @@ describe.each(['row', 'column'])('merged %s edits', axis => {
     sync();
     return state;
   }
+
+  test('clearing a covered axis or its anchor preserves IDs, styles and span through undo', () => {
+    const { editor, id, ids, table, sync, replica } = merged();
+    const before = ids();
+    const clear = row ? clearRowContent : clearColumnContent;
+    const covered = row ? before[1][0] : before[0][1];
+    const neighbor = row ? before[1][2] : before[2][1];
+
+    updateTableData(editor, covered, { bgColor: 'blue' });
+    replaceTableCells(editor, [neighbor], 'neighbor');
+    tableCommand(editor, () => clear(editor, id, 1));
+    sync();
+    for (const source of [editor, replica]) {
+      expect(ids(source)).toEqual(before);
+      expect(grid(table(source)).flat().find(cell => cell.blockId === covered)?.data?.bgColor).toBe('blue');
+      expect(Node.string(table(source))).toBe('0123');
+      expect(mergedTableCells(table(source)).size).toBe(4);
+    }
+
+    tableCommand(editor, () => clear(editor, id, 0));
+    expect(Node.string(table())).toBe('');
+    expect(ids()).toEqual(before);
+    expect(mergedTableCells(table()).size).toBe(4);
+    editor.undo();
+    expect(Node.string(table())).toBe('0123');
+    editor.undo();
+    expect(Node.string(table())).toContain('neighbor');
+  });
 
   test('promotes the surviving cell and retains rich paragraphs on both replicas through history', () => {
     const { editor, id, ids, table, sync, replica } = merged();
@@ -341,6 +478,16 @@ test('merge lookup reuses a Slate snapshot and immediately reveals edits to cove
 
   expect(spans.size).toBe(2);
   expect(mergedTableCells(table())).toBe(spans);
+  replaceTableCells(editor, [ids()[0][2]], 'unrelated');
+  const read = jest.spyOn(Node, 'string');
+
+  try {
+    expect(mergedTableCells(table()).size).toBe(2);
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+  }
+
   replaceTableCells(editor, [second], 'visible');
   expect(mergedTableCells(table()).size).toBe(0);
   expect(Node.string(table())).toContain('visible');
