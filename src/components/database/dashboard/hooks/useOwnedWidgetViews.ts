@@ -9,6 +9,7 @@ import {
   findDashboardWidget,
   observeLocalDashboardRowsChanges,
   readStoredDashboardWidgets,
+  replaceDashboardWidgetView,
 } from '@/application/database-yjs/dashboard-layout';
 import {
   createOwnedDatabaseView,
@@ -57,6 +58,12 @@ export interface CreateWidgetViewParams {
   preserveName?: boolean;
 }
 
+interface WidgetViewSelection {
+  widgetId: string;
+  viewId: string;
+  databaseId: string;
+}
+
 /** A tiny external store, so only the widget whose duplicate is in flight re-renders. */
 export interface ValueStore<T> {
   get: () => T;
@@ -85,6 +92,8 @@ function createValueStore<T>(initial: T): ValueStore<T> & { set: (value: T) => v
 export interface OwnedWidgetViews {
   /** Create a view owned by this dashboard (the picker's "New view in {database}"). */
   createWidgetView: (params: CreateWidgetViewParams) => Promise<string>;
+  /** Copy a picked view and install it only if its target still exists. */
+  selectWidgetView: (source: WidgetViewSelection, insert?: (copyId: string) => boolean) => Promise<void>;
   /**
    * The add flow's default widget view on the host database, owned by this
    * dashboard and named `baseName` numbered; a Chart spec is seeded as a
@@ -116,6 +125,7 @@ export function createInertOwnedWidgetViews(): OwnedWidgetViews {
 
   return {
     createWidgetView: unavailable,
+    selectWidgetView: unavailable,
     createDefaultWidgetView: unavailable,
     duplicateWidget: async () => undefined,
     renameWidgetView: async () => false,
@@ -171,9 +181,9 @@ export function useOwnedWidgetViews({
   const confirmViewCreation = useAnchoredViewPrompt();
   const { t } = useTranslation();
   const context = useDatabaseContext();
-  const latest = useRef({ context, t, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc });
+  const latest = useRef({ context, t, canEdit, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc });
 
-  latest.current = { context, t, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc };
+  latest.current = { context, t, canEdit, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc };
   const hostDoc = context.databaseDoc;
   // An async creation can finish after this hook starts serving another
   // dashboard. Its immediate cleanup keeps the originating services, while
@@ -327,6 +337,63 @@ export function useOwnedWidgetViews({
 
   const duplicatingWidget = useMemo(() => createValueStore<string | null>(null), []);
 
+  // Newer choices and unmounts invalidate an in-flight pick. Server creation
+  // may still complete, so the originating dashboard must clean up the copy.
+  const selections = useRef(new Map<string, WidgetViewSelection>()).current;
+
+  useEffect(() => () => selections.clear(), [cleanupScope, selections]);
+
+  const selectWidgetView = useCallback<OwnedWidgetViews['selectWidgetView']>(
+    async ({ widgetId, viewId, databaseId }, insert) => {
+      const current = latest.current;
+      const previous = findDashboardWidget(current.getRows(), widgetId)?.widget;
+
+      if (!current.canEdit || current.mobileContext || (!insert && !previous)) return;
+      const pending = selections.get(widgetId);
+
+      if (pending?.viewId === viewId && pending.databaseId === databaseId) return;
+      if (previous?.viewId === viewId && previous.databaseId === databaseId) {
+        selections.delete(widgetId);
+        return;
+      }
+
+      const request = { widgetId, viewId, databaseId };
+
+      selections.set(widgetId, request);
+      try {
+        assertDashboardViewCreationOnline();
+        const copyId = await duplicateOwnedDatabaseView(getDeps(), {
+          widgetId,
+          sourceViewId: viewId,
+          databaseId,
+          owner: dashboardViewId,
+        });
+        let written = false;
+
+        try {
+          if (selections.get(widgetId) !== request || !latest.current.canEdit || latest.current.mobileContext) return;
+          written = insert ? insert(copyId) : latest.current.updateRows((rows) => {
+            const target = findDashboardWidget(rows, widgetId)?.widget;
+
+            if (!target || target.viewId !== previous?.viewId || target.databaseId !== previous.databaseId) return rows;
+            return replaceDashboardWidgetView(rows, widgetId, copyId, databaseId);
+          });
+        } finally {
+          if (!written) await deleteOwnedViewNow(copyId, databaseId);
+        }
+      } catch (error) {
+        Log.warn('[Dashboard] could not copy the selected widget view', error);
+        toast.error(getErrorMessage(
+          error,
+          current.t('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' })
+        ));
+      } finally {
+        if (selections.get(widgetId) === request) selections.delete(widgetId);
+      }
+    },
+    [dashboardViewId, deleteOwnedViewNow, getDeps, selections]
+  );
+
   const duplicateWidget = useCallback(
     async (widgetId: string) => {
       const { t: translate, mobileContext: mobile } = latest.current;
@@ -426,6 +493,7 @@ export function useOwnedWidgetViews({
   return useMemo<OwnedWidgetViews>(
     () => ({
       createWidgetView,
+      selectWidgetView,
       createDefaultWidgetView,
       duplicateWidget,
       renameWidgetView,
@@ -437,6 +505,7 @@ export function useOwnedWidgetViews({
     [
       createDefaultWidgetView,
       createWidgetView,
+      selectWidgetView,
       deleteOwnedViewNow,
       duplicateWidget,
       duplicatingWidget,

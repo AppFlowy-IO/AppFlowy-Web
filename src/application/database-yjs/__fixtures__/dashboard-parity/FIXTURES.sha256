@@ -1,6 +1,6 @@
 # dashboard-parity v1: sha256 of every file here except this one, LC_ALL=C path order. Regenerate: see README.md
 39e4fd750a77b529402b3e0b59137a2bf208fdaab6632e600a85e32f5d9d84f9  README.md
-651f6ae33698ac2be2b1f5ff30c7049fcb3374bb399d1a0715bece05a6671607  add-widget.json
+a7dd71878999ccab43c3094430915a400c7f1c0a89755f814f49d8d021598325  add-widget.json
 588c07fd76a928a78f5dc8b6c1810f1d6427fe96afcaf50a8a52ee77f98b69b8  aggregations.json
 c427c9ac56d3423304da92efdd2d4846090712e69488c9fd8fcd3cbac0892b24  assets/empty-dashboard.svg
 e859f271a1b80b2430ad4307d8e42f9fdeda8cfcf35d01762015f4db4d77a3e0  bdd/chart-fixtures.json
@@ -111,4 +111,4 @@ f08397209b238529f9a9c04cae37082bde042dcb35be88446666a2a3234fe86c  view-names.jso
 3e4c3726acedcce7a5c7a53b150f83e32b476c8917fcc7575e698aa52baa017c  visual-metrics.json
 358efa676d0a4e9761714538bfbf3487dac37fb2872e52738b8183dbecdc2866  widget-content.json
 5a029cd48967837448e7b5691df2bb77427959986bc3904fa3801452589d4dee  widget-tools.json
-77ab50fa900cb08678340a1d12928eaae4781ca9f9e2ec6a1b5e96ba93ed4384  wrap-and-split.json
+923903f1b85907295f241864f30ccc3e662550d358eeb503a199e04b084ca7d4  wrap-and-split.json

@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 
+import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
 import { readDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
 import {
   createDatabaseDashboardPageViaGrid,
@@ -27,6 +28,8 @@ import {
 import { Log } from '@/utils/log';
 
 import { DASHBOARD_LAYOUT_KEY } from '../dashboard.type';
+
+jest.mock('@/application/database-yjs/creation/create-default-view', () => ({ createDefaultDatabaseView: jest.fn() }));
 
 const DATABASE_ID = 'database-id';
 const GRID_VIEW_ID = 'grid-view-id';
@@ -305,6 +308,7 @@ describe('createLinkedDatabaseDashboardView', () => {
     const SOURCE_DASHBOARD_ID = 'source-dashboard-id';
     const OWNED_VIEW_ID = 'owned-board-id';
     const OWNED_COPY_ID = 'owned-board-copy-id';
+    const GRID_COPY_ID = 'grid-copy-id';
 
     function addView(doc: YDoc, viewId: string, name: string, layout: DatabaseViewLayout) {
       const view = new Y.Map<unknown>();
@@ -353,7 +357,7 @@ describe('createLinkedDatabaseDashboardView', () => {
 
       view.set(YjsDatabaseKey.id, viewId);
       view.set(YjsDatabaseKey.name, payload.name ?? '');
-      view.set(YjsDatabaseKey.layout, payload.layout === ViewLayout.Board ? DatabaseViewLayout.Board : DatabaseViewLayout.Dashboard);
+      view.set(YjsDatabaseKey.layout, DatabaseViewLayout.Dashboard);
       view.set(YjsDatabaseKey.field_orders, new Y.Array());
       view.set(YjsDatabaseKey.layout_settings, new Y.Map());
       (serverDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase)
@@ -365,6 +369,8 @@ describe('createLinkedDatabaseDashboardView', () => {
     function createDuplicateParams(databaseDoc: YDoc) {
       const folder = new Map<string, Partial<View>>([
         ['document-id', { view_id: 'document-id', name: 'Doc', layout: ViewLayout.Document, children: [] }],
+        [GRID_VIEW_ID, { view_id: GRID_VIEW_ID, name: 'Grid', layout: ViewLayout.Grid, parent_view_id: 'document-id',
+          extra: { embedded: true, database_id: DATABASE_ID } }],
         [
           OWNED_VIEW_ID,
           {
@@ -378,7 +384,7 @@ describe('createLinkedDatabaseDashboardView', () => {
         ],
       ]);
       const createDatabaseView = jest.fn(async (_viewId: string, payload: CreateDatabaseViewPayload) => {
-        const viewId = payload.layout === ViewLayout.Dashboard ? DASHBOARD_VIEW_ID : OWNED_COPY_ID;
+        const viewId = DASHBOARD_VIEW_ID;
 
         folder.set(viewId, {
           view_id: viewId,
@@ -390,7 +396,16 @@ describe('createLinkedDatabaseDashboardView', () => {
         return { view_id: viewId, database_id: DATABASE_ID, database_update: createViewUpdate(databaseDoc, viewId, payload) };
       });
 
+      jest.mocked(createDefaultDatabaseView).mockImplementation(async (intent) => {
+        const id = intent.sourceViewId === GRID_VIEW_ID ? GRID_COPY_ID : OWNED_COPY_ID;
+        const copy = addView(databaseDoc, id, intent.name, intent.layout);
+
+        copy.set(YjsDatabaseKey.dashboard_owner, intent.dashboardOwner);
+        folder.set(id, { name: intent.name, extra: { embedded: intent.embedded, dashboard_owner: intent.dashboardOwner } });
+        return id;
+      });
       return {
+        workspaceId: 'workspace',
         ...createLinkedParams(databaseDoc),
         payload: { ...payload, name: 'Dashboard' },
         sourceViewId: SOURCE_DASHBOARD_ID,
@@ -420,7 +435,7 @@ describe('createLinkedDatabaseDashboardView', () => {
           'Connect to the internet to create dashboard widget views.'
         );
         expect(params.createDatabaseView).not.toHaveBeenCalled();
-        expect(params.loadView).toHaveBeenCalledWith(SOURCE_DASHBOARD_ID, false, false, { databaseId: DATABASE_ID });
+        expect(params.loadView).not.toHaveBeenCalled();
         expect(params.updatePage).not.toHaveBeenCalled();
         expect(params.deletePage).not.toHaveBeenCalled();
         expect(Y.encodeStateAsUpdate(databaseDoc)).toEqual(before);
@@ -429,7 +444,7 @@ describe('createLinkedDatabaseDashboardView', () => {
       }
     });
 
-    it('copies the whole layout and gives the copy its own copies of the owned views', async () => {
+    it('copies the whole layout including both legacy tab references and owned widgets', async () => {
       const databaseDoc = createSourceDoc();
       const params = createDuplicateParams(databaseDoc);
 
@@ -444,7 +459,7 @@ describe('createLinkedDatabaseDashboardView', () => {
             id: 'r:1',
             height: 360,
             widgets: [
-              { id: 'w:1', view_id: GRID_VIEW_ID, database_id: DATABASE_ID, width: 6 },
+              { id: 'w:1', view_id: GRID_COPY_ID, database_id: DATABASE_ID, width: 6 },
               { id: 'w:2', view_id: OWNED_COPY_ID, database_id: DATABASE_ID, width: 6, zz_widget: 1 },
             ],
           },
@@ -454,10 +469,14 @@ describe('createLinkedDatabaseDashboardView', () => {
         zz_parity_probe: { from: 'newer-app' },
       });
       // The owned copy is placed next to its source, under the document, and belongs to the copy.
-      expect(params.createDatabaseView).toHaveBeenLastCalledWith(
-        OWNED_VIEW_ID,
-        expect.objectContaining({ parent_view_id: 'document-id', layout: ViewLayout.Board, name: 'Board', embedded: true })
+      expect(params.createDatabaseView).toHaveBeenCalledTimes(1);
+      expect(createDefaultDatabaseView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ parentViewId: 'document-id', sourceViewId: OWNED_VIEW_ID, layout: DatabaseViewLayout.Board,
+          name: 'Board', embedded: true, dashboardOwner: DASHBOARD_VIEW_ID })
       );
+      expect(views.get(GRID_COPY_ID)?.get(YjsDatabaseKey.dashboard_owner)).toBe(DASHBOARD_VIEW_ID);
+      expect(views.get(GRID_VIEW_ID)?.get(YjsDatabaseKey.dashboard_owner)).toBeUndefined();
+      expect(readDashboardLayoutSetting(getDatabase(databaseDoc), SOURCE_DASHBOARD_ID).rows[0].widgets[0].viewId).toBe(GRID_VIEW_ID);
       expect(views.get(OWNED_COPY_ID)?.get(YjsDatabaseKey.dashboard_owner)).toBe(DASHBOARD_VIEW_ID);
       expect(params.folder.get(OWNED_COPY_ID)?.extra).toEqual({ embedded: true, dashboard_owner: DASHBOARD_VIEW_ID });
       // The source block's dashboard is untouched.
@@ -473,11 +492,14 @@ describe('createLinkedDatabaseDashboardView', () => {
     it('removes the new dashboard and rethrows when copying an owned view fails', async () => {
       const databaseDoc = createSourceDoc();
       const params = createDuplicateParams(databaseDoc);
-      const create = params.createDatabaseView.getMockImplementation()!;
+      const create = jest.mocked(createDefaultDatabaseView).getMockImplementation()!;
 
-      params.createDatabaseView.mockImplementationOnce(create).mockRejectedValueOnce(new Error('quota'));
+      jest.mocked(createDefaultDatabaseView).mockImplementationOnce(create).mockRejectedValueOnce(new Error('quota'));
 
       await expect(duplicateLinkedDatabaseDashboardView(params)).rejects.toThrow('quota');
+      expect(params.deletePage).toHaveBeenCalledWith(GRID_COPY_ID);
+      expect(getDatabase(databaseDoc).get(YjsDatabaseKey.views).has(GRID_COPY_ID)).toBe(false);
+      expect(getDatabase(databaseDoc).get(YjsDatabaseKey.views).has(GRID_VIEW_ID)).toBe(true);
       expect(getDatabase(databaseDoc).get(YjsDatabaseKey.views).has(DASHBOARD_VIEW_ID)).toBe(false);
       expect(params.deletePage).toHaveBeenCalledWith(DASHBOARD_VIEW_ID);
       expect(Log.warn).not.toHaveBeenCalledWith(
@@ -485,6 +507,19 @@ describe('createLinkedDatabaseDashboardView', () => {
         expect.anything()
       );
       expect(wasDashboardCreatedThisSession(DASHBOARD_VIEW_ID)).toBe(false);
+    });
+
+    it('does not delete the source when a malformed creation reply returns its ID', async () => {
+      const databaseDoc = createSourceDoc();
+      const params = createDuplicateParams(databaseDoc);
+      const before = Y.encodeStateAsUpdate(databaseDoc);
+
+      params.createDatabaseView.mockResolvedValueOnce({
+        view_id: SOURCE_DASHBOARD_ID, database_id: DATABASE_ID, database_update: [],
+      });
+      await expect(duplicateLinkedDatabaseDashboardView(params)).rejects.toThrow('selected database');
+      expect(params.deletePage).not.toHaveBeenCalled();
+      expect(Y.encodeStateAsUpdate(databaseDoc)).toEqual(before);
     });
 
     it('removes the new dashboard and rethrows when the database cannot be loaded', async () => {

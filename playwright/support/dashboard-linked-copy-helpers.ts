@@ -43,15 +43,15 @@ export async function holdLinkedDashboardCreation(page: Page): Promise<() => voi
 export const CHART_WITHOUT_ID = 'A stable view_id or request_id is required for limited operations.';
 
 /**
- * Answer the requests that copy a chart as `answer` says, and send on every other one. The
- * widget picker makes its charts through another endpoint.
+ * Intercept only the atomic requests that copy a Chart, leaving creation of
+ * the dashboard and any other widget views untouched.
  */
 async function answerChartCopies(page: Page, answer: (viewId?: string) => { code: number; message: string } | undefined) {
-  await page.route(/\/page-view\/[^/]+\/database-view(?:\?.*)?$/, async (route: Route) => {
+  await page.route(/\/v2\/page-view\/database-view\/default(?:\?.*)?$/, async (route: Route) => {
     const request = route.request();
-    const body = request.method() === 'POST' ? (request.postDataJSON() as { layout?: number; view_id?: string }) : null;
-    // The folder's layout of a Chart view.
-    const refusal = body?.layout === 5 ? answer(body.view_id) : undefined;
+    const view = request.method() === 'POST' ? request.postDataJSON().view : null;
+    // The database layout of a Chart view.
+    const refusal = view?.layout === 3 && view.source_view_id ? answer(view.view_id) : undefined;
 
     if (!refusal) return route.fallback();
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(refusal) });

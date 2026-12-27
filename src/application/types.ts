@@ -2158,6 +2158,8 @@ export interface DatabaseViewExtra {
    * authoritative copy, mirrored on the database view map (WP05).
    */
   dashboard_owner?: string;
+  /** Folder ID of the Responses grid created alongside this Form. */
+  form_responses_view_id?: string;
 }
 
 /**

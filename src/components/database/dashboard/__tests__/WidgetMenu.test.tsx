@@ -103,6 +103,7 @@ describe('buildWidgetMenuEntries', () => {
     const entries = buildWidgetMenuEntries({ editing: true, canDuplicate: true, moveTargets: ALL_MOVES });
 
     expect(entries.map((entry) => entry.id)).toEqual([
+      'view-data-source',
       'edit-view',
       'move-left',
       'move-right',
@@ -111,8 +112,8 @@ describe('buildWidgetMenuEntries', () => {
       'delete',
     ]);
     expect(entries.every((entry) => !entry.disabled)).toBe(true);
-    expect(entries.map((entry) => entry.group)).toEqual(['settings', 'move', 'move', 'move', 'manage', 'manage']);
-    expect(entries[3].children?.map((child) => [child.id, child.disabled])).toEqual([
+    expect(entries.map((entry) => entry.group)).toEqual(['settings', 'settings', 'move', 'move', 'move', 'manage', 'manage']);
+    expect(entries[4].children?.map((child) => [child.id, child.disabled])).toEqual([
       ['create-row-above', false],
       ['create-row-below', false],
     ]);
@@ -122,8 +123,8 @@ describe('buildWidgetMenuEntries', () => {
     const ids = (moveTargets: WidgetMoveTargets) =>
       buildWidgetMenuEntries({ editing: true, canDuplicate: true, moveTargets }).map((entry) => entry.id);
 
-    expect(ids({ ...ALL_MOVES, left: null })).toEqual(['edit-view', 'move-right', 'move-to-row', 'duplicate', 'delete']);
-    expect(ids({ ...ALL_MOVES, right: null })).toEqual(['edit-view', 'move-left', 'move-to-row', 'duplicate', 'delete']);
+    expect(ids({ ...ALL_MOVES, left: null })).toEqual(['view-data-source', 'edit-view', 'move-right', 'move-to-row', 'duplicate', 'delete']);
+    expect(ids({ ...ALL_MOVES, right: null })).toEqual(['view-data-source', 'edit-view', 'move-left', 'move-to-row', 'duplicate', 'delete']);
   });
 
   it('disables both new-row entries of a widget alone in its row', () => {
@@ -159,6 +160,7 @@ describe('WidgetMenu', () => {
     render(withContext(createContext(), <ControlledMenu />));
 
     expect(menuItemIds()).toEqual([
+      'dashboard-widget-menu-view-data-source',
       'dashboard-widget-menu-edit-view',
       'dashboard-widget-menu-move-left',
       'dashboard-widget-menu-move-right',
@@ -167,6 +169,7 @@ describe('WidgetMenu', () => {
       'dashboard-widget-menu-delete',
     ]);
     expect(menuItemIds().map((id) => screen.getByTestId(id as string).textContent)).toEqual([
+      'View data source',
       'Edit view',
       'Move left',
       'Move right',
@@ -204,6 +207,7 @@ describe('WidgetMenu', () => {
   });
 
   it.each([
+    ['dashboard-widget-menu-view-data-source', 'open', undefined],
     ['dashboard-widget-menu-edit-view', 'openSettings', undefined],
     ['dashboard-widget-menu-duplicate', 'duplicate', undefined],
     ['dashboard-widget-menu-delete', 'remove', undefined],
@@ -277,6 +281,7 @@ describe('WidgetMenu', () => {
 
     render(withContext(createContext({ actions }), <ControlledMenu />, LONE_ROWS));
     expect(menuItemIds()).toEqual([
+      'dashboard-widget-menu-view-data-source',
       'dashboard-widget-menu-edit-view',
       'dashboard-widget-menu-move-to-row',
       'dashboard-widget-menu-duplicate',
