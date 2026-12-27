@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { BlockType, GalleryLayout, ImageType } from '@/application/types';
 import { GalleryBlockNode } from '@/components/editor/editor.type';
@@ -23,15 +23,15 @@ jest.mock('@/utils/display-size-image-cache', () => ({
 jest.mock('@/utils/download', () => ({ downloadFile: jest.fn() }));
 jest.mock('@/utils/runtime-config', () => ({ getConfigValue: () => 'https://api.test' }));
 
-function renderGallery(...urls: string[]) {
-  const node: GalleryBlockNode = {
-    type: BlockType.GalleryBlock,
-    blockId: 'gallery',
-    data: { layout: GalleryLayout.Grid, images: urls.map((url) => ({ url, type: ImageType.Internal })) },
-    children: [{ text: '' }],
-  };
+const gallery = (layout: GalleryLayout, urls: string[]): GalleryBlockNode => ({
+  type: BlockType.GalleryBlock,
+  blockId: 'gallery',
+  data: { layout, images: urls.map((url) => ({ url, type: ImageType.Internal })) },
+  children: [{ text: '' }],
+});
 
-  render(<GalleryBlock node={node} />);
+function renderGallery(...urls: string[]) {
+  render(<GalleryBlock node={gallery(GalleryLayout.Grid, urls)} />);
   fireEvent.mouseEnter(screen.getByRole('img'));
 }
 
@@ -71,5 +71,34 @@ describe('gallery toolbar', () => {
     await waitFor(() => expect(screen.getByRole('img').getAttribute('src')).toBe('blob:photo'));
     fireEvent.click(screen.getByRole('button', { name: 'gallery.download' }));
     expect(downloadFile).toHaveBeenCalledWith(upload, 'Photo 1.jpg');
+  });
+});
+
+describe('gallery carousel', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    // The viewer logs a notice when it starts.
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('stays at the photo it opened with', async () => {
+    const urls = [1, 2, 3, 4, 5].map((id) => `https://example.org/${id}.jpg`);
+
+    render(<GalleryBlock node={gallery(GalleryLayout.Carousel, urls)} />);
+    // The block loads the carousel first, then the carousel opens.
+    await act(async () => { await import('../Carousel'); });
+    const shown = new Set<unknown>();
+
+    for (let second = 1; second <= 60; second++) {
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      shown.add(document.querySelector('.lg-thumb-item.active')?.getAttribute('data-lg-item-id'));
+    }
+
+    expect([...shown]).toEqual(['2']);
   });
 });

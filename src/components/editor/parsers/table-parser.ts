@@ -15,6 +15,9 @@ export class TablePasteLimitError extends Error {}
 // The most columns that a browser lets one cell cover.
 const MAX_COLSPAN = 1000;
 
+// A page with more table cells than this hardly opens.
+const MAX_IMPORTED_CELLS = 25_000;
+
 interface PlacedCell {
   element: HastElement;
   column: number;
@@ -33,7 +36,10 @@ interface PlacedRow {
  * @param node HAST table element
  * @returns Parsed table block
  */
-export function parseHTMLTable(node: HastElement, { onTableLimit }: HTMLParseOptions = {}): ParsedBlock | null {
+export function parseHTMLTable(
+  node: HastElement,
+  { onTableLimit, onTableFlattened }: HTMLParseOptions = {}
+): ParsedBlock | null {
   if (node.tagName !== 'table') return null;
 
   const groups: { rows: HastElement[]; header: boolean }[] = [];
@@ -60,17 +66,25 @@ export function parseHTMLTable(node: HastElement, { onTableLimit }: HTMLParseOpt
 
   if (exceedsTablePasteLimit(width, height)) {
     if (onTableLimit) throw new TablePasteLimitError();
-    const count = placed.flat().reduce((sum, { cells }) => sum + cells.length, 0);
+    const cells = placed.flat().flatMap((row) => row.cells);
 
-    // Some tables count minutes or pixels in columns. Without merged cells they keep every
-    // value and don't grow to many times their size.
-    if (width * height > count * 4) {
+    width = dropSpareColumns(cells, width);
+    // Merged cells can make a table many times larger than its values. If that is too large to open,
+    // every value gets a single cell instead.
+    if (width * height > Math.max(MAX_IMPORTED_CELLS, cells.length * 4)) {
       placed = groups.map(({ rows }) => placeCells(rows, false));
       width = countColumns(placed.flat());
+      onTableFlattened?.();
     }
   }
 
   const rows = groups.flatMap(({ header }, index) => expandRows(placed[index], width, header));
+
+  // A table shows as many columns as its first row has. Pasted rows can go into another table, where
+  // more blank cells would clear existing ones.
+  if (!onTableLimit && rows.length) {
+    while (rows[0].children.length < width) rows[0].children.push(tableCell({}));
+  }
 
   return rows.length ? { type: BlockType.SimpleTableBlock, data: {}, text: '', formats: [], children: rows } : null;
 }
@@ -132,6 +146,22 @@ function countColumns(rows: PlacedRow[]): number {
   }
 
   return Number.isFinite(narrowest) ? narrowest : used;
+}
+
+// A timetable can have a column for every minute. The ones in which a cell starts are enough to keep
+// each value under its header. Returns how many are left.
+function dropSpareColumns(cells: PlacedCell[], columns: number): number {
+  const starts = new Set(cells.map(({ column }) => column));
+  const position = [0];
+
+  for (let column = 0; column < columns; column++) position.push(position[column] + Number(starts.has(column)));
+
+  for (const cell of cells) {
+    cell.width = position[Math.min(cell.column + cell.width, columns)] - position[cell.column];
+    cell.column = position[cell.column];
+  }
+
+  return position[columns];
 }
 
 // Both the document importer and paste into an existing grid use this logical grid.

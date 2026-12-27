@@ -60,6 +60,8 @@ export interface PasteContext {
 export interface HTMLParseOptions {
   /** Called, with nothing parsed, when a table is too large to paste. Without it, tables have no limit. */
   onTableLimit?: () => void;
+  /** Called for a table that is too large to keep its merged cells, so its values can be in other columns. */
+  onTableFlattened?: () => void;
   /** Keep blocks nested in saved web-page containers instead of flattening them to text. */
   preserveBlockStructure?: boolean;
   /** Whether to preserve colors from styles */

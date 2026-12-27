@@ -84,7 +84,7 @@ function DocumentTileIcon({ format }: { format: DocumentFileImportFormat }) {
 export default function ImportDialog({ open, parentViewId, prevViewId, onOpenChange }: ImportDialogProps) {
   const { t } = useTranslation();
   const workspaceId = useCurrentWorkspaceId();
-  const { addPage } = useAppOperations();
+  const { addPage, deletePage } = useAppOperations();
   const confirmViewCreation = useAnchoredViewPrompt();
   const openPageModal = useOpenPageModal();
   const toView = useToView();
@@ -153,7 +153,13 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
           prev_view_id: prevViewId,
         });
 
-        await populateDocumentWithTextFile(workspaceId, created.view_id, file);
+        try {
+          await populateDocumentWithTextFile(workspaceId, created.view_id, file);
+        } catch (error) {
+          await deletePage?.(created.view_id).catch(() => undefined);
+          throw error;
+        }
+
         toast.success(t('importPanel.success'));
         close();
         void openPageModal?.(created.view_id);
@@ -164,7 +170,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
         setActive(null);
       }
     },
-    [workspaceId, addPage, parentViewId, prevViewId, openPageModal, close, t]
+    [workspaceId, addPage, deletePage, parentViewId, prevViewId, openPageModal, close, t]
   );
 
   /**
@@ -325,6 +331,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
             signal,
             onFileStart,
             createPage: (name) => addPage(parentViewId, { layout: ViewLayout.Document, name, prev_view_id: prevViewId }),
+            removePage: deletePage,
           })
         );
         return;
@@ -334,7 +341,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
         importDocumentFiles({ workspaceId, parentViewId, files, format, signal, onFileStart })
       );
     },
-    [workspaceId, parentViewId, prevViewId, addPage, runBatch]
+    [workspaceId, parentViewId, prevViewId, addPage, deletePage, runBatch]
   );
 
   const handleZip = useCallback(
