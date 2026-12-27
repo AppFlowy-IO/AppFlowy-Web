@@ -165,3 +165,33 @@ test.each(['offline', 'read-only', 'reset'] as const)(
     }
   }
 );
+
+test('a replaced document stays in sync until all owners have left, also those of the old one', () => {
+  jest.useFakeTimers();
+  const { result, unmount } = renderHook(() => {
+    const refs = useSyncRefs();
+
+    return { refs, ...useSyncContextLifecycle(refs, jest.fn(), jest.fn()) };
+  });
+  const { refs, registerSyncContext, scheduleDeferredCleanup } = result.current;
+  const restoredDoc = new Y.Doc({ guid: objectId });
+  const syncedDoc = () => refs.registeredContexts.current.get(objectId)?.doc;
+  const leave = () => {
+    scheduleDeferredCleanup(objectId);
+    jest.advanceTimersByTime(60_000);
+  };
+
+  try {
+    // Something opens the database while it is being restored. After that, the page gets the restored document.
+    registerSyncContext({ doc: new Y.Doc({ guid: objectId }), collabType: Types.Database });
+    registerSyncContext({ doc: restoredDoc, collabType: Types.Database });
+    leave();
+    expect(syncedDoc()).toBe(restoredDoc);
+    leave();
+    expect(syncedDoc()).toBeUndefined();
+  } finally {
+    unmount();
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
+});

@@ -540,13 +540,43 @@
       "countUnchecked": "ምልክት ያልተደረገባቸው"
     },
     "dateFilter": {
-      "is": "ነው"
+      "is": "ነው",
+      "startDate": "የመጀመሪያ ቀን"
+    },
+    "personFilter": {
+      "contains": "ይይዛል",
+      "doesNotContain": "አይይዝም",
+      "isEmpty": "ባዶ ነው",
+      "isNotEmpty": "ባዶ አይደለም"
     },
     "openPagesIn": {
       "title": "ገጾችን ክፈት በ",
       "sidePeek": "የጎን ፓነል",
       "centerPeek": "የመሃል መስኮት",
       "fullPage": "ሙሉ ገጽ"
+    },
+    "filter": {
+      "selectProperty": "ንብረት ይምረጡ"
+    },
+    "conditionalColor": {
+      "name": "ሁኔታዊ ቀለም",
+      "empty": "አንድን ሁኔታ ለሚያሟሉ ረድፎች ቀለም ይስጡ፣ ለምሳሌ ጊዜያቸው ላለፈባቸው ተግባራት።",
+      "order": "አንድ ረድፍ በርካታ ደንቦችን ካሟላ፣ በዝርዝሩ ውስጥ ከሁሉም በላይ ያለው ደንብ ይተገበራል።",
+      "rule": "የቀለም ደንብ",
+      "chooseAValue": "እሴት ይምረጡ",
+      "matchOption": "የአማራጩን ቀለም ይጠቀሙ",
+      "matchFirstOption": "የመጀመሪያውን አማራጭ ቀለም ይጠቀሙ",
+      "applyTo": "የሚተገበርበት",
+      "entireRow": "ሙሉ ረድፍ",
+      "thisProperty": "ይህ ንብረት",
+      "deletedProperty": "የተሰረዘ ንብረት",
+      "propertyDeleted": "ንብረቱ ተሰርዟል። ሌላ ንብረት ይምረጡ።",
+      "propertyChanged": "ንብረቱ ተቀይሯል። ሁኔታውን እንደገና ይምረጡ።",
+      "chooseAnotherProperty": "ንብረቱ ተቀይሯል። ሌላ ንብረት ይምረጡ።",
+      "needsNewerVersion": "ይህን ደንብ ለመጠቀም AppFlowyን ያዘምኑ።",
+      "onlyInTables": "ይህ ደንብ ለአንድ ንብረት ብቻ ቀለም ይሰጣል፣ ስለዚህ በሰንጠረዦች ውስጥ ብቻ ይታያል።",
+      "dragToReorder": "ቅደም ተከተሉን ለመቀየር ይጎትቱ፣ ወይም {{key}}ን ከቀስት ቁልፍ ጋር ይጫኑ",
+      "movedTo": "ከ{{count}} ቦታዎች ውስጥ ወደ {{position}}ኛው ተንቀሳቅሷል"
     }
   },
   "document": {
@@ -1294,6 +1324,9 @@
       "viewCount_one": "{{count}} እይታ",
       "viewCount_other": "{{count}} እይታዎች"
     }
+  },
+  "presentationErrors": {
+    "general": "የሆነ ስህተት ተከስቷል። ገጹን ያድሱ እና እንደገና ይሞክሩ።"
   },
   "databaseSearch": {
     "clearSearch": "ፍለጋን አጽዳ",

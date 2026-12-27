@@ -285,6 +285,20 @@ describe('view-utils', () => {
       expect(result?.view_id).toBe('first-child-grid');
     });
 
+    it('skips a view that belongs to a dashboard, as long as there is another one', () => {
+      const widgetView = createMockView({
+        view_id: 'widget-view',
+        layout: ViewLayout.Grid,
+        extra: { is_space: false, dashboard_owner: 'dashboard' },
+      });
+      const board = createMockView({ view_id: 'board', layout: ViewLayout.Board });
+      const container = (children: View[]) =>
+        createMockView({ view_id: 'container', extra: { is_space: false, is_database_container: true }, children });
+
+      expect(getFirstChildView(container([widgetView, board]))?.view_id).toBe('board');
+      expect(getFirstChildView(container([widgetView]))?.view_id).toBe('widget-view');
+    });
+
     it('should return undefined for container with no children', () => {
       const containerView = createMockView({
         view_id: 'container',

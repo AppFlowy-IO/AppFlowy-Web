@@ -1,7 +1,7 @@
 import { Editor, Element, Node, Path, Range } from 'slate';
 
 import { BlockType } from '@/application/types';
-import { mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
+import { memberPath, mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 export type TableCell = { node: Element; path: Path };
@@ -16,23 +16,62 @@ export function coversEntireTable(editor: Editor, table: Path, first: Range['anc
   return Editor.isStart(editor, first, table) && Editor.isEnd(editor, last, table);
 }
 
+function cellAt(editor: Editor, at: Range['anchor']) {
+  return Editor.above<Element>(editor, {
+    at,
+    match: (node) => Element.isElement(node) && node.type === BlockType.SimpleTableCellBlock,
+  });
+}
+
+/** Whether a range leads from one cell into another one, or into or out of a table. */
+export function crossesCells(editor: Editor, { anchor, focus }: Range) {
+  return cellAt(editor, anchor)?.[0] !== cellAt(editor, focus)?.[0];
+}
+
+/**
+ * The selected part of each line when some text of one merged cell is selected. The lines belong to different
+ * cells, and other cells can lie between them in the document. All lines together are a range of cells instead.
+ */
+export function mergedTextRanges(editor: Editor, range = editor.selection): Range[] | undefined {
+  if (!range || Range.isCollapsed(range)) return;
+  const [first, last] = Range.edges(range);
+  const a = cellAt(editor, first);
+  const b = a && cellAt(editor, last);
+
+  if (!b || Path.equals(a[1], b[1])) return;
+  const table = a[1].slice(0, -2);
+  const span = mergedTableCells(Node.get(editor, table) as SimpleTableNode).get(a[0].blockId ?? '');
+  const from = span?.members?.indexOf(a[0].blockId ?? '') ?? -1;
+  const to = span?.members?.indexOf(b[0].blockId ?? '') ?? -1;
+
+  if (!span?.members || !span.visibleMembers || from < 0 || to < 0) return;
+  let whole = true;
+  const lines: Range[] = [];
+
+  span.members.forEach((id, i) => {
+    if (!span.visibleMembers?.includes(id)) return;
+    const line = Editor.range(editor, memberPath(table, span, i));
+    const anchor = i === from ? first : line.anchor;
+    const focus = i === to ? last : line.focus;
+
+    if (i < from || i > to || !Range.equals(line, { anchor, focus })) whole = false;
+    if (i >= from && i <= to) lines.push({ anchor, focus });
+  });
+  return whole ? undefined : lines;
+}
+
 /** A drag spanning cells is rectangular, even though the browser's DOM Range is linear. */
 export function tableRange(editor: Editor, range = editor.selection, includeSingle = false): TableCell[][] | undefined {
   if (!range || (!includeSingle && Range.isCollapsed(range))) return;
 
-  const cellAt = (at: Range['anchor']) =>
-    Editor.above<Element>(editor, {
-      at,
-      match: (node) => Element.isElement(node) && node.type === BlockType.SimpleTableCellBlock,
-    });
   const [first, last] = Range.edges(range);
-  const a = cellAt(first);
+  const a = cellAt(editor, first);
 
   if (!a) return;
-  const b = cellAt(last);
+  const b = cellAt(editor, last);
 
   if (!b) return;
-  const single = Path.equals(a[1], b[1]);
+  const single = Path.equals(a[1], b[1]) || !!mergedTextRanges(editor, range);
 
   if (!includeSingle && single) return;
   const table = a[1].slice(0, -2);
@@ -81,19 +120,34 @@ export function selectedCellIds(editor: Editor, target: string) {
   return range.map(line => line.map(entry => entry.node.blockId ?? ''));
 }
 
-// Formatting follows copied content. A rectangle that clips only covered
-// slots must not read or modify a merged cell outside the selection.
-export function selectedTableContent(editor: Editor, rows: TableCell[][]) {
-  const table = Node.get(editor, rows[0][0].path.slice(0, -2)) as SimpleTableNode;
-  const spans = mergedTableCells(table);
+// Copying, formatting and deleting use the same cells. A merged cell in which
+// the selection starts or ends is selected as a whole. A rectangle that only
+// passes through a merge takes the cells inside of it, and none of them when it
+// clips only covered slots.
+export function selectedTableContent(editor: Editor, rows: TableCell[][], range = editor.selection) {
+  const table = rows[0][0].path.slice(0, -2);
+  const spans = mergedTableCells(Node.get(editor, table) as SimpleTableNode);
   const cells = rows.flat();
 
   if (!spans.size) return cells;
   const selected = new Set(cells.map(({ node }) => node.blockId));
-
-  return cells.filter(({ node }) => {
+  const content = cells.filter(({ node }) => {
     const span = node.blockId && spans.get(node.blockId);
 
     return !span || selected.has(span.anchor);
   });
+
+  for (const point of range ? Range.edges(range) : []) {
+    const span = spans.get(cellAt(editor, point)?.[0].blockId ?? '');
+
+    span?.members?.forEach((id, i) => {
+      if (selected.has(id)) return;
+      const path = memberPath(table, span, i);
+
+      selected.add(id);
+      content.push({ node: Node.get(editor, path) as Element, path });
+    });
+  }
+
+  return content;
 }

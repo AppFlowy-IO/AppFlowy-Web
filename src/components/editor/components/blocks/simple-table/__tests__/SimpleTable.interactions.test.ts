@@ -1,8 +1,8 @@
-import { Node } from 'slate';
+import { type Element, Node, Text } from 'slate';
 import * as Y from 'yjs';
 
 import { getTestingDocData } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
-import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
+import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import {
   alignTableAxis,
   canReorderTable,
@@ -24,9 +24,9 @@ import {
   resizeTableGrid,
   updateTableData,
 } from '@/application/slate-yjs/utils/simple-table-operations';
-import { TableAlignType, YjsEditorKey } from '@/application/types';
+import { type BlockData, BlockType, TableAlignType, YjsEditorKey } from '@/application/types';
 import { tableTextRuns } from '@/components/editor/clipboard/table-fragment';
-import type { SimpleTableNode } from '@/components/editor/editor.type';
+import type { SimpleTableCellBlockNode, SimpleTableNode } from '@/components/editor/editor.type';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '../simple-table.utils';
 import { mergedTableCells } from '../SimpleTable.merge';
@@ -279,8 +279,72 @@ test('unrecognized merge formats remain visible and are cleared by the next stru
   expect(Node.get(table(), [0, 1])).not.toHaveProperty('data.merge_id');
 });
 
-test('merge leaves earlier cells untouched if a later paragraph cannot be read', () => {
-  const { editor, id, ids, doc, table } = setup(false, (doc, tableId) => {
+describe('merging a cell that holds more than plain text', () => {
+  const block = (type: BlockType, text: string, children: Element[] = [], data = {}) => ({
+    type, data, children: [{ type: YjsEditorKey.text, children: [{ text }] }, ...children],
+  } as Element);
+  // What a person sees: kind of block, its settings and its text.
+  const outline = (node: Node): unknown => {
+    if (Text.isText(node)) return node.text;
+    const { delta: _, ...data } = (node as { data?: BlockData }).data ?? {};
+
+    return [(node as Element).type, data, ...(node as Element).children.map(outline)];
+  };
+
+  test.each<[string, Element[]]>([
+    ['a nested list', [block(BlockType.BulletedListBlock, 'Plan', [
+      block(BlockType.NumberedListBlock, 'Draft', [], { number: 1 }), block(BlockType.NumberedListBlock, 'Send', [], { number: 1 }),
+    ])]],
+    ['a nested paragraph', [block(BlockType.Paragraph, 'Plan', [block(BlockType.Paragraph, 'Draft')])]],
+    ['a heading', [block(BlockType.HeadingBlock, 'Plan', [], { level: 2 })]],
+    ['a to-do', [block(BlockType.TodoListBlock, 'Plan', [], { checked: true })]],
+    ['an image', [{ type: BlockType.ImageBlock, data: { url: 'https://example.org/plan.png' }, children: [{ text: '' }] } as Element]],
+    ['several blocks', [block(BlockType.Paragraph, 'Plan'), block(BlockType.QuoteBlock, 'Later')]],
+    ['a heading of an older document', [block(BlockType.HeadingBlock, 'Plan', [], { level: 1 })]],
+  ])('keeps %s when cells are merged, duplicated, deleted and unmerged', (kind, content) => {
+    const { editor, id, ids, table, sync, replica } = setup(true, (doc, tableId) => {
+      const { blocks, childrenMap, textMap } = getTestingDocData(doc);
+      const cell = childrenMap.get(childrenMap.get(tableId).get(0)).get(1);
+
+      slateContentInsertToYData(cell, 0, content, doc);
+      childrenMap.get(cell).delete(content.length, 1);
+      if (!kind.includes('older')) return;
+      const heading = blocks.get(childrenMap.get(cell).get(0));
+
+      textMap.delete(heading.get(YjsEditorKey.block_external_id));
+      heading.delete(YjsEditorKey.block_external_id);
+      heading.set(YjsEditorKey.block_data, JSON.stringify({ level: 1, delta: [{ insert: 'Plan' }] }));
+    });
+    const [first, second] = ids()[0];
+    const cell = (row: number, column: number, source = editor) => Node.get(table(source), [row, column]) as Element;
+    const shown = cell(0, 1).children.map(outline);
+
+    replaceTableCells(editor, [first], 'Task');
+    const before = cell(0, 1);
+
+    expect(shown).toHaveLength(content.length);
+    expect(mergeTableCells(editor, id, [[first, second]])).toBe(true);
+    // Only the layout changes, so everybody keeps the same blocks.
+    expect(cell(0, 1).children).toBe(before.children);
+    expect(mergedTableCells(table()).get(first)?.visibleMembers).toEqual([first, second]);
+    duplicateRow(editor, id, 0);
+    sync();
+    for (const source of [editor, replica]) {
+      expect(mergedTableCells(table(source)).get(ids()[1][0])?.visibleMembers).toEqual(ids()[1].slice(0, 2));
+      expect(cell(1, 1, source).children.map(outline)).toEqual(shown);
+    }
+
+    expect(unmergeTableCells(editor, id, second)).toBe(true);
+    expect(mergedTableCells(table()).has(second)).toBe(false);
+    expect(cell(0, 1).children.map(outline)).toEqual(shown);
+    // The copy in the second row is still merged. Its other column takes over the content.
+    deleteColumn(editor, id, 1);
+    expect(cell(1, 0).children.map(outline)).toEqual([outline(cell(0, 0).children[0]), ...shown]);
+  });
+});
+
+test('merge accepts an older paragraph without text and leaves the other cells untouched', () => {
+  const { editor, id, ids, table } = setup(false, (doc, tableId) => {
     const { childrenMap, blocks, textMap } = getTestingDocData(doc);
     const row = childrenMap.get(tableId).get(0);
     const cell = childrenMap.get(row).get(2);
@@ -291,12 +355,27 @@ test('merge leaves earlier cells untouched if a later paragraph cannot be read',
   const selection = ids()[0];
 
   replaceTableCells(editor, [selection[1]], 'keep me');
-  const changed = jest.fn();
-
-  doc.on('update', changed);
-  expect(mergeTableCells(editor, id, [selection])).toBe(false);
-  expect(changed).not.toHaveBeenCalled();
+  expect(mergeTableCells(editor, id, [selection])).toBe(true);
+  expect(mergedTableCells(table()).get(selection[0])?.visibleMembers).toEqual([selection[1]]);
   expect(Node.string(Node.get(table(), [0, 1]))).toBe('keep me');
+});
+
+test('merge accepts an older cell without any block', () => {
+  const { editor, id, ids, table } = setup(false, (doc, tableId) => {
+    const { childrenMap } = getTestingDocData(doc);
+
+    childrenMap.get(childrenMap.get(childrenMap.get(tableId).get(0)).get(1)).delete(0, 1);
+  });
+  const selection = ids()[0].slice(0, 2);
+
+  replaceTableCells(editor, [selection[0]], 'keep me');
+  expect(mergeTableCells(editor, id, [selection])).toBe(true);
+  duplicateRow(editor, id, 0);
+  expect(mergedTableCells(table()).get(ids()[1][0])?.visibleMembers).toEqual([ids()[1][0]]);
+  expect(unmergeTableCells(editor, id, selection[1])).toBe(true);
+  expect(table().children.map(row => Node.string(row))).toEqual(['keep me', 'keep me', '', '']);
+  replaceTableCells(editor, [selection[1]], 'typed');
+  expect(Node.string(Node.get(table(), [0, 1]))).toBe('typed');
 });
 
 test('shared editors cannot promote competing anchors, even before the next sync', () => {
@@ -425,6 +504,16 @@ describe.each(['row', 'column'])('merged %s edits', axis => {
     expect(grid(table()).flat().every(cell => !cell.data?.merge_id)).toBe(true);
   });
 
+  test('keeps the text of a removed cell that also refers to a missing block', () => {
+    const { editor, id, ids, table, doc } = merged();
+    const { childrenMap } = getTestingDocData(doc);
+
+    childrenMap.get(ids()[0][0]).push(['missing']);
+    remove(editor, id, 0);
+    expect(Node.string(table())).toBe('0123');
+    expect(ids()).toHaveLength(row ? 2 : 3);
+  });
+
   test.each(['insert', 'duplicate'])('%s grows a crossing span once', action => {
     const { editor, id, table, sync, replica } = merged();
 
@@ -441,6 +530,22 @@ describe.each(['row', 'column'])('merged %s edits', axis => {
     expect(mergedTableCells(table()).size).toBe(6);
   });
 
+  test('duplicate adds no second copy of an indented line in a merged cell', () => {
+    const { editor, id, ids, table, sync, replica, doc } = merged();
+    const { childrenMap } = getTestingDocData(doc);
+
+    doc.transact(() => slateContentInsertToYData(childrenMap.get(ids()[0][0]).get(0), 0, [{
+      type: BlockType.Paragraph, data: {}, children: [{ type: YjsEditorKey.text, children: [{ text: ' indented' }] }],
+    } as Element], doc));
+    expect(Node.string(table())).toBe('0 indented123');
+    duplicate(editor, id, 0);
+    sync();
+    for (const source of [editor, replica]) {
+      expect(mergedTableCells(table(source)).size).toBe(6);
+      expect(Node.string(table(source))).toBe('0 indented123');
+    }
+  });
+
   test('duplicates complete merges independently and cleans stale groups without hiding new edits', () => {
     const { editor, id, table, ids } = merged();
 
@@ -455,6 +560,78 @@ describe.each(['row', 'column'])('merged %s edits', axis => {
     expect(grid(table())[0][0].data?.merge_id).toBeUndefined();
     expect(Node.string(table())).toContain('peer');
     expect(mergedTableCells(table()).size).toBe(2);
+  });
+});
+
+describe.each(['row', 'column'])('duplicating a %s of an older document', axis => {
+  const duplicate = axis === 'row' ? duplicateRow : duplicateColumn;
+  const open = (change: (data: ReturnType<typeof getTestingDocData>, cell: string) => void) => {
+    const state = setup(false, (doc, tableId) => {
+      const data = getTestingDocData(doc);
+
+      change(data, data.childrenMap.get(data.childrenMap.get(tableId).get(1)).get(1));
+    });
+    const { blocks, childrenMap } = getTestingDocData(state.doc);
+    const outside = () => {
+      const inside = new Set<string>();
+      const visit = (id: string) => {
+        inside.add(id);
+        childrenMap.get(blocks.get(id)?.get(YjsEditorKey.block_children))?.forEach(visit);
+      };
+
+      visit('page');
+      return Array.from(blocks.keys() as Iterable<string>).filter(id => !inside.has(id));
+    };
+
+    return { ...state, blocks, outside };
+  };
+
+  test.each<[string, (data: ReturnType<typeof getTestingDocData>, cell: string) => void, number]>([
+    ['has a paragraph without text', ({ blocks, childrenMap, textMap }, cell) => {
+      textMap.delete(blocks.get(childrenMap.get(cell).get(0)).get(YjsEditorKey.block_external_id));
+    }, 1],
+    ['also refers to a missing block', ({ childrenMap }, cell) => childrenMap.get(cell).insert(0, ['missing']), 1],
+    ['refers only to a missing block', ({ blocks, childrenMap }, cell) => {
+      blocks.delete(childrenMap.get(cell).get(0));
+      childrenMap.get(cell).delete(0, 1);
+      childrenMap.get(cell).push(['missing']);
+    }, 1],
+  ])('copies a cell that %s', (_, change, children) => {
+    const { editor, id, ids, table, sync, replica, outside } = open(change);
+    const before = ids();
+
+    duplicate(editor, id, 1);
+    sync();
+    for (const source of [editor, replica]) {
+      const copy = Node.get(table(source), axis === 'row' ? [2, 1] : [1, 2]) as SimpleTableCellBlockNode;
+
+      expect(ids(source).map(line => line.length)).toEqual(axis === 'row' ? [3, 3, 3, 3] : [4, 4, 4]);
+      expect(before.flat()).not.toContain(copy.blockId);
+      expect(copy.children).toHaveLength(children);
+      // A person can type in the copied cell.
+      expect(copy.children[0]).toMatchObject({ type: BlockType.Paragraph, children: [{ type: YjsEditorKey.text }] });
+    }
+
+    expect(outside()).toEqual([]);
+    editor.undo();
+    expect(ids()).toEqual(before);
+  });
+
+  test('changes nothing when the text of a later cell cannot be read', () => {
+    const { editor, id, blocks, doc, outside } = open(({ blocks, childrenMap, textMap }, cell) => {
+      const paragraph = blocks.get(childrenMap.get(cell).get(0));
+
+      textMap.delete(paragraph.get(YjsEditorKey.block_external_id));
+      paragraph.set(YjsEditorKey.block_data, JSON.stringify({ delta: 'unknown' }));
+    });
+    const changed = jest.fn();
+    const { size } = blocks;
+
+    doc.on('update', changed);
+    duplicate(editor, id, 1);
+    expect(changed).not.toHaveBeenCalled();
+    expect(blocks.size).toBe(size);
+    expect(outside()).toEqual([]);
   });
 });
 

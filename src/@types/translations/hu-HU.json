@@ -416,6 +416,12 @@
     "dateFilter": {
       "is": "Ezen a napon"
     },
+    "personFilter": {
+      "contains": "Tartalmaz",
+      "doesNotContain": "Nem tartalmaz",
+      "isEmpty": "Üres",
+      "isNotEmpty": "Nem üres"
+    },
     "openPagesIn": {
       "title": "Oldalak megnyitása itt:",
       "sidePeek": "Oldalsó előnézet",
@@ -425,6 +431,29 @@
     "rowPage": {
       "openInCenterPeek": "Megnyitás középső előnézetben",
       "resizeSidePeek": "Oldalsó előnézet átméretezése"
+    },
+    "filter": {
+      "selectProperty": "Válasszon tulajdonságot"
+    },
+    "conditionalColor": {
+      "name": "Feltételes színezés",
+      "empty": "Emelje ki színnel a megadott feltételnek megfelelő sorokat, például a lejárt feladatokat.",
+      "order": "Ha egy sor több szabálynak is megfelel, a legfelső érvényesül.",
+      "rule": "Színezési szabály",
+      "chooseAValue": "Válasszon értéket",
+      "matchOption": "A lehetőség színével azonos",
+      "matchFirstOption": "Az első lehetőség színével azonos",
+      "applyTo": "Hatókör",
+      "entireRow": "Teljes sor",
+      "thisProperty": "Ez a tulajdonság",
+      "deletedProperty": "Törölt tulajdonság",
+      "propertyDeleted": "A tulajdonságot törölték. Válasszon másikat.",
+      "propertyChanged": "A tulajdonság megváltozott. Válassza ki újra a feltételt.",
+      "chooseAnotherProperty": "A tulajdonság megváltozott. Válasszon másikat.",
+      "needsNewerVersion": "Frissítse az AppFlowy alkalmazást a szabály használatához.",
+      "onlyInTables": "A szabály csak táblázatban működik, mert egyetlen tulajdonságot színez.",
+      "dragToReorder": "Húzza az átrendezéshez, vagy nyomja le az {{key}} billentyűt egy nyílbillentyűvel együtt",
+      "movedTo": "Áthelyezve: {{position}}. hely, összesen {{count}}"
     }
   },
   "document": {
@@ -1047,6 +1076,9 @@
       "viewCount_one": "{{count}} nézet",
       "viewCount_other": "{{count}} nézet"
     }
+  },
+  "presentationErrors": {
+    "general": "Valami hiba történt. Frissítsd az oldalt, és próbáld újra."
   },
   "databaseSearch": {
     "clearSearch": "Keresés törlése",

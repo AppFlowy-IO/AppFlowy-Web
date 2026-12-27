@@ -24,6 +24,7 @@ import { renderColor } from '@/utils/color';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 import { resizeSimpleTable } from './SimpleTable.layout';
+import { canMergeTableCells } from './SimpleTable.merge';
 import { useSimpleTableContext } from './SimpleTableContext';
 import { SimpleTableMenuIcons as icons } from './SimpleTableMenuIcons';
 import { TableAlignmentMenu, TableSubmenu } from './TableAlignmentMenu';
@@ -116,7 +117,6 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const snapshot = active && active !== 'drag' && active.axis === axis ? active : undefined;
   const open = !!snapshot;
   const selectedRange = snapshot?.range;
-  const canMerge = selectedRange?.every(row => row.every(id => !context?.spans?.has(id)));
   const trigger = useRef<HTMLButtonElement>(null);
   const drag = useTableDrag();
   const setMenu = context?.setInteraction;
@@ -135,6 +135,11 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
       : undefined;
 
   if (axis === 'cell' && !cell) return null;
+  const canMerge = selectedRange && canMergeTableCells(
+    table.children.filter(isSimpleTableRowNode).map(({ children }) => children.filter(isSimpleTableCellNode).map(({ blockId }) => blockId)),
+    context.spans ?? new Map(),
+    selectedRange
+  );
   let requiresUnmerge = false;
 
   if (open && axis !== 'cell' && context.spans) {
@@ -347,7 +352,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
               {item(label('duplicate', 'Duplicate'), icons.duplicate, () => duplicate(editor, id, index))}
             </>
           )}
-          {cell && selectedRange && canMerge && item(label('mergeCells', 'Merge cells'), icons.mergeCells, () =>
+          {cell && canMerge && item(label('mergeCells', 'Merge cells'), icons.mergeCells, () =>
             mergeTableCells(editor, id, selectedRange)
           )}
           {cell && context.spans?.has(cell.blockId) && item(label('unmergeCells', 'Unmerge cells'), icons.unmergeCells, () =>

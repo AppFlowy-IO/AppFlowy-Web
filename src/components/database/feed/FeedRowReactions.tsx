@@ -54,7 +54,11 @@ export const FeedRowReactions = memo(function FeedRowReactions({
               'flex h-7 items-center gap-0.5 rounded-300 px-1.5 py-1 transition-colors',
               'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fill-theme-thick',
               hasReacted ? 'bg-fill-button-active text-text-info-on-fill' : 'text-text-secondary',
-              canReact ? !hasReacted && 'hover:bg-surface-layer-02-hover' : 'cursor-default'
+              canReact
+                ? !hasReacted &&
+                    // What is behind it shows through.
+                    'hover:bg-surface-layer-02-hover [[data-row-color]_&]:hover:bg-fill-content-hover'
+                : 'cursor-default'
             )}
             data-reacted={hasReacted}
             data-testid={`${testIdPrefix}-row-reaction-${rowId}-${emoji}`}

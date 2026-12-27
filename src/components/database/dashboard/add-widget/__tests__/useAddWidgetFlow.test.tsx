@@ -193,6 +193,8 @@ function pendingCreationError(cause: unknown, state: AtomicCreationRecord['state
 
 beforeEach(() => {
   jest.clearAllMocks();
+  createMock.mockReset();
+  copyMock.mockReset();
   mockPlan = 'pro';
   mockOnline = true;
 });
@@ -509,6 +511,66 @@ describe('useAddWidgetFlow', () => {
     expect(toastError).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['the default view', () => undefined],
+    ['a Chart for the new table', ({ api }) => api.flow.dispatch({ type: 'pick_layout', layout: DatabaseViewLayout.Chart })],
+    ['a view in another database', ({ api }) => api.createInDatabase('other-db', 'other-anchor', DatabaseViewLayout.Board)],
+    ['a picked view', ({ api }) => api.flow.dispatch({ type: 'pick_existing', viewId: 'picked', databaseId: 'other-db' })],
+    ['a duplicate', ({ context }, widgetId) => void context.ownedViews.duplicateWidget(widgetId)],
+  ] satisfies [string, (flow: ReturnType<typeof renderFlow>['result']['current'], widgetId: string) => void][])(
+    'says why the server refused %s',
+    async (name, choose) => {
+      mockPlan = 'free';
+      const { doc, database, views } = createDoc([]);
+      const { result } = renderFlow(doc, database);
+      const refusal = pendingCreationError({ code: ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED, message: 'Storage limit exceeded' });
+
+      copyMock.mockRejectedValue(refusal);
+      createMock.mockRejectedValue(refusal);
+      if (name !== 'the default view') {
+        createMock.mockImplementationOnce(async (_deps: unknown, params) => {
+          addCreatedView(doc, views, 'table', params.layout, params.baseName);
+          return 'table';
+        });
+      }
+
+      act(() => result.current.startAddWidget({ type: 'new_row' }));
+      await settle();
+      act(() => result.current.bindFlowView({ viewId: 'table', switchLayout: jest.fn() }));
+      act(() => {
+        choose(result.current, stored(database)[0]?.widgets[0].id);
+      });
+      await settle();
+
+      expect(toastError.mock.calls).toEqual([['This workspace has reached its storage limit.']]);
+      expect(stored(database).flatMap((row) => row.widgets.map((widget) => widget.viewId))).toEqual(
+        name === 'the default view' ? [] : ['table']
+      );
+    }
+  );
+
+  it.each([
+    ['a server that is busy', () => pendingCreationError({ code: ERROR_CODE.RETRY_LATER }), 'Please try again later.'],
+    ['a sign-in that has expired', () => pendingCreationError({ code: 401, httpStatus: 401, sourceDomain: 'http' }), 'Sign in to continue.'],
+    ['a lost reply', () => pendingCreationError(new Error('Network response lost')), 'Creation is pending. Retry the original request to finish.'],
+    ['a lost connection', () => pendingCreationError({ code: -1, sourceDomain: 'transport' }), 'Creation is pending. Retry the original request to finish.'],
+    ['a timeout', () => pendingCreationError({ code: ERROR_CODE.REQUEST_TIMEOUT }), 'Creation is pending. Retry the original request to finish.'],
+    ['a server that stopped', () => pendingCreationError({ code: 502, httpStatus: 502, sourceDomain: 'http' }), 'Creation is pending. Retry the original request to finish.'],
+    ['a copy that exists', () => pendingCreationError({ code: ERROR_CODE.RECORD_NOT_FOUND }, 'committed'), 'Created, but it could not be opened. Retry to open it.'],
+  ])('tells %s apart from a refusal when a picked view is not copied', async (_name, error, message) => {
+    const { doc, database } = createDoc([rowOf('a', 1)]);
+    const { result } = renderFlow(doc, database);
+
+    copyMock.mockRejectedValueOnce(error());
+    act(() => {
+      void result.current.context.ownedViews.selectWidgetView({ widgetId: 'a-w0', databaseId: 'other-db', viewId: 'picked' });
+    });
+    await settle();
+
+    expect(toastError.mock.calls).toEqual([[message]]);
+    expect(stored(database)[0].widgets[0].viewId).toBe('a-v0');
+  });
+
   it('starts with a table where Number charts are not available', async () => {
     mockPlan = 'free';
     const { doc, database } = createDoc([]);
@@ -689,6 +751,80 @@ describe('useAddWidgetFlow', () => {
     expect(deleteMock).toHaveBeenCalledWith(expect.anything(), { viewId: 'late-copy', databaseId: 'other-db' });
   });
 
+  it('shows the picked view itself when its database cannot be changed', async () => {
+    const { doc, database } = createDoc([rowOf('a', 2)]);
+    const { result } = renderFlow(doc, database);
+
+    copyMock.mockRejectedValueOnce(pendingCreationError({ code: ERROR_CODE.NOT_HAS_PERMISSION }));
+    act(() => {
+      void result.current.context.ownedViews.selectWidgetView({ widgetId: 'a-w0', databaseId: 'other-db', viewId: 'theirs' });
+    });
+    await settle();
+
+    expect(stored(database)[0].widgets[0]).toMatchObject({ id: 'a-w0', viewId: 'theirs', databaseId: 'other-db' });
+    expect(toastError).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('adds a widget that shows the picked view itself when its database cannot be changed', async () => {
+    const { doc, database, views } = createDoc([]);
+    const { result } = renderFlow(doc, database);
+    const enqueue = jest.spyOn(result.current.context.ownedViews, 'enqueueOwnedViewDeletion');
+
+    createMock.mockImplementation(async (_deps: unknown, params: { layout: DatabaseViewLayout; baseName: string }) => {
+      addCreatedView(doc, views, 'chart-1', params.layout, params.baseName);
+      return 'chart-1';
+    });
+    act(() => result.current.startAddWidget({ type: 'new_row' }));
+    await settle();
+    copyMock.mockRejectedValueOnce(pendingCreationError({ code: ERROR_CODE.NOT_HAS_PERMISSION }));
+    act(() => result.current.api.flow.dispatch({ type: 'pick_existing', viewId: 'theirs', databaseId: 'other-db' }));
+    await settle();
+
+    expect(stored(database)[0].widgets[0]).toMatchObject({ viewId: 'theirs', databaseId: 'other-db' });
+    expect(enqueue).toHaveBeenCalledWith('chart-1', DATABASE_ID);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('never deletes a view it could not copy when a newer selection replaced it', async () => {
+    const { doc, database } = createDoc([rowOf('a', 1)]);
+    const { result } = renderFlow(doc, database);
+    const pick = result.current.context.ownedViews.selectWidgetView;
+    let refuse!: (error: unknown) => void;
+
+    copyMock.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    copyMock.mockResolvedValueOnce('latest-copy');
+    act(() => {
+      void pick({ widgetId: 'a-w0', databaseId: 'other-db', viewId: 'theirs' });
+      void pick({ widgetId: 'a-w0', databaseId: DATABASE_ID, viewId: 'second' });
+    });
+    await settle();
+    refuse(pendingCreationError({ code: ERROR_CODE.NOT_HAS_PERMISSION }));
+    await settle();
+
+    expect(stored(database)[0].widgets[0].viewId).toBe('latest-copy');
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the view cannot be opened', () => ({ code: ERROR_CODE.NOT_HAS_PERMISSION })],
+    ['its copy exists already', () => pendingCreationError({ code: ERROR_CODE.NOT_HAS_PERMISSION }, 'committed')],
+  ])('keeps the widget and says why when access is missing but %s', async (_name, error) => {
+    const { doc, database } = createDoc([rowOf('a', 1)]);
+    const { result } = renderFlow(doc, database);
+
+    copyMock.mockRejectedValueOnce(error());
+    act(() => {
+      void result.current.context.ownedViews.selectWidgetView({ widgetId: 'a-w0', databaseId: 'other-db', viewId: 'theirs' });
+    });
+    await settle();
+
+    expect(stored(database)[0].widgets[0].viewId).toBe('a-v0');
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
   it('switches its own view for a type pick and renames an untouched name, outside the undo history', async () => {
     const { doc, database, views } = createDoc([]);
     const history = getOrCreateDatabaseHistoryManager(doc);
@@ -780,6 +916,35 @@ describe('useAddWidgetFlow', () => {
     expect(result.current.api.flow.getState()).toMatchObject({ layout: DatabaseViewLayout.Grid });
     expect(updatePage).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['before', 'after'])('saves the name typed %s a Chart fails', async (when) => {
+    mockPlan = 'free';
+    const { doc, database, views } = createDoc([]);
+    const { result, updatePage } = renderFlow(doc, database);
+    let refuse: (error: Error) => void = () => undefined;
+
+    createMock
+      .mockImplementationOnce(async (_deps: unknown, params: { layout: DatabaseViewLayout; baseName: string }) => {
+        addCreatedView(doc, views, 'table', params.layout, params.baseName);
+        return 'table';
+      })
+      .mockImplementationOnce(() => new Promise<string>((_resolve, reject) => { refuse = reject; }));
+    act(() => result.current.startAddWidget({ type: 'new_row' }));
+    await settle();
+    act(() => result.current.bindFlowView({ viewId: 'table', switchLayout: jest.fn() }));
+    const typeName = () => act(() => result.current.api.flow.dispatch({ type: 'rename', name: 'Sales' }));
+
+    act(() => result.current.api.flow.dispatch({ type: 'pick_layout', layout: DatabaseViewLayout.Chart }));
+    await settle();
+    if (when === 'before') typeName();
+    act(() => refuse(new Error('Chart quota reached')));
+    await settle();
+    if (when === 'after') typeName();
+    await settle();
+
+    expect(updatePage).toHaveBeenCalledWith('table', { name: 'Sales' });
+    expect(views.get('table')?.get(YjsDatabaseKey.name)).toBe('Sales');
   });
 
   it('discards a late Chart creation when the user has already selected Board', async () => {
@@ -926,6 +1091,165 @@ describe('useAddWidgetFlow', () => {
     expect(stored(database)[0].widgets[0]).toMatchObject({ viewId: 'chosen-view', databaseId: 'chosen-db' });
     expect(deleteMock).toHaveBeenCalledWith(expect.anything(), { viewId: 'late-created-view', databaseId: 'other-db' });
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  describe('when another view is chosen for a widget before the first one is there', () => {
+    /** A new widget that shows a table; every view asked for after that waits for its `finish` or `fail`. */
+    async function chooseSlowly() {
+      mockPlan = 'free';
+      const { doc, database, views } = createDoc([]);
+      const flow = renderFlow(doc, database);
+      const waiting: { finish: (viewId: string) => void; fail: (error: unknown) => void }[] = [];
+      const wait = () => new Promise<string>((finish, fail) => { waiting.push({ finish, fail }); });
+
+      createMock.mockImplementationOnce(async (_deps: unknown, params) => {
+        addCreatedView(doc, views, 'table', params.layout, params.baseName);
+        return 'table';
+      }).mockImplementation(wait);
+      copyMock.mockImplementation(wait);
+      act(() => flow.result.current.startAddWidget({ type: 'new_row' }));
+      await settle();
+      act(() => flow.result.current.bindFlowView({ viewId: 'table', switchLayout: jest.fn() }));
+      const widget = () => stored(database)[0].widgets[0];
+      const run = async (action: () => void) => {
+        act(action);
+        await settle();
+      };
+
+      return {
+        flow, widget, run,
+        finish: (index: number, viewId: string) => run(() => waiting[index].finish(viewId)),
+        fail: (index: number, error: unknown) => run(() => waiting[index].fail(error)),
+        createElsewhere: () => run(() => flow.result.current.api.createInDatabase('other-db', 'other-anchor', DatabaseViewLayout.Board)),
+        chooseChartAndGoBack: async () => {
+          await run(() => flow.result.current.api.flow.dispatch({ type: 'pick_layout', layout: DatabaseViewLayout.Chart }));
+          await run(() => flow.result.current.api.flow.dispatch({ type: 'back' }));
+        },
+        pickInPicker: () => run(() => flow.result.current.api.flow.dispatch({ type: 'pick_existing', viewId: 'picked', databaseId: 'picked-db' })),
+        pickInSourcePanel: (viewId: string, databaseId: string) => run(() => {
+          void flow.result.current.context.ownedViews.selectWidgetView({ widgetId: widget().id, viewId, databaseId });
+        }),
+      };
+    }
+
+    it('keeps the view picked after a new one in another database', async () => {
+      const f = await chooseSlowly();
+
+      await f.createElsewhere();
+      await f.pickInSourcePanel('picked', 'picked-db');
+      await f.finish(0, 'older');
+      expect(f.widget()).toMatchObject({ viewId: 'table', databaseId: DATABASE_ID });
+      await f.finish(1, 'newest');
+
+      expect(f.widget()).toMatchObject({ viewId: 'newest', databaseId: 'picked-db' });
+      expect(deleteMock.mock.calls.map(([, view]) => view)).toEqual([{ viewId: 'older', databaseId: 'other-db' }]);
+      expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it('keeps the view picked after going back from a Chart', async () => {
+      const f = await chooseSlowly();
+
+      await f.chooseChartAndGoBack();
+      await f.pickInPicker();
+      await f.finish(0, 'older');
+      expect(f.widget()).toMatchObject({ viewId: 'table', databaseId: DATABASE_ID });
+      await f.finish(1, 'newest');
+
+      expect(f.widget()).toMatchObject({ viewId: 'newest', databaseId: 'picked-db' });
+      expect(deleteMock.mock.calls.map(([, view]) => view)).toEqual([{ viewId: 'older', databaseId: DATABASE_ID }]);
+      expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it('keeps the new view in another database chosen after going back from a Chart', async () => {
+      const f = await chooseSlowly();
+
+      await f.chooseChartAndGoBack();
+      await f.createElsewhere();
+      await f.finish(0, 'older');
+      await f.finish(1, 'newest');
+
+      expect(f.widget()).toMatchObject({ viewId: 'newest', databaseId: 'other-db' });
+      expect(deleteMock.mock.calls.map(([, view]) => view)).toEqual([{ viewId: 'older', databaseId: DATABASE_ID }]);
+    });
+
+    it('keeps the view that is shown when it is picked again', async () => {
+      const f = await chooseSlowly();
+
+      await f.createElsewhere();
+      await f.pickInSourcePanel('table', DATABASE_ID);
+      await f.finish(0, 'older');
+
+      expect(f.widget()).toMatchObject({ viewId: 'table', databaseId: DATABASE_ID });
+      expect(copyMock).not.toHaveBeenCalled();
+      expect(deleteMock.mock.calls.map(([, view]) => view)).toEqual([{ viewId: 'older', databaseId: 'other-db' }]);
+    });
+
+    it.each(['createElsewhere', 'chooseChartAndGoBack', 'pickInPicker'] as const)(
+      'says nothing when the older choice fails (%s)',
+      async (choose) => {
+        const f = await chooseSlowly();
+
+        await f[choose]();
+        await f.pickInSourcePanel('newest', 'picked-db');
+        await f.fail(0, new Error('Too late'));
+        await f.finish(1, 'newest-copy');
+
+        expect(f.widget()).toMatchObject({ viewId: 'newest-copy', databaseId: 'picked-db' });
+        expect(toastError).not.toHaveBeenCalled();
+      }
+    );
+
+    it('no longer names a Chart that failed in the panel, also when another view was picked meanwhile', async () => {
+      const f = await chooseSlowly();
+
+      await f.chooseChartAndGoBack();
+      await f.pickInSourcePanel('newest', 'picked-db');
+      await f.fail(0, new Error('Too late'));
+
+      expect(f.flow.result.current.api.flow.getState()).toMatchObject({ viewId: 'table', layout: DatabaseViewLayout.Grid });
+    });
+
+    it('shows a Chart that is chosen, left for a board and chosen again', async () => {
+      const f = await chooseSlowly();
+      const pickTile = (layout: DatabaseViewLayout) =>
+        f.run(() => f.flow.result.current.api.flow.dispatch({ type: 'pick_tile', layout }));
+
+      await f.run(() => f.flow.result.current.api.flow.dispatch({ type: 'pick_layout', layout: DatabaseViewLayout.Chart }));
+      await pickTile(DatabaseViewLayout.Board);
+      await pickTile(DatabaseViewLayout.Chart);
+      await f.run(() => f.flow.result.current.api.flow.dispatch({ type: 'rename', name: 'Sales' }));
+      expect(createMock).toHaveBeenCalledTimes(2);
+      await f.finish(0, 'chart');
+
+      expect(f.widget()).toMatchObject({ viewId: 'chart', databaseId: DATABASE_ID });
+      expect(f.flow.result.current.api.flow.getState()).toMatchObject({ viewId: 'chart', layout: DatabaseViewLayout.Chart });
+      expect(f.flow.updatePage).toHaveBeenLastCalledWith('chart', { name: 'Sales' });
+      expect(deleteMock).not.toHaveBeenCalled();
+      expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it('deletes the copy of a picked view after the dashboard was closed', async () => {
+      const f = await chooseSlowly();
+
+      await f.pickInSourcePanel('picked', 'picked-db');
+      f.flow.unmount();
+      deleteMock.mockClear();
+      await f.finish(0, 'copy');
+
+      expect(f.widget()).toMatchObject({ viewId: 'table', databaseId: DATABASE_ID });
+      expect(deleteMock.mock.calls.map(([, view]) => view)).toEqual([{ viewId: 'copy', databaseId: 'picked-db' }]);
+    });
+
+    it('still shows a new view in another database after the dashboard was closed', async () => {
+      const f = await chooseSlowly();
+
+      await f.createElsewhere();
+      f.flow.unmount();
+      await f.finish(0, 'created');
+
+      expect(f.widget()).toMatchObject({ viewId: 'created', databaseId: 'other-db' });
+      expect(deleteMock).not.toHaveBeenCalledWith(expect.anything(), { viewId: 'created', databaseId: 'other-db' });
+    });
   });
 
   it.each(['workspace', 'host', 'dashboard'] as const)('does not apply a created source after the %s changes', async (scope) => {

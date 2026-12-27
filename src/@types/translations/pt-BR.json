@@ -854,7 +854,7 @@
       "contains": "Contém",
       "doesNotContain": "Não contém",
       "isEmpty": "Está vazio",
-      "isNotEmpty": "Está vazio"
+      "isNotEmpty": "Não está vazio"
     },
     "dateFilter": {
       "is": "É",
@@ -863,6 +863,12 @@
       "between": "Está entre",
       "empty": "Está vazia",
       "notEmpty": "Não está vazio"
+    },
+    "personFilter": {
+      "contains": "Contém",
+      "doesNotContain": "Não contém",
+      "isEmpty": "Está vazio",
+      "isNotEmpty": "Não está vazio"
     },
     "field": {
       "hide": "Ocultar",
@@ -1001,6 +1007,29 @@
       "sidePeek": "Prévia lateral",
       "centerPeek": "Prévia central",
       "fullPage": "Página inteira"
+    },
+    "filter": {
+      "selectProperty": "Escolha uma propriedade"
+    },
+    "conditionalColor": {
+      "name": "Cor condicional",
+      "empty": "Dê cor às linhas que atendem a uma condição, como tarefas atrasadas.",
+      "order": "Se uma linha atender a várias regras, vale a primeira da lista.",
+      "rule": "Regra de cor",
+      "chooseAValue": "Escolha um valor",
+      "matchOption": "Usar a cor da opção",
+      "matchFirstOption": "Usar a cor da primeira opção",
+      "applyTo": "Aplicar a",
+      "entireRow": "Linha inteira",
+      "thisProperty": "Esta propriedade",
+      "deletedProperty": "Propriedade excluída",
+      "propertyDeleted": "A propriedade foi excluída. Escolha outra.",
+      "propertyChanged": "A propriedade mudou. Escolha uma condição novamente.",
+      "chooseAnotherProperty": "A propriedade mudou. Escolha outra.",
+      "needsNewerVersion": "Atualize o AppFlowy para usar esta regra.",
+      "onlyInTables": "A regra colore só uma propriedade, por isso aparece apenas em tabelas.",
+      "dragToReorder": "Arraste para reordenar ou pressione {{key}} + uma tecla de seta",
+      "movedTo": "Movida para a posição {{position}} de {{count}}"
     }
   },
   "document": {
@@ -1999,6 +2028,9 @@
       "viewCount_many": "{{count}} visualizações",
       "viewCount_other": "{{count}} visualizações"
     }
+  },
+  "presentationErrors": {
+    "general": "Algo deu errado. Atualize a página e tente novamente."
   },
   "databaseSearch": {
     "clearSearch": "Limpar pesquisa",

@@ -17,3 +17,11 @@ export class DashboardWidgetCopyError extends Error {
     this.widgetName = widgetName;
   }
 }
+
+/** No widget shows this view: it became a dashboard, or a newer app gave it a layout that this one does not know. */
+export class UnsupportedWidgetSourceError extends Error {
+  constructor() {
+    super('This view cannot be shown in a widget');
+    this.name = 'UnsupportedWidgetSourceError';
+  }
+}

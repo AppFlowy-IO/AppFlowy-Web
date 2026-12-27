@@ -499,6 +499,12 @@
     "dateFilter": {
       "is": "है"
     },
+    "personFilter": {
+      "contains": "शामिल है",
+      "doesNotContain": "इसमें शामिल नहीं है",
+      "isEmpty": "खाली है",
+      "isNotEmpty": "खाली नहीं है"
+    },
     "openPagesIn": {
       "title": "पेज इसमें खोलें",
       "sidePeek": "साइड पीक",
@@ -508,6 +514,29 @@
     "rowPage": {
       "openInCenterPeek": "सेंटर पीक में खोलें",
       "resizeSidePeek": "साइड पीक का आकार बदलें"
+    },
+    "filter": {
+      "selectProperty": "कोई गुण चुनें"
+    },
+    "conditionalColor": {
+      "name": "सशर्त रंग",
+      "empty": "किसी शर्त को पूरा करने वाली पंक्तियों को रंग दें, जैसे समय-सीमा पार कर चुके कार्य।",
+      "order": "यदि कोई पंक्ति कई नियमों से मेल खाती है, तो सबसे ऊपर वाला नियम लागू होगा।",
+      "rule": "रंग का नियम",
+      "chooseAValue": "कोई मान चुनें",
+      "matchOption": "विकल्प के रंग का उपयोग करें",
+      "matchFirstOption": "पहले विकल्प के रंग का उपयोग करें",
+      "applyTo": "इस पर लागू करें",
+      "entireRow": "पूरी पंक्ति",
+      "thisProperty": "यह गुण",
+      "deletedProperty": "हटाया गया गुण",
+      "propertyDeleted": "यह गुण हटा दिया गया है। कोई दूसरा गुण चुनें।",
+      "propertyChanged": "यह गुण बदल गया है। शर्त फिर से चुनें।",
+      "chooseAnotherProperty": "यह गुण बदल गया है। कोई दूसरा गुण चुनें।",
+      "needsNewerVersion": "इस नियम का उपयोग करने के लिए AppFlowy को अपडेट करें।",
+      "onlyInTables": "यह नियम केवल एक गुण को रंगता है, इसलिए यह केवल टेबल में दिखता है।",
+      "dragToReorder": "क्रम बदलने के लिए खींचें, या {{key}} के साथ कोई तीर कुंजी दबाएँ",
+      "movedTo": "{{count}} में से नंबर {{position}} पर ले जाया गया"
     }
   },
   "document": {
@@ -1176,6 +1205,9 @@
       "viewCount_one": "{{count}} दृश्य",
       "viewCount_other": "{{count}} दृश्य"
     }
+  },
+  "presentationErrors": {
+    "general": "कुछ गड़बड़ हो गई। पेज को रीफ़्रेश करें और फिर से प्रयास करें।"
   },
   "databaseSearch": {
     "clearSearch": "खोज साफ़ करें",

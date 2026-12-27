@@ -97,7 +97,7 @@ function convertASTToAppFlowyBlocks(nodes: ElementContent[], options: HTMLParseO
       continue;
     }
 
-    const block = elementToBlock(node);
+    const block = elementToBlock(node, options);
 
     if (block) {
       // Handle array of blocks (e.g. flattened lists)

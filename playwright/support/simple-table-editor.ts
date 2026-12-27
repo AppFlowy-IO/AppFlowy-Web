@@ -17,13 +17,19 @@ export type Grid = {
   explicitPlain?: boolean;
   rowAligns?: Record<number, string>;
   widths?: Record<number, number>;
+  /** A cell with this text holds a list item with nested items instead of a paragraph. */
+  nested?: Record<string, string[]>;
 };
 const styledCells: Record<string, object> = {
   Delta: { row_align_override: 'center/right' },
   Echo: { bgColor: 'appflowy_them_color_tint1', align: 'Center', font_color: 'appflowy_them_color_tint2' },
   Fox: { align: 'Right' },
 };
-const seed = ({ rows, rowAligns, widths, styled, linkedEcho, explicitPlain }: Grid) => ({
+const listItem = (text: string, nested: string[] = []): object => ({
+  type: 'bulleted_list', data: {},
+  children: [{ type: 'text', children: [{ text }] }, ...nested.map(line => listItem(line))],
+});
+const seed = ({ rows, rowAligns, widths, styled, linkedEcho, explicitPlain, nested }: Grid) => ({
   type: 'simple_table',
   data: {
     row_aligns: rowAligns, column_widths: widths, enable_header_row: styled, enable_header_column: styled,
@@ -36,7 +42,7 @@ const seed = ({ rows, rowAligns, widths, styled, linkedEcho, explicitPlain }: Gr
       type: 'simple_table_cell',
       data: styled ? styledCells[text] ?? {} : {},
       children: [
-        {
+        nested?.[text] ? listItem(nested[text][0], nested[text].slice(1)) : {
           type: 'paragraph',
           data: {},
           children: [{ type: 'text', children: [(styled || linkedEcho) && text === 'Echo' ? { text, italic: true, bold: true, href: 'https://example.org/echo' } : { text, ...(explicitPlain && { bold: false }) }] }],

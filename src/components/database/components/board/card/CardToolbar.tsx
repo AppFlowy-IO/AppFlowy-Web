@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { CSSProperties, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDuplicateRowDispatch } from '@/application/database-yjs/dispatch';
@@ -18,7 +18,15 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
-function CardToolbar({ onEdit, visible, rowId }: { rowId: string; visible: boolean; onEdit: () => void }) {
+interface CardToolbarProps {
+  rowId: string;
+  visible: boolean;
+  onEdit: () => void;
+  /** How a colored card paints. The toolbar lies on it, and has the same background. */
+  tintStyle?: CSSProperties;
+}
+
+function CardToolbar({ onEdit, visible, rowId, tintStyle }: CardToolbarProps) {
   const { t } = useTranslation();
   const onDuplicate = useDuplicateRowDispatch();
   const [deleteConfirm, setDeleteConfirm] = useState(false);
@@ -30,6 +38,7 @@ function CardToolbar({ onEdit, visible, rowId }: { rowId: string; visible: boole
   return (
     <div
       style={{
+        ...tintStyle,
         opacity: visible ? 1 : 0,
         pointerEvents: visible ? 'auto' : 'none',
       }}

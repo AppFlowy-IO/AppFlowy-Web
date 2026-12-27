@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import {
   ChecklistCellData,
@@ -9,6 +9,7 @@ import AddNewTask from '@/components/database/components/cell/checklist/AddNewTa
 import TaskList from '@/components/database/components/cell/checklist/TaskList';
 import { useNavigationKey } from '@/components/database/components/cell/checklist/useNavigationKey';
 import { useTaskActions } from '@/components/database/components/cell/checklist/useTaskActions';
+import { useSaveOnRemoval } from '@/components/database/components/cell/useSaveOnRemoval';
 import {
   Popover,
   PopoverContent,
@@ -44,6 +45,17 @@ function ChecklistCellMenu ({ cell, data, rowId, fieldId, open, onOpenChange }: 
     fieldId,
   });
 
+  // Closing the menu drops a task that was not created.
+  const isDismissed = useRef(false);
+  const handleOpenChange = (open: boolean) => {
+    isDismissed.current = !open;
+    onOpenChange?.(open);
+  };
+
+  useSaveOnRemoval(rowId, fieldId, () => {
+    if (!isDismissed.current && createTaskValue.trim()) onCreateTask();
+  });
+
   const [element, setElement] = useState<HTMLElement | null>(null);
 
   useNavigationKey({
@@ -56,7 +68,7 @@ function ChecklistCellMenu ({ cell, data, rowId, fieldId, open, onOpenChange }: 
     <Popover
       modal
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
     >
       <PopoverTrigger
         className={'absolute left-0 top-0 w-full h-full z-[-1]'}

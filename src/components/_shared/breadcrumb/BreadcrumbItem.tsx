@@ -1,5 +1,5 @@
 import { Tooltip } from '@mui/material';
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
@@ -9,6 +9,7 @@ import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import PublishIcon from '@/components/_shared/view-icon/PublishIcon';
 import SpaceIcon from '@/components/_shared/view-icon/SpaceIcon';
+import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
 
 import { useBreadcrumbTitle } from './useBreadcrumbTitle';
 
@@ -44,6 +45,8 @@ function BreadcrumbItem({
 
   const [search] = useSearchParams();
   const publishedViewId = usePublishContext()?.viewMeta?.view_id;
+  const appViewId = useContext(AppNavigationContext)?.viewId;
+  const openViewId = variant === UIVariant.Publish ? publishedViewId : appViewId;
 
   return (
     <div
@@ -52,8 +55,7 @@ function BreadcrumbItem({
       onClick={async () => {
         if (disableClick || extra?.is_space || (!is_published && variant === 'publish')) return;
         // Keep the tab when returning from a row to its database. Ancestors have their own routes.
-        const isPublishedAncestor = variant === UIVariant.Publish && view_id !== publishedViewId;
-        const subviewId = isPublishedAncestor ? null : search.get('v');
+        const subviewId = view_id === openViewId ? search.get('v') : null;
 
         try {
           await toView?.(subviewId || view_id);

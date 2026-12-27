@@ -304,6 +304,39 @@ describe('Desktop-compatible template drafts', () => {
     doc.destroy();
   });
 
+  it('keeps the settings of its views that this version does not know through an edit', async () => {
+    const { doc, open, read } = setup();
+    const settings = { one: { about: { size: 1 }, steps: ['a', { b: true }] }, two: 'text' };
+    const withSettings = parseArchive(grid.raw_data);
+    const source = read();
+
+    withSettings.views = withSettings.views.map((view) => ({ ...view, ...settings, empty: null }));
+    source.embeddedDatabases[0].rawData = JSON.stringify(withSettings);
+    new DatabaseRowTemplateStore(doc.getMap(YjsEditorKey.data_section).get('database') as YDatabase).upsert(source);
+    const draft = open();
+    const preview = draft.preview(viewId)!;
+    const stored = (preview.doc.getMap(YjsEditorKey.data_section) as unknown as Y.Map<YDatabase>)
+      .get('database')!
+      .get(YjsDatabaseKey.views)
+      .get(viewId) as unknown as Y.Map<Y.Map<unknown>>;
+
+    // In the draft they are shared, as in a live database.
+    expect(stored.get('one')!.get('about')).toBeInstanceOf(Y.Map);
+    primary(preview).set('data', 'Updated on Web');
+    draft.save();
+    const [saved] = parseArchive(read().embeddedDatabases[0].rawData).views;
+
+    expect(saved).toMatchObject(settings);
+    expect(saved).not.toHaveProperty('empty');
+
+    const [copy] = parseArchive(duplicateTemplateArchive(read(), uuid(), uuid()).embeddedDatabases[0].rawData).views;
+
+    expect(copy.id).not.toBe(viewId);
+    expect(copy).toMatchObject(settings);
+    draft.dispose();
+    doc.destroy();
+  });
+
   it('saves Web edits after Desktop closes with a newer timestamp on the same snapshot', () => {
     const { doc, open, read, metas } = setup();
     const draft = open();

@@ -1181,9 +1181,12 @@
       "between": "之间",
       "empty": "为空",
       "notEmpty": "不为空",
+      "startDate": "开始日期",
+      "endDate": "结束日期",
       "choicechipPrefix": {
         "before": "之前",
         "after": "之后",
+        "between": "介于",
         "onOrBefore": "今天或之前",
         "onOrAfter": "今天或之后",
         "isEmpty": "为空",
@@ -1343,7 +1346,8 @@
       "copiedNotification": "已复制到剪贴板！"
     },
     "relation": {
-      "rowSearchTextFieldPlaceholder": "搜索"
+      "rowSearchTextFieldPlaceholder": "搜索",
+      "emptySearchResult": "未找到记录"
     },
     "menuName": "网格",
     "defaultFields": {
@@ -1464,6 +1468,48 @@
       "yearly": "每年",
       "creator": "行创建者",
       "overwriteWarning": "已保存的属性包含标题。此行中对应的值将被覆盖。"
+    },
+    "filter": {
+      "conditon": "条件",
+      "selectProperty": "选择属性",
+      "chooseCondition": "选择一个条件"
+    },
+    "personFilter": {
+      "contains": "包含",
+      "doesNotContain": "不含",
+      "isEmpty": "为空",
+      "isNotEmpty": "不为空"
+    },
+    "person": {
+      "count_one": "{{count}} 人",
+      "count_other": "{{count}} 人"
+    },
+    "rollup": {
+      "filterModeAny": "任意",
+      "filterModeNone": "无",
+      "filterModeEvery": "全部",
+      "value": "值",
+      "filterModeTitle": "模式"
+    },
+    "conditionalColor": {
+      "name": "条件着色",
+      "empty": "为符合条件的行着色，例如已逾期的任务。",
+      "order": "如果一行符合多条规则，则以最上方的规则为准。",
+      "rule": "着色规则",
+      "chooseAValue": "选择一个值",
+      "matchOption": "使用选项的颜色",
+      "matchFirstOption": "使用第一个选项的颜色",
+      "applyTo": "应用范围",
+      "entireRow": "整行",
+      "thisProperty": "仅此属性",
+      "deletedProperty": "已删除的属性",
+      "propertyDeleted": "该属性已被删除，请选择其他属性。",
+      "propertyChanged": "该属性已更改，请重新选择条件。",
+      "chooseAnotherProperty": "该属性已更改，请选择其他属性。",
+      "needsNewerVersion": "请更新 AppFlowy 以使用此规则。",
+      "onlyInTables": "此规则仅对单个属性着色，因此只在网格视图中生效。",
+      "dragToReorder": "拖动以重新排序，或按 {{key}}+方向键",
+      "movedTo": "已移至第 {{position}} 位，共 {{count}} 条规则"
     }
   },
   "document": {
@@ -1947,7 +1993,17 @@
     "purple": "紫色",
     "pink": "粉色",
     "brown": "棕色",
-    "gray": "灰色"
+    "gray": "灰色",
+    "papaya": "木瓜色",
+    "mango": "芒果色",
+    "olive": "橄榄色",
+    "grass": "草绿色",
+    "jade": "玉色",
+    "azure": "天蓝色",
+    "mauve": "淡紫色",
+    "lilac": "丁香色",
+    "camellia": "山茶色",
+    "iron": "铁灰色"
   },
   "emoji": {
     "emojiTab": "Emoji 表情",
@@ -2007,6 +2063,9 @@
     "yesterday": "昨天",
     "today": "今天",
     "tomorrow": "明天",
+    "thisWeek": "本周",
+    "lastWeek": "上周",
+    "nextWeek": "下周",
     "oneWeek": "一周"
   },
   "notificationHub": {

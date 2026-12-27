@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { createEditor, Element } from 'slate';
+import { ReactEditor } from 'slate-react';
 
+import { AtomicCreationPendingError } from '@/application/atomic-creation/journal';
+import type { AtomicCreationRecord } from '@/application/atomic-creation/types';
+import { ERROR_CODE } from '@/application/constants';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { withYjs, YjsEditor } from '@/application/slate-yjs';
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
@@ -112,6 +116,37 @@ it.each([false, true])(
     }
   }
 );
+
+it('says why the server refused to duplicate the block', async () => {
+  jest.clearAllMocks();
+  const doc = connectEditorWithGrid({});
+
+  mockContext = {
+    workspaceId: 'workspace',
+    viewId: 'document',
+    readOnly: false,
+    loadViewMeta: jest.fn().mockResolvedValue({ view_id: 'source', parent_view_id: 'document', layout: ViewLayout.Grid }),
+  };
+  jest.mocked(createLinkedDefaultDatabaseView).mockRejectedValue(
+    new AtomicCreationPendingError(
+      { id: 'record', requestId: 'request', state: 'pending' } as AtomicCreationRecord,
+      { code: ERROR_CODE.RECORD_DELETED, message: 'Refused' }
+    )
+  );
+  // The editor of this suite is not on the page.
+  jest.spyOn(ReactEditor, 'focus').mockImplementation(() => undefined);
+  const menu = render(<ControlsMenu open anchorEl={null} onClose={() => menu.unmount()} />);
+
+  try {
+    fireEvent.click(screen.getByTestId('duplicate'));
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith('This content was deleted.'));
+    expect(mockEditor.children).toHaveLength(1);
+  } finally {
+    menu.unmount();
+    mockEditor.disconnect();
+    doc.destroy();
+  }
+});
 
 describe('duplicating a block with linked databases', () => {
   const linkedSources = [

@@ -29,6 +29,7 @@ import { executeDatabaseOperations as executeOperations } from './history';
 import { normalizeCreatedDatabaseListView, removeCreatedDatabaseView } from './list-layout';
 import { getInlineViewRowOrders, materializeVisibleRowOrders } from './row-order-visibility';
 import { databaseOfView, isAnchoredView, setAnchoredViewOrder, viewRowOrdersJSON } from './row-placements-doc';
+import { settingsToPassOn } from './unknown-view-settings';
 
 import type { DatabaseContextState } from './context';
 
@@ -55,12 +56,6 @@ export interface AddDatabaseViewOptions {
    * folder extra right after (see `markDashboardOwnedView`).
    */
   dashboardOwner?: string;
-  /**
-   * `false` writes only the collab mirror of `dashboardOwner`: the caller
-   * writes the folder markers of all its copies together (a dashboard
-   * duplicate). Default `true`.
-   */
-  writeDashboardOwnerToFolder?: boolean;
 }
 
 export const FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION =
@@ -590,12 +585,8 @@ export async function createDatabaseViewInDoc(
   }
 
   if (options?.dashboardOwner) {
-    if (options.writeDashboardOwnerToFolder === false) {
-      writeCollabDashboardOwner(databaseDoc, response.view_id, options.dashboardOwner);
-    } else {
-      // Waits for the first folder attempt only; retries run detached.
-      await markDashboardOwnedView({ databaseDoc, loadViewMeta, updatePage }, response.view_id, options.dashboardOwner);
-    }
+    // Waits for the first folder attempt only; retries run detached.
+    await markDashboardOwnedView({ databaseDoc, loadViewMeta, updatePage }, response.view_id, options.dashboardOwner);
   }
 
   if (layout === DatabaseViewLayout.Dashboard) {
@@ -684,6 +675,9 @@ export function copyDatabaseViewConfiguration(
 
     targetMap.set(key, cloneDatabaseViewConfigurationValue(value));
   });
+  settingsToPassOn(sourceMap.entries()).forEach(([key, value]) => {
+    targetMap.set(key, toAuthorableYValue(cloneDatabaseViewConfigurationValue(value)));
+  });
 
   const sourceRowOrders = source.get(YjsDatabaseKey.row_orders);
 
@@ -720,7 +714,7 @@ export function copyDatabaseViewConfiguration(
   target.set(YjsDatabaseKey.row_orders, copiedRowOrders);
 }
 
-export interface DuplicateDatabaseViewOptions extends Pick<AddDatabaseViewOptions, 'writeDashboardOwnerToFolder'> {
+export interface DuplicateDatabaseViewOptions {
   /** The dashboard view that owns the copy (WP05 §1.1). */
   dashboardOwner?: string;
   /**
@@ -768,7 +762,6 @@ export async function duplicateDatabaseViewInDoc(
       insertBeforeViewId: options?.placeBeforeSource === false ? undefined : sourceViewId,
       requireExactCreatedView: true,
       dashboardOwner: options?.dashboardOwner,
-      writeDashboardOwnerToFolder: options?.writeDashboardOwnerToFolder,
     });
     duplicatedViewWasNew = Boolean(duplicatedViewId) && !existingViewIds.has(duplicatedViewId);
 

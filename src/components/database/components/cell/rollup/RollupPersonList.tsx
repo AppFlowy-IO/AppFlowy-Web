@@ -2,8 +2,10 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
+import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { parseRollupPersonIds } from '@/application/database-yjs/fields/rollup/person';
+import { UIVariant } from '@/application/types';
 import { getPersonIndex } from '@/components/database/components/cell/person/personIndex';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -13,6 +15,8 @@ const ANONYMOUS_RESPONDENT_ID = '00000000-0000-0000-0000-000000000000';
 
 export function RollupPersonList({ value, type }: { value: string; type: FieldType }) {
   const { t } = useTranslation();
+  // A published page has no member list: an id would stay in the place of the name for good.
+  const isPublished = useDatabaseContextOptional()?.variant === UIVariant.Publish;
   const ids = useMemo(() => parseRollupPersonIds(value), [value]);
   const isAttribution = type === FieldType.CreatedBy || type === FieldType.LastEditedBy;
   const shouldFetch = ids.some((id) =>
@@ -26,7 +30,9 @@ export function RollupPersonList({ value, type }: { value: string; type: FieldTy
       {ids.map((id, index) => {
         const isAnonymous = type === FieldType.Person && id === ANONYMOUS_RESPONDENT_ID;
         const user = isAttribution && id === AUTOMATION_ATTRIBUTION.uid ? AUTOMATION_ATTRIBUTION : byId.get(id);
-        const label = isAnonymous ? t('signIn.anonymous') : user?.name || user?.email || id;
+        const label = isAnonymous ? t('signIn.anonymous') : user?.name || user?.email || (isPublished ? '' : id);
+
+        if (!label) return null;
 
         return (
           <span

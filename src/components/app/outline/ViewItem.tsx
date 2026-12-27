@@ -89,14 +89,14 @@ function ViewItem({
 
   const isExpanded = expandIds.includes(viewId);
   const [hovered, setHovered] = React.useState<boolean>(false);
-  const isContainer = isDatabaseContainer(view);
   const visibleChildren = useMemo(() => {
-    // A database container's dashboard-owned views are widget data, not sidebar rows (WP05 §1.2).
-    const children = isContainer ? view.children?.filter((child) => !isDashboardOwnedView(child)) : view.children;
+    // Dashboard-owned views are widget data, not sidebar rows (WP05 §1.2). Below a container,
+    // below the page of an older database and below a document that shows a dashboard.
+    const children = view.children?.filter((child) => !isDashboardOwnedView(child));
 
     if (aiEnabled) return children;
     return children?.filter((child) => child.layout !== ViewLayout.AIChat);
-  }, [aiEnabled, isContainer, view.children]);
+  }, [aiEnabled, view.children]);
 
   const rowRef = useRef<HTMLDivElement>(null);
   const workspaceId = useCurrentWorkspaceIdOptional();
@@ -200,9 +200,11 @@ function ViewItem({
   // Use the utility function which properly handles database containers
   const isRefDatabaseView = isRefDbView(view, parentView);
   const isLoaded = loadedViewIds?.has(view.view_id) ?? false;
-  const hasConfirmedChildren = Boolean(visibleChildren?.length);
-  // Use server-provided has_children when available; fall back to heuristic for old servers
-  const hasChildren = hasConfirmedChildren || (view.has_children ?? (!isLoaded && view.layout === ViewLayout.Document));
+  // Once children are here, only the visible ones count.
+  // Until then use server-provided has_children when available; fall back to heuristic for old servers
+  const hasChildren = view.children?.length
+    ? Boolean(visibleChildren?.length)
+    : view.has_children ?? (!isLoaded && view.layout === ViewLayout.Document);
 
   // Calculate left padding based on icon presence
   const showLeftIcon = isRefDatabaseView || hasChildren;

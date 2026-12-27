@@ -1,16 +1,21 @@
-import { Editor, Element, Location, Node, Range, Text, Transforms } from 'slate';
+import { Editor, Element, Location, Node, NodeEntry, Path, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
-import { selectedTableContent, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
-import { BlockType } from '@/application/types';
+import { removeMergedText, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
+import {
+  crossesCells,
+  mergedTextRanges,
+  selectedTableContent,
+  tableRange,
+} from '@/application/slate-yjs/utils/simple-table-range';
+import { BlockType, YjsEditorKey } from '@/application/types';
 import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
-import { mergedTableCells, visibleTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
+import { mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 const CELL_MARK_TAGS = [
@@ -21,7 +26,12 @@ const CELL_MARK_TAGS = [
 // Serialize the selected leaves only, without toolbar DOM or comment metadata.
 function appendCellContent(parent: HTMLElement, node: Node): string {
   if (Element.isElement(node) && node.type !== BlockType.EquationBlock) {
-    return node.children.map(child => appendCellContent(parent, child)).join('');
+    return node.children.map((child, i) => {
+      if (!i || !Element.isElement(child)) return appendCellContent(parent, child);
+      // Every block starts a new line, also a nested one.
+      parent.append(document.createElement('br'));
+      return '\n' + appendCellContent(parent, child);
+    }).join('');
   }
 
   let target = parent;
@@ -53,6 +63,39 @@ function appendCellContent(parent: HTMLElement, node: Node): string {
   return text;
 }
 
+// Slate keeps the parents of a selected nested block. Leave out the ones whose own text is not selected.
+function selectedBlocks(nodes: Node[]): Node[] {
+  return nodes.flatMap((node) => {
+    if (!Element.isElement(node)) return node;
+    const [first] = node.children;
+    const children = selectedBlocks(node.children) as Element['children'];
+
+    return Text.isText(first) || first?.type === YjsEditorKey.text ? { ...node, children } : children;
+  });
+}
+
+function copyMergedText(editor: Editor, lines: Range[], data: DataTransfer) {
+  const blocks = lines.flatMap(({ anchor, focus }) => {
+    const [cell, path] = Editor.above(editor, { at: anchor, match: isSimpleTableCellNode }) as NodeEntry<Element>;
+
+    return selectedBlocks(Node.fragment(cell, {
+      anchor: { ...anchor, path: Path.relative(anchor.path, path) },
+      focus: { ...focus, path: Path.relative(focus.path, path) },
+    }));
+  });
+  const html = document.createElement('div');
+  const text = Array.from(Node.elements({ children: blocks } as Element))
+    .filter(([node]) => node.type === YjsEditorKey.text || node.type === BlockType.EquationBlock)
+    .map(([node]) => appendCellContent(html.appendChild(document.createElement('p')), node))
+    .join('\n');
+  const fragment = window.btoa(encodeURIComponent(JSON.stringify(stripInlineCommentIds(blocks))));
+
+  html.firstElementChild?.setAttribute(APPFLOWY_HTML_FRAGMENT_ATTR, fragment);
+  data.setData(APPFLOWY_FRAGMENT_MIME, fragment);
+  data.setData('text/plain', text);
+  data.setData('text/html', html.innerHTML);
+}
+
 /** Never send a multi-cell range to Slate's linear deletion (which merges the endpoints). */
 export const withSimpleTable = (editor: ReactEditor) => {
   const {
@@ -67,20 +110,25 @@ export const withSimpleTable = (editor: ReactEditor) => {
     removeMark,
     setFragmentData,
     insertData,
+    insertFragment,
   } = editor;
   const e = editor as YjsEditor;
-  let pendingCut: Range | null = null;
 
   function targetsSelection(at?: Location) {
     return !at || (Range.isRange(at) && !!editor.selection && Range.equals(editor.selection, at));
   }
 
-  function replace(text = '', mode?: 'cut') {
+  function replace(text = '') {
+    if (removeMergedText(e)) {
+      if (text && !e.readOnly) insertText(text);
+      return true;
+    }
+
     const rows = tableRange(editor);
 
     if (!rows) return false;
     if (e.readOnly) return true;
-    const cells = mode === 'cut' ? selectedTableContent(editor, rows) : visibleTableCells(editor, rows);
+    const cells = selectedTableContent(editor, rows);
     const first = cells[0];
 
     if (!first) return true;
@@ -88,17 +136,14 @@ export const withSimpleTable = (editor: ReactEditor) => {
       e,
       cells.map(({ node }) => node.blockId as string),
       text,
-      mode
+      true
     );
     if (Node.has(editor, first.path)) Transforms.select(editor, Editor.end(editor, first.path));
     return true;
   }
 
   editor.deleteFragment = (options) => {
-    const cut = pendingCut && pendingCut === editor.selection;
-
-    pendingCut = null;
-    if (!replace('', cut ? 'cut' : undefined)) deleteFragment(options);
+    if (!replace()) deleteFragment(options);
   };
 
   editor.deleteBackward = (unit) => {
@@ -110,7 +155,11 @@ export const withSimpleTable = (editor: ReactEditor) => {
   };
 
   editor.delete = (options) => {
-    if (!targetsSelection(options?.at) || !replace()) remove(options);
+    const at = options?.at;
+
+    // From the edge of a cell, the word or line to delete is in the next cell. Stop there, like Backspace.
+    if (targetsSelection(at) ? replace() : Range.isRange(at) && crossesCells(editor, at)) return;
+    remove(options);
   };
 
   editor.insertBreak = () => {
@@ -127,8 +176,11 @@ export const withSimpleTable = (editor: ReactEditor) => {
 
   function mark(key: string, value?: unknown) {
     const rows = tableRange(editor);
+    const targets: Location[] | undefined = rows
+      ? selectedTableContent(editor, rows).map(({ path }) => path)
+      : mergedTextRanges(editor)?.filter(Range.isExpanded);
 
-    if (!rows) return false;
+    if (!targets) return false;
     if (e.readOnly) return true;
     // Rapid toggles are separate commands, even inside the typing capture window.
     if (YHistoryEditor.isYHistoryEditor(e)) {
@@ -136,14 +188,20 @@ export const withSimpleTable = (editor: ReactEditor) => {
       e.undoManager.stopCapturing();
     }
 
+    // A mark on a part of a text splits that text. Keep the same characters selected.
+    const selection = Editor.rangeRef(editor, editor.selection as Range, { affinity: 'inward' });
+
     Editor.withoutNormalizing(editor, () => {
-      for (const { path } of selectedTableContent(editor, rows)) {
-        const options = { at: path, match: Text.isText };
+      for (const at of targets) {
+        const options = { at, match: Text.isText, split: Range.isRange(at) };
 
         if (value === undefined) Transforms.unsetNodes(editor, key, options);
         else Transforms.setNodes(editor, { [key]: value }, options);
       }
     });
+    const range = selection.unref();
+
+    if (range) Transforms.select(editor, range);
     return true;
   }
 
@@ -156,6 +214,9 @@ export const withSimpleTable = (editor: ReactEditor) => {
   };
 
   editor.setFragmentData = (data, origin) => {
+    const lines = mergedTextRanges(editor);
+
+    if (lines) return copyMergedText(editor, lines, data);
     const rows = tableRange(editor);
 
     if (!rows) return setFragmentData(data, origin);
@@ -179,7 +240,7 @@ export const withSimpleTable = (editor: ReactEditor) => {
     }
 
     const spans = mergedTableCells(source as SimpleTableNode);
-    const selected = new Map(rows.flat().map(({ node }) => [node.blockId, node]));
+    const selected = new Map(selectedTableContent(editor, rows).map(({ node }) => [node.blockId, node]));
     const included = new Set<string>();
     const text = rows
       .map((row, r) => {
@@ -206,16 +267,13 @@ export const withSimpleTable = (editor: ReactEditor) => {
             }
 
             // Only the native whole-table fragment retains physical ownership.
-            // Never read a paragraph outside the selected rectangle.
+            // Never read a paragraph that is not selected.
             const children = span?.visibleMembers
               ? span.visibleMembers.flatMap(id => selected.get(id)?.children ?? [])
               : node.children;
             const blocks = children.filter((child) => !Text.isText(child) && child.type !== 'text');
 
-            return blocks.map((block, index) => {
-              if (index) cell.append(document.createElement('br'));
-              return appendCellContent(cell, block);
-            }).join('\n');
+            return appendCellContent(cell, { children: blocks } as Element);
           })
           .join('\t');
       })
@@ -223,14 +281,12 @@ export const withSimpleTable = (editor: ReactEditor) => {
 
     data.setData('text/plain', text);
     data.setData('text/html', table.outerHTML);
+  };
 
-    // Slate calls deleteFragment synchronously after a cut. Clear only the
-    // physical cells represented in the clipboard, never a clipped member
-    // of a merge whose anchor was outside the selection.
-    if (origin === 'cut' && editor.selection) {
-      pendingCut = editor.selection;
-      queueMicrotask(() => { pendingCut = null; });
-    }
+  // Slate inserts after the selected text, which can end in another cell.
+  editor.insertFragment = (fragment, options) => {
+    if (fragment.length && !options?.at) removeMergedText(e);
+    insertFragment(fragment, options);
   };
 
   editor.insertData = (data) => {

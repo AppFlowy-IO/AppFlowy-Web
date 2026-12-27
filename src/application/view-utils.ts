@@ -91,6 +91,11 @@ export function isDashboardOwnedView(view: View | null | undefined): boolean {
   return getDashboardOwner(view) !== null;
 }
 
+/** The children of a view that a list of pages shows. */
+export function getListedChildren(view: View | null | undefined): View[] {
+  return view?.children?.filter((child) => !isDashboardOwnedView(child)) ?? [];
+}
+
 /**
  * Check if view is a database container.
  *
@@ -167,11 +172,10 @@ export function isReferencedDatabaseView(view: View | null | undefined, parentVi
  * @returns The first child view or undefined if none exists
  */
 export function getFirstChildView(view: View | null | undefined): View | undefined {
-  if (isDatabaseContainer(view) && view?.children && view.children.length > 0) {
-    return view.children[0];
-  }
+  if (!isDatabaseContainer(view)) return undefined;
 
-  return undefined;
+  // A view that belongs to a dashboard comes first when the tabs before it are deleted.
+  return getListedChildren(view)[0] ?? view?.children?.[0];
 }
 
 /**

@@ -3,6 +3,7 @@ import { memo, useMemo } from 'react';
 
 import { FieldType, useFieldSelector, useReadOnly } from '@/application/database-yjs';
 import { YjsDatabaseKey } from '@/application/types';
+import type { CellTint } from '@/components/database/components/conditional-color/row-tint';
 import OpenAction from '@/components/database/components/database-row/OpenAction';
 import GridCell from '@/components/database/components/grid/grid-cell/GridCell';
 import { GridColumnType, RenderColumn } from '@/components/database/components/grid/grid-column/useRenderFields';
@@ -23,6 +24,7 @@ function GridVirtualColumn({
   column,
   gap,
   onResizeColumnStart,
+  tint,
 }: {
   rowIndex: number;
   rowData: RenderRow;
@@ -30,6 +32,8 @@ function GridVirtualColumn({
   column: VirtualItem;
   gap?: number;
   onResizeColumnStart?: (fieldId: string, element: HTMLElement) => void;
+  /** Set if the cell has another color than its row. */
+  tint?: CellTint;
 }) {
   const rowKey = getRenderRowKey(rowData);
   const { setActiveCell } = useGridInteractionActions();
@@ -108,9 +112,11 @@ function GridVirtualColumn({
         rowIndex === 0 || rowType === RenderRowType.CalculateRow ? '' : 'border-t border-border-primary',
         readOnly && rowType === RenderRowType.CalculateRow ? 'border-t border-border-primary' : ''
       )}
+      {...tint}
       style={{
         width: column.size,
         marginInlineStart: gap || undefined,
+        ...tint?.style,
       }}
     >
       <GridCell

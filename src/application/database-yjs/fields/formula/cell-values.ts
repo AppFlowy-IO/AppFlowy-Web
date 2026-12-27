@@ -1,4 +1,4 @@
-import { attributionName } from '@/application/database-yjs/attribution';
+import { attributionName, AttributionNameLookup } from '@/application/database-yjs/attribution';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DateTimeCell, FileMediaCellData } from '@/application/database-yjs/cell.type';
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
@@ -16,7 +16,7 @@ import { isNumericRollupField } from '@/application/database-yjs/rollup/utils';
 import { YDatabaseCell, YDatabaseField, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 
 import { FormulaFieldSchema } from './schema';
-import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, pageOf, text } from './values';
+import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, pageOf, text, unnamedUser } from './values';
 
 /**
  * Static formula type of a `prop()` reference to a field of this type.
@@ -114,9 +114,9 @@ export interface FormulaRelatedContext {
 /** Values that live outside the row document; each resolver is optional. */
 export interface ReadFieldValueContext extends FormulaRelatedContext {
   /** Display name of a workspace member by numeric uid (Created by / Last edited by). */
-  getUserName?: (uid: string) => string | undefined;
+  getUserName?: AttributionNameLookup;
   /** Display name of a workspace member by person id (Person cells). */
-  getPersonName?: (personId: string) => string | undefined;
+  getPersonName?: AttributionNameLookup;
   /** Title of a related row; null means deleted, undefined means not loaded yet. */
   getRelatedRowTitle?: (relationField: YDatabaseField, relatedRowId: string) => string | null | undefined;
   /** Computed value of this row's cell for a Rollup field; undefined while it is not computed. */
@@ -137,6 +137,33 @@ function personIds(data: unknown): string[] {
   }
 }
 
+/** Who made or changed a row. `standIn` is shown until the member list is there. */
+function author(uid: string, standIn: string, context: ReadFieldValueContext): FormulaValue {
+  const name = attributionName(uid, context.getUserName);
+
+  return name === null ? unnamedUser(uid) : text(name || standIn);
+}
+
+/** The people of a Person property: with their names as members, or the ones that the property has recorded. */
+function people(
+  ids: string[],
+  property: YDatabaseField | undefined,
+  context: ReadFieldValueContext,
+  standIn: (id: string) => string
+): FormulaValue {
+  const recorded = new Map(property && parsePersonTypeOptions(property).persons.map(({ id, name }) => [id, name]));
+
+  return list(
+    ids.map((id) => {
+      if (id === ANONYMOUS_PERSON_ID) return text('Anonymous');
+      const member = context.getPersonName?.(id);
+      const name = member || recorded.get(id);
+
+      return !name && member === null ? unnamedUser(id) : text(name || standIn(id));
+    })
+  );
+}
+
 // Abort an aggregate only when the expression actually reads a pending source.
 export const PENDING = Symbol('pending related value');
 
@@ -152,23 +179,11 @@ function rollupValue(
     const items = (value?.list ?? []).filter((item) => item !== '');
 
     if (value?.targetFieldType === FieldType.Person) {
-      const recorded = value.targetField ? parsePersonTypeOptions(value.targetField).persons : [];
-
-      return list(
-        items
-          .flatMap(parseRollupPersonIds)
-          .map((id) =>
-            text(
-              id === ANONYMOUS_PERSON_ID
-                ? 'Anonymous'
-                : context.getPersonName?.(id) || recorded.find((person) => person.id === id)?.name || id
-            )
-          )
-      );
+      return people(items.flatMap(parseRollupPersonIds), value.targetField, context, (id) => id);
     }
 
     if (value?.targetFieldType === FieldType.CreatedBy || value?.targetFieldType === FieldType.LastEditedBy) {
-      return list(items.flatMap(parseRollupPersonIds).map((uid) => text(attributionName(uid, context.getUserName) || uid)));
+      return list(items.flatMap(parseRollupPersonIds).map((uid) => author(uid, uid, context)));
     }
 
     return list(items.map((item) => text(item)));
@@ -216,7 +231,7 @@ export function readFieldFormulaValue(
 
       if (uid === null) return list([]);
       // Same fallback as the cell while the member list loads.
-      return list([text(attributionName(uid, context.getUserName) || `User ${uid}`)]);
+      return list([author(uid, `User ${uid}`, context)]);
     }
 
     case FieldType.Rollup:
@@ -294,13 +309,7 @@ export function readFieldFormulaValue(
     case FieldType.Person: {
       // The cell stores person ids; names come from the workspace members,
       // then from any names the field itself recorded.
-      const recorded = new Map(parsePersonTypeOptions(entry.field).persons.map((person) => [person.id, person.name]));
-
-      return list(
-        personIds(data).map((id) =>
-          text(id === ANONYMOUS_PERSON_ID ? 'Anonymous' : context.getPersonName?.(id) || recorded.get(id) || '')
-        )
-      );
+      return people(personIds(data), entry.field, context, () => '');
     }
 
     case FieldType.Relation: {

@@ -1,7 +1,8 @@
 import * as Y from 'yjs';
 
-import { AtomicCreationPendingError } from '@/application/atomic-creation';
+import { abandonViewCreation, creationFailureReason, isSourceOutOfReach } from '@/application/atomic-creation/refusal';
 import { ERROR_CODE } from '@/application/constants';
+import { readDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
 import {
   DatabaseViewLayout,
   UpdatePagePayload,
@@ -16,13 +17,19 @@ import {
   YSharedRoot,
 } from '@/application/types';
 import { assertDashboardViewCreationOnline, assertViewCreationOnline } from '@/application/view-online-policy';
-import { isAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { seedConvertedDashboardLayout, hasDashboardWidgets } from './dashboard-convert';
-import { createOwnedDefaultDatabaseView } from './creation/create-owned-view';
-import { DashboardWidgetCopyError } from './dashboard-copy-error';
-import { DASHBOARD_LAYOUT_ORIGIN, isStoredWidget, readStoredDashboardWidgets } from './dashboard-layout';
+import { createOwnedDefaultDatabaseView, OwnedViewIntent } from './creation/create-owned-view';
+import { ORIGINAL_DATABASE_RESTORE_ID } from './creation/source-readiness';
+import { DashboardWidgetCopyError, UnsupportedWidgetSourceError } from './dashboard-copy-error';
+import {
+  DASHBOARD_LAYOUT_ORIGIN,
+  findDashboardShowing,
+  isShownByDashboard,
+  isStoredWidget,
+  readStoredDashboardWidgets,
+} from './dashboard-layout';
 import {
   collectDatabaseViewNames,
   DashboardIdMap,
@@ -104,27 +111,39 @@ function createDatabaseDocCache(deps: DashboardOwnedViewDeps) {
   const opened = new Map<string, Promise<OpenedDatabaseDoc>>();
   const owners: { doc: YDoc; flush?: () => Promise<boolean> }[] = [];
 
-  const open = (databaseId: string | undefined, anchorViewId: string): Promise<OpenedDatabaseDoc> => {
+  // A retained owner persists the writes whether or not the database is
+  // open elsewhere; releasing it drops only this reference.
+  const retain = (doc: YDoc) => {
+    if (!deps.scheduleDeferredCleanup || owners.some((owner) => owner.doc === doc)) return;
+    const syncContext = deps.bindViewSync?.(doc, { retain: true });
+
+    if (syncContext) owners.push({ doc: syncContext.doc, flush: syncContext.flush });
+  };
+
+  const open = async (databaseId: string | undefined, anchorViewId: string): Promise<OpenedDatabaseDoc> => {
     if (!databaseId || databaseId === hostDatabaseId) {
-      return Promise.resolve({ doc: deps.databaseDoc, database: hostDatabase, isHost: true });
+      return { doc: deps.databaseDoc, database: hostDatabase, isHost: true };
     }
 
-    let pending = opened.get(databaseId);
-
-    if (!pending) {
-      pending = (async () => {
-        if (!deps.loadView) throw new Error('The widget source database is not available');
-        const doc = await deps.loadView(anchorViewId, false, false, { databaseId });
-        // A retained owner persists the writes whether or not the database is
-        // open elsewhere; releasing it drops only this reference.
-        const syncContext = deps.scheduleDeferredCleanup ? deps.bindViewSync?.(doc, { retain: true }) ?? null : null;
-
-        if (syncContext) owners.push({ doc: syncContext.doc, flush: syncContext.flush });
-        return { doc, database: getDatabaseFromDoc(doc), isHost: false };
-      })();
-      opened.set(databaseId, pending);
+    for (let earlier = opened.get(databaseId); earlier; earlier = opened.get(databaseId)) {
+      try {
+        return await earlier;
+      } catch (error) {
+        if (!isSourceOutOfReach(error)) throw error;
+        // Only the view that it was opened with may be gone.
+        if (opened.get(databaseId) === earlier) opened.delete(databaseId);
+      }
     }
 
+    const pending = (async () => {
+      if (!deps.loadView) throw new Error('The widget source database is not available');
+      const doc = await deps.loadView(anchorViewId, false, false, { databaseId });
+
+      retain(doc);
+      return { doc, database: getDatabaseFromDoc(doc), isHost: false };
+    })();
+
+    opened.set(databaseId, pending);
     return pending;
   };
 
@@ -142,7 +161,7 @@ function createDatabaseDocCache(deps: DashboardOwnedViewDeps) {
     });
   };
 
-  return { open, flush, release };
+  return { open, retain, flush, release };
 }
 
 /**
@@ -205,14 +224,38 @@ export interface CreateOwnedDatabaseViewParams {
   owner: string;
 }
 
+/** The newest creation of each kind that is still running. */
+const runningCreations = new Map<string, Promise<string>>();
+
 /**
  * Create a new view owned by `owner`, named with `nextViewName` among its
  * database's views: the picker's new views and the add flow's default widget
- * view.
+ * view. When two widgets ask for the same kind of view, the second one waits:
+ * the recovery key, which finds an interrupted request again after a reload,
+ * stands for one request at a time.
  */
 export async function createOwnedDatabaseView(
   deps: DashboardOwnedViewDeps,
   params: CreateOwnedDatabaseViewParams
+): Promise<string> {
+  const recoveryKey = JSON.stringify(['dashboard-create', params.owner, params.layout, params.baseName]);
+  const kind = JSON.stringify([params.databaseId, recoveryKey]);
+  const create = () => createNewOwnedView(deps, params, recoveryKey);
+  const earlier = runningCreations.get(kind);
+  const creation = earlier ? earlier.then(create, create) : create();
+
+  runningCreations.set(kind, creation);
+  try {
+    return await creation;
+  } finally {
+    if (runningCreations.get(kind) === creation) runningCreations.delete(kind);
+  }
+}
+
+async function createNewOwnedView(
+  deps: DashboardOwnedViewDeps,
+  params: CreateOwnedDatabaseViewParams,
+  recoveryKey: string
 ): Promise<string> {
   assertDashboardViewCreationOnline();
   const docs = createDatabaseDocCache(deps);
@@ -226,8 +269,7 @@ export async function createOwnedDatabaseView(
       ? await createDatabaseViewInDoc(viewDeps, params.layout, name, { dashboardOwner: params.owner })
       : await createOwnedDefaultDatabaseView(viewDeps, {
         anchorViewId: params.anchorViewId, databaseId: params.databaseId, owner: params.owner,
-        layout: params.layout, name,
-        recoveryKey: JSON.stringify(['dashboard-create', params.owner, params.layout, params.baseName]),
+        layout: params.layout, name, recoveryKey,
       });
 
     await docs.flush();
@@ -261,6 +303,29 @@ interface SelectedWidgetView extends OwnedViewCopySource {
   widgetId: string;
 }
 
+function readSourceLayout(database: YDatabase | undefined, viewId: string): DatabaseViewLayout {
+  const layout = Number(database?.get(YjsDatabaseKey.views)?.get(viewId)?.get(YjsDatabaseKey.layout));
+
+  if (!Number.isInteger(layout)) {
+    throw Object.assign(new Error('Database view not found'), { code: ERROR_CODE.RECORD_NOT_FOUND });
+  }
+
+  return layout;
+}
+
+/**
+ * The one way to copy a view for a dashboard: a Form gets a grid for its own
+ * answers. Make one copy after another. Copies into one database that are made
+ * at the same time hold each other up, and together they take longer.
+ */
+function copyOwnedView(deps: DashboardOwnedViewDeps, intent: OwnedViewIntent & { sourceViewId: string }) {
+  return intent.layout === DatabaseViewLayout.Dashboard
+    ? duplicateDatabaseViewWithOwnedWidgets(deps, intent.sourceViewId, intent.name, {
+      dashboardOwner: intent.owner, placeBeforeSource: false,
+    })
+    : createOwnedDefaultDatabaseView(deps, intent);
+}
+
 /**
  * Copy a view (layout and its whole configuration: filters, sorts, groups,
  * field settings, calculations, every layout setting) as a view owned by
@@ -288,30 +353,24 @@ export async function duplicateOwnedDatabaseView(
       name = nextViewName(duplicateBaseName(params.name), collectDatabaseViewNames(opened.database, folderNames));
     }
 
-    const layout = Number(opened.database?.get(YjsDatabaseKey.views)?.get(params.sourceViewId)?.get(YjsDatabaseKey.layout));
+    const layout = readSourceLayout(opened.database, params.sourceViewId);
 
-    if (!Number.isInteger(layout)) throw new Error('Database view not found');
+    if (selected && params.databaseId !== opened.database?.get(YjsDatabaseKey.id)) throw new Error('Invalid widget source');
     if (
       selected &&
-      (params.databaseId !== opened.database?.get(YjsDatabaseKey.id) ||
-        layout === DatabaseViewLayout.Dashboard ||
-        DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT[layout as DatabaseViewLayout] === undefined)
+      (layout === DatabaseViewLayout.Dashboard || DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT[layout] === undefined)
     ) {
-      throw new Error('Invalid widget source');
+      throw new UnsupportedWidgetSourceError();
     }
 
-    const viewId = layout === DatabaseViewLayout.Dashboard
-      ? await duplicateDatabaseViewWithOwnedWidgets(viewDeps, params.sourceViewId, name, {
-        dashboardOwner: params.owner, placeBeforeSource: false,
-      })
-      : await createOwnedDefaultDatabaseView(viewDeps, {
-        anchorViewId: params.anchorViewId ?? params.sourceViewId, sourceViewId: params.sourceViewId,
-        databaseId: opened.database?.get(YjsDatabaseKey.id) ?? '', owner: params.owner,
-        layout, name,
-        recoveryKey: JSON.stringify(selected
-          ? ['dashboard-pick', params.owner, params.widgetId, params.sourceViewId]
-          : ['dashboard-duplicate', params.owner, params.sourceViewId]),
-      });
+    const viewId = await copyOwnedView(viewDeps, {
+      anchorViewId: params.anchorViewId ?? params.sourceViewId, sourceViewId: params.sourceViewId,
+      databaseId: opened.database?.get(YjsDatabaseKey.id) ?? '', owner: params.owner,
+      layout, name,
+      recoveryKey: JSON.stringify(selected
+        ? ['dashboard-pick', params.owner, params.widgetId, params.sourceViewId]
+        : ['dashboard-duplicate', params.owner, params.sourceViewId]),
+    });
 
     await docs.flush();
     return viewId;
@@ -320,15 +379,38 @@ export async function duplicateOwnedDatabaseView(
   }
 }
 
+/** The deletions that are running: an open dashboard and the deletion of its tab may both be at the same view. */
+const runningDeletions = new Map<string, Promise<void>>();
+
 /**
  * Delete an owned widget view the normal way (folder trash, then the view in
  * its database collab): the host's doc, else the database's doc opened for
- * the write. Used by the owned-view deletion queue and for a view that never
- * reached a widget (WP05 §1.5, WP06 §1.1). Not an undo step.
+ * the write. Used by the owned-view deletion queue, for a deleted dashboard
+ * and for a view that never reached a widget (WP05 §1.5, WP06 §1.1). A view
+ * that a dashboard of this or of its own database shows stays: two tabs of a
+ * browser that ask for the same copy at once get one. `exceptDashboardId` goes
+ * away itself, so it keeps nothing. Not an undo step.
  */
 export async function deleteOwnedDatabaseView(
   deps: DashboardOwnedViewDeps,
-  params: { viewId: string; databaseId: string }
+  params: { viewId: string; databaseId: string; exceptDashboardId?: string }
+): Promise<void> {
+  const running = runningDeletions.get(params.viewId);
+
+  if (running) return running;
+  const deletion = deleteOwnedViewOnce(deps, params);
+
+  runningDeletions.set(params.viewId, deletion);
+  try {
+    await deletion;
+  } finally {
+    runningDeletions.delete(params.viewId);
+  }
+}
+
+async function deleteOwnedViewOnce(
+  deps: DashboardOwnedViewDeps,
+  params: { viewId: string; databaseId: string; exceptDashboardId?: string }
 ): Promise<void> {
   const docs = createDatabaseDocCache(deps);
 
@@ -337,6 +419,10 @@ export async function deleteOwnedDatabaseView(
       Log.warn('[Dashboard] could not open the database of an owned view', { ...params, error });
       return null;
     });
+
+    const databases = [getDatabaseFromDoc(deps.databaseDoc), opened?.database];
+
+    if (databases.some((shownIn) => isShownByDashboard(shownIn, params.viewId, params.exceptDashboardId))) return;
 
     if (!opened || !opened.database?.get(YjsDatabaseKey.views)?.get(params.viewId)) {
       // The collab view is already gone (or out of reach): the folder page still goes.
@@ -382,6 +468,95 @@ export async function resolveDashboardViewOwner(
   }
 
   return owner;
+}
+
+/**
+ * Give a view to another dashboard that shows it, so that it is deleted with
+ * that one. The grid with the answers of a Form goes along. Nothing changes
+ * when the folder does not tell which grid that is. Resolves to that grid.
+ */
+async function handOverOwnedView(
+  deps: DashboardOwnedViewDeps,
+  viewId: string,
+  owner: string
+): Promise<string | undefined> {
+  const meta = await safeLoadViewMeta(deps, viewId);
+
+  if (!meta) return undefined;
+  const responsesId = meta.extra?.form_responses_view_id;
+
+  await markDashboardOwnedView(deps, viewId, owner);
+  if (responsesId) await markDashboardOwnedView(deps, responsesId, owner);
+  return responsesId;
+}
+
+/**
+ * Delete the views that a dashboard owned, once it is deleted or could not be
+ * copied. They are no tabs, so nobody could delete them later. `widgets` are
+ * the ones it had: they name the databases to look in. An ordinary tab stays,
+ * and so does a view that belongs to another dashboard. A view that another
+ * dashboard shows too is handed over to that one; only dashboards of this
+ * database and of the view's own database can be seen from here.
+ * Never throws: a view that cannot be deleted stays hidden.
+ */
+export async function deleteDashboardOwnedViews(
+  deps: DashboardOwnedViewDeps,
+  dashboardViewId: string,
+  widgets: Pick<DashboardWidget, 'viewId' | 'databaseId'>[]
+): Promise<void> {
+  const docs = createDatabaseDocCache(deps);
+  const host = getDatabaseFromDoc(deps.databaseDoc);
+  const hostDatabaseId = host?.get(YjsDatabaseKey.id) ?? '';
+
+  try {
+    for (const databaseId of new Set([hostDatabaseId, ...widgets.map((widget) => widget.databaseId)])) {
+      const viewIds = new Set(widgets.flatMap((widget) => (widget.databaseId === databaseId ? [widget.viewId] : [])));
+      let doc = databaseId === hostDatabaseId ? deps.databaseDoc : null;
+
+      for (const viewId of viewIds) {
+        doc ??= (await docs.open(databaseId, viewId).catch(() => null))?.doc ?? null;
+      }
+
+      const database = getDatabaseFromDoc(doc ?? undefined);
+      const views = database?.get(YjsDatabaseKey.views);
+      const isGrid = (viewId: string) =>
+        Number(views?.get(viewId)?.get(YjsDatabaseKey.layout)) === DatabaseViewLayout.Grid;
+
+      // The ones without a widget: it was removed a moment ago, or the view shows the responses of a Form.
+      views?.forEach((view, viewId) => {
+        if (readDashboardOwner(null, view) === dashboardViewId) viewIds.add(viewId);
+      });
+
+      const handedOver = new Set<string | undefined>();
+
+      // A Form protects its grid of responses, so the grids go last.
+      for (const viewId of Array.from(viewIds).sort((a, b) => Number(isGrid(a)) - Number(isGrid(b)))) {
+        try {
+          if (handedOver.has(viewId)) continue;
+          if ((await resolveDashboardViewOwner(deps, viewId, doc)) !== dashboardViewId) continue;
+          const heir =
+            findDashboardShowing(host, viewId, dashboardViewId) ?? findDashboardShowing(database, viewId, dashboardViewId);
+
+          if (heir) {
+            if (doc) handedOver.add(await handOverOwnedView({ ...deps, databaseDoc: doc }, viewId, heir));
+            await docs.flush();
+            continue;
+          }
+
+          const nestedWidgets = readStoredDashboardWidgets(database, viewId);
+
+          await deleteOwnedDatabaseView(deps, { viewId, databaseId, exceptDashboardId: dashboardViewId });
+          if (doc && nestedWidgets.length > 0) {
+            await deleteDashboardOwnedViews({ ...deps, databaseDoc: doc }, viewId, nestedWidgets);
+          }
+        } catch (error) {
+          Log.warn('[Dashboard] could not delete a view that a dashboard owned', { viewId, error });
+        }
+      }
+    }
+  } finally {
+    docs.release();
+  }
 }
 
 /**
@@ -436,8 +611,56 @@ async function resolveWidgetOwner(
     return readDashboardOwner(null, opened.database?.get(YjsDatabaseKey.views)?.get(widget.viewId));
   } catch (error) {
     Log.warn('[Dashboard] could not read the owner of a widget view', { viewId: widget.viewId, error });
+    // Nothing told whose view it is, and taking it for a shared one could tie two dashboards to one view.
+    if (!meta && !isSourceOutOfReach(error)) throw new DashboardWidgetCopyError('View', error);
     return null;
   }
+}
+
+/** Both dashboards show a view that this person cannot copy, or its placeholder. */
+function keepsReference(error: unknown): boolean {
+  return isSourceOutOfReach(error) || error instanceof UnsupportedWidgetSourceError;
+}
+
+/** How long the server may need for a copy after the app gave up on it, and sync to bring it. */
+const LATE_COPY_DELAY_MS = 30_000;
+
+/**
+ * Delete what the server made of a copy that failed here. Its dashboard goes away, so nobody asks for it
+ * again, and nothing in the database tells whose it is. Looks again later, for a copy that comes late.
+ * The database is opened with the source, because the copy may not exist. Never throws.
+ */
+async function deleteAbandonedCopy(
+  deps: DashboardOwnedViewDeps,
+  source: Pick<DashboardWidget, 'viewId' | 'databaseId'>,
+  error: unknown
+): Promise<void> {
+  const { viewIds, restoreId } = await abandonViewCreation(error);
+
+  if (viewIds.length === 0) return;
+  const docs = createDatabaseDocCache(deps);
+  const deleteViews = async () => {
+    try {
+      // After a restore the database has a new document without the copy, so only the pages are left. To hold the
+      // old document, or one that is opened before the restore is done, would take the new one out of sync.
+      if ((readDatabaseCacheEpoch(source.databaseId) ?? ORIGINAL_DATABASE_RESTORE_ID) !== restoreId) {
+        await Promise.all(viewIds.map((viewId) => deps.deletePage?.(viewId)));
+        return;
+      }
+
+      const { doc } = await docs.open(source.databaseId, source.viewId);
+
+      // Also the host database: its page may be closed before the second look.
+      docs.retain(doc);
+      for (const viewId of viewIds) await removeCreatedView(deps, doc, viewId, 'a copy that failed');
+      await docs.flush();
+    } catch (cleanupError) {
+      Log.warn('[Dashboard] could not delete a copy that failed', { viewIds, error: cleanupError });
+    }
+  };
+
+  await deleteViews();
+  setTimeout(() => void deleteViews().then(docs.release), LATE_COPY_DELAY_MS);
 }
 
 export interface DuplicateDashboardOwnedWidgetsParams {
@@ -450,16 +673,12 @@ export interface DuplicateDashboardOwnedWidgetsParams {
  * Give a duplicated dashboard its own copies of the views the source owns
  * (WP05 §1.7): each owned widget view is copied as a view owned by the target
  * (same name, same database, placed next to its source) and the target's
- * layout is remapped onto the copies. Shared views stay shared. Not an undo
- * step. On any failure the copies made so far are deleted and the error is
- * rethrown, so the caller can remove the target too; a widget that could not be
- * copied is named (`DashboardWidgetCopyError`). Resolves to the map of source
- * view id to copy id.
- *
- * The copies are made one after another (each placement reads the folder the
- * previous copy changed). Their folder owner markers are written together at
- * the end, one attempt each; a failed one retries detached and the collab
- * mirror, written with the copy, hides the view meanwhile.
+ * layout is remapped onto the copies. Shared views stay shared, and a widget
+ * whose view is gone or out of reach keeps its reference, so both dashboards
+ * show the same placeholder. Not an undo step. On any other failure the copies
+ * made so far are deleted and the error is rethrown, so the caller can remove
+ * the target too; a widget that could not be copied is named
+ * (`DashboardWidgetCopyError`). Resolves to the map of source view id to copy id.
  */
 export async function duplicateDashboardOwnedWidgets(
   deps: DashboardOwnedViewDeps,
@@ -469,27 +688,34 @@ export async function duplicateDashboardOwnedWidgets(
 
   assertKnownOwnedDashboardCopiesOnline(deps.databaseDoc, sourceDashboardViewId);
   const hostDatabase = getDatabaseFromDoc(deps.databaseDoc);
-  const setting = hostDatabase
-    ?.get(YjsDatabaseKey.views)
-    ?.get(targetDashboardViewId)
-    ?.get(YjsDatabaseKey.layout_settings)
-    ?.get(DASHBOARD_LAYOUT_KEY);
+  const hostViews = hostDatabase?.get(YjsDatabaseKey.views);
+  const target = hostViews?.get(targetDashboardViewId);
+  const setting = target?.get(YjsDatabaseKey.layout_settings)?.get(DASHBOARD_LAYOUT_KEY);
+  // Other windows show its tab before every copy is made, so it can be deleted there.
+  const assertTargetExists = () => {
+    if (hostViews?.get(targetDashboardViewId) !== target) throw new Error('The new dashboard was removed');
+  };
 
   if (!setting) return {};
   // Every stored widget: the ones hidden by the widget limit are remapped too.
   const widgets = uniqueWidgets(readStoredDashboardWidgets(hostDatabase, targetDashboardViewId));
   const docs = createDatabaseDocCache(deps);
   const viewIdMap: Record<string, string> = {};
-  const created: { viewId: string; doc: YDoc }[] = [];
+  const created: { viewId: string; databaseId: string }[] = [];
 
   try {
-    const candidates = await Promise.all(
+    // Wait for every lookup, also after a failed one: they open databases that are released at the end.
+    const lookups = await Promise.allSettled(
       widgets.map(async (widget) => {
         const meta = await safeLoadViewMeta(deps, widget.viewId);
 
         return { widget, meta, owner: await resolveWidgetOwner(docs, widget, meta) };
       })
     );
+    const candidates = lookups.map((lookup) => {
+      if (lookup.status === 'rejected') throw lookup.reason;
+      return lookup.value;
+    });
 
     // Foreign source ownership may only become known after resolving its metadata.
     // Refuse before any owned copy is created, even if the connection changed during lookup.
@@ -497,45 +723,41 @@ export async function duplicateDashboardOwnedWidgets(
 
     for (const { widget, meta, owner } of candidates) {
       if (owner !== sourceDashboardViewId) continue;
+      assertTargetExists();
 
       let sourceName = meta?.name;
 
       try {
         const opened = await docs.open(widget.databaseId, widget.viewId);
+        const layout = readSourceLayout(opened.database, widget.viewId);
 
         sourceName = sourceName || opened.database?.get(YjsDatabaseKey.views)?.get(widget.viewId)?.get(YjsDatabaseKey.name);
-        const copyId = await duplicateDatabaseViewWithOwnedWidgets(
-          anchoredDeps(deps, opened, widget.viewId),
-          widget.viewId,
-          sourceName || undefined,
-          { dashboardOwner: targetDashboardViewId, placeBeforeSource: false, writeDashboardOwnerToFolder: false }
-        );
+        if (DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT[layout] === undefined) throw new UnsupportedWidgetSourceError();
+        const copyId = await copyOwnedView(anchoredDeps(deps, opened, widget.viewId), {
+          anchorViewId: widget.viewId, sourceViewId: widget.viewId,
+          databaseId: opened.database?.get(YjsDatabaseKey.id) ?? '', owner: targetDashboardViewId,
+          layout, name: sourceName || undefined,
+          recoveryKey: JSON.stringify(['dashboard-duplicate', targetDashboardViewId, widget.viewId]),
+        });
 
-        created.push({ viewId: copyId, doc: opened.doc });
+        created.push({ viewId: copyId, databaseId: widget.databaseId });
         viewIdMap[widget.viewId] = copyId;
       } catch (error) {
+        if (keepsReference(error)) continue;
+        await deleteAbandonedCopy(deps, widget, error);
         // A widget that is itself a dashboard already says which of its own widgets failed.
-        throw error instanceof DashboardWidgetCopyError ? error : new DashboardWidgetCopyError(sourceName || 'View', error);
+        throw error instanceof DashboardWidgetCopyError
+          ? error
+          : new DashboardWidgetCopyError(sourceName || 'View', creationFailureReason(error));
       }
     }
 
+    assertTargetExists();
     if (created.length > 0) writeRemappedDashboardLayout(deps.databaseDoc, setting, viewIdMap, {});
-    await Promise.all([
-      docs.flush(),
-      ...created.map((copy) =>
-        markDashboardOwnedView(
-          { databaseDoc: copy.doc, loadViewMeta: deps.loadViewMeta, updatePage: deps.updatePage },
-          copy.viewId,
-          targetDashboardViewId
-        )
-      ),
-    ]);
+    await docs.flush();
     return viewIdMap;
   } catch (error) {
-    for (const copy of created.reverse()) {
-      await removeCreatedView(deps, copy.doc, copy.viewId, 'a duplicated dashboard');
-    }
-
+    await deleteDashboardOwnedViews(deps, targetDashboardViewId, created);
     throw error;
   } finally {
     docs.release();
@@ -635,15 +857,14 @@ export async function copyLinkedDashboardLayout(
             owner: targetViewId,
             widgetId: String(created.length),
           }).catch(async (error) => {
+            if (keepsReference(error)) return null;
+            await deleteAbandonedCopy(deps, { viewId: widget.view_id, databaseId: widget.database_id }, error);
             const meta = await safeLoadViewMeta(deps, widget.view_id);
-            // The journal also wraps explicit validation refusals. Surface
-            // that reason without treating a lost reply as a rejection.
-            const refusal = error instanceof AtomicCreationPendingError && !error.committed &&
-              isAPIErrorCode(error.cause, ERROR_CODE.INVALID_REQUEST) ? error.cause : error;
 
-            throw new DashboardWidgetCopyError(meta?.name || 'View', refusal);
+            throw new DashboardWidgetCopyError(meta?.name || 'View', creationFailureReason(error));
           });
 
+          if (!viewId) continue;
           created.push({ viewId, databaseId: widget.database_id });
           widget.view_id = viewId;
         }
@@ -665,12 +886,7 @@ export async function copyLinkedDashboardLayout(
     }, DASHBOARD_LAYOUT_ORIGIN.copy);
     return true;
   } catch (error) {
-    for (const copy of created.reverse()) {
-      await deleteOwnedDatabaseView(deps, copy).catch((cleanupError) =>
-        Log.warn('[Dashboard] failed to remove a partially copied widget', { error: cleanupError })
-      );
-    }
-
+    await deleteDashboardOwnedViews(deps, targetViewId, created);
     throw error;
   }
 }

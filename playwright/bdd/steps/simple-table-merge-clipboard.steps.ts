@@ -1,9 +1,11 @@
 import { expect, type Page } from '@playwright/test';
-import { createBdd } from 'playwright-bdd';
+import { createBdd, type DataTable } from 'playwright-bdd';
 
 import { cell, check, drag, initial, table, undo } from '../../support/simple-table-editor';
 
 import { test } from './simple-table-sync.steps';
+
+import type { Editor, Node, Text } from 'slate';
 
 const { When, Then } = createBdd(test);
 const sourceIds = new WeakMap<Page, string[]>();
@@ -138,4 +140,79 @@ Then('the original grid keeps its cells with one rich value in A1 and empty cove
   await expect(cell(page, 0, 0)).toHaveAttribute('colspan', '1');
   await expectRichEcho(page, 0, 0);
   expect(await cellIds(page)).toEqual(sourceIds.get(page));
+});
+
+/** The place between two characters of a line. */
+async function placeInText(page: Page, line: string, offset: number) {
+  return table(page).getByText(line, { exact: true }).evaluate((element, index) => {
+    const range = document.createRange();
+
+    range.setStart(element.firstChild!, index);
+    const { left, top, height } = range.getBoundingClientRect();
+
+    return { x: left, y: top + height / 2 };
+  }, offset);
+}
+
+When('I select from {string} in {string} to {string} in {string} with the mouse',
+  async ({ page }, first: string, firstLine: string, last: string, lastLine: string) => {
+    const start = await placeInText(page, firstLine, firstLine.indexOf(first));
+    const end = await placeInText(page, lastLine, lastLine.indexOf(last) + last.length);
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.textContent)).toBe(firstLine);
+    await page.mouse.move(end.x, end.y, { steps: 20 });
+    await page.mouse.up();
+    // The editor learns of a selection shortly after the browser. A person needs longer for the next key.
+    await expect.poll(() => page.evaluate(() => {
+      const editor = (window as Window & { __TEST_EDITOR__?: Editor }).__TEST_EDITOR__;
+      const focus = editor?.selection?.focus;
+      const leaf = focus?.path.reduce<Node | undefined>(
+        (node, index) => (node as Editor).children[index], editor
+      ) as Text | undefined;
+
+      return [leaf?.text, focus?.offset];
+    })).toEqual([lastLine, lastLine.indexOf(last) + last.length]);
+  });
+
+Then('{int} table cells are highlighted as a range', async ({ page }, count: number) => {
+  await expect(table(page).locator('.range-cell')).toHaveCount(count);
+});
+
+When('I cut the selection with the keyboard', async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+x');
+});
+
+When('I type {string} over the selected text', async ({ page }, text: string) => {
+  await page.keyboard.type(text);
+});
+
+const clipboardText = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+const clipboardHTML = (page: Page) => page.evaluate(async () =>
+  (await (await navigator.clipboard.read())[0].getType('text/html')).text());
+
+Then('the clipboard contains only the lines {string} and {string}', async ({ page }, first: string, last: string) => {
+  await expect.poll(() => clipboardText(page)).toBe(first + '\n' + last);
+  const html = await clipboardHTML(page);
+
+  expect(html).not.toContain('<table');
+  expect(html).not.toContain('Gamma');
+});
+
+Then('the clipboard contains {string} and a cell with {string}, {string}, {string} and {string}',
+  async ({ page }, text: string, first: string, second: string, third: string, fourth: string) => {
+    await expect.poll(() => clipboardText(page)).toBe(text + '\t' + [first, second, third, fourth].join('\n'));
+    expect(await clipboardHTML(page)).not.toContain('Delta');
+  });
+
+Then('the merged cell shows {string}, {string}, {string} and {string} next to {string}',
+  async ({ page }, first: string, second: string, third: string, fourth: string, neighbour: string) => {
+    await expect(cell(page, 0, 0)).toHaveAttribute('rowspan', '2');
+    await expect(cell(page, 0, 0).locator('[data-slate-string]:visible')).toHaveText([first, second, third, fourth]);
+    await expect(cell(page, 0, 2)).toHaveText(neighbour);
+  });
+
+Then('the table contains these values', async ({ page }, expected: DataTable) => {
+  await check(page, expected.raw());
 });

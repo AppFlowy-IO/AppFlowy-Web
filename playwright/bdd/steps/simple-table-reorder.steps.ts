@@ -47,9 +47,11 @@ async function verifyRoster(page: Page, name: string, rows: string[][]) {
 
 const scrollTop = (page: Page) => page.locator('main').evaluate(element => element.scrollTop);
 
-async function moveBefore(page: Page, axis: 'Row' | 'Column', from: number, to: number, offscreen = false) {
+async function moveBefore(
+  page: Page, axis: 'Row' | 'Column', from: number, to: number, { offscreen = false, line = 0 } = {}
+) {
   const row = axis === 'Row';
-  const item = (index: number) => row ? cell(page, index, 0) : cell(page, 0, index);
+  const item = (index: number) => row ? cell(page, index, line) : cell(page, line, index);
   const grip = table(page).getByRole('button', { name: axis + ' actions', exact: true });
   const indicator = table(page).locator('.simple-table-drag-preview.move');
 
@@ -78,9 +80,9 @@ async function moveBefore(page: Page, axis: 'Row' | 'Column', from: number, to: 
     await page.mouse.move(row ? x : target.x + 8, row ? target.y + 8 : y, { steps: 12 });
     await expect(indicator).toBeVisible();
     await expect.poll(async () => {
-      const line = await bounds(indicator);
+      const mark = await bounds(indicator);
 
-      return Math.abs(row ? line.y - target.y : line.x - target.x);
+      return Math.abs(row ? mark.y - target.y : mark.x - target.x);
     }).toBeLessThan(1);
   } finally {
     await page.mouse.up();
@@ -127,6 +129,20 @@ When('I enable its header row, center Owner and resize the roster columns', asyn
 When('I drag the Support row above Launch', async ({ page }) => moveBefore(page, 'Row', 3, 1));
 When('I drag the Due column before Item', async ({ page }) => moveBefore(page, 'Column', 2, 0));
 
+Given('an isolated draft contains a roster below a title', async ({ page, integrationsURL }) => {
+  await openTableEditor(page, integrationsURL, {
+    rows: [['Releases', '', ''], ['Launch', 'Nathan', 'Fri'], ['Support', 'Eva', 'Tue']],
+  }, true);
+});
+
+When('I drag the Due column before Owner below the title', async ({ page }) =>
+  moveBefore(page, 'Column', 2, 1, { line: 1 }));
+
+Then('the title still spans the roster with its columns in this order', async ({ page }, expected: DataTable) => {
+  await check(page, [['Releases', '', ''], ...expected.raw()]);
+  await expect(cell(page, 0, 0)).toHaveAttribute('colspan', '3');
+});
+
 Then('the release roster keeps its column layout in this order', async ({ page }, expected: DataTable) => {
   const rows = expected.raw();
 
@@ -163,7 +179,7 @@ When('I scroll to row 19 until rows 02 and 03 are offscreen', async ({ page }) =
 });
 
 When('I drag row 19 through the upper edge and drop it between rows 02 and 03', async ({ page }) => {
-  await moveBefore(page, 'Row', 18, 2, true);
+  await moveBefore(page, 'Row', 18, 2, { offscreen: true });
 });
 
 Then('the long roster has row 19 in third place with every owner still paired', async ({ page }) => {

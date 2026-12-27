@@ -68,12 +68,9 @@ test.describe('Private uploads in documents', () => {
     await page.getByRole('button', { name: 'Open in full screen' }).click();
     const fullscreen = page.getByTestId('gallery-preview-image');
 
-    // The carousel plays on, so either photo can be the one that opens.
-    await expect.poll(async () => (await widths(fullscreen)())[0]).toBeGreaterThan(0);
-    const [opened] = await widths(fullscreen)();
-
-    await page.keyboard.press(opened === ICON.width ? 'ArrowRight' : 'ArrowLeft');
-    await expect.poll(widths(fullscreen)).toEqual([opened === ICON.width ? PHOTO.width : ICON.width]);
+    await expect.poll(widths(fullscreen)).toEqual([PHOTO.width]);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(widths(fullscreen)).toEqual([ICON.width]);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('gallery-preview')).toBeHidden();
 

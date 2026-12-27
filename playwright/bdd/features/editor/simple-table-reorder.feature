@@ -30,6 +30,14 @@ Feature: Reorder an isolated simple table draft
       | Fri | Launch  | Nathan |
       | Mon | Review  | Annie  |
 
+  Scenario: Drag a column in a roster with a merged title
+    Given an isolated draft contains a roster below a title
+    When I merge the range "A1:C1"
+    And I drag the Due column before Owner below the title
+    Then the title still spans the roster with its columns in this order
+      | Launch  | Fri | Nathan |
+      | Support | Tue | Eva    |
+
   @DTB07
   Scenario: Hold row 19 at the top edge until rows 02 and 03 scroll into view
     Given an isolated draft contains a long roster with 20 numbered owner pairs

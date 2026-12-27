@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Path, Transforms } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
+import { creationFailureReason } from '@/application/atomic-creation/refusal';
 import { prefetchDatabaseBlobDiff } from '@/application/database-blob';
 import { DatabaseCopyCancelled } from '@/application/database-block';
 import { ViewService } from '@/application/services/domains';
@@ -864,10 +865,12 @@ function ControlsMenu({
                 onClose();
                 Promise.resolve(option.onClick()).catch((error) => {
                   if (error instanceof DatabaseCopyCancelled) return;
+                  const reason = creationFailureReason(error);
+
                   notifyViewCreationError(
-                    error,
+                    reason,
                     t,
-                    getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
+                    getErrorMessage(reason, t('document.plugins.subPage.errors.failedDuplicatePage'))
                   );
                 });
               }}

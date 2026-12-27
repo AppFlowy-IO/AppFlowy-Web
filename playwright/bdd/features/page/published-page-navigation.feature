@@ -20,3 +20,21 @@ Feature: Navigation between published pages
     Given I open the published database with its grid tab selected
     When I click the guide in the published breadcrumbs
     Then I see the published guide
+
+  Scenario: A page that answers slowly does not undo browser Back
+    Given I open the published guide
+    And the published database answers slowly
+    When I select the reference document in the published sidebar
+    Then I see the published reference document
+    When I select the database in the published sidebar
+    And I go back in the browser history
+    And the published database answers at last
+    Then I see the published guide
+
+  Scenario: Selecting the database that is already open adds no history entry
+    Given I open the published guide
+    And I open the published database without naming a tab
+    When I select the database in the published sidebar
+    Then I see the grid tab of the published database
+    When I go back in the browser history
+    Then I see the published guide

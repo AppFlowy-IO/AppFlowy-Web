@@ -1,10 +1,10 @@
-import { Editor, Element, Node, NodeEntry, Path, Range, Transforms } from 'slate';
+import { Editor, Element, Node, NodeEntry, Path, Point, Range, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
-import { BlockType } from '@/application/types';
+import { BlockType, ToggleListBlockData } from '@/application/types';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
-import { displayedTableMembers, mergedTableCells, type TableSpan } from './SimpleTable.merge';
+import { displayedTableMembers, memberPath, mergedTableCells, type TableSpan } from './SimpleTable.merge';
 
 /**
  * Find the SimpleTableCellBlock ancestor of the current selection.
@@ -139,7 +139,25 @@ function memberAt(editor: Editor, table: NodeEntry<Element>, span: TableSpan, id
   const i = span.members?.indexOf(id) ?? -1;
 
   if (i < 0) return null;
-  return getCellAt(editor, table, span.anchorRow + Math.floor(i / span.columns), span.anchorCol + i % span.columns);
+  const [row, column] = memberPath([], span, i);
+
+  return getCellAt(editor, table, row, column);
+}
+
+// A collapsed toggle hides its nested blocks. In their place, a person sees the end of the toggle's own text.
+function visiblePoint(editor: Editor, cell: Path, at: Point) {
+  const toggle = Editor.above<Element>(editor, {
+    at,
+    mode: 'highest',
+    match: (n, path) => path.length > cell.length && Element.isElement(n) && n.type === BlockType.ToggleListBlock &&
+      !!(n.data as ToggleListBlockData | undefined)?.collapsed,
+  });
+
+  return toggle ? Editor.end(editor, [...toggle[1], 0]) : at;
+}
+
+function visibleEnd(editor: Editor, cell: Path) {
+  return visiblePoint(editor, cell, Editor.end(editor, cell));
 }
 
 function moveWithinSpan(
@@ -154,7 +172,7 @@ function moveWithinSpan(
   const member = memberAt(editor, table, span, next);
 
   if (!member) return false;
-  Transforms.select(editor, direction > 0 ? Editor.start(editor, member[1]) : Editor.end(editor, member[1]));
+  Transforms.select(editor, direction > 0 ? Editor.start(editor, member[1]) : visibleEnd(editor, member[1]));
   return true;
 }
 
@@ -166,7 +184,7 @@ function enterCell(editor: Editor, table: NodeEntry<Element>, cell: NodeEntry<El
     : cell;
 
   if (!target) return false;
-  const point = direction > 0 ? Editor.start(editor, target[1]) : Editor.end(editor, target[1]);
+  const point = direction > 0 ? Editor.start(editor, target[1]) : visibleEnd(editor, target[1]);
 
   resetTableEntry(editor);
   Transforms.select(editor, point);
@@ -267,15 +285,29 @@ function isCursorAtCellEnd(editor: Editor, cellEntry: NodeEntry<Element>): boole
   }
 }
 
-function moveVertically(editor: Editor, direction: 1 | -1) {
+// A held key moves the caret of the browser inside a cell before the editor hears of it.
+function isInOuterLine(editor: Editor, cell: Path, direction: 1 | -1, browserCaret?: Point) {
+  const edge = direction > 0 ? visibleEnd(editor, cell) : Editor.start(editor, cell);
+  const caret = browserCaret && Path.isAncestor(cell, browserCaret.path) ? browserCaret : editor.selection?.anchor;
+
+  return !!caret && Path.equals(Path.parent(visiblePoint(editor, cell, caret).path), Path.parent(edge.path));
+}
+
+/** Arrow Up in the first block of a page leads to the title. In a table, only the first line of a cell may lead there. */
+export function isBelowFirstLine(editor: Editor, browserCaret?: Point): boolean {
+  const cell = findTableCell(editor);
+
+  return !!cell && Path.isAncestor([0, 0], cell[1]) && !isInOuterLine(editor, cell[1], -1, browserCaret);
+}
+
+function moveVertically(editor: Editor, direction: 1 | -1, browserCaret?: Point) {
   const cell = findTableCell(editor);
   const table = findTable(editor);
   const { selection } = editor;
 
   if (!cell || !table || !selection || !Range.isCollapsed(selection)) return false;
-  const index = selection.anchor.path[cell[1].length];
-
-  if (index !== (direction > 0 ? cell[0].children.length - 1 : 0)) return false;
+  // The browser moves the caret between the lines of a cell, also between nested ones.
+  if (!isInOuterLine(editor, cell[1], direction, browserCaret)) return false;
   const span = spanOf(table[0], cell[0]);
 
   if (moveWithinSpan(editor, table, cell[0], span, direction)) return true;
@@ -286,12 +318,12 @@ function moveVertically(editor: Editor, direction: 1 | -1) {
   return !!next && enterCell(editor, table, next, direction);
 }
 
-export function handleArrowUp(editor: Editor): boolean {
-  return moveVertically(editor, -1);
+export function handleArrowUp(editor: Editor, browserCaret?: Point): boolean {
+  return moveVertically(editor, -1, browserCaret);
 }
 
-export function handleArrowDown(editor: Editor): boolean {
-  return moveVertically(editor, 1);
+export function handleArrowDown(editor: Editor, browserCaret?: Point): boolean {
+  return moveVertically(editor, 1, browserCaret);
 }
 
 export function handleArrowLeft(editor: Editor): boolean {

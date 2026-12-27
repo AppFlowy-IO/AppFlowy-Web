@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { creationFailureReason } from '@/application/atomic-creation/refusal';
 import { useDatabaseViewId } from '@/application/database-yjs';
 import { useDatabaseContext } from '@/application/database-yjs/context';
 import { DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT } from '@/application/database-yjs/database-view-doc-ops';
@@ -145,7 +146,7 @@ function Layout({ currentLayout, children }: { currentLayout: DatabaseViewLayout
                     try {
                       await updateLayout(option.value);
                     } catch (error) {
-                      toast.error(getErrorMessage(error, 'Failed to change view layout'));
+                      toast.error(getErrorMessage(creationFailureReason(error), 'Failed to change view layout'));
                     }
                   }}
                 >

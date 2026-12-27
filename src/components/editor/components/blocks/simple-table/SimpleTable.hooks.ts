@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { Editor, Node, Path, Range } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
-import { coversEntireTable, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { coversEntireTable, mergedTextRanges, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { SimpleTableCellBlockNode, SimpleTableNode } from '@/components/editor/editor.type';
 import { createHotkey, HOT_KEY_NAME, isNativeCharacterSelection } from '@/utils/hotkeys';
 
@@ -14,18 +14,25 @@ import {
   handleArrowUp,
   handleShiftTab,
   handleTab,
+  isBelowFirstLine,
   resetTableEntry,
 } from './SimpleTable.keyboard';
 import { isBlankTableCell, mergedTableCells } from './SimpleTable.merge';
 
-type TableSelection = { range: Range; table: SimpleTableNode; entireTable: boolean } | 'intersection' | null;
+type TableSelection = {
+  range: Range;
+  table: SimpleTableNode;
+  entireTable: boolean;
+  partOfCell: boolean;
+} | 'intersection' | null;
 
-// Moving within a leaf only changes highlights when crossing a Select All boundary.
+// Moving within a leaf only changes highlights when all text of the table or of a merged cell gets selected.
 function sameTableSelection(a: TableSelection, b: TableSelection) {
   if (!a || !b || a === 'intersection' || b === 'intersection') return a === b;
   return (
     a.table === b.table &&
     a.entireTable === b.entireTable &&
+    a.partOfCell === b.partOfCell &&
     Path.equals(a.range.anchor.path, b.range.anchor.path) &&
     Path.equals(a.range.focus.path, b.range.focus.path)
   );
@@ -43,10 +50,14 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
 
       if (Path.compare(end.path, path) < 0 || Path.compare(start.path, path) > 0) return null;
       if (!Path.isAncestor(path, start.path) || !Path.isAncestor(path, end.path)) return 'intersection';
-      const entireTable = !Path.equals(start.path, end.path) && mergedTableCells(node).size > 0 &&
-        coversEntireTable(editor, path, start, end);
+      const merged = !Path.equals(start.path, end.path) && mergedTableCells(node).size > 0;
 
-      return { range, table: node, entireTable };
+      return {
+        range,
+        table: node,
+        entireTable: merged && coversEntireTable(editor, path, start, end),
+        partOfCell: merged && !!mergedTextRanges(editor, range),
+      };
     }, [editor, node]),
     sameTableSelection
   );
@@ -130,31 +141,33 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
       if (event.isComposing || ReactEditor.isComposing(editor) || isNativeCharacterSelection(event)) return;
       // This native listener runs before React's shortcut handler. Home/End
       // can have moved the browser caret before Slate sees selectionchange.
+      const isArrow = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key);
+      const dom = isArrow ? editorDom.ownerDocument.getSelection() : null;
+      const range = dom?.isCollapsed && dom.anchorNode && editorDom.contains(dom.anchorNode)
+        ? ReactEditor.toSlateRange(editor, dom, { exactMatch: false, suppressThrow: true })
+        : null;
+
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        const dom = editorDom.ownerDocument.getSelection();
-
-        if (dom?.isCollapsed && dom.anchorNode && editorDom.contains(dom.anchorNode)) {
-          const range = ReactEditor.toSlateRange(editor, dom, { exactMatch: false, suppressThrow: true });
-
-          if (range && editor.selection && Range.isCollapsed(editor.selection) &&
-              Path.equals(range.anchor.path, editor.selection.anchor.path) && !Range.equals(range, editor.selection)) {
-            editor.select(range);
-          }
+        if (range && editor.selection && Range.isCollapsed(editor.selection) &&
+            Path.equals(range.anchor.path, editor.selection.anchor.path) && !Range.equals(range, editor.selection)) {
+          editor.select(range);
         }
       }
 
       switch (true) {
         case createHotkey(HOT_KEY_NAME.UP)(event): {
-          if (handleArrowUp(editor)) {
+          if (handleArrowUp(editor, range?.anchor)) {
             event.stopPropagation();
             event.preventDefault();
+          } else if (isBelowFirstLine(editor, range?.anchor)) {
+            event.stopPropagation();
           }
 
           break;
         }
 
         case createHotkey(HOT_KEY_NAME.DOWN)(event): {
-          if (handleArrowDown(editor)) {
+          if (handleArrowDown(editor, range?.anchor)) {
             event.stopPropagation();
             event.preventDefault();
           }

@@ -17,6 +17,30 @@ import { toggleInlineEquation } from '@/components/editor/utils/math-equation';
 import { createHotkey, HOT_KEY_NAME, isNativeCharacterSelection } from '@/utils/hotkeys';
 import { openUrl } from '@/utils/url';
 
+/** The sticky page header and the toolbar over a selection cover this much at the top of a page. */
+const COVERED_HEIGHT = 80;
+
+/** Chromium and WebKit scroll along with a selection that a key extends, but not with `modify`. */
+function scrollFocusIntoView({ focusNode, focusOffset }: globalThis.Selection) {
+  const text = focusNode?.parentElement;
+
+  if (!text || focusNode.nodeType !== Node.TEXT_NODE) return;
+  const range = text.ownerDocument.createRange();
+
+  // Chromium has no rect for a caret on a blank line of code, but it has one for the next character.
+  range.setStart(focusNode, focusOffset);
+  range.setEnd(focusNode, Math.min(focusOffset + 1, focusNode.textContent?.length ?? 0));
+  const rects = range.getClientRects?.();
+
+  if (!rects?.length) return;
+  const { x, y, width, height } = rects[rects.length - 1];
+
+  // The text can be larger than the window, so only the end of the selection counts.
+  text.getBoundingClientRect = () => new DOMRect(x, y - COVERED_HEIGHT, width, height + COVERED_HEIGHT);
+  void smoothScrollIntoViewIfNeeded(text, { behavior: 'auto', block: 'nearest', inline: 'nearest' });
+  Reflect.deleteProperty(text, 'getBoundingClientRect');
+}
+
 export function useShortcuts(editor: ReactEditor) {
   const yjsEditor = editor as YjsEditor;
   const { viewId } = useEditorContext();
@@ -85,6 +109,7 @@ export function useShortcuts(editor: ReactEditor) {
               !event.currentTarget.contains(domSelection.focusNode)) return;
           event.preventDefault();
           domSelection.modify('extend', e.key === 'ArrowRight' ? 'right' : 'left', 'character');
+          scrollFocusIntoView(domSelection);
         }
 
         const range = domSelection?.rangeCount

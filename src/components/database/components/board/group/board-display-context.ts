@@ -21,6 +21,12 @@ export function useBoardColumnDisplay() {
 }
 
 /**
+ * The number of the hue behind the cards of a column. A card with the same one
+ * stays plain, or it would not stand out from its column.
+ */
+export const BoardColumnHueContext = createContext<number | undefined>(undefined);
+
+/**
  * The column calculations (`null` = the card count): a new map after every
  * recalculation, so it has its own context and only the column aggregates
  * read it. A recalculation re-renders them alone, not every column.

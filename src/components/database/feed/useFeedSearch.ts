@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react
 import { useDatabaseContext, useDatabaseSelector } from '@/application/database-yjs/context';
 import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';
 import type { Column, Row } from '@/application/database-yjs/selector';
-import { YDatabase, YDoc, YjsDatabaseKey } from '@/application/types';
+import { UIVariant, YDatabase, YDoc, YjsDatabaseKey } from '@/application/types';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 
 import { createFeedSearchIndex } from './feed-search';
@@ -37,8 +37,10 @@ export function useFeedSearch({
     getViewIdFromDatabaseId,
     eventEmitter,
     dataSource,
+    variant,
   } = useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
+  const isPublished = variant === UIVariant.Publish;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const searchActive = normalizedQuery.length > 0;
   const fieldsVersion = useDatabaseFieldsVersion(searchActive);
@@ -70,6 +72,7 @@ export function useFeedSearch({
       });
     index.configure({
       immutable: isHistory,
+      isPublished,
       database,
       rows: docs,
       rowIds: rows?.map(({ id }) => id),
@@ -94,6 +97,7 @@ export function useFeedSearch({
     getViewIdFromDatabaseId,
     index,
     isHistory,
+    isPublished,
     loadView,
     rowMap,
     rows,
