@@ -1,127 +1,42 @@
 /** Conditional color in the settings of a view: the row that opens it, and what it opens. */
-import {
-  createContext,
-  ReactNode,
-  RefObject,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as ChevronIcon } from '@/assets/icons/alt_arrow_right.svg';
 import { ReactComponent as ConditionalColorIcon } from '@/assets/icons/conditional_color.svg';
 import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { useSubmenuPointerGuard } from '@/components/_shared/hooks/useSubmenuPointerGuard';
-import { MobileSheet } from '@/components/_shared/mobile-drawer';
+import { MobileSheet } from '@/components/_shared/mobile-drawer/MobileSheet';
 import {
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuPortal,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 
-import { RulePageHeader } from './RuleRows';
-import { useColorRulePages } from './useColorRulePages';
-import { useColorRules } from './useColorRules';
+import { focusFirstRow } from './focus-first-row';
+import { ColorRulesPanel, ColorRulesSheetPages, LazyColorRules, preloadColorRules } from './LazyColorRules';
 import { useOffersColorRules } from './useOffersColorRules';
 
-/** Escape leaves a page. In the list it closes the menu or sheet around the settings, as everywhere. */
-function useEscape(rootRef: RefObject<HTMLElement>, back: (() => void) | undefined) {
-  const backRef = useRef(back);
+import type { SheetHeader } from './ColorRulesPanel';
 
-  useEffect(() => {
-    backRef.current = back;
-  }, [back]);
-
-  useEffect(() => {
-    // The menu and the sheet listen in the same way, but after this: they are around it.
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      const root = rootRef.current;
-
-      if (event.key !== 'Escape' || !root || !backRef.current) return;
-      // It belongs to the input method that somebody types with. The menu around the page must not get it either.
-      if (event.isComposing || event.keyCode === 229) {
-        event.stopImmediatePropagation();
-        return;
-      }
-
-      const scope = root.closest('[role="menu"], [role="dialog"]') ?? root;
-      const { activeElement } = document;
-
-      // A menu that is open above the page closes first.
-      if (activeElement && activeElement !== document.body && !scope.contains(activeElement)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      backRef.current();
-    };
-
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [rootRef]);
-}
-
-const focusFirstRow = (menu: Element) => menu.querySelector<HTMLElement>('[data-row-id]:not(:disabled)')?.focus();
-
-export function ColorRulesPanel() {
-  const { t } = useTranslation();
-  const rules = useColorRules();
-  const { title, back, content, rootProps } = useColorRulePages(rules);
-  const isLoading = rules.state === 'loading';
-  const { ref } = rootProps;
-
-  useEscape(ref, back);
-
-  useLayoutEffect(() => {
-    const menu = ref.current?.closest('[role="menu"]');
-
-    // Somebody opened it with a key, before it had a row that could take the focus.
-    if (!isLoading && menu && menu === document.activeElement) focusFirstRow(menu);
-  }, [ref, isLoading]);
-
-  return (
-    <div
-      {...rootProps}
-      aria-label={title}
-      className='appflowy-scroller flex max-h-[min(560px,calc(100vh-32px))] w-full flex-col overflow-y-auto overflow-x-hidden p-2 outline-none'
-      data-testid='color-rules-panel'
-      role='group'
-    >
-      {back ? (
-        <RulePageHeader backLabel={t('button.back')} onBack={back} title={title} />
-      ) : (
-        <DropdownMenuLabel>{title}</DropdownMenuLabel>
-      )}
-      {content}
-    </div>
-  );
-}
-
+/** The sheet of a narrow window. Its header shows what the page inside says. */
 function ColorRulesSheet({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (isOpen: boolean) => void }) {
-  const scrollerRef = useRef<HTMLElement | null>(null);
-  const { title, back, content, rootProps } = useColorRulePages(useColorRules(isOpen), scrollerRef);
-
-  useEscape(rootProps.ref, back);
+  const { t } = useTranslation();
+  const [header, setHeader] = useState<SheetHeader | null>(null);
 
   return (
-    <MobileSheet onBack={back} onOpenChange={onOpenChange} open={isOpen} sheet='color-rules' title={title}>
-      <div
-        {...rootProps}
-        // The sheet scrolls its body, which is around this.
-        ref={(root) => {
-          (rootProps.ref as { current: HTMLDivElement | null }).current = root;
-          scrollerRef.current = root?.parentElement ?? null;
-        }}
-        className='-mx-2 outline-none'
-        data-testid='color-rules-panel'
-      >
-        {content}
-      </div>
+    <MobileSheet
+      onBack={header?.back}
+      onOpenChange={onOpenChange}
+      open={isOpen}
+      sheet='color-rules'
+      title={header?.title ?? t('grid.conditionalColor.name')}
+    >
+      <LazyColorRules>
+        <ColorRulesSheetPages isOpen={isOpen} onHeaderChange={setHeader} />
+      </LazyColorRules>
     </MobileSheet>
   );
 }
@@ -163,7 +78,9 @@ function ColorRulesSubmenu() {
           }}
           ref={contentRef}
         >
-          <ColorRulesPanel />
+          <LazyColorRules title={t('grid.conditionalColor.name')}>
+            <ColorRulesPanel />
+          </LazyColorRules>
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
@@ -176,6 +93,11 @@ export function ColorRulesSettings() {
   const isOffered = useOffersColorRules();
   const isNarrow = useMobileContext();
   const openSheet = useContext(OpenSheetContext);
+
+  useEffect(() => {
+    // The menu around this has just been opened.
+    if (isOffered) preloadColorRules();
+  }, [isOffered]);
 
   if (!isOffered) return null;
   if (!isNarrow || !openSheet) return <ColorRulesSubmenu />;
