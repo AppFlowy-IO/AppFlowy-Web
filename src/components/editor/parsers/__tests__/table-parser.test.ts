@@ -3,10 +3,23 @@ import { Table } from 'mdast';
 
 import { BlockType } from '@/application/types';
 
-import { parseHTMLTable, parseMarkdownTable } from '../table-parser';
+import { parseHTMLTable, parseMarkdownTable, TablePasteLimitError } from '../table-parser';
 
 describe('table-parser', () => {
   describe('parseHTMLTable', () => {
+    it('counts the widest row across row groups before expanding a span', () => {
+      const element = (tagName: string, children: HastElement[] = []): HastElement =>
+        ({ type: 'element', tagName, children, properties: {} });
+      const wide = { ...element('td'), properties: { colSpan: 1000 } };
+      const head = element('thead', [element('tr', [wide])]);
+      const body = element('tbody', Array.from({ length: 9 }, () => element('tr', [element('td')])));
+      const table = element('table', [head, body]);
+
+      expect(parseHTMLTable(table)?.children[0].children).toHaveLength(1000);
+      body.children.push(element('tr', [element('td')]));
+      expect(() => parseHTMLTable(table)).toThrow(TablePasteLimitError);
+    });
+
     it('should parse simple table with thead and tbody', () => {
       const node: HastElement = {
         type: 'element',

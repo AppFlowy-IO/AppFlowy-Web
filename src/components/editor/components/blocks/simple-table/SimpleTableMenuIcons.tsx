@@ -1,3 +1,5 @@
+import { TableCellsMerge, TableCellsSplit } from 'lucide-react';
+
 import alignLeft from '@/assets/icons/simple-table/align-left.svg?url';
 import clearContents from '@/assets/icons/simple-table/clear-contents.svg?url';
 import convertText from '@/assets/icons/simple-table/convert-text.svg?url';
@@ -46,7 +48,11 @@ function Icon({ name, className = '' }: { name: keyof typeof assets; className?:
 }
 
 // Static elements and masks stay stable while the table's hover context changes.
+const cellIcon = { size: 20, strokeWidth: 1, absoluteStrokeWidth: true, className: 'text-icon-primary' };
+
 export const SimpleTableMenuIcons = {
+  mergeCells: <TableCellsMerge {...cellIcon} aria-hidden='true' />,
+  unmergeCells: <TableCellsSplit {...cellIcon} aria-hidden='true' />,
   align: <Icon name="align" />,
   textColor: <TextColor aria-hidden='true' className='h-5 w-5 text-icon-primary' />,
   cellBackground: <TextHighlight aria-hidden='true' className='h-5 w-5 text-icon-primary' />,

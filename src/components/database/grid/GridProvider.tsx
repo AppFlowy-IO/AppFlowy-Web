@@ -137,13 +137,33 @@ function GridProviderContent({
   // The open cell can be off the screen, because its row has left the grid or is scrolled away. Once the user goes on
   // somewhere else, it is no longer open. Otherwise its editor would come back with the row and take the focus.
   useEffect(() => {
+    const root = ref.current;
+
+    if (!root) return;
+    const owner = root.ownerDocument;
     const forgetUnseenCell = () => {
-      if (!interactionStore.getActiveCell() || ref.current?.querySelector('[data-active-cell]')) return;
-      interactionStore.setActiveCell(undefined);
+      if (!root.querySelector('[data-active-cell]')) interactionStore.setActiveCell(undefined);
     };
 
-    document.addEventListener('focusin', forgetUnseenCell);
-    return () => document.removeEventListener('focusin', forgetUnseenCell);
+    // A document can embed many grids. Listen only while this grid has an
+    // open cell, without rerendering all rows when the active cell changes.
+    let listening = false;
+    const updateListener = () => {
+      const active = Boolean(interactionStore.getActiveCell());
+
+      if (active === listening) return;
+      listening = active;
+      if (active) owner.addEventListener('focusin', forgetUnseenCell);
+      else owner.removeEventListener('focusin', forgetUnseenCell);
+    };
+
+    const unsubscribe = interactionStore.subscribeActiveCell(updateListener);
+
+    updateListener();
+    return () => {
+      unsubscribe();
+      if (listening) owner.removeEventListener('focusin', forgetUnseenCell);
+    };
   }, [interactionStore]);
 
   useEffect(() => {

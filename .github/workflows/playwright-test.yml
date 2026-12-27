@@ -123,8 +123,9 @@ jobs:
     if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Copy link to block (light and dark)'
     runs-on: ubuntu-24.04
-    # Includes Chromium/system dependencies, two theme suites, and artifacts.
-    timeout-minutes: 25
+    # Block links and simple tables share the clipboard. A single worker
+    # takes about 15 minutes per theme, plus setup and trace uploads.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

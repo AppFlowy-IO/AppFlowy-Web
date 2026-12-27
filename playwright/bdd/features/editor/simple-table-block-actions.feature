@@ -141,3 +141,59 @@ Feature: Simple table block actions
     And the original simple table is restored with its content and layout
     When I redo the simple table conversion with the keyboard after waiting 3 seconds
     Then the simple table is replaced by a database containing its original cells
+
+  Scenario Outline: A roster converted to <result> keeps its identity and neighbors through history and reopening
+    When I add a paragraph "above" the table with its plus button
+    And I dismiss the slash menu after adding a table sibling
+    And I type "Before roster" without refocusing the editor
+    And I add a paragraph "below" the table with its plus button
+    And I dismiss the slash menu after adding a table sibling
+    And I type "After roster" without refocusing the editor
+    And I resize the first simple table column by 80 pixels
+    And I open the simple table "row" menu for index 0
+    And I enable the simple table "row" header switch
+    And I close the simple table menu
+    Then the roster has a header row and unequal widths between the original paragraphs
+    When I open the simple table block menu
+    And I choose simple table block action "<action>"
+    Then the roster is now "<result>" with its original values and neighbors
+    When I undo the editor change
+    Then the original simple table is restored with its content and layout
+    And the roster has a header row and unequal widths between the original paragraphs
+    When I redo the simple table conversion with the keyboard
+    Then the roster is now "<result>" with its original values and neighbors
+    When I reopen the document containing the converted roster
+    Then the roster is now "<result>" with its original values and neighbors
+
+    Examples:
+      | action             | result   |
+      | Convert to text    | text     |
+      | Turn into database | database |
+
+  Scenario: Converting a merged table to text retains its values and undo restores the group
+    When I merge simple table cells from 0, 0 to 1, 1
+    And I open the simple table block menu
+    And I choose simple table block action "Convert to text"
+    Then the document has 0 "simple_table" block
+    And the editor contains "Name"
+    And the editor contains "Status"
+    And the editor contains "Alice"
+    And the editor contains "Ready"
+    When I undo the editor change
+    Then the original simple table is restored with its content and layout
+    When I unmerge the top left simple table cell
+    Then the original simple table cells are separate with these values
+      | Name  | Status |
+      | Alice | Ready  |
+
+  Scenario: Converting a merged table to a database keeps all four source values
+    When I merge simple table cells from 0, 0 to 1, 1
+    And I open the simple table block menu
+    And I choose simple table block action "Turn into database"
+    Then the simple table is replaced by a database containing its original cells
+    When I undo the editor change
+    Then the original simple table is restored with its content and layout
+    When I unmerge the top left simple table cell
+    Then the original simple table cells are separate with these values
+      | Name  | Status |
+      | Alice | Ready  |

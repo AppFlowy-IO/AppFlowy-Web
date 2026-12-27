@@ -21,12 +21,14 @@ function GridVirtualColumn({
   rowData,
   columns,
   column,
+  gap,
   onResizeColumnStart,
 }: {
   rowIndex: number;
   rowData: RenderRow;
   columns: RenderColumn[];
   column: VirtualItem;
+  gap?: number;
   onResizeColumnStart?: (fieldId: string, element: HTMLElement) => void;
 }) {
   const rowKey = getRenderRowKey(rowData);
@@ -108,6 +110,7 @@ function GridVirtualColumn({
       )}
       style={{
         width: column.size,
+        marginInlineStart: gap || undefined,
       }}
     >
       <GridCell

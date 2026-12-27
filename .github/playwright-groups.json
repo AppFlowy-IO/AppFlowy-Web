@@ -15,8 +15,9 @@
   },
   {
     "name": "simple-table-bdd",
-    "spec": "playwright/.features-gen/playwright/bdd/features/editor/simple-table-headers.feature.spec.js playwright/.features-gen/playwright/bdd/features/editor/simple-table-block-actions.feature.spec.js playwright/.features-gen/playwright/bdd/features/editor/simple-table-selection-scroll.feature.spec.js playwright/.features-gen/playwright/bdd/features/editor/simple-table-add-row-scroll.feature.spec.js",
-    "description": "Simple table headers, block actions, conversion undo/redo, selection, and scrolling",
+    "spec": "playwright/.features-gen/playwright/bdd/features/editor/simple-table-",
+    "description": "Simple table editing, layout, conversion, selection, scrolling, merges, sync and clipboard",
+    "workers": "1",
     "bdd": "true",
     "shard": ""
   },

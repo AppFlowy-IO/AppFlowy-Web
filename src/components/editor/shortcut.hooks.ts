@@ -14,7 +14,7 @@ import { handleCodeKeyDown } from '@/components/editor/components/blocks/code/co
 import { openLinkPreviewAtCaret } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { toggleInlineEquation } from '@/components/editor/utils/math-equation';
-import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+import { createHotkey, HOT_KEY_NAME, isNativeCharacterSelection } from '@/utils/hotkeys';
 import { openUrl } from '@/utils/url';
 
 export function useShortcuts(editor: ReactEditor) {
@@ -75,7 +75,18 @@ export function useShortcuts(editor: ReactEditor) {
       if (!readOnly && !e.isComposing) {
         // Native Home/End or a click can move the caret before Slate receives
         // selectionchange. Navigation and deletion both use Slate's selection.
-        const domSelection = window.getSelection();
+        const domSelection = event.currentTarget.ownerDocument.getSelection();
+
+        if (isNativeCharacterSelection(e)) {
+          // Let the browser choose the next character (including emoji and RTL text),
+          // then commit that range before Slate can restore the previous one.
+          if (e.defaultPrevented || !domSelection?.modify || !domSelection.rangeCount ||
+              !event.currentTarget.contains(domSelection.anchorNode) ||
+              !event.currentTarget.contains(domSelection.focusNode)) return;
+          event.preventDefault();
+          domSelection.modify('extend', e.key === 'ArrowRight' ? 'right' : 'left', 'character');
+        }
+
         const range = domSelection?.rangeCount
           ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
           : null;

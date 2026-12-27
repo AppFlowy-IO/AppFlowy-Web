@@ -1,0 +1,333 @@
+{
+  "document": {
+    "type": "page",
+    "children": [
+      {
+        "type": "simple_table",
+        "children": [
+          {
+            "type": "simple_table_row",
+            "children": [
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Region",
+                          "attributes": {
+                            "bold": true
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Lead",
+                          "attributes": {
+                            "bold": true
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Status",
+                          "attributes": {
+                            "bold": true
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Budget",
+                          "attributes": {
+                            "bold": true
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "simple_table_row",
+            "children": [
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "North"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Ana Lee",
+                          "attributes": {
+                            "bold": true
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Plan",
+                          "attributes": {
+                            "href": "https://example.org/plan"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Bo"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Sent"
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "data": {
+                  "align": "Center",
+                  "merge_id": "wMSzgz7M",
+                  "row_span": 2,
+                  "column_span": 2
+                }
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": []
+                    }
+                  }
+                ],
+                "data": {
+                  "merge_id": "wMSzgz7M"
+                }
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "$420"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "simple_table_row",
+            "children": [
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "East"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": []
+                    }
+                  }
+                ],
+                "data": {
+                  "merge_id": "wMSzgz7M"
+                }
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": []
+                    }
+                  }
+                ],
+                "data": {
+                  "merge_id": "wMSzgz7M"
+                }
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "$735"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "simple_table_row",
+            "children": [
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "South"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Cam"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "Final"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "simple_table_cell",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "data": {
+                      "delta": [
+                        {
+                          "insert": "$980"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "data": {
+          "enable_header_row": true,
+          "column_widths": {
+            "0": 155,
+            "1": 205,
+            "2": 165,
+            "3": 145
+          }
+        }
+      }
+    ]
+  },
+  "html": "<table><tr><th><strong>Region</strong></th><th><strong>Lead</strong></th><th><strong>Status</strong></th><th><strong>Budget</strong></th></tr><tr><td>North</td><td rowspan=\"2\" colspan=\"2\"><strong>Ana Lee</strong><br><a href=\"https://example.org/plan\">Plan</a><br>Bo<br>Sent</td><td>$420</td></tr><tr><td>East</td><td>$735</td></tr><tr><td>South</td><td>Cam</td><td>Final</td><td>$980</td></tr></table>"
+}

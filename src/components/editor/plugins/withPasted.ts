@@ -20,6 +20,7 @@ import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { tableTextRuns } from '@/components/editor/clipboard/table-fragment';
+import { visibleTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 import type { PasteAsMenuPayload } from '@/components/editor/components/panels/paste-as-panel/constants';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
@@ -79,8 +80,9 @@ export const withPasted = (editor: ReactEditor) => {
 
         const fragment = extractAppFlowyClipboardFragment(data)?.fragment;
         const richRows = fragment && tableTextRuns(stripInlineCommentIds(fragment));
-        const rows: (string | Text[])[][] = richRows ?? (/<(table|tr)\b/i.test(html) ? extractTableCells(html) : []);
+        const rows: (string | Text[])[][] | null = richRows ?? (/<(table|tr)\b/i.test(html) ? extractTableCells(html) : []);
 
+        if (!rows) return true;
         if (!rows.length && text.includes('\t')) {
           // Ignore only a spreadsheet's final record separator. Blank rows, edge
           // cells and whitespace inside a value all have positional meaning.
@@ -95,7 +97,17 @@ export const withPasted = (editor: ReactEditor) => {
           if (!cellId) return false;
           const handled = pasteTableCells(editor as YjsEditor, cellId, rows, !!anchor);
 
-          if (handled && anchor) Transforms.select(editor, Editor.end(editor, anchor.path));
+          if (handled === 'too-large') {
+            notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+            return true;
+          }
+
+          if (handled && range) {
+            const first = visibleTableCells(editor, range)[0];
+
+            if (first) Transforms.select(editor, Editor.end(editor, first.path));
+          }
+
           return handled;
         }
 
@@ -123,10 +135,23 @@ export const withPasted = (editor: ReactEditor) => {
   return editor;
 };
 
+// A rejected grid must consume the paste, including any lossy TSV fallback.
+function parseClipboardHTML(html: string, preserveBlockStructure = false) {
+  let rejected = false;
+  const blocks = parseHTML(html, { preserveBlockStructure, onTableLimit: () => { rejected = true; } });
+
+  if (!rejected) return blocks;
+  notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+  return null;
+}
+
 // Use the same sanitized HTML and inline marks as a paste outside a table.
 // Keep empty cells in place so later values land in their original columns.
-function extractTableCells(html: string): Text[][][] {
-  return parseHTML(html, { preserveBlockStructure: true })
+function extractTableCells(html: string): Text[][][] | null {
+  const blocks = parseClipboardHTML(html, true);
+
+  if (!blocks) return null;
+  return blocks
     .filter((block) => block.type === BlockType.SimpleTableBlock)
     .flatMap((table) => table.children.map((row) =>
       row.children.map((cell) => cell.children.flatMap(parsedBlockToTextNodes))
@@ -139,7 +164,9 @@ function extractTableCells(html: string): Text[][][] {
 function handleHTMLPaste(editor: ReactEditor, html: string, fallbackText?: string): boolean {
   try {
     // Parse HTML to structured blocks
-    const blocks = parseHTML(html);
+    const blocks = parseClipboardHTML(html);
+
+    if (!blocks) return true;
 
     console.log('[AppFlowy] Parsed HTML blocks:', JSON.stringify(blocks, null, 2));
 

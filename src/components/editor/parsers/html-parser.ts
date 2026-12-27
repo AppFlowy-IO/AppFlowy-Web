@@ -6,6 +6,7 @@ import { BlockType, CalloutBlockData } from '@/application/types';
 
 import { elementToBlock } from './block-converters';
 import { sanitizeHTML } from './sanitize';
+import { TablePasteLimitError } from './table-parser';
 import { HTMLParseOptions, ParsedBlock } from './types';
 
 import type { Element as HastElement, ElementContent, Root as HastRoot } from 'hast';
@@ -48,6 +49,11 @@ export function parseHTML(html: string, options: HTMLParseOptions = {}): ParsedB
 
     return restoreNotionCallouts(blocks);
   } catch (error) {
+    if (error instanceof TablePasteLimitError) {
+      options.onTableLimit?.();
+      return [];
+    }
+
     console.error('Error parsing HTML:', error);
     return [];
   }

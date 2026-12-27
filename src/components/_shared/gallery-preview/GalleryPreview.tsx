@@ -1,5 +1,5 @@
 import { CircularProgress, IconButton, Portal, Tooltip } from '@mui/material';
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactZoomPanPinchContentRef, TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch';
 
@@ -14,7 +14,7 @@ import { useAuthenticatedOriginalImage } from '@/components/_shared/hooks/useAut
 import { notify } from '@/components/_shared/notify';
 import { copyTextToClipboard } from '@/utils/copy';
 import { downloadFile } from '@/utils/download';
-import { resolveFileUrl } from '@/utils/file-storage-url';
+import { fileNameFromUrl, resolveFileUrl } from '@/utils/file-storage-url';
 
 export interface GalleryImage {
   src: string;
@@ -40,16 +40,6 @@ const MAX_SCALE = 8;
  * is centred, ends above it once it is twice that short.
  */
 const VIEWPORT_INSET = 'calc(100vh - 200px)';
-
-function fileNameFromUrl(url: string): string | undefined {
-  try {
-    const name = new URL(url, window.location.origin).pathname.split('/').pop();
-
-    return name ? decodeURIComponent(name) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, viewId }: GalleryPreviewProps) {
   const { t } = useTranslation();
@@ -182,7 +172,7 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
   // Releasing a drag past the image's edge also fires a click on the backdrop;
   // that must not close the viewer.
   const handleBackdropClick = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation();
       if (e.target !== e.currentTarget) return;
       if (Date.now() - lastPanEndRef.current < 200) return;
@@ -228,7 +218,7 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
           onTransformed={(_, state) => setScale(state.scale)}
         >
           {({ zoomIn, zoomOut }) => (
-            <React.Fragment>
+            <Fragment>
               <div
                 className='absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 transform gap-4 p-4'
                 onClick={(e) => e.stopPropagation()}
@@ -333,7 +323,7 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
                   />
                 ) : null}
               </TransformComponent>
-            </React.Fragment>
+            </Fragment>
           )}
         </TransformWrapper>
       </div>

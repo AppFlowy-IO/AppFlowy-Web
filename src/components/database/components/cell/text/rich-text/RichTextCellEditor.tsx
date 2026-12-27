@@ -890,6 +890,7 @@ function RichTextCellEditorInner({
         // Slate marks every editor multi-line; a title has one line.
         {...(isTitle ? { 'aria-multiline': false } : {})}
         aria-invalid={refused || undefined}
+        data-unsaved={dirty || undefined}
         data-database-history-hotkeys={dirty ? undefined : 'true'}
         className={cn(
           'relative w-full cursor-text whitespace-pre-wrap break-words text-text-primary outline-none',

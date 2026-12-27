@@ -57,6 +57,7 @@ import {
   YSharedRoot,
 } from '@/application/types';
 
+import { YHistoryEditor } from '../plugins/withHistory';
 import { YjsEditor } from '../plugins/withYjs';
 
 import {
@@ -64,7 +65,7 @@ import {
   calculatePointFromParentOffset,
   slatePointToRelativePosition,
 } from './positions';
-import { tableRange } from './simple-table-range';
+import { selectedTableContent, tableRange } from './simple-table-range';
 
 export function ensureBlockText(editor: YjsEditor) {
   const { selection } = editor;
@@ -1097,7 +1098,14 @@ export function handleDeleteEntireDocumentWithTxn(editor: YjsEditor) {
     },
   ];
 
+  // Keep Select All + Delete separate from typing on either side, even if
+  // the commands fall inside a single Yjs undo capture window.
+  const history = YHistoryEditor.isYHistoryEditor(editor) ? editor.undoManager : undefined;
+
+  editor.flushLocalChanges();
+  history?.stopCapturing();
   executeOperations(sharedRoot, operations, 'deleteEntireDocument');
+  history?.stopCapturing();
   Transforms.select(editor, Editor.start(editor, [0]));
 }
 
@@ -1134,7 +1142,7 @@ export function getSelectionTexts(editor: ReactEditor) {
 
   const cells = tableRange(editor);
 
-  if (cells) return cells.flatMap(row => row.flatMap(cell => Array.from(Node.texts(cell.node), ([text]) => text)));
+  if (cells) return selectedTableContent(editor, cells).flatMap(cell => Array.from(Node.texts(cell.node), ([text]) => text));
   const texts: Text[] = [];
 
   const isExpanded = Range.isExpanded(selection);

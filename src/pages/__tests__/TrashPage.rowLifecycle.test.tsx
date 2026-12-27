@@ -472,6 +472,30 @@ describe('TrashPage row lifecycle ordering', () => {
     }
   );
 
+  it.each(['new page', 'lost access', 'page restored'])(
+    'cancels a stale Delete All during the database read (%s)',
+    async (change) => {
+      let finish!: () => void;
+
+      mockLoadView.mockReturnValueOnce(new Promise((resolve) => {
+        finish = () => resolve(createDatabaseFixture().doc);
+      }));
+      const { rerender } = render(<TrashPage />);
+
+      fireEvent.click(screen.getByText('trash.deleteAll'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+      if (change === 'new page') mockTrashRows = [firstRow, { ...firstRow, view_id: 'unconfirmed-page' }];
+      if (change === 'lost access') mockRole = Role.Member;
+      if (change === 'page restored') mockTrashRows = [];
+      rerender(<TrashPage />);
+      await act(async () => finish());
+      expect(removeRowsFromDatabase).not.toHaveBeenCalled();
+      expect(mockDeleteTrash).not.toHaveBeenCalled();
+      expect(mockNotifyError).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+  );
+
   describe('while the database is being read', () => {
     /** Starts the action and returns how to let the server answer it. */
     async function start(action: 'restore' | 'delete') {
@@ -648,7 +672,7 @@ describe('TrashPage row lifecycle ordering', () => {
       fireEvent.click(screen.getByText('trash.deleteAll'));
       fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
 
-      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith(undefined));
+      await waitFor(() => expect(mockDeleteTrash.mock.calls).toEqual([['deleted-page']]));
       expect(removedRows()).toEqual(['deleted-row']);
       expect(mockRestorePage.mock.calls).toEqual([['live-page']]);
       expect(mockRestorePage.mock.invocationCallOrder[0]).toBeLessThan(mockDeleteTrash.mock.invocationCallOrder[0]);
@@ -660,11 +684,21 @@ describe('TrashPage row lifecycle ordering', () => {
       fireEvent.click(screen.getByText('trash.deleteAll'));
       fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
 
-      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith(undefined));
+      await waitFor(() => expect(mockDeleteTrash.mock.calls).toEqual([['deleted-page']]));
       expect(mockRestorePage.mock.calls).toEqual([['live-page'], ['live-page-2']]);
     });
 
-    it('keeps the dialog open until Delete All has ended, also when a page has left the list', async () => {
+    it('sends no deletion when all the confirmed pages belong to live rows', async () => {
+      mockTrashRows = [livePage];
+      render(<TrashPage />);
+      fireEvent.click(screen.getByText('trash.deleteAll'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mockRestorePage.mock.calls).toEqual([['live-page']]);
+      expect(mockDeleteTrash).not.toHaveBeenCalled();
+    });
+
+    it('keeps the dialog open and only deletes confirmed pages when the list changes during restoration', async () => {
       let leaveTrash!: () => void;
 
       mockRestorePage.mockImplementationOnce(() => new Promise<void>((resolve) => { leaveTrash = resolve; }));
@@ -673,7 +707,7 @@ describe('TrashPage row lifecycle ordering', () => {
       fireEvent.click(screen.getByText('trash.deleteAll'));
       fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
       await waitFor(() => expect(mockRestorePage).toHaveBeenCalled());
-      mockTrashRows = [deletedPage];
+      mockTrashRows = [deletedPage, { ...deletedPage, view_id: 'unconfirmed-page' }];
       rerender(<TrashPage />);
       expect(screen.getByRole('dialog').textContent).toContain('trash.confirmDeleteAll.title');
       expect(screen.queryByText('close')).toBeNull();
@@ -685,7 +719,7 @@ describe('TrashPage row lifecycle ordering', () => {
 
       leaveTrash();
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      expect(mockDeleteTrash).toHaveBeenCalledTimes(1);
+      expect(mockDeleteTrash.mock.calls).toEqual([['deleted-page']]);
     });
 
     it('does not empty the Trash when the page cannot leave it', async () => {

@@ -7,6 +7,7 @@ import { useSimpleTable } from '@/components/editor/components/blocks/simple-tab
 import { SimpleTableActionButtons } from '@/components/editor/components/blocks/simple-table/SimpleTableActionButtons';
 import { SimpleTableActionOverlay } from '@/components/editor/components/blocks/simple-table/SimpleTableActionOverlay';
 import {
+  createMemberHosts,
   SimpleTableContext,
   SimpleTableContextValue,
 } from '@/components/editor/components/blocks/simple-table/SimpleTableContext';
@@ -15,6 +16,7 @@ import { EditorElementProps, SimpleTableNode, SimpleTableRowNode } from '@/compo
 import './simple-table.scss';
 
 import { getSlateNodeType, isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
+import { mergedTableCells } from './SimpleTable.merge';
 
 // Slate updates children when toolbar highlights change, even when the table node is unchanged.
 const SimpleTable = memo(
@@ -24,10 +26,12 @@ const SimpleTable = memo(
       const { data, children: rows } = node;
       const { column_widths, column_colors, enable_header_column, enable_header_row } = data;
 
-      const [isHoveringTable, setIsHoveringTable] = useState(false);
       const [hoveringCell, setHoveringCell] = useState<{ row: number; col: number } | null>(null);
       const [interaction, setInteraction] = useState<SimpleTableContextValue['interaction']>(null);
+      const [memberHosts] = useState(createMemberHosts);
 
+      const selectedRange = !readOnly && interaction && interaction !== 'drag' ? interaction.range : undefined;
+      const spans = useMemo(() => mergedTableCells(node), [node]);
       const rowNodes = useMemo(() => rows.filter(isSimpleTableRowNode), [rows]);
       const renderedRows = useMemo(
         () =>
@@ -81,7 +85,7 @@ const SimpleTable = memo(
           </colgroup>
         );
       }, [columns]);
-      const { isIntersection, highlights } = useSimpleTable(node, readOnly);
+      const { isIntersection, highlights, activeBlankMember } = useSimpleTable(node, readOnly, selectedRange);
 
       const className = useMemo(() => {
         const classList = ['simple-table', 'appflowy-scroller'];
@@ -105,13 +109,8 @@ const SimpleTable = memo(
         return classList.join(' ');
       }, [classNameProp, enable_header_column, enable_header_row, isIntersection]);
 
-      const handleMouseEnter = useCallback(() => {
-        setIsHoveringTable(true);
-      }, []);
-
       const handleMouseLeave = useCallback(() => {
         if (interaction) return; // Don't clear hover state while context menu is open
-        setIsHoveringTable(false);
         setHoveringCell(null);
       }, [interaction]);
 
@@ -119,17 +118,18 @@ const SimpleTable = memo(
         () => ({
           tableNode: node,
           highlights,
+          activeBlankMember,
+          spans,
+          memberHosts,
           cellPositionById,
           rowCount: rowNodes.length,
           columnCount,
-          isHoveringTable,
-          hoveringCell,
           readOnly,
           setHoveringCell,
           interaction,
           setInteraction,
         }),
-        [node, highlights, cellPositionById, rowNodes.length, columnCount, isHoveringTable, hoveringCell, readOnly, interaction]
+        [node, spans, memberHosts, highlights, activeBlankMember, cellPositionById, rowNodes.length, columnCount, readOnly, interaction]
       );
 
       return (
@@ -137,7 +137,6 @@ const SimpleTable = memo(
           ref={ref}
           {...attributes}
           className={className}
-          onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         >
           <SimpleTableContext.Provider value={contextValue}>
@@ -148,7 +147,7 @@ const SimpleTable = memo(
                   <tbody>{renderedRows}</tbody>
                 </table>
               </div>
-              <SimpleTableActionOverlay />
+              <SimpleTableActionOverlay hoveringCell={hoveringCell} />
               <SimpleTableActionButtons />
             </div>
           </SimpleTableContext.Provider>

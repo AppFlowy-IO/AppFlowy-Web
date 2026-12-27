@@ -20,7 +20,11 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
 
   test.beforeEach(async ({ page }) => {
     setupPageErrorFilter(page);
-    await mockServerInfoPreservingCapabilities(page, { ai_enabled: true, enable_meeting: true });
+    await mockServerInfoPreservingCapabilities(page, {
+      ai_enabled: true,
+      enable_meeting: true,
+      enable_server_prompts: true,
+    });
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 

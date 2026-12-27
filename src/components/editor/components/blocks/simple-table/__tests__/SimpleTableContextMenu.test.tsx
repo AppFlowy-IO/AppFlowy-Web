@@ -30,8 +30,6 @@ function renderMenu(type: 'row' | 'column', index = 0, initialData: SimpleTableD
       cellPositionById: new Map(),
       rowCount: 2,
       columnCount: 2,
-      isHoveringTable: true,
-      hoveringCell: null,
       readOnly,
       setHoveringCell: jest.fn(),
       interaction,

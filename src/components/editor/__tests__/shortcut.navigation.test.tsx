@@ -40,7 +40,7 @@ async function renderAtNativeCaret(offset: number, lines = [line, 'Control 572.'
       fireEvent.keyDown(editable, { key, which, keyCode: which });
     });
 
-  return { editor, press };
+  return { editor, press, editable };
 }
 
 it.each([
@@ -61,6 +61,33 @@ it.each([
     await act(async () => editor.insertText('Blue '));
     expect(editor.children.map(Node.string)).toEqual(['Wind meets Blue Wind.', 'Control 572.']);
   }
+});
+
+it.each([
+  { key: 'ArrowRight', which: 39, start: 0, step: 1 },
+  { key: 'ArrowLeft', which: 37, start: 4, step: -1 },
+])('lets the browser finish Shift+$key when the preceding selectionchange is pending', async ({ key, which, start, step }) => {
+  const { editor, editable } = await renderAtNativeCaret(start, ['Task']);
+  const selection = window.getSelection()!;
+  const text = selection.anchorNode!;
+
+  selection.extend(text, start + step * 3);
+  // JSDOM lacks Selection.modify. Simulate the browser's character movement.
+  const modify = jest.fn(() => selection.extend(text, start + step * 4));
+
+  Object.defineProperty(selection, 'modify', { configurable: true, value: modify });
+  try {
+    await act(async () => {
+      expect(fireEvent.keyDown(editable, { key, which, keyCode: which, shiftKey: true })).toBe(false);
+    });
+    expect(modify).toHaveBeenCalledWith('extend', step > 0 ? 'right' : 'left', 'character');
+    expect(editor.selection?.anchor.offset).toBe(start);
+    expect(editor.selection?.focus.offset).toBe(start + step * 4);
+  } finally {
+    Reflect.deleteProperty(selection, 'modify');
+  }
+
+  expect(selection.toString()).toBe('Task');
 });
 
 it.each([

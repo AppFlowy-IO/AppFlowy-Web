@@ -1,0 +1,30 @@
+@simple_table_merge_clipboard
+Feature: Copying and cutting merged table cells
+  Background:
+    Given a simple table with a link in B2
+
+  Scenario Outline: Cutting column <column> through a merge keeps uncopied content
+    When I merge the range "A2:B2"
+    And I cut column "<column>" through the merged row with the keyboard
+    Then the clipboard column contains "<top>", "<middle>" and "<bottom>" without the Echo link
+    And the table keeps the uncopied cells after cutting column "<column>"
+    When I undo the table cut with the keyboard
+    Then the original rows and merged link are restored together
+
+    Examples:
+      | column | top   | middle | bottom |
+      | A      | Alpha | Delta  | Golf   |
+      | B      | Beta  |        | Hat    |
+
+  Scenario: A merged table survives a page round trip and fills an existing grid
+    When I merge the range "A1:B2"
+    And I copy the whole merged table and paste it on the second page
+    Then the new table has independent cells and shows the linked merge once
+    When I reopen the second page and copy its merged table
+    And I unmerge the top-left group
+    Then the pasted table restores each original value and the rich link in B2
+    When I return to the source table
+    Then its original cells still show the linked merge once
+    When I unmerge the top-left group
+    And I paste the copied merge over the original grid
+    Then the original grid keeps its cells with one rich value in A1 and empty covered slots
