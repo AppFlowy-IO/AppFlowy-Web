@@ -13,6 +13,7 @@ const mockSetNodes = jest.fn();
 const mockCatalog = jest.fn();
 const mockRefresh = jest.fn();
 const mockCreate = jest.fn();
+const mockEntries = jest.fn();
 let mockVariant = UIVariant.App;
 let mockAllowed = true;
 let mockSettled = true;
@@ -29,6 +30,7 @@ jest.mock('@/components/app/contexts/AppOutlineContext', () => ({
         name: 'Design',
         children: [{ view_id: 'q3', name: '', children: [{ view_id: 'research', name: 'Research', children: [] }] }],
       },
+      { view_id: 'widget-view', name: 'Board', extra: { dashboard_owner: 'dashboard' }, children: [] },
     ],
   }),
 }));
@@ -38,7 +40,7 @@ jest.mock('@/application/database-yjs/creation/create-linked-default-view', () =
 jest.mock('@/application/services/domains/view', () => ({
   getWorkspaceDatabaseCatalog: () => mockCatalog(),
   refreshWorkspaceDatabaseCatalog: () => mockRefresh(),
-  getDatabaseContainerEntries: (items: unknown) => items,
+  getDatabaseContainerEntries: (...args: unknown[]) => mockEntries(...args),
 }));
 jest.mock('@/components/editor/EditorContext', () => ({
   useEditorContext: () => ({
@@ -132,6 +134,7 @@ beforeEach(() => {
   mockVariant = UIVariant.App;
   mockRefresh.mockReset().mockResolvedValue(candidates);
   mockCreate.mockReset().mockResolvedValue(undefined);
+  mockEntries.mockReset().mockImplementation((items: unknown) => items);
   mockCatalog.mockReset().mockResolvedValue([
     { databaseId: 'bugs', container: { name: 'Private tickets' } },
     { databaseId: 'tasks', container: { name: 'Tasks' } },
@@ -270,6 +273,28 @@ it('links the chosen database with the chosen layout and closes the dialog', asy
     ...node.data.linked_sources!,
     { database_id: 'notes', view_ids: ['notes-board'] },
   ]);
+});
+
+it('links a database through a tab, and not through the older view of a dashboard widget', async () => {
+  const { getDatabaseContainerEntries } = jest.requireActual(
+    '@/application/services/js-services/workspace-database-catalog'
+  );
+  const view = { layout: 0, embedded: false, is_container: false };
+  const views = [
+    { ...view, view_id: 'notes', name: 'Interview notes', is_container: true },
+    { ...view, view_id: 'widget-view', name: 'Board' },
+    { ...view, view_id: 'notes-grid', name: 'Grid' },
+  ];
+
+  mockEntries.mockImplementation(getDatabaseContainerEntries);
+  mockCatalog.mockResolvedValue([]);
+  mockRefresh.mockResolvedValue([{ database_id: 'notes', views }]);
+  render(block(false));
+  const dialog = await reopenLinkDialog();
+
+  fireEvent.click(await dialog.findByTestId('link-source-option'));
+  await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+  expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ sourceViewId: 'notes-grid' }));
 });
 
 it('shows the linked database as soon as the block contains it', async () => {

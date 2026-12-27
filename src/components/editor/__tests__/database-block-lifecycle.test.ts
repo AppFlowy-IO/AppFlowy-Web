@@ -260,6 +260,22 @@ describe('resolveEmbeddedDatabaseViewId', () => {
     await expect(resolveEmbeddedDatabaseViewId('document', 'database-id', loadViewMeta)).resolves.toBeNull();
   });
 
+  it('never uses the view of a dashboard widget that lies in the same document', async () => {
+    const child = (viewId: string, extra?: View['extra']) =>
+      createView(viewId, {
+        extra: { database_id: 'database-id', is_space: false, ...extra },
+        layout: ViewLayout.Grid,
+        parent_view_id: 'document',
+      });
+    const widget = child('widget', { dashboard_owner: 'dashboard' } as View['extra']);
+    const loadViewMeta = jest.fn();
+
+    loadViewMeta.mockResolvedValueOnce(createView('document', { children: [widget, child('linked')] }));
+    await expect(resolveEmbeddedDatabaseViewId('document', 'database-id', loadViewMeta)).resolves.toBe('linked');
+    loadViewMeta.mockResolvedValueOnce(createView('document', { children: [widget] }));
+    await expect(resolveEmbeddedDatabaseViewId('document', 'database-id', loadViewMeta)).resolves.toBeNull();
+  });
+
   it('uses the block layout to recover among views of the same database', async () => {
     const loadViewMeta = jest.fn().mockResolvedValue(
       createView('document', {

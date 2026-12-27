@@ -31,6 +31,7 @@ export {
   getWorkspaceDatabaseCatalog as getDatabaseCatalog,
   getWorkspaceDatabaseCatalog,
   getViewIdFromWorkspaceCatalog,
+  type IsWidgetView,
   invalidateWorkspaceDatabaseCatalog as invalidateDatabaseCatalog,
   invalidateWorkspaceDatabaseCatalog,
   refreshWorkspaceDatabaseCatalog,

@@ -1,4 +1,8 @@
-import { databaseCatalogViewToView, getDatabaseContainerEntries } from '@/application/services/domains/view';
+import {
+  databaseCatalogViewToView,
+  getDatabaseContainerEntries,
+  type IsWidgetView,
+} from '@/application/services/domains/view';
 import type { WorkspaceDatabaseViewItem, WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 import { View, ViewLayout } from '@/application/types';
 
@@ -31,11 +35,12 @@ function isCopyableDashboard(view: WorkspaceDatabaseViewItem) {
 /** The picker's databases, each with its dashboards when `layout` is a Dashboard. */
 export function getLinkedDatabaseOptions(
   databases: WorkspaceDatabaseWithViews[],
-  layout: ViewLayout
+  layout: ViewLayout,
+  isWidgetView?: IsWidgetView
 ): LinkedDatabaseOption[] {
   const viewsByDatabase = new Map(databases.map((database) => [database.database_id, database.views]));
 
-  return getDatabaseContainerEntries(databases, { includeStandalone: true }).map(
+  return getDatabaseContainerEntries(databases, { includeStandalone: true, isWidgetView }).map(
     ({ databaseId, container, primaryView }) => {
       const dashboards =
         layout === ViewLayout.Dashboard

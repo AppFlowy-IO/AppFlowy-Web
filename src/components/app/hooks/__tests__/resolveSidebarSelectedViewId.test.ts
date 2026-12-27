@@ -1,5 +1,6 @@
 import { View, ViewLayout } from '@/application/types';
 import {
+  isWidgetViewInOutline,
   resolveSidebarHighlightedViewIds,
   resolveSidebarSelectedViewId,
 } from '@/components/app/hooks/resolveSidebarSelectedViewId';
@@ -230,5 +231,15 @@ describe('resolveSidebarSelectedViewId', () => {
         })
       ).toEqual([childDocument.view_id]);
     });
+  });
+
+  it('knows the views of dashboard widgets from the loaded pages alone', () => {
+    const widgetView = { ...boardView, view_id: 'widget-view', extra: { is_space: false, dashboard_owner: 'dash' } };
+    const pages = [{ ...outline[0], children: [{ ...containerView, children: [gridView, widgetView] }] }];
+
+    expect(isWidgetViewInOutline(pages, 'widget-view')).toBe(true);
+    expect(isWidgetViewInOutline(pages, gridViewId)).toBe(false);
+    expect(isWidgetViewInOutline(pages, 'not-loaded')).toBe(false);
+    expect(isWidgetViewInOutline(undefined, 'widget-view')).toBe(false);
   });
 });

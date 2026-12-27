@@ -158,6 +158,34 @@ describe('loadRelationDatabaseCandidates', () => {
     );
   });
 
+  it('opens a database with a tab, and not with the older view of a dashboard widget', () => {
+    const database = remoteDatabase('database-1', 'Projects');
+    const [remoteContainer, remoteGrid] = database.views;
+    const child = (viewId: string) =>
+      makeView({ viewId, name: viewId, databaseId: 'database-1', parentViewId: 'database-1-container' });
+    const widget = child('widget-view');
+
+    widget.extra = { ...widget.extra, is_space: false, dashboard_owner: 'dashboard' };
+    // The first tab was deleted. The server does not say that a widget owns the oldest view.
+    database.views = [
+      remoteContainer,
+      { ...remoteGrid, view_id: 'widget-view' },
+      { ...remoteGrid, view_id: 'board', layout: ViewLayout.Board },
+    ];
+    const container = makeView({
+      viewId: 'database-1-container',
+      name: 'Projects',
+      databaseId: 'database-1',
+      isContainer: true,
+      children: [widget, child('board')],
+    });
+
+    const result = buildRelationDatabaseCandidates([database], [container]);
+
+    expect(result.candidates.map((candidate) => candidate.viewId)).toEqual(['board']);
+    expect(result.relations).toEqual({ 'database-1': 'board' });
+  });
+
   it('routes sequential picker loads through the shared workspace catalog', async () => {
     const database = remoteDatabase('database-1', 'Projects');
 
