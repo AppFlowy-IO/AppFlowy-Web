@@ -1326,6 +1326,9 @@
     "relation": {
       "emptySearchResult": "لم يتم العثور على أي سجلات"
     },
+    "filter": {
+      "selectProperty": "اختر خاصية"
+    },
     "conditionalColor": {
       "name": "تلوين شرطي",
       "empty": "لوّن الصفوف التي تستوفي شرطًا معينًا، مثل المهام المتأخرة.",
@@ -2374,6 +2377,9 @@
       "viewCount_many": "{{count}} عرضًا",
       "viewCount_other": "{{count}} عرض"
     }
+  },
+  "presentationErrors": {
+    "general": "حدث خطأ ما. يرجى تحديث الصفحة والمحاولة مرة أخرى."
   },
   "databaseSearch": {
     "clearSearch": "مسح البحث",

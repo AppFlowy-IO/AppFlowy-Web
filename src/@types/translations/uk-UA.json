@@ -1501,6 +1501,9 @@
       "centerPeek": "Вікно по центру",
       "fullPage": "На всю сторінку"
     },
+    "filter": {
+      "selectProperty": "Виберіть властивість"
+    },
     "conditionalColor": {
       "name": "Колір за умовою",
       "empty": "Виділяйте кольором рядки, що відповідають умові, наприклад прострочені завдання.",
@@ -3082,6 +3085,9 @@
       "viewCount_many": "{{count}} виглядів",
       "viewCount_other": "{{count}} вигляду"
     }
+  },
+  "presentationErrors": {
+    "general": "Щось пішло не так. Оновіть сторінку та спробуйте ще раз."
   },
   "databaseSearch": {
     "clearSearch": "Очистити пошук",

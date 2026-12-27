@@ -800,6 +800,9 @@
       "centerPeek": "Anteprima centrale",
       "fullPage": "Pagina intera"
     },
+    "filter": {
+      "selectProperty": "Scegli una proprietà"
+    },
     "conditionalColor": {
       "name": "Colore condizionale",
       "empty": "Colora le righe che soddisfano una condizione, come le attività in ritardo.",
@@ -1845,6 +1848,9 @@
       "viewCount_many": "{{count}} viste",
       "viewCount_other": "{{count}} viste"
     }
+  },
+  "presentationErrors": {
+    "general": "Qualcosa è andato storto. Aggiorna la pagina e riprova."
   },
   "databaseSearch": {
     "clearSearch": "Cancella ricerca",

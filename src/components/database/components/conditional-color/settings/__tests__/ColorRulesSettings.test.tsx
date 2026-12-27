@@ -30,7 +30,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { SERVER_INFO_LOADING, updateServerInfo } from '@/utils/server-info';
 
-import { ColorRulesPanel, ColorRulesSettings, ColorRulesSheetHost } from '../ColorRulesSettings';
+import { ColorRulesPanel } from '../ColorRulesPanel';
+import { ColorRulesSettings, ColorRulesSheetHost } from '../ColorRulesSettings';
 import { RuleColorIcon } from '../RuleColorPalette';
 
 jest.mock('lodash-es', () => jest.requireActual('lodash'));
@@ -770,6 +771,29 @@ describe('the color rules in the settings of a view', () => {
       expect(rows()[1]).toHaveFocus();
     });
 
+    it('go back with Escape, too, if the menu was there before the settings in it', async () => {
+      const menu = (settings?: JSX.Element) =>
+        withContext(
+          <DropdownMenu defaultOpen>
+            <DropdownMenuTrigger>Settings</DropdownMenuTrigger>
+            <DropdownMenuContent>{settings}</DropdownMenuContent>
+          </DropdownMenu>
+        );
+
+      setUp({ a: { field: 'title' } });
+      const { rerender } = render(menu());
+
+      rerender(menu(<ColorRulesPanel />));
+      await settled();
+      fireEvent.click(rows()[0]);
+      expect(panel()).toHaveAccessibleName('Color rule');
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(panel()).toHaveAccessibleName('Conditional color');
+      // In the list, the key is for the menu.
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(screen.queryByTestId('color-rules-panel')).toBeNull();
+    });
+
     it('do not mark a row for people who use the pointer', async () => {
       setUp({ a: { field: 'title' } });
       await showPanel();
@@ -1049,13 +1073,13 @@ describe('the color rules in the settings of a view', () => {
       expect(screen.getByTestId('color-rules-trigger')).toHaveTextContent('Conditional color');
     });
 
-    it('stays while the server cannot be reached, with the settings that are open', () => {
+    it('stays while the server cannot be reached, with the settings that are open', async () => {
       setUp({ a: { field: 'title' } });
       const { unmount } = showMenu();
 
       offer(true);
       fireEvent.click(screen.getByTestId('color-rules-trigger'));
-      expect(panel()).toBeInTheDocument();
+      expect(await screen.findByTestId('color-rules-panel')).toBeInTheDocument();
       act(() => updateServerInfo(getCloudBaseURL(), { status: 'unavailable' }));
       expect(panel()).toBeInTheDocument();
       // Also for a menu that opens after that.

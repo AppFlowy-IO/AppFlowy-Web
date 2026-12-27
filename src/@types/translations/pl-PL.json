@@ -662,6 +662,9 @@
       "centerPeek": "Podgląd na środku",
       "fullPage": "Pełna strona"
     },
+    "filter": {
+      "selectProperty": "Wybierz właściwość"
+    },
     "conditionalColor": {
       "name": "Kolorowanie warunkowe",
       "empty": "Wyróżnij kolorem wiersze, które spełniają warunek, na przykład zaległe zadania.",
@@ -1644,6 +1647,9 @@
       "viewCount_many": "{{count}} widoków",
       "viewCount_other": "{{count}} widoku"
     }
+  },
+  "presentationErrors": {
+    "general": "Coś poszło nie tak. Odśwież stronę i spróbuj ponownie."
   },
   "databaseSearch": {
     "clearSearch": "Wyczyść wyszukiwanie",

@@ -1310,7 +1310,8 @@
     "rollup": {
       "filterModeAny": "כל אחד",
       "filterModeNone": "אף אחד",
-      "filterModeEvery": "כולם"
+      "filterModeEvery": "כולם",
+      "filterModeTitle": "מצב"
     },
     "conditionalColor": {
       "name": "צביעה מותנית",
@@ -2580,6 +2581,9 @@
       "viewCount_two": "{{count}} תצוגות",
       "viewCount_other": "{{count}} תצוגות"
     }
+  },
+  "presentationErrors": {
+    "general": "משהו השתבש. נא לרענן את העמוד ולנסות שוב."
   },
   "databaseSearch": {
     "clearSearch": "ניקוי החיפוש",

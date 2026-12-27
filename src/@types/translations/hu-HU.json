@@ -432,6 +432,9 @@
       "openInCenterPeek": "Megnyitás középső előnézetben",
       "resizeSidePeek": "Oldalsó előnézet átméretezése"
     },
+    "filter": {
+      "selectProperty": "Válasszon tulajdonságot"
+    },
     "conditionalColor": {
       "name": "Feltételes színezés",
       "empty": "Emelje ki színnel a megadott feltételnek megfelelő sorokat, például a lejárt feladatokat.",
@@ -1073,6 +1076,9 @@
       "viewCount_one": "{{count}} nézet",
       "viewCount_other": "{{count}} nézet"
     }
+  },
+  "presentationErrors": {
+    "general": "Valami hiba történt. Frissítsd az oldalt, és próbáld újra."
   },
   "databaseSearch": {
     "clearSearch": "Keresés törlése",

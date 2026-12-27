@@ -10,6 +10,8 @@ import { DropdownMenuItemTick, DropdownMenuLabel, dropdownMenuItemVariants } fro
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
+export { RuleHint } from './RuleHint';
+
 /** Everything on a page is off while nothing can be stored, so the rows follow the `fieldset` around them. */
 const disabledClassName = 'disabled:pointer-events-none disabled:text-text-tertiary [&:disabled_svg]:text-icon-tertiary';
 
@@ -36,14 +38,6 @@ export function RulePageHeader({ title, backLabel, onBack }: { title: string; ba
       </Button>
       <h3 className='min-w-0 flex-1 truncate text-sm font-medium leading-5 text-text-primary'>{title}</h3>
     </div>
-  );
-}
-
-export function RuleHint({ children, testId }: { children: string; testId?: string }) {
-  return (
-    <p className='px-2 py-1 text-xs text-text-secondary' data-testid={testId}>
-      {children}
-    </p>
   );
 }
 

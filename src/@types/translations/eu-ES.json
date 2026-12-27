@@ -430,6 +430,9 @@
       "openInCenterPeek": "Ireki erdiko aurrebistan",
       "resizeSidePeek": "Aldatu alboko aurrebistaren tamaina"
     },
+    "filter": {
+      "selectProperty": "Hautatu propietate bat"
+    },
     "conditionalColor": {
       "name": "Baldintzapeko kolorea",
       "empty": "Koloreztatu baldintza bat betetzen duten errenkadak, adibidez, epez kanpoko zereginak.",
@@ -1075,6 +1078,9 @@
       "viewCount_one": "{{count}} ikuspegi",
       "viewCount_other": "{{count}} ikuspegi"
     }
+  },
+  "presentationErrors": {
+    "general": "Zerbait gaizki joan da. Freskatu orria eta saiatu berriro."
   },
   "databaseSearch": {
     "clearSearch": "Garbitu bilaketa",

@@ -555,6 +555,9 @@
       "centerPeek": "የመሃል መስኮት",
       "fullPage": "ሙሉ ገጽ"
     },
+    "filter": {
+      "selectProperty": "ንብረት ይምረጡ"
+    },
     "conditionalColor": {
       "name": "ሁኔታዊ ቀለም",
       "empty": "አንድን ሁኔታ ለሚያሟሉ ረድፎች ቀለም ይስጡ፣ ለምሳሌ ጊዜያቸው ላለፈባቸው ተግባራት።",
@@ -1321,6 +1324,9 @@
       "viewCount_one": "{{count}} እይታ",
       "viewCount_other": "{{count}} እይታዎች"
     }
+  },
+  "presentationErrors": {
+    "general": "የሆነ ስህተት ተከስቷል። ገጹን ያድሱ እና እንደገና ይሞክሩ።"
   },
   "databaseSearch": {
     "clearSearch": "ፍለጋን አጽዳ",

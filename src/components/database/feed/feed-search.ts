@@ -42,6 +42,8 @@ export interface FeedSearchData extends Loaders {
   fallbackRows?: Record<string, YDoc>;
   fieldIds: string[];
   users: readonly MentionablePerson[];
+  /** A card on a published page shows no stand-in for an author without a name. */
+  isPublished?: boolean;
 }
 
 // A visible rollup can share a relation with other fields, even when the
@@ -307,7 +309,10 @@ export function createFeedSearchIndex() {
       if (!rollup) return values.join(' ');
       const authors = rollup.show_as === RollupDisplayMode.UniqueList ? [...new Set(values)] : values;
 
-      return authors.map((uid) => attributionName(uid, memberName) || uid).join(', ');
+      return authors
+        .map((uid) => attributionName(uid, memberName) || (data?.isPublished ? '' : uid))
+        .filter(Boolean)
+        .join(', ');
     };
 
     for (const rowId of data.rowIds ?? Object.keys(data.rows)) {
@@ -327,7 +332,10 @@ export function createFeedSearchIndex() {
                 row?.get(type === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by)
               );
 
-              return uid ? attributionName(uid, (id) => personText(byUid.get(id))) || `User ${uid}` : '';
+              if (!uid) return '';
+              const name = attributionName(uid, (id) => personText(byUid.get(id)));
+
+              return name || (data?.isPublished ? '' : `User ${uid}`);
             }
 
             const cell = cells?.get(cellId);

@@ -2,12 +2,13 @@ import { act, render, screen } from '@testing-library/react';
 
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { parseRollupPersonIds } from '@/application/database-yjs/fields/rollup/person';
-import { MentionablePerson } from '@/application/types';
+import { MentionablePerson, UIVariant } from '@/application/types';
 
 import { RollupCell } from './RollupCell';
 import { RollupPersonList } from './RollupPersonList';
 
 let mockUsers: MentionablePerson[] = [];
+let mockContext: { variant: UIVariant } | null = null;
 const mockFetchUsers = jest.fn();
 const anonymousId = '00000000-0000-0000-0000-000000000000';
 
@@ -17,13 +18,14 @@ jest.mock('@/components/database/components/cell/person/useMentionableUsers', ()
     return { users: mockUsers, usersByUid: new Map(mockUsers.map((user) => [String(user.uid), user])) };
   },
 }));
-jest.mock('@/application/database-yjs/context', () => ({ useDatabaseContextOptional: () => null }));
+jest.mock('@/application/database-yjs/context', () => ({ useDatabaseContextOptional: () => mockContext }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => (key === 'signIn.anonymous' ? 'Anonymous' : 'Unknown user') }),
 }));
 
 beforeEach(() => {
   mockUsers = [];
+  mockContext = null;
   mockFetchUsers.mockClear();
 });
 
@@ -156,6 +158,17 @@ test.each([
 
   expect(screen.getAllByText(label)).toHaveLength(occurrences);
   expect(screen.queryByText('Unknown user')).toBeNull();
+});
+
+test.each([
+  [FieldType.CreatedBy, '612839201736192001, 9007199254740991, 612839201736192002', ['AppFlowy Automation']],
+  [FieldType.LastEditedBy, '612839201736192001', []],
+  [FieldType.Person, `["alice", "${anonymousId}"]`, ['Anonymous']],
+])('a published page, which has no members, shows no id in their place for source %s', (type, value, names) => {
+  mockContext = { variant: UIVariant.Publish };
+  const { container } = render(<RollupPersonList value={value} type={type} />);
+
+  expect(Array.from(container.querySelectorAll('.rollup-person-name'), (name) => name.textContent)).toEqual(names);
 });
 
 test('names carry the rollup-person-name hook the list and timeline card styles resize', () => {

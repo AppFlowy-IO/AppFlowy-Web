@@ -1008,6 +1008,9 @@
       "centerPeek": "Prévia central",
       "fullPage": "Página inteira"
     },
+    "filter": {
+      "selectProperty": "Escolha uma propriedade"
+    },
     "conditionalColor": {
       "name": "Cor condicional",
       "empty": "Dê cor às linhas que atendem a uma condição, como tarefas atrasadas.",
@@ -2025,6 +2028,9 @@
       "viewCount_many": "{{count}} visualizações",
       "viewCount_other": "{{count}} visualizações"
     }
+  },
+  "presentationErrors": {
+    "general": "Algo deu errado. Atualize a página e tente novamente."
   },
   "databaseSearch": {
     "clearSearch": "Limpar pesquisa",

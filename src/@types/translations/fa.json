@@ -466,6 +466,9 @@
       "openInCenterPeek": "باز کردن در پنجره میانی",
       "resizeSidePeek": "تغییر اندازه پنل کناری"
     },
+    "filter": {
+      "selectProperty": "یک ویژگی انتخاب کنید"
+    },
     "conditionalColor": {
       "name": "رنگ‌آمیزی شرطی",
       "empty": "به سطرهایی که شرط مشخصی را برآورده می‌کنند رنگ بدهید، مانند کارهای عقب‌افتاده.",
@@ -1149,6 +1152,9 @@
       "viewCount_one": "{{count}} نما",
       "viewCount_other": "{{count}} نما"
     }
+  },
+  "presentationErrors": {
+    "general": "مشکلی پیش آمد. صفحه را بازخوانی کنید و دوباره تلاش کنید."
   },
   "databaseSearch": {
     "clearSearch": "پاک کردن جستجو",

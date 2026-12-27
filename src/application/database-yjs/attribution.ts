@@ -16,8 +16,11 @@ export const AUTOMATION_ATTRIBUTION = {
   avatar_url: null,
 } as const;
 
+/** Name of a member by user id: undefined while it is not known, null where there is no member list to wait for. */
+export type AttributionNameLookup = (uid: string) => string | null | undefined;
+
 /** Resolve a canonical attribution UID without depending on a member for automated rows. */
-export function attributionName(uid: string, lookup?: (uid: string) => string | undefined): string | undefined {
+export function attributionName(uid: string, lookup?: AttributionNameLookup): string | null | undefined {
   return uid === AUTOMATION_ATTRIBUTION.uid ? AUTOMATION_ATTRIBUTION.name : lookup?.(uid);
 }
 

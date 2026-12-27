@@ -1206,7 +1206,8 @@
       "numberOfVisibleFields": "{} gösteriliyor"
     },
     "filter": {
-      "addFilter": "Filtre ekle"
+      "addFilter": "Filtre ekle",
+      "selectProperty": "Bir özellik seçin"
     },
     "textFilter": {
       "contains": "İçerir",
@@ -2764,6 +2765,9 @@
       "viewCount_one": "{{count}} görünüm",
       "viewCount_other": "{{count}} görünüm"
     }
+  },
+  "presentationErrors": {
+    "general": "Bir şeyler yanlış gitti. Sayfayı yenileyip tekrar deneyin."
   },
   "databaseSearch": {
     "clearSearch": "Aramayı temizle",

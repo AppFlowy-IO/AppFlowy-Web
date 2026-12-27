@@ -608,6 +608,9 @@
       "centerPeek": "Panel tengah",
       "fullPage": "Halaman penuh"
     },
+    "filter": {
+      "selectProperty": "Pilih properti"
+    },
     "conditionalColor": {
       "name": "Warna bersyarat",
       "empty": "Warnai baris yang memenuhi kondisi tertentu, misalnya tugas yang terlambat.",
@@ -1504,6 +1507,9 @@
     "mobile": {
       "viewCount_other": "{{count}} tampilan"
     }
+  },
+  "presentationErrors": {
+    "general": "Ada yang tidak beres. Segarkan halaman dan coba lagi."
   },
   "databaseSearch": {
     "clearSearch": "Hapus pencarian",

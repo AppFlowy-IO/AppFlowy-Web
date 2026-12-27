@@ -496,6 +496,9 @@
       "openInCenterPeek": "Öppna i centrerad panel",
       "resizeSidePeek": "Ändra storlek på sidopanelen"
     },
+    "filter": {
+      "selectProperty": "Välj en egenskap"
+    },
     "conditionalColor": {
       "name": "Villkorsstyrd färg",
       "empty": "Färglägg rader som uppfyller ett villkor, till exempel försenade uppgifter.",
@@ -1137,6 +1140,9 @@
       "viewCount_one": "{{count}} vy",
       "viewCount_other": "{{count}} vyer"
     }
+  },
+  "presentationErrors": {
+    "general": "Något gick fel. Uppdatera sidan och försök igen."
   },
   "databaseSearch": {
     "clearSearch": "Rensa sökning",
