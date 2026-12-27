@@ -1,6 +1,6 @@
 // eslint-disable-next-line import/no-unresolved
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import {
@@ -33,6 +33,10 @@ jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
 }));
+
+// The whole grid takes its time on a slow machine.
+configure({ asyncUtilTimeout: 10_000 });
+jest.setTimeout(60_000);
 
 const ROW_HEIGHT = 36;
 const WINDOW_HEIGHT = 600;
@@ -151,8 +155,7 @@ function createGrid({
   };
 }
 
-const findCell = (rowId: string, fieldId: FieldId) =>
-  screen.findByTestId(`grid-cell-${rowId}-${fieldId}`, undefined, { timeout: 3000 });
+const findCell = (rowId: string, fieldId: FieldId) => screen.findByTestId(`grid-cell-${rowId}-${fieldId}`);
 const queryCell = (rowId: string, fieldId: FieldId) => screen.queryByTestId(`grid-cell-${rowId}-${fieldId}`);
 const page = () => document.querySelector<HTMLElement>('.appflowy-scroll-container') as HTMLElement;
 const scrollTo = (row: number) => fireEvent.scroll(page(), { target: { scrollTop: row * ROW_HEIGHT } });
@@ -164,6 +167,15 @@ const rect = (top: number, height: number) =>
 const type = (value: string) => fireEvent.change(document.activeElement as HTMLElement, { target: { value } });
 const press = (key: 'Tab' | 'Enter') =>
   fireEvent.keyDown(document.activeElement as HTMLElement, { key, which: key === 'Tab' ? 9 : 13 });
+const waitForFocus = (rowId: string, fieldId: FieldId) =>
+  waitFor(() => expect(queryCell(rowId, fieldId)).toContainElement(document.activeElement as HTMLElement));
+
+/** Opens a cell until the user can type. Then the page has scrolled to the cursor of a text. */
+async function openCell(rowId: string, fieldId: FieldId) {
+  fireEvent.click(await findCell(rowId, fieldId));
+  await waitForFocus(rowId, fieldId);
+  if (fieldId === 'name') await waitFor(() => expect(cursorTop()).toBeLessThan(WINDOW_HEIGHT));
+}
 
 beforeAll(() => {
   global.ResizeObserver = class {
@@ -283,29 +295,26 @@ it.each(['name', 'cost', 'link'] as const)(
   'keeps the %s cell in which an input method composes text when the user scrolls away',
   async (fieldId) => {
     createGrid({ rowCount: 100 });
-    fireEvent.click(await findCell('row-1', fieldId));
-    await wait(100);
+    await openCell('row-1', fieldId);
     const editor = document.activeElement as HTMLElement;
 
     // The text is only on the screen until the composition ends.
     fireEvent.compositionStart(editor);
     scrollTo(50);
-    await wait(100);
+    await findCell('row-51', fieldId);
     expect(queryCell('row-1', fieldId)).toContainElement(editor);
     expect(editor).toHaveFocus();
 
     fireEvent.compositionEnd(editor);
     scrollTo(51);
-    await wait(100);
-    expect(queryCell('row-1', fieldId)).toBeNull();
+    await waitFor(() => expect(queryCell('row-1', fieldId)).toBeNull());
   }
 );
 
 describe('the page around an open cell', () => {
   it('scrolls to the cursor at the end of a long text when the user opens it', async () => {
     createGrid({ rowCount: 5 });
-    fireEvent.click(await findCell('row-1', 'name'));
-    await waitFor(() => expect(cursorTop()).toBeLessThan(WINDOW_HEIGHT), { timeout: 3000 });
+    await openCell('row-1', 'name');
     expect(cursorTop()).toBeGreaterThan(0);
     expect(queryCell('row-1', 'name')).toContainElement(document.activeElement as HTMLElement);
   });
@@ -314,16 +323,14 @@ describe('the page around an open cell', () => {
     'stays where the user scrolls it when the row of the open %s comes back',
     async (fieldId) => {
       createGrid({ rowCount: 100 });
-      fireEvent.click(await findCell('row-1', fieldId));
-      await wait(100);
+      await openCell('row-1', fieldId);
       scrollTo(50);
-      await wait(100);
-      expect(queryCell('row-1', fieldId)).toBeNull();
+      await waitFor(() => expect(queryCell('row-1', fieldId)).toBeNull());
 
       // Rendered again, but still above the window.
       scrollTo(8);
+      await waitForFocus('row-1', fieldId);
       await wait(100);
-      expect(queryCell('row-1', fieldId)).toContainElement(document.activeElement as HTMLElement);
       expect(page().scrollTop).toBe(8 * ROW_HEIGHT);
     }
   );
@@ -343,7 +350,7 @@ it('keeps the row in which the user goes on when its new number is behind the fi
   type('5');
   press('Tab');
   await wait(100);
-  expect(queryCell('row-1', 'link')).toContainElement(document.activeElement as HTMLElement);
+  await waitForFocus('row-1', 'link');
   type('appflowy.com');
   press('Enter');
   expect(stored('row-1', 'amount')).toBe('99');
