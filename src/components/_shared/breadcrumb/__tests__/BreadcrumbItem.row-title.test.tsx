@@ -55,7 +55,10 @@ function fixture(name = 'Stale view title') {
     parent_view_id: 'row-document',
     name,
     layout: ViewLayout.Document,
-    extra: { row_document: { source: { database_id: 'database', database_view_id: 'database-view', row_id: 'row' } } },
+    extra: {
+      is_space: false,
+      row_document: { source: { database_id: 'database', database_view_id: 'database-view', row_id: 'row' } },
+    },
     icon: null,
     children: [],
     is_published: false,
@@ -118,6 +121,7 @@ describe('breadcrumb navigation with a selected database tab', () => {
     if (variant === UIVariant.Publish) {
       mockPublishContext.mockReturnValue({ viewMeta: { view_id: 'database' } });
     }
+
     render(
       <MemoryRouter initialEntries={['/public/database?v=board&r=row']}>
         <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
