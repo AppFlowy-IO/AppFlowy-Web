@@ -513,13 +513,11 @@ describe('the color for a value from related pages', () => {
       ]);
     });
 
-    it('is that of the value on the page if nobody may open what the formula does not need', async () => {
+    it('is at once that of the value on the page if nobody may open what the formula does not need', async () => {
       projects = projectsWith(`if(prop("done"), 1, ${HOURS})`);
       loadView.mockRejectedValue(serverError(ERROR_CODE.NOT_HAS_PERMISSION));
       show();
-      await pass(39_000, 1_000);
-      expect(shown.color).toEqual(['none']);
-      await pass(3_000, 1_000);
+      await pass(1_000);
       expect(shown.color).toEqual(['none', 'Red']);
       expect(requests().slice(-1)[0].computed).toEqual({
         [DONE]: { formula: { type: 'number', number: 1, text: '1' } },
@@ -538,15 +536,15 @@ describe('the color for a value from related pages', () => {
       expect(shown.color).toEqual(['none', 'Red']);
     });
 
-    it.each<[string, () => void]>([
-      ['of pages that nobody may open', () => loadView.mockRejectedValue(serverError(ERROR_CODE.NOT_HAS_PERMISSION))],
-      ['of a page that never comes', () => void taskDocs.set(TASK_IDS[1], new Y.Doc() as YDoc)],
-    ])('does not wait forever for the content %s', async (_, takeAway) => {
+    it.each<[string, number, () => void]>([
+      ['not for pages that nobody may open', 0, () => loadView.mockRejectedValue(serverError(ERROR_CODE.NOT_HAS_PERMISSION))],
+      ['40 seconds for a page that never comes', 40, () => void taskDocs.set(TASK_IDS[1], new Y.Doc() as YDoc)],
+    ])('waits %s', async (_, seconds, takeAway) => {
       takeAway();
       show();
-      await pass(39_000, 1_000);
+      for (let second = 1; second < seconds; second += 1) await pass(1_000);
       expect(shown.color).toEqual(['none']);
-      await pass(3_000, 1_000);
+      await pass(2_000);
       expect(shown.color).toEqual(['none', 'Green']);
       // It is still welcome.
       loadView.mockImplementation(async () => tasks);

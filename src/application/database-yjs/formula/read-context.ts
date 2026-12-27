@@ -204,6 +204,8 @@ export function useFormulaReadContext({
   isWaiting: boolean;
   /** Only related pages are missing, which may never come. */
   isPending: boolean;
+  /** It is known that some of them cannot be read. */
+  isUnavailable: boolean;
 } {
   const database = useDatabase();
   const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId } = useDatabaseContext();
@@ -378,5 +380,5 @@ export function useFormulaReadContext({
   const isWaiting =
     isPending || (!history && (loading || titleStore.isLoading() || !rollupsRead.every(isRollupValueReady)));
 
-  return { context, revision: `${clock}:${titles}`, isWaiting, isPending };
+  return { context, revision: `${clock}:${titles}`, isWaiting, isPending, isUnavailable: Boolean(pages.isUnavailable) };
 }
