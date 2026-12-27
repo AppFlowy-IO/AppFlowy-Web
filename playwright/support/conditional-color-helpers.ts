@@ -60,6 +60,8 @@ const settingsMenus = (page: Page) =>
   page.locator('[data-slot="dropdown-menu-content"]:visible, [data-slot="dropdown-menu-sub-content"]:visible');
 const panel = (page: Page) => page.getByTestId('color-rules-panel');
 const ruleRows = (page: Page) => page.getByTestId('color-rule-row');
+const rulesFor = (page: Page, property: string) =>
+  ruleRows(page).filter({ has: page.getByText(property, { exact: true }) });
 const addButton = (page: Page) => page.getByTestId('color-rule-add');
 const deleteButton = (page: Page) => page.getByTestId('color-rule-delete');
 
@@ -110,10 +112,7 @@ export async function closeSettings(page: Page) {
 
 async function openRule(page: Page, property: string) {
   await returnToList(page);
-  await ruleRows(page)
-    .filter({ has: page.getByText(property, { exact: true }) })
-    .last()
-    .click();
+  await rulesFor(page, property).last().click();
   await expect(deleteButton(page)).toBeVisible(WAIT);
 }
 
@@ -270,6 +269,8 @@ export async function addRules(page: Page, rules: Record<string, string>[]) {
 
 export async function deleteRule(page: Page, property: string) {
   await returnToList(page);
+  // The list opens before its rules have loaded.
+  await expect(rulesFor(page, property).last()).toBeVisible(WAIT);
   const count = await ruleRows(page).count();
 
   await openRule(page, property);
@@ -309,6 +310,7 @@ const ruleIds = (page: Page) =>
 /** Drags the last rule by its handle above the first one. */
 export async function dragLastRuleToTop(page: Page) {
   await returnToList(page);
+  await expect(ruleRows(page).first()).toBeVisible(WAIT);
   const ids = await ruleIds(page);
   const handle = await ruleRows(page).last().getByTestId('color-rule-drag-handle').boundingBox();
   const target = await ruleRows(page).first().boundingBox();
