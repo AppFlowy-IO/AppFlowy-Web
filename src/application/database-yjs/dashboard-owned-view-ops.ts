@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 
 import { abandonViewCreation, creationFailureReason, isSourceOutOfReach } from '@/application/atomic-creation/refusal';
 import { ERROR_CODE } from '@/application/constants';
+import { readDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
 import {
   DatabaseViewLayout,
   UpdatePagePayload,
@@ -20,6 +21,7 @@ import { Log } from '@/utils/log';
 
 import { seedConvertedDashboardLayout, hasDashboardWidgets } from './dashboard-convert';
 import { createOwnedDefaultDatabaseView, OwnedViewIntent } from './creation/create-owned-view';
+import { ORIGINAL_DATABASE_RESTORE_ID } from './creation/source-readiness';
 import { DashboardWidgetCopyError, UnsupportedWidgetSourceError } from './dashboard-copy-error';
 import {
   DASHBOARD_LAYOUT_ORIGIN,
@@ -633,12 +635,19 @@ async function deleteAbandonedCopy(
   source: Pick<DashboardWidget, 'viewId' | 'databaseId'>,
   error: unknown
 ): Promise<void> {
-  const viewIds = await abandonViewCreation(error);
+  const { viewIds, restoreId } = await abandonViewCreation(error);
 
   if (viewIds.length === 0) return;
   const docs = createDatabaseDocCache(deps);
   const deleteViews = async () => {
     try {
+      // After a restore the database has a new document without the copy, so only the pages are left. To hold the
+      // old document, or one that is opened before the restore is done, would take the new one out of sync.
+      if ((readDatabaseCacheEpoch(source.databaseId) ?? ORIGINAL_DATABASE_RESTORE_ID) !== restoreId) {
+        await Promise.all(viewIds.map((viewId) => deps.deletePage?.(viewId)));
+        return;
+      }
+
       const { doc } = await docs.open(source.databaseId, source.viewId);
 
       // Also the host database: its page may be closed before the second look.

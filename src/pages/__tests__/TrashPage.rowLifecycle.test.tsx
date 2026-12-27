@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as Y from 'yjs';
 
 let mockDialogConfirm: () => void;
@@ -16,6 +16,7 @@ let mockTrashRows: (typeof firstRow & {
   database_id?: string;
   row_id?: string;
   isRowPage?: false;
+  extra?: { dashboard_owner?: string };
 })[] = [firstRow];
 let mockRole: Role;
 let mockWorkspaceId: string;
@@ -359,6 +360,78 @@ describe('TrashPage row lifecycle ordering', () => {
 
     await waitFor(() => expect(mockNotifyError).toHaveBeenCalledWith('Failed to delete page: offline'));
     expect(mockLoadTrash.mock.calls).toEqual([['workspace-id', { ensureFreshAfterInFlight: true }]]);
+  });
+
+  describe('when a dashboard was deleted with the views of its widgets', () => {
+    const page = (view_id: string, name: string, dashboard_owner?: string) =>
+      ({ ...firstRow, view_id, name, isRowPage: false, extra: { dashboard_owner } } as const);
+    const getRow = (name: string) => screen.getByText(name).closest<HTMLElement>('tr')!;
+    const getNames = () => screen.getAllByTestId('trash-table-row').map((row) => within(row).getAllByRole('cell')[0].textContent);
+
+    beforeEach(() => {
+      mockTrashRows = [
+        page('document', 'Document'),
+        page('nested-board', 'Board (2)', 'nested-dashboard'),
+        page('nested-dashboard', 'Dashboard (1)', 'dashboard'),
+        page('board', 'Board (1)', 'dashboard'),
+        page('dashboard', 'Dashboard'),
+      ];
+    });
+
+    it('lists only the dashboard, because nobody knows these views as pages', () => {
+      render(<TrashPage />);
+      expect(getNames()).toEqual(['Document', 'Dashboard']);
+    });
+
+    it('restores the views before their dashboard, also when one of them cannot be restored', async () => {
+      mockRestorePage.mockRejectedValueOnce(new Error('not found'));
+      render(<TrashPage />);
+      fireEvent.click(within(getRow('Dashboard')).getByTestId('trash-restore-button'));
+
+      await waitFor(() => expect(mockLoadTrash).toHaveBeenCalledTimes(2));
+      expect(mockRestorePage.mock.calls).toEqual([['nested-dashboard'], ['board'], ['nested-board'], ['dashboard']]);
+      expect(mockNotifyError).not.toHaveBeenCalled();
+    });
+
+    it('deletes the views with their dashboard', async () => {
+      render(<TrashPage />);
+      fireEvent.click(within(getRow('Dashboard')).getByTestId('trash-delete-button'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalled());
+      expect(mockDeleteTrash.mock.calls).toEqual([[['nested-board', 'nested-dashboard', 'board', 'dashboard']]]);
+    });
+
+    it('deletes the views with all other pages', async () => {
+      render(<TrashPage />);
+      fireEvent.click(screen.getByText('trash.deleteAll'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalled());
+      expect(mockDeleteTrash.mock.calls).toEqual([[mockTrashRows.map((view) => view.view_id)]]);
+    });
+
+    it('lists a view that was deleted alone, because it can only be restored here', async () => {
+      mockTrashRows = [page('board', 'Board (1)', 'dashboard')];
+      render(<TrashPage />);
+      fireEvent.click(within(getRow('Board (1)')).getByTestId('trash-restore-button'));
+
+      await waitFor(() => expect(mockRestorePage.mock.calls).toEqual([['board']]));
+    });
+
+    it('lists a view without Full access, and deletes the dashboard without it', async () => {
+      mockRole = Role.Member;
+      mockTrashRows = [
+        { ...page('board', 'Board (1)', 'dashboard'), access_level: AccessLevel.ReadAndWrite },
+        { ...page('dashboard', 'Dashboard'), access_level: AccessLevel.FullAccess },
+      ];
+      render(<TrashPage />);
+      expect(getNames()).toEqual(['Board (1)', 'Dashboard']);
+      fireEvent.click(within(getRow('Dashboard')).getByTestId('trash-delete-button'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+      await waitFor(() => expect(mockDeleteTrash.mock.calls).toEqual([[['dashboard']]]));
+    });
   });
 
   it('identifies all pages in the Delete All confirmation even for a single trash entry', () => {

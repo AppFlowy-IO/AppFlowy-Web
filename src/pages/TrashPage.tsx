@@ -22,6 +22,7 @@ import { getCurrentOutboxSessionGeneration } from '@/application/sync-outbox';
 import { AccessLevel, Role, View, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
 import { throwIfAborted } from '@/application/utils/shared-request';
+import { getDashboardOwner } from '@/application/view-utils';
 import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as RestoreIcon } from '@/assets/icons/restore.svg';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
@@ -72,6 +73,27 @@ function WorkspaceTrash() {
       trashList.every((view) => pendingDelete.viewIds.has(view.view_id))
     : Boolean(deleteView && canManage(deleteView));
   const latestTrash = useLatest({ trashList, canManage });
+
+  // The views of a dashboard's widgets are in no list of pages. A deleted dashboard stands for them here, as far as
+  // this person can restore and delete them. A view that was deleted alone can only be restored here, so it is listed.
+  const listedPages = trashList?.filter((view) => {
+    const dashboardId = getDashboardOwner(view);
+
+    return !dashboardId || !canManage(view) || !trashList.some((page) => page.view_id === dashboardId);
+  });
+  const getPageWithHiddenViews = useCallback((viewId: string) => {
+    const { trashList, canManage } = latestTrash.current;
+    const pageIds = new Set([viewId]);
+
+    // The view of a widget can be a dashboard, too.
+    for (const pageId of pageIds) {
+      trashList?.forEach((view) => {
+        if (getDashboardOwner(view) === pageId && canManage(view)) pageIds.add(view.view_id);
+      });
+    }
+
+    return pageIds;
+  }, [latestTrash]);
 
   // The deletion that runs now. It can be cancelled while it still reads and has not changed anything.
   const [deletion, setDeletion] = useState<{ reading?: AbortController }>();
@@ -173,7 +195,13 @@ function WorkspaceTrash() {
           (sharedRoot, database, pageIdsByRow) => {
             restoreSoftDeletedRowsInDatabase(sharedRoot, database, [...pageIdsByRow.keys()]);
           },
-          restorePage
+          async () => {
+            const [, ...hiddenViewIds] = viewId ? getPageWithHiddenViews(viewId) : [];
+
+            // One that cannot be restored is listed when its dashboard is back.
+            await Promise.allSettled(hiddenViewIds.map((id) => restorePage?.(id)));
+            await restorePage?.(viewId);
+          }
         );
         await loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after restoring a page', error);
@@ -185,7 +213,7 @@ function WorkspaceTrash() {
         setRestoring(null);
       }
     },
-    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, restoring]
+    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, getPageWithHiddenViews, restoring]
   );
 
   const handleDelete = useCallback(
@@ -193,7 +221,7 @@ function WorkspaceTrash() {
       if (!currentWorkspaceId) return;
       const reading = new AbortController();
       const viewId = target.scope === 'page' ? target.viewId : undefined;
-      const confirmedIds = target.scope === 'page' ? new Set([target.viewId]) : target.viewIds;
+      const confirmedIds = target.scope === 'page' ? getPageWithHiddenViews(target.viewId) : target.viewIds;
 
       // While we read, others can add pages to Trash, take confirmed ones out of it or withdraw the access.
       const getPages = () => {
@@ -261,7 +289,7 @@ function WorkspaceTrash() {
         }
       }
     },
-    [deleteTrash, restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, latestTrash, t]
+    [deleteTrash, restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, getPageWithHiddenViews, latestTrash, t]
   );
 
   useEffect(() => {
@@ -387,7 +415,7 @@ function WorkspaceTrash() {
           ) : null}
         </div>
         <div className={'flex w-full flex-1 flex-col gap-2 overflow-hidden'}>
-          {!trashList ? (
+          {!listedPages ? (
             <TableSkeleton rows={8} columns={4} />
           ) : (
             <TableContainer data-testid='trash-table' className={'appflowy-scroller'} sx={{ maxHeight: '100%' }}>
@@ -407,7 +435,7 @@ function WorkspaceTrash() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {trashList.map((row) => {
+                  {listedPages.map((row) => {
                     return (
                       <TableRow
                         data-testid='trash-table-row'

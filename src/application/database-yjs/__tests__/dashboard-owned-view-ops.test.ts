@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { deserialize, serialize } from 'v8';
 
 import { expect } from '@jest/globals';
+import { renderHook } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { AtomicCreationPendingError, type AtomicCreationRecord } from '@/application/atomic-creation';
@@ -20,6 +21,7 @@ import {
   resolveDashboardViewOwner,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
+import { ORIGINAL_DATABASE_RESTORE_ID } from '@/application/database-yjs/creation/source-readiness';
 import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import { readDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
@@ -36,11 +38,13 @@ import {
 import { executeDatabaseOperations, getOrCreateDatabaseHistoryManager, runDatabaseAction } from '@/application/database-yjs/history';
 import { toPlainValue } from '@/application/database-yjs/layout-codec';
 import { db } from '@/application/db';
+import { publishDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
 import { readErrorIdentity } from '@/application/errors/error-message';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import {
   CreateDatabaseViewPayload,
   DatabaseViewLayout,
+  Types,
   UpdatePagePayload,
   View,
   ViewLayout,
@@ -50,6 +54,8 @@ import {
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
+import { useSyncRefs } from '@/components/ws/sync/syncRefs';
+import { useSyncContextLifecycle } from '@/components/ws/sync/useSyncContextLifecycle';
 import { isAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
@@ -297,7 +303,8 @@ function creationRecord(state: AtomicCreationRecord['state'], view: Record<strin
   return {
     id: 'record', serverUrl: 'https://test.appflowy.cloud', userId: 'user', workspaceId: 'workspace',
     kind: 'database-view', logicalTarget: 'target', requestId: 'request',
-    requestJson: JSON.stringify({ request_id: 'request', view }), state, createdAt: 1,
+    requestJson: JSON.stringify({ request_id: 'request', database_restore_id: ORIGINAL_DATABASE_RESTORE_ID, view }),
+    state, createdAt: 1,
   };
 }
 
@@ -1308,13 +1315,15 @@ describe('a dashboard with a Form', () => {
 
     afterEach(() => {
       jest.useRealTimers();
+      localStorage.clear();
     });
 
     /** The pages and the database with the new views reach the app before it gives up, or with `arrive`. */
     function giveUpOn(
       layout: DatabaseViewLayout,
-      { workspace, doc, record, early }: {
+      { workspace, doc, record, early, meanwhile }: {
         workspace: FakeWorkspace; doc: YDoc; record: AtomicCreationRecord['state']; early: readonly string[];
+        meanwhile?: () => void;
       }
     ) {
       const create = jest.mocked(createDefaultDatabaseView).getMockImplementation()!;
@@ -1351,6 +1360,7 @@ describe('a dashboard with a Form', () => {
         });
 
         await db.atomic_creation.put(pending);
+        meanwhile?.();
         throw new AtomicCreationPendingError(pending, new Error('Network Error'));
       });
       return { arrive: () => Object.values(arrivals).forEach((bring) => bring()) };
@@ -1396,6 +1406,74 @@ describe('a dashboard with a Form', () => {
       // That database is opened with a view that is there, and it does not stay open.
       expect(new Set(workspace.loadView.mock.calls.map(([viewId]) => viewId))).toEqual(new Set(['v:tasks']));
       expect(workspace.scheduleDeferredCleanup).toHaveBeenCalledTimes(workspace.bindViewSync.mock.calls.length);
+    });
+
+    /** The page of a database, which the app keeps in sync. A restore gives it a new document. */
+    function openPage(workspace: FakeWorkspace, databaseId: string) {
+      const { result } = renderHook(() => {
+        const refs = useSyncRefs();
+
+        return { refs, ...useSyncContextLifecycle(refs, jest.fn(), jest.fn()) };
+      });
+      const { refs, registerSyncContext, unregisterSyncContext, scheduleDeferredCleanup } = result.current;
+      const sync = (doc: YDoc) => registerSyncContext({ doc, collabType: Types.Database });
+      const oldDoc = workspace.docs.get(databaseId)!;
+      const { guid } = oldDoc;
+      let owners = 0;
+
+      workspace.bindViewSync.mockImplementation(sync);
+      workspace.scheduleDeferredCleanup.mockImplementation(scheduleDeferredCleanup);
+      sync(oldDoc);
+      return {
+        startRestore: () => {
+          publishDatabaseCacheEpoch(databaseId, 'restore');
+          owners = refs.contextRefCounts.current.get(guid)!;
+          unregisterSyncContext(guid);
+          // Whoever opens the database now gets a document that does not stay.
+          workspace.docs.set(databaseId, new Y.Doc({ guid }) as YDoc);
+        },
+        finishRestore: () => {
+          const newDoc = new Y.Doc({ guid }) as YDoc;
+
+          oldDoc.destroy();
+          workspace.docs.set(databaseId, newDoc);
+          for (let owner = 0; owner < owners; owner += 1) sync(newDoc);
+        },
+        isInSync: () => refs.registeredContexts.current.get(guid)?.doc === workspace.docs.get(databaseId),
+      };
+    }
+
+    it.each(['linked', 'duplicated'].flatMap((how) => [
+      { whose: 'its own', databaseId: HOST_DB, layout: DatabaseViewLayout.Form },
+      { whose: 'another', databaseId: FOREIGN_DB, layout: DatabaseViewLayout.Grid },
+    ].flatMap((restored) => ['before', 'while', 'after'].map((done) => ({ how, ...restored, done }))))
+    )('leaves no page behind, and $whose database in sync, when that is restored while it is $how (done $done the copy is deleted)', async ({ how, databaseId, layout, done }) => {
+      const { workspace, copy } = setupForm();
+      const pages = () => Array.from(workspace.folder.keys());
+      const before = pages();
+      const { startRestore, finishRestore, isInSync } = openPage(workspace, databaseId);
+
+      giveUpOn(layout, {
+        workspace, doc: workspace.docs.get(databaseId)!, record: 'committed', early: ['pages'],
+        meanwhile: () => {
+          startRestore();
+          if (done === 'before') finishRestore();
+        },
+      });
+      const deletePage = workspace.deletePage.getMockImplementation()!;
+
+      workspace.deletePage.mockImplementationOnce(async (viewId) => {
+        if (done === 'while') finishRestore();
+        return deletePage(viewId);
+      });
+      jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+      await expect(copy(how)).rejects.toMatchObject({ name: 'DashboardWidgetCopyError' });
+      if (done === 'after') finishRestore();
+      expect(isInSync()).toBe(true);
+      await jest.advanceTimersByTimeAsync(60_000);
+
+      expect(isInSync()).toBe(true);
+      expect(pages()).toEqual(before);
     });
   });
 });
