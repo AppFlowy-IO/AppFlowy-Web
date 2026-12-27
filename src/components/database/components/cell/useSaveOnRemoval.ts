@@ -9,6 +9,9 @@ import { FieldId, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/
  *
  * `save` runs whenever the editor goes away, so it must do nothing without a draft. It does not run once the property
  * is deleted or has another type, because the draft is not a value for that.
+ *
+ * It does run when the page turns read-only, as in a text cell. Every notice about changed access makes it read-only
+ * until the new access is known, and nothing else keeps the draft for that moment.
  */
 export function useSaveOnRemoval(fieldId: FieldId, save: () => void) {
   const databaseDoc = useDatabaseContextOptional()?.databaseDoc;
