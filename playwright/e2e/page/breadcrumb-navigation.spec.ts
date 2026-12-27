@@ -1,8 +1,19 @@
 import { test, expect } from '@playwright/test';
-import { BreadcrumbSelectors, PageSelectors, SidebarSelectors, SpaceSelectors } from '../../support/selectors';
+import {
+  AddPageSelectors,
+  BreadcrumbSelectors,
+  DatabaseViewSelectors,
+  PageSelectors,
+  RowDetailSelectors,
+  SidebarSelectors,
+  SpaceSelectors,
+} from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
+import { waitForGridReady } from '../../support/database-ui-helpers';
+import { createNamedDocumentPage } from '../../support/duplicate-test-helpers';
 import { expandSpace } from '../../support/page/flows';
+import { openRowDetail } from '../../support/row-detail-helpers';
 
 /**
  * Breadcrumb Navigation Complete Tests
@@ -130,6 +141,54 @@ test.describe('Breadcrumb Navigation Complete Tests', () => {
       // Click the first breadcrumb item to navigate back to parent
       await BreadcrumbSelectors.items(page).first().click({ force: true });
       await expect(page).toHaveURL(/\/app\//, { timeout: 10000 });
+    });
+  });
+
+  test.describe('Database Tests', () => {
+    test('should open the parents of a selected database tab and of its row page', async ({ page, request }) => {
+      await signInAndWaitForApp(page, request, testEmail);
+
+      const parentId = await createNamedDocumentPage(page, 'Planning');
+      const activeTab = DatabaseViewSelectors.activeViewTab(page);
+      const openParentPage = async () => {
+        // The trail is longer than three pages, so the parent page is in the list behind the button.
+        await BreadcrumbSelectors.navigation(page).getByRole('button').click();
+        await page.getByRole('dialog').getByText('Planning', { exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/app/[^/?]+/${parentId}$`));
+        await expect(PageSelectors.titleInput(page).first()).toHaveText('Planning');
+      };
+
+      // Step 1: Add a database with a second tab below the page
+      const parentRow = PageSelectors.itemByViewId(page, parentId).locator(':scope > div').first();
+
+      await parentRow.hover();
+      await parentRow.getByTestId('inline-add-page').click();
+      await AddPageSelectors.addGridButton(page).click();
+      await waitForGridReady(page);
+      await DatabaseViewSelectors.addViewButton(page).click();
+      await page.getByRole('menuitem', { name: 'Board', exact: true }).click();
+      await expect(activeTab).toContainText('Board');
+      await expect(page).toHaveURL(/[?&]v=/);
+      const boardUrl = page.url();
+
+      // Step 2: The page above the database opens although a tab is selected
+      await openParentPage();
+
+      // Step 3: The database in the breadcrumb opens its first tab
+      await page.goto(boardUrl);
+      await expect(activeTab).toContainText('Board');
+      await BreadcrumbSelectors.items(page).nth(-2).click();
+      await expect(activeTab).toContainText('Grid');
+
+      // Step 4: The page above the database also opens from a row of a selected tab
+      await page.goto(boardUrl);
+      await DatabaseViewSelectors.viewTab(page).filter({ hasText: 'Grid' }).click();
+      await expect(activeTab).toContainText('Grid');
+      await waitForGridReady(page);
+      await openRowDetail(page);
+      await RowDetailSelectors.openFullPageButton(page).click();
+      await expect(page).toHaveURL(/[?&]r=/);
+      await openParentPage();
     });
   });
 

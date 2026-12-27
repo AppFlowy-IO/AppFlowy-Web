@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import * as Y from 'yjs';
 
@@ -12,6 +12,7 @@ import { SyncInternalContext, SyncInternalContextType } from '@/components/app/c
 import { BreadcrumbBlock } from '@/components/editor/components/blocks/breadcrumb/BreadcrumbBlock';
 import { EditorContext, EditorContextState } from '@/components/editor/EditorContext';
 
+import { Breadcrumb } from '../Breadcrumb';
 import BreadcrumbItem from '../BreadcrumbItem';
 
 const mockPublishContext = jest.fn();
@@ -101,35 +102,86 @@ function fixture(name = 'Stale view title') {
 describe('breadcrumb navigation with a selected database tab', () => {
   afterEach(() => mockPublishContext.mockReset());
 
+  const page = (view_id: string, name: string, layout = ViewLayout.Document, extra: View['extra'] = null): View => ({
+    view_id,
+    name,
+    layout,
+    is_published: true,
+    is_private: false,
+    children: [],
+    icon: null,
+    extra,
+  });
+
   it.each([
     [UIVariant.Publish, 'parent', 'parent'],
     [UIVariant.Publish, 'database', 'board'],
+    [UIVariant.App, 'parent', 'parent'],
     [UIVariant.App, 'database', 'board'],
   ] as const)('opens the right target for the %s breadcrumb %s', (variant, viewId, target) => {
     const toView = jest.fn();
-    const crumb: View = {
-      view_id: viewId,
-      name: 'Destination',
-      layout: viewId === 'database' ? ViewLayout.Grid : ViewLayout.Document,
-      is_published: true,
-      is_private: false,
-      children: [],
-      icon: null,
-      extra: null,
-    };
+    const crumb = page(viewId, 'Destination', viewId === 'database' ? ViewLayout.Grid : ViewLayout.Document);
+    const inApp = variant === UIVariant.App;
 
-    if (variant === UIVariant.Publish) {
-      mockPublishContext.mockReturnValue({ viewMeta: { view_id: 'database' } });
-    }
+    if (!inApp) mockPublishContext.mockReturnValue({ viewMeta: { view_id: 'database' } });
 
     render(
       <MemoryRouter initialEntries={['/public/database?v=board&r=row']}>
-        <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
+        <AppNavigationContext.Provider value={inApp ? { viewId: 'database' } : null}>
+          <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
+        </AppNavigationContext.Provider>
       </MemoryRouter>
     );
 
     fireEvent.click(screen.getByText('Destination'));
     expect(toView).toHaveBeenCalledWith(target);
+  });
+
+  describe.each([
+    ['a database tab', '?v=board', 'Board'],
+    ['a row page', '?v=board&r=row', 'Roadmap'],
+    ['a row peek', '?v=board&r-modal=row', 'Board'],
+  ])('in the app with %s open', (_page, search, current) => {
+    const openAllCrumbs = () => {
+      const toView = jest.fn();
+      const crumbs = [
+        page('space', 'General', ViewLayout.Document, { is_space: true }),
+        page('parent', 'Planning'),
+        page('container', 'Projects', ViewLayout.Grid, { is_space: false, is_database_container: true }),
+        page('board', 'Board', ViewLayout.Board),
+        ...(current === 'Roadmap' ? [page('row', 'Roadmap')] : []),
+      ];
+
+      render(
+        <MemoryRouter initialEntries={[`/app/workspace/grid${search}`]}>
+          <AppNavigationContext.Provider value={{ viewId: 'grid' }}>
+            <Breadcrumb crumbs={crumbs} toView={toView} variant={UIVariant.App} />
+          </AppNavigationContext.Provider>
+        </MemoryRouter>
+      );
+      fireEvent.click(within(screen.getByTestId('breadcrumb-navigation')).getByRole('button'));
+      return { toView, list: within(screen.getByRole('dialog')) };
+    };
+
+    it.each([
+      ['Planning', 'parent'],
+      ['Projects', 'container'],
+      ...(current === 'Roadmap' ? [['Board', 'board']] : []),
+    ])('opens the parent page %s', async (name, target) => {
+      const { toView, list } = openAllCrumbs();
+
+      fireEvent.click(list.getByText(name));
+      expect(toView.mock.calls).toEqual([[target]]);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('stays on the open page when its own breadcrumb is chosen from the list', async () => {
+      const { toView, list } = openAllCrumbs();
+
+      fireEvent.click(list.getByText(current));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(toView).not.toHaveBeenCalled();
+    });
   });
 });
 
