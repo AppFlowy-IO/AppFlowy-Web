@@ -1,4 +1,5 @@
 import { discardRefusedCreation } from '@/application/atomic-creation/refusal';
+import { ERROR_CODE } from '@/application/constants';
 import { DatabaseViewLayout, LoadViewMeta, View } from '@/application/types';
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import {
@@ -14,7 +15,7 @@ import { markDashboardOwnedView } from '../database-view-doc-ops';
 
 import type { DatabaseViewDocDeps } from '../database-view-doc-ops';
 
-interface OwnedViewIntent {
+export interface OwnedViewIntent {
   anchorViewId: string;
   sourceViewId?: string;
   databaseId: string;
@@ -58,13 +59,15 @@ export async function createOwnedDefaultDatabaseView(deps: DatabaseViewDocDeps, 
 
   if (!current || current.view_id !== intent.anchorViewId ||
     (current.extra?.database_id && current.extra.database_id !== intent.databaseId)) {
-    throw new Error('The widget source is no longer in Folder');
+    throw Object.assign(new Error('The widget source is no longer in Folder'), { code: ERROR_CODE.RECORD_NOT_FOUND });
   }
 
   const above = isDatabaseContainer(current) && !isEmbeddedDatabaseViewWithoutChildren(current)
     ? current
     : await loadParent(current, loadViewMeta);
-  const parent = above && (isDatabaseContainer(above) || isEmbeddedView(current) || deps.isDocumentBlock)
+  // `isDocumentBlock` tells where the dashboard is. A picked view has a place of its own.
+  const isInDocument = isEmbeddedView(current) || (Boolean(deps.isDocumentBlock) && current.view_id === intent.owner);
+  const parent = above && (isDatabaseContainer(above) || isInDocument)
     ? above
     : databasePageOf(current, above, intent.databaseId);
 
@@ -74,7 +77,7 @@ export async function createOwnedDefaultDatabaseView(deps: DatabaseViewDocDeps, 
       workspaceId, databaseDoc: deps.databaseDoc, databaseId: intent.databaseId,
       parentViewId: parent.view_id, sourceViewId: intent.sourceViewId,
       layout: intent.layout, name: intent.name ?? current.name,
-      embedded: isDatabaseContainer(parent) ? isEmbeddedView(parent) : isEmbeddedView(current) || Boolean(deps.isDocumentBlock),
+      embedded: isDatabaseContainer(parent) ? isEmbeddedView(parent) : isInDocument,
       dashboardOwner: intent.owner, recoveryKey: intent.recoveryKey, assertCurrent,
       activate: async (_viewId, ownedResponsesId) => {
         if (ownedResponsesId) await markDashboardOwnedView(deps, ownedResponsesId, intent.owner);
