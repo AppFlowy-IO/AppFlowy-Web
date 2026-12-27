@@ -134,7 +134,8 @@ function WidgetSettingsBody() {
   const conditionsReadOnly = useConditionsReadOnly();
   const filters = useFiltersSelector();
   const sourceName = useWidgetSourceName(databaseId, settingsOpen);
-  const Items = layout === null ? undefined : SETTINGS_ITEMS[layout];
+  // Which view the widget shows belongs to the dashboard; everything else here belongs to that view.
+  const Items = layout === null || readOnly ? undefined : SETTINGS_ITEMS[layout];
   const editTools =
     layout === null
       ? []
@@ -172,9 +173,9 @@ function WidgetSettingsBody() {
           </ConditionsRow>
         ) : null}
         {/* How the widget opens its records (WP13 §3.8); not for charts. */}
-        <WidgetOpenPagesInRow layout={layout} viewId={viewId} />
+        {readOnly ? null : <WidgetOpenPagesInRow layout={layout} viewId={viewId} />}
       </DropdownMenuGroup>
-      <DropdownMenuSeparator />
+      {readOnly ? null : <DropdownMenuSeparator />}
       <DropdownMenuItem
         data-parity-id='dash-widget-settings-row'
         data-testid='dashboard-widget-settings-source'
