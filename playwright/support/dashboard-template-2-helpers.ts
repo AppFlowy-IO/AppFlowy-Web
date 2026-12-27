@@ -288,6 +288,7 @@ const FIELD_TYPES: Record<string, FieldType> = {
   Number: FieldType.Number,
   Date: FieldType.DateTime,
   Select: FieldType.SingleSelect,
+  'Multi-select': FieldType.MultiSelect,
   Checkbox: FieldType.Checkbox,
   URL: FieldType.URL,
   Checklist: FieldType.Checklist,
@@ -318,7 +319,12 @@ const ROLLUP_CALCULATIONS: Record<string, CalculationType> = {
   min: CalculationType.Min,
   sum: CalculationType.Sum,
   count: CalculationType.Count,
+  'count unchecked': CalculationType.CountUnchecked,
 };
+
+function isSelect(type: FieldType) {
+  return type === FieldType.SingleSelect || type === FieldType.MultiSelect;
+}
 
 /** Types whose cells the app computes: a template row never gives them a value. */
 const COMPUTED_TYPES: ReadonlySet<FieldType> = new Set([
@@ -344,7 +350,7 @@ export function parseTemplateProperties(rows: Record<string, string>[]): Templat
     if (type === undefined) throw new Error(`Unknown property type "${row.type}"`);
     const field: TemplateField = { name, type };
 
-    if (type === FieldType.SingleSelect) field.options = splitList(options);
+    if (isSelect(type)) field.options = splitList(options);
     if (type === FieldType.Number && options) {
       field.numberFormat = NUMBER_FORMATS[options];
       if (field.numberFormat === undefined) throw new Error(`Unknown number format "${options}"`);
@@ -361,7 +367,7 @@ export function parseTemplateProperties(rows: Record<string, string>[]): Templat
     }
 
     if (type === FieldType.Rollup) {
-      const match = /^(.+?):\s*(.+?),\s*(\w+)$/.exec(options);
+      const match = /^(.+?):\s*(.+?),\s*([\w ]+)$/.exec(options);
       const calculation = match ? ROLLUP_CALCULATIONS[match[3].toLowerCase()] : undefined;
 
       if (!match || calculation === undefined) {
@@ -458,7 +464,7 @@ export async function addTemplateDatabase(
   const specs: FieldSpec[] = fields.map((field) => ({
     name: field.name,
     type: field.type,
-    options: field.type === FieldType.SingleSelect ? field.options ?? [] : undefined,
+    options: isSelect(field.type) ? field.options ?? [] : undefined,
   }));
 
   await addUseCaseDatabase(page, request, name, specs, privateSpace);
@@ -703,7 +709,8 @@ function parseTemplateClause(page: Page, databaseName: string, clause: string): 
       }
 
       throw unsupported();
-    case FieldType.SingleSelect: {
+    case FieldType.SingleSelect:
+    case FieldType.MultiSelect: {
       const ids = splitList(value)
         .map((name) => templateOptionId(page, databaseName, name))
         .join(',');
