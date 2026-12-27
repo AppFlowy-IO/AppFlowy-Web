@@ -56,11 +56,11 @@ export interface RelatedRowLoaders extends RelatedLoaders {
 
 export interface MemberNames {
   getUserName: AttributionNameLookup;
-  getPersonName: (personId: string) => string | undefined;
+  getPersonName: AttributionNameLookup;
 }
 
 /** Published pages have no member list, so a name that is missing there never arrives. */
-const NO_MEMBER_NAMES: MemberNames = { getUserName: () => null, getPersonName: () => undefined };
+const NO_MEMBER_NAMES: MemberNames = { getUserName: () => null, getPersonName: () => null };
 
 /** Name lookups over a workspace member list (name, else email). */
 export function memberNames(users: readonly MentionablePerson[], variant?: UIVariant): MemberNames {

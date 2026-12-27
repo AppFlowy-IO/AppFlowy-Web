@@ -21,6 +21,8 @@ import { AttributionCell } from '@/components/database/components/cell/attributi
 import { RollupCell } from '@/components/database/components/cell/rollup';
 
 const NAME = 'published-name-field-id';
+/** Whoever answered a form without a name. */
+const ANONYMOUS = '00000000-0000-0000-0000-000000000000';
 /** The rows in the order of the page, with who made them and who changed them last. */
 const ROWS = [
   ['Plan', '612839201736192003', '612839201736192003'],
@@ -60,6 +62,15 @@ function publishedDatabase(conditions: PublishedJsonObject = {}) {
       target_field_id: 'creator',
       [YjsDatabaseKey.show_as]: RollupDisplayMode.OriginalList,
     }),
+    team: property('team', 'Team', FieldType.Person),
+    helpers: property('helpers', 'Helpers', FieldType.Rollup, {
+      relation_field_id: 'links',
+      target_field_id: 'team',
+      [YjsDatabaseKey.show_as]: RollupDisplayMode.OriginalList,
+    }),
+    crew: property('crew', 'Crew', FieldType.Formula, {
+      [YjsDatabaseKey.expression]: `prop("Helpers").join(", ") + " and " + prop("Helpers").length() + " in total"`,
+    }),
   });
   Object.assign(view, conditions, {
     [YjsDatabaseKey.row_orders]: ROWS.map(([id]) => ({ id, height: 36 })),
@@ -76,6 +87,10 @@ function publishedDatabase(conditions: PublishedJsonObject = {}) {
           [YjsDatabaseKey.last_edited_by]: editor,
           [YjsDatabaseKey.cells]: {
             [NAME]: { [YjsDatabaseKey.field_type]: 0, [YjsDatabaseKey.data]: id },
+            team: {
+              [YjsDatabaseKey.field_type]: FieldType.Person,
+              [YjsDatabaseKey.data]: JSON.stringify([id === 'Notes' ? ANONYMOUS : `person-${id}`]),
+            },
             ...(id === 'Plan' && {
               links: {
                 [YjsDatabaseKey.field_type]: FieldType.Relation,
@@ -222,6 +237,17 @@ describe('the authors of rows on a published page', () => {
 
     await screen.findByText('AppFlowy Automation');
     expect(container.textContent).toBe('AAppFlowy Automation');
+  });
+
+  it('are left out of a formula about the people of other rows, but counted', async () => {
+    const Crew = () => <>{String(useCellSelector({ rowId: 'Plan', fieldId: 'crew' })?.data)}</>;
+    const { container } = render(
+      <DatabaseContext.Provider value={publishedDatabase()}>
+        <Crew />
+      </DatabaseContext.Provider>
+    );
+
+    await waitFor(() => expect(container.textContent).toBe('Anonymous and 3 in total'));
   });
 
   it('are not found by their ids', async () => {
