@@ -16,6 +16,7 @@ import {
   useOpenPageModal,
   useToView,
 } from '@/components/app/app.hooks';
+import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup } from '@/components/ui/dropdown-menu';
@@ -35,6 +36,7 @@ function AddPageActions({
   const openPageModal = useOpenPageModal();
   const toView = useToView();
   const aiEnabled = useAIEnabled();
+  const { available: canCreateDashboard } = useDashboardCreationGate();
   const currentWorkspaceId = useCurrentWorkspaceId();
   const confirmViewCreation = useAnchoredViewPrompt();
   const { getAction, checkCreation } = useDatabaseViewCreation({
@@ -53,7 +55,13 @@ function AddPageActions({
       try {
         // Append after the last child so the new page appears at the bottom.
         // When prev_view_id is omitted the backend prepends (inserts at index 0).
-        const response = await addPage(view.view_id, { layout, name, prev_view_id: lastChildViewId });
+        const response = await addPage(view.view_id, {
+          layout,
+          name,
+          prev_view_id: lastChildViewId,
+          // A sidebar child is a full page even when the parent is a document.
+          ...(layout === ViewLayout.Dashboard ? { is_embedded: false } : {}),
+        });
 
         if (layout === ViewLayout.AIChat && currentWorkspaceId) {
           try {
@@ -145,6 +153,17 @@ function AddPageActions({
           void handleAddPage(ViewLayout.Timeline, t('document.plugins.database.newDatabase'));
         },
       },
+      ...(canCreateDashboard
+        ? [
+            {
+              label: t('dashboard.menuName', { defaultValue: 'Dashboard' }),
+              icon: <ViewIcon layout={ViewLayout.Dashboard} size={'medium'} />,
+              testId: 'add-dashboard-page-button',
+              layout: ViewLayout.Dashboard,
+              onSelect: () => handleAddPage(ViewLayout.Dashboard, t('document.plugins.database.newDatabase')),
+            },
+          ]
+        : []),
       ...(aiEnabled
         ? [
             {
@@ -206,7 +225,7 @@ function AddPageActions({
         },
       },
     ],
-    [aiEnabled, handleAddPage, t, onImportClick, view]
+    [aiEnabled, canCreateDashboard, handleAddPage, t, onImportClick, view]
   );
 
   return (

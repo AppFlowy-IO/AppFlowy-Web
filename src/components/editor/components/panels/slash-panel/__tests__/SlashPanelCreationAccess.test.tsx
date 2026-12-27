@@ -104,6 +104,7 @@ const gatedOptions = [
   ['timeline', ownerTimelineUpgrade],
   ['linkedTimeline', ownerTimelineUpgrade],
   ['dashboard', ownerDashboardUpgrade],
+  ['fullPageDashboard', ownerDashboardUpgrade],
   ['linkedDashboard', ownerDashboardUpgrade],
 ] as const;
 
@@ -203,6 +204,7 @@ describe('SlashPanel Timeline and Dashboard creation access', () => {
       render(<SlashPanelHarness />);
 
       expect(screen.queryByTestId('slash-menu-dashboard')).toBeNull();
+      expect(screen.queryByTestId('slash-menu-fullPageDashboard')).toBeNull();
       expect(screen.queryByTestId('slash-menu-linkedDashboard')).toBeNull();
       // Every other database command is still there.
       expect(screen.getByTestId('slash-menu-grid')).toBeTruthy();

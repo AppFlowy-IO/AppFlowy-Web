@@ -11,7 +11,6 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 import { isDatabaseBlockType } from '@/application/database-block';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
-import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
 import { YjsEditor } from '@/application/slate-yjs';
@@ -569,40 +568,27 @@ export function SlashPanel({
 
       try {
         const name = t('document.plugins.database.newDatabase');
-        const response =
-          layout === ViewLayout.Dashboard && !templateDraft
-            ? await (() => {
-                if (!loadView || !bindViewSync || !deletePage || !createDatabaseView) {
-                  throw new Error('Dashboard creation is not available right now');
-                }
+        const blockId = layout === ViewLayout.Dashboard ? getBlockEntry(editor)?.[0].blockId : undefined;
 
-                return createDatabaseDashboardPageViaGrid({
-                  parentViewId: documentId,
-                  name,
-                  addPage,
-                  loadView,
-                  bindViewSync,
-                  createDatabaseView,
-                  deletePage,
-                  scheduleDeferredCleanup,
-                });
-              })()
-            : await addPage(documentId, { layout, name });
+        if (layout === ViewLayout.Dashboard && !blockId) return;
+        const target = blockId ? captureBlockCreationTarget(editor, blockId) : undefined;
+        const response = await addPage(documentId, { layout, name });
 
+        if (creationOwnerRef.current.documentId !== documentId || creationOwnerRef.current.workspaceId !== workspaceId) return;
         Log.debug('[SlashPanel] {} created inline database', {
           documentId,
           databaseViewId: response.view_id,
           layout,
         });
 
-        turnInto(
-          blockType,
-          createDatabaseNodeData({
-            parentId: documentId,
-            viewIds: [response.view_id],
-            databaseId: response.database_id,
-          })
-        );
+        const data = createDatabaseNodeData({
+          parentId: documentId,
+          viewIds: response.view_ids ?? [response.view_id],
+          databaseId: response.database_id,
+        });
+
+        if (target) target.replace((id) => turnInto(blockType, data, id));
+        else turnInto(blockType, data);
 
         openPageModal?.(response.view_id);
 
@@ -640,16 +626,11 @@ export function SlashPanel({
       }
     },
     [
-      templateDraft,
       addPage,
-      bindViewSync,
-      createDatabaseView,
-      deletePage,
       documentId,
+      workspaceId,
       editor,
       openPageModal,
-      loadView,
-      scheduleDeferredCleanup,
       t,
       turnInto,
     ]
@@ -1578,6 +1559,25 @@ export function SlashPanel({
         aliases: ['dashboard view', 'dash'],
         onClick: () => {
           void createInlineDatabase(ViewLayout.Dashboard);
+        },
+      },
+      {
+        label: `${t('document.slashMenu.name.dashboard', { defaultValue: 'Dashboard' })} – ${t('grid.openPagesIn.fullPage', { defaultValue: 'Full page' })}`,
+        key: 'fullPageDashboard',
+        creationLayout: ViewLayout.Dashboard,
+        disabled: !canCreateDashboard,
+        icon: <DashboardIcon />,
+        group: SlashMenuGroupKey.Database,
+        keywords: ['dashboard', 'full page', 'dashboard full page', 'fpd', 'database'],
+        onClick: async () => {
+          try {
+            await createSubpage(editor, editorContext, {
+              layout: ViewLayout.Dashboard,
+              name: t('document.plugins.database.newDatabase'),
+            });
+          } catch (error) {
+            notify.error((error as Error).message);
+          }
         },
       },
       {

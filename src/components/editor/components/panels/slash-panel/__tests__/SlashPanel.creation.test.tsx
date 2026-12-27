@@ -5,7 +5,8 @@ import { toast } from 'sonner';
 
 import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import type { WorkspaceDatabaseWithViews } from '@/application/services/services.type';
-import { ViewLayout } from '@/application/types';
+import { CustomEditor } from '@/application/slate-yjs/command';
+import { BlockType, ViewLayout } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { DatabaseViewCreationAction } from '@/components/app/hooks/useDatabaseViewCreation';
 import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
@@ -67,9 +68,15 @@ jest.mock('@/components/editor/components/panels/Panels.hooks', () => ({
     closePanel: mockClosePanel,
   }),
 }));
-jest.mock('@/application/slate-yjs/utils/editor', () => ({ getBlockEntry: () => mockBlockEntry }));
+jest.mock('@/application/slate-yjs/utils/editor', () => ({
+  getBlockEntry: () => mockBlockEntry,
+  findSlateEntryByBlockId: () => mockBlockEntry,
+}));
 jest.mock('@/components/editor/utils/block-creation-target', () => ({
-  captureBlockCreationTarget: () => ({ assertCurrent: jest.fn(), replace: jest.fn() }),
+  captureBlockCreationTarget: (_editor: unknown, id: string) => ({
+    assertCurrent: jest.fn(),
+    replace: (insert: (id: string) => void) => insert(id),
+  }),
   captureExistingDatabaseBlock: () => undefined,
 }));
 jest.mock('@/components/editor/components/toolbar/selection-toolbar/utils', () => ({
@@ -162,7 +169,7 @@ describe('slash database view admission', () => {
 
   it.each([
     'grid', 'linkedGrid', 'board', 'linkedKanban', 'calendar', 'linkedCalendar',
-    'timeline', 'linkedTimeline', 'dashboard', 'linkedDashboard', 'list', 'linkedList',
+    'timeline', 'linkedTimeline', 'dashboard', 'fullPageDashboard', 'linkedDashboard', 'list', 'linkedList',
     'databaseGallery', 'linkedGallery', 'feed', 'linkedFeed', 'chart', 'linkedChart',
   ])('preserves the slash text and starts no creation or source picker when %s is cancelled', async (key) => {
     mockAction = { type: 'create' };
@@ -204,7 +211,7 @@ describe('slash database view admission', () => {
     listener.mockRestore();
   });
 
-  it.each(['timeline', 'linkedTimeline', 'dashboard', 'linkedDashboard', 'chart', 'linkedChart'])(
+  it.each(['timeline', 'linkedTimeline', 'dashboard', 'fullPageDashboard', 'linkedDashboard', 'chart', 'linkedChart'])(
     '%s shows a crown and opens checkout without touching the editor',
     (key) => {
       mockSearch = key;
@@ -244,6 +251,34 @@ describe('slash database view admission', () => {
       expect(mockAddPage).not.toHaveBeenCalled();
     }
   );
+
+  it('inserts the new Dashboard and its Grid in a single inline block', async () => {
+    mockSearch = 'dashboard';
+    mockAction = { type: 'create' };
+    mockBlockEntry = [{ blockId: 'slash-block' }, [0]];
+    const text = jest.spyOn(CustomEditor, 'getBlockTextContent').mockReturnValue('');
+    const insert = jest.spyOn(CustomEditor, 'turnToBlock').mockReturnValue('inserted');
+
+    try {
+      mockAddPage.mockResolvedValueOnce({
+        view_id: 'dashboard', view_ids: ['dashboard', 'grid'], database_id: 'database', container_view_id: 'container',
+      });
+      render(<SlashPanel setEmojiPosition={jest.fn()} />);
+      fireEvent.click(screen.getByTestId('slash-menu-dashboard'));
+      await waitFor(() => expect(insert).toHaveBeenCalledWith(mockEditor, 'slash-block', BlockType.DashboardBlock, {
+        parent_id: 'document', database_id: 'database', view_id: 'dashboard', view_ids: ['dashboard', 'grid'],
+      }));
+      expect(mockAddPage).toHaveBeenCalledTimes(1);
+      expect(mockAddPage).toHaveBeenCalledWith('document', {
+        layout: ViewLayout.Dashboard, name: 'document.plugins.database.newDatabase',
+      });
+      expect(mockCreateDatabaseView).not.toHaveBeenCalled();
+    } finally {
+      mockBlockEntry = undefined;
+      insert.mockRestore();
+      text.mockRestore();
+    }
+  });
 
   it('creates an allowed Chart once after removing the slash command', async () => {
     mockSearch = 'chart';

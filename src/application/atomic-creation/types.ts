@@ -1,4 +1,4 @@
-import type { DatabaseViewLayout, ViewIcon } from '@/application/types';
+import type { DatabaseViewLayout, ViewIcon, ViewLayout } from '@/application/types';
 
 /** These layouts are DatabaseLayout values, not the Folder ViewLayout values. */
 export type CreationViewPosition = { kind: 'start' | 'end' } | { kind: 'index'; index: number } | { kind: 'after'; view_id: string };
@@ -32,6 +32,15 @@ export interface CreateDefaultDocumentPageRequest extends PagePresentation {
 export interface CreateDefaultDatabasePageRequest extends PagePresentation {
   container_id: string;
   database: DefaultDatabaseOptions;
+}
+export interface CreateDatabasePageRequest extends Omit<PagePresentation, 'schema_version'> {
+  container_id: string;
+  database_id: string;
+  primary_view_id: string;
+  is_embedded: boolean;
+  views: { view_id: string; name: string; layout: ViewLayout }[];
+  database: string;
+  rows: { row_id: string; collab: string }[];
 }
 export interface CreateDefaultDatabaseViewRequest {
   schema_version: 'v1';
@@ -97,12 +106,14 @@ export interface PublishRowDocumentResult {
 export interface AtomicCreationRequests {
   document: CreateDefaultDocumentPageRequest;
   database: CreateDefaultDatabasePageRequest;
+  'database-page': CreateDatabasePageRequest;
   'database-view': CreateDefaultDatabaseViewRequest;
   'row-document': PublishRowDocumentRequest;
 }
 export interface AtomicCreationResults {
   document: AtomicPageResult;
   database: AtomicPageResult;
+  'database-page': AtomicPageResult;
   'database-view': CreateDatabaseViewResult;
   'row-document': PublishRowDocumentResult;
 }
