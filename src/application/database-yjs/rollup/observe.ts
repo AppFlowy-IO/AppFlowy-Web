@@ -7,7 +7,7 @@ import {
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
 import { YDoc, YjsEditorKey } from '@/application/types';
 
-import { inspectRollupCell, invalidateRollupCell, RollupComputeContext } from './cache';
+import { invalidateRollupCell, readRollupSources, RollupComputeContext } from './cache';
 import { retainRollupSource } from './source-sync';
 
 const RETRY_MS = 250;
@@ -111,7 +111,7 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
 
         controller.signal.addEventListener('abort', abortPass);
         try {
-          missing = await inspectRollupCell(
+          missing = await readRollupSources(
             observedContext,
             {
               signal: pass.signal,

@@ -29,15 +29,10 @@ interface Target {
   schema: FormulaFieldSchema[];
   membership: ReadonlySet<string> | null;
   primary?: FormulaFieldSchema;
-  /** Null for a page that is left out, undefined for one that is still on its way. */
-  rows: Map<string, YDatabaseRow | null | undefined>;
+  rows: Map<string, YDatabaseRow | undefined>;
 }
 
 interface PageInputs extends RelatedRowLoaders {
-  /** Gets a related database from somebody who opened it already. By default it is loaded. */
-  openDatabase?: (databaseId: string) => YDoc | null | Promise<YDoc | null>;
-  /** Whether a document without content is still waited for. By default it always is. */
-  awaits?: (doc: YDoc) => boolean;
   observe?: (doc: YDoc) => void;
   observeRow?: (doc: YDoc, schema: FormulaFieldSchema[], names: ReadonlySet<string> | undefined) => void;
   onSchemasReady?: (getRelatedSchema: NonNullable<ReadFieldValueContext['getRelatedSchema']>) => void;
@@ -91,8 +86,6 @@ export async function resolveFormulaPages(
 ): Promise<ReadFieldValueContext> {
   const {
     signal,
-    openDatabase,
-    awaits,
     observe,
     observeRow,
     onSchemasReady,
@@ -104,17 +97,12 @@ export async function resolveFormulaPages(
   } = inputs;
   const targets = new Map<string, Target | undefined>();
   const rollups = new Map<YDatabaseRow, Map<string, RollupCellValue>>();
-  const loadDatabase = async (id: string) => {
-    const viewId = await loaders.getViewIdFromDatabaseId?.(id);
-
-    return viewId
-      ? loaders.loadView?.(viewId, false, false, { databaseId: id, databaseMetadataOnly: true, signal })
-      : null;
-  };
-
   const loadTarget = async (id: string) => {
     throwIfAborted(signal);
-    const doc = await (openDatabase ?? loadDatabase)(id);
+    const viewId = await loaders.getViewIdFromDatabaseId?.(id);
+    const doc = viewId
+      ? await loaders.loadView?.(viewId, false, false, { databaseId: id, databaseMetadataOnly: true, signal })
+      : null;
 
     throwIfAborted(signal);
     targets.set(id, undefined);
@@ -128,7 +116,6 @@ export async function resolveFormulaPages(
 
     if (!doc || !database || !fields || (database.get(K.id) && database.get(K.id) !== id)) {
       if (strict) throw new Error(`Related database ${id} could not be loaded for formula conversion`);
-      if (doc && !database) awaits?.(doc);
       return;
     }
 
@@ -241,7 +228,7 @@ export async function resolveFormulaPages(
 
     if (!row || (row.get(K.id) && row.get(K.id) !== rowId) || (databaseId && databaseId !== id)) {
       if (strict) throw new Error(`Related row ${rowId} could not be loaded for formula conversion`);
-      target.rows.set(rowId, doc && !row && awaits?.(doc) === false ? null : undefined);
+      target.rows.set(rowId, undefined);
       return;
     }
 

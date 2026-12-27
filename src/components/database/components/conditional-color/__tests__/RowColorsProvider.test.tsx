@@ -13,7 +13,7 @@ import {
   VIEW_ID,
   viewIn,
 } from '@/application/database-yjs/__tests__/database-documents';
-import { formula, link, NAME, openTab, relation } from '@/application/database-yjs/__tests__/open-views';
+import { formula, link, NAME, openTab, relation, rollup } from '@/application/database-yjs/__tests__/open-views';
 import { forgetMissingRouteForTests } from '@/application/database-yjs/conditional-color/row-color-store';
 import { fieldsOf } from '@/application/database-yjs/conditional-color/view-parts';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
@@ -142,6 +142,7 @@ describe('the color for a value from related pages', () => {
     cells: {
       name: { field_type: FieldType.RichText, data: data === 'No' ? 'Paint' : 'Clean' },
       target: { field_type: FieldType.Checkbox, data },
+      hours: { field_type: FieldType.Number, data: '3' },
     },
   });
   let project: YDoc;
@@ -236,9 +237,11 @@ describe('the color for a value from related pages', () => {
     invalidateRelationCacheAfterRestore();
     shown = { color: [], value: [] };
     tasks = databaseDoc({
+      id: TASKS,
       fields: {
         name: { id: 'name', ty: FieldType.RichText, is_primary: true, type_option: {} },
         target: { id: 'target', ty: FieldType.Checkbox, type_option: {} },
+        hours: { id: 'hours', ty: FieldType.Number, type_option: {} },
       },
     });
     viewIn(tasks).set(YjsDatabaseKey.row_orders, Y.Array.from(TASK_IDS.map((id) => ({ id, height: 36 }))) as never);
@@ -278,20 +281,42 @@ describe('the color for a value from related pages', () => {
     expect(shown.color).toEqual(['none', 'Red']);
   });
 
-  it('does not wait forever for a page that never comes', async () => {
-    const opened = Date.now();
+  it.each<[string, () => YDoc]>([
+    [
+      'a page',
+      () => {
+        const page = new Y.Doc() as YDoc;
 
-    taskDocs.set(TASK_IDS[1], new Y.Doc() as YDoc);
-    // While the page opens, the database takes a moment.
-    loadView.mockImplementation(async () => {
-      if (Date.now() - opened < 1_000) await later(1_000);
-      return tasks;
-    });
+        taskDocs.set(TASK_IDS[1], page);
+        return page;
+      },
+    ],
+    [
+      'the related database',
+      () => {
+        const database = new Y.Doc() as YDoc;
+
+        loadView.mockImplementation(async () => database);
+        return database;
+      },
+    ],
+  ])('does not wait forever for the content of %s', async (_, takeAway) => {
+    const content = { [TASK_IDS[1]]: rowDoc(task('No')), database: tasks };
+    const empty = takeAway();
+
     show();
-    await pass(29_000);
+    await pass(39_000, 1_000);
     expect(shown.color).toEqual(['none']);
-    await pass(3_000);
+    await pass(3_000, 1_000);
     expect(shown.color).toEqual(['none', 'Green']);
+    // The page still shows no number, because it would be wrong. When the content comes, it is right.
+    expect(shown.value).toEqual(['blank']);
+    const source = taskDocs.get(TASK_IDS[1]) === empty ? content[TASK_IDS[1]] : content.database;
+
+    act(() => Y.applyUpdate(empty, Y.encodeStateAsUpdate(source)));
+    await pass(3_000, 1_000);
+    expect(shown.value).toEqual(['blank', '1']);
+    expect(shown.color).toEqual(['none', 'Green', 'Red']);
   });
 
   it('comes later if the related database cannot be reached at first', async () => {
@@ -325,7 +350,7 @@ describe('the color for a value from related pages', () => {
     expect(shown.color).toEqual(['none', 'Red']);
   });
 
-  it('is asked for less and less often while the related database cannot be reached', async () => {
+  it('is asked for every half a minute at most while the related database cannot be reached', async () => {
     const reads: number[] = [];
     const start = Date.now();
 
@@ -336,9 +361,9 @@ describe('the color for a value from related pages', () => {
       throw CONNECTION_LOST;
     });
     show();
-    await pass(45 * 60_000, 30_000);
-    // After 2 seconds, 4, 8 and so on, and then every ten minutes.
-    expect(reads).toEqual([0, 2, 6, 14, 30, 62, 126, 254, 510, 1_022, 1_622, 2_222]);
+    await pass(290_000, 10_000);
+    // After 2 seconds, 4, 8 and 16 at first.
+    expect(reads).toEqual([0, 2, 6, 14, 30, 60, 90, 120, 150, 180, 210, 240, 270]);
   });
 
   it('is asked for by one request for all rows while the related database cannot be reached', async () => {
@@ -440,6 +465,135 @@ describe('the color for a value from related pages', () => {
     // The lookups that are still waiting would keep the next test waiting as well.
     unmount();
     await pass(100_000, 1_000);
+  });
+
+  describe('that a formula reads', () => {
+    const HOURS = 'prop("tasks").last().prop("hours")';
+    const requests = () => mockAsk.mock.calls.map(([body]) => JSON.parse(body) as RowColorsRequest);
+
+    beforeEach(() => {
+      projects = projectsWith(HOURS);
+    });
+
+    it('comes with the value, and the server hears what the formula returns', async () => {
+      loadView.mockImplementation(async () => {
+        await later(1_000);
+        return tasks;
+      });
+      show();
+      await pass(900);
+      expect(requests().map((request) => request.formula_types)).toEqual([undefined]);
+      expect(shown.color).toEqual(['none']);
+      await pass(2_000);
+      expect(requests().slice(-1)).toEqual([
+        expect.objectContaining({
+          formula_types: { formula: FieldType.Number },
+          computed: { [DONE]: { formula: { type: 'number', number: 3, text: '3' } } },
+        }),
+      ]);
+      expect(shown.color).toEqual(['none', 'Red']);
+      const asked = requests().length;
+
+      await pass(5_000);
+      expect(requests()).toHaveLength(asked);
+    });
+
+    it('is asked for once if the related database is open already', async () => {
+      const { unmount } = show();
+
+      await pass(2_000);
+      unmount();
+      mockAsk.mockClear();
+      projects = projectsWith(HOURS);
+      project = projectDoc(DONE);
+      show();
+      await pass(2_000);
+      expect(requests().filter((request) => request.computed)).toEqual([
+        expect.objectContaining({ formula_types: { formula: FieldType.Number } }),
+      ]);
+    });
+
+    it('is that of the value on the page if nobody may open what the formula does not need', async () => {
+      projects = projectsWith(`if(prop("done"), 1, ${HOURS})`);
+      loadView.mockRejectedValue(serverError(ERROR_CODE.NOT_HAS_PERMISSION));
+      show();
+      await pass(39_000, 1_000);
+      expect(shown.color).toEqual(['none']);
+      await pass(3_000, 1_000);
+      expect(shown.color).toEqual(['none', 'Red']);
+      expect(requests().slice(-1)[0].computed).toEqual({
+        [DONE]: { formula: { type: 'number', number: 1, text: '1' } },
+      });
+    });
+
+    it('waits for the content of a page', async () => {
+      const late = new Y.Doc() as YDoc;
+
+      taskDocs.set(TASK_IDS[1], late);
+      show();
+      await pass(30_000, 1_000);
+      expect(shown.color).toEqual(['none']);
+      act(() => Y.applyUpdate(late, Y.encodeStateAsUpdate(rowDoc(task('No')))));
+      await pass(1_000);
+      expect(shown.color).toEqual(['none', 'Red']);
+    });
+
+    it.each<[string, () => void]>([
+      ['of pages that nobody may open', () => loadView.mockRejectedValue(serverError(ERROR_CODE.NOT_HAS_PERMISSION))],
+      ['of a page that never comes', () => void taskDocs.set(TASK_IDS[1], new Y.Doc() as YDoc)],
+    ])('does not wait forever for the content %s', async (_, takeAway) => {
+      takeAway();
+      show();
+      await pass(39_000, 1_000);
+      expect(shown.color).toEqual(['none']);
+      await pass(3_000, 1_000);
+      expect(shown.color).toEqual(['none', 'Green']);
+      // It is still welcome.
+      loadView.mockImplementation(async () => tasks);
+      act(() => {
+        const page = taskDocs.get(TASK_IDS[1])!;
+
+        if (!rowIn(page)) Y.applyUpdate(page, Y.encodeStateAsUpdate(rowDoc(task('No'))));
+      });
+      await pass(31_000, 1_000);
+      expect(shown.color).toEqual(['none', 'Green', 'Red']);
+    });
+
+    it('comes as well if the formula is in the related pages, and a rollup lists what it returns', async () => {
+      const [taskId] = TASK_IDS;
+      const tab = openTab({
+        projects: {
+          fields: [relation('tasks'), rollup('hours', 'tasks', 'first', { show_as: RollupDisplayMode.OriginalList })],
+          rows: { [DONE]: { tasks: link(taskId) } },
+        },
+        tasks: {
+          fields: [NAME, relation('steps'), formula('first', 'prop("steps").first().prop("effort")')],
+          rows: { [taskId]: { steps: link('step') } },
+        },
+        steps: {
+          fields: [NAME, { id: 'effort', ty: FieldType.Number, type_option: {} } as typeof NAME],
+          rows: { step: { effort: { field_type: FieldType.Number, data: '3' } } },
+        },
+      });
+
+      tab.open('projects', {
+        settings: { newer: 'hours' },
+        children: (
+          <RowColorsProvider>
+            <Row id={DONE} />
+          </RowColorsProvider>
+        ),
+      });
+      await pass(3_000);
+      const [last] = requests().slice(-1);
+
+      expect(last.rollup_targets?.hours).toMatchObject({ id: 'first', ty: FieldType.Number });
+      expect(last.computed?.[DONE].hours).toEqual({
+        type: 'related',
+        rows: [{ id: taskId, cells: { first: { field_type: FieldType.Number, data: '3' } } }],
+        text: '3',
+      });
+    });
   });
 
   it('is right at once although the names of a closed page were still being looked up', async () => {

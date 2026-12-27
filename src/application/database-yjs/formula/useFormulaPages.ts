@@ -7,19 +7,10 @@ import {
   ReadFieldValueContext,
 } from '@/application/database-yjs/fields/formula';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
-import {
-  addReader,
-  MissingDatabase,
-  OpenDatabase,
-  openRelatedDatabaseToObserve,
-  peekRelatedDatabase,
-  waitForRelatedDatabase,
-} from '@/application/database-yjs/related-databases';
 import { useDatabaseDependencyRestoreRevision } from '@/application/database-yjs/restore-dependencies';
-import { evaluateObservedRollupCell } from '@/application/database-yjs/rollup/cache';
+import { inspectRollupCell } from '@/application/database-yjs/rollup/cache';
 import { retainRollupSource } from '@/application/database-yjs/rollup/source-sync';
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
-import { pauseOrOnline } from '@/application/database-yjs/try-again';
 import { YDatabaseRow, YDoc, YjsEditorKey as E } from '@/application/types';
 import { throwIfAborted } from '@/application/utils/shared-request';
 
@@ -34,28 +25,16 @@ interface Snapshot {
   context: ReadFieldValueContext;
   people: boolean;
   clock: boolean;
-  /** A database that the formula needs is gone, or this person may not read it. */
-  isUnavailable?: boolean;
+  /** The related pages are not known yet, or cannot be read. */
+  isPending?: boolean;
 }
 
 const EMPTY: Snapshot = { context: {}, people: false, clock: false };
 // Override the legacy title lookup in filter and footer contexts while a
 // linked schema is loading or its permissions are being rechecked.
-const PENDING: Snapshot = { ...EMPTY, context: { getRelatedRowTitle: () => undefined } };
-
-const FIRST_RETRY_MS = 500;
-const LONGEST_RETRY_MS = 30_000;
+const PENDING: Snapshot = { ...EMPTY, context: { getRelatedRowTitle: () => undefined }, isPending: true };
 
 const destroyed = new WeakSet<YDoc>();
-
-class MissingDatabaseError extends Error {
-  constructor(
-    readonly databaseId: string,
-    readonly reason: MissingDatabase['reason']
-  ) {
-    super('Related database is not available yet');
-  }
-}
 
 /**
  * Subscribe to the actual documents read by a formula. Cells and the editor
@@ -126,16 +105,14 @@ export function useFormulaPages(
     const subscriptions = new Map<YDoc, () => void>();
     const rowFilters = new Map<YDoc, ReturnType<typeof rowChanges>>();
     const sourceChanges = rowChanges(new Set(references.relations.map(({ id }) => id)));
-    const databases = new Map<string, OpenDatabase>();
+    const views = new Map<string, YDoc>();
     const rows = new Map<string, YDoc>();
-    const loaders = { loadView, createRow, getViewIdFromDatabaseId };
-    const leave = addReader(loaders);
-
+    const viewIds = new Map<string, string>();
     let disposed = false;
     let scheduled = false;
     let active: AbortController | undefined;
-    let stopWaiting: () => void = () => undefined;
-    let backoff = FIRST_RETRY_MS;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let backoff = 500;
     let forgetTypes: (() => void) | undefined;
     let publishSchema = preview;
 
@@ -143,29 +120,13 @@ export function useFormulaPages(
       if (disposed || scheduled) return;
       scheduled = true;
       active?.abort();
-      stopWaiting();
+      clearTimeout(retry);
       // Yjs delivers several notifications per transaction. Read the final
       // membership and schema once all observers have run.
       queueMicrotask(() => {
         scheduled = false;
         if (!disposed) void read();
       });
-    };
-
-    /** One loop tries again for everybody who needs the same database. Pages are tried again here. */
-    const tryAgain = (error: unknown) => {
-      if (error instanceof MissingDatabaseError) {
-        stopWaiting = waitForRelatedDatabase(error.databaseId, loaders, refresh, refresh);
-        return;
-      }
-
-      const pause = new AbortController();
-
-      stopWaiting = () => pause.abort();
-      void pauseOrOnline(backoff, pause.signal).then(() => {
-        if (!pause.signal.aborted) refresh();
-      });
-      backoff = Math.min(LONGEST_RETRY_MS, backoff * 2);
     };
 
     const prune = (keep: Set<YDoc>) => {
@@ -175,8 +136,8 @@ export function useFormulaPages(
         rowFilters.delete(doc);
         subscriptions.delete(doc);
       });
-      databases.forEach(({ doc }, key) => {
-        if (!keep.has(doc)) databases.delete(key);
+      views.forEach((doc, key) => {
+        if (!keep.has(doc)) views.delete(key);
       });
       rows.forEach((doc, key) => {
         if (!keep.has(doc)) rows.delete(key);
@@ -187,6 +148,7 @@ export function useFormulaPages(
       publishSchema = preview;
       forgetTypes?.();
       setSnapshot({ scope, value: PENDING });
+      viewIds.clear();
       prune(new Set());
       refresh();
     };
@@ -238,32 +200,6 @@ export function useFormulaPages(
         value.clock = true;
       };
 
-      /** Null for a database that this person may not read. */
-      const openDatabase = async (id: string): Promise<OpenDatabase | null> => {
-        const known = databases.get(id) ?? peekRelatedDatabase(id, loaders);
-
-        if (known && !known.doc) throw new MissingDatabaseError(id, known.reason);
-        const viewId = databases.get(id)?.viewId ?? (await getViewIdFromDatabaseId?.(id)) ?? null;
-
-        throwIfAborted(signal);
-        if (viewId && !(await access.canRead(viewId, id, scope.loadViewMeta))) {
-          value.isUnavailable = true;
-          return null;
-        }
-
-        throwIfAborted(signal);
-        const database =
-          databases.get(id) ??
-          (await openRelatedDatabaseToObserve(id, { ...loaders, getViewIdFromDatabaseId: async () => viewId }));
-
-        throwIfAborted(signal);
-        if (!database.doc) throw new MissingDatabaseError(id, database.reason);
-        if (destroyed.has(database.doc)) throw new Error('Related database is not available yet');
-        databases.set(id, database);
-        observe(database.doc, true);
-        return database;
-      };
-
       try {
         const inputs: YDatabaseRow[] = [];
 
@@ -276,7 +212,14 @@ export function useFormulaPages(
 
         value.context = await resolveFormulaPages(references, inputs, {
           workspaceId,
-          openDatabase: async (id) => (await openDatabase(id))?.doc ?? null,
+          getViewIdFromDatabaseId: async (id) => {
+            const viewId = viewIds.get(id) ?? (await getViewIdFromDatabaseId?.(id));
+
+            throwIfAborted(signal);
+            if (!viewId && getViewIdFromDatabaseId) throw new Error('Related view is not available yet');
+            if (viewId) viewIds.set(id, viewId);
+            return viewId ?? null;
+          },
           signal,
           observe,
           observeRow: (doc, schema, names) => {
@@ -301,6 +244,24 @@ export function useFormulaPages(
             : undefined,
           usesPeople,
           usesClock,
+          loadView: async (viewId, sub, awareness, options) => {
+            const id = options?.databaseId ?? viewId;
+
+            if (!(await access.canRead(viewId, id, scope.loadViewMeta))) return null;
+            throwIfAborted(signal);
+            const doc = views.get(id) ?? (await loadView?.(viewId, sub, awareness, { ...options, signal }));
+
+            throwIfAborted(signal);
+            if (!doc || destroyed.has(doc)) {
+              viewIds.delete(id);
+              if (loadView) throw new Error('Related database is not available yet');
+              return null;
+            }
+
+            views.set(id, doc);
+            observe(doc, true);
+            return doc;
+          },
           createRow: createRow
             ? async (key) => {
                 const doc = rows.get(key) ?? (await createRow(key));
@@ -313,7 +274,7 @@ export function useFormulaPages(
               }
             : undefined,
           computeRollup: (target) =>
-            evaluateObservedRollupCell(
+            inspectRollupCell(
               { ...target, isRowDenied },
               {
                 path: new Set(),
@@ -322,8 +283,7 @@ export function useFormulaPages(
                 observe,
                 usesPeople,
                 usesClock,
-              },
-              async (id) => (await openDatabase(id)) ?? { doc: null, reason: 'source' }
+              }
             ),
         });
 
@@ -332,17 +292,16 @@ export function useFormulaPages(
         forgetTypes?.();
         forgetTypes = rememberFormulaTypes(references, value.context);
         setSnapshot({ scope, value });
-        backoff = FIRST_RETRY_MS;
-      } catch (error) {
+        backoff = 500;
+      } catch {
         if (signal.aborted) return;
         // Never retain a result from a target we can no longer read.
         active?.abort();
         prune(used);
         forgetTypes?.();
-        const isUnavailable = error instanceof MissingDatabaseError && error.reason === 'source';
-
-        setSnapshot({ scope, value: isUnavailable ? { ...pending, isUnavailable } : pending });
-        tryAgain(error);
+        setSnapshot({ scope, value: pending });
+        retry = setTimeout(refresh, backoff);
+        backoff = Math.min(30000, backoff * 2);
       }
     };
 
@@ -358,8 +317,7 @@ export function useFormulaPages(
     return () => {
       disposed = true;
       active?.abort();
-      stopWaiting();
-      leave();
+      clearTimeout(retry);
       syncRows.current = undefined;
       forgetTypes?.();
       prune(new Set());

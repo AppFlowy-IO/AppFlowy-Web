@@ -9,7 +9,6 @@ import { FieldType } from '@/application/database-yjs/database.type';
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { sameLayoutValue } from '@/application/database-yjs/layout-codec';
 import { RelatedLoaders } from '@/application/database-yjs/related-databases';
-import { loadRollupTarget } from '@/application/database-yjs/rollup/target';
 import { pauseOrOnline } from '@/application/database-yjs/try-again';
 import { writeValues } from '@/application/database-yjs/value-writes';
 import {
@@ -30,6 +29,7 @@ import { Log } from '@/utils/log';
 
 import { nextStepAfter, retryPauseMs } from './request-failure';
 import { fieldTypeOf, namedFieldIds, settingsQuestion } from './request-parts';
+import { RelatedValueTypes } from './value-type';
 import { dataSectionOf, DeepEvent, fieldsOf, touchesQuestion, viewOf, watchRollupTargets } from './view-parts';
 
 import type * as Y from 'yjs';
@@ -37,8 +37,8 @@ import type * as Y from 'yjs';
 /** How long changes of the document are collected before the server is asked about them. */
 const COLLECT_MS = 100;
 
-/** How long a question waits for the properties that rollups collect. What is found later leads to another one. */
-const TARGETS_MS = 2_000;
+/** How long a question waits for what rollups and formulas give. What is found later leads to another one. */
+const VALUE_TYPES_MS = 2_000;
 
 /** How often the same is asked while the server is busy or cannot be reached. */
 const MAX_ATTEMPTS = 4;
@@ -161,9 +161,16 @@ export class ColorSettingsStore {
   /** The places where the settings are open. */
   private readonly openings = new Set<{ loaders: RelatedLoaders }>();
   private stopWatchingTargets: (() => void) | undefined;
+  private readonly valueTypes: RelatedValueTypes;
+  /** Ends when these are known for what the settings name. */
+  private loadingTypes: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly doc: YDoc, private readonly viewId: string) {}
+  constructor(private readonly doc: YDoc, private readonly viewId: string) {
+    this.valueTypes = new RelatedValueTypes(doc, () => {
+      if (this.openings.size > 0) this.lookSoon();
+    });
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -194,10 +201,11 @@ export class ColorSettingsStore {
       clearTimeout(this.timer);
       this.timer = undefined;
       this.description?.abort();
+      if (!this.isBusy) this.valueTypes.stop();
     };
   }
 
-  /** Sends what somebody did. `loaders` load the related database of a rollup that was chosen. */
+  /** Sends what somebody did. `loaders` load the related databases of a rollup or formula that was chosen. */
   edit(edit: ColorSettingsEdit, loaders: RelatedLoaders): Promise<EditOutcome> {
     return new Promise((finish) => {
       const last = this.waiting[this.waiting.length - 1];
@@ -241,11 +249,17 @@ export class ColorSettingsStore {
 
   private look = () => {
     const fields = fieldsOf(this.doc);
+    const view = viewOf(this.doc, this.viewId);
     const rollups = [...(fields?.keys() ?? [])].filter((id) => this.isRollup(id));
+    const [opening] = this.openings;
 
     this.timer = undefined;
     this.stopWatchingTargets?.();
     this.stopWatchingTargets = watchRollupTargets(fields, rollups, this.lookSoon);
+    if (fields && view && opening) {
+      this.loadingTypes = this.valueTypes.load(namedFieldIds(view, fields), opening.loaders);
+    }
+
     void this.run();
   };
 
@@ -270,7 +284,7 @@ export class ColorSettingsStore {
     const fields = fieldsOf(this.doc);
     const view = viewOf(this.doc, this.viewId);
 
-    return fields && view && settingsQuestion(view, fields);
+    return fields && view && settingsQuestion(view, fields, this.valueTypes.known);
   }
 
   private hasToAsk(): boolean {
@@ -291,6 +305,8 @@ export class ColorSettingsStore {
       this.fail(error);
     } finally {
       this.isBusy = false;
+      // The settings can have been closed in the meantime.
+      if (this.openings.size === 0) this.valueTypes.stop();
     }
   }
 
@@ -305,7 +321,7 @@ export class ColorSettingsStore {
     const { signal } = (this.description = new AbortController());
 
     try {
-      await this.loadTargets(signal);
+      await this.waitForTypes(signal);
       const { answer, question } = await this.ask(undefined, signal);
 
       this.use(answer, question);
@@ -322,7 +338,7 @@ export class ColorSettingsStore {
     waiting.isSent = true;
 
     try {
-      if ('field_id' in edit) await this.loadTarget(edit.field_id, loaders);
+      if ('field_id' in edit) await this.valueTypes.load([edit.field_id], loaders);
       const { answer, question } = await this.ask(edit);
 
       this.waiting.shift();
@@ -377,26 +393,14 @@ export class ColorSettingsStore {
     }
   }
 
-  private async loadTarget(rollupId: string, loaders: RelatedLoaders) {
-    const fields = fieldsOf(this.doc);
-    const rollup = fields?.get(rollupId);
-
-    if (fields && rollup && this.isRollup(rollupId)) await loadRollupTarget(rollup, fields, loaders);
-  }
-
-  /** Loads what the rollups collect that the settings name, but not for long. */
-  private async loadTargets(signal: AbortSignal) {
-    const fields = fieldsOf(this.doc);
-    const view = viewOf(this.doc, this.viewId);
-    const [opening] = this.openings;
+  /** Waits for what the rollups and formulas give that the settings name, but not for long. */
+  private async waitForTypes(signal: AbortSignal) {
     const isDone = new AbortController();
+    const finish = () => isDone.abort();
 
-    if (!fields || !view || !opening) return;
-    signal.addEventListener('abort', () => isDone.abort());
-    void Promise.allSettled(namedFieldIds(view, fields).map((id) => this.loadTarget(id, opening.loaders))).then(() =>
-      isDone.abort()
-    );
-    await pauseOrOnline(TARGETS_MS, isDone.signal);
+    signal.addEventListener('abort', finish);
+    void this.loadingTypes.then(finish);
+    await pauseOrOnline(VALUE_TYPES_MS, isDone.signal);
     if (signal.aborted) throw new Error('Something else is asked first');
   }
 }

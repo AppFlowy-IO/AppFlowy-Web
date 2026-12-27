@@ -200,10 +200,10 @@ export function useFormulaReadContext({
 }): {
   context: ReadFieldValueContext;
   revision: string;
-  /** Names or rollups that the formula reads are still on their way. */
+  /** Names, rollups or related pages that the formula reads are still on their way. */
   isWaiting: boolean;
-  /** Pages that the formula follows cannot be read, now or later. */
-  isUnavailable: boolean;
+  /** Only related pages are missing, which may never come. */
+  isPending: boolean;
 } {
   const database = useDatabase();
   const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId } = useDatabaseContext();
@@ -372,11 +372,11 @@ export function useFormulaReadContext({
     [history, rowId, row, database, databaseDoc, rowMap, members, hasRelations, hasRollups, rollupValues, pages]
   );
 
+  const rollupsRead = history ? [] : references.rollups.map(({ id }) => rollupValues[id]);
+  const lacksConnection = rollupsRead.some((value) => value?.unavailable === 'connection');
+  const isPending = !lacksConnection && (Boolean(pages.isPending) || rollupsRead.some((value) => value?.pending));
   const isWaiting =
-    !history &&
-    (loading ||
-      titleStore.isLoading() ||
-      references.rollups.some((entry) => !isRollupValueReady(rollupValues[entry.id])));
+    isPending || (!history && (loading || titleStore.isLoading() || !rollupsRead.every(isRollupValueReady)));
 
-  return { context, revision: `${clock}:${titles}`, isWaiting, isUnavailable: Boolean(pages.isUnavailable) };
+  return { context, revision: `${clock}:${titles}`, isWaiting, isPending };
 }

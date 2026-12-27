@@ -65,6 +65,8 @@ import type { RollupSourceSync } from './source-sync';
 
 export type RollupFilterCell = {
   data: unknown;
+  /** What a formula returned, if that is a number. `data` has percent units if the page shows it in percent. */
+  rawNumeric?: number;
   text: string;
   date?: DateTimeCell;
   /** The related page that the value comes from. */
@@ -73,7 +75,7 @@ export type RollupFilterCell = {
 };
 
 export type RollupCellValue = {
-  /** Something that the value needs is still on its way. There is no value yet, because a part of it would be wrong. */
+  /** An observed source is still hydrating. Its aggregate is not an empty value. */
   pending?: boolean;
   error?: string;
   value: string;
@@ -85,9 +87,10 @@ export type RollupCellValue = {
   listItems?: RollupListItem[];
   targetFieldType?: FieldType;
   /**
-   * Why there is no value although nothing is being computed any more: the
-   * rollup has no relation or property to collect, or its related database
-   * cannot be opened, or cannot be reached at the moment.
+   * What is missing although nothing is being computed any more: the rollup
+   * has no relation or property to collect, or its related database cannot be
+   * opened, or a database cannot be reached at the moment. Then the value is
+   * the one without it. An empty value without a reason is still to come.
    */
   unavailable?: 'settings' | 'source' | 'connection';
 };
@@ -125,7 +128,6 @@ export type RollupComputeContext = RollupSourceSync &
   RelatedLoaders & {
     workspaceId?: string;
     requireLoadedSources?: boolean;
-    /** Tells whether somebody lost access to a related page. */
     isRowDenied?: (databaseId: string, rowId: string) => boolean;
     baseDoc: YDoc;
     database: YDatabase;
@@ -139,12 +141,6 @@ const ROLLUP_CACHE_TTL_MS = 5_000;
 const ROLLUP_CACHE_PRUNE_INTERVAL_MS = 2_000;
 const ROLLUP_CACHE_MAX = 5_000;
 const ROLLUP_MAX_CONCURRENCY = 4;
-/**
- * How long a value is pending because of a related page whose content does not come. A pending value is
- * read again after 2, 6, 14 and 30 seconds. By the last of them the time has to be over, or the value
- * would be pending for another half a minute.
- */
-const RELATED_ROW_WAIT_MS = 25_000;
 
 const semaphore = new Semaphore(ROLLUP_MAX_CONCURRENCY);
 const cache = new Map<string, RollupCacheEntry>();
@@ -153,10 +149,8 @@ const inflight = new Map<string, Promise<RollupCellValue | undefined>>();
 const generations = new Map<string, number>();
 const shownCells = new Map<string, ShownCell>();
 const globalListeners = new Set<() => void>();
-/** When documents were first found without content. */
-const emptySince = new WeakMap<YDoc, number>();
-/** Shown cells that wait for pages. Usually an observer tells when they come, but not that they never do. */
-const unfinishedCells = new Reminders((cellIds) => cellIds.forEach(readAgain));
+/** Shown cells that could not be read. Nothing tells when that is possible. */
+const failedCells = new Reminders((cellIds) => cellIds.forEach(readAgain));
 let lastPruneAt = 0;
 
 function getGeneration(cellId: string) {
@@ -210,7 +204,7 @@ export function subscribeRollupCache(cb: () => void, loaders: RelatedLoaders = {
 function stopWaiting(cellId: string, cell: ShownCell) {
   cell.waits.forEach((stop) => stop());
   cell.waits.clear();
-  unfinishedCells.delete(cellId);
+  failedCells.delete(cellId);
 }
 
 /** Reads a cell for one of those who show it, if it takes a new read. */
@@ -332,25 +326,26 @@ type RelationTargetResolver = {
   primaryField: YDatabaseField;
 };
 
-/** What it takes to name linked pages. Null if they have no names, and undefined while those may still come. */
 function createRelationTargetResolver(
   targetField: YDatabaseField,
-  session: RunningSession
-): RelationTargetResolver | null | undefined {
+  session: RunningSession,
+  onConnectionLost: () => void
+): RelationTargetResolver | null {
   const targetRelationOption = parseRelationTypeOption(targetField);
 
   if (!targetRelationOption?.database_id) return null;
 
   const related = session.relatedDatabase(targetRelationOption.database_id);
 
-  if (!related.doc) return related.reason === 'connection' ? undefined : null;
+  if (!related.doc) {
+    if (related.reason === 'connection') onConnectionLost();
+    return null;
+  }
 
   const { doc, viewId } = related;
-
-  session.observe?.(doc);
   const database = doc.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database) as YDatabase | undefined;
 
-  if (!database) return session.awaits(doc) ? undefined : null;
+  if (!database) return null;
 
   const primaryFieldId = getPrimaryFieldId(database);
 
@@ -363,43 +358,31 @@ function createRelationTargetResolver(
   return { doc, viewId, primaryFieldId, primaryField };
 }
 
-/** Whether the content of a document may still come, because it was asked for just now. */
-function isOnItsWay(doc: YDoc): boolean {
-  const since = emptySince.get(doc) ?? Date.now();
-
-  emptySince.set(doc, since);
-  return Date.now() - since < RELATED_ROW_WAIT_MS;
-}
-
-/** Whether a page without content is still waited for. One that its database does not list was deleted. */
-function awaitsPage(page: YDoc, rowId: RowId, databaseDoc: YDoc, session: RunningSession): boolean {
-  return readRelationMembership(databaseDoc)?.has(rowId) !== false && session.awaits(page);
-}
-
 /**
  * Row ids that no longer resolve are dropped rather than shown raw, matching how
- * a Relation cell renders. Undefined while the content of a page is still on its way.
+ * a Relation cell renders. `onEmptyRow` is told an observed shell, which is
+ * pending until hydration.
  */
 async function resolveRelationTargetItems(
   nestedRowIds: RowId[],
   resolver: RelationTargetResolver,
   context: RollupComputeContext,
-  session: RunningSession
-): Promise<RollupListItem[] | undefined> {
-  if (!nestedRowIds.length) return [];
-  if (!context.createRow) return;
-
+  onEmptyRow: (rowId: RowId, databaseDoc: YDoc) => void
+): Promise<RollupListItem[]> {
   const items = await Promise.all(
-    nestedRowIds.map(async (nestedRowId): Promise<RollupListItem | null | undefined> => {
+    nestedRowIds.map(async (nestedRowId): Promise<RollupListItem | null> => {
       const nestedRowDoc = await context.createRow?.(getRowKey(resolver.doc.guid, nestedRowId));
 
       if (!nestedRowDoc) return null;
-      session.observe?.(nestedRowDoc);
       const nestedRow = nestedRowDoc.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database_row) as
         | YDatabaseRow
         | undefined;
 
-      if (!nestedRow) return awaitsPage(nestedRowDoc, nestedRowId, resolver.doc, session) ? undefined : null;
+      if (!nestedRow) {
+        onEmptyRow(nestedRowId, resolver.doc);
+        return null;
+      }
+
       const primaryCell = nestedRow.get(YjsDatabaseKey.cells)?.get(resolver.primaryFieldId);
 
       if (!primaryCell) return null;
@@ -410,8 +393,7 @@ async function resolveRelationTargetItems(
     })
   );
 
-  if (items.includes(undefined)) return;
-  return items.filter((item): item is RollupListItem => item !== null && item !== undefined);
+  return items.filter((item): item is RollupListItem => item !== null);
 }
 
 function parseNumber(value: unknown): number | null {
@@ -538,8 +520,8 @@ interface Evaluation {
   value: RollupCellValue;
   /** The related databases that it lacks. */
   missing: string[];
-  /** Something else is not there yet, or could not be read. That may be different after a while. */
-  isUnfinished: boolean;
+  /** Something else could not be read. That may be different after a while. */
+  hasFailed: boolean;
   /** What went wrong. The value only has its message. */
   error?: unknown;
 }
@@ -552,21 +534,20 @@ interface EvaluateOptions {
   peek?: (databaseId: string) => RelatedDatabase | undefined;
 }
 
-/** Has every page opened once, although a computation begins again whenever it needs another database. */
-function openPagesOnce<T extends RelatedLoaders>(context: T): T {
-  const { createRow } = context;
-
-  if (!createRow) return context;
-  const pages = new Map<string, Promise<YDoc>>();
+/** Opens every row once, however often somebody asks for it. */
+function withRowsOnce({ createRow, ...context }: RollupComputeContext): RollupComputeContext {
+  const rows = new Map<string, Promise<YDoc>>();
 
   return {
     ...context,
-    createRow: (rowKey) => {
-      const page = pages.get(rowKey) ?? createRow(rowKey);
+    createRow:
+      createRow &&
+      ((rowKey) => {
+        const row = rows.get(rowKey) ?? createRow(rowKey);
 
-      pages.set(rowKey, page);
-      return page;
-    },
+        rows.set(rowKey, row);
+        return row;
+      }),
   };
 }
 
@@ -580,26 +561,17 @@ async function evaluate(
     ...options
   }: EvaluateOptions = {}
 ): Promise<Evaluation | undefined> {
-  const cell = openPagesOnce(context);
+  // Whenever another database is needed, it is computed from the beginning.
+  const rowsOnce = withRowsOnce(context);
   const computed = await computeWithRelatedDatabases(
     async (relatedDatabase): Promise<Omit<Evaluation, 'missing'>> => {
-      let isUnfinished = false;
-
       try {
-        const value = await computeRollupInSession(cell, {
-          ...session,
-          relatedDatabase,
-          awaits: (doc) => {
-            const isAwaited = isOnItsWay(doc);
-
-            isUnfinished ||= isAwaited;
-            return isAwaited;
-          },
-        });
-
-        return { value, isUnfinished };
+        return { value: await computeRollupInSession(rowsOnce, { ...session, relatedDatabase }), hasFailed: false };
       } catch (error) {
-        if (error instanceof ConnectionError) return { value: { value: '', unavailable: 'connection' }, isUnfinished };
+        if (error instanceof ConnectionError) {
+          return { value: { value: '', unavailable: 'connection' }, hasFailed: false };
+        }
+
         const isLasting = error instanceof ComputedDependencyError;
 
         return {
@@ -607,7 +579,7 @@ async function evaluate(
             value: '',
             error: error instanceof Error ? error.message : 'Rollup source could not be loaded',
           },
-          isUnfinished: !isLasting,
+          hasFailed: !isLasting,
           error: isLasting && !context.requireLoadedSources ? undefined : error,
         };
       }
@@ -618,7 +590,7 @@ async function evaluate(
   if (!computed) return undefined;
   const { result, missing } = computed;
 
-  return { ...result, missing, isUnfinished: result.isUnfinished && !(result.error && missing.length > 0) };
+  return { ...result, missing, hasFailed: result.hasFailed && missing.length === 0 };
 }
 
 /** Opens the databases of a conversion one by one, and takes nothing that is known already. */
@@ -639,11 +611,29 @@ export async function evaluateRollupCell(
   return evaluation.value;
 }
 
+/** Evaluates a cell with the documents of whoever observes it, who has to see when one cannot be loaded. */
+export async function inspectRollupCell(
+  context: RollupComputeContext,
+  session: ComputedSession
+): Promise<RollupCellValue> {
+  const open = async (databaseId: string): Promise<RelatedDatabase> => {
+    const viewId = await context.getViewIdFromDatabaseId?.(databaseId);
+    const doc = viewId && (await context.loadView?.(viewId, false, false, { databaseId, databaseMetadataOnly: true }));
+
+    return doc ? { doc, viewId } : { doc: null, reason: 'source' };
+  };
+
+  const evaluation = await evaluate(context, { session, slots: semaphore, open, peek: () => undefined });
+
+  if (evaluation?.error) throw evaluation.error;
+  return evaluation?.value ?? { value: '', pending: true };
+}
+
 /**
  * Evaluates a cell for somebody who observes what it reads, and tells which related databases are
  * missing. A page that cannot be read is an error.
  */
-export async function inspectRollupCell(
+export async function readRollupSources(
   context: RollupComputeContext,
   session: ComputedSession,
   open: (databaseId: string) => Promise<RelatedDatabase>,
@@ -653,18 +643,6 @@ export async function inspectRollupCell(
 
   if (error && missing.length === 0) throw error;
   return missing;
-}
-
-/** Evaluates a cell for a formula that observes what it reads. What cannot be read is an error. */
-export async function evaluateObservedRollupCell(
-  context: RollupComputeContext,
-  session: ComputedSession,
-  open: (databaseId: string) => Promise<RelatedDatabase>
-): Promise<RollupCellValue> {
-  const evaluation = await evaluate(context, { session, slots: semaphore, open, peek: () => undefined });
-
-  if (evaluation?.error) throw evaluation.error;
-  return evaluation?.value ?? { value: '', pending: true };
 }
 
 /** What a rollup collects, or its value if that does not depend on related pages. */
@@ -712,19 +690,27 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
   const targetField = relatedFields?.get(rollupOption.target_field_id);
 
   // The related database may still be on its way. A property that it does not have was deleted.
-  if (!relatedDatabase || !relatedFields) {
-    session.awaits(relatedDoc);
-    return { value: '', pending: true };
-  }
-
+  if (!relatedDatabase || !relatedFields) return { value: '', pending: true };
   if (!targetField) return { value: '', unavailable: 'settings' };
 
   rememberRollupTarget(rollupField, targetField);
   const storedTargetType = Number(targetField.get(YjsDatabaseKey.type)) as FieldType;
   let targetFieldType =
     storedTargetType === FieldType.Formula ? formulaPredicateFieldType(targetField, relatedFields) : storedTargetType;
+  let isPending = false;
+  let isCutOff = false;
+  const noteCutOff = () => {
+    isCutOff = true;
+  };
+
+  const noteEmptyRow = (rowId: RowId, databaseDoc: YDoc) => {
+    if (readRelationMembership(databaseDoc)?.has(rowId) !== false) isPending = true;
+  };
+
+  // Never publish a partial aggregate while something related is pending.
   const withTargetFieldType = (result: RollupCellValue): RollupCellValue => ({
-    ...result,
+    ...(isPending ? { value: '', pending: true } : result),
+    ...(isCutOff ? { unavailable: 'connection' } : {}),
     targetFieldType,
     targetField,
   });
@@ -756,9 +742,9 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
   }
 
   const relationTargetResolver =
-    targetFieldType === FieldType.Relation ? createRelationTargetResolver(targetField, session) : null;
-  // Even then the other pages are read, so that all of them are asked for at once.
-  let isPending = relationTargetResolver === undefined;
+    targetFieldType === FieldType.Relation ? createRelationTargetResolver(targetField, session, noteCutOff) : null;
+
+  if (relationTargetResolver) session.observe?.(relationTargetResolver.doc);
   const values: string[] = [];
   const numericValues: number[] = [];
   const timestampValues: number[] = [];
@@ -783,7 +769,7 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
     const relatedRow = relatedRowRoot?.get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 
     if (!relatedRow) {
-      if (awaitsPage(relatedRowDoc, relatedRowId, relatedDoc, session)) isPending = true;
+      noteEmptyRow(relatedRowId, relatedDoc);
       continue;
     }
 
@@ -791,6 +777,7 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
     const parsedCell = cell ? parseYDatabaseCellToCell(cell, targetField) : undefined;
     let parsedData = parsedCell?.data;
     let filterData = parsedData;
+    let rawNumeric: number | undefined;
     let date: DateTimeCell | undefined;
 
     if (targetFieldType === FieldType.DateTime && cell) {
@@ -811,23 +798,16 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
           rowId: relatedRowId,
         },
         session,
-        async (nestedContext, nestedSession) => {
-          const nested = await computeRollupInSession(nestedContext, nestedSession);
-
-          // A formula that reads it has no value either.
-          return isRollupValueReady(nested) ? nested : { ...nested, pending: true };
-        }
+        computeRollupInSession
       );
 
-      if (result.pending) {
-        isPending = true;
-        continue;
-      }
-
-      // A related property can supply the formula's type only after loading
-      // its schema.
+      if (result.pending) isPending = true;
+      if (result.lacksConnection) isCutOff = true;
+      // A related property can supply the formula's type only after loading its schema.
       if (result.resultType !== 'any') targetFieldType = predicateFieldTypeForResult(result.resultType);
+
       text = result.error ? '' : result.text;
+      rawNumeric = result.rawNumeric;
       parsedData = result.rawNumeric ?? result.rawBoolean ?? result.rawDate?.start ?? text;
       filterData = parsedData;
       date = formulaResultToDateCell(result) ?? undefined;
@@ -862,13 +842,8 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
         (id) => !nestedDatabaseId || !context.isRowDenied?.(nestedDatabaseId, id)
       );
       const relationItems = relationTargetResolver
-        ? await resolveRelationTargetItems(ids, relationTargetResolver, context, session)
+        ? await resolveRelationTargetItems(ids, relationTargetResolver, context, noteEmptyRow)
         : [];
-
-      if (!relationItems) {
-        isPending = true;
-        continue;
-      }
 
       filterData = ids;
       text = relationItems.map((item) => item.label).join(', ');
@@ -902,7 +877,7 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
       if (timestamp !== null) datesByTimestamp.set(timestamp, date);
     }
 
-    filterCells.push({ data: filterData, text, date, rowId: relatedRowId, row: relatedRow });
+    filterCells.push({ data: filterData, rawNumeric, text, date, rowId: relatedRowId, row: relatedRow });
     values.push(text);
     nonEmptyFlags.push(!isEmptyValue(text));
 
@@ -939,9 +914,6 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
       selectValues.push(ids);
     }
   }
-
-  // Never publish a partial aggregate.
-  if (isPending) return withTargetFieldType({ value: '', pending: true });
 
   if (showAs === RollupDisplayMode.OriginalList || showAs === RollupDisplayMode.UniqueList) {
     const listItems: RollupListItem[] = [];
@@ -1226,7 +1198,7 @@ function isSameValue(a: RollupCellValue, b: RollupCellValue): boolean {
 
 /** Keeps a value that was just computed, and tells it to those who show it. Others are told if it differs. */
 function storeValue(context: RollupComputeContext, cellId: string, generation: number, evaluation: Evaluation) {
-  const { value: next, missing, isUnfinished } = evaluation;
+  const { value: next, missing, hasFailed } = evaluation;
 
   // A newer read has replaced this one.
   if (getGeneration(cellId) !== generation) return next;
@@ -1236,8 +1208,8 @@ function storeValue(context: RollupComputeContext, cellId: string, generation: n
 
   cache.set(cellId, { value, missing, generation, updatedAt: now, lastAccessedAt: now });
   waitForMissing(cellId, context, missing);
-  if (isUnfinished && shownCells.has(cellId)) unfinishedCells.add(cellId);
-  else unfinishedCells.delete(cellId);
+  if (hasFailed && shownCells.has(cellId)) failedCells.add(cellId);
+  else failedCells.delete(cellId);
   shownCells.get(cellId)?.readers.forEach((_context, notify) => notify(value));
   if (value !== before) globalListeners.forEach((notify) => notify());
   return value;
@@ -1267,10 +1239,13 @@ function startReading(context: RollupComputeContext, cellId: string): Promise<Ro
 
   inflight.set(cellId, promise);
   void promise.then((value) => {
-    if (value || getGeneration(cellId) !== generation) return;
-    // Its view was closed. Others may still rely on it.
+    const isReplaced = getGeneration(cellId) !== generation;
+
+    if (value && !isReplaced) return;
+    // Its view was closed, or what it read has changed. Others may still rely on it: whoever noticed the
+    // change does not have to need the value.
     readForReaders(cellId);
-    globalListeners.forEach((notify) => notify());
+    if (!isReplaced) globalListeners.forEach((notify) => notify());
   });
   return promise;
 }

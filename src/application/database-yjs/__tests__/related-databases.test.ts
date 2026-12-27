@@ -191,6 +191,18 @@ describe('waiting for a related database', () => {
     expect(jest.getTimerCount()).toBe(1);
   });
 
+  it('tries again every half a minute at least while it is out of reach', async () => {
+    const app = openApp({ tasks: { ...NO_CONNECTION, takes: 0 } });
+
+    await waitFor(app, 100);
+    await pass(200_000);
+    expect(app.asked.tasks).toEqual([0, 2, 6, 14, 30, 60, 90, 120, 150, 180]);
+    // From now on, nobody may open it.
+    app.away.tasks = AT_ONCE;
+    await pass(300_000);
+    expect(app.asked.tasks!.slice(10)).toEqual([210, 270, 390]);
+  });
+
   it('tells everybody once as soon as it is open, and leaves nothing behind', async () => {
     const app = openApp({ tasks: AT_ONCE });
     const { told } = await waitFor(app, 3);

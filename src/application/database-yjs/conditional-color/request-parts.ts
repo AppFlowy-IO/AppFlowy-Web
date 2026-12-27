@@ -2,7 +2,11 @@
 import { getCellFieldTypeContext } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell, parseYDatabaseCommonCellToCell } from '@/application/database-yjs/cell.parse';
 import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
-import { parseFormulaTypeOption } from '@/application/database-yjs/fields/formula';
+import {
+  collectFormulaExternalReferences,
+  parseFormulaTypeOption,
+  readFormulaSchema,
+} from '@/application/database-yjs/fields/formula';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { formulaPredicateFieldType } from '@/application/database-yjs/formula/filter';
 import {
@@ -49,14 +53,26 @@ export function isComputedType(type: FieldType): boolean {
   return type === FieldType.Formula || type === FieldType.Rollup;
 }
 
+/** The types of what computed properties give, by id, where only related databases can tell them. */
+export type ValueTypes = ReadonlyMap<string, FieldType>;
+
+const NONE_KNOWN: ValueTypes = new Map();
+
+/** The type of what a formula returns. Undefined if it reads related pages, whose properties decide too. */
+export function formulaValueType(formula: YDatabaseField): FieldType | undefined {
+  const schema = readFormulaSchema((formula.parent as YDatabaseFields | null) ?? undefined);
+
+  return collectFormulaExternalReferences(formula, schema).pages ? undefined : formulaPredicateFieldType(formula);
+}
+
 /**
  * The type of the values that a rollup finds in the property it collects: what that one returns if it is
  * computed itself.
  */
-export function collectedValueType(target: YDatabaseField): FieldType {
+export function collectedValueType(target: YDatabaseField): FieldType | undefined {
   const type = fieldTypeOf(target);
 
-  if (type === FieldType.Formula) return formulaPredicateFieldType(target);
+  if (type === FieldType.Formula) return formulaValueType(target);
   if (type !== FieldType.Rollup) return type;
   const option = parseRollupTypeOption(target);
 
@@ -100,14 +116,15 @@ function storedCell(cell: YDatabaseCell, field: YDatabaseField): unknown {
   const stored = toJson(cell) as Record<string, unknown>;
   const { data } = parseYDatabaseCommonCellToCell(cell, targetType);
 
+  // Notes of the app about the tags in `data`.
+  delete stored._ms_base;
+  delete stored._ms_data;
+
   return {
     ...stored,
     // Older versions of the app have the type of the data in an entry that only the app reads.
     ...(stored.source_field_type === undefined ? {} : { field_type: storedType, source_field_type: undefined }),
     ...(data === undefined ? {} : { data: toJson(data) }),
-    // The app needs them to bring the edits of several people together. The data above is the result.
-    _ms_base: undefined,
-    _ms_data: undefined,
   };
 }
 
@@ -150,9 +167,9 @@ export function namedFieldIds(view: YDatabaseView, fields: YDatabaseFields): str
 
 /**
  * The property that a rollup collects, as far as it is known. One that is computed itself is described as
- * a property of the type of its values.
+ * a property of the type of its values. `valueType` is that type if only related databases can tell it.
  */
-function collectedField(rollup: YDatabaseField): ColorRequestField | undefined {
+function collectedField(rollup: YDatabaseField, valueType: FieldType | undefined): ColorRequestField | undefined {
   const target = resolvedRollupTarget(rollup);
   const id = parseRollupTypeOption(rollup)?.target_field_id;
 
@@ -160,24 +177,31 @@ function collectedField(rollup: YDatabaseField): ColorRequestField | undefined {
   const type = fieldTypeOf(target);
 
   if (!isComputedType(type)) return storedField(id, target);
-  const ty = collectedValueType(target);
+  const ty = collectedValueType(target) ?? valueType;
+
+  if (ty === undefined) return undefined;
   const isFormattedNumber = type === FieldType.Formula && ty === FieldType.Number;
 
   return { id, ty, type_option: isFormattedNumber ? { [ty]: { format: parseFormulaTypeOption(target).format } } : {} };
 }
 
-/** What only the client knows about the rollups and formulas among the properties `ids`. */
+/** What only the client knows about the rollups and formulas among the properties `ids`, as far as it does. */
 export function computedFieldParts(
   ids: readonly string[],
-  fields: YDatabaseFields
+  fields: YDatabaseFields,
+  valueTypes = NONE_KNOWN
 ): Pick<ColorRequestView, 'rollup_targets' | 'formula_types'> {
   const ofType = (type: FieldType) => pickFields(ids, fields).filter(([, field]) => fieldTypeOf(field) === type);
   const targets = ofType(FieldType.Rollup).flatMap(([id, field]) => {
-    const target = collectedField(field);
+    const target = collectedField(field, valueTypes.get(id));
 
     return target ? [[id, target] as const] : [];
   });
-  const types = ofType(FieldType.Formula).map(([id, field]) => [id, formulaPredicateFieldType(field, fields)] as const);
+  const types = ofType(FieldType.Formula).flatMap(([id, field]) => {
+    const type = formulaValueType(field) ?? valueTypes.get(id);
+
+    return type === undefined ? [] : [[id, type] as const];
+  });
 
   return {
     ...(targets.length > 0 ? { rollup_targets: Object.fromEntries(targets) } : {}),
@@ -186,18 +210,27 @@ export function computedFieldParts(
 }
 
 /** What the colors of the rows of a view depend on. `ids` are the properties that its settings name. */
-export function colorsQuestion(view: YDatabaseView, ids: readonly string[], fields: YDatabaseFields): ColorRequestView {
+export function colorsQuestion(
+  view: YDatabaseView,
+  ids: readonly string[],
+  fields: YDatabaseFields,
+  valueTypes = NONE_KNOWN
+): ColorRequestView {
   return {
     view: describedView(view),
     fields: ids.map((id) => storedField(id, fields.get(id))),
-    ...computedFieldParts(ids, fields),
+    ...computedFieldParts(ids, fields, valueTypes),
   };
 }
 
 /** What the color settings of a view depend on: all properties, but only the settings of rollups. */
-export function settingsQuestion(view: YDatabaseView, fields: YDatabaseFields): ColorRequestView {
+export function settingsQuestion(
+  view: YDatabaseView,
+  fields: YDatabaseFields,
+  valueTypes = NONE_KNOWN
+): ColorRequestView {
   const ids = [...fields.keys()];
-  const question = colorsQuestion(view, ids, fields);
+  const question = colorsQuestion(view, ids, fields, valueTypes);
 
   return {
     ...question,

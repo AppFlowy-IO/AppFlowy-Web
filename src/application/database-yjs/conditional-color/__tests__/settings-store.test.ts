@@ -567,6 +567,99 @@ describe('the color settings of a view', () => {
       expect(rule('a')?.field_id).toBe('due');
     });
 
+    describe('and what a formula returns that reads related pages', () => {
+      const typesOf = (call: number) => mockAsk.mock.calls[call][0].formula_types;
+      const options = () => (fieldsOf(doc) as unknown as Y.Map<Y.Map<Y.Map<Y.Map<unknown>>>>).get('end')!;
+      const setExpression = (expression: string) =>
+        options().get('type_option')!.get(String(FieldType.Formula))!.set('expression', expression);
+
+      beforeEach(() => {
+        projects = databaseDoc({
+          id: PROJECTS,
+          fields: {
+            date: { id: 'date', name: 'date', ty: FieldType.DateTime, type_option: {} },
+            hours: { id: 'hours', name: 'hours', ty: FieldType.Number, type_option: {} },
+          },
+        });
+        const end = {
+          id: 'end',
+          ty: FieldType.Formula,
+          type_option: { [FieldType.Formula]: { expression: 'prop("project").first().prop("date")' } },
+        };
+
+        (fieldsOf(doc) as unknown as Y.Map<unknown>).set('end', plainToYCondition(end));
+      });
+
+      it('before it is chosen', async () => {
+        open();
+        await pass(0);
+        expect(typesOf(0)).toEqual({ total: FieldType.Number });
+        const outcome = store.edit({ type: 'add', field_id: 'end' }, loadersThatTake(5_000));
+
+        await pass(4_900);
+        expect(server.edits).toEqual([]);
+        await pass(200);
+        await outcome;
+        expect(server.edits).toHaveLength(1);
+        expect(typesOf(1)).toEqual({ total: FieldType.Number, end: FieldType.DateTime });
+        expect(loaded).toBe(1);
+      });
+
+      it.each([
+        ['before they are described, if one is in them', 100, [FieldType.DateTime]],
+        ['but not for long, and follows later', 3_000, [undefined, FieldType.DateTime]],
+      ])('%s', async (_, ms, types) => {
+        changeRule(view(), 'a', 'field', 'end');
+        open(loadersThatTake(ms));
+        await pass(10_000);
+        expect(mockAsk.mock.calls.map((_call, index) => typesOf(index)?.end)).toEqual(types);
+        expect(loaded).toBe(1);
+      });
+
+      it('again after a change of the formula or of a related property', async () => {
+        changeRule(view(), 'a', 'field', 'end');
+        const loaders = loadersThatTake(100);
+        const close = open(loaders);
+
+        await pass(1_000);
+        setExpression('prop("project").first().prop("hours")');
+        await pass(1_000);
+        expect(mockAsk.mock.calls.map((_call, index) => typesOf(index)?.end)).toEqual([
+          FieldType.DateTime,
+          FieldType.Number,
+        ]);
+        close();
+        (fieldsOf(projects)!.get('hours') as unknown as Y.Map<unknown>).set('ty', FieldType.Checkbox);
+        await pass(1_000);
+        expect(mockAsk).toHaveBeenCalledTimes(2);
+        open(loaders);
+        await pass(1_000);
+        expect(mockAsk).toHaveBeenCalledTimes(3);
+        expect(typesOf(2)?.end).toBe(FieldType.Checkbox);
+      });
+
+      it('as soon as the related database can be opened', async () => {
+        const { loadView, ...loaders } = loadersThatTake(100);
+        let isReachable = false;
+
+        changeRule(view(), 'a', 'field', 'end');
+        open({
+          ...loaders,
+          loadView: async () => {
+            if (!isReachable) throw CONNECTION_LOST;
+            return loadView();
+          },
+        });
+        await pass(1_000);
+        expect(mockAsk).toHaveBeenCalledTimes(1);
+        expect(typesOf(0)).toEqual({ total: FieldType.Number });
+        isReachable = true;
+        await pass(10_000);
+        expect(mockAsk).toHaveBeenCalledTimes(2);
+        expect(typesOf(1)?.end).toBe(FieldType.DateTime);
+      });
+    });
+
     it('which the server hears nothing about if the related database cannot be opened', async () => {
       open();
       await pass(0);

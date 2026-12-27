@@ -1,6 +1,10 @@
 import * as Y from 'yjs';
 
-import { resolvedRollupTarget, subscribeRollupTarget } from '@/application/database-yjs/rollup/filter';
+import {
+  resolvedRollupSourceType,
+  resolvedRollupTarget,
+  subscribeRollupTarget,
+} from '@/application/database-yjs/rollup/filter';
 import { loadRollupTarget } from '@/application/database-yjs/rollup/target';
 import { YDoc, YjsDatabaseKey } from '@/application/types';
 
@@ -61,6 +65,34 @@ describe('the property that a rollup collects', () => {
 
     await expect(loadRollupTarget(fields.get('due'), fields, loaders())).resolves.toBeUndefined();
     expect(loadView).toHaveBeenCalledTimes(loads);
+  });
+
+  it('is unknown after it was deleted', async () => {
+    const fields = properties();
+    const due = fields.get('due');
+
+    await loadRollupTarget(due, fields, loaders());
+    databaseIn(projects).get(YjsDatabaseKey.fields).delete('date');
+    expect(resolvedRollupSourceType(due)).toBeUndefined();
+    expect(resolvedRollupTarget(due)).toBeUndefined();
+    await expect(loadRollupTarget(due, fields, loaders())).resolves.toBeUndefined();
+  });
+
+  it('is known again when that is undone, and everybody hears of it', async () => {
+    const fields = properties();
+    const due = fields.get('due');
+    const related = databaseIn(projects).get(YjsDatabaseKey.fields);
+    const history = new Y.UndoManager(related);
+    const listener = jest.fn();
+
+    await loadRollupTarget(due, fields, loaders());
+    related.delete('date');
+    history.undo();
+    subscribeRollupTarget(due, listener);
+    await loadRollupTarget(due, fields, loaders());
+    expect(resolvedRollupSourceType(due)).toBe(FieldType.DateTime);
+    expect(resolvedRollupTarget(due)).toBe(related.get('date'));
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('is unknown while the related database cannot be opened', async () => {

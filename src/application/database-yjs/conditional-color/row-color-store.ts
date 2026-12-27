@@ -6,7 +6,9 @@
  * Whatever goes wrong, rows keep the last color they had.
  */
 import { ERROR_CODE } from '@/application/constants';
+import { FieldType } from '@/application/database-yjs/database.type';
 import { sameLayoutValue } from '@/application/database-yjs/layout-codec';
+import type { RelatedLoaders } from '@/application/database-yjs/related-databases';
 import { isRowId } from '@/application/database-yjs/row-id';
 import { pauseOrOnline } from '@/application/database-yjs/try-again';
 import {
@@ -23,8 +25,9 @@ import { Log } from '@/utils/log';
 import { getServerInfoSnapshot, subscribeToServerInfo } from '@/utils/server-info';
 
 import { isServerCode, nextStepAfter, retryPauseMs } from './request-failure';
-import { colorsQuestion, fieldTypeOf, isComputedType, namedFieldIds, pickFields } from './request-parts';
+import { colorsQuestion, fieldTypeOf, isComputedType, namedFieldIds, pickFields, ValueTypes } from './request-parts';
 import { rowColorsRequest, RowQuestion, rowQuestion } from './row-colors-request';
+import { RelatedValueTypes } from './value-type';
 import { dataSectionOf, DeepEvent, fieldsOf, touchesQuestion, viewOf, watchRollupTargets } from './view-parts';
 
 /** The color of a row and its cells, by the name that select options store it under. `null` is no color. */
@@ -114,6 +117,10 @@ export class RowColorStore {
   private shownRowIds: readonly string[] | null = null;
   private computedFieldIds: readonly string[] = NO_IDS;
   private isTellingShown = false;
+  /** Those who compute these values, with what it takes to open related databases. */
+  private readonly computing = new Set<{ loaders: RelatedLoaders }>();
+  private readonly valueTypes: RelatedValueTypes;
+  private isLoadingTypes = false;
 
   private view: ColoredView | null = null;
   private viewNumber = 0;
@@ -136,7 +143,9 @@ export class RowColorStore {
   private isPaused = false;
   private failures = 0;
 
-  constructor(private readonly doc: YDoc, private readonly viewId: string) {}
+  constructor(private readonly doc: YDoc, private readonly viewId: string) {
+    this.valueTypes = new RelatedValueTypes(doc, () => this.readViewAgain());
+  }
 
   /** Asks for colors until the returned function is called. The last known ones stay for the next time. */
   start(): () => void {
@@ -199,6 +208,18 @@ export class RowColorStore {
     };
   };
 
+  /** Finds out with `loaders` of what types these values are, until the returned function is called. */
+  loadTypesWith(loaders: RelatedLoaders): () => void {
+    const computing = { loaders };
+
+    this.computing.add(computing);
+    this.loadTypes();
+    return () => {
+      this.computing.delete(computing);
+      if (this.computing.size === 0) this.valueTypes.stop();
+    };
+  }
+
   /** What a rollup or formula shows in a row. Undefined while that is being computed. */
   setComputed(rowId: string, fieldId: string, value: ComputedColorValue | undefined) {
     const row = this.rows.get(rowId);
@@ -207,12 +228,44 @@ export class RowColorStore {
     if (value) row.computed.set(fieldId, value);
     else row.computed.delete(fieldId);
     row.isChanged = true;
+    // Another value can come from a change of the related databases.
+    this.loadTypes();
     this.schedule(COLLECT_MS);
+  }
+
+  /** Once for all values that come together. */
+  private loadTypes() {
+    if (this.isLoadingTypes || this.computing.size === 0) return;
+    this.isLoadingTypes = true;
+    queueMicrotask(() => {
+      const [computing] = this.computing;
+
+      this.isLoadingTypes = false;
+      if (computing && !isRouteMissing && !hasNoColors()) {
+        void this.valueTypes.load(this.computedFieldIds, computing.loaders);
+      }
+    });
+  }
+
+  /** The types of the values that only related databases can tell. */
+  private toldTypes(): ValueTypes {
+    const fields = fieldsOf(this.doc);
+    // The page shows an empty text for a rollup of values that nobody may read.
+    const emptyRollups = [...this.valueTypes.unreadable].filter((id) => {
+      const field = fields?.get(id);
+
+      return field && fieldTypeOf(field) === FieldType.Rollup;
+    });
+
+    return new Map([...emptyRollups.map((id) => [id, FieldType.RichText] as const), ...this.valueTypes.known]);
   }
 
   private resume() {
     const root = dataSectionOf(this.doc);
-    const stopWatchingServer = subscribeToServerInfo(() => this.schedule(COLLECT_MS));
+    const stopWatchingServer = subscribeToServerInfo(() => {
+      this.loadTypes();
+      this.schedule(COLLECT_MS);
+    });
 
     root.observeDeep(this.onDocumentChange);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -263,6 +316,7 @@ export class RowColorStore {
       this.tellShown();
     }
 
+    this.loadTypes();
     this.readViewAgain();
   };
 
@@ -384,7 +438,7 @@ export class RowColorStore {
       return;
     }
 
-    const question = colorsQuestion(view, fieldIds, fields);
+    const question = colorsQuestion(view, fieldIds, fields, this.toldTypes());
 
     if (this.view && sameLayoutValue([this.view.question, this.view.timezone], [question, timezone])) return;
     this.viewNumber += 1;

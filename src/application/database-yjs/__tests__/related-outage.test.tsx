@@ -86,6 +86,7 @@ const FILTERS = {
   open: { id: 'f1', filter_type: 2, field_id: 'open', ty: FieldType.Rollup, condition: 2, content: '0' },
   staff: { id: 'f2', filter_type: 2, field_id: 'staff', ty: FieldType.Rollup, condition: 2, content: 'Ben' },
   names: { id: 'f3', filter_type: 2, field_id: 'names', ty: FieldType.Formula, condition: 2, content: 'Paint' },
+  tenfold: { id: 'f4', filter_type: 2, field_id: 'tenfold', ty: FieldType.Formula, condition: 0, content: '10' },
 };
 const BY_LEADERS = { id: 's1', field_id: 'leaders', condition: 0 };
 const BY_TASK = { id: 'g1', field_id: 'tasks', ty: FieldType.Relation, content: '', groups: [] };
@@ -232,10 +233,12 @@ const pass = async (ms: number, step = 500) => {
 const READERS: [string, TableOptions, unknown, unknown][] = [
   ['a rollup', { fields: ['open'] }, [''], ['1']],
   ['a rollup of links to other pages', { fields: ['staff'], without: 'people' }, [''], ['Ann, Ben']],
+  ['a rollup over a formula over a rollup', { fields: ['staffed'], without: 'people' }, ['0'], ['2']],
   ['a formula over a rollup', { fields: ['tenfold'] }, ['0'], ['10']],
   ['a formula over the names of pages', { fields: ['names'] }, [' and '], ['Clean and Paint']],
   ['a filter on a rollup', { filter: 'open' }, 0, 4],
   ['a filter on a rollup of links to other pages', { filter: 'staff', without: 'people' }, 0, 4],
+  ['a filter on a formula over a rollup', { filter: 'tenfold' }, 0, 4],
   ['a filter on a formula over the names of pages', { filter: 'names' }, 0, 4],
   ['a calculation over rollups', { calculated: 'tenfold' }, [0], [10]],
   ['a calculation over the names of pages', { calculated: 'names' }, [' and '], ['Clean and Paint']],
@@ -317,12 +320,24 @@ describe('a view whose related database cannot be opened at first', () => {
     expect(table.shown()).toEqual(without);
   });
 
-  it.each(READERS)('asks less and less often without a connection: %s', async (_reader, options) => {
+  it.each(READERS)(
+    'is right soon after a long time without a connection: %s',
+    async (_reader, options, without, right) => {
+      const table = openTable({ ...options, outage: 300_000, failure: { ...NO_CONNECTION, takes: 0 } });
+
+      await pass(299_000, 1_000);
+      expect(table.shown()).toEqual(without);
+      await pass(32_000, 1_000);
+      expect(table.shown()).toEqual(right);
+    }
+  );
+
+  it.each(READERS)('asks seldom without a connection: %s', async (_reader, options) => {
     const table = openTable({ ...options, outage: Infinity, failure: NO_CONNECTION });
 
-    // Its first pauses are shorter than the time until an answer comes.
+    // An answer takes 25 seconds, and then there is a pause of 30 seconds.
     await pass(15 * 60_000, 2_000);
-    expect(new Set(table.loads).size).toBeLessThanOrEqual(10);
+    expect(new Set(table.loads).size).toBeLessThanOrEqual(20);
   });
 
   it.each(READERS)('costs nothing any more when it is closed: %s', async (_reader, options) => {

@@ -1,6 +1,5 @@
-import * as Y from 'yjs';
-
 import {
+  cellsIn,
   databaseDoc,
   propertiesOf,
   rowDoc,
@@ -9,7 +8,6 @@ import {
   viewIn,
 } from '@/application/database-yjs/__tests__/database-documents';
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
-import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import type { RollupCellValue } from '@/application/database-yjs/rollup/cache';
 import { rememberRollupTarget } from '@/application/database-yjs/rollup/filter';
 import { ComputedColorValue, stringifyStored } from '@/application/services/js-services/http/conditional-color-api';
@@ -20,7 +18,9 @@ import { colorsQuestion, namedFieldIds, pickFields, settingsQuestion, storedRow 
 import { rowColorsRequest, rowQuestion } from '../row-colors-request';
 import { fieldsOf } from '../view-parts';
 
-jest.mock('@/utils/runtime-config', () => ({ getConfigValue: (_key: string, fallback: string) => fallback }));
+import { chooseTags, chooseTagsElsewhere } from './choose-tags';
+
+import type * as Y from 'yjs';
 
 const cells: Record<string, { field_type: FieldType; [key: string]: unknown }> = {
   text: {
@@ -72,22 +72,14 @@ describe('a cell in a question to the server', () => {
     );
   });
 
-  it('has the value that the app reads from it, also in the related rows of a rollup', () => {
-    const doc = rowDoc({ id: 'row', cells: {} });
-    const other = new Y.Doc() as YDoc;
-
-    Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
-    other.clientID = 1;
-    // Two people give the row its first tag at the same time. Only one of the cells is left, but both tags are.
-    [[doc, 'low'] as const, [other, 'high'] as const].forEach(([rowDoc, data]) => {
-      const row = rowIn(rowDoc);
-      const cells = row.get(YjsDatabaseKey.cells);
-
-      writeCellToRow({ rowDoc, row, cells, rowId: 'row', fieldId: 'tags', fieldType: FieldType.MultiSelect, data });
-    });
-    Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
-
+  it('has all tags that were chosen at the same time, also in the related rows of a rollup', () => {
+    const doc = rowDoc({ id: 'row', cells: { tags: { field_type: FieldType.MultiSelect, data: 'low' } } });
     const row = rowIn(doc);
+    const receive = chooseTagsElsewhere(doc, 'tags', 'low,mid');
+
+    chooseTags(doc, 'tags', 'low,high');
+    receive();
+    const stored = cellsIn(doc).get('tags')!;
     const fields = propertiesOf({
       tags: { type: FieldType.MultiSelect },
       rollup: {
@@ -96,23 +88,26 @@ describe('a cell in a question to the server', () => {
       },
     });
     const collected = {
-      value: 'Low, High',
+      value: 'Low, High, Mid',
       targetField: fields.get('tags'),
       filterCells: [{ rowId: 'row', row }],
     } as unknown as RollupCellValue;
-    const stored = row.get(YjsDatabaseKey.cells).get('tags');
     const tags = {
-      created_at: stored.get(YjsDatabaseKey.created_at),
-      last_modified: stored.get(YjsDatabaseKey.last_modified),
-      field_type: FieldType.MultiSelect,
-      data: 'low,high',
+      tags: {
+        field_type: FieldType.MultiSelect,
+        data: 'low,high,mid',
+        last_modified: stored.get(YjsDatabaseKey.last_modified),
+      },
     };
 
-    expect(storedRow('row', row, pickFields(['tags'], fields)).cells).toEqual({ tags });
+    expect(stored.get(YjsDatabaseKey.data)).toBe('low,high');
+    // The app keeps more about them in the cell, which is only for itself.
+    expect(Object.keys(stored.toJSON()).length).toBeGreaterThan(Object.keys(tags.tags).length);
+    expect(storedRow('row', row, pickFields(['tags'], fields)).cells).toEqual(tags);
     expect(rollupColorValue(fields.get('rollup'), collected)).toEqual({
       type: 'related',
-      rows: [{ id: 'row', cells: { tags } }],
-      text: 'Low, High',
+      rows: [{ id: 'row', cells: tags }],
+      text: 'Low, High, Mid',
     });
   });
 
@@ -242,6 +237,33 @@ describe('a question to the server', () => {
     expect(ask().rollup_targets).toEqual({
       hours: { id: 'hours-of-task', ty: FieldType.Number, type_option: {} },
     });
+  });
+
+  it('tells nothing about values whose type only related databases can tell, until it is known', () => {
+    const doc = databaseDoc({
+      view: { later: ['first', 'hours'] },
+      fields: {
+        tasks: property('tasks', FieldType.Relation, { database_id: 'tasks' }),
+        first: property('first', FieldType.Formula, { expression: 'prop("tasks").first().prop("hours")' }),
+        hours: property('hours', FieldType.Rollup, { relation_field_id: 'tasks', target_field_id: 'first-of-task' }),
+      },
+    });
+    const fields = fieldsOf(doc)!;
+    const ask = (known?: Map<string, FieldType>) => colorsQuestion(viewIn(doc), ['first', 'hours'], fields, known);
+
+    // The related pages have a formula of the same kind.
+    rememberRollupTarget(fields.get('hours'), fields.get('first'));
+    expect(ask()).not.toHaveProperty('formula_types');
+    expect(ask()).not.toHaveProperty('rollup_targets');
+    const told = ask(
+      new Map([
+        ['first', FieldType.Checkbox],
+        ['hours', FieldType.DateTime],
+      ])
+    );
+
+    expect(told.formula_types).toEqual({ first: FieldType.Checkbox });
+    expect(told.rollup_targets).toEqual({ hours: { id: 'first-of-task', ty: FieldType.DateTime, type_option: {} } });
   });
 
   it('about the settings has all properties, but only the settings of rollups', () => {

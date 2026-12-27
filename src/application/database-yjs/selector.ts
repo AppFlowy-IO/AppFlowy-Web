@@ -4541,7 +4541,7 @@ export function useFormulaCellValue({
     context: readContext,
     revision: readRevision,
     isWaiting,
-    isUnavailable,
+    isPending: isContextPending,
   } = useFormulaReadContext({
     references,
     row,
@@ -4582,6 +4582,8 @@ export function useFormulaCellValue({
       rowId,
       format: { numberFormat: typeOption.format },
     });
+    // Whatever else is on its way comes first.
+    const isPending = isContextPending || (result.pending && !isWaiting);
 
     return {
       createdAt: 0,
@@ -4597,8 +4599,9 @@ export function useFormulaCellValue({
       error: result.error,
       missingPropertyRef: result.missingPropertyRef,
       isBlank: typeOption.formula.trim() === '',
-      ...(isWaiting || (result.pending && !isUnavailable) ? { isWaiting: true } : {}),
-      ...(result.pending && isUnavailable ? { isUnavailable } : {}),
+      ...(isWaiting || isPending ? { isWaiting: true } : {}),
+      ...(isPending ? { isPending } : {}),
+      ...(result.pending ? { hasNoValue: true } : {}),
       numberFormat: typeOption.format,
       visualization: parseFormulaVisualizationOption(typeOption),
     };
@@ -4611,7 +4614,7 @@ export function useFormulaCellValue({
     readRevision,
     readContext,
     isWaiting,
-    isUnavailable,
+    isContextPending,
     schema,
     fieldId,
     rowId,

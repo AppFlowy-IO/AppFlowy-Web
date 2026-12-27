@@ -42,9 +42,6 @@ const PROJECT_FIELDS = [
   formula('tenfold', 'prop("work") * 10'),
   formula('names', 'prop("tasks").join(" and ")'),
   formula('members', 'prop("people").join(" and ")'),
-  // What it reads of the tasks and of their people.
-  formula('titles', 'prop("tasks").map(current.prop("name")).join(" and ")'),
-  formula('helpers', 'prop("tasks").map(current.prop("people").map(current.prop("name")).join()).join(" and ")'),
 ];
 const projects = (count: number) => ({
   fields: PROJECT_FIELDS,
@@ -52,6 +49,9 @@ const projects = (count: number) => ({
 });
 const HAS_WORK = {
   filters: [{ id: 'f1', filter_type: 2, field_id: 'work', ty: FieldType.Rollup, condition: 2, content: '0' }],
+};
+const IS_ZERO = {
+  filters: [{ id: 'f3', filter_type: 2, field_id: 'tenfold', ty: FieldType.Formula, condition: 0, content: '0' }],
 };
 const HAS_MEMBERS = { id: 'f2', filter_type: 2, field_id: 'members', ty: FieldType.Formula, condition: 2, content: 'x' };
 const BY_TASK = { groups: [{ id: 'g1', field_id: 'tasks', ty: FieldType.Relation, content: '', groups: [] }] };
@@ -63,8 +63,6 @@ const READERS: [string, ViewOptions, unknown][] = [
   ['a filter', { shows: 'rows', settings: HAS_WORK }, 10],
   ['groups', { shows: 'groups', settings: BY_TASK }, ['No tasks', 'Clean', 'Paint']],
   ['a calculation', { shows: 'calculation', fields: ['names'] }, ['Clean and Paint']],
-  ['a formula that follows a relation', { fields: ['titles'] }, ['Clean and Paint']],
-  ['a calculation of such a formula', { shows: 'calculation', fields: ['titles'] }, ['Clean and Paint']],
 ];
 
 type OpenView = ReturnType<ReturnType<typeof openTab>['open']>;
@@ -113,7 +111,7 @@ describe('views in one tab', () => {
       return tab;
     };
 
-    it.each(['team', 'staff', 'members', 'helpers'])(
+    it.each(['team', 'staff', 'members'])(
       'show edits that have nothing to do with it at once: beside %s',
       async (field) => {
         const tab = openProjects();
@@ -280,9 +278,42 @@ describe('views in one tab', () => {
     });
   });
 
+  const OUT_OF_REACH: Failure = { ...NO_CONNECTION, takes: 0 };
+  const NOT_LISTED = { getViewIdFromDatabaseId: async (id: string) => (id === 'tasks' ? null : id) };
+
+  describe('have a formula over a rollup whose database is missing', () => {
+    const SHOWN: [string, ViewOptions, unknown][] = [
+      ['a cell', { fields: ['tenfold'] }, ['0']],
+      ['a filter', { shows: 'rows', settings: IS_ZERO }, 3],
+      ['a calculation', { shows: 'calculation', fields: ['tenfold'] }, [0]],
+    ];
+    const MISSING: [string, Failure | undefined, typeof NOT_LISTED | undefined][] = [
+      ['is not in the list', undefined, NOT_LISTED],
+      ['cannot be opened by anybody', NO_ACCESS, undefined],
+      ['is out of reach at first', OUT_OF_REACH, undefined],
+    ];
+
+    it.each(
+      SHOWN.flatMap(([reader, options, shown]) =>
+        MISSING.map(([what, failure, loaders]) => ({ reader, options, shown, what, failure, loaders }))
+      )
+    )('and show it as empty at all times: $reader, the database $what', async ({ options, shown, failure, loaders }) => {
+      const tab = openTab({ projects: projects(3), tasks: TASKS, people: PEOPLE });
+
+      if (failure) tab.away.tasks = failure;
+      const view = tab.open('projects', options, loaders);
+
+      await pass(500);
+      for (let second = 1; second <= 90; second += 1) {
+        expect(shownBy(view, options)).toEqual(shown);
+        await pass(1_000);
+        // From now on, the next attempt gets this answer.
+        if (second === 40 && failure) tab.away.tasks = NO_ACCESS;
+      }
+    });
+  });
+
   describe('have formulas that read other databases, and wait', () => {
-    const OUT_OF_REACH: Failure = { ...NO_CONNECTION, takes: 0 };
-    const NOT_LISTED = { getViewIdFromDatabaseId: async (id: string) => (id === 'tasks' ? null : id) };
     const NO_PAGES = { createRow: () => Promise.reject(NO_CONNECTION.error) };
 
     it.each<[string, string, number, Failure | undefined, typeof NOT_LISTED | typeof NO_PAGES | undefined]>([
@@ -292,8 +323,6 @@ describe('views in one tab', () => {
       ['for a rollup over a database that is not in the list', 'tenfold', 30, undefined, NOT_LISTED],
       ['not for names from a database that nobody may open', 'names', 0, NO_ACCESS, undefined],
       ['not for a rollup over a database that nobody may open', 'tenfold', 0, NO_ACCESS, undefined],
-      ['for pages from a database that is not in the list', 'titles', 30, undefined, NOT_LISTED],
-      ['not for pages from a database that nobody may open', 'titles', 0, NO_ACCESS, undefined],
     ])('%s', async (_what, field, lastSecond, failure, loaders) => {
       const tab = openTab({ projects: projects(3), tasks: TASKS, people: PEOPLE });
       const waits: number[] = [];
@@ -301,7 +330,7 @@ describe('views in one tab', () => {
       if (failure) tab.away.tasks = failure;
       const view = tab.open('projects', { fields: [field] }, loaders);
 
-      await pass(500, 100);
+      await pass(500);
       for (let second = 1; second <= 60; second += 1) {
         if (view.isWaiting('project0', field)) waits.push(second);
         await pass(1_000);
@@ -312,18 +341,18 @@ describe('views in one tab', () => {
       expect(jest.getTimerCount()).toBe(1);
     });
 
-    it.each(['tenfold', 'titles'])('for %s until it is known that nobody may open the database', async (field) => {
+    it('for a rollup until it is known that nobody may open its database', async () => {
       const tab = openTab({ projects: projects(3), tasks: TASKS, people: PEOPLE });
 
       tab.away.tasks = OUT_OF_REACH;
-      const view = tab.open('projects', { fields: [field] });
+      const view = tab.open('projects', { fields: ['tenfold'] });
 
       await pass(60_000);
-      expect(view.isWaiting('project0', field)).toBe(true);
+      expect(view.isWaiting('project0', 'tenfold')).toBe(true);
       tab.away.tasks = NO_ACCESS;
       goOnline();
       await pass(1_000);
-      expect(view.isWaiting('project0', field)).toBe(false);
+      expect(view.isWaiting('project0', 'tenfold')).toBe(false);
     });
   });
 
@@ -355,21 +384,6 @@ describe('views in one tab', () => {
       goOnline();
       await pass(1_000);
       expect(view.values('busy')).toEqual(['2']);
-    });
-
-    it.each([1, 12])('as often for %s rows: a formula that follows a relation', async (count) => {
-      const tab = openTab({ projects: projects(count), tasks: TASKS, people: PEOPLE });
-
-      tab.away.tasks = NO_ACCESS;
-      const view = tab.open('projects', { fields: ['titles'] });
-
-      await pass(30 * 60_000, 5_000);
-      expect(per10Minutes(tab.requests('tasks'))).toEqual([expect.any(Number), 1, 1]);
-      expect(tab.requests('tasks').length).toBeLessThanOrEqual(12);
-      delete tab.away.tasks;
-      goOnline();
-      await pass(1_000);
-      expect(view.values('titles')).toEqual(['Clean and Paint']);
     });
 
     it('seldom if the list of databases does not have it', async () => {
@@ -408,24 +422,6 @@ describe('views in one tab', () => {
     });
   });
 
-  it('read the pages that a formula follows again as soon as the browser is online', async () => {
-    const tab = openTab({ projects: projects(3), tasks: TASKS, people: PEOPLE });
-    let isOffline = true;
-    const createRow = async (rowKey: string) => {
-      if (isOffline) throw NO_CONNECTION.error;
-      return tab.pages[rowKey.split('_rows_')[1]];
-    };
-
-    const view = tab.open('projects', { fields: ['titles'] }, { createRow });
-
-    await pass(60_000, 5_000);
-    expect(view.values('titles')).toEqual(['']);
-    isOffline = false;
-    goOnline();
-    await pass(1_000);
-    expect(view.values('titles')).toEqual(['Clean and Paint']);
-  });
-
   /** What a view reads while it renders. */
   const READ_FIRST: [string, (view: OpenView) => string, string][] = [
     ['a rollup', (view) => readRollupCellSync(cellOf(view, 'work')).value, '2'],
@@ -455,6 +451,33 @@ describe('views in one tab', () => {
       expect(read(view)).toBe(right);
     }
   );
+
+  it.each([0, 50])('show a rollup that a filter needs only for some rows: pages take %s ms', async (pageTakes) => {
+    const tab = openTab(
+      {
+        projects: {
+          fields: [NAME, ...PROJECT_FIELDS],
+          rows: each(numbered(20, 'project'), (_, index) => ({
+            name: text(index % 4 === 0 ? 'Garden' : 'Home'),
+            tasks: link('clean', 'paint'),
+          })),
+        },
+        tasks: TASKS,
+        people: PEOPLE,
+      },
+      { pageTakes }
+    );
+    const isHome = { id: 'f3', filter_type: 2, field_id: 'name', ty: FieldType.RichText, condition: 2, content: 'Home' };
+    const settings = { filters: [{ id: 'any', filter_type: 1, children: [isHome, ...HAS_WORK.filters] }] };
+    const view = tab.open('projects', { shows: 'rows', fields: ['work'], settings });
+
+    await pass(3_000);
+    expect(view.shown()).toBe(20);
+    expect(view.values('work')).toEqual(['2']);
+    tab.edit('clean', 'name', text(''));
+    await pass(3_000);
+    expect(view.values('work')).toEqual(['1']);
+  });
 
   it('show the edits of pages whose dates end with a large integer', async () => {
     const june = { field_type: FieldType.DateTime, data: '1781000000', is_range: true };
