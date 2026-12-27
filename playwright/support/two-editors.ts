@@ -53,7 +53,7 @@ export async function openInTwoEditors(
   };
 }
 
-/** The text of each non-empty line, as the user reads it. */
+/** The text of each non-empty line, as the user reads it, without spaces at its ends. */
 export async function lines({ editor }: EditorSession): Promise<string[]> {
   const texts = await editor.locator('[data-block-type]').evaluateAll((blocks) =>
     blocks.map((block) =>
@@ -62,6 +62,7 @@ export async function lines({ editor }: EditorSession): Promise<string[]> {
         .filter((node) => node.closest('[data-block-type]') === block)
         .map((node) => node.textContent)
         .join('')
+        .trim()
     )
   );
 
