@@ -18,7 +18,7 @@ import {
 } from '@/application/services/js-services/workspace-view-metadata';
 import { invalidToken } from '@/application/session/token';
 import { DatabaseRelations, MentionablePerson, UIVariant, View, ViewLayout } from '@/application/types';
-import { isDatabaseLayout, isSpaceView } from '@/application/view-utils';
+import { isDashboardOwnedView, isDatabaseLayout, isSpaceView } from '@/application/view-utils';
 import {
   addViewToOutline,
   deduplicateOutlineChildren,
@@ -2947,7 +2947,8 @@ export function useWorkspaceData() {
         throw new Error('Recent views not found');
       }
 
-      const views = uniqBy(res, 'view_id') as unknown as View[];
+      // The view of a dashboard widget is in no list, also when somebody opened it as a page.
+      const views = (uniqBy(res, 'view_id') as unknown as View[]).filter((item) => !isDashboardOwnedView(item));
 
       // With lazy loading, don't filter by outline presence since most views
       // won't be loaded in the shallow tree. Recent views come from a dedicated

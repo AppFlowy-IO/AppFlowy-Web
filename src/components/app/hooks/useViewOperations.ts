@@ -20,6 +20,7 @@ import { openView } from '@/application/view-loader';
 import {
   getDatabaseIdFromExtra,
   getFirstChildView,
+  isDashboardOwnedView,
   isDatabaseContainer,
   isDatabaseLayout,
 } from '@/application/view-utils';
@@ -246,6 +247,10 @@ export function useViewOperations({
         if (loadAwareness) {
           // The mention picker's local candidates count this open at once.
           recordMentionViewOpened(currentWorkspaceId, viewId);
+        }
+
+        // The view of a dashboard widget goes away with its widget, so it is no recent page.
+        if (loadAwareness && !isDashboardOwnedView(view)) {
           // Add recent pages when view is loaded (fire and forget)
           void (async () => {
             try {

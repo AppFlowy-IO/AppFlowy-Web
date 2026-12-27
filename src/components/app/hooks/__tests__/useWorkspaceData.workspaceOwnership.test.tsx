@@ -230,6 +230,19 @@ describe('useWorkspaceData workspace ownership', () => {
     expect(result.current.recentViews?.map(view => view.view_id)).toEqual(['view-B']);
   });
 
+  it('lists no view of a dashboard widget among the recent views', async () => {
+    const extra = { is_space: false, dashboard_owner: 'dashboard' };
+    const recent = [createView('widget', { extra }), createView('notes'), createView('notes')];
+
+    (ViewService.getRecent as jest.Mock).mockResolvedValue(recent);
+    const { result } = renderHook(() => useWorkspaceData(), { wrapper: createWrapper(new EventEmitter()) });
+
+    await act(async () => {
+      expect((await result.current.loadRecentViews())?.map((view) => view.view_id)).toEqual(['notes']);
+    });
+    expect(result.current.recentViews?.map((view) => view.view_id)).toEqual(['notes']);
+  });
+
   it('keeps workspace B trash when a page action of workspace A asks for its list later', async () => {
     let activeWorkspace = 'A';
     const b = createDeferred<View[]>();
