@@ -3193,6 +3193,24 @@ describe('history keeps what a collaborator has put in something this user added
 });
 
 describe('history brings back what this user has deleted', () => {
+  it('keeps the last table edit when undoing a rapid whole-document deletion', () => {
+    const [a, b] = open(lines('Before', 'After'));
+
+    addTable(a);
+    type(a, 1, 'Item');
+    const edited = texts(a);
+
+    expect(edited).toContain('Item');
+    Transforms.select(a.editor, Editor.range(a.editor, []));
+    run(a, () => CustomEditor.deleteEntireDocument(a.editor), true);
+    expectBoth([a, b], ['']);
+    type(a, 0, 'New', 0, true);
+    a.editor.undo();
+    expectBoth([a, b], ['']);
+    a.editor.undo();
+    expectBoth([a, b], edited);
+  });
+
   it.each<[string, Seed[], (a: Client, b: Client) => void, string[], string[]]>([
     [
       'when the collaborator has removed the empty half since',

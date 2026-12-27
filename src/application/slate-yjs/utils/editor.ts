@@ -57,6 +57,7 @@ import {
   YSharedRoot,
 } from '@/application/types';
 
+import { YHistoryEditor } from '../plugins/withHistory';
 import { YjsEditor } from '../plugins/withYjs';
 
 import {
@@ -1097,7 +1098,14 @@ export function handleDeleteEntireDocumentWithTxn(editor: YjsEditor) {
     },
   ];
 
+  // Keep Select All + Delete separate from typing on either side, even if
+  // the commands fall inside a single Yjs undo capture window.
+  const history = YHistoryEditor.isYHistoryEditor(editor) ? editor.undoManager : undefined;
+
+  editor.flushLocalChanges();
+  history?.stopCapturing();
   executeOperations(sharedRoot, operations, 'deleteEntireDocument');
+  history?.stopCapturing();
   Transforms.select(editor, Editor.start(editor, [0]));
 }
 

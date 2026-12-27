@@ -27,7 +27,10 @@ function MemberPortal({ hosts, id, children }: MemberProps & { children: ReactNo
   const subscribe = useCallback((notify: () => void) => hosts.subscribe(id, notify), [hosts, id]);
   const target = useSyncExternalStore(subscribe, () => hosts.get(id), () => null);
 
-  return target ? createPortal(children, target) : null;
+  // A remote merge may arrive while the caret is in this member. Slate
+  // resolves that caret in its layout effect before the new slot has notified
+  // subscribers. Keep the original mapping in the hidden cell until then.
+  return target ? createPortal(children, target) : <>{children}</>;
 }
 
 function MergedContents({ hosts, span, node, children }: {
