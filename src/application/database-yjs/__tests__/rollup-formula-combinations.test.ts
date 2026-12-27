@@ -141,6 +141,27 @@ describe('typed formula targets combined with rollup calculations', () => {
     expect(await evaluateRollupCell(f.context)).toMatchObject({ value, rawNumeric });
   });
 
+  it('counts linked IDs immediately even when a selected title field is still loading', async () => {
+    const f = fixture(F.RichText, '', ['A', 'B', 'C', 'D', 'E', 'F'], C.Count);
+    const lastId = f.targetRows[5].row.get(K.id);
+    const createRow = jest.fn(f.context.createRow);
+    const context = { ...f.context, createRow };
+
+    f.target.fields.get('source').set(K.is_primary, true);
+    f.option.set(K.target_field_id, 'source');
+    f.rows.set(getRowKey(f.target.doc.guid, lastId), new Y.Doc() as YDoc);
+
+    expect(await evaluateRollupCell(context)).toMatchObject({ value: '6', rawNumeric: 6, targetFieldType: F.RichText });
+    expect(await evaluateRollupCell({ ...context, isRowDenied: (_, id) => id === lastId })).toMatchObject({
+      value: '5',
+      rawNumeric: 5,
+    });
+    expect(createRow).not.toHaveBeenCalled();
+
+    f.option.set(K.calculation_type, C.CountNonEmpty);
+    expect(await evaluateRollupCell(context)).toMatchObject({ value: '', pending: true });
+  });
+
   it('preserves raw formula numbers independently of percent display formatting', async () => {
     const f = fixture(F.Number, 'prop("source")', ['0.25', '0.5'], C.Sum);
     f.target.fields.get('formula')!.get(K.type_option).get(String(F.Formula)).set('format', 1);

@@ -575,16 +575,13 @@ async function computeRollupCellValue(
 
   const showAs = (rollupOption.show_as ?? RollupDisplayMode.Calculated) as RollupDisplayMode;
   const calculationType = (rollupOption.calculation_type ?? CalculationType.Count) as CalculationType;
+  const isCountAll = showAs === RollupDisplayMode.Calculated && calculationType === CalculationType.Count;
   const totalRelated = relatedRowIds.length;
   const conditionValue = rollupOption.condition_value ?? '';
   const conditionIds = new Set(readRollupCondition(conditionValue));
 
   if (!rollupOption.target_field_id) {
-    if (showAs === RollupDisplayMode.Calculated && calculationType === CalculationType.Count) {
-      return { value: String(totalRelated), rawNumeric: totalRelated };
-    }
-
-    return { value: '' };
+    return isCountAll ? { value: String(totalRelated), rawNumeric: totalRelated } : { value: '' };
   }
 
   const viewId = await context.getViewIdFromDatabaseId?.(relationOption.database_id);
@@ -619,6 +616,12 @@ async function computeRollupCellValue(
     targetFieldType,
     targetField,
   });
+
+  // Count All only needs the permitted link IDs. Permanent conversions still
+  // validate every source before writing the result.
+  if (isCountAll && !context.requireLoadedSources) {
+    return withTargetFieldType({ value: String(totalRelated), rawNumeric: totalRelated });
+  }
 
   if (totalRelated === 0) {
     if (showAs === RollupDisplayMode.OriginalList || showAs === RollupDisplayMode.UniqueList) {
