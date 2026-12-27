@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Column, type FieldType } from '@/application/database-yjs';
 import { ReactComponent as ArrowLeft } from '@/assets/icons/arrow_left.svg';
 import { ReactComponent as ArrowRight } from '@/assets/icons/arrow_right.svg';
+import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
 import { type Edge } from '@/components/database/components/drag-and-drop/useRowDnd';
 import { cn } from '@/lib/utils';
 
@@ -140,6 +141,7 @@ export const TimelineRow = memo(
   }: TimelineRowProps) => {
     const { t } = useTranslation();
     const rowRef = useRef<HTMLDivElement | null>(null);
+    const tint = useRowTint(row.rowId);
     const showLeftPill = rect !== null && offscreenLeft;
     const showRightPill = rect !== null && offscreenRight;
     const canAssignDate = dateEditable && rect === null;
@@ -182,6 +184,7 @@ export const TimelineRow = memo(
         {showSidebar ? (
           <TimelineSidebarRow
             row={row}
+            tint={tint}
             editable={editable}
             selected={selected}
             rowActions={rowActions}
@@ -200,7 +203,8 @@ export const TimelineRow = memo(
               'sticky left-0 z-10 h-full shrink-0 border-b border-r border-border-primary bg-background-primary',
               selected && 'before:pointer-events-none before:absolute before:inset-0 before:bg-fill-theme-select'
             )}
-            style={{ width: TIMELINE_SIDEBAR_WIDTH_CSS }}
+            {...tint?.props}
+            style={{ width: TIMELINE_SIDEBAR_WIDTH_CSS, ...tint?.props.style }}
           />
         )}
 
@@ -222,6 +226,7 @@ export const TimelineRow = memo(
             <TimelineBar
               row={row}
               rect={rect}
+              tint={tint}
               propertyFields={propertyFields}
               editable={editable}
               dateEditable={dateEditable}

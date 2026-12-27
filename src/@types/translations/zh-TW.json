@@ -837,9 +837,21 @@
       "onOrAfter": "在……之後或當天",
       "between": "在……之間",
       "empty": "為空",
-      "notEmpty": "不為空"
+      "notEmpty": "不為空",
+      "startDate": "開始日期",
+      "endDate": "結束日期",
+      "choicechipPrefix": {
+        "before": "早於",
+        "after": "晚於",
+        "between": "介於",
+        "onOrBefore": "在或早於",
+        "onOrAfter": "在或晚於",
+        "isEmpty": "為空",
+        "isNotEmpty": "不為空"
+      }
     },
     "field": {
+      "label": "屬性",
       "hide": "隱藏",
       "show": "顯示",
       "insertLeft": "左方插入",
@@ -1074,6 +1086,61 @@
       "yearly": "每年",
       "creator": "列建立者",
       "overwriteWarning": "已儲存的屬性包含標題。此列中對應的值會被覆寫。"
+    },
+    "filter": {
+      "conditon": "條件",
+      "selectProperty": "選擇屬性",
+      "chooseCondition": "選擇一個條件"
+    },
+    "numberFilter": {
+      "equal": "等於",
+      "notEqual": "不等於",
+      "lessThan": "小於",
+      "greaterThan": "大於",
+      "lessThanOrEqualTo": "小於或等於",
+      "greaterThanOrEqualTo": "大於或等於",
+      "isEmpty": "為空",
+      "isNotEmpty": "不為空"
+    },
+    "personFilter": {
+      "contains": "包含",
+      "doesNotContain": "不包含",
+      "isEmpty": "為空",
+      "isNotEmpty": "不為空"
+    },
+    "person": {
+      "count_one": "{{count}} 位人員",
+      "count_other": "{{count}} 位人員"
+    },
+    "relation": {
+      "emptySearchResult": "找不到記錄"
+    },
+    "rollup": {
+      "filterModeAny": "任意",
+      "filterModeNone": "無",
+      "filterModeEvery": "全部",
+      "value": "值",
+      "filterModeTitle": "模式"
+    },
+    "conditionalColor": {
+      "name": "條件式著色",
+      "empty": "為符合條件的列著色，例如已逾期的任務。",
+      "order": "如果一列符合多條規則，會以最上方的規則為準。",
+      "rule": "著色規則",
+      "chooseAValue": "選擇一個值",
+      "matchOption": "使用選項的顏色",
+      "matchFirstOption": "使用第一個選項的顏色",
+      "applyTo": "套用範圍",
+      "entireRow": "整列",
+      "thisProperty": "僅此屬性",
+      "deletedProperty": "已刪除的屬性",
+      "propertyDeleted": "此屬性已被刪除，請選擇其他屬性。",
+      "propertyChanged": "此屬性已變更，請重新選擇條件。",
+      "chooseAnotherProperty": "此屬性已變更，請選擇其他屬性。",
+      "needsNewerVersion": "請更新 AppFlowy 以使用此規則。",
+      "onlyInTables": "此規則僅對單一屬性著色，因此只會在網格檢視中生效。",
+      "dragToReorder": "拖曳以重新排序，或按 {{key}}+方向鍵",
+      "movedTo": "已移至第 {{position}} 位，共 {{count}} 條規則"
     }
   },
   "document": {
@@ -1495,7 +1562,17 @@
     "purple": "紫色",
     "pink": "粉紅色",
     "brown": "棕色",
-    "gray": "灰色"
+    "gray": "灰色",
+    "papaya": "木瓜色",
+    "mango": "芒果色",
+    "olive": "橄欖色",
+    "grass": "草綠色",
+    "jade": "翡翠色",
+    "azure": "天藍色",
+    "mauve": "淡紫色",
+    "lilac": "丁香紫",
+    "camellia": "山茶紅",
+    "iron": "鐵灰色"
   },
   "emoji": {
     "emojiTab": "表情符號",
@@ -1571,6 +1648,9 @@
     "yesterday": "昨天",
     "today": "今天",
     "tomorrow": "明天",
+    "thisWeek": "本週",
+    "lastWeek": "上週",
+    "nextWeek": "下週",
     "oneWeek": "1 週"
   },
   "notificationHub": {

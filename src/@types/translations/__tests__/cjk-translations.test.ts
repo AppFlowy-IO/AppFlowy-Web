@@ -40,6 +40,10 @@ const databaseKeys = [
     'loadFailed',
     'saveFailed',
   ].map((name) => `calendar.${name}`),
+  'grid.filter.selectProperty',
+  'grid.filter.chooseCondition',
+  'grid.rollup.filterModeTitle',
+  ...Object.keys(en.grid.conditionalColor).map((name) => `grid.conditionalColor.${name}`),
 ];
 
 it('includes the database screens’ copy in the English catalog', async () => {

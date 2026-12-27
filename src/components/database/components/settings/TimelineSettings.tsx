@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import Layout from '@/components/database/components/settings/Layout';
 import Properties from '@/components/database/components/settings/Properties';
 import TimelineLayoutSettings from '@/components/database/components/settings/TimelineLayoutSettings';
@@ -19,6 +20,7 @@ export function TimelineSettingsItems() {
       <Properties />
       <Layout currentLayout={DatabaseViewLayout.Timeline} />
       <TimelineSettingGroup />
+      <ColorRulesSettings />
       <TimelineLayoutSettings />
     </>
   );

@@ -20,6 +20,7 @@ import { TextFilterCondition } from '../fields/text/text.type';
 import { filterBy } from '../filter';
 import { useGroupsSelector } from '../selector';
 import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../template/document';
+import { TEMPLATE_PARENT_ROW } from '../template/metadata';
 import { readTimelineLayoutSetting } from '../timeline-layout';
 
 import { decodeCreatedRowCollab } from './encoded-collab';
@@ -771,6 +772,73 @@ test('linked relation filters bind the new parent only when the backing relation
     { content: JSON.stringify([params.rowId]) },
     { content: JSON.stringify([placeholder]) },
   ]);
+});
+
+test('settings of a linked view that this version does not know reach the created view, bound to the new parent row', async () => {
+  const source = archive();
+  const params = input(document([{ viewIds: [source.views[0].id], databaseId: source.database_id }]));
+  const later = (row: string) => ({ note: `about ${row}, not ${row}1` });
+
+  source.views[0]['one'] = later(TEMPLATE_PARENT_ROW);
+  source.views[0]['empty'] = null;
+  provideSource(source);
+  snapshots(params, source, true);
+  const { manifest } = compound(await prepareTemplateRowGraph(params));
+  const { view } = manifest.database_extensions[0].views[0];
+
+  expect(view['one']).toEqual({
+    note: `about ${params.rowId}, not ${TEMPLATE_PARENT_ROW}1`,
+  });
+  expect(view).not.toHaveProperty('empty');
+});
+
+test('settings of a copied view that this version does not know stay with it and follow the copied rows', async () => {
+  const source = archive();
+  const [first, second] = source.views;
+  const later = (rows: string[]) => ({ more: { note: rows.join(' and ') }, steps: [{ size: 1 }, 'text'] });
+
+  first['one'] = later([id('source-row-1'), id('elsewhere')]);
+  first['empty'] = null;
+  const params = input(document([{ viewIds: source.views.map((view) => view.id), databaseId: source.database_id }]));
+
+  snapshots(params, source);
+  const result = compound(await prepareTemplateRowGraph(params));
+  const descriptor = result.manifest.objects.find((object) => object.kind === 'database')!;
+  const views = (
+    decode(result.seeds.get(descriptor.object_id)!).getMap('data').get('database') as Y.Map<Y.Map<Y.Map<unknown>>>
+  ).get('views')!;
+  const [copied, copiedSecond] = [first.name, second.name].map(
+    (name) => [...views.values()].find((view) => view.get('name') === (name as never) && !view.get('is_inline'))!
+  );
+  const copiedRows = (copied.get('row_orders') as unknown as Y.Array<{ id: string }>).toArray().map((row) => row.id);
+  const setting = copied.get('one') as Y.Map<unknown>;
+
+  expect(setting.toJSON()).toEqual(later([copiedRows[1], id('elsewhere')]));
+  // Whoever edits a part of it needs shared types.
+  expect(setting.get('more')).toBeInstanceOf(Y.Map);
+  expect((setting.get('steps') as Y.Array<unknown>).get(0)).toBeInstanceOf(Y.Map);
+  expect(copied.has('empty')).toBe(false);
+  // Neither the other view has it, nor the one that only lists the rows.
+  expect(copiedSecond.has('one')).toBe(false);
+  expect([...views.values()].filter((view) => view.has('one'))).toEqual([copied]);
+});
+
+test('the view for the responses of a copied form starts without the settings of the form', async () => {
+  const source = archive();
+
+  source.views = [{ ...source.views[0], layout: 7, one: 'kept' }];
+  const params = input(document([{ viewIds: [source.views[0].id], databaseId: source.database_id }]));
+
+  snapshots(params, source);
+  const result = compound(await prepareTemplateRowGraph(params));
+  const descriptor = result.manifest.objects.find((object) => object.kind === 'database')!;
+  const views = (
+    decode(result.seeds.get(descriptor.object_id)!).getMap('data').get('database') as Y.Map<Y.Map<Y.Map<unknown>>>
+  ).get('views')!;
+  const settings = [...views.values()].map((view) => [Number(view.get('layout')), view.get('one')]);
+
+  expect(settings).toContainEqual([7, 'kept']);
+  expect(settings.filter(([layout]) => layout === 0).map(([, value]) => value)).toEqual([undefined, undefined]);
 });
 
 test('linked template keeps valid order but drops deleted history and appends new live rows', async () => {

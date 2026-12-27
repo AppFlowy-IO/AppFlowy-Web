@@ -12,6 +12,7 @@ import {
 } from '@/application/database-yjs';
 import type { Column } from '@/application/database-yjs';
 import { GalleryCardPreview, GalleryCardSize } from '@/application/types';
+import { ColoredRows } from '@/components/database/components/conditional-color/__tests__/ColoredRows';
 
 import { GalleryCard } from '../GalleryCard';
 
@@ -252,5 +253,22 @@ describe('GalleryCard rendering lifecycle', () => {
 
     expect(onDropRow).toHaveBeenCalledTimes(1);
     expect(onDropRow).toHaveBeenCalledWith('row-1', 'row-2', 'right');
+  });
+
+  it('has the color of its rule', () => {
+    render(
+      <ColoredRows color='Aqua'>
+        <GalleryCard
+          cardPreview={GalleryCardPreview.PageCover}
+          cardSize={GalleryCardSize.Medium}
+          fields={fields}
+          fitImage={false}
+          reorderable={false}
+          rowId='row-1'
+        />
+      </ColoredRows>
+    );
+
+    expect(screen.getByTestId('gallery-card-row-1').getAttribute('data-row-color')).toBe('Aqua');
   });
 });

@@ -1,11 +1,14 @@
 import { v5 as uuidv5, validate as validateUuid } from 'uuid';
 import * as Y from 'yjs';
 
+import { quoteRowAuthors } from '@/application/user-uid';
+
 import { restoreChartLayoutSettingIntegers } from '../chart-layout-setting';
 import { FieldType, FilterType } from '../database.type';
 import { RelationFilterCondition } from '../fields/relation/relation.type';
 import { NESTED_REPEAT_PREFIX, VIEW_DEFAULT_PREFIX } from '../template/metadata';
 import { readTemplateRecords, writeTemplateRecords } from '../template/storage';
+import { isUnknownViewKey, replaceIds, settingsToPassOn } from '../unknown-view-settings';
 
 import type {
   TemplateDatabaseArchive,
@@ -112,17 +115,9 @@ export function blockViews(data: TemplateRecord): string[] {
   return [...new Set(ids.map((id) => uuid(id, 'database view')))];
 }
 
-// Desktop writes i64 user IDs as JSON numbers. Quote unsafe integers before
-// parsing because older engines do not expose the source digits to a reviver.
-// Match complete object members so escaped JSON in cell text stays untouched.
-const ARCHIVE_AUTHOR = /([,{]\s*"(?:created_by|last_edited_by)"\s*:\s*)(-?[1-9]\d{15,})(?=\s*[,}])/g;
-
 export function parseArchive(raw: string, expectedDatabase?: string): TemplateDatabaseArchive {
   if (raw.length > 2 * 1024 * 1024) throw new Error('Template archive exceeds its size limit');
-  const json = raw.replace(ARCHIVE_AUTHOR, (match, prefix: string, digits: string) =>
-    Number.isSafeInteger(Number(digits)) ? match : `${prefix}"${digits}"`
-  );
-  const value = record(JSON.parse(json), 'database archive');
+  const value = record(JSON.parse(quoteRowAuthors(raw)), 'database archive');
   const databaseId = uuid(value.database_id, 'database');
 
   if (expectedDatabase && databaseId !== expectedDatabase) throw new Error('Template archive database identity changed');
@@ -319,6 +314,18 @@ export function normalizeView(source: TemplateDatabaseView, id: string, database
   };
 }
 
+/** A view with everything of `source`, also the settings that this version does not know. They get `ids` in their texts. */
+export function copyArchivedView(
+  source: TemplateDatabaseView,
+  id: string,
+  databaseId: string,
+  ids: ReadonlyMap<string, string> = new Map()
+): TemplateDatabaseView {
+  const unknown = settingsToPassOn(Object.entries(source)).map(([key, value]) => [key, replaceIds(value, ids)]);
+
+  return { ...Object.fromEntries(unknown), ...normalizeView(source, id, databaseId) };
+}
+
 export function databaseDocument(
   archive: TemplateDatabaseArchive,
   views: TemplateDatabaseView[],
@@ -437,7 +444,7 @@ export function databaseDocument(
 
       value.set(
         storedKey,
-        ['group_settings', 'sorts', 'filters'].includes(key)
+        ['group_settings', 'sorts', 'filters'].includes(key) || isUnknownViewKey(key)
           ? sharedSettings(item)
           : Array.isArray(item)
           ? array(item)

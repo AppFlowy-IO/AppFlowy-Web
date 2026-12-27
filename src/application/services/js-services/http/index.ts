@@ -16,6 +16,7 @@ export * from './access-api';
 export * from './misc-api';
 export * from './form-api';
 export * from './form-share-api';
+export * from './conditional-color-api';
 
 // Note: http_api.ts is kept as a re-export file for integration test setup
 // (http/__tests__/setup.ts imports `* as APIService from '../http_api'`)

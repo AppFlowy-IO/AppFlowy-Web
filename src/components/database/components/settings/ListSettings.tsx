@@ -1,4 +1,5 @@
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import Layout from '@/components/database/components/settings/Layout';
 import ListSettingGroup from '@/components/database/components/settings/ListSettingGroup';
 import Properties from '@/components/database/components/settings/Properties';
@@ -18,6 +19,7 @@ export function ListSettingsItems() {
       <Properties />
       <Layout currentLayout={DatabaseViewLayout.List} />
       <ListSettingGroup />
+      <ColorRulesSettings />
     </>
   );
 }

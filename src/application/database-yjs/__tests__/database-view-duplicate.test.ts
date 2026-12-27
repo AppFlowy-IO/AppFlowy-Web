@@ -7,6 +7,7 @@ import { atomicRead } from '@/application/atomic-creation';
 import { DatabaseContext, type DatabaseContextState } from '@/application/database-yjs/context';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
 import { useDuplicateDatabaseView } from '@/application/database-yjs/dispatch';
+import { setYMapBigInt } from '@/application/database-yjs/yjs-bigint';
 import {
   DatabaseViewLayout,
   type View,
@@ -269,6 +270,37 @@ describe('server-owned database view duplication', () => {
     source.delete(YjsDatabaseKey.open_pages_in);
     copyDatabaseViewConfiguration(source, target);
     expect(target.get(YjsDatabaseKey.open_pages_in)).toBeUndefined();
+  });
+
+  it('passes on the settings that this version does not know', () => {
+    const doc = new Y.Doc();
+    const views = doc.getMap<YDatabaseView>('views');
+    const source = createView('source-view-id', 'Grid');
+    const target = createView('target-view-id', 'Grid (Copy)');
+    const entries = (view: YDatabaseView) => view as unknown as Y.Map<unknown>;
+
+    views.set('source-view-id', source);
+    views.set('target-view-id', target);
+    entries(source).set('map', new Y.Map(Object.entries({ list: Y.Array.from([{ a: 1 }]), size: 2 })));
+    entries(source).set('text', 'text');
+    entries(source).set('empty', null);
+    setYMapBigInt(entries(source), 'integer', 3n);
+    source.set(YjsDatabaseKey.dashboard_owner, 'dashboard-id');
+
+    copyDatabaseViewConfiguration(source, target);
+    const copy = entries(target).get('map') as Y.Map<unknown>;
+
+    expect(copy).not.toBe(entries(source).get('map'));
+    expect(copy.get('list')).toBeInstanceOf(Y.Array);
+    expect(entries(target).toJSON()).toMatchObject({
+      name: 'Grid (Copy)',
+      map: { list: [{ a: 1 }], size: 2 },
+      text: 'text',
+      integer: 3,
+    });
+    expect(entries(target).has('empty')).toBe(false);
+    // A copy does not belong to the dashboard of its source.
+    expect(entries(target).has(YjsDatabaseKey.dashboard_owner)).toBe(false);
   });
 });
 

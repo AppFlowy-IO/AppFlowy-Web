@@ -3,6 +3,9 @@ import { useState } from 'react';
 
 import { useDatabaseContext, useFieldsSelector, useReadOnly, useRowMetaSelector } from '@/application/database-yjs';
 import { useBoardActions, useBoardSelection } from '@/components/database/board/BoardProvider';
+import { BoardColumnHueContext } from '@/components/database/components/board/group/board-display-context';
+import { ColoredRows } from '@/components/database/components/conditional-color/__tests__/ColoredRows';
+import { rowTint } from '@/components/database/components/conditional-color/row-tint';
 
 import { CardPrimitive } from '../CardPrimitive';
 
@@ -34,9 +37,14 @@ jest.mock('@/components/database/components/field/CardField', () => ({
   },
 }));
 
+const mockCardToolbar = jest.fn();
+
 jest.mock('@/components/database/components/board/card/CardToolbar', () => ({
   __esModule: true,
-  default: () => null,
+  default: (props: object) => {
+    mockCardToolbar(props);
+    return null;
+  },
 }));
 
 const mockUseDatabaseContext = useDatabaseContext as jest.MockedFunction<typeof useDatabaseContext>;
@@ -169,5 +177,30 @@ describe('CardPrimitive', () => {
     fireEvent.click(container.querySelector('[data-card-id="todo/row-1"]') as Element);
     expect(setEditingCardId).toHaveBeenCalledWith(null);
     expect(navigateToRow).toHaveBeenCalledWith('row-1');
+  });
+
+  it('has the color of its rule, except in a column of the same color', () => {
+    const cardColor = (columnColor?: string) => {
+      const { container, unmount } = render(
+        <ColoredRows color='Purple'>
+          <BoardColumnHueContext.Provider value={rowTint(columnColor)?.index}>
+            <CardPrimitive columnId='todo' groupFieldId='status-field' rowId='row-1' />
+          </BoardColumnHueContext.Provider>
+        </ColoredRows>
+      );
+      const color = container.querySelector('[data-card-id="todo/row-1"]')?.getAttribute('data-row-color');
+
+      unmount();
+      return color;
+    };
+
+    const toolbarStyle = () => (mockCardToolbar.mock.lastCall as [{ tintStyle?: object }])[0].tintStyle;
+
+    expect(cardColor()).toBe('Purple');
+    // Its buttons lie on it.
+    expect(toolbarStyle()).toBe(rowTint('Purple')?.props.style);
+    expect(cardColor('Aqua')).toBe('Purple');
+    expect(cardColor('Purple')).toBeNull();
+    expect(toolbarStyle()).toBeUndefined();
   });
 });

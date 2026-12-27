@@ -12,6 +12,7 @@ import {
   archivedRowDocument,
   blockData,
   blockViews,
+  copyArchivedView,
   databaseDocument,
   DATABASE_BLOCKS,
   detachedDocument,
@@ -413,7 +414,13 @@ export async function prepareTemplateRowGraph(input: TemplateRowGraphInput): Pro
       for (const mount of selected) {
         const source = settings.get(mount.sourceId)!;
         const target = ids.get(mount.sourceId)!;
-        const view = normalizeView(remapReferences(source, ids) as TemplateDatabaseView, target, targetDatabase);
+        const parentRow = new Map([[TEMPLATE_PARENT_ROW, input.rowId]]);
+        const view = copyArchivedView(
+          remapReferences(source, ids) as TemplateDatabaseView,
+          target,
+          targetDatabase,
+          copied ? ids : parentRow
+        );
 
         if (copied) {
           view.row_orders = source.row_orders.map((order) => ({ ...order, id: ids.get(order.id)! }));
@@ -435,11 +442,7 @@ export async function prepareTemplateRowGraph(input: TemplateRowGraphInput): Pro
             );
           });
 
-          view.filters = remapRelationFilters(
-            view.filters,
-            relationsToParent,
-            new Map([[TEMPLATE_PARENT_ROW, input.rowId]])
-          );
+          view.filters = remapRelationFilters(view.filters, relationsToParent, parentRow);
           const internal = currentSource!.views.find((candidate) => candidate.is_inline);
 
           if (!internal) throw new Error('Template source database has no canonical membership');

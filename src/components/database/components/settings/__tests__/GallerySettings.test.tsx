@@ -30,6 +30,10 @@ jest.mock('@/components/database/components/settings/GallerySettingGroup', () =>
   __esModule: true, default: () => <div>group</div>,
 }));
 
+jest.mock('@/components/database/components/conditional-color/settings/ColorRulesSettings', () => ({
+  ColorRulesSettings: () => <div>color</div>,
+}));
+
 describe('GallerySettings', () => {
   it('uses the real button as the Radix trigger without ref warnings and restores focus', async () => {
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -61,6 +65,7 @@ describe('GallerySettings', () => {
       expect(menu.className).toContain('!min-w-[240px]');
       expect(screen.getByText('group')).toBeTruthy();
       expect(screen.getByText('gallery')).toBeTruthy();
+      expect(screen.getByText('color')).toBeTruthy();
       fireEvent.keyDown(menu, { key: 'Escape' });
 
       await waitFor(() => expect(document.activeElement).toBe(trigger));

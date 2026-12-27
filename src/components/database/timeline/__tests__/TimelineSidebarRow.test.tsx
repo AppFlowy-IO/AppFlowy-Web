@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 
 import { FieldType } from '@/application/database-yjs/database.type';
+import { rowTint } from '@/components/database/components/conditional-color/row-tint';
 
 import { TimelineSidebarRow } from '../TimelineSidebarRow';
 import { TimelineTableProvider } from '../TimelineTable';
@@ -40,7 +41,7 @@ jest.mock('@/components/ui/tooltip', () => ({
   TooltipContent: () => null,
 }));
 
-function renderRow(tableFieldIds = Object.keys(mockFieldTypes)) {
+function renderRow(tableFieldIds = Object.keys(mockFieldTypes), color?: string) {
   return render(
     <TimelineTableProvider contentWidth={600} viewportWidth={600}>
       <TimelineSidebarRow
@@ -50,6 +51,7 @@ function renderRow(tableFieldIds = Object.keys(mockFieldTypes)) {
         tableFieldIds={tableFieldIds}
         tableFieldTypes={mockTableFieldTypes}
         dropTargetRef={{ current: null }}
+        tint={rowTint(color)}
       />
     </TimelineTableProvider>
   );
@@ -106,4 +108,13 @@ test('a column whose field is gone falls back to the plain caption style', () =>
   expect(element.className).not.toContain('sr-only');
   expect(element.hasAttribute('data-field-type')).toBe(false);
   expect(element.querySelector('[data-testid="card-field-ghost"]')).not.toBeNull();
+});
+
+test('a row of the table has the color of its rule', () => {
+  const { unmount } = renderRow();
+
+  expect(screen.getByTestId('timeline-sidebar-cell-row').getAttribute('data-row-color')).toBeNull();
+  unmount();
+  renderRow([], 'Aqua');
+  expect(screen.getByTestId('timeline-sidebar-cell-row').getAttribute('data-row-color')).toBe('Aqua');
 });

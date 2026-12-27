@@ -6,10 +6,10 @@ import {
   archivedRowDocument,
   captureArchiveRows,
   captureDatabaseArchive,
+  copyArchivedView,
   databaseDocument,
   FOLDER_LAYOUTS,
   linkedViewSettings,
-  normalizeView,
   parseArchive,
   uuid as requireId,
 } from '../creation/row-template-graph-data';
@@ -94,7 +94,7 @@ export class DraftDatabase {
 
     this.doc = databaseDocument(
       initial,
-      visible.map((view) => normalizeView(view, view.id, this.id)),
+      visible.map((view) => copyArchivedView(view, view.id, this.id)),
       this.id,
       ids
     ) as YDoc;
@@ -380,7 +380,9 @@ export class DraftDatabase {
 
     // DatabaseData contains the user views. The private membership view is
     // reconstructed by each reader, and is never a visible tab.
-    archive.views = archive.views.filter((view) => !view.is_inline).map((view) => normalizeView(view, view.id, this.id));
+    archive.views = archive.views
+      .filter((view) => !view.is_inline)
+      .map((view) => copyArchivedView(view, view.id, this.id));
     const metadata = archive.row_templates_meta;
 
     if (metadata) delete metadata.iid;

@@ -9,6 +9,7 @@ import {
   useRowMetaSelector,
 } from '@/application/database-yjs';
 import type { Column } from '@/application/database-yjs';
+import { ColoredRows } from '@/components/database/components/conditional-color/__tests__/ColoredRows';
 
 import { ListRow } from '../ListRow';
 import { ListRowLayoutProvider } from '../ListRowLayout';
@@ -387,5 +388,14 @@ describe('ListRow Desktop parity', () => {
     expect(primary.children[0]?.nextElementSibling).toBe(comment);
     // The peek button sits after the comment count, as on desktop.
     expect(primary.nextElementSibling).toBe(screen.getByTestId('list-row-peek-row-1'));
+  });
+
+  it('has the color of its rule', () => {
+    const { rerender } = renderRow();
+    const row = <ListRow fields={fields} reorderable={false} rowId='row-1' rowOrders={[{ height: 36, id: 'row-1' }]} />;
+
+    expect(screen.getByTestId('list-row-content-row-1').getAttribute('data-row-color')).toBeNull();
+    rerender(<ColoredRows color='Aqua'>{row}</ColoredRows>);
+    expect(screen.getByTestId('list-row-content-row-1').getAttribute('data-row-color')).toBe('Aqua');
   });
 });

@@ -2,6 +2,7 @@ import { Children } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import GalleryLayoutSettings, {
   GALLERY_POPOVER_SHELL_CLASS_NAME,
 } from '@/components/database/components/settings/GalleryLayoutSettings';
@@ -28,6 +29,7 @@ export function GallerySettingsItems() {
         <GalleryLayoutSettings />
       </Layout>
       <GallerySettingGroup />
+      <ColorRulesSettings />
     </>
   );
 }

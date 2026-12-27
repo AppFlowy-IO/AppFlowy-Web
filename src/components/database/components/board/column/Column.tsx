@@ -7,7 +7,10 @@ import { StateType as CardDropState, useCardsDrag } from '@/components/database/
 import { StateType, useColumnHeaderDrag } from '@/components/database/components/board/column/useColumnHeaderDrag';
 import { useBoardColumnTint } from '@/components/database/components/board/column/useRenderColumn';
 import { DropColumnIndicator } from '@/components/database/components/board/drag-and-drop/DropColumnIndicator';
-import { useBoardColumnDisplay } from '@/components/database/components/board/group/board-display-context';
+import {
+  BoardColumnHueContext,
+  useBoardColumnDisplay,
+} from '@/components/database/components/board/group/board-display-context';
 import { cn } from '@/lib/utils';
 
 import { ColumnDragContext } from '../drag-and-drop/column-context';
@@ -116,11 +119,13 @@ export const Column = memo(
               groupId={groupId}
             />
 
-            <CardList
-              columnId={id}
-              data={data}
-              fieldId={fieldId}
-            />
+            <BoardColumnHueContext.Provider value={tint?.index}>
+              <CardList
+                columnId={id}
+                data={data}
+                fieldId={fieldId}
+              />
+            </BoardColumnHueContext.Provider>
           </div>
           {state.type === StateType.IS_COLUMN_OVER && state.closestEdge && (
             <DropColumnIndicator edge={state.closestEdge} />

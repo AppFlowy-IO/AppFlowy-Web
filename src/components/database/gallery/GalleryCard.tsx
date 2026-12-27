@@ -22,6 +22,7 @@ import { ReactComponent as DocumentIcon } from '@/assets/icons/doc.svg';
 import { ReactComponent as CommentIcon } from '@/assets/icons/titlebar_comment.svg';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { Cell } from '@/components/database/components/cell/Cell';
+import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
 import { ClearSortingConfirm } from '@/components/database/components/sorts/ClearSortingConfirm';
 import { ListCell } from '@/components/database/list/ListCell';
 import { cn } from '@/lib/utils';
@@ -545,6 +546,7 @@ export const GalleryCard = memo(function GalleryCard({
     navigateToRow?.(rowId);
   }, [navigateToRow, rowId]);
 
+  const tint = useRowTint(rowId);
   const minimumHeight = getGalleryMinimumCardHeight(cardSize);
   const tileMinimumHeight = minimumHeight + GALLERY_TILE_PADDING * 2;
   const openLabelId = `gallery-card-open-label-${occurrenceId ?? rowId}`;
@@ -567,9 +569,15 @@ export const GalleryCard = memo(function GalleryCard({
         }}
       >
         <div
-          className={cn(galleryCardClassName, dnd.closestEdge && 'scale-[0.98]')}
+          className={cn(
+            galleryCardClassName,
+            // The tint also shows around a picture that does not fill its frame.
+            tint && '[--gallery-card-surface:transparent]',
+            dnd.closestEdge && 'scale-[0.98]'
+          )}
           data-testid={`gallery-card-${rowId}`}
-          style={{ minHeight: minimumHeight }}
+          {...tint?.props}
+          style={{ minHeight: minimumHeight, ...tint?.props.style }}
           onBlur={(event) => {
             if (repositioning && !event.currentTarget.contains(event.relatedTarget)) cancelReposition();
           }}

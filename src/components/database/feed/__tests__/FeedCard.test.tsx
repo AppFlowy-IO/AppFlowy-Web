@@ -9,6 +9,7 @@ import {
   useRowMetaSelector,
 } from '@/application/database-yjs';
 import { RowCoverType, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
+import { ColoredRows } from '@/components/database/components/conditional-color/__tests__/ColoredRows';
 import { EditorPreviewContextProvider } from '@/components/editor/EditorPreviewContext';
 
 import { FeedCard } from '../FeedCard';
@@ -299,5 +300,18 @@ describe('FeedCard', () => {
     } finally {
       globalThis.IntersectionObserver = originalObserver;
     }
+  });
+
+  it('has the color of its rule', () => {
+    render(
+      <ColoredRows color='Aqua'>
+        <FeedCard primaryFieldId='primary' rowId='row-1' />
+      </ColoredRows>
+    );
+
+    const card = screen.getByTestId('feed-card-row-1');
+
+    expect(card.getAttribute('data-row-color')).toBe('Aqua');
+    expect(card.style.contentVisibility).toBe('auto');
   });
 });

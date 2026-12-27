@@ -2046,7 +2046,9 @@
       "switchToAdvancedFilter": "詳細フィルターに切り替え",
       "clearSelection": "選択を解除",
       "addFilterRule": "フィルタールールを追加",
-      "deleteAllFilters": "フィルターを削除"
+      "deleteAllFilters": "フィルターを削除",
+      "selectProperty": "プロパティを選択",
+      "chooseCondition": "条件を選択"
     },
     "textFilter": {
       "contains": "含む",
@@ -2458,7 +2460,8 @@
       "percentEmptyTooltip": "値が空のページの割合を表示します。",
       "percentNotEmptyTooltip": "値が入っているページの割合を表示します。",
       "percentCheckedTooltip": "チェックが入っているページの割合を表示します。",
-      "percentUncheckedTooltip": "チェックが入っていないページの割合を表示します。"
+      "percentUncheckedTooltip": "チェックが入っていないページの割合を表示します。",
+      "filterModeTitle": "モード"
     },
     "menuName": "グリッド",
     "defaultFields": {
@@ -2551,6 +2554,26 @@
       "sidePeek": "サイドピーク",
       "centerPeek": "センターピーク",
       "fullPage": "全画面"
+    },
+    "conditionalColor": {
+      "name": "条件付き色分け",
+      "empty": "期限切れのタスクなど、条件に一致する行に色を付けます。",
+      "order": "行が複数のルールに一致する場合は、一番上のルールが優先されます。",
+      "rule": "色分けルール",
+      "chooseAValue": "値を選択",
+      "matchOption": "オプションの色を使用",
+      "matchFirstOption": "最初のオプションの色を使用",
+      "applyTo": "適用範囲",
+      "entireRow": "行全体",
+      "thisProperty": "このプロパティのみ",
+      "deletedProperty": "削除済みプロパティ",
+      "propertyDeleted": "プロパティが削除されました。別のプロパティを選択してください。",
+      "propertyChanged": "プロパティが変更されました。条件を選択し直してください。",
+      "chooseAnotherProperty": "プロパティが変更されました。別のプロパティを選択してください。",
+      "needsNewerVersion": "AppFlowyを更新すると、このルールを使用できます。",
+      "onlyInTables": "1つのプロパティにだけ色を付けるルールのため、グリッドビューでのみ有効です。",
+      "dragToReorder": "ドラッグ、または{{key}}+矢印キーで並べ替え",
+      "movedTo": "{{count}}件中{{position}}番目に移動しました"
     }
   },
   "document": {

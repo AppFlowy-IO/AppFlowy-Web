@@ -14,6 +14,8 @@ import { RowCoverType } from '@/application/types';
 import ImageRender from '@/components/_shared/image-render/ImageRender';
 import { useBoardActions, useBoardSelection } from '@/components/database/board/BoardProvider';
 import CardToolbar from '@/components/database/components/board/card/CardToolbar';
+import { BoardColumnHueContext } from '@/components/database/components/board/group/board-display-context';
+import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
 import CardField from '@/components/database/components/field/CardField';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { cn } from '@/lib/utils';
@@ -56,6 +58,9 @@ const CardBody = forwardRef<HTMLDivElement, CardProps & { fields: CardFieldInfo[
   ({ groupFieldId, rowId, className, columnId, fields }, ref) => {
     const aiEnabled = useAIEnabled();
     const meta = useRowMetaSelector(rowId);
+    const rowTint = useRowTint(rowId);
+    const columnHue = useContext(BoardColumnHueContext);
+    const tint = rowTint?.index === columnHue ? undefined : rowTint;
     const { selectedCardIds, editingCardId } = useBoardSelection();
     const { setEditingCardId, setSelectedCardIds } = useBoardActions();
 
@@ -178,10 +183,12 @@ const CardBody = forwardRef<HTMLDivElement, CardProps & { fields: CardFieldInfo[
         data-card-id={dataCardId}
         className={cn(
           'board-card relative flex flex-col overflow-hidden rounded-[6px] text-xs shadow-card',
-          navigateToRow && 'cursor-pointer hover:bg-fill-content-hover',
+          navigateToRow &&
+            'cursor-pointer hover:bg-fill-content-hover hover:[--row-tint-hover:var(--fill-content-hover)]',
           selected && 'ring-1 ring-border-theme-thick',
           className
         )}
+        {...tint?.props}
       >
         {cover && <div className={'h-[100px] w-full bg-cover bg-center'}>{renderCoverImage(cover)}</div>}
         <div
@@ -205,7 +212,9 @@ const CardBody = forwardRef<HTMLDivElement, CardProps & { fields: CardFieldInfo[
           })}
         </div>
 
-        {!readOnly && <CardToolbar visible={hovered && !editing} onEdit={onEdit} rowId={rowId} />}
+        {!readOnly && (
+          <CardToolbar onEdit={onEdit} rowId={rowId} tintStyle={tint?.props.style} visible={hovered && !editing} />
+        )}
       </div>
     );
   }

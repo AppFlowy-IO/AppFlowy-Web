@@ -29,6 +29,7 @@ import { executeDatabaseOperations as executeOperations } from './history';
 import { normalizeCreatedDatabaseListView, removeCreatedDatabaseView } from './list-layout';
 import { getInlineViewRowOrders, materializeVisibleRowOrders } from './row-order-visibility';
 import { databaseOfView, isAnchoredView, setAnchoredViewOrder, viewRowOrdersJSON } from './row-placements-doc';
+import { settingsToPassOn } from './unknown-view-settings';
 
 import type { DatabaseContextState } from './context';
 
@@ -683,6 +684,9 @@ export function copyDatabaseViewConfiguration(
     }
 
     targetMap.set(key, cloneDatabaseViewConfigurationValue(value));
+  });
+  settingsToPassOn(sourceMap.entries()).forEach(([key, value]) => {
+    targetMap.set(key, toAuthorableYValue(cloneDatabaseViewConfigurationValue(value)));
   });
 
   const sourceRowOrders = source.get(YjsDatabaseKey.row_orders);

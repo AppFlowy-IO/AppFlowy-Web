@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ComponentProps, ReactNode } from 'react';
 
 import { FieldType, FieldVisibility } from '@/application/database-yjs';
+import { rowTint } from '@/components/database/components/conditional-color/row-tint';
 
 import { TimelineBar } from '../TimelineBar';
 import { TimelineTableProvider } from '../TimelineTable';
@@ -187,4 +188,21 @@ test('property chips use the desktop list card cell style map', () => {
   expect(number.className).not.toContain('sr-only');
   expect(author.className).toContain('text-text-primary');
   expect(author.className).not.toContain('sr-only');
+});
+
+test('a bar has the color of its rule, but the accent color while it is moved or resized', () => {
+  const color = () => document.querySelector('.event-content')?.getAttribute('data-row-color');
+  const { unmount } = setup({ tint: rowTint('Aqua') });
+
+  expect(color()).toBe('Aqua');
+  unmount();
+
+  const moved = setup({ tint: rowTint('Aqua'), dragging: true });
+
+  expect(color()).toBeNull();
+  moved.unmount();
+
+  // The handle of the progress does not move the bar.
+  setup({ tint: rowTint('Aqua'), dragging: true, progressPreview: 40 });
+  expect(color()).toBe('Aqua');
 });

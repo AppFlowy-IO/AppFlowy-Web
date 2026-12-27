@@ -1,4 +1,5 @@
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import GridSettingGroup from '@/components/database/components/settings/GridSettingGroup';
 import Layout from '@/components/database/components/settings/Layout';
 import Properties from '@/components/database/components/settings/Properties';
@@ -21,6 +22,7 @@ export function GridSettingsItems() {
       <Properties />
       <Layout currentLayout={DatabaseViewLayout.Grid} />
       <GridSettingGroup />
+      <ColorRulesSettings />
     </>
   );
 }

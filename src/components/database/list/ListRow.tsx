@@ -14,6 +14,7 @@ import type { Column, Row } from '@/application/database-yjs';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/doc.svg';
 import { ReactComponent as CommentIcon } from '@/assets/icons/titlebar_comment.svg';
 import { Cell } from '@/components/database/components/cell/Cell';
+import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
 import { DropRowIndicator } from '@/components/database/components/drag-and-drop/DropRowIndicator';
 import { type Edge, useRowDnd as useListRowDnd } from '@/components/database/components/drag-and-drop/useRowDnd';
 import { cn } from '@/lib/utils';
@@ -165,6 +166,7 @@ export const ListRow = memo(function ListRow({
   const readOnly = useReadOnly();
   const hasSorts = useListHasSorts();
   const { bindRowSync, navigateToRow } = useDatabaseContext();
+  const tint = useRowTint(rowId);
   const layout = useListRowLayout();
   const narrow = layout === 'narrow';
   const fieldGroups = useMemo(() => splitListFields(fields, groupFieldId), [fields, groupFieldId]);
@@ -239,9 +241,12 @@ export const ListRow = memo(function ListRow({
           className={cn(
             'flex min-w-0 flex-1 cursor-pointer overflow-hidden rounded-300 p-2',
             'group-focus-within/list-row:bg-fill-content-hover group-hover/list-row:bg-fill-content-hover',
+            tint &&
+              'group-focus-within/list-row:[--row-tint-hover:var(--fill-content-hover)] group-hover/list-row:[--row-tint-hover:var(--fill-content-hover)]',
             narrow ? 'flex-col items-start' : 'items-center'
           )}
           data-testid={`list-row-content-${rowId}`}
+          {...tint?.props}
         >
           {/* Wide: intrinsic width (desktop's non-flex title row); narrow: a full line. */}
           <div

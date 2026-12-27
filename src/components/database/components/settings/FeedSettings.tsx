@@ -1,5 +1,6 @@
 import { usePrimaryFieldId } from '@/application/database-yjs';
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import Layout from '@/components/database/components/settings/Layout';
 import Properties from '@/components/database/components/settings/Properties';
 import {
@@ -19,6 +20,7 @@ export function FeedSettingsItems() {
     <>
       <Properties excludeFieldId={primaryFieldId ?? undefined} />
       <Layout currentLayout={DatabaseViewLayout.Feed} />
+      <ColorRulesSettings />
     </>
   );
 }
