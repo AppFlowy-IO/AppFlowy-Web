@@ -5,6 +5,10 @@ import { type EditorSession, expectLines, openInTwoEditors } from '../../support
 
 const { Given, When, Then, After } = createBdd();
 const SET = { tags: '@two-people-one-page' };
+// On macOS Home and End scroll the document. Use the native caret shortcuts.
+const caretKeys = process.platform === 'darwin'
+  ? { Home: 'Meta+ArrowLeft', End: 'Meta+ArrowRight', documentEnd: 'Meta+ArrowDown' }
+  : { Home: 'Home', End: 'End', documentEnd: 'Control+End' };
 
 interface State {
   Ada: EditorSession;
@@ -29,7 +33,7 @@ const sessionOf = (testInfo: TestInfo, person: string) => stateOf(testInfo)[pers
 async function putCaret({ page, editor }: EditorSession, line: string, key: 'Home' | 'End') {
   await editor.getByText(line).click();
   await page.waitForTimeout(300);
-  await page.keyboard.press(key);
+  await page.keyboard.press(caretKeys[key]);
   await page.waitForTimeout(300);
 }
 
@@ -40,7 +44,7 @@ async function putCaret({ page, editor }: EditorSession, line: string, key: 'Hom
 async function typeTogether({ Ada, Ben }: State, line: string, delay: number) {
   await Ben.editor.getByText(line).click();
   await Ben.page.waitForTimeout(300);
-  await Promise.all([Ada.page.keyboard.press('Home'), Ben.page.keyboard.press('End')]);
+  await Promise.all([Ada.page.keyboard.press(caretKeys.Home), Ben.page.keyboard.press(caretKeys.End)]);
   await Ada.page.waitForTimeout(400);
   await Promise.all([Ada.page.keyboard.type('LEFT ', { delay }), Ben.page.keyboard.type(' RIGHT', { delay })]);
 }
@@ -119,7 +123,7 @@ When(
 
     for (const { line, 'ms per key': delay } of table.hashes()) {
       if (lines.length) {
-        await state.Ada.page.keyboard.press('ControlOrMeta+End');
+        await state.Ada.page.keyboard.press(caretKeys.documentEnd);
         await state.Ada.page.keyboard.press('Enter');
       }
 
