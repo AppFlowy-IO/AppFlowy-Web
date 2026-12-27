@@ -2,6 +2,7 @@ import type {
   AtomicCreationKind,
   AtomicCreationReceipt,
   AtomicCreationRequests,
+  CreateDatabasePageRequest,
   CreateDefaultDatabasePageRequest,
   CreateDefaultDatabaseViewRequest,
   CreateDefaultDocumentPageRequest,
@@ -52,6 +53,14 @@ export function validateAtomicCreationReceipt<K extends AtomicCreationKind>(
       const command = request as CreateDefaultDatabasePageRequest;
 
       if (result.view_id !== command.container_id || result.database_id !== command.database.database_id) invalid();
+      break;
+    }
+
+    case 'database-page': {
+      const command = request as CreateDatabasePageRequest;
+
+      if (result.view_id !== command.container_id || result.database_id !== command.database_id ||
+          logicalTarget !== command.primary_view_id) invalid();
       break;
     }
 

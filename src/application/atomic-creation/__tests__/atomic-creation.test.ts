@@ -8,9 +8,9 @@ import { userFriendlyErrorMessage } from '@/application/errors/error-message';
 import { postAtomicCreation } from '@/application/services/js-services/http/atomic-creation-api';
 import { getAxios, initAPIService } from '@/application/services/js-services/http/core';
 import * as hydration from '@/application/services/js-services/http/created-page-hydration';
-import { recoverDefaultPage } from '@/application/services/js-services/http/page-default-creation';
+import { createDefaultPage, recoverDefaultPage } from '@/application/services/js-services/http/page-default-creation';
 import { getTokenParsed, invalidToken, saveGoTrueAuth } from '@/application/session/token';
-import { DatabaseViewLayout } from '@/application/types';
+import { DatabaseViewLayout, ViewLayout } from '@/application/types';
 import { updateServerInfo } from '@/utils/server-info';
 
 import {
@@ -22,6 +22,7 @@ import {
   recoverAtomicCreation,
   runAtomicCreation,
   type AtomicCreationReceipt,
+  type CreateDatabasePageRequest,
   type CreateDefaultDatabasePageRequest,
   type CreateDefaultDatabaseViewRequest,
   type CreateDefaultDocumentPageRequest,
@@ -127,6 +128,48 @@ it('persists exact bytes before POST, hydrates only after ACK, and removes only 
   ).resolves.toBe('current content');
   expect(await listPendingAtomicCreations(owner)).toEqual([]);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('posts a Dashboard and Grid once and recovers their selection after interrupted hydration', async () => {
+  const owner = captureAtomicCreationOwner('workspace');
+  const verify = jest.spyOn(hydration, 'verifyCreatedPage').mockRejectedValueOnce(new Error('interrupted'));
+
+  send.mockImplementationOnce(async (config) => reply(config, {
+    view_id: command.parent_view_id, layout: ViewLayout.Document, is_space: true, children: [],
+  }));
+  send.mockImplementationOnce(async (config) => {
+    const request = JSON.parse(config.data) as CreateDatabasePageRequest;
+
+    return reply(config, {
+      request_id: request.request_id,
+      outcome: 'applied',
+      result: { view_id: request.container_id, database_id: request.database_id },
+    });
+  });
+  try {
+    await expect(createDefaultPage('workspace', command.parent_view_id, {
+      layout: ViewLayout.Dashboard, name: 'Report',
+    })).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(2);
+    const post = send.mock.calls[1][0];
+
+    expect(post.url).toBe('/api/workspace/workspace/v2/page-view/database');
+    const request = JSON.parse(post.data) as CreateDatabasePageRequest;
+    const record = await findPendingAtomicCreation(owner, 'database-page', request.primary_view_id);
+
+    expect(record).toMatchObject({ requestJson: post.data, state: 'committed' });
+    expect(request.views.map((view) => view.layout)).toEqual([ViewLayout.Dashboard, ViewLayout.Grid]);
+    const page = { view_id: request.primary_view_id, database_id: request.database_id };
+    const activate = jest.fn();
+
+    verify.mockResolvedValueOnce(page);
+    await expect(recoverDefaultPage(owner, record!, { activate })).resolves.toEqual(page);
+    expect(activate).toHaveBeenCalledWith(page);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(await listPendingAtomicCreations(owner)).toEqual([]);
+  } finally {
+    verify.mockRestore();
+  }
 });
 
 it('recovers localized Grid fields after reopening the journal without changing the posted recipe', async () => {
@@ -541,6 +584,7 @@ it('discards only page creations from an earlier page load on reload', async () 
   await db.atomic_creation.bulkAdd([
     saved('document', 'old-page', 0),
     saved('database', 'old-database', 0),
+    saved('database-page', 'old-dashboard', 0),
     saved('row-document', 'old-row-page', 0),
     saved('database-view', 'old-view', 0),
     saved('document', 'other-workspace-page', 0, 'other-workspace'),

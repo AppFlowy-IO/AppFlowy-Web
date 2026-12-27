@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import Layout from '../Layout';
 
 const mockUpdateLayout = jest.fn();
+const mockCheckCreation = jest.fn();
 const mockGetSubscriptions = jest.fn();
 const timelineRequiresPro = 'Upgrade this workspace to Pro to create a Timeline view.';
 const dashboardRequiresPro = 'Upgrade this workspace to Pro to create a Dashboard view.';
@@ -28,6 +29,7 @@ jest.mock('@/components/app/hooks/useDatabaseViewCreation', () => ({
   useDatabaseViewCreation: (options: { enabled?: boolean; workspaceId?: string }) => {
     mockCreationCalls.push(options);
     return {
+      checkCreation: mockCheckCreation,
       // Timeline and Dashboard share the workspace's Pro plan check.
       getAction: (layout?: ViewLayout) => {
         if (layout === ViewLayout.Dashboard) {
@@ -88,6 +90,7 @@ describe('database Layout', () => {
     mockTimelineAllowed = true;
     jest.clearAllMocks();
     mockUpdateLayout.mockReset();
+    mockCheckCreation.mockReturnValue(true);
   });
 
   it('shows all hosted layout choices in Catalan when the user opens Disseny', async () => {
@@ -160,6 +163,18 @@ describe('database Layout', () => {
     expect(option.textContent).toContain('Dashboard');
     fireEvent.click(option);
     expect(mockUpdateLayout).toHaveBeenCalledWith(DatabaseViewLayout.Dashboard);
+  });
+
+  it.each([
+    [DatabaseViewLayout.Dashboard, ViewLayout.Dashboard],
+    [DatabaseViewLayout.Timeline, ViewLayout.Timeline],
+  ])('rechecks access to layout %s when selected', async (layout, viewLayout) => {
+    await openLayout(DatabaseViewLayout.Grid);
+    mockCheckCreation.mockReturnValue(false);
+    fireEvent.click(screen.getByTestId(`database-layout-option-${layout}`));
+
+    expect(mockCheckCreation).toHaveBeenCalledWith(viewLayout);
+    expect(mockUpdateLayout).not.toHaveBeenCalled();
   });
 
   it('awaits the asynchronous Dashboard conversion and reports when creating its copy fails', async () => {
@@ -238,6 +253,7 @@ describe('database Layout', () => {
     const option = screen.getByTestId(`database-layout-option-${layout}`);
 
     expect(option.getAttribute('aria-disabled')).toBe('true');
+    expect(Boolean(within(option).queryByLabelText('Pro'))).toBe(layout === DatabaseViewLayout.Dashboard);
     // The disabled item ignores pointer events; its wrapper must receive hover.
     fireEvent.pointerMove(option.parentElement!, { pointerType: 'mouse' });
     await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe(message));
@@ -274,6 +290,7 @@ describe('database Layout', () => {
       );
       expect(screen.getByTestId(`database-layout-option-${layout}`)).toBe(item);
       expect(item.hasAttribute('data-disabled')).toBe(false);
+      expect(within(item).queryByLabelText('Pro')).toBeNull();
     }
   );
 
@@ -281,9 +298,10 @@ describe('database Layout', () => {
     mockRequiresPro = true;
     await openLayout(DatabaseViewLayout.Dashboard);
 
-    expect(
-      screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Dashboard}`).hasAttribute('data-disabled')
-    ).toBe(false);
+    const current = screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Dashboard}`);
+
+    expect(current.hasAttribute('data-disabled')).toBe(false);
+    expect(within(current).queryByLabelText('Pro')).toBeNull();
     expect(
       screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Timeline}`).getAttribute('aria-disabled')
     ).toBe('true');

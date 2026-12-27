@@ -10,6 +10,9 @@ import { updateServerInfo } from '@/utils/server-info';
 import type { ReactNode } from 'react';
 
 const mockAddPage = jest.fn();
+let mockIsMobile = false;
+
+jest.mock('@/components/_shared/hooks/useMobileContext', () => ({ useMobileContext: () => mockIsMobile }));
 const mockGetView = jest.fn();
 const mockUpdateChatSettings = jest.fn();
 const mockToView = jest.fn();
@@ -147,6 +150,7 @@ describe('AddPageActions', () => {
       status: 'available',
       info: { enable_page_history: true, self_hosted: false },
     });
+    mockIsMobile = false;
     mockAddPage.mockReset();
     mockAddPage.mockResolvedValue({ view_id: 'chat-id' });
     mockUpdateChatSettings.mockResolvedValue(undefined);
@@ -171,6 +175,28 @@ describe('AddPageActions', () => {
     expect(screen.getByTestId('add-grid-button')).toBeTruthy();
     expect(screen.getByTestId('add-list-button')).toBeTruthy();
     expect(mockAddPage).not.toHaveBeenCalled();
+  });
+
+  it('omits Dashboard creation on mobile while keeping Grid available', () => {
+    mockIsMobile = true;
+    renderActions(view({ view_id: 'parent' }));
+    expect(screen.queryByTestId('add-dashboard-page-button')).toBeNull();
+    expect(screen.getByTestId('add-grid-button')).toBeTruthy();
+  });
+
+  it('creates one Dashboard page and opens the selected Dashboard tab', async () => {
+    mockAddPage.mockResolvedValueOnce({ view_id: 'dashboard', view_ids: ['dashboard', 'grid'], database_id: 'db' });
+    renderActions(view({ view_id: 'parent', children: [view({ view_id: 'last' })] }));
+    fireEvent.click(screen.getByTestId('add-dashboard-page-button'));
+    await waitFor(() => expect(mockToView).toHaveBeenCalledWith('dashboard'));
+    expect(mockAddPage).toHaveBeenCalledTimes(1);
+    expect(mockAddPage).toHaveBeenCalledWith('parent', {
+      layout: ViewLayout.Dashboard,
+      is_embedded: false,
+      name: 'document.plugins.database.newDatabase',
+      prev_view_id: 'last',
+    });
+    expect(mockCreateDatabaseView).not.toHaveBeenCalled();
   });
 
   it('creates a Form page and navigates to it', async () => {
