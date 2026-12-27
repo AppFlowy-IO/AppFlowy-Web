@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import catalan from '@/@types/translations/ca-ES.json';
 import english from '@/@types/translations/en.json';
+import { AtomicCreationPendingError, type AtomicCreationRecord } from '@/application/atomic-creation';
 import { DatabaseViewLayout, ViewLayout } from '@/application/types';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
@@ -180,6 +181,21 @@ describe('database Layout', () => {
     rejectConversion(new Error('Upgrade to Pro'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to change view layout'));
     expect(mockUpdateLayout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['why the server refused the copy for a new Dashboard', { code: 1008, message: 'invalid view' }, "This request isn't valid."],
+    ['that the copy may still come after a lost reply', new Error('Network Error'),
+      'Creation is pending. Retry the original request to finish.'],
+  ])('says %s', async (_what, cause, message) => {
+    const record = { id: 'journal', requestId: 'request', state: 'pending' } as AtomicCreationRecord;
+
+    mockUpdateLayout.mockRejectedValueOnce(new AtomicCreationPendingError(record, cause));
+    await openLayout(DatabaseViewLayout.Grid);
+    fireEvent.click(screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Dashboard}`));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    expect(toast.error).toHaveBeenCalledTimes(1);
   });
 
   it('reports nothing when the asynchronous Dashboard conversion succeeds', async () => {

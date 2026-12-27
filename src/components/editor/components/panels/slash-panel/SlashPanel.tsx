@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Editor, Element, RangeRef, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
+import { creationFailureReason } from '@/application/atomic-creation/refusal';
 import { isDatabaseBlockType } from '@/application/database-block';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
@@ -951,7 +952,9 @@ export function SlashPanel({
         });
 
       } catch (error) {
-        notifyViewCreationError(error, t, (error as Error).message);
+        const reason = creationFailureReason(error);
+
+        notifyViewCreationError(reason, t, (reason as Error).message);
       } finally {
         // A picker that a loading block took over from may be open again, for another link.
         if (!pickerClosed) closePicker();
