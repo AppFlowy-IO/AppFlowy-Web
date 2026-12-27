@@ -186,6 +186,13 @@ describe('the value of a rollup', () => {
       type_option: { [FieldType.Number]: { format: 1 } },
     });
 
+    // The page shows it as 40%, which is one part of the property.
+    const percents = await list('prop("source") / 5', 36);
+
+    expect(percents.value.list).toEqual(['40%', '600%']);
+    expect(cellsOf(percents)).toEqual([number('0.4'), number('6')]);
+    expect(percents.collected?.type_option).toEqual({ [FieldType.Number]: { format: 36 } });
+
     const checks = await list('prop("source") > 10');
 
     expect(cellsOf(checks)).toEqual([
@@ -226,7 +233,8 @@ describe('the value of a rollup', () => {
 
     expect(rollupColorValue(rollup, { value: '', error: 'This formula refers to itself' })).toEqual({ type: 'failed' });
     // It is still on its way.
-    expect(rollupColorValue(rollup, { value: '' })).toBeUndefined();
+    expect(rollupColorValue(rollup, { value: '', pending: true })).toBeUndefined();
+    expect(rollupColorValue(rollup, { value: '', pending: true }, true)).toEqual({ type: 'failed' });
   });
 
   it('fails for a list of what another rollup shows, which nobody computes here', async () => {
@@ -301,5 +309,15 @@ describe('the value of a formula', () => {
     ['one that waits for a rollup', cell({ resultType: 'number', isWaiting: true }), undefined],
   ])('can be %s', (_, formula, value) => {
     expect(formulaColorValue(formula)).toEqual(value);
+  });
+
+  it('is what the page shows if something that it reads never comes', () => {
+    const waiting = cell({ resultType: 'number', data: '1', rawNumeric: 1, isWaiting: true, isPending: true });
+
+    expect(formulaColorValue(waiting)).toBeUndefined();
+    expect(formulaColorValue(waiting, true)).toEqual({ type: 'number', number: 1, text: '1' });
+    expect(formulaColorValue({ ...waiting, data: '', rawNumeric: undefined, hasNoValue: true }, true)).toEqual({
+      type: 'failed',
+    });
   });
 });

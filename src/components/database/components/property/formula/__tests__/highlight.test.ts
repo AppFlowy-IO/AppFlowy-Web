@@ -41,4 +41,16 @@ describe('highlightFormula', () => {
     expect(highlightFormula('"unterminated')).toEqual([{ text: '"unterminated', kind: 'plain' }]);
     expect(highlightFormula('')).toEqual([]);
   });
+
+  it('keeps related properties distinct from same-named local property chips', () => {
+    const source = 'prop("Tasks").map(current. /* task */ prop("Hours")).sum() + prop("Hours")';
+    const segments = highlightFormula(source);
+
+    expect(segments.filter(({ kind }) => kind === 'prop').map(({ text }) => text)).toEqual([
+      'prop("Tasks")',
+      'prop("Hours")',
+    ]);
+    expect(segments).toContainEqual({ text: 'prop', kind: 'function' });
+    expect(segments).toContainEqual({ text: '"Hours"', kind: 'string' });
+  });
 });

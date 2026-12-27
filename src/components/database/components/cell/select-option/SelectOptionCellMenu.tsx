@@ -116,24 +116,21 @@ function SelectOptionCellMenu({
       const selectedIds = newTags.map((tag) => tag.id);
       const newData = selectedIds.join(',');
 
-      void onUpdateCell(newData);
+      if (isMultiple) void onUpdateCell(newData, undefined, { displayedIds: selectOptionIds });
+      else void onUpdateCell(newData);
     },
-    [onUpdateCell]
+    [isMultiple, onUpdateCell, selectOptionIds]
   );
 
   const handleSelectOption = useCallback(
     (optionId: string, historyGroup?: object) => {
       const isSelected = selectOptionIds.includes(optionId);
 
-      if (isSelected) {
-        const newSelectOptionIds = selectOptionIds.filter((id) => id !== optionId);
+      const selected = isSelected
+        ? selectOptionIds.filter((id) => id !== optionId)
+        : isMultiple ? [...selectOptionIds, optionId] : [optionId];
 
-        void onUpdateCell(newSelectOptionIds.join(','), undefined, { historyGroup });
-      } else {
-        const newSelectOptionIds = isMultiple ? [...selectOptionIds, optionId] : [optionId];
-
-        void onUpdateCell(newSelectOptionIds.join(','), undefined, { historyGroup });
-      }
+      void onUpdateCell(selected.join(','), undefined, isMultiple ? { historyGroup, displayedIds: selectOptionIds } : { historyGroup });
 
       if (searchValue) handleSearch('');
     },

@@ -925,16 +925,19 @@ Then(
 );
 
 Then(
-  "the copied dashboard's {string} widget owns another copy of the {string} view of {string}",
+  "the sidebar copy's {string} widget keeps the original dashboard's {string} view of {string}",
   async ({ page, request }, name: string, layout: string, database: string) => {
-    const { original, widget } = await copiedDatabaseWidget(page, request, databaseCopy(page), name);
+    const copy = databaseCopy(page);
+    const { original, widget } = await copiedDatabaseWidget(page, request, copy, name);
     const source = fixtureDatabase(page, database);
 
-    expect(widget.view_id).not.toBe(source.views[layout]);
-    expect(widget.database_id).toBe(source.databaseId);
-    expect(widget.view_id).not.toBe(original.view_id);
-    expect((await readFolderViewExtra(page, request, widget.view_id)).dashboard_owner).toBe(databaseCopy(page).dashboardViewId);
+    // Cloud only remaps views in the page duplication plan. The external
+    // database keeps its picked widget view and the original dashboard owns it.
+    expect(original.database_id).toBe(source.databaseId);
+    expect(original.view_id).not.toBe(source.views[layout]);
     expect(widget.database_id).toBe(original.database_id);
+    expect(widget.view_id).toBe(original.view_id);
+    expect((await readFolderViewExtra(page, request, widget.view_id)).dashboard_owner).toBe(copy.originalDashboardViewId);
     await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible(WIDGET_TIMEOUT);
   }
 );

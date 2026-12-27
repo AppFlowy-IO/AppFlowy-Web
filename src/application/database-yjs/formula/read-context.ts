@@ -45,6 +45,8 @@ import {
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 
+import { useFormulaPages } from './useFormulaPages';
+
 export interface RelatedRowLoaders extends RelatedLoaders {
   /** Computed rollup targets resolve people in the owning workspace. */
   workspaceId?: string;
@@ -186,17 +188,22 @@ export function useFormulaReadContext({
   row,
   rowId,
   rowClock,
+  preview = false,
 }: {
   references: FormulaExternalReferences;
   row?: YDatabaseRow;
   rowId: string;
   /** Bumps when the row's cells change. */
   rowClock: number;
+  /** Let the editor validate the expression before preview rows finish loading. */
+  preview?: boolean;
 }): {
   context: ReadFieldValueContext;
   revision: string;
-  /** Names or rollups that the formula reads are still on their way. */
+  /** Names, rollups or related pages that the formula reads are still on their way. */
   isWaiting: boolean;
+  /** Some of them are the content of related pages, which may never come. */
+  isPending: boolean;
 } {
   const database = useDatabase();
   const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId } = useDatabaseContext();
@@ -206,24 +213,28 @@ export function useFormulaReadContext({
   const referencesKey = formulaExternalReferencesKey(nextReferences);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const references = useMemo(() => nextReferences, [referencesKey]);
-  const clock = useFormulaClock(!history && references.clock);
+  const observedRows = useMemo(() => (row?.doc ? { [rowId]: row.doc as YDoc } : {}), [row, rowId]);
+  const pages = useFormulaPages(references, { rows: observedRows }, preview);
+  const clock = useFormulaClock(!history && (references.clock || pages.clock));
   const loaders = useMemo<RelatedRowLoaders>(
     () => ({ loadView, createRow, getViewIdFromDatabaseId, workspaceId }),
     [loadView, createRow, getViewIdFromDatabaseId, workspaceId]
   );
 
   // Member names (Person, Created by, Last edited by).
-  const { users, loading } = useMentionableUsersWithAutoFetch(!history && references.people);
+  const { users, loading } = useMentionableUsersWithAutoFetch(!history && (references.people || pages.people));
   const members = useMemo(() => memberNames(history ? [] : users), [history, users]);
 
   // Related row titles: re-render only when one of this row's titles changes.
   const relatedRowIdsKey = useMemo(() => {
+    if (references.pages?.length) return '[]';
     void rowClock;
     const cells = row?.get(YjsDatabaseKey.cells);
 
     return JSON.stringify(references.relations.map((entry) => getRelationRowIdsFromCell(cells?.get(entry.id))));
-  }, [references.relations, row, rowClock]);
+  }, [references, row, rowClock]);
   const relatedRows = useMemo<RelatedRow[]>(() => {
+    if (references.pages?.length) return [];
     const idsByField: string[][] = JSON.parse(relatedRowIdsKey);
 
     return references.relations.flatMap((entry, index) =>
@@ -232,7 +243,7 @@ export function useFormulaReadContext({
         relatedRowId,
       }))
     );
-  }, [references.relations, relatedRowIdsKey]);
+  }, [references, relatedRowIdsKey]);
   const titleStore = useMemo(() => {
     if (history) return { getSnapshot: () => 0, isLoading: () => false, subscribe: () => noopUnsubscribe };
     const read = (key: RelatedRow) => ({
@@ -293,7 +304,6 @@ export function useFormulaReadContext({
   // Rollup results.
   const [rollupValues, setRollupValues] = useState<Record<string, RollupCellValue>>({});
   const rollupFieldIds = useMemo(() => history ? [] : references.rollups.map((entry) => entry.id), [history, references.rollups]);
-  const observedRows = useMemo(() => (row?.doc ? { [rowId]: row.doc as YDoc } : {}), [row, rowId]);
   const rollupContexts = useMemo(() => {
     if (history || !database || !row) return [];
     return references.rollups.map(({ id: fieldId, field: rollupField }) => ({
@@ -347,7 +357,7 @@ export function useFormulaReadContext({
     };
   }, [rollupContexts, rowId, refreshRollups]);
 
-  const hasRelations = references.relations.length > 0;
+  const hasRelations = !references.pages?.length && references.relations.length > 0;
   const hasRollups = references.rollups.length > 0;
   const context = useMemo<ReadFieldValueContext>(
     () => history ? historicalFormulaRowContext(rowId, row, { database, baseDoc: databaseDoc, rows: rowMap }) : ({
@@ -357,15 +367,15 @@ export function useFormulaReadContext({
         ? (relationField, relatedRowId) => readFormulaRelationTitle({ relationField, relatedRowId })
         : undefined,
       getRollupValue: hasRollups ? (fieldId) => rollupValues[fieldId] : undefined,
+      ...pages.context,
     }),
-    [history, rowId, row, database, databaseDoc, rowMap, members, hasRelations, hasRollups, rollupValues]
+    [history, rowId, row, database, databaseDoc, rowMap, members, hasRelations, hasRollups, rollupValues, pages]
   );
 
+  const rollupsRead = history ? [] : references.rollups.map(({ id }) => rollupValues[id]);
+  const isPending = Boolean(pages.isPending) || rollupsRead.some((value) => value?.pending);
   const isWaiting =
-    !history &&
-    (loading ||
-      titleStore.isLoading() ||
-      references.rollups.some((entry) => !isRollupValueReady(rollupValues[entry.id])));
+    isPending || (!history && (loading || titleStore.isLoading() || !rollupsRead.every(isRollupValueReady)));
 
-  return { context, revision: `${clock}:${titles}`, isWaiting };
+  return { context, revision: `${clock}:${titles}`, isWaiting, isPending };
 }

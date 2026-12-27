@@ -83,7 +83,7 @@ export function openTab(databases: Record<string, Database>, { pageTakes = 0 }: 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const docOf = (databaseId: string, rows: string[], settings?: Record<string, unknown>) => {
     const fields = Object.fromEntries(databases[databaseId].fields.map((field) => [field.id, field]));
-    const doc = databaseDoc({ fields, view: settings });
+    const doc = databaseDoc({ id: databaseId, fields, view: settings });
 
     listRows(doc, rows);
     return doc;

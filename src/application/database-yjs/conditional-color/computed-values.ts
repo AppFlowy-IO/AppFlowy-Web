@@ -4,6 +4,8 @@
  * Only clients compute these values. One that is still being computed is left out, and the row keeps its
  * color until it is there.
  */
+import Big from 'big.js';
+
 import { FormulaCell } from '@/application/database-yjs/cell.type';
 import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { formatFormulaValue } from '@/application/database-yjs/fields/formula';
@@ -29,10 +31,13 @@ function toMinute(seconds: number | null | undefined): number | null {
   return typeof seconds === 'number' ? Math.floor(seconds / 60) * 60 : null;
 }
 
-/** What a formula returned for a row. Undefined while something that it reads is still on its way. */
-export function formulaColorValue(cell: FormulaCell): ComputedColorValue | undefined {
-  if (cell.isWaiting) return undefined;
-  if (cell.error) return FAILED;
+/**
+ * What a formula returned for a row. Undefined while something that it reads is still on its way, unless
+ * that `isOverdue`: then the result counts that the page shows without it.
+ */
+export function formulaColorValue(cell: FormulaCell, isOverdue = false): ComputedColorValue | undefined {
+  if (cell.isWaiting && !isOverdue) return undefined;
+  if (cell.error || cell.hasNoValue) return FAILED;
   const { value, data: text } = cell;
 
   if (value?.type === 'list') {
@@ -55,10 +60,10 @@ export function formulaColorValue(cell: FormulaCell): ComputedColorValue | undef
 }
 
 /** The value of a formula in a related row, stored like a cell of the type that it returns. */
-function computedCell(type: FieldType, { data, text, date }: RollupFilterCell): Record<string, unknown> {
+function computedCell(type: FieldType, { data, rawNumeric, text, date }: RollupFilterCell): Record<string, unknown> {
   switch (type) {
     case FieldType.Number:
-      return { field_type: type, data: toNumber(data) === null ? '' : String(data) };
+      return { field_type: type, data: toNumber(rawNumeric) === null ? '' : new Big(rawNumeric!).toFixed() };
     case FieldType.Checkbox:
       return { field_type: type, data: data === true ? 'Yes' : 'No' };
     case FieldType.DateTime:
@@ -72,17 +77,27 @@ function computedCell(type: FieldType, { data, text, date }: RollupFilterCell): 
   }
 }
 
-function relatedRow(item: RollupFilterCell, target: YDatabaseField, targetId: string): ColorRequestRow | null {
+/** `valueType` is the type of the values that the rollup has found, which it can take related pages to tell. */
+function relatedRow(
+  item: RollupFilterCell,
+  target: YDatabaseField,
+  targetId: string,
+  valueType: FieldType | undefined
+): ColorRequestRow | null {
   if (!item.rowId || !item.row) return null;
-  const type = fieldTypeOf(target);
+  if (!isComputedType(fieldTypeOf(target))) return storedRow(item.rowId, item.row, [[targetId, target]]);
+  const type = collectedValueType(target) ?? valueType ?? FieldType.RichText;
 
-  if (!isComputedType(type)) return storedRow(item.rowId, item.row, [[targetId, target]]);
-  return { id: item.rowId, cells: { [targetId]: computedCell(collectedValueType(target), item) } };
+  return { id: item.rowId, cells: { [targetId]: computedCell(type, item) } };
 }
 
-/** What a rollup shows in a row. Undefined while it is still being computed. */
-export function rollupColorValue(rollup: YDatabaseField, value: RollupCellValue): ComputedColorValue | undefined {
-  if (!isRollupValueReady(value)) return undefined;
+/** What a rollup shows in a row. Undefined while it is still being computed, unless that `isOverdue`. */
+export function rollupColorValue(
+  rollup: YDatabaseField,
+  value: RollupCellValue,
+  isOverdue = false
+): ComputedColorValue | undefined {
+  if (!isRollupValueReady(value)) return isOverdue ? FAILED : undefined;
   if (value.error || value.unavailable === 'source') return FAILED;
   const text = value.value;
 
@@ -97,7 +112,7 @@ export function rollupColorValue(rollup: YDatabaseField, value: RollupCellValue)
     // A rollup of another rollup is not computed here: the page shows it empty.
     if (!targetField || !option || fieldTypeOf(targetField) === FieldType.Rollup) return FAILED;
     const rows = (value.filterCells ?? []).flatMap(
-      (item) => relatedRow(item, targetField, option.target_field_id) ?? []
+      (item) => relatedRow(item, targetField, option.target_field_id, value.targetFieldType) ?? []
     );
 
     return { type: 'related', rows, text };

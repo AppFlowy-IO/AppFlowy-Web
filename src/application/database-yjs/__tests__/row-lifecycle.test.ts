@@ -123,6 +123,35 @@ describe('row lifecycle (soft delete / restore / permanent delete)', () => {
     expect(deleteCollabDB).toHaveBeenCalledWith('row-1', { destroyDoc: false });
   });
 
+  it('removes every placement left by concurrent moves, including non-adjacent copies', () => {
+    const { sharedRoot, database, readRowOrders } = createDatabaseFixture(['a', 'moved', 'b', 'remove', 'c']);
+    const local = sharedRoot.doc!;
+    const peer = new Y.Doc();
+
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(local));
+    const peerDatabase = peer.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const peerRows = peerDatabase.get(YjsDatabaseKey.views).get('view-a').get(YjsDatabaseKey.row_orders);
+    const localRows = readRowOrders('view-a');
+
+    // The clients both delete the original entry, but each insert survives the merge.
+    localRows.delete(1);
+    localRows.insert(0, [{ id: 'moved', height: 36 }]);
+    peerRows.delete(1);
+    peerRows.push([{ id: 'moved', height: 36 }]);
+    Y.applyUpdate(local, Y.encodeStateAsUpdate(peer));
+    expect(localRows.toArray().map((row) => row.id)).toEqual(['moved', 'a', 'b', 'remove', 'c', 'moved']);
+
+    removeRowsFromDatabase(sharedRoot, database, ['moved', 'remove']);
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(local));
+
+    for (const rows of [localRows, peerRows, readRowOrders('view-b')]) {
+      expect(rows.toArray().map((row) => row.id)).toEqual(['a', 'b', 'c']);
+    }
+
+    expect(deleteCollabDB).toHaveBeenCalledTimes(2);
+    expect(deleteOutboxByObjectId).toHaveBeenCalledTimes(2);
+  });
+
   it('permanent delete can skip local collab cleanup', () => {
     const { sharedRoot, database } = createDatabaseFixture(['row-1']);
 

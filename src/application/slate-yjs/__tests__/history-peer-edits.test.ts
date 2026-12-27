@@ -219,6 +219,365 @@ const splitTypes: [string, BlockType, object][] = [
   ['callout', BlockType.CalloutBlock, {}],
 ];
 
+describe('editing a paragraph while another writer splits it', () => {
+  const paragraph = { id: 'original', type: BlockType.Paragraph, text: 'Meeting' };
+
+  it.each(['insert', 'delete', 'replace'])('keeps a disconnected %s on the copied heading through both histories', (action) => {
+    const [a, b] = open([paragraph]);
+
+    type(a, 0, 'Schedule', 0);
+    atOnce(
+      () => {
+        if (action === 'insert') return type(b, 0, '!', 3);
+        run(b, () => {
+          selectAcross(b, [0, 3], [0, 4]);
+          if (action === 'delete') b.editor.deleteFragment();
+          else b.editor.insertText('!');
+        });
+      },
+      () => enter(a, 0, 8)
+    );
+    const edited = action === 'insert' ? 'Sch!edule' : action === 'delete' ? 'Schdule' : 'Sch!dule';
+
+    expectBoth([a, b], [edited, 'Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule', 'Meeting']);
+    b.editor.redo();
+    expectBoth([a, b], [edited, 'Meeting']);
+    a.editor.undo();
+    expectBoth([a, b], [edited + 'Meeting']);
+    a.editor.redo();
+    expectBoth([a, b], [edited, 'Meeting']);
+  });
+
+  it.each([true, false])('keeps an offline append on the sentence after moving the caret, split arrives first %s', (splitFirst) => {
+    const [a, b] = open([paragraph]);
+
+    type(a, 0, 'Schedule', 0);
+    const split = () => {
+      caret(a, 0, 2);
+      enter(a, 0, 8);
+    };
+    const append = () => type(b, 0, ' on Friday');
+
+    if (splitFirst) atOnce(split, append);
+    else atOnce(append, split);
+
+    expectBoth([a, b], ['Schedule', 'Meeting on Friday']);
+    expect(blockAt(a, 0)).toBe('original');
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule', 'Meeting']);
+    b.editor.redo();
+    expectBoth([a, b], ['Schedule', 'Meeting on Friday']);
+  });
+
+  it.each([
+    [0, 1, '!chedule'],
+    [7, 8, 'Schedul!'],
+    [0, 8, '!'],
+  ] as const)('keeps replacement of characters %i to %i on the heading', (from, to, heading) => {
+    const [a, b] = open([paragraph]);
+
+    type(a, 0, 'Schedule', 0);
+    atOnce(
+      () =>
+        run(b, () => {
+          selectAcross(b, [0, from], [0, to]);
+          b.editor.insertText('!');
+        }),
+      () => enter(a, 0, 8)
+    );
+    expectBoth([a, b], [heading, 'Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule', 'Meeting']);
+    b.editor.redo();
+    expectBoth([a, b], [heading, 'Meeting']);
+  });
+
+  it('routes each edit once when the split and a later change arrive together and the update is retried', () => {
+    const [a, b] = open([paragraph]);
+
+    type(b, 0, 'Now ', 0);
+    type(a, 0, 'Schedule', 0);
+    underway = [];
+    try {
+      enter(a, 0, 8);
+      type(a, 0, ' today');
+      type(b, 0, '!', 3);
+      type(b, 0, '?', 4);
+    } finally {
+      underway = undefined;
+    }
+
+    const split = Y.encodeStateAsUpdate(a.doc);
+    const typing = Y.encodeStateAsUpdate(b.doc);
+
+    for (let i = 0; i < 2; i++) {
+      Y.applyUpdate(b.doc, split, CollabOrigin.Remote);
+      Y.applyUpdate(a.doc, typing, CollabOrigin.Remote);
+      expectBoth([a, b], ['Sch!?edule today', 'Now Meeting']);
+    }
+
+    const reopened = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(a.doc), CollabOrigin.Remote);
+    expectBoth([edit(reopened)], ['Sch!?edule today', 'Now Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['Sch!edule today', 'Now Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule today', 'Now Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule today', 'Meeting']);
+  });
+
+  it('follows an insertion inside another unsent insertion without merging their history', () => {
+    const [a, b] = open([paragraph]);
+
+    type(a, 0, 'Schedule', 0);
+    atOnce(
+      () => enter(a, 0, 8),
+      () => {
+        type(b, 0, '!!', 3);
+        type(b, 0, '?', 4);
+      }
+    );
+    expectBoth([a, b], ['Sch!?!edule', 'Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['Sch!!edule', 'Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule', 'Meeting']);
+  });
+
+  it.each([
+    [5, 5, ['North', '', 'South']],
+    [2, 5, ['No', 'rth', 'South']],
+    [5, 2, ['No', 'rth', 'South']],
+  ] as const)('keeps both simultaneous breaks at %i and %i without dropping the suffix', (first, second, expected) => {
+    const [a, b] = open([{ ...paragraph, text: 'NorthSouth' }]);
+
+    atOnce(
+      () => enter(a, 0, first),
+      () => enter(b, 0, second)
+    );
+    expectBoth([a, b], [...expected]);
+    a.editor.undo();
+    expectBoth([a, b], ['NorthSouth'.slice(0, second), 'NorthSouth'.slice(second)]);
+    a.editor.redo();
+    expectBoth([a, b], [...expected]);
+  });
+
+  it('keeps styled Unicode together without consuming an earlier edit on another line', () => {
+    const [a, b] = open([paragraph, { ...paragraph, id: 'other', text: 'Notes' }]);
+
+    type(b, 1, ' saved');
+    type(a, 0, 'Schedule', 0);
+    atOnce(
+      () => {
+        caret(b, 0, 3);
+        run(b, () => {
+          Editor.addMark(b.editor, EditorMarkFormat.Italic, true);
+          b.editor.insertText('🕘!');
+        });
+      },
+      () => enter(a, 0, 8)
+    );
+    const check = () => {
+      expectBoth([a, b], ['Sch🕘!edule', 'Meeting', 'Notes saved']);
+      for (const peer of [a, b]) {
+        expect(rows(peer.editor)[0][0].children[1]).toMatchObject({ text: '🕘!', italic: true });
+      }
+    };
+
+    check();
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule', 'Meeting', 'Notes saved']);
+    b.editor.redo();
+    check();
+  });
+
+  it('keeps the peer’s already shared text on the original side of the break', () => {
+    const [a, b] = open([paragraph]);
+
+    type(b, 0, 'Agenda', 0);
+    enter(a, 0, 6);
+    expectBoth([a, b], ['Agenda', 'Meeting']);
+    b.editor.undo();
+    expectBoth([a, b], ['', 'Meeting']);
+    b.editor.redo();
+    expectBoth([a, b], ['Agenda', 'Meeting']);
+  });
+});
+
+describe('splitting a freshly typed prefix', () => {
+  const sentence = 'First delivery at dawn';
+  const suffix = ' on Friday';
+
+  it.each([false, true])('keeps disconnected edits with the sentence, grouped history %s', (grouped) => {
+    const [a, b] = open([
+      { id: 'other', type: BlockType.Paragraph, text: 'Before' },
+      { id: 'original', type: BlockType.Paragraph, text: sentence },
+      { id: 'control', type: BlockType.Paragraph, text: 'After' },
+    ]);
+
+    atOnce(
+      () => type(b, 1, suffix),
+      () => {
+        type(a, 1, 'Sche', 0);
+        type(a, 1, 'dule', 4, true);
+        enter(a, 1, 8, grouped);
+        expect(a.editor.selection?.anchor).toEqual({ path: [2, 0, 0], offset: 0 });
+      }
+    );
+    const check = (tail: string) => {
+      expectBoth([a, b], ['Before', 'Schedule', sentence + tail, 'After']);
+      for (const peer of [a, b]) {
+        expect(blockAt(peer, 2)).toBe('original');
+        expect(rows(peer.editor)[2][0].textId).toBe('original-text');
+      }
+    };
+
+    check(suffix);
+    b.editor.undo();
+    check('');
+    b.editor.redo();
+    check(suffix);
+    a.editor.undo();
+    expectBoth([a, b], ['Before', (grouped ? '' : 'Schedule') + sentence + suffix, 'After']);
+    a.editor.redo();
+    check(suffix);
+  });
+
+  it('preserves edits on both lines when the author undoes and redoes the break', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: sentence }]);
+
+    type(a, 0, 'Schedule', 0);
+    enter(a, 0, 8);
+    type(b, 0, ' revised');
+    type(b, 1, suffix);
+    a.editor.undo();
+    expectBoth([a, b], ['Schedule revised' + sentence + suffix]);
+    a.editor.redo();
+    expectBoth([a, b], ['Schedule revised', sentence + suffix]);
+  });
+
+  it('retains formatting on a multicode-unit prefix and the sentence', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: sentence }]);
+    const heading = '🕘 Plan';
+
+    bold(a, 0, 6, 14);
+    caret(a, 0, 0);
+    run(a, () => {
+      Editor.addMark(a.editor, EditorMarkFormat.Italic, true);
+      a.editor.insertText(heading);
+    });
+    enter(a, 0, heading.length);
+    const check = () => {
+      expectBoth([a, b], [heading, sentence]);
+      expect(blockAt(a, 1)).toBe('original');
+      expect(rows(a.editor)[0][0].children[0]).toMatchObject({ text: heading, italic: true });
+      expect(rows(a.editor)[1][0].children[1]).toMatchObject({ text: 'delivery', bold: true });
+    };
+
+    check();
+    expect(a.editor.selection?.anchor).toEqual({ path: [1, 0, 0], offset: 0 });
+    a.editor.undo();
+    expectBoth([a, b], [heading + sentence]);
+    a.editor.redo();
+    check();
+  });
+
+  it('preserves the original paragraph and its nested child', () => {
+    const [a, b] = open([
+      { id: 'parent', type: BlockType.Paragraph, text: 'Parent' },
+      { id: 'original', type: BlockType.Paragraph, text: sentence, parent: 'parent' },
+      { id: 'nested', type: BlockType.Paragraph, text: 'Nested', parent: 'original' },
+    ]);
+
+    type(a, 1, 'Schedule', 0);
+    type(b, 1, suffix);
+    enter(a, 1, 8);
+    expectOutline([a, b], ['Parent', '- Schedule', '- ' + sentence + suffix, '-- Nested']);
+    expect(blockAt(a, 2)).toBe('original');
+    expect(blockAt(b, 3)).toBe('nested');
+  });
+
+  it('keeps a peer replacement undoable when its length matches the prefix', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: sentence }]);
+
+    type(a, 0, 'Schedule', 0);
+    run(b, () => {
+      Transforms.select(b.editor, { anchor: { path: [0, 0, 0], offset: 0 }, focus: { path: [0, 0, 0], offset: 8 } });
+      b.editor.insertText('Calendar');
+    });
+    enter(a, 0, 8);
+    expectBoth([a, b], ['Calendar', sentence]);
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule', sentence]);
+    b.editor.redo();
+    expectBoth([a, b], ['Calendar', sentence]);
+  });
+
+  it('keeps a peer formatting change on its original text through the break', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: sentence }]);
+
+    type(a, 0, 'Schedule', 0);
+    bold(b, 0, 2, 5);
+    enter(a, 0, 8);
+    expect(rows(a.editor)[0][0].children[1]).toMatchObject({ bold: true });
+    b.editor.undo();
+    expectBoth([a, b], ['Schedule', sentence]);
+    expect(rows(a.editor)[0][0].children).toEqual([{ text: 'Schedule' }]);
+  });
+
+  it('uses an ordinary split if a peer removed the original boundary', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: sentence }]);
+
+    type(a, 0, 'Schedule', 0);
+    eraseAcross(b, [0, 8], [0, 14]);
+    enter(a, 0, 8);
+    expectBoth([a, b], ['Schedule', 'delivery at dawn']);
+    expect(blockAt(a, 0)).toBe('original');
+  });
+
+  it('uses an ordinary split after moving the caret away and back', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: sentence }]);
+
+    type(a, 0, 'Schedule', 0);
+    caret(a, 0, 2);
+    enter(a, 0, 8);
+    expectBoth([a, b], ['Schedule', sentence]);
+    expect(blockAt(a, 0)).toBe('original');
+  });
+
+  it('uses the existing selection replacement when Enter removes a range', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: sentence }]);
+
+    type(a, 0, 'Schedule', 0);
+    enterAcross(a, [0, 8], [0, 14]);
+    expectBoth([a, b], ['Schedule', 'delivery at dawn']);
+    expect(blockAt(a, 0)).toBe('original');
+    expect(a.editor.selection?.anchor).toEqual({ path: [1, 0, 0], offset: 0 });
+  });
+
+  it('leaves a heading split and its existing identity unchanged', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.HeadingBlock, data: { level: 2 }, text: sentence }]);
+
+    type(a, 0, 'Schedule', 0);
+    enter(a, 0, 8);
+    expectBoth([a, b], ['Schedule', sentence]);
+    expect(blockAt(a, 0)).toBe('original');
+  });
+
+  it('keeps an ordinary middle split on its original first line', () => {
+    const [a, b] = open([{ id: 'original', type: BlockType.Paragraph, text: 'North South' }]);
+
+    enter(a, 0, 5);
+    expectBoth([a, b], ['North', ' South']);
+    expect(blockAt(a, 0)).toBe('original');
+    expect(a.editor.selection?.anchor).toEqual({ path: [1, 0, 0], offset: 0 });
+  });
+});
+
 describe('history keeps a collaborator’s text', () => {
   it.each(splitTypes)('through undo and redo of a %s split', (_name, blockType, data) => {
     const [a, b] = open([{ id: 'one', type: blockType, text: 'North South', data }]);

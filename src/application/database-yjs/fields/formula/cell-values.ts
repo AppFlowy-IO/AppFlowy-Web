@@ -5,6 +5,7 @@ import { FieldType, RollupDisplayMode } from '@/application/database-yjs/databas
 import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
 import { parseChecklistFlexible } from '@/application/database-yjs/fields/checklist/parse';
 import { parsePersonTypeOptions } from '@/application/database-yjs/fields/person/parse';
+import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { parseRollupPersonIds } from '@/application/database-yjs/fields/rollup/person';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
@@ -15,7 +16,7 @@ import { isNumericRollupField } from '@/application/database-yjs/rollup/utils';
 import { YDatabaseCell, YDatabaseField, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 
 import { FormulaFieldSchema } from './schema';
-import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, text } from './values';
+import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, pageOf, text } from './values';
 
 /**
  * Static formula type of a `prop()` reference to a field of this type.
@@ -63,6 +64,13 @@ function rollupFormulaType(field: YDatabaseField): FormulaType {
 
 /** Static formula type of a `prop()` reference to this field. */
 export function formulaTypeOfField(entry: Pick<FormulaFieldSchema, 'type' | 'field'>): FormulaType {
+  if (entry.type === FieldType.Relation) {
+    const { database_id } = parseRelationTypeOption(entry.field);
+
+    // A legacy relation without a target can only supply titles.
+    if (database_id) return listOf(pageOf(database_id));
+  }
+
   return entry.type === FieldType.Rollup ? rollupFormulaType(entry.field) : formulaTypeOfFieldType(entry.type);
 }
 
@@ -95,8 +103,16 @@ function selectOptionNames(entry: FormulaFieldSchema, data: unknown): string[] {
     .map((id) => options.find((option) => option.id === id || option.name === id)?.name ?? id);
 }
 
+/** Synchronous snapshots provided by the host for the duration of one formula evaluation. */
+export interface FormulaRelatedContext {
+  getRelatedSchema?: (databaseId: string) => FormulaFieldSchema[] | undefined;
+  /** null excludes deleted or inaccessible rows, undefined indicates pending data. */
+  getRelatedRow?: (databaseId: string, rowId: string) => YDatabaseRow | null | undefined;
+  getRelatedRollupValue?: (databaseId: string, rowId: string, fieldId: string) => RollupCellValue | undefined;
+}
+
 /** Values that live outside the row document; each resolver is optional. */
-export interface ReadFieldValueContext {
+export interface ReadFieldValueContext extends FormulaRelatedContext {
   /** Display name of a workspace member by numeric uid (Created by / Last edited by). */
   getUserName?: (uid: string) => string | undefined;
   /** Display name of a workspace member by person id (Person cells). */
@@ -121,11 +137,15 @@ function personIds(data: unknown): string[] {
   }
 }
 
+// Abort an aggregate only when the expression actually reads a pending source.
+export const PENDING = Symbol('pending related value');
+
 function rollupValue(
   entry: FormulaFieldSchema,
   value: RollupCellValue | undefined,
   context: ReadFieldValueContext
 ): FormulaValue {
+  if (value?.pending || value?.unavailable === 'connection') throw PENDING;
   const type = rollupFormulaType(entry.field);
 
   if (typeof type !== 'string') {
@@ -283,15 +303,21 @@ export function readFieldFormulaValue(
       );
     }
 
-    case FieldType.Relation:
-      // Deleted rows are absent; a live row with an empty/unloaded title still counts.
-      return list(
-        getRelationRowIdsFromCell(cell).flatMap((id) => {
-          const title = context.getRelatedRowTitle?.(entry.field, id);
+    case FieldType.Relation: {
+      const { database_id: databaseId } = parseRelationTypeOption(entry.field);
 
-          return title === null ? [] : [text(title ?? '')];
+      // Deleted rows are absent. An unloaded title still counts as a row.
+      return list(
+        getRelationRowIdsFromCell(cell).flatMap<FormulaValue>((rowId) => {
+          if (databaseId && context.getRelatedRow?.(databaseId, rowId) === null) return [];
+          const title = context.getRelatedRowTitle?.(entry.field, rowId);
+
+          if (title === null) return [];
+          if (!databaseId) return [text(title ?? '')];
+          return [{ type: 'page', databaseId, rowId, value: title ?? '' }];
         })
       );
+    }
 
     case FieldType.Media: {
       const items = Array.isArray(data) ? (data as FileMediaCellData) : [];

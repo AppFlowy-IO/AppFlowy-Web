@@ -1,10 +1,11 @@
 import { ERROR_CODE } from '@/application/constants';
 import { plainToYCondition } from '@/application/database-yjs/dashboard-private';
-import { FieldType } from '@/application/database-yjs/database.type';
+import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { rememberRollupTarget } from '@/application/database-yjs/rollup/filter';
 import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import {
   ColoredRow,
+  ComputedColorValue,
   getRowColors,
   RowColorsAnswer,
   RowColorsRequest,
@@ -15,16 +16,21 @@ import { SERVER_INFO_LOADING, updateServerInfo } from '@/utils/server-info';
 
 import {
   BUSY,
+  cellsIn,
   CONNECTION_LOST,
   databaseDoc,
+  NOT_FOUND,
   rowDoc,
   rowIn,
   serverError,
   VIEW_ID,
   viewIn,
 } from '../../__tests__/database-documents';
+import { formula, relation, rollup } from '../../__tests__/open-views';
 import { forgetMissingRouteForTests, RowColorStore, rowColorStore } from '../row-color-store';
 import { fieldsOf } from '../view-parts';
+
+import { chooseTags, chooseTagsElsewhere } from './choose-tags';
 
 import type * as Y from 'yjs';
 
@@ -89,6 +95,8 @@ describe('the colors of the rows on the screen', () => {
 
   const colorOf = (index: number) => store.getColors(rowId(index))?.color;
   const settings = () => viewIn(doc) as unknown as Y.Map<unknown>;
+  const addField = (field: { id: string; ty: FieldType; type_option: Record<string, unknown> }) =>
+    (fieldsOf(doc) as unknown as Y.Map<unknown>).set(field.id, plainToYCondition(field));
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -202,6 +210,24 @@ describe('the colors of the rows on the screen', () => {
     (rowIn(rows[0]) as unknown as Y.Map<unknown>).set('last_modified', '1798277400');
     await pass(1_000);
     expect(mockAsk).toHaveBeenCalledTimes(2);
+  });
+
+  it('change with a tag that was chosen elsewhere at the same time, although the cell stays the same', async () => {
+    const tagsOf = (call: number) => (request(call).rows[0].cells.tags as { data?: string }).data;
+
+    addField({ id: 'tags', ty: FieldType.MultiSelect, type_option: {} });
+    settings().set('another', 'tags');
+    chooseTags(rows[0], 'tags', 'low');
+    const receive = chooseTagsElsewhere(rows[0], 'tags', 'low,mid');
+
+    chooseTags(rows[0], 'tags', 'low,high');
+    show(0);
+    await pass(1_000);
+    receive();
+    expect(cellsIn(rows[0]).get('tags')?.get('data')).toBe('low,high');
+    await pass(1_000);
+    expect(mockAsk).toHaveBeenCalledTimes(2);
+    expect([tagsOf(0), tagsOf(1)]).toEqual(['low,high', 'low,high,mid']);
   });
 
   it('follow the time of the last edit if the settings name it', async () => {
@@ -736,21 +762,17 @@ describe('the colors of the rows on the screen', () => {
   });
 
   it('are asked for again when it becomes known what a rollup collects', async () => {
-    const fields = fieldsOf(doc) as unknown as Y.Map<unknown>;
     const collect = (ty: FieldType) => {
       const target = fieldsOf(databaseDoc({ fields: { target: { id: 'target', ty, type_option: {} } } }))!.get('target');
 
       rememberRollupTarget(fieldsOf(doc)!.get('hours'), target);
     };
 
-    fields.set(
-      'hours',
-      plainToYCondition({
-        id: 'hours',
-        ty: FieldType.Rollup,
-        type_option: { [FieldType.Rollup]: { relation_field_id: 'tasks', target_field_id: 'target' } },
-      })
-    );
+    addField({
+      id: 'hours',
+      ty: FieldType.Rollup,
+      type_option: { [FieldType.Rollup]: { relation_field_id: 'tasks', target_field_id: 'target' } },
+    });
     settings().set('another', 'hours');
     show(0);
     await pass(1_000);
@@ -762,6 +784,126 @@ describe('the colors of the rows on the screen', () => {
     collect(FieldType.Checkbox);
     await pass(1_000);
     expect(request(2).rollup_targets).toMatchObject({ hours: { ty: FieldType.Checkbox } });
+  });
+
+  describe('that depend on what only related databases tell', () => {
+    const three: ComputedColorValue = { type: 'number', number: 3, text: '3' };
+    const none: ComputedColorValue = { type: 'related', rows: [], text: '' };
+    const property = (id: string, ty: FieldType) => ({ id, name: id, ty, type_option: {} });
+    let related: Record<string, YDoc>;
+    let failures: Record<string, unknown>;
+    let loadView: jest.Mock<Promise<YDoc | null>, [string]>;
+    const open = async () => {
+      const close = store.loadTypesWith({ loadView, getViewIdFromDatabaseId: async (view) => view });
+
+      cleanup.push(close);
+      await pass(0);
+      return close;
+    };
+
+    beforeEach(() => {
+      related = {
+        tasks: databaseDoc({
+          id: 'tasks',
+          fields: {
+            hours: property('hours', FieldType.Number),
+            steps: relation('steps'),
+            ready: formula('ready', 'prop("steps").first().prop("done")'),
+          },
+        }),
+        steps: databaseDoc({ id: 'steps', fields: { done: property('done', FieldType.Checkbox) } }),
+      };
+      failures = {};
+      loadView = jest.fn(async (id) => {
+        if (failures[id]) throw failures[id];
+        return related[id];
+      });
+      addField(relation('tasks'));
+      addField(formula('first', 'prop("tasks").first().prop("hours")'));
+      addField(rollup('list', 'tasks', 'ready', { show_as: RollupDisplayMode.OriginalList }));
+      settings().set('another', ['first', 'list']);
+    });
+
+    it('are asked for once more when that is known, and again when it changes', async () => {
+      show(0, 1);
+      await pass(1_000);
+      expect(request(0)).not.toHaveProperty('formula_types');
+      expect(request(0)).not.toHaveProperty('rollup_targets');
+      await open();
+      await pass(1_000);
+      expect(mockAsk).toHaveBeenCalledTimes(2);
+      expect(request(1).formula_types).toEqual({ first: FieldType.Number });
+      expect(request(1).rollup_targets).toEqual({ list: { id: 'ready', ty: FieldType.Checkbox, type_option: {} } });
+      expect(askedRows(1)).toEqual([0, 1]);
+
+      // Another value of this type is only about its row.
+      store.setComputed(rowId(1), 'first', three);
+      await pass(1_000);
+      expect(mockAsk).toHaveBeenCalledTimes(3);
+      expect(askedRows(2)).toEqual([1]);
+      // An empty one can be of any type.
+      (fieldsOf(related.tasks)!.get('hours') as unknown as Y.Map<unknown>).set(YjsDatabaseKey.type, FieldType.RichText);
+      store.setComputed(rowId(1), 'first', { type: 'text', text: '' });
+      await pass(0);
+      await pass(1_000);
+      expect(mockAsk).toHaveBeenCalledTimes(4);
+      expect(request(3).formula_types).toEqual({ first: FieldType.RichText });
+      expect(askedRows(3)).toEqual([0, 1]);
+    });
+
+    it('are asked for once if that is known by then', async () => {
+      await open();
+      show(0);
+      await pass(1_000);
+      expect(mockAsk).toHaveBeenCalledTimes(1);
+      expect(request(0)).toMatchObject({ formula_types: { first: FieldType.Number }, rollup_targets: { list: {} } });
+    });
+
+    it('are decided although nobody may read what a rollup lists', async () => {
+      failures.steps = NOT_FOUND.error;
+      await open();
+      show(0);
+      store.setComputed(rowId(0), 'list', none);
+      await pass(1_000);
+      expect(request(0).rollup_targets).toEqual({ list: { id: 'ready', ty: FieldType.RichText, type_option: {} } });
+      delete failures.steps;
+      await pass(60_000);
+      expect(mockAsk).toHaveBeenCalledTimes(2);
+      expect(request(1).rollup_targets).toMatchObject({ list: { ty: FieldType.Checkbox } });
+    });
+
+    it('wait for a related database that cannot be reached', async () => {
+      failures.steps = CONNECTION_LOST;
+      await open();
+      show(0);
+      store.setComputed(rowId(0), 'list', none);
+      await pass(1_000);
+      expect(request(0)).not.toHaveProperty('rollup_targets');
+      expect(request(0).formula_types).toEqual({ first: FieldType.Number });
+      delete failures.steps;
+      window.dispatchEvent(new Event('online'));
+      await pass(1_000);
+      expect(request(1).rollup_targets).toMatchObject({ list: { ty: FieldType.Checkbox } });
+    });
+
+    it('open no database for a view that is closed, or if the server has no colors', async () => {
+      const say = (state: Parameters<typeof updateServerInfo>[1]) => updateServerInfo(getCloudBaseURL(), state);
+
+      say({ status: 'unsupported' });
+      const close = await open();
+
+      show(0);
+      await pass(1_000);
+      expect(loadView).not.toHaveBeenCalled();
+      failures.tasks = CONNECTION_LOST;
+      say(SERVER_INFO_LOADING);
+      await pass(1_000);
+      expect(loadView).toHaveBeenCalled();
+      close();
+      loadView.mockClear();
+      await pass(60_000);
+      expect(loadView).not.toHaveBeenCalled();
+    });
   });
 
   it('stay for the next time when the view is left, and the running request ends', async () => {

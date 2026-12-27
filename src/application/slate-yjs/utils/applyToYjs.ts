@@ -18,10 +18,12 @@ import { compatibleDataDeltaToYText, getBlock, getText } from '@/application/sla
 import { BlockData, BlockType, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { Log } from '@/utils/log';
 
+import { noteInsertion, resetPrefixOnChange } from './moved-text';
 import { serializeBlockData, writeVideoBlock } from './serialize-block-data';
 
 // transform slate op to yjs op and apply it to ydoc
 export function applyToYjs(ydoc: Y.Doc, editor: Editor, op: Operation, slateContent: Descendant[]) {
+  resetPrefixOnChange(editor, op);
   if (op.type === 'set_selection') return;
 
   switch (op.type) {
@@ -91,6 +93,7 @@ function insertText(
 
   const relativeOffset = Math.min(calculateOffsetRelativeToParent(node, point), yText.toJSON().length);
 
+  noteInsertion(editor, yText, relativeOffset, text.length, attributes ? { path, offset: text.length } : undefined);
   const beforeAttributes = getAttributesAtOffset(yText, relativeOffset - 1);
 
   if (beforeAttributes && ('formula' in beforeAttributes || 'mention' in beforeAttributes)) {

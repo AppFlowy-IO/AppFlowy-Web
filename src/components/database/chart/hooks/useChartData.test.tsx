@@ -1368,6 +1368,14 @@ describe('touchesChartedRowData', () => {
     expect(touchesChartedRowData(event([row], [cells]), watched)).toBe(true);
   });
 
+  it('reacts to option and version changes only for charted fields', () => {
+    const tags = { fieldIds: new Set(['tags']), rowTimes: false };
+
+    expect(touchesChartedRowData(event([row], ['ms1:["tags","Rose"]']), tags)).toBe(true);
+    expect(touchesChartedRowData(event([row], ['ms2:tags']), tags)).toBe(true);
+    expect(touchesChartedRowData(event([row], ['ms1:["other","Rose"]', 'ms2:other']), tags)).toBe(false);
+  });
+
   it('reacts to watched cells only', () => {
     expect(touchesChartedRowData(event([row, cells], ['amount']), watched)).toBe(true);
     expect(touchesChartedRowData(event([row, cells], ['notes']), watched)).toBe(false);
@@ -1528,6 +1536,26 @@ describe('useChartData WP11 configuration', () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(labels(result)).toEqual(['Todo', 'Doing', 'Done']);
     expect(toCategoryItems(result.current.seriesData).map((item) => item.key)).toEqual(['o-todo', 'o-doing', 'o-done']);
+  });
+
+  it('resolves each retained tag after converting a multi-select field to single-select', async () => {
+    const status = createCell(FieldType.MultiSelect, 'o-done,o-todo');
+    const { result } = setup(statusFields, [{ id: 'r1', cells: { status } }], {});
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(toCategoryItems(result.current.seriesData).map(({ key, label, rowIds }) => [key, label, rowIds])).toEqual([
+      ['o-todo', 'Todo', ['r1']],
+      ['o-done', 'Done', ['r1']],
+    ]);
+
+    const fields = new Y.Doc().getMap('fields') as YDatabaseFields;
+    const field = addField(fields, 'status', FieldType.SingleSelect, STATUS);
+    const row = createRowDoc('r1', databaseId, { status });
+
+    expect(chartCompute.readChartYCell('r1', field, FieldType.SingleSelect, { r1: row }).tokens).toEqual([
+      'o-done',
+      'o-todo',
+    ]);
   });
 
   it('keeps two options with the same name as two categories (desktop #23)', async () => {

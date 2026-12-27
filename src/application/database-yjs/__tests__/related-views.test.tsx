@@ -416,6 +416,33 @@ describe('views in one tab', () => {
     }
   );
 
+  it.each([0, 50])('show a rollup that a filter needs only for some rows: pages take %s ms', async (pageTakes) => {
+    const tab = openTab(
+      {
+        projects: {
+          fields: [NAME, ...PROJECT_FIELDS],
+          rows: each(numbered(20, 'project'), (_, index) => ({
+            name: text(index % 4 === 0 ? 'Garden' : 'Home'),
+            tasks: link('clean', 'paint'),
+          })),
+        },
+        tasks: TASKS,
+        people: PEOPLE,
+      },
+      { pageTakes }
+    );
+    const isHome = { id: 'f3', filter_type: 2, field_id: 'name', ty: FieldType.RichText, condition: 2, content: 'Home' };
+    const settings = { filters: [{ id: 'any', filter_type: 1, children: [isHome, ...HAS_WORK.filters] }] };
+    const view = tab.open('projects', { shows: 'rows', fields: ['work'], settings });
+
+    await pass(3_000);
+    expect(view.shown()).toBe(20);
+    expect(view.values('work')).toEqual(['2']);
+    tab.edit('clean', 'name', text(''));
+    await pass(3_000);
+    expect(view.values('work')).toEqual(['1']);
+  });
+
   it('show the edits of pages whose dates end with a large integer', async () => {
     const june = { field_type: FieldType.DateTime, data: '1781000000', is_range: true };
     const july = { ...june, data: '1783600000' };

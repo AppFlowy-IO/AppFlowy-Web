@@ -1,4 +1,4 @@
-import { memo, ReactNode, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { memo, ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { formulaColorValue, rollupColorValue } from '@/application/database-yjs/conditional-color/computed-values';
 import { RowColorStore, rowColorStore } from '@/application/database-yjs/conditional-color/row-color-store';
@@ -12,6 +12,26 @@ import {
 
 import { ColorRulesSheetHost } from './settings/ColorRulesSettings';
 import { RowColorStoreContext } from './useRowColors';
+
+/** After this long, the content of related pages counts as missing: nobody may read them, or they never had any. */
+const LONGEST_WAIT_MS = 40_000;
+
+/** Whether something has been pending for too long. */
+function useIsOverdue(isPending: boolean): boolean {
+  const [isOverdue, setIsOverdue] = useState(false);
+
+  useEffect(() => {
+    if (!isPending) return;
+    const timer = setTimeout(() => setIsOverdue(true), LONGEST_WAIT_MS);
+
+    return () => {
+      clearTimeout(timer);
+      setIsOverdue(false);
+    };
+  }, [isPending]);
+
+  return isPending && isOverdue;
+}
 
 interface ComputedValueProps {
   store: RowColorStore;
@@ -30,19 +50,28 @@ const ComputedValue = memo(function ComputedValue({ store, rowId, fieldId }: Com
   const cell = { row, field, rowId, fieldId, fieldClock: clock };
   const rollup = useRollupValue(cell)?.value;
   const formula = useFormulaCellValue(cell);
+  const isOverdue = useIsOverdue(Boolean(rollup ? rollup.pending : formula?.isPending));
 
   useEffect(() => {
     if (!field) return;
-    store.setComputed(rowId, fieldId, rollup ? rollupColorValue(field, rollup) : formula && formulaColorValue(formula));
-  }, [store, rowId, fieldId, field, clock, rollup, formula]);
+    const value = rollup ? rollupColorValue(field, rollup, isOverdue) : formula && formulaColorValue(formula, isOverdue);
+
+    store.setComputed(rowId, fieldId, value);
+  }, [store, rowId, fieldId, field, clock, rollup, formula, isOverdue]);
 
   return null;
 });
 
 /** The rollups and formulas that colors depend on, for the rows on the screen. */
 function ComputedValues({ store }: { store: RowColorStore }) {
+  const { loadView, createRow, getViewIdFromDatabaseId } = useDatabaseContext();
   const rowIds = useSyncExternalStore(store.subscribeToShown, store.getShownRowIds, store.getShownRowIds);
   const fieldIds = useSyncExternalStore(store.subscribeToShown, store.getComputedFieldIds, store.getComputedFieldIds);
+
+  useEffect(
+    () => store.loadTypesWith({ loadView, createRow, getViewIdFromDatabaseId }),
+    [store, loadView, createRow, getViewIdFromDatabaseId]
+  );
 
   return (
     <>

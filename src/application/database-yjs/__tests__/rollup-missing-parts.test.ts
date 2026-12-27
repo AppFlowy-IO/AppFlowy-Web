@@ -97,6 +97,7 @@ describe('a rollup', () => {
     project = rowDoc({ id: 'project', cells: linkTo('tasks', 'ready', 'late') });
     databases = {
       tasks: databaseDoc({
+        id: 'tasks',
         fields: {
           done: { id: 'done', ty: FieldType.Checkbox, type_option: {} },
           'to-steps': relationTo('steps'),
@@ -107,9 +108,28 @@ describe('a rollup', () => {
             ty: FieldType.Formula,
             type_option: { [FieldType.Formula]: { expression: 'prop("rollup") > 0' } },
           },
+          'first-step': {
+            id: 'first-step',
+            name: 'First step',
+            ty: FieldType.Formula,
+            type_option: { [FieldType.Formula]: { expression: 'prop("to-steps").first().prop("done")' } },
+          },
+          'all-steps': {
+            id: 'all-steps',
+            name: 'All steps',
+            ty: FieldType.Formula,
+            type_option: { [FieldType.Formula]: { expression: 'prop("to-steps").length()' } },
+          },
+          'done-or-steps': {
+            id: 'done-or-steps',
+            name: 'Done or steps',
+            ty: FieldType.Formula,
+            type_option: { [FieldType.Formula]: { expression: 'if(prop("done"), 5, prop("rollup"))' } },
+          },
         },
       }),
       steps: databaseDoc({
+        id: 'steps',
         fields: {
           name: { id: 'name', ty: FieldType.RichText, is_primary: true, type_option: {} },
           done: { id: 'done', ty: FieldType.Checkbox, type_option: {} },
@@ -129,12 +149,12 @@ describe('a rollup', () => {
   ])('of %s is not ready until every related page has its content', async (_, option, value) => {
     const part = await read(option);
 
-    expect(part.isIncomplete).toBe(true);
+    expect(part.pending).toBe(true);
     expect(isRollupValueReady(part)).toBe(false);
     fill(pages.late, checked);
     const whole = await read(option);
 
-    expect(whole).not.toHaveProperty('isIncomplete');
+    expect(whole).not.toHaveProperty('pending');
     expect(isRollupValueReady(whole)).toBe(true);
     expect(whole.value).toBe(value);
   });
@@ -155,15 +175,34 @@ describe('a rollup', () => {
     expect(isRollupValueReady(await read())).toBe(false);
   });
 
-  it('waits 25 seconds for a page, and goes on without it', async () => {
-    expect(isRollupValueReady(await read())).toBe(false);
-    jest.setSystemTime(NOW.getTime() + 24_000);
-    expect(isRollupValueReady(await read())).toBe(false);
-    jest.setSystemTime(NOW.getTime() + 25_000);
-    const value = await read();
+  it('is never a part of the whole, however long a page takes', async () => {
+    expect((await read()).pending).toBe(true);
+    jest.setSystemTime(NOW.getTime() + 60 * 60_000);
+    expect(await read()).toMatchObject({ value: '', pending: true });
+  });
+
+  it.each<[string, string, number, () => void]>([
+    ['the content of pages that a formula only counts', 'all-steps', 1, () => undefined],
+    ['the content of pages behind a rollup that a formula does not need', 'done-or-steps', 5, () => undefined],
+    [
+      'a database that a formula does not need',
+      'done-or-steps',
+      5,
+      () =>
+        loadView.mockImplementation(async (viewId) => {
+          if (viewId === 'steps') throw CONNECTION_LOST;
+          return databases[viewId];
+        }),
+    ],
+  ])('does not wait for %s', async (_, target, number, prepare) => {
+    pages = { ready: rowDoc({ cells: { ...checked, ...linkTo('steps', 'step') } }), step: new Y.Doc() as YDoc };
+    project = rowDoc({ id: 'project', cells: linkTo('tasks', 'ready') });
+    listRows(databases.steps, ['step']);
+    prepare();
+    const value = await read({ calculation_type: CalculationType.Sum }, target);
 
     expect(isRollupValueReady(value)).toBe(true);
-    expect(value.value).toBe('1');
+    expect(value.rawNumeric).toBe(number);
   });
 
   it.each<[string, Record<string, unknown>, string]>([
@@ -241,23 +280,28 @@ describe('a rollup', () => {
     expect(createRow).toHaveBeenCalledTimes(10);
   });
 
-  it('is not ready while the names that a related page links to cannot be loaded', async () => {
+  it.each<[string, string, CalculationType]>([
+    ['the names that a related page links to', 'to-steps', CalculationType.CountNonEmpty],
+    ['the pages that a formula of a related page reads', 'first-step', CalculationType.CountChecked],
+    ['the pages behind a rollup that such a formula reads', 'formula', CalculationType.CountChecked],
+  ])('is not ready while %s cannot be loaded', async (_, target, calculation) => {
     pages = {
       ready: rowDoc({ cells: linkTo('steps', 'step') }),
-      step: rowDoc({ cells: { name: { field_type: FieldType.RichText, data: 'Buy paint' } } }),
+      step: rowDoc({ cells: { ...checked, name: { field_type: FieldType.RichText, data: 'Buy paint' } } }),
     };
     project = rowDoc({ id: 'project', cells: linkTo('tasks', 'ready') });
+    listRows(databases.steps, ['step']);
     let failures = 1;
 
     loadView.mockImplementation(async (viewId) => {
       if (viewId === 'steps' && failures-- > 0) throw CONNECTION_LOST;
       return databases[viewId];
     });
-    const option = { calculation_type: CalculationType.CountNonEmpty };
+    const option = { calculation_type: calculation };
 
-    expect(isRollupValueReady(await read(option, 'to-steps'))).toBe(false);
+    expect(await read(option, target)).toMatchObject({ value: '', unavailable: 'connection' });
     await forgetFailure();
-    const value = await read(option, 'to-steps');
+    const value = await read(option, target);
 
     expect(isRollupValueReady(value)).toBe(true);
     expect(value.value).toBe('1');
