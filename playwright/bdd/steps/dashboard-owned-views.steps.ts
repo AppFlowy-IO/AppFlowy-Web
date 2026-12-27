@@ -219,6 +219,32 @@ Then('the view of widget {int} belongs to the dashboard', async ({ page, request
     .toBe(owner);
 });
 
+Then('only the copied Form and its own Responses grid belong to the dashboard', async ({ page, request }) => {
+  const { view_id: form, database_id: database } = await persistedWidget(page, 1);
+  const owner = dashboardViewId(page);
+  const responses = (await readFolderViewExtra(page, request, form)).form_responses_view_id;
+
+  if (typeof responses !== 'string') throw new Error('The copied Form has no Responses grid');
+  const original = await readFolderViewExtra(page, request, hostDatabase(page).views.Form);
+
+  expect(responses).not.toBe(original.form_responses_view_id);
+  await expect.poll(async () => (await readFolderViewExtra(page, request, responses)).dashboard_owner, WIDGET_TIMEOUT).toBe(owner);
+  await expect.poll(async () => (await readOwnedViewMarkers(page, database))[responses], WIDGET_TIMEOUT).toBe(owner);
+  const tabs = await tabBarViewIds(page);
+
+  expect(tabs).not.toContain(form);
+  expect(tabs).not.toContain(responses);
+});
+
+Then('the source Form and its original Responses grid remain ordinary tabs', async ({ page, request }) => {
+  const form = hostDatabase(page).views.Form;
+  const responses = (await readFolderViewExtra(page, request, form)).form_responses_view_id;
+
+  if (typeof responses !== 'string') throw new Error('The source Form lost its Responses grid');
+  expect((await readFolderViewExtra(page, request, responses)).dashboard_owner).toBeFalsy();
+  expect(await tabBarViewIds(page)).toEqual(expect.arrayContaining([form, responses]));
+});
+
 Then(
   'the {string} tab bar shows {string} with the dashboard icon',
   async ({ page }, database: string, name: string) => {
@@ -670,16 +696,23 @@ Then('the widget picker lists the view of widget {int}', async ({ page }, index:
   ).toBeVisible(WIDGET_TIMEOUT);
 });
 
-Then('the widget picker does not list views that belong to another dashboard', async ({ page }) => {
-  const owned = Object.entries(dashboardWorld(page).viewsByName ?? {})
-    .filter(([name]) => name.startsWith('other dashboard '))
-    .map(([, view]) => view.viewId);
+Then("the widget picker lists the other dashboard's {string} view", async ({ page }, layout: string) => {
+  const viewId = viewIdForLabel(page, `other dashboard ${layout}`);
 
-  expect(owned.length).toBeGreaterThan(0);
-  for (const viewId of owned) await expect(DashboardSelectors.pickerOption(page, viewId)).toHaveCount(0);
-  // Nor in a search.
-  await DashboardSelectors.pickerSearch(page).fill('Calendar');
-  for (const viewId of owned) await expect(DashboardSelectors.pickerOption(page, viewId)).toHaveCount(0);
+  await expect(DashboardSelectors.pickerOption(page, viewId)).toBeVisible(WIDGET_TIMEOUT);
+});
+
+When("the user searches for and selects the other dashboard's {string} view", async ({ page }, layout: string) => {
+  await pickExistingView(page, viewIdForLabel(page, `other dashboard ${layout}`), layout);
+});
+
+Then("the other dashboard still owns its {string} view", async ({ page, request }, layout: string) => {
+  const viewId = viewIdForLabel(page, `other dashboard ${layout}`);
+  const owner = memory(page).otherDashboardViewId;
+
+  expect(owner).toBeTruthy();
+  expect((await readFolderViewExtra(page, request, viewId)).dashboard_owner).toBe(owner);
+  expect((await readOwnedViewMarkers(page, hostDatabase(page).databaseId))[viewId]).toBe(owner);
 });
 
 Then('the tab bar shows only the view of widget {int}', async ({ page }, index: number) => {
@@ -773,15 +806,6 @@ Then('the copied dashboard has {int} widgets', async ({ page }, count: number) =
 });
 
 Then(
-  'widget {int} of the copied dashboard shows the {string} view of {string}',
-  async ({ page }, index: number, layout: string, database: string) => {
-    const widgets = allWidgets(await readDashboardSetting(page, copiedDashboardViewId(page)));
-
-    expect(widgets[index - 1]?.view_id).toBe(fixtureDatabase(page, database).views[layout]);
-  }
-);
-
-Then(
   'widget {int} of the copied dashboard shows a view that belongs to the copied dashboard',
   async ({ page }, index: number) => {
     const copy = copiedDashboardViewId(page);
@@ -798,6 +822,7 @@ Then(
         { ...WIDGET_TIMEOUT, message: 'waiting for the copied dashboard to show its own copy of the view' }
       )
       .not.toBe(original.view_id);
+    expect(widget.database_id).toBe(original.database_id);
     await expect.poll(async () => (await readOwnedViewMarkers(page, widget.database_id))[widget.view_id], WIDGET_TIMEOUT).toBe(copy);
   }
 );
@@ -893,14 +918,15 @@ Then(
 );
 
 Then(
-  "the copied dashboard's {string} widget still shows the {string} view of {string}",
+  "the copied dashboard's {string} widget owns another copy of the {string} view of {string}",
   async ({ page, request }, name: string, layout: string, database: string) => {
     const { original, widget } = await copiedDatabaseWidget(page, request, databaseCopy(page), name);
     const source = fixtureDatabase(page, database);
 
-    expect(widget.view_id).toBe(source.views[layout]);
+    expect(widget.view_id).not.toBe(source.views[layout]);
     expect(widget.database_id).toBe(source.databaseId);
-    expect(widget.view_id).toBe(original.view_id);
+    expect(widget.view_id).not.toBe(original.view_id);
+    expect((await readFolderViewExtra(page, request, widget.view_id)).dashboard_owner).toBe(databaseCopy(page).dashboardViewId);
     expect(widget.database_id).toBe(original.database_id);
     await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible(WIDGET_TIMEOUT);
   }

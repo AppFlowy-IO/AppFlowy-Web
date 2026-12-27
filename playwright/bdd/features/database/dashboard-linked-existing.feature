@@ -3,8 +3,8 @@ Feature: Link an existing dashboard into a document
   `/Linked Dashboard` lists each database's dashboards beneath it. Picking a
   dashboard gives the document its own dashboard that starts with a copy of
   the picked one: the same widgets, arrangement and global filters. The
-  widgets show the same views and rows; widget views the dashboard owns are
-  copied; arranging either dashboard afterwards leaves the other unchanged.
+  widgets show the same records, with independent views even for widgets
+  that referenced an ordinary tab in an older dashboard.
   Picking the database itself still starts an empty dashboard. Until the
   dashboard is there, the document shows a loading block in its place.
 
@@ -51,7 +51,7 @@ Feature: Link an existing dashboard into a document
     And the document's dashboard is in View mode
 
   # The same scenario on desktop: `dashboard_linked_existing_cloud.feature`. A
-  # copy is a request per view the widgets own, so the document shows a loading
+  # copy is a request per widget, so the document shows a loading
   # block where the dashboard will be until it is there.
   Scenario: Linking an existing dashboard copies the views its widgets own
     Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
@@ -67,7 +67,7 @@ Feature: Link an existing dashboard into a document
     And widget 1 of the copied dashboard is titled "Gallery"
     And widget 2 of the copied dashboard shows a view that belongs to the copied dashboard
     And widget 2 of the copied dashboard is titled "Table"
-    And widget 3 of the copied dashboard shows the "Grid" view of "Projects"
+    And widget 3 of the copied dashboard shows a view that belongs to the copied dashboard
     # What the document shows, widget by widget.
     And the document's dashboard has 3 widgets
     And the document's dashboard is in View mode
