@@ -12,6 +12,7 @@ import {
   SortCondition,
 } from '@/application/database-yjs';
 import { createCell, createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
+import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { createRowOrdersStore } from '@/application/database-yjs/row-orders-store';
 import { DatabaseViewLayout, type YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { Grid } from '@/components/database/grid/Grid';
@@ -79,10 +80,11 @@ function createGrid({
       [YjsDatabaseKey.type_option]: new Y.Map(),
     }),
   ]);
+  const rowOrders = Y.Array.from(rowIds.map((id) => ({ id, height: ROW_HEIGHT })));
   const view = yMap({
     [YjsDatabaseKey.id]: 'view',
     [YjsDatabaseKey.layout]: DatabaseViewLayout.Grid,
-    [YjsDatabaseKey.row_orders]: Y.Array.from(rowIds.map((id) => ({ id, height: ROW_HEIGHT }))),
+    [YjsDatabaseKey.row_orders]: rowOrders,
     [YjsDatabaseKey.field_orders]: Y.Array.from(fieldIds.map((id) => ({ id }))),
     [YjsDatabaseKey.field_settings]: new Y.Map(),
     [YjsDatabaseKey.sorts]: Y.Array.from(isSorted ? [yMap(BY_AMOUNT)] : []),
@@ -137,6 +139,9 @@ function createGrid({
 
   return {
     setCanWrite: (canWrite: boolean) => rerender(grid(canWrite)),
+    /** As a teammate does it. */
+    deleteRow: (rowId: string) => act(() => rowOrders.delete(rowOrders.toArray().findIndex(({ id }) => id === rowId))),
+    undo: () => act(() => void getOrCreateDatabaseHistoryManager(databaseDoc).undo()),
     stored: (rowId: string, fieldId: FieldId) => {
       const row = rowMap[rowId].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
       const cells = row.get(YjsDatabaseKey.cells) as Y.Map<Y.Map<unknown>>;
@@ -234,6 +239,27 @@ it.each([
   while (queryCell('row-1', fieldId)) await wait(20);
   expect(queryCell('row-2', fieldId)).toBeInTheDocument();
   expect(stored('row-1', fieldId)).toBe(text);
+});
+
+it.each([
+  { fieldId: 'cost', text: '25' },
+  { fieldId: 'link', text: 'appflowy.com' },
+] as const)('drops the $fieldId that is being typed when a teammate deletes its row', async ({ fieldId, text }) => {
+  const { deleteRow, stored, undo } = createGrid({ rowCount: 5 });
+
+  fireEvent.click(await findCell('row-2', 'amount'));
+  type('10');
+  press('Enter');
+  fireEvent.click(await findCell('row-1', fieldId));
+  type(text);
+  deleteRow('row-1');
+  await waitFor(() => expect(queryCell('row-1', fieldId)).toBeNull());
+  expect(stored('row-1', fieldId)).toBeUndefined();
+
+  // It takes back the last change that is still to be seen.
+  expect(stored('row-2', 'amount')).toBe('10');
+  undo();
+  expect(stored('row-2', 'amount')).toBeUndefined();
 });
 
 it.each([

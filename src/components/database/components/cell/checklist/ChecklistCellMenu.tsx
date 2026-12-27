@@ -52,7 +52,7 @@ function ChecklistCellMenu ({ cell, data, rowId, fieldId, open, onOpenChange }: 
     onOpenChange?.(open);
   };
 
-  useSaveOnRemoval(fieldId, () => {
+  useSaveOnRemoval(rowId, fieldId, () => {
     if (!isDismissed.current && createTaskValue.trim()) onCreateTask();
   });
 
