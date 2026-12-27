@@ -116,6 +116,22 @@ describe('importHtmlFiles', () => {
     expect(Node.string(savedContent())).toContain(paragraph.text);
   });
 
+  it('keeps the whole article when its table is too large to paste', async () => {
+    const { parseHTML: parse } = jest.requireActual('@/components/editor/parsers/html-parser');
+    const file = htmlFile('Report.html');
+    const rows = Array.from({ length: 1001 }, (_, index) => `<tr><td>Row ${index + 1}</td></tr>`).join('');
+
+    jest.mocked(parseHTML).mockImplementation(parse);
+    file.text.mockResolvedValue(`<h1>Report</h1><table>${rows}</table><p>The end</p>`);
+    const result = await importHtmlFiles({ workspaceId: 'workspace', files: [file], createPage });
+    const [title, table, ending] = savedContent().children;
+
+    expect(result.items).toEqual([{ fileName: 'Report.html', viewId: 'new-page' }]);
+    expect(Node.string(title)).toBe('Report');
+    expect(Node.string(table)).toMatch(/^Row 1Row 2.*Row 1001$/);
+    expect(Node.string(ending)).toBe('The end');
+  });
+
   it('preserves article text when a saved image contains malformed base64', async () => {
     const source = 'data:image/svg+xml;base64,not.valid.base64';
 

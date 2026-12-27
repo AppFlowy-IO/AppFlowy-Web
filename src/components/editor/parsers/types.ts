@@ -58,6 +58,7 @@ export interface PasteContext {
  * Options for parsing HTML content
  */
 export interface HTMLParseOptions {
+  /** Called, with nothing parsed, when a table is too large to paste. Without it, tables have no limit. */
   onTableLimit?: () => void;
   /** Keep blocks nested in saved web-page containers instead of flattening them to text. */
   preserveBlockStructure?: boolean;

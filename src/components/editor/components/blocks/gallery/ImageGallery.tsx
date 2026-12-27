@@ -4,6 +4,12 @@ import type { GalleryPhoto } from './useDisplayPhotos';
 
 const GROUP_SIZE = 4;
 
+interface GridPhoto {
+  src: string;
+  /** Its place in the whole gallery. A row can show its photos in another order. */
+  index: number;
+}
+
 interface ImageGalleryProps {
   images: GalleryPhoto[];
   onPreview: (index: number) => void;
@@ -21,52 +27,51 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({ images, onPreview }) => {
     return `${url.toString()}&w=${width}&h=${height}`;
   }, []);
 
-  const groupImages = useCallback((images: GalleryPhoto[], groupSize: number = GROUP_SIZE): string[][] => {
+  const groupImages = useCallback((images: GalleryPhoto[], groupSize: number = GROUP_SIZE): GridPhoto[][] => {
     return images.reduce((acc, _, index) => {
       if (index % groupSize === 0) {
-        acc.push(images.slice(index, index + groupSize).map(img => img.src));
+        acc.push(images.slice(index, index + groupSize).map((img, offset) => ({ src: img.src, index: index + offset })));
       }
 
       return acc;
-    }, [] as string[][]);
+    }, [] as GridPhoto[][]);
   }, []);
 
   const imageGroups = useMemo(() => groupImages(images), [images, groupImages]);
 
-  const renderImage = useCallback((image: string, width: number, height: number, index: number) => (
+  const renderImage = useCallback(({ src, index }: GridPhoto, width: number, height: number) => (
     <img
-      key={image}
+      key={src}
       alt={`Image ${index + 1}`}
-      src={optimizeImageUrl(image, width, height)}
+      src={optimizeImageUrl(src, width, height)}
       className="w-full h-full object-cover rounded cursor-pointer transition-transform hover:scale-105"
       onClick={() => onPreview(index)}
     />
   ), [optimizeImageUrl, onPreview]);
 
-  const renderGroup = useCallback((group: string[], groupIndex: number) => {
-    const startIndex = groupIndex * GROUP_SIZE;
+  const renderGroup = useCallback((group: GridPhoto[], groupIndex: number) => {
     const isOdd = groupIndex % 2 !== 0;
 
-    const renderLargeImage = (image: string, index: number) => (
+    const renderLargeImage = (image: GridPhoto) => (
       <div className="w-1/2 h-96 p-1">
-        {renderImage(image, 600, 800, index)}
+        {renderImage(image, 600, 800)}
       </div>
     );
 
-    const renderSmallImages = (images: string[], startIdx: number) => (
+    const renderSmallImages = (images: GridPhoto[]) => (
       <div className="w-1/2 h-96 flex flex-col">
         {images.length === 2 ? (
           <>
-            <div className="h-1/2 p-1">{images[0] && renderImage(images[0], 600, 400, startIdx)}</div>
-            <div className="h-1/2 p-1">{images[1] && renderImage(images[1], 600, 400, startIdx + 1)}</div>
+            <div className="h-1/2 p-1">{images[0] && renderImage(images[0], 600, 400)}</div>
+            <div className="h-1/2 p-1">{images[1] && renderImage(images[1], 600, 400)}</div>
           </>
         ) : (
           <>
             <div className="h-1/2 flex">
-              <div className="w-1/2 p-1">{images[0] && renderImage(images[0], 300, 400, startIdx)}</div>
-              <div className="w-1/2 p-1">{images[1] && renderImage(images[1], 300, 400, startIdx + 1)}</div>
+              <div className="w-1/2 p-1">{images[0] && renderImage(images[0], 300, 400)}</div>
+              <div className="w-1/2 p-1">{images[1] && renderImage(images[1], 300, 400)}</div>
             </div>
-            <div className="h-1/2 p-1">{images[2] && renderImage(images[2], 600, 400, startIdx + 2)}</div>
+            <div className="h-1/2 p-1">{images[2] && renderImage(images[2], 600, 400)}</div>
           </>
         )}
       </div>
@@ -74,15 +79,15 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({ images, onPreview }) => {
 
     if (group.length === 1) {
       return <div className="w-full h-96 p-1">
-        {renderImage(group[0], 1200, 800, startIndex)}
+        {renderImage(group[0], 1200, 800)}
       </div>;
     }
 
     if (group.length === 2) {
       return (
         <>
-          {renderLargeImage(group[0], startIndex)}
-          {renderLargeImage(group[1], startIndex + 1)}
+          {renderLargeImage(group[0])}
+          {renderLargeImage(group[1])}
         </>
       );
     }
@@ -93,15 +98,15 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({ images, onPreview }) => {
 
       return (
         <>
-          {renderSmallImages(smallImages, startIndex)}
-          {largeImage && renderLargeImage(largeImage, startIndex + 2)}
+          {renderSmallImages(smallImages)}
+          {largeImage && renderLargeImage(largeImage)}
         </>
       );
     } else {
       return (
         <>
-          {renderLargeImage(group[0], startIndex)}
-          {renderSmallImages(group.slice(1), startIndex + 1)}
+          {renderLargeImage(group[0])}
+          {renderSmallImages(group.slice(1))}
         </>
       );
     }
