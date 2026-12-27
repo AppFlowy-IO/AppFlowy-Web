@@ -165,6 +165,7 @@ export interface FeedCardProps {
   fields?: Column[];
   hidden?: boolean;
   onDraftChange?: (rowId: string, hasDraft: boolean) => void;
+  onFocusWithin?: (rowId: string) => void;
   primaryFieldId: string;
   rowId: string;
 }
@@ -178,6 +179,7 @@ export const FeedCard = memo(function FeedCard({
   fields,
   hidden = false,
   onDraftChange,
+  onFocusWithin,
   primaryFieldId,
   rowId,
 }: FeedCardProps) {
@@ -256,6 +258,7 @@ export const FeedCard = memo(function FeedCard({
       data-testid={`feed-card-${rowId}`}
       hidden={hidden}
       onClick={handleClick}
+      onFocus={() => onFocusWithin?.(rowId)}
       ref={cardRef}
       {...tint?.props}
       style={tint ? { ...feedCardStyle, ...tint.props.style } : feedCardStyle}
