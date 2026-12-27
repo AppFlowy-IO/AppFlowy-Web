@@ -12,6 +12,10 @@ export function exceedsTablePasteLimit(width: number, height: number) {
   return width > MAX_TABLE_PASTE_DIMENSION || height > MAX_TABLE_PASTE_DIMENSION || width * height > 10000;
 }
 
+export function coversEntireTable(editor: Editor, table: Path, first: Range['anchor'], last: Range['focus']) {
+  return Editor.isStart(editor, first, table) && Editor.isEnd(editor, last, table);
+}
+
 /** A drag spanning cells is rectangular, even though the browser's DOM Range is linear. */
 export function tableRange(editor: Editor, range = editor.selection, includeSingle = false): TableCell[][] | undefined {
   if (!range || (!includeSingle && Range.isCollapsed(range))) return;
@@ -21,10 +25,11 @@ export function tableRange(editor: Editor, range = editor.selection, includeSing
       at,
       match: (node) => Element.isElement(node) && node.type === BlockType.SimpleTableCellBlock,
     });
-  const a = cellAt(range.anchor);
+  const [first, last] = Range.edges(range);
+  const a = cellAt(first);
 
   if (!a) return;
-  const b = cellAt(range.focus);
+  const b = cellAt(last);
 
   if (!b) return;
   const single = Path.equals(a[1], b[1]);
@@ -35,7 +40,11 @@ export function tableRange(editor: Editor, range = editor.selection, includeSing
   if (!Path.equals(table, b[1].slice(0, -2))) return;
   const spans = mergedTableCells(Node.get(editor, table) as SimpleTableNode);
   const start = spans.get(a[0].blockId ?? '');
-  const end = spans.get(b[0].blockId ?? '');
+  // Select All ends in the last physical cell, even when its paragraph is
+  // portalled into an earlier row. Keep the full rectangle in that case.
+  const lastSpan = spans.get(b[0].blockId ?? '');
+  const entireTable = !single && lastSpan && coversEntireTable(editor, table, first, last);
+  const end = entireTable ? undefined : lastSpan;
   // Portalled paragraphs have physical paths in different rows. A selection
   // across them belongs to this rectangle, never the intervening Slate nodes.
   const whole = !single && start && start === end;

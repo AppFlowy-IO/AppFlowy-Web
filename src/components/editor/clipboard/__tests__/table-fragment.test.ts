@@ -90,6 +90,28 @@ describe('table clipboard fragment helpers', () => {
   });
 
   it.each([
+    { reverse: false, last: 'I' },
+    { reverse: true, last: '' },
+  ])('keeps every physical cell on Select All when the final cell is covered (reverse=$reverse)', ({ reverse, last }) => {
+    const { editor, id, ids } = setupSimpleTable();
+    const cells = ids();
+
+    pasteTableCells(editor, cells[0][0], [['A', 'B', 'C'], ['D', 'E', 'F'], ['G', 'H', last]], true);
+    expect(mergeTableCells(editor, id, cells.slice(1).map(row => row.slice(1)))).toBe(true);
+    const plugin = withSimpleTable(editor as ReactEditor);
+    const data = new Map<string, string>();
+    const { anchor, focus } = editor.range([]);
+
+    plugin.select(reverse ? { anchor: focus, focus: anchor } : { anchor, focus });
+    plugin.setFragmentData({ setData: (key: string, value: string) => data.set(key, value) } as unknown as DataTransfer);
+    expect(data.get('text/plain')).toBe('A\tB\tC\nD\tE\nF\nH' + (last ? '\nI' : '') + '\t\nG\t\t');
+    const native = clipboardPayloadToSlateFragment(data.get(APPFLOWY_FRAGMENT_MIME)!)!;
+
+    expect(Node.string(native[0])).toBe('ABCDEFGH' + last);
+    expect(Node.string(Node.get(native[0], [2, 1]))).toBe('H');
+  });
+
+  it.each([
     { column: 0, copied: 'X\nA\nY', remaining: 'UBV' },
     { column: 1, copied: 'U\n\nV', remaining: 'XABY' },
   ])('cuts column $column without clearing uncopied members', ({ column, copied, remaining }) => {

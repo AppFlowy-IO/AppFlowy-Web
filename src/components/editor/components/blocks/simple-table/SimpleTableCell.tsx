@@ -8,7 +8,7 @@ import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { renderColor } from '@/utils/color';
 
 import { getSlateNodeType } from './simple-table.utils';
-import { isBlankTableCell, type TableSpan } from './SimpleTable.merge';
+import { displayedTableMembers, type TableSpan } from './SimpleTable.merge';
 import { effectiveAlign } from './SimpleTable.styles';
 import { SimpleTableColumnResizer } from './SimpleTableColumnResizer';
 import { type MemberHosts, useSimpleTableContext } from './SimpleTableContext';
@@ -33,21 +33,13 @@ function MemberPortal({ hosts, id, children }: MemberProps & { children: ReactNo
   return target ? createPortal(children, target) : <>{children}</>;
 }
 
-function MergedContents({ hosts, span, node, children }: {
+function MergedContents({ hosts, span, children }: {
   hosts: MemberHosts;
   span: TableSpan;
-  node: SimpleTableCellBlockNode;
   children: ReactNode;
 }) {
   const active = useSimpleTableContext()?.activeBlankMember;
-  const visible = new Set(span.visibleMembers);
-
-  // Deleting the last character must not unmount the caret or interrupt IME.
-  // Collapse the resulting blank only once the caret leaves its source cell.
-  if (active && span.members?.includes(active)) {
-    if (isBlankTableCell(node)) visible.delete(span.anchor);
-    visible.add(active);
-  }
+  const visible = new Set(displayedTableMembers(span, active));
 
   // Even a hidden blank can be an endpoint of a remote selection or a
   // programmatic Select All. Keep each Slate node mapped to exactly one DOM node.
@@ -131,7 +123,7 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
           {hosts && span ? (
             covered
               ? <MemberPortal id={blockId} hosts={hosts}>{renderedChildren}</MemberPortal>
-              : <MergedContents span={span} node={node} hosts={hosts}>{renderedChildren}</MergedContents>
+              : <MergedContents span={span} hosts={hosts}>{renderedChildren}</MergedContents>
           ) : renderedChildren}
         </div>
         {!readOnly && !covered && <SimpleTableColumnResizer colIndex={lastColumn} initialWidth={lastWidth || MIN_WIDTH} />}

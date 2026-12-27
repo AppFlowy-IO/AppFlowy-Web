@@ -95,7 +95,6 @@ export function mergedTableCells(table: SimpleTableNode) {
     if (inPlace) {
       span.members = group.map(({ cell }) => cell.blockId);
       span.visibleMembers = group.filter(({ cell }) => !isBlankTableCell(cell)).map(({ cell }) => cell.blockId);
-      if (!span.visibleMembers.length) span.visibleMembers.push(span.anchor);
     }
 
     for (const { cell } of group) spans.set(cell.blockId, span);
@@ -103,6 +102,20 @@ export function mergedTableCells(table: SimpleTableNode) {
 
   tableSpans.set(table, spans);
   return spans;
+}
+
+// Keep the caret's paragraph visible after its last character is erased.
+// Rendering and arrow navigation must agree on its position in reading order.
+export function displayedTableMembers(span: TableSpan, active?: string) {
+  const visible = span.visibleMembers ?? [];
+
+  if (!active || visible.includes(active) || !span.members?.includes(active)) {
+    return visible.length ? visible : [span.anchor];
+  }
+
+  const ids = new Set(visible);
+
+  return span.members.filter(id => id === active || ids.has(id));
 }
 
 // A reverse drag can start its rectangle on a covered slot whose anchor is

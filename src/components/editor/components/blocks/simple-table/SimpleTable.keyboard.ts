@@ -4,7 +4,7 @@ import { ReactEditor } from 'slate-react';
 import { BlockType } from '@/application/types';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
-import { mergedTableCells, type TableSpan } from './SimpleTable.merge';
+import { displayedTableMembers, mergedTableCells, type TableSpan } from './SimpleTable.merge';
 
 /**
  * Find the SimpleTableCellBlock ancestor of the current selection.
@@ -146,8 +146,9 @@ function moveWithinSpan(
   editor: Editor, table: NodeEntry<Element>, cell: Element, span: TableSpan | undefined, direction: number
 ) {
   if (!span?.visibleMembers || !cell.blockId) return false;
-  const i = span.visibleMembers.indexOf(cell.blockId);
-  const next = i >= 0 && span.visibleMembers[i + direction];
+  const visible = displayedTableMembers(span, cell.blockId);
+  const i = visible.indexOf(cell.blockId);
+  const next = i >= 0 && visible[i + direction];
 
   if (!next) return false;
   const member = memberAt(editor, table, span, next);

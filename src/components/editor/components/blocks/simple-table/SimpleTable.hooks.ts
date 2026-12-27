@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { Editor, Node, Path, Range } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
-import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { coversEntireTable, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { SimpleTableCellBlockNode, SimpleTableNode } from '@/components/editor/editor.type';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
@@ -18,13 +18,14 @@ import {
 } from './SimpleTable.keyboard';
 import { isBlankTableCell, mergedTableCells } from './SimpleTable.merge';
 
-type TableSelection = { range: Range; table: SimpleTableNode } | 'intersection' | null;
+type TableSelection = { range: Range; table: SimpleTableNode; entireTable: boolean } | 'intersection' | null;
 
-// Highlights depend on the endpoint paths, never the caret offsets inside a text leaf.
+// Moving within a leaf only changes highlights when crossing a Select All boundary.
 function sameTableSelection(a: TableSelection, b: TableSelection) {
   if (!a || !b || a === 'intersection' || b === 'intersection') return a === b;
   return (
     a.table === b.table &&
+    a.entireTable === b.entireTable &&
     Path.equals(a.range.anchor.path, b.range.anchor.path) &&
     Path.equals(a.range.focus.path, b.range.focus.path)
   );
@@ -41,9 +42,11 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
       const [start, end] = Range.edges(range);
 
       if (Path.compare(end.path, path) < 0 || Path.compare(start.path, path) > 0) return null;
-      return Path.isAncestor(path, start.path) && Path.isAncestor(path, end.path)
-        ? { range, table: node }
-        : 'intersection';
+      if (!Path.isAncestor(path, start.path) || !Path.isAncestor(path, end.path)) return 'intersection';
+      const entireTable = !Path.equals(start.path, end.path) && mergedTableCells(node).size > 0 &&
+        coversEntireTable(editor, path, start, end);
+
+      return { range, table: node, entireTable };
     }, [editor, node]),
     sameTableSelection
   );

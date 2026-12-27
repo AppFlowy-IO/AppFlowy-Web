@@ -33,7 +33,7 @@ function renderElement({ attributes, element, children }: RenderElementProps) {
   }
 }
 
-function renderMergedTable(values: string[]) {
+function renderMergedTable(values: string[], firstColumn = 0) {
   const editor = withReact(createEditor());
   const columns = values.length / 2;
   const table: SimpleTableNode = {
@@ -49,9 +49,9 @@ function renderMergedTable(values: string[]) {
         return {
           type: BlockType.SimpleTableCellBlock,
           blockId: 'cell' + i,
-          data: i === 0
+          data: i === firstColumn
             ? { merge_id: 'g', row_span: 2, column_span: 2, merge_content: 'members' }
-            : col < 2 ? { merge_id: 'g' } : {},
+            : col >= firstColumn && col < firstColumn + 2 ? { merge_id: 'g' } : {},
           children: [{
             type: BlockType.Paragraph,
             blockId: 'p' + i,
@@ -131,6 +131,26 @@ test('keeps the caret mounted when a member becomes blank and collapses it after
   expect(lastParagraph.contains(ReactEditor.toDOMPoint(editor, { ...lastPoint, offset: 0 })[0])).toBe(true);
 });
 
+test.each([
+  { key: 'ArrowRight', which: 39, expected: 'D' },
+  { key: 'ArrowDown', which: 40, expected: 'D' },
+  { key: 'ArrowLeft', which: 37, expected: 'A' },
+  { key: 'ArrowUp', which: 38, expected: 'A' },
+])('$key leaves a newly erased line for the nearest visible paragraph', async ({ key, which, expected }) => {
+  const { editor, cells } = renderMergedTable(['A', 'B', 'Right', '', 'D', 'Last']);
+
+  await act(async () => {
+    editor.select(editor.end([0, 0, 1]));
+    editor.deleteBackward('character');
+  });
+  expect(visibleParagraphs(cells[0])).toHaveLength(3);
+  await act(async () => {
+    fireEvent.keyDown(screen.getByRole('textbox'), { key, which });
+  });
+  expect(Node.string(Node.get(editor, editor.selection!.anchor.path))).toBe(expected);
+  expect(visibleParagraphs(cells[0])).toHaveLength(2);
+});
+
 test('an empty group presents one editable blank at the anchor', async () => {
   const { editor, cells } = renderMergedTable(['', '', '', '']);
 
@@ -141,6 +161,16 @@ test('an empty group presents one editable blank at the anchor', async () => {
   });
   expect(visibleParagraphs(cells[0])[0].textContent).toBe('first');
   expect(Node.string(Node.get(editor, [0, 0, 0]))).toBe('first');
+});
+
+test('Select All highlights the last row even when only the final member offset changed', async () => {
+  const { editor, cells } = renderMergedTable(['A', 'B', 'C', 'D', 'E', 'F'], 1);
+  const all = editor.range([]);
+
+  await act(async () => editor.select({ ...all, focus: { ...all.focus, offset: 0 } }));
+  expect(cells[3].classList.contains('range-cell')).toBe(false);
+  await act(async () => editor.select(all));
+  expect(cells[3].classList.contains('range-cell')).toBe(true);
 });
 
 test('a drag into a member in a later row keeps its anchor despite reversed DOM order', async () => {
