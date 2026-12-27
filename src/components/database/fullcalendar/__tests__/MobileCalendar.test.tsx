@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { ColoredRows } from '@/components/database/components/conditional-color/__tests__/ColoredRows';
+
 import { Calendar } from '../FullCalendar';
 import { MobileCalendar } from '../MobileCalendar';
 
@@ -102,6 +104,18 @@ it('browses a crowded day, a three-day range and an undated row without write co
   expect(screen.queryByText('Add event')).toBeNull();
   expect(screen.queryByLabelText(/Move/)).toBeNull();
   expect(screen.queryByText('Undo')).toBeNull();
+});
+
+it('shows events in the color of their row, but not what has no date', () => {
+  const colorOf = (title: string) => screen.getByText(title).closest('li')?.getAttribute('data-row-color');
+
+  render(
+    <ColoredRows color='Aqua'>
+      <MobileCalendar />
+    </ColoredRows>
+  );
+  expect(colorOf('Deadline 1')).toBe('Aqua');
+  expect(colorOf('Unscheduled task')).toBeNull();
 });
 
 it('returns to the selected day and scroll position once the agenda has loaded', () => {

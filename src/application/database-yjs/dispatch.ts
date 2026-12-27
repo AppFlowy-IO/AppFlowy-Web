@@ -30,9 +30,14 @@ import {
   useSharedRoot,
 } from '@/application/database-yjs/context';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
-import { initializeDashboardLayoutSetting, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
+import {
+  initializeDashboardLayoutSetting,
+  readStoredDashboardWidgets,
+  updateDashboardLayoutSetting,
+} from '@/application/database-yjs/dashboard-layout';
 import {
   convertViewToDashboard,
+  deleteDashboardOwnedViews,
   duplicateDatabaseViewWithOwnedWidgets,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
@@ -42,6 +47,7 @@ import {
   createDatabaseViewInDoc,
   DatabaseViewDocDeps,
   deleteDatabaseViewInDoc,
+  getDatabaseFromDoc,
 } from '@/application/database-yjs/database-view-doc-ops';
 import {
   AITranslateLanguage,
@@ -3197,12 +3203,18 @@ export function useUpdateDatabaseView() {
   );
 }
 
+/** Delete a tab. It is gone when the promise resolves; the views that a dashboard owned are deleted after that. */
 export function useDeleteView() {
-  const { databaseDoc, deletePage } = useDatabaseContext();
+  const deps = useDatabaseViewDocDeps();
 
   return useCallback(
-    (viewId: string) => deleteDatabaseViewInDoc({ databaseDoc, deletePage }, viewId),
-    [databaseDoc, deletePage]
+    async (viewId: string) => {
+      const widgets = readStoredDashboardWidgets(getDatabaseFromDoc(deps.databaseDoc), viewId);
+
+      await deleteDatabaseViewInDoc(deps, viewId);
+      void deleteDashboardOwnedViews(deps, viewId, widgets);
+    },
+    [deps]
   );
 }
 

@@ -145,7 +145,6 @@ const GalleryBlock = memo(
                   onPreview={handlePreviewIndex}
                   photos={photos}
                   images={displayPhotos}
-                  autoplay={!openPreview}
                 />
               </Suspense>
             ) : (

@@ -241,6 +241,22 @@ export function readStoredDashboardWidgets(database: YDatabase | undefined, view
   return Array.isArray(raw) ? parseStoredRows(raw).flatMap((row) => row.widgets) : [];
 }
 
+/** A dashboard of this database (but `exceptId`) with a widget that shows the view, hidden widgets included. */
+export function findDashboardShowing(
+  database: YDatabase | undefined,
+  viewId: string,
+  exceptId?: string
+): string | undefined {
+  return Array.from(database?.get(YjsDatabaseKey.views)?.keys() ?? []).find(
+    (id) => id !== exceptId && readStoredDashboardWidgets(database, id).some((widget) => widget.viewId === viewId)
+  );
+}
+
+/** Whether any dashboard of this database (but `exceptId`) shows the view. */
+export function isShownByDashboard(database: YDatabase | undefined, viewId: string, exceptId?: string): boolean {
+  return findDashboardShowing(database, viewId, exceptId) !== undefined;
+}
+
 export function readDashboardLayoutSetting(database: YDatabase | undefined, viewId: string): DashboardLayoutSetting {
   const setting = database
     ?.get(YjsDatabaseKey.views)

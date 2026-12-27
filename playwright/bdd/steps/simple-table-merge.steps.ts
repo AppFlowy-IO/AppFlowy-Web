@@ -30,6 +30,18 @@ When(
   }
 );
 
+When('I type {string} at the start of simple table cell {int}, {int}',
+  async ({ page }, keys: string, row: number, column: number) => {
+    await cell(page, row, column).locator('.text-element').first().click();
+    await page.keyboard.press('Home');
+    await page.keyboard.type(keys);
+  });
+
+Then('simple table cell {int}, {int} shows the {string} {string}',
+  async ({ page }, row: number, column: number, type: string, text: string) => {
+    await expect(cell(page, row, column).locator(`[data-block-type="${type}"]:visible`)).toHaveText(text);
+  });
+
 When('I unmerge the top left simple table cell', async ({ page }) => {
   await open(page, 'Cell', 0, 0);
   await button(page, 'Unmerge cells').click();

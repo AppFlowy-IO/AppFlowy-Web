@@ -1,4 +1,4 @@
-import { attributionName } from '@/application/database-yjs/attribution';
+import { attributionName, AttributionNameLookup } from '@/application/database-yjs/attribution';
 import { FieldType, RollupDisplayMode, SortCondition } from '@/application/database-yjs/database.type';
 import {
   ConditionSortValue,
@@ -18,7 +18,7 @@ type SortableValue = ConditionSortValue;
 type SortOptions = {
   getRelationCellText?: (rowId: string, fieldId: string) => string;
   getRollupCellValue?: (rowId: string, fieldId: string) => { value: string; rawNumeric?: number };
-  getAttributionName?: (uid: string) => string | undefined;
+  getAttributionName?: AttributionNameLookup;
   /** Member names, related titles and rollup results for formula sorts. */
   getFormulaContext?: (rowId: string) => ReadFieldValueContext;
 };
@@ -148,7 +148,9 @@ export function sortBy(
 
         if (uid === null) return defaultData;
 
-        return attributionName(uid, options?.getAttributionName)?.trim() || `User ${uid}`;
+        const name = attributionName(uid, options?.getAttributionName);
+
+        return name === null ? defaultData : name?.trim() || `User ${uid}`;
       }
 
       if (fieldType === FieldType.Relation && options?.getRelationCellText) {

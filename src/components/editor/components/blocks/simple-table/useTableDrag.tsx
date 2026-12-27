@@ -16,6 +16,7 @@ import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 import { DEFAULT_COLUMN_WIDTH } from './const';
 import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
+import { columnEdges, rowEdges } from './SimpleTable.layout';
 import { useSimpleTableContext } from './SimpleTableContext';
 
 type Drag = { axis: 'row' | 'column'; index: number } | { axis: 'row' | 'column' | 'both'; index?: undefined };
@@ -99,7 +100,8 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
 
       if (limits) {
         const step = table.rows[rowCount - 1].getBoundingClientRect().height || 36;
-        const lastWidth = table.rows[0].cells[columnCount - 1].getBoundingClientRect().width || DEFAULT_COLUMN_WIDTH;
+        const [start, end] = columnEdges(table)[columnCount - 1];
+        const lastWidth = end - start || DEFAULT_COLUMN_WIDTH;
 
         if (drag.axis !== 'column') rows = Math.max(limits.height, rowCount + Math.round((lastY - y) / step));
         if (drag.axis !== 'row') columns = Math.max(limits.width, columnCount + Math.round((lastX - x) / lastWidth));
@@ -114,20 +116,15 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
         return;
       }
 
-      const items = vertical ? Array.from(table.rows) : Array.from(table.rows[0].cells);
+      const items = vertical ? rowEdges(table) : columnEdges(table);
       const cursor = vertical ? lastY : lastX;
-      const before = items.findIndex((item) => {
-        const box = item.getBoundingClientRect();
-
-        return cursor < (vertical ? box.top + box.height / 2 : box.left + box.width / 2);
-      });
+      const before = items.findIndex(([start, end]) => cursor < (start + end) / 2);
       const slot = before === -1 ? items.length : before;
-      const box = items[Math.min(slot, items.length - 1)].getBoundingClientRect();
 
       if (drag.index === undefined) return;
       target = slot > drag.index ? slot - 1 : slot;
-      const edge = slot === items.length;
-      const line = vertical ? (edge ? box.bottom : box.top) - bounds.top : (edge ? box.right : box.left) - bounds.left;
+      const edge = slot === items.length ? items[slot - 1][1] : items[slot][0];
+      const line = edge - (vertical ? bounds.top : bounds.left);
 
       setPreview({
         root,

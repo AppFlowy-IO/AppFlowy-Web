@@ -145,6 +145,43 @@ it('keeps immediate cleanup bound to its original workspace and document after h
   );
 });
 
+it('gives the same widget of a dashboard and of its copy the view that was picked there', async () => {
+  const replies: ((viewId: string) => void)[] = [];
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <DatabaseContext.Provider
+      value={{ databaseDoc: createDoc([]).doc, databasePageId: DASHBOARD, activeViewId: DASHBOARD, workspaceId: 'ws', rowMap: {}, readOnly: false }}
+    >
+      {children}
+    </DatabaseContext.Provider>
+  );
+  // A document can show both. The copy of a dashboard keeps the ids of its widgets.
+  const open = (dashboardViewId: string) => {
+    let rows = [widgetRow('r1', 1)];
+    const { result } = renderHook(() => useOwnedWidgetViews({
+      dashboardViewId, hostDatabaseId: DATABASE_ID, canEdit: true, mobileContext: false, getRows: () => rows,
+      updateRows: (update) => { rows = update(rows); return true; }, ownerOfNow: () => null, getSourceDoc: () => undefined,
+    }), { wrapper });
+
+    return {
+      pick: () => result.current.selectWidgetView({ widgetId: 'r1-w0', viewId: 'tasks', databaseId: DATABASE_ID }),
+      shown: () => rows[0].widgets[0].viewId,
+    };
+  };
+
+  duplicateMock.mockImplementation(() => new Promise<string>((resolve) => { replies.push(resolve); }));
+  const original = open(DASHBOARD);
+  const copy = open('copied-dash');
+
+  await act(async () => {
+    const picks = [original.pick(), copy.pick()];
+
+    replies.forEach((reply, index) => reply(`copy-${index}`));
+    await Promise.all(picks);
+  });
+
+  expect([original.shown(), copy.shown()]).toEqual(['copy-0', 'copy-1']);
+});
+
 describe('useOwnedWidgetViews: duplicate (WP05 §1.4)', () => {
   it('keeps existing widget movement and removal available offline', async () => {
     const { doc, database } = createDoc([widgetRow('r1', 2), widgetRow('r2', 1)]);
@@ -317,6 +354,38 @@ describe('useOwnedWidgetViews: duplicate (WP05 §1.4)', () => {
     expect(duplicateMock).not.toHaveBeenCalled();
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
     window.dispatchEvent(new Event('resize'));
+  });
+});
+
+describe('useOwnedWidgetViews: the view of a removed widget (WP05 §1.5)', () => {
+  it.each([
+    ['is deleted on Done', false],
+    ['is kept while another dashboard of this database shows it', true],
+  ])('%s', async (_name, shownElsewhere) => {
+    const { doc, views } = createDoc([widgetRow('r1', 1, 'copy')]);
+
+    doc.transact(() => {
+      const own = new Y.Map() as YDatabaseView;
+      const other = new Y.Map() as YDatabaseView;
+
+      own.set(YjsDatabaseKey.dashboard_owner, DASHBOARD);
+      views.set('copy-v0', own);
+      views.set('other-dash', other);
+      updateDashboardLayoutSetting(other, { rows: [widgetRow('r1', 1, shownElsewhere ? 'copy' : 'other')] });
+    }, 'seed');
+    const { result } = render(doc);
+
+    act(() => result.current.setEditing(true));
+    act(() => {
+      result.current.updateRows((rows) => removeDashboardWidget(rows, 'copy-w0'));
+    });
+    act(() => result.current.setEditing(false));
+    await act(async () => {
+      for (let index = 0; index < 6; index += 1) await Promise.resolve();
+    });
+
+    if (shownElsewhere) expect(deleteMock).not.toHaveBeenCalled();
+    else expect(deleteMock).toHaveBeenCalledWith(expect.anything(), { viewId: 'copy-v0', databaseId: DATABASE_ID });
   });
 });
 

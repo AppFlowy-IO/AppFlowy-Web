@@ -271,6 +271,43 @@ export async function setTextCellDirect(page: Page, rowId: string, fieldId: stri
   );
 }
 
+/** Test-only: write a range of whole days, counted from today, straight into a row doc. */
+export async function setDateRangeDirect(page: Page, rowId: string, property: string, start: number, end: number) {
+  await page.evaluate(
+    async ({ rowId, property, start, end }) => {
+      const win = window as unknown as { __TEST_DATABASE_CONTEXT__: any; Y: any };
+      const ctx = win.__TEST_DATABASE_CONTEXT__;
+      const rowDoc = ctx.rowMap?.[rowId] ?? (await ctx.ensureRow(rowId));
+      const fields = [...ctx.databaseDoc.getMap('data').get('database').get('fields').values()];
+      const field = fields.find((field) => field.get('name') === property);
+      const day = (offset: number) => {
+        const date = new Date();
+
+        date.setHours(12, 0, 0, 0);
+        date.setDate(date.getDate() + offset);
+        return String(Math.floor(date.getTime() / 1000));
+      };
+
+      const now = String(Math.floor(Date.now() / 1000));
+
+      rowDoc.transact(() => {
+        const row = rowDoc.getMap('data').get('data');
+        const cells = row.get('cells');
+        const cell = cells.get(field.get('id')) ?? cells.set(field.get('id'), new win.Y.Map());
+
+        cell.set('field_type', Number(field.get('ty')));
+        cell.set('data', day(start));
+        cell.set('end_timestamp', day(end));
+        cell.set('is_range', true);
+        cell.set('include_time', false);
+        cell.set('last_modified', now);
+        row.set('last_modified', now);
+      });
+    },
+    { rowId, property, start, end }
+  );
+}
+
 /** Open ⚙ → Timeline settings → pick one option, then close the menus. */
 export async function chooseTimelineSettingsOption(page: Page, optionTestId: string) {
   await page.getByTestId('database-actions-settings').click();

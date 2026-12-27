@@ -5,6 +5,7 @@ import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
 import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import { FieldId } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
+import { useSaveOnRemoval } from '@/components/database/components/cell/useSaveOnRemoval';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
@@ -27,7 +28,8 @@ function NumberCellEditing ({
   const isTyped = useRef(false);
   const rejectedInput = useRef<string>();
 
-  const commit = useCallback((keepInvalidInput: boolean) => {
+  /** Returns whether the editor is done with what was typed. */
+  const save = useCallback((keepInvalidInput: boolean) => {
     if (isTyped.current && inputValue !== defaultValue) {
       const decimal = inputValue.trim() === '' ? '' : parseNumberInput(inputValue);
 
@@ -38,14 +40,21 @@ function NumberCellEditing ({
         }
 
         rejectedInput.current = inputValue;
-        if (keepInvalidInput) return;
+        if (keepInvalidInput) return false;
       } else {
         void onUpdateCell(decimal);
       }
     }
 
-    onExit?.();
-  }, [defaultValue, inputValue, onExit, onUpdateCell, t]);
+    isTyped.current = false;
+    return true;
+  }, [defaultValue, inputValue, onUpdateCell, t]);
+
+  const commit = (keepInvalidInput: boolean) => {
+    if (save(keepInvalidInput)) onExit?.();
+  };
+
+  useSaveOnRemoval(rowId, fieldId, () => save(false));
 
   return (
     <TextareaAutosize
@@ -53,10 +62,9 @@ function NumberCellEditing ({
       onMouseDown={e => {
         e.stopPropagation();
       }}
-      autoFocus
       value={inputValue}
       onChange={e => {
-        isTyped.current = true;
+        isTyped.current = e.target.value !== defaultValue;
         setInputValue(e.target.value);
       }}
       onKeyDown={e => {

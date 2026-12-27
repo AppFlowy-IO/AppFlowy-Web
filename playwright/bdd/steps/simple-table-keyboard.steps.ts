@@ -71,3 +71,27 @@ Then('the body contains no task table or surrounding paragraphs', async ({ page 
 When('I reopen the task document', async ({ page }) => {
   await page.reload();
 });
+
+Given('the first task cell holds {string} with {string} and {string} nested below it',
+  async ({ page, integrationsURL }, text: string, first: string, second: string) => {
+    const content = text + first + second;
+
+    await openTableEditor(page, integrationsURL, {
+      rows: [[content, 'Owner'], ['Launch', 'Nathan']],
+      nested: { [content]: [text, first, second] },
+      surrounding: [before, after],
+    });
+  });
+
+When('I put the caret at the start of {string}', async ({ page }, line: string) => {
+  await table(page).getByText(line, { exact: true }).click();
+  await page.keyboard.press('Home');
+});
+
+Then('{string} moves the caret to {string}, {string} and then {string}',
+  async ({ page }, key: string, first: string, second: string, third: string) => {
+    for (const line of [first, second, third]) {
+      await page.keyboard.press(key);
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.textContent)).toBe(line);
+    }
+  });

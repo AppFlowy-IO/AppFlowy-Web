@@ -57,14 +57,22 @@ const child: View = {
   is_published: false,
 };
 
-function SpaceHarness({ hasHomePage, onClickSpace }: { hasHomePage?: boolean; onClickSpace?: (id: string) => void }) {
+function SpaceHarness({
+  hasHomePage,
+  onClickSpace,
+  pages = [child],
+}: {
+  hasHomePage?: boolean;
+  onClickSpace?: (id: string) => void;
+  pages?: View[];
+}) {
   const [expandIds, setExpandIds] = useState<string[]>([]);
   const space: View = {
     ...child,
     view_id: 'space-id',
     name: 'Test Space',
     extra: { is_space: true, has_space_home_page: hasHomePage },
-    children: [child],
+    children: pages,
   };
 
   return (
@@ -127,6 +135,22 @@ describe('SpaceItem home page navigation', () => {
     ]);
     expect(mockOnClickView).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Test Space' })).toBeNull();
+  });
+
+  it('does not list a view that a dashboard keeps for a widget as a page of the space', () => {
+    const widgetView: View = {
+      ...child,
+      view_id: 'widget-view',
+      name: 'Tasks of the widget',
+      layout: ViewLayout.Grid,
+      extra: { is_space: false, embedded: true, dashboard_owner: 'dashboard' },
+    };
+
+    render(<SpaceHarness pages={[child, widgetView]} />);
+    fireEvent.click(screen.getByTestId('space-space-id'));
+
+    expect(screen.getByText('Child page')).toBeTruthy();
+    expect(screen.queryByText('Tasks of the widget')).toBeNull();
   });
 
   it('preserves destination selection without navigating or toggling twice', () => {

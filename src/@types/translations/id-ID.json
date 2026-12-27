@@ -596,11 +596,40 @@
     "dateFilter": {
       "is": "Adalah"
     },
+    "personFilter": {
+      "contains": "Mengandung",
+      "doesNotContain": "Tidak mengandung",
+      "isEmpty": "Kosong",
+      "isNotEmpty": "Tidak kosong"
+    },
     "openPagesIn": {
       "title": "Buka halaman di",
       "sidePeek": "Panel samping",
       "centerPeek": "Panel tengah",
       "fullPage": "Halaman penuh"
+    },
+    "filter": {
+      "selectProperty": "Pilih properti"
+    },
+    "conditionalColor": {
+      "name": "Warna bersyarat",
+      "empty": "Warnai baris yang memenuhi kondisi tertentu, misalnya tugas yang terlambat.",
+      "order": "Jika satu baris memenuhi beberapa aturan, aturan paling atas yang berlaku.",
+      "rule": "Aturan warna",
+      "chooseAValue": "Pilih nilai",
+      "matchOption": "Gunakan warna opsi",
+      "matchFirstOption": "Gunakan warna opsi pertama",
+      "applyTo": "Terapkan ke",
+      "entireRow": "Seluruh baris",
+      "thisProperty": "Hanya properti ini",
+      "deletedProperty": "Properti terhapus",
+      "propertyDeleted": "Properti ini telah dihapus. Pilih properti lain.",
+      "propertyChanged": "Properti ini telah berubah. Pilih ulang kondisinya.",
+      "chooseAnotherProperty": "Properti ini telah berubah. Pilih properti lain.",
+      "needsNewerVersion": "Perbarui AppFlowy untuk menggunakan aturan ini.",
+      "onlyInTables": "Aturan ini hanya mewarnai satu properti, sehingga hanya berlaku di tampilan Grid.",
+      "dragToReorder": "Seret untuk menyusun ulang, atau tekan {{key}} bersama tombol panah",
+      "movedTo": "Dipindahkan ke posisi {{position}} dari {{count}} aturan"
     }
   },
   "document": {
@@ -1478,6 +1507,9 @@
     "mobile": {
       "viewCount_other": "{{count}} tampilan"
     }
+  },
+  "presentationErrors": {
+    "general": "Ada yang tidak beres. Segarkan halaman dan coba lagi."
   },
   "databaseSearch": {
     "clearSearch": "Hapus pencarian",

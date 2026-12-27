@@ -65,7 +65,7 @@ import {
   calculatePointFromParentOffset,
   slatePointToRelativePosition,
 } from './positions';
-import { selectedTableContent, tableRange } from './simple-table-range';
+import { mergedTextRanges, selectedTableContent, tableRange } from './simple-table-range';
 
 export function ensureBlockText(editor: YjsEditor) {
   const { selection } = editor;
@@ -871,6 +871,7 @@ export function findSlateEntryByBlockId(editor: Editor, blockId: string): NodeEn
   return null;
 }
 
+/** Deletes the selected text or table cells, and leaves the caret where the new text goes. */
 export function beforePasted(editor: ReactEditor) {
   const { selection } = editor;
 
@@ -879,11 +880,17 @@ export function beforePasted(editor: ReactEditor) {
   }
 
   if (Range.isExpanded(selection)) {
-    Transforms.collapse(editor, { edge: 'start' });
+    // Slate tracks the end of a replacement range, but merging blocks deletes
+    // that endpoint. Stay before the appended suffix, or use the surviving
+    // paragraph selected by the whole-paragraph deletion handler.
+    const start = Editor.pointRef(editor, Range.start(selection), { affinity: 'backward' });
 
-    editor.delete({
-      at: selection,
-    });
+    try {
+      editor.delete();
+      if (start.current) Transforms.select(editor, start.current);
+    } finally {
+      start.unref();
+    }
   }
 
   return true;
@@ -1153,18 +1160,16 @@ export function getSelectionTexts(editor: ReactEditor) {
   if (isExpanded) {
     const start = Range.start(selection);
     const end = Range.end(selection);
+    const ranges = mergedTextRanges(editor)?.filter(Range.isExpanded) ?? [{ anchor: start, focus: end }];
 
     try {
-      Array.from(
+      ranges.flatMap((at) => Array.from(
         Editor.nodes(editor, {
-          at: {
-            anchor: start,
-            focus: end,
-          },
+          at,
           voids: true,
           match: (n) => Text.isText(n),
         })
-      ).forEach((match) => {
+      )).forEach((match) => {
         const node = match[0] as Element;
 
         if (Text.isText(node)) {

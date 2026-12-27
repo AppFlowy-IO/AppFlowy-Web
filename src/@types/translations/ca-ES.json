@@ -476,6 +476,12 @@
       "notEmpty": "No està buit",
       "is": "És"
     },
+    "personFilter": {
+      "contains": "Conté",
+      "doesNotContain": "No conté",
+      "isEmpty": "Està buit",
+      "isNotEmpty": "No està buit"
+    },
     "field": {
       "hide": "Amaga",
       "show": "Espectacle",
@@ -591,6 +597,29 @@
       "sidePeek": "Vista prèvia lateral",
       "centerPeek": "Vista prèvia centrada",
       "fullPage": "Pàgina completa"
+    },
+    "filter": {
+      "selectProperty": "Trieu una propietat"
+    },
+    "conditionalColor": {
+      "name": "Color condicional",
+      "empty": "Acoloriu les files que compleixen una condició, com ara les tasques endarrerides.",
+      "order": "Si una fila compleix diverses regles, s'aplica la primera de la llista.",
+      "rule": "Regla de color",
+      "chooseAValue": "Trieu un valor",
+      "matchOption": "Usa el color de l'opció",
+      "matchFirstOption": "Usa el color de la primera opció",
+      "applyTo": "Aplica a",
+      "entireRow": "Tota la fila",
+      "thisProperty": "Aquesta propietat",
+      "deletedProperty": "Propietat suprimida",
+      "propertyDeleted": "S'ha suprimit la propietat. Trieu-ne una altra.",
+      "propertyChanged": "La propietat ha canviat. Torneu a triar una condició.",
+      "chooseAnotherProperty": "La propietat ha canviat. Trieu-ne una altra.",
+      "needsNewerVersion": "Actualitzeu AppFlowy per utilitzar aquesta regla.",
+      "onlyInTables": "La regla acoloreix una sola propietat i, per tant, només es veu a les taules.",
+      "dragToReorder": "Arrossegueu per reordenar o premeu {{key}} + una tecla de fletxa",
+      "movedTo": "S'ha mogut a la posició {{position}} de {{count}}"
     }
   },
   "document": {
@@ -1281,6 +1310,9 @@
       "viewCount_many": "{{count}} vistes",
       "viewCount_other": "{{count}} vistes"
     }
+  },
+  "presentationErrors": {
+    "general": "Alguna cosa ha anat malament. Actualitza la pàgina i torna-ho a provar."
   },
   "databaseSearch": {
     "clearSearch": "Esborra la cerca",

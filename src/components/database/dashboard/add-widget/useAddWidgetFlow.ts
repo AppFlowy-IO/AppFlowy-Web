@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 
 import {
   addDashboardWidget,
@@ -31,10 +30,9 @@ import { runAfterFeaturePrompt } from '@/components/feature-prompts/FeaturePromp
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
-import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
-import { DefaultWidgetPlanError, OwnedWidgetViews } from '../hooks/useOwnedWidgetViews';
+import { DefaultWidgetPlanError, OwnedWidgetViews, toastWidgetViewFailure } from '../hooks/useOwnedWidgetViews';
 import { resolveAddPlacement } from '../widget-moves';
 
 import {
@@ -240,12 +238,7 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
           void current.ownedViews.deleteOwnedViewNow(effect.viewId, current.hostDatabaseId);
           break;
         case 'toast_create_failed':
-          toast.error(
-            getErrorMessage(
-              lastErrorRef.current,
-              current.t('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' })
-            )
-          );
+          toastWidgetViewFailure(lastErrorRef.current, current.t);
           break;
         case 'swap_widget_view':
           void current.ownedViews.selectWidgetView(effect);
@@ -262,20 +255,14 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
             latest.current.hostDoc === current.hostDoc &&
             latest.current.hostDatabaseId === current.hostDatabaseId &&
             latest.current.workspaceId === current.workspaceId;
-          const revert = (error: unknown) => {
-            if (!sameScope() || layoutSwitches.current.get(effect.viewId) !== switching) return undefined;
+          const fail = (error: unknown) => {
+            if (!sameScope()) return;
             Log.warn('[Dashboard] could not switch the new widget view', error);
-            toast.error(
-              getErrorMessage(
-                error,
-                current.t('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' })
-              )
-            );
-            handle?.dispatch({ type: 'layout_failed', viewId: effect.viewId, layout: previousLayout });
-            return undefined;
+            toastWidgetViewFailure(error, current.t);
           };
 
           if (!api || api.viewId !== effect.viewId || !state || !('viewId' in state)) break;
+          const isNewest = current.ownedViews.noteWidgetChoice(state.widgetId);
           // Hosted Charts require server admission. Replace this disposable
           // default view only after creation succeeds; a rejected write leaves
           // its layout and name intact. Other layouts still switch in place.
@@ -283,57 +270,59 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
             effect.layout === DatabaseViewLayout.Chart && !getWorkspacePlanPolicy().bypassesPlanLimits;
           const switching: Promise<string | undefined> = Promise.resolve()
             .then(async () => {
-              if (!sameScope() || layoutSwitches.current.get(effect.viewId) !== switching) return undefined;
+              if (!sameScope() || !isNewest()) return undefined;
               if (!admittedChart) {
                 await api.switchLayout(effect.layout);
                 return effect.viewId;
               }
 
-              if (!(await confirmViewCreation())) {
-                if (sameScope() && layoutSwitches.current.get(effect.viewId) === switching) {
-                  handle?.dispatch({ type: 'layout_failed', viewId: effect.viewId, layout: previousLayout });
+              if (!(await confirmViewCreation()) || !sameScope() || !isNewest()) return undefined;
+              return current.ownedViews.chooseNewWidgetView(
+                state.widgetId,
+                {
+                  databaseId: current.hostDatabaseId,
+                  anchorViewId: effect.viewId,
+                  layout: effect.layout,
+                  baseName: state.autoNamed ? label(effect.layout) : String(view?.get(YjsDatabaseKey.name) ?? ''),
+                  preserveName: !state.autoNamed,
+                },
+                {
+                  show: (viewId) => {
+                    const written =
+                      sameScope() &&
+                      runDatabaseHistoryGroupForDatabase(
+                        current.hostDoc,
+                        () =>
+                          latest.current.updateRows((rows) => {
+                            const widget = rows.flatMap((row) => row.widgets).find((item) => item.id === state.widgetId);
+
+                            return widget?.viewId === effect.viewId && widget.databaseId === current.hostDatabaseId
+                              ? replaceDashboardWidgetView(rows, state.widgetId, viewId, current.hostDatabaseId)
+                              : rows;
+                          }),
+                        insertionHistoryGroups.current.get(state.widgetId)
+                      );
+
+                    if (!written) return false;
+                    handle?.dispatch({ type: 'view_replaced', previousViewId: effect.viewId, viewId });
+                    current.ownedViews.enqueueOwnedViewDeletion(effect.viewId, current.hostDatabaseId);
+                    return true;
+                  },
+                  fail,
                 }
-
-                return undefined;
-              }
-
-              if (!sameScope() || layoutSwitches.current.get(effect.viewId) !== switching) return undefined;
-              const viewId = await current.ownedViews.createWidgetView({
-                databaseId: current.hostDatabaseId,
-                anchorViewId: effect.viewId,
-                layout: effect.layout,
-                baseName: state.autoNamed ? label(effect.layout) : String(view?.get(YjsDatabaseKey.name) ?? ''),
-                preserveName: !state.autoNamed,
-              });
-              const written =
-                sameScope() &&
-                layoutSwitches.current.get(effect.viewId) === switching &&
-                runDatabaseHistoryGroupForDatabase(
-                  current.hostDoc,
-                  () =>
-                    latest.current.updateRows((rows) => {
-                      const widget = rows.flatMap((row) => row.widgets).find((item) => item.id === state.widgetId);
-
-                      return widget?.viewId === effect.viewId && widget.databaseId === current.hostDatabaseId
-                        ? replaceDashboardWidgetView(rows, state.widgetId, viewId, current.hostDatabaseId)
-                        : rows;
-                    }),
-                  insertionHistoryGroups.current.get(state.widgetId)
-                );
-
-              if (!written) {
-                void current.ownedViews.deleteOwnedViewNow(viewId, current.hostDatabaseId);
-                return undefined;
-              }
-
-              handle?.dispatch({ type: 'view_replaced', previousViewId: effect.viewId, viewId });
-              current.ownedViews.enqueueOwnedViewDeletion(effect.viewId, current.hostDatabaseId);
-              return viewId;
+              );
             })
-            .catch(revert);
+            .catch((error) => {
+              if (isNewest()) fail(error);
+              return undefined;
+            });
 
           layoutSwitches.current.set(effect.viewId, switching);
-
+          // Without the new layout, the panel goes back to the one that the view still has.
+          void switching.then((viewId) => {
+            if (viewId || !sameScope() || layoutSwitches.current.get(effect.viewId) !== switching) return;
+            handle?.dispatch({ type: 'layout_failed', viewId: effect.viewId, layout: previousLayout });
+          });
           break;
         }
 
@@ -354,8 +343,9 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
         case 'rename_view':
           void (layoutSwitches.current.get(effect.viewId) ?? Promise.resolve(effect.viewId))
             .then((viewId) =>
-              viewId && latest.current.hostDoc === current.hostDoc
-                ? renameHostView(viewId, effect.name.trim())
+              // Without a new view, the widget keeps the one that was renamed.
+              latest.current.hostDoc === current.hostDoc
+                ? renameHostView(viewId ?? effect.viewId, effect.name.trim())
                 : undefined
             )
             .catch((error) => Log.warn('[Dashboard] could not rename the new widget view', error));
@@ -364,49 +354,43 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
           const anchorViewId = anchorsByDatabaseRef.current.get(effect.databaseId);
 
           if (!anchorViewId) break;
-          void current.ownedViews
-            .createWidgetView({
+          void current.ownedViews.chooseNewWidgetView(
+            effect.widgetId,
+            {
               databaseId: effect.databaseId,
               anchorViewId,
               layout: effect.layout,
               baseName: label(effect.layout),
-            })
-            .then((viewId) => {
-              const latestOptions = latest.current;
-              // The flow closes while creation runs, so Source settings can
-              // already hold a newer choice. A reused hook can also belong to
-              // a different host; the creator is stable for one dashboard.
-              const sameHost =
-                latestOptions.hostDoc === current.hostDoc &&
-                latestOptions.hostDatabaseId === current.hostDatabaseId &&
-                latestOptions.workspaceId === current.workspaceId &&
-                latestOptions.ownedViews.createWidgetView === current.ownedViews.createWidgetView;
-              const written = sameHost && latestOptions.updateRows((rows) => {
-                const widget = rows.flatMap((row) => row.widgets).find((candidate) => candidate.id === effect.widgetId);
+            },
+            {
+              // False also when the widget went meanwhile (undo, Delete, a
+              // collaborator): no row references the new view then, so it is
+              // deleted (the queue only follows views the rows once held).
+              show: (viewId) => {
+                const latestOptions = latest.current;
+                // A reused hook can belong to a different host; the creator is
+                // stable for one dashboard.
+                const sameHost =
+                  latestOptions.hostDoc === current.hostDoc &&
+                  latestOptions.hostDatabaseId === current.hostDatabaseId &&
+                  latestOptions.workspaceId === current.workspaceId &&
+                  latestOptions.ownedViews.createWidgetView === current.ownedViews.createWidgetView;
+                const written = sameHost && latestOptions.updateRows((rows) => {
+                  const widget = rows.flatMap((row) => row.widgets).find((candidate) => candidate.id === effect.widgetId);
 
-                if (widget?.viewId !== effect.replacesViewId || widget.databaseId !== current.hostDatabaseId) return rows;
-                return replaceDashboardWidgetView(rows, effect.widgetId, viewId, effect.databaseId);
-              });
+                  if (widget?.viewId !== effect.replacesViewId || widget.databaseId !== current.hostDatabaseId) return rows;
+                  return replaceDashboardWidgetView(rows, effect.widgetId, viewId, effect.databaseId);
+                });
 
-              // The widget went meanwhile (undo, Delete, a collaborator) or the
-              // write was refused: no row references the new view, so it goes
-              // now (the queue only follows views the rows once held).
-              if (!written) {
-                void current.ownedViews.deleteOwnedViewNow(viewId, effect.databaseId);
-                return;
-              }
-
-              current.ownedViews.enqueueOwnedViewDeletion(effect.replacesViewId, current.hostDatabaseId);
-            })
-            .catch((error) => {
-              Log.warn('[Dashboard] could not create the view in another database', error);
-              toast.error(
-                getErrorMessage(
-                  error,
-                  latest.current.t('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' })
-                )
-              );
-            });
+                if (written) current.ownedViews.enqueueOwnedViewDeletion(effect.replacesViewId, current.hostDatabaseId);
+                return written;
+              },
+              fail: (error) => {
+                Log.warn('[Dashboard] could not create the view in another database', error);
+                toastWidgetViewFailure(error, latest.current.t);
+              },
+            }
+          );
           break;
         }
 

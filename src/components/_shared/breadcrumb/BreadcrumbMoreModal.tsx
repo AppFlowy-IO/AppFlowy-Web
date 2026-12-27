@@ -55,7 +55,12 @@ function BreadcrumbMoreModal({
             }}
           >
             {index !== 0 && <div className={'text-text-secondary'}> {'-'} </div>}
-            <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
+            <BreadcrumbItem
+              crumb={crumb}
+              toView={toView}
+              variant={variant}
+              disableClick={index === crumbs.length - 1}
+            />
           </div>
         ))}
       </div>

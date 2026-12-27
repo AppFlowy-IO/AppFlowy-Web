@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+
+import { ViewLayout } from '../../../src/application/types';
+import { apiGet, apiPost, browserAccessToken } from '../../support/dashboard-shared-helpers';
 import {
   ModalSelectors,
   PageSelectors,
@@ -155,5 +158,53 @@ test.describe('Delete Page, Verify in Trash, and Restore Tests', () => {
       );
       expect(pageRestored).toBe(true);
     });
+  });
+
+  test('Delete all also works when a page and the pages below it are in Trash', async ({ page, request }) => {
+    await signInAndWaitForApp(page, request, testEmail);
+    const workspaceId = new URL(page.url()).pathname.split('/')[2];
+    const workspaceApi = `/api/workspace/${workspaceId}`;
+    const token = await browserAccessToken(page);
+    const { children: spaces } = await apiGet<{ children: { view_id: string }[] }>(
+      request,
+      token,
+      `${workspaceApi}/view/${workspaceId}?depth=1`
+    );
+    const addPage = async (parentId: string, name: string) => {
+      const payload = { parent_view_id: parentId, layout: ViewLayout.Document, name };
+
+      return (await apiPost<{ view_id: string }>(request, token, `${workspaceApi}/page-view`, payload)).view_id;
+    };
+
+    const top = await addPage(spaces[0].view_id, 'Top page');
+    const middle = await addPage(top, 'Middle page');
+    const child = await addPage(top, 'Child page');
+    const grandchild = await addPage(middle, 'Grandchild page');
+
+    // "Middle page" goes to Trash inside "Top page". Trash does not list it.
+    for (const id of [child, grandchild, top]) {
+      await apiPost(request, token, `${workspaceApi}/page-view/${id}/move-to-trash`, {});
+    }
+
+    await TrashSelectors.sidebarTrashButton(page).click();
+    await expect(TrashSelectors.rows(page)).toHaveCount(3, { timeout: 15000 });
+
+    // The top page goes first and takes the others along.
+    const topDeleted = page.waitForResponse(
+      (response) => response.request().method() === 'DELETE' && response.url().endsWith(`/trash/${top}`)
+    );
+
+    await page.route(new RegExp(`/trash/(${child}|${grandchild})$`), async (route) => {
+      await topDeleted;
+      await route.continue();
+    });
+    await page.getByRole('button', { name: 'Delete all' }).click();
+    await page.getByTestId('confirm-delete-button').click();
+
+    await expect(TrashSelectors.rows(page)).toHaveCount(0, { timeout: 15000 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // Look once. A message goes away by itself after a few seconds.
+    expect(await page.getByText('Failed to delete page').count()).toBe(0);
+    expect((await apiGet<{ views: unknown[] }>(request, token, `${workspaceApi}/trash`)).views).toEqual([]);
   });
 });

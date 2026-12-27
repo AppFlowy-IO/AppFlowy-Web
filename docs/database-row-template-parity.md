@@ -183,6 +183,9 @@ Both use the same serialized rule and reopen without changing the time zone.
   with an uncached legacy body and a two-way relation. Verify that private
   field menus and row editors cannot use the creation callbacks to delete
   reciprocal fields or submit a first body under a draft view ID.
+- **Unknown settings.** A view in the archive can have entries that this
+  version does not know. Keep them under their own keys, in the archive and in
+  the views that are made from it.
 - **Resolution.** Resolve `appflowy_template_variables`,
   `appflowy_template_fields`, `template_when` and the **This row** relation
   filter on a copy. Preserve fixed values. Existing-page Apply keeps the

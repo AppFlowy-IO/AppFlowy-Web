@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createEditor, Node, Transforms } from 'slate';
+import { createEditor, type Element, Node, Text, Transforms } from 'slate';
 import { Editable, ReactEditor, type RenderElementProps, Slate, withReact } from 'slate-react';
 
 import { BlockType, YjsEditorKey } from '@/application/types';
@@ -33,7 +33,14 @@ function renderElement({ attributes, element, children }: RenderElementProps) {
   }
 }
 
-function renderMergedTable(values: string[], firstColumn = 0) {
+const line = (type: BlockType, text: string, children: Element[] = [], data = {}): Element => ({
+  type,
+  data,
+  blockId: text,
+  children: [{ type: YjsEditorKey.text, textId: 'text ' + text, children: [{ text }] }, ...children],
+} as Element);
+
+function renderMergedTable(values: string[], firstColumn = 0, content: Record<number, Element[]> = {}) {
   const editor = withReact(createEditor());
   const columns = values.length / 2;
   const table: SimpleTableNode = {
@@ -52,7 +59,7 @@ function renderMergedTable(values: string[], firstColumn = 0) {
           data: i === firstColumn
             ? { merge_id: 'g', row_span: 2, column_span: 2, merge_content: 'members' }
             : col >= firstColumn && col < firstColumn + 2 ? { merge_id: 'g' } : {},
-          children: [{
+          children: content[i] ?? [{
             type: BlockType.Paragraph,
             blockId: 'p' + i,
             children: [{
@@ -115,6 +122,24 @@ test('renders rich paragraphs once, in row order, with edits bound to the origin
   expect(Node.string(Node.get(editor, [0, 0, 0]))).toBe('A');
 });
 
+test('shows selected text as text, and a merged cell as selected only when all of its text is', async () => {
+  const { editor, cells } = renderMergedTable(['Name', 'Status', 'C1', 'Alice', 'Ready', 'C2']);
+  const select = (offset: number) => act(async () => Transforms.select(editor, {
+    anchor: { path: [0, 0, 0, 0, 0, 0], offset: 0 },
+    focus: { path: [0, 1, 1, 0, 0, 0], offset },
+  }));
+
+  // The browser hides its own text selection in a table with a range of cells.
+  await select(4);
+  expect(cells[0].classList).toContain('simple-table-cell-selected');
+  expect(cells[0].classList).not.toContain('range-cell');
+  await select(5);
+  expect(cells[0].classList).toContain('range-cell');
+  expect(cells[2].classList).not.toContain('range-cell');
+  await select(4);
+  expect(cells[0].classList).not.toContain('range-cell');
+});
+
 test('keeps the caret mounted when a member becomes blank and collapses it after leaving', async () => {
   const { editor, cells } = renderMergedTable(['A', '', '', 'D']);
   const lastParagraph = visibleParagraphs(cells[0])[1];
@@ -149,6 +174,132 @@ test.each([
   });
   expect(Node.string(Node.get(editor, editor.selection!.anchor.path))).toBe(expected);
   expect(visibleParagraphs(cells[0])).toHaveLength(2);
+});
+
+describe('arrow keys in a cell with nested lines', () => {
+  let focus: jest.SpyInstance;
+
+  // Focusing waits for a render, which can come after the test.
+  beforeEach(() => { focus = jest.spyOn(ReactEditor, 'focus').mockImplementation(() => undefined); });
+  afterEach(() => focus.mockRestore());
+
+  const nested = (name: string) => [
+    line(BlockType.BulletedListBlock, name, [
+      line(BlockType.BulletedListBlock, name + ' first'), line(BlockType.QuoteBlock, name + ' last'),
+    ]),
+  ];
+  const collapsed = [
+    line(BlockType.ToggleListBlock, 'Toggle', [line(BlockType.Paragraph, 'hidden')], { collapsed: true }),
+  ];
+
+  // The first two columns are one merged cell with the lines of its cells: A, B, C, D.
+  const nestedTable = () => renderMergedTable(['A', '', '', '', 'D', ''], 0, {
+    1: nested('B'), 2: nested('Top'), 3: nested('C'), 5: nested('Bottom'),
+  });
+  const pathOf = (editor: Editor, name: string) =>
+    Array.from(Node.texts(editor)).find(([text]) => text.text === name)![1];
+
+  test.each<[string, string, 'Up' | 'Down', string | null]>([
+    ['a line with nested lines', 'Top', 'Down', null],
+    ['a nested line', 'Top first', 'Down', null],
+    ['the last nested line', 'Top last', 'Down', 'Bottom'],
+    ['the last nested line', 'Bottom last', 'Up', null],
+    ['a nested line', 'Bottom first', 'Up', null],
+    ['the first line', 'Bottom', 'Up', 'Top last'],
+    ['a line of a merged cell', 'B', 'Down', null],
+    ['a nested line of a merged cell', 'B first', 'Down', null],
+    ['the last nested line of a merged cell', 'B last', 'Down', 'C'],
+    ['a nested line of a merged cell', 'C first', 'Up', null],
+    ['the first line of a merged cell', 'C', 'Up', 'B last'],
+  ])('from %s (%s), Arrow %s goes to %s', async (_, from, key, to) => {
+    const { editor } = nestedTable();
+    let native = true;
+
+    await act(async () => Transforms.select(editor, { path: pathOf(editor, from), offset: 1 }));
+    await act(async () => {
+      native = fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Arrow' + key, which: key === 'Up' ? 38 : 40 });
+    });
+    const caret = editor.selection!.anchor;
+
+    // The browser moves the caret to the line above or below in the same cell.
+    expect(native).toBe(to === null);
+    expect((Node.get(editor, caret.path) as Text).text).toBe(to ?? from);
+    if (to) expect(caret.offset).toBe(key === 'Up' ? to.length : 0);
+  });
+
+  test.each<[string, string, string, number, string]>([
+    ['Top', 'Top last', 'ArrowDown', 40, 'Bottom'],
+    ['Bottom last', 'Bottom', 'ArrowUp', 38, 'Top last'],
+    ['B', 'B last', 'ArrowDown', 40, 'C'],
+    ['C last', 'C', 'ArrowUp', 38, 'B last'],
+  ])('a held key moves on from the line that the caret has reached (%s to %s, %s)', async (from, reached, key, which, to) => {
+    const { editor } = nestedTable();
+    const editable = screen.getByRole('textbox');
+
+    await act(async () => {
+      editable.focus();
+      editor.select({ path: pathOf(editor, from), offset: 1 });
+    });
+    // The browser has moved its caret. The editor hears of it later.
+    const [text] = ReactEditor.toDOMPoint(editor, { path: pathOf(editor, reached), offset: 1 });
+
+    window.getSelection()!.collapse(text, 1);
+    expect(editor.selection!.anchor.path).toEqual(pathOf(editor, from));
+    await act(async () => {
+      fireEvent.keyDown(editable, { key, which });
+    });
+    expect((Node.get(editor, editor.selection!.anchor.path) as Text).text).toBe(to);
+  });
+
+  test.each([['Top last', false], ['Top first', false], ['Top', true], ['B last', false], ['A', true]])(
+    'Arrow Up in the first row lets the page move to its title from %s: %s', async (from, leaves) => {
+      const { editor } = nestedTable();
+      const page = jest.fn();
+
+      document.body.addEventListener('keydown', page);
+      await act(async () => editor.select({ path: pathOf(editor, from), offset: 1 }));
+      await act(async () => {
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'ArrowUp', which: 38 });
+      });
+      document.body.removeEventListener('keydown', page);
+      expect(page).toHaveBeenCalledTimes(leaves ? 1 : 0);
+    }
+  );
+
+  test('a collapsed toggle is the last line of its cell', async () => {
+    const { editor } = renderMergedTable(['A', 'B', '', 'C', 'D', 'Below'], 0, { 2: collapsed });
+    const press = (key: string, which: number) => act(async () => {
+      fireEvent.keyDown(screen.getByRole('textbox'), { key, which });
+    });
+    const text = () => (Node.get(editor, editor.selection!.anchor.path) as Text).text;
+
+    await act(async () => Transforms.select(editor, { path: [0, 0, 2, 0, 0, 0], offset: 1 }));
+    await press('ArrowDown', 40);
+    expect(text()).toBe('Below');
+    await press('ArrowUp', 38);
+    expect(text()).toBe('Toggle');
+  });
+
+  // Arrow Right at the end of a collapsed toggle puts the caret of the editor into the hidden text.
+  test.each<[string, number, 'Up' | 'Down', string]>([
+    ['a cell', 2, 'Down', 'Below'],
+    ['a cell', 5, 'Up', 'Above'],
+    ['a line of a merged cell', 1, 'Down', 'C'],
+    ['a line of a merged cell', 3, 'Up', 'B'],
+  ])('a collapsed toggle that is %s (%i): after Arrow Right, Arrow %s goes to %s', async (_, index, key, to) => {
+    const { editor } = renderMergedTable(['A', 'B', 'Above', 'C', 'D', 'Below'], 0, { [index]: collapsed });
+    const text = () => (Node.get(editor, editor.selection!.anchor.path) as Text).text;
+
+    await act(async () => {
+      Transforms.select(editor, { path: pathOf(editor, 'Toggle'), offset: 'Toggle'.length });
+      Transforms.move(editor);
+    });
+    expect(text()).toBe('hidden');
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Arrow' + key, which: key === 'Up' ? 38 : 40 });
+    });
+    expect(text()).toBe(to);
+  });
 });
 
 test('the table lets Shift+Right extend from the native Home position', async () => {

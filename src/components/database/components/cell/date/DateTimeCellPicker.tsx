@@ -20,6 +20,7 @@ import { ReactComponent as DateSvg } from '@/assets/icons/date.svg';
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import DateTimeFormatMenu from '@/components/database/components/cell/date/DateTimeFormatMenu';
 import DateTimeInput, { type DateTimeInputChange } from '@/components/database/components/cell/date/DateTimeInput';
+import { useSaveOnRemoval } from '@/components/database/components/cell/useSaveOnRemoval';
 import {
   TemplatePropertyOptions,
   useTemplateProperty,
@@ -176,6 +177,14 @@ function DateTimeCellPicker({
       onSelect({ from: dateRange?.from, to: dateRange?.to, [endpoint]: date });
     };
 
+  const saveStartTime = useRef<() => void>();
+  const saveEndTime = useRef<() => void>();
+
+  useSaveOnRemoval(rowId, fieldId, () => {
+    saveStartTime.current?.();
+    if (isRange) saveEndTime.current?.();
+  });
+
   const layout = useDatabaseViewLayout();
 
   return (
@@ -220,6 +229,7 @@ function DateTimeCellPicker({
             date={dateRange?.from}
             includeTime={includeTime}
             onDateChange={onDateInput('from')}
+            saveTimeRef={saveStartTime}
           />
           {isRange && (
             <DateTimeInput
@@ -228,6 +238,7 @@ function DateTimeCellPicker({
               date={dateRange?.to}
               includeTime={includeTime}
               onDateChange={onDateInput('to')}
+              saveTimeRef={saveEndTime}
             />
           )}
         </div>

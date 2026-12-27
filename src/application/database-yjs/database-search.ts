@@ -1,4 +1,4 @@
-import { attributionName } from '@/application/database-yjs/attribution';
+import { attributionName, AttributionNameLookup } from '@/application/database-yjs/attribution';
 import {
   getConditionCellData,
   getConditionCellText,
@@ -98,7 +98,7 @@ export interface SearchTextOptions {
   getRelationCellText?: (rowId: RowId, fieldId: FieldId) => string | undefined;
   getRollupCellValue?: (rowId: RowId, fieldId: FieldId) => RollupCellValue | undefined;
   /** A person's name by user id. */
-  getUserName?: (uid: string) => string | undefined;
+  getUserName?: AttributionNameLookup;
 }
 
 function selectOptionNameLookup(searchable: SearchableField): Map<string, string> {
@@ -187,7 +187,12 @@ export function getSearchCellText(
       // Only the searchable text should use the labels rendered in the cell.
       if (rollup?.list && isAttributionFieldType(rollup.targetFieldType)) {
         return rollup.list
-          .map((uid) => attributionName(uid, options?.getUserName) || uid)
+          .map((uid) => {
+            const name = attributionName(uid, options?.getUserName);
+
+            return name === null ? '' : name || uid;
+          })
+          .filter(Boolean)
           .join(SEARCH_RULES.multiSelectSeparator);
       }
 

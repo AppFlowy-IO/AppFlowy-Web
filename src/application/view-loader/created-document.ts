@@ -17,3 +17,8 @@ export function consumeCreatedDocument(doc: YDoc, workspaceId: string, viewId: s
   witness.owner.assertCurrent();
   return true;
 }
+
+/** For a page that got its content on the server, so its empty local copy must not be opened. */
+export function forgetCreatedDocument(doc: YDoc): void {
+  justHydrated.delete(doc);
+}

@@ -341,18 +341,24 @@ export async function addRowsThroughApi(
   request: APIRequestContext,
   databaseName: string,
   rows: ApiRow[],
-  timeout = FIXTURE_TIMEOUT
+  timeout = FIXTURE_TIMEOUT,
+  // Rows that are made at the same time come in any order.
+  atOnce = 1
 ) {
   const world = dashboardWorld(page);
   const database = fixtureDatabase(page, databaseName);
   const base = `/api/workspace/${world.workspaceId}/database/${database.databaseId}`;
 
-  for (const { title, cells } of rows) {
-    database.rowIds[title] = await apiPost<string>(request, world.owner.accessToken, `${base}/row`, {
-      cells,
-      document: null,
-      parse_link_as_link_preview: false,
-    });
+  for (let start = 0; start < rows.length; start += atOnce) {
+    await Promise.all(
+      rows.slice(start, start + atOnce).map(async ({ title, cells }) => {
+        database.rowIds[title] = await apiPost<string>(request, world.owner.accessToken, `${base}/row`, {
+          cells,
+          document: null,
+          parse_link_as_link_preview: false,
+        });
+      })
+    );
   }
 
   // The browser shows the database: wait for the rows to reach its doc.

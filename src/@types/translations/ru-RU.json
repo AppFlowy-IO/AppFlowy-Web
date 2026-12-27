@@ -1191,11 +1191,14 @@
       "between": "Между",
       "empty": "Пусто",
       "notEmpty": "Не пусто",
+      "startDate": "Дата начала",
+      "endDate": "Дата окончания",
       "choicechipPrefix": {
         "before": "До",
         "after": "После",
+        "between": "Между",
         "onOrBefore": "Не позднее",
-        "onOrAfter": "После",
+        "onOrAfter": "На или после",
         "isEmpty": "Пусто",
         "isNotEmpty": "Не пусто"
       }
@@ -1207,6 +1210,12 @@
       "greaterThan": "Больше, чем",
       "lessThanOrEqualTo": "Меньше или равно",
       "greaterThanOrEqualTo": "Больше или равно",
+      "isEmpty": "Пусто",
+      "isNotEmpty": "Не пусто"
+    },
+    "personFilter": {
+      "contains": "Содержит",
+      "doesNotContain": "Не содержит",
       "isEmpty": "Пусто",
       "isNotEmpty": "Не пусто"
     },
@@ -1391,6 +1400,29 @@
       "sidePeek": "Боковая панель",
       "centerPeek": "Окно по центру",
       "fullPage": "На всю страницу"
+    },
+    "filter": {
+      "selectProperty": "Выберите свойство"
+    },
+    "conditionalColor": {
+      "name": "Цвет по условию",
+      "empty": "Выделяйте цветом строки, которые соответствуют условию, например просроченные задачи.",
+      "order": "Если строка подходит под несколько правил, применяется самое верхнее.",
+      "rule": "Правило цвета",
+      "chooseAValue": "Выберите значение",
+      "matchOption": "Цвет как у варианта",
+      "matchFirstOption": "Цвет как у первого варианта",
+      "applyTo": "Что окрашивать",
+      "entireRow": "Всю строку",
+      "thisProperty": "Это свойство",
+      "deletedProperty": "Удаленное свойство",
+      "propertyDeleted": "Свойство удалено. Выберите другое.",
+      "propertyChanged": "Свойство изменилось. Выберите условие заново.",
+      "chooseAnotherProperty": "Свойство изменилось. Выберите другое.",
+      "needsNewerVersion": "Обновите AppFlowy, чтобы использовать это правило.",
+      "onlyInTables": "Правило работает только в таблицах, так как окрашивает лишь одно свойство.",
+      "dragToReorder": "Перетащите, чтобы изменить порядок, или нажмите {{key}} и клавишу со стрелкой",
+      "movedTo": "Перемещено на позицию {{position}} из {{count}}"
     }
   },
   "document": {
@@ -2650,6 +2682,9 @@
       "viewCount_many": "{{count}} видов",
       "viewCount_other": "{{count}} вида"
     }
+  },
+  "presentationErrors": {
+    "general": "Что-то пошло не так. Обновите страницу и повторите попытку."
   },
   "databaseSearch": {
     "clearSearch": "Очистить поиск",

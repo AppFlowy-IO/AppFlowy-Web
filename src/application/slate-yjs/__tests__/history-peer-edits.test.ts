@@ -4711,6 +4711,26 @@ describe('history of a document that is open twice', () => {
     actor.editor.redo();
     expectBoth([actor, b], ['North', ' South East']);
   });
+
+  it.each(['first', 'second'])('takes formatting back and makes it again with one step each in the %s editor', (which) => {
+    const [a, b] = open(lines('North South'));
+    const second = edit(a.doc);
+    const [actor, other] = which === 'first' ? [a, second] : [second, a];
+    const delta = () => (getTestingDocData(a.doc).textMap.get('line-0-text') as Y.Text).toDelta();
+    const isBold = [{ insert: 'North South', attributes: { bold: true } }];
+
+    bold(actor, 0, 0, 5);
+    // Yjs has more marks than it needs now, and tidies up when an editor shows what an undo has changed.
+    bold(b, 0, 0, 6, 1);
+    expect(delta()).toEqual(isBold);
+    actor.editor.undo();
+    expect(delta()).toEqual([{ insert: 'North South' }]);
+    actor.editor.redo();
+    expect(delta()).toEqual(isBold);
+    other.editor.undo();
+    expect(delta()).toEqual([{ insert: 'North South' }]);
+    expect(other.editor.undoManager.undoStack).toHaveLength(0);
+  });
 });
 
 describe('history of a single editor', () => {

@@ -4,6 +4,7 @@ import { DatabaseViewLayout, ViewLayout, YDatabase, YDatabaseRow, YjsDatabaseKey
 import { readChartLayoutSetting } from '@/application/database-yjs/chart-layout-setting';
 import { CHART_LAYOUT_SETTINGS_KEY, ChartAggregationType, ChartType } from '@/application/database-yjs/chart.type';
 import { DateGroupCondition } from '@/application/database-yjs/database.type';
+import { unknownViewSettings } from '@/application/database-yjs/unknown-view-settings';
 import {
   createDatabaseYjsRenderDocsFromSnapshot,
   getPublishedDatabaseRenderRowMap,
@@ -153,9 +154,7 @@ describe('createDatabaseYjsRenderDocsFromSnapshot', () => {
     const view = database.get(YjsDatabaseKey.views).get(viewId);
     const filters = view.get(YjsDatabaseKey.filters);
     const groups = view.get(YjsDatabaseKey.groups);
-    const row = rowMap[rowId]
-      .getMap(YjsEditorKey.data_section)
-      .get(YjsEditorKey.database_row) as YDatabaseRow;
+    const row = rowMap[rowId].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
     const cell = row.get(YjsDatabaseKey.cells).get(fieldId);
 
     expect(doc.guid).toBe(databaseId);
@@ -329,5 +328,72 @@ describe('chart layout settings in a published snapshot', () => {
 
     expect(setting).toBeNull();
     expect((layoutSettings.get('5') as unknown as Y.Map<unknown>).get('card_size')).toBe(1);
+  });
+});
+
+describe('what a published snapshot has besides the settings that this version knows', () => {
+  const databaseId = 'database-id';
+  const viewId = 'table-view-id';
+  const rowId = '5f0d6c1e-0000-4000-8000-000000000001';
+  const author = '612839201736192001';
+
+  it('is like in a live database, and so are the people who made the rows', () => {
+    const newer = { newer: { size: 1, parts: ['x', { y: author }] }, none: null, newest: 'z' };
+    const { doc, rowMap } = createDatabaseYjsRenderDocsFromSnapshot({
+      schemaVersion: 1,
+      kind: 'database',
+      namespace: 'namespace',
+      publishName: 'publish-name',
+      view: {
+        viewId,
+        name: 'Published table',
+        icon: null,
+        extra: null,
+        layout: ViewLayout.Grid,
+        childViews: [],
+        ancestorViews: [],
+        visibleViewIds: [viewId],
+        databaseRelations: {},
+      },
+      database: {
+        databaseId,
+        activeViewId: viewId,
+        visibleViewIds: [viewId],
+        fields: [],
+        views: [{ viewId, name: 'Table', layout: DatabaseViewLayout.Grid, fieldIds: [], rowIds: [rowId] }],
+        rows: [],
+        raw: {
+          database: {
+            [YjsDatabaseKey.id]: databaseId,
+            [YjsDatabaseKey.fields]: {},
+            [YjsDatabaseKey.views]: {
+              [viewId]: {
+                [YjsDatabaseKey.database_id]: databaseId,
+                [YjsDatabaseKey.layout]: DatabaseViewLayout.Grid,
+                [YjsDatabaseKey.field_orders]: [],
+                [YjsDatabaseKey.row_orders]: [{ id: rowId, height: 36 }],
+                ...newer,
+              },
+            },
+            [YjsDatabaseKey.metas]: {},
+          },
+          rows: {
+            [rowId]: {
+              [YjsEditorKey.database_row]: {
+                [YjsDatabaseKey.id]: rowId,
+                [YjsDatabaseKey.created_by]: author,
+                [YjsDatabaseKey.cells]: {},
+              },
+            },
+          },
+          row_documents: {},
+        },
+      },
+    });
+    const database = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const row = rowMap[rowId].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+    expect(unknownViewSettings(database.get(YjsDatabaseKey.views).get(viewId))).toEqual(newer);
+    expect(row.get(YjsDatabaseKey.created_by)).toBe(author);
   });
 });

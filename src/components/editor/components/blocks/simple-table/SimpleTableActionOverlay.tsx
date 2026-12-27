@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { columnEdges } from './SimpleTable.layout';
 import { scrollSimpleTableFromMenu } from './SimpleTable.scroll';
 import { type SimpleTableCellPosition, useSimpleTableContext } from './SimpleTableContext';
 import { CellActionTrigger, ColumnActionTrigger, RowActionTrigger } from './SimpleTableContextMenu';
@@ -108,7 +109,7 @@ export function SimpleTableActionOverlay({ hoveringCell }: { hoveringCell: Simpl
       if (colEl && hoveringColumn !== undefined) {
         const cellRect = colEl.getBoundingClientRect();
         // A merged cell may span several columns. Only the cell action uses its full bounds.
-        const colRect = tableEl.querySelectorAll('colgroup > col')[hoveringColumn]?.getBoundingClientRect() ?? cellRect;
+        const [start, end] = columnEdges(tableEl)[hoveringColumn] ?? [cellRect.left, cellRect.right];
 
         newPos.cell = {
           left: cellRect.left - rootRect.left,
@@ -119,8 +120,8 @@ export function SimpleTableActionOverlay({ hoveringCell }: { hoveringCell: Simpl
         newPos.rightAligned = colEl.getAttribute('data-table-cell-horizontal-align') === 'right';
 
         newPos.col = {
-          left: colRect.left - rootRect.left,
-          width: colRect.width,
+          left: start - rootRect.left,
+          width: end - start,
           // Use the TABLE's top edge
           top: tableRect.top - rootRect.top,
           height: tableRect.height,

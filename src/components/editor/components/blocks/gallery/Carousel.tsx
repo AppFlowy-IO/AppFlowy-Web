@@ -1,23 +1,20 @@
 import lightGallery from 'lightgallery';
-import { memo, useEffect, useLayoutEffect, useRef } from 'react';
+import { KeyboardEvent, memo, useEffect, useLayoutEffect, useRef } from 'react';
 import 'lightgallery/css/lightgallery.css';
 import 'lightgallery/css/lg-thumbnail.css';
-import 'lightgallery/css/lg-autoplay.css';
 import './carousel.scss';
 import lgThumbnail from 'lightgallery/plugins/thumbnail';
-import lgAutoplay from 'lightgallery/plugins/autoplay';
 
 import { GalleryPhoto, LOADING_PHOTO } from './useDisplayPhotos';
 
-const plugins = [lgThumbnail, lgAutoplay];
+const plugins = [lgThumbnail];
 
-function Carousel ({ photos, images, onPreview, autoplay }: {
+function Carousel ({ photos, images, onPreview }: {
   /** The gallery's own list. The viewer is built again when it changes. */
   photos: GalleryPhoto[];
   /** What there is to show of each of them so far. */
   images: GalleryPhoto[];
   onPreview: (index: number) => void;
-  autoplay?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const instance = useRef<ReturnType<typeof lightGallery> | null>(null);
@@ -45,8 +42,8 @@ function Carousel ({ photos, images, onPreview, autoplay }: {
       plugins,
       dynamic: true,
       dynamicEl: imagesRef.current.slice(),
-      autoplay: true,
-      progressBar: false,
+      // The viewer listens on the whole page, where these keys move the caret.
+      keyPress: false,
       speed: 500,
       slideDelay: 0,
       thumbWidth: 90,
@@ -80,16 +77,6 @@ function Carousel ({ photos, images, onPreview, autoplay }: {
     };
   }, [photos]);
 
-  useEffect(() => {
-    const player = instance.current?.plugins[1];
-
-    if (autoplay && photos.length > 1) {
-      player?.startAutoPlay();
-    } else {
-      player?.stopAutoPlay();
-    }
-  }, [autoplay, photos]);
-
   // Rendering the viewer builds it again and loses the current slide, so a photo
   // that finishes loading goes straight into the open one.
   useEffect(() => {
@@ -109,9 +96,16 @@ function Carousel ({ photos, images, onPreview, autoplay }: {
     });
   }, [images]);
 
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    if (event.key === 'ArrowLeft') instance.current?.goToPrevSlide();
+    else instance.current?.goToNextSlide();
+  };
+
   return (
     <div className='flex flex-col images-carousel w-full'>
-      <div className='relative carousel-container' ref={containerRef} />
+      <div className='relative carousel-container' ref={containerRef} onKeyDown={handleKeyDown} />
     </div>
   );
 }

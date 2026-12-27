@@ -70,6 +70,7 @@ export const DASHBOARD_BOX_INSET = DASHBOARD_WIDGET_BOX_BLEED;
 
 const FIXTURE_TIMEOUT_MS = 45_000;
 const ACCESS_LEVEL_READ_ONLY = 10;
+const ACCESS_LEVEL_READ_AND_COMMENT = 20;
 const ACCESS_LEVEL_READ_AND_WRITE = 30;
 const ACCESS_LEVEL_FULL = 50;
 const SPACE_PERMISSION_PUBLIC = 0;
@@ -818,7 +819,7 @@ async function createFixtureDatabase(
   const fieldIds = await createFixtureFields(request, token, world.workspaceId, databaseId, spec.fields.map((field) => ({
     name: field.name,
     type: field.type,
-    typeOptionData: field.type === FieldType.SingleSelect
+    typeOptionData: field.type === FieldType.SingleSelect || field.type === FieldType.MultiSelect
       ? { content: JSON.stringify({ options: selectOptionsFor(field), disable_color: false }) }
       : {},
   })));
@@ -2407,7 +2408,7 @@ async function findMemberUid(request: APIRequestContext, token: string, workspac
 export async function inviteDashboardMember(
   page: Page,
   request: APIRequestContext,
-  access: 'read-only' | 'read-and-write' | 'none'
+  access: 'read-only' | 'read-and-comment' | 'read-and-write' | 'none'
 ) {
   const world = dashboardWorld(page);
   const email = `dashboard-member-${uuidv4()}@appflowy.io`;
@@ -2416,7 +2417,11 @@ export async function inviteDashboardMember(
   await joinWorkspace(request, world.owner, session, world.workspaceId);
   if (access !== 'none') {
     const uid = await findMemberUid(request, world.owner.accessToken, world.workspaceId, email);
-    const level = access === 'read-only' ? ACCESS_LEVEL_READ_ONLY : ACCESS_LEVEL_READ_AND_WRITE;
+    const level = {
+      'read-only': ACCESS_LEVEL_READ_ONLY,
+      'read-and-comment': ACCESS_LEVEL_READ_AND_COMMENT,
+      'read-and-write': ACCESS_LEVEL_READ_AND_WRITE,
+    }[access];
 
     // Private spaces have no roster (access to them is granted per page), so
     // the fixture space becomes a custom space: explicit members only, all at
@@ -2445,10 +2450,9 @@ export async function inviteDashboardMember(
   return world.member;
 }
 
-/** Open the scenario's dashboard in a separate browser signed in as the member. */
-export async function openDashboardAsMember(page: Page) {
-  const world = dashboardWorld(page);
-  const member = world.member;
+/** Sign the invited member in, in a browser of their own, and open `path` there. */
+export async function openPathAsMember(page: Page, path: string): Promise<Page> {
+  const member = dashboardWorld(page).member;
 
   if (!member) throw new Error('No member has been invited in this scenario');
   const browser = page.context().browser();
@@ -2463,17 +2467,23 @@ export async function openDashboardAsMember(page: Page) {
   setupPageErrorHandling(member.page);
   await mockProSubscription(member.page);
   await signBrowserInWithSession(member.page, member.session);
-  const host = hostDatabase(page);
+  await member.page.goto(path, { waitUntil: 'domcontentloaded' });
+  return member.page;
+}
 
-  await member.page.goto(`/app/${world.workspaceId}/${host.pageId}?v=${dashboardViewId(page)}`, {
-    waitUntil: 'domcontentloaded',
-  });
-  const tab = DatabaseViewSelectors.viewTab(member.page, dashboardViewId(page));
+/** Open the scenario's dashboard in a separate browser signed in as the member. */
+export async function openDashboardAsMember(page: Page) {
+  const world = dashboardWorld(page);
+  const member = await openPathAsMember(
+    page,
+    `/app/${world.workspaceId}/${hostDatabase(page).pageId}?v=${dashboardViewId(page)}`
+  );
+  const tab = DatabaseViewSelectors.viewTab(member, dashboardViewId(page));
 
   await expect(tab).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
   if ((await tab.getAttribute('data-state')) !== 'active') await tab.click();
-  await expect(DashboardSelectors.view(member.page)).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
-  return member.page;
+  await expect(DashboardSelectors.view(member)).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
+  return member;
 }
 
 export function memberPage(page: Page): Page {

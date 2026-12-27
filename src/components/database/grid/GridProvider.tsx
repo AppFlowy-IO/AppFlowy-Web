@@ -105,11 +105,14 @@ function GridProviderContent({
   const interactionStore = useMemo(() => createGridInteractionStore(), [activeViewId]);
   const [visibleRowLimit, setVisibleRowLimit] = useState(EMBEDDED_GRID_INITIAL_ROW_LIMIT);
   const embeddedVisibleRowLimit = isDocumentBlock ? visibleRowLimit : undefined;
+  // The row in which the user opened a cell last. It outlasts the open cell, because Tab closes one before the next.
+  const [editedRowId, setEditedRowId] = useState<string>();
   const {
     rows: initialRows,
     remainingRowCount,
     lastVisibleRowId,
   } = useRenderRows(rowOrders, {
+    editedRowId,
     grouping,
     hydrating,
     visibleRowLimit: embeddedVisibleRowLimit,
@@ -168,6 +171,7 @@ function GridProviderContent({
 
   useEffect(() => {
     setVisibleRowLimit(EMBEDDED_GRID_INITIAL_ROW_LIMIT);
+    setEditedRowId(undefined);
     clearHistoryScope?.();
   }, [activeViewId, clearHistoryScope, isDocumentBlock]);
 
@@ -214,7 +218,10 @@ function GridProviderContent({
     (nextActiveCell: ReturnType<typeof interactionStore.getActiveCell>) => {
       interactionStore.setActiveCell(nextActiveCell);
 
-      if (nextActiveCell) activateHistoryScope();
+      if (nextActiveCell) {
+        setEditedRowId(nextActiveCell.rowId);
+        activateHistoryScope();
+      }
     },
     [activateHistoryScope, interactionStore]
   );

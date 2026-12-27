@@ -1,15 +1,19 @@
 import { Node } from 'slate';
 import * as Y from 'yjs';
 
+import { ERROR_CODE } from '@/application/constants';
+import { getCachedProviderDoc } from '@/application/db';
 import { getCollab, updateCollab } from '@/application/services/js-services/http/collab-api';
 import { uploadFileMultipart } from '@/application/services/js-services/http/file-api';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { createEmptyDocument } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, ImageType } from '@/application/types';
+import { BlockType, ImageType, YDoc } from '@/application/types';
+import { consumeCreatedDocument, rememberCreatedDocument } from '@/application/view-loader/created-document';
 import { importHtmlFiles } from '@/components/app/import/import-service';
 import { parseHTML } from '@/components/editor/parsers/html-parser';
 import type { ParsedBlock } from '@/components/editor/parsers/types';
 
+jest.mock('@/application/db', () => ({ getCachedProviderDoc: jest.fn() }));
 jest.mock('@/application/services/js-services/http/collab-api', () => ({
   getCollab: jest.fn(),
   updateCollab: jest.fn(),
@@ -18,6 +22,7 @@ jest.mock('@/application/services/js-services/http/file-api', () => ({ uploadFil
 jest.mock('@/application/services/js-services/http/import-api', () => ({}));
 jest.mock('@/components/editor/parsers/html-parser', () => ({ parseHTML: jest.fn() }));
 jest.mock('@/utils/md5', () => ({ calculateMd5: jest.fn() }));
+jest.mock('i18next', () => ({ ...jest.requireActual('i18next'), t: (key: string) => key }));
 
 const paragraph: ParsedBlock = {
   type: BlockType.Paragraph,
@@ -31,29 +36,29 @@ function htmlFile(name: string) {
   return Object.assign(new File(['<p>Article</p>'], name), { text: jest.fn().mockResolvedValue('<p>Article</p>') });
 }
 
+const tooLarge = { code: ERROR_CODE.PAYLOAD_TOO_LARGE, message: 'This request contains too much data.' };
+
 describe('importHtmlFiles', () => {
   const createPage = jest.fn();
+  /** The new page as the server keeps it. */
+  let page: Y.Doc;
 
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(parseHTML).mockReturnValue([paragraph]);
     createPage.mockResolvedValue({ view_id: 'new-page' });
-    const doc = createEmptyDocument();
-
-    (getCollab as jest.Mock).mockResolvedValue({ data: Y.encodeStateAsUpdate(doc) });
-    doc.destroy();
-    jest.mocked(updateCollab).mockResolvedValue(undefined);
+    page = createEmptyDocument();
+    jest.mocked(getCollab).mockImplementation(async () => ({ data: Y.encodeStateAsUpdate(page) }));
+    jest.mocked(updateCollab).mockImplementation(async (_workspaceId, _viewId, collab_type, update, context) => {
+      if (JSON.stringify({ doc_state: Array.from(update), collab_type }).length > 2 * 1024 * 1024) throw tooLarge;
+      Y.applyUpdate(page, update);
+      return context;
+    });
   });
 
-  function savedContent() {
-    const doc = new Y.Doc();
+  afterEach(() => page.destroy());
 
-    Y.applyUpdate(doc, jest.mocked(updateCollab).mock.calls[0][3]);
-    const content = yDocToSlateContent(doc)!;
-
-    doc.destroy();
-    return content;
-  }
+  const savedContent = () => yDocToSlateContent(page)!;
 
   it('persists parsed blocks through page creation and a real Yjs update, including embedded images', async () => {
     const image: ParsedBlock = {
@@ -72,7 +77,7 @@ describe('importHtmlFiles', () => {
 
     expect(result).toEqual({ items: [{ fileName: 'Article.html', viewId: 'new-page' }], aborted: false });
     expect(createPage).toHaveBeenCalledWith('Article');
-    expect(parseHTML).toHaveBeenCalledWith('<p>Article</p>', { preserveBlockStructure: true });
+    expect(parseHTML).toHaveBeenCalledWith('<p>Article</p>', expect.objectContaining({ preserveBlockStructure: true }));
     expect(uploadFileMultipart).toHaveBeenCalledTimes(1);
     expect(uploadFileMultipart).toHaveBeenCalledWith({
       workspaceId: 'workspace',
@@ -114,6 +119,63 @@ describe('importHtmlFiles', () => {
     expect(result).toEqual({ items: [{ fileName: 'first.html', viewId: 'new-page' }], aborted: true });
     expect(createPage).toHaveBeenCalledTimes(1);
     expect(Node.string(savedContent())).toContain(paragraph.text);
+  });
+
+  it('keeps the whole article when its table is too large to paste', async () => {
+    const { parseHTML: parse } = jest.requireActual('@/components/editor/parsers/html-parser');
+    const file = htmlFile('Report.html');
+    const rows = Array.from({ length: 1001 }, (_, index) => `<tr><td>Row ${index + 1}</td></tr>`).join('');
+
+    jest.mocked(parseHTML).mockImplementation(parse);
+    file.text.mockResolvedValue(`<h1>Report</h1><table>${rows}</table><p>The end</p>`);
+    const result = await importHtmlFiles({ workspaceId: 'workspace', files: [file], createPage });
+    const [title, table, ending] = savedContent().children;
+
+    expect(result.items).toEqual([{ fileName: 'Report.html', viewId: 'new-page' }]);
+    expect(Node.string(title)).toBe('Report');
+    expect(Node.string(table)).toMatch(/^Row 1Row 2.*Row 1001$/);
+    expect(Node.string(ending)).toBe('The end');
+  });
+
+  it('opens the new page with its content, not from the local copy that is still empty', async () => {
+    const local = createEmptyDocument() as YDoc;
+    const owner = { workspaceId: 'workspace', userId: 'user', serverUrl: 'https://test', assertCurrent: jest.fn() };
+
+    jest.mocked(getCachedProviderDoc).mockReturnValue(local);
+    rememberCreatedDocument(local, owner, 'new-page');
+    await importHtmlFiles({ workspaceId: 'workspace', files: [htmlFile('Article.html')], createPage });
+
+    expect(consumeCreatedDocument(local, 'workspace', 'new-page')).toBe(false);
+    local.destroy();
+  });
+
+  it('removes the new page when only a part of its content was saved', async () => {
+    const save = jest.mocked(updateCollab).getMockImplementation()!;
+    const removePage = jest.fn().mockRejectedValue(new Error('Offline'));
+
+    jest.mocked(parseHTML).mockReturnValue([paragraph, paragraph].map((block) => ({ ...block, text: 'a'.repeat(400_000) })));
+    jest.mocked(updateCollab).mockImplementationOnce(save).mockRejectedValueOnce(tooLarge);
+    const files = [htmlFile('Report.html')];
+    const result = await importHtmlFiles({ workspaceId: 'workspace', files, createPage, removePage });
+
+    expect(result.items).toEqual([{ fileName: 'Report.html', code: tooLarge.code, error: expect.any(String) }]);
+    expect(removePage).toHaveBeenCalledTimes(1);
+    expect(removePage).toHaveBeenCalledWith('new-page');
+  });
+
+  it('tells which file has a table that lost its merged cells', async () => {
+    jest.mocked(parseHTML).mockImplementation((_html, options) => {
+      options?.onTableFlattened?.();
+      options?.onTableFlattened?.();
+      return [paragraph];
+    });
+    const result = await importHtmlFiles({ workspaceId: 'workspace', files: [htmlFile('Plan.html')], createPage });
+
+    expect(result.items).toEqual([{
+      fileName: 'Plan.html',
+      viewId: 'new-page',
+      warnings: [{ code: 'html_merged_cells_flattened', count: 2, message: 'editor.table' }],
+    }]);
   });
 
   it('preserves article text when a saved image contains malformed base64', async () => {

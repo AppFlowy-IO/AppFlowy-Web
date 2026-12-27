@@ -227,7 +227,10 @@ test.describe('Feed view basics (Flutter desktop parity)', () => {
     await expect(DatabaseFeedSelectors.settingsMenu(page)).toBeVisible();
     await expect(DatabaseViewSelectors.layoutSettingsTrigger(page)).toBeVisible();
     await expect(page.getByTestId('database-properties-settings-trigger')).toBeVisible();
-    await expect(DatabaseFeedSelectors.settingsMenu(page).getByRole('menuitem')).toHaveCount(2);
+    // Not every server offers color rules.
+    await expect(
+      DatabaseFeedSelectors.settingsMenu(page).locator('[role="menuitem"]:not([data-testid="color-rules-trigger"])')
+    ).toHaveCount(2);
     await DatabaseViewSelectors.layoutSettingsTrigger(page).hover();
     await DatabaseViewSelectors.layoutOption(page, DatabaseViewLayout.Grid).click();
     await expect(DatabaseViewSelectors.gridView(page)).toBeVisible();

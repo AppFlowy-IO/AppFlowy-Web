@@ -123,6 +123,22 @@ describe('a grid row with unsaved input', () => {
     expect(renderedRows()).toEqual(span(50, 79));
   });
 
+  it('stays while an input method composes text in it', () => {
+    render(<Grid data={rows} unsaved={false} />);
+    const editor = editorOf();
+
+    editor.focus();
+    fireEvent.compositionStart(editor);
+    scrollTo(60);
+    expect(editorOf()).toBe(editor);
+    expect(document.activeElement).toBe(editor);
+    expect(renderedRows()).toEqual([2, ...span(50, 79)]);
+
+    fireEvent.compositionEnd(editor);
+    scrollTo(61);
+    expect(renderedRows()).toEqual(span(51, 80));
+  });
+
   it('stays in its own grid only', () => {
     render(
       <>
