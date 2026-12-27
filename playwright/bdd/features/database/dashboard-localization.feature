@@ -10,7 +10,7 @@ Feature: Dashboards follow the app language
     When I click the dashboard Edit button
     Then the dashboard Done button reads the "zh-CN" text for "Done"
     When I click the "Grid" widget title
-    Then the widget menu reads the "zh-CN" texts for "Edit view, Move right, Move to row, Duplicate, Delete"
+    Then the widget menu reads the "zh-CN" texts for "View data source, Edit view, Move right, Move to row, Duplicate, Delete"
 
   Scenario: Chart dates and compact numbers follow the app language
     Given the app language is "ja-JP"

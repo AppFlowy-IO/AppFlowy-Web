@@ -1,9 +1,5 @@
 import { seedDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
-import {
-  copyDashboardLayoutSetting,
-  assertKnownOwnedDashboardCopiesOnline,
-  duplicateDashboardOwnedWidgets,
-} from '@/application/database-yjs/dashboard-owned-view-ops';
+import { copyLinkedDashboardLayout } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
 import { getDatabaseFromDoc } from '@/application/database-yjs/database-view-doc-ops';
 import { removeCreatedDatabaseView } from '@/application/database-yjs/list-layout';
@@ -21,6 +17,7 @@ import {
   YDoc,
   YjsDatabaseKey,
 } from '@/application/types';
+import { assertDashboardViewCreationOnline } from '@/application/view-online-policy';
 import { applyYDoc } from '@/application/ydoc/apply';
 import { Log } from '@/utils/log';
 
@@ -140,6 +137,7 @@ export async function createDatabaseDashboardPageViaGrid(params: {
 
 /** What both linked Dashboard creations need. */
 export interface LinkedDashboardViewParams {
+  workspaceId?: string;
   requestViewId: string;
   payload: Omit<CreateDatabaseViewPayload, 'layout'>;
   createDatabaseView: (viewId: string, payload: CreateDatabaseViewPayload) => Promise<CreateDatabaseViewResponse>;
@@ -223,8 +221,7 @@ export async function createLinkedDatabaseDashboardView(
 /**
  * The linked Dashboard view of a duplicated block, or of an existing dashboard
  * picked in `/Linked Dashboard`: the new dashboard copies the whole layout
- * setting of `sourceViewId` and gets its own copies of the views the source's
- * widgets own (WP05 §1.7). The copy either succeeds
+ * setting of `sourceViewId` and gets a separate view for each widget. The copy either succeeds
  * completely or the new view is removed and the error rethrown: no partial
  * dashboards. That guarantee is why every dependency is required here.
  *
@@ -244,30 +241,26 @@ export async function duplicateLinkedDatabaseDashboardView(
   const { bindViewSync, createDatabaseView, deletePage, loadView, loadViewMeta, scheduleDeferredCleanup, sourceViewId } =
     params;
 
-  // An offline copy can use an already cached source; do not reject an empty
-  // dashboard or shared references that do not create owned views.
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const sourceDoc = await loadView(sourceViewId, false, false, { databaseId: params.payload.database_id });
-
-    assertKnownOwnedDashboardCopiesOnline(sourceDoc, sourceViewId);
-  }
+  assertDashboardViewCreationOnline();
 
   const response = await createDatabaseView(params.requestViewId, {
     ...params.payload,
     layout: ViewLayout.Dashboard,
   });
 
+  // A malformed reply must never turn rollback into deletion of the source.
+  if (response.view_id === sourceViewId || (response.database_id && response.database_id !== params.payload.database_id)) {
+    throw new Error('The linked dashboard was not created in the selected database');
+  }
+
   try {
     if (!response.view_id) throw new Error('The linked dashboard could not be duplicated right now');
 
     await writeLinkedDashboardView(response, params, async (databaseDoc, dashboardView) => {
       try {
-        if (!copyDashboardLayoutSetting(databaseDoc, sourceViewId, response.view_id)) {
-          seedDashboardLayoutSetting(databaseDoc, dashboardView);
-        }
-
-        await duplicateDashboardOwnedWidgets(
+        const copied = await copyLinkedDashboardLayout(
           {
+            workspaceId: params.workspaceId,
             databaseDoc,
             databasePageId: response.view_id,
             activeViewId: response.view_id,
@@ -279,8 +272,11 @@ export async function duplicateLinkedDatabaseDashboardView(
             bindViewSync,
             scheduleDeferredCleanup,
           },
-          { sourceDashboardViewId: sourceViewId, targetDashboardViewId: response.view_id }
+          sourceViewId,
+          response.view_id
         );
+
+        if (!copied) seedDashboardLayoutSetting(databaseDoc, dashboardView);
       } catch (error) {
         removeCreatedDatabaseView(databaseDoc, response.view_id);
         throw error;

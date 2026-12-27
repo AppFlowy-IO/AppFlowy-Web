@@ -202,39 +202,37 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
           break;
         case 'insert_widget':
         case 'insert_existing_widget': {
-          const widget = createDashboardWidget(
-            effect.viewId,
-            effect.type === 'insert_existing_widget' ? effect.databaseId : current.hostDatabaseId,
-            DASHBOARD_GRID_COLUMNS,
-            effect.widgetId
-          );
-          // One undo step of its own: the view creation and the chart seed are not in the history.
-          const historyGroup = createDatabaseHistoryGroup();
+          const databaseId = effect.type === 'insert_existing_widget' ? effect.databaseId : current.hostDatabaseId;
+          const insert = (viewId: string) => {
+            const widget = createDashboardWidget(viewId, databaseId, DASHBOARD_GRID_COLUMNS, effect.widgetId);
+            const historyGroup = createDatabaseHistoryGroup();
 
-          insertionHistoryGroups.current.set(effect.widgetId, historyGroup);
-          const written = runDatabaseHistoryGroupForDatabase(
-            current.hostDoc,
-            () =>
-              current.updateRows((rows) => {
-                const placement = resolveAddPlacement(rows, effect.placement);
+            insertionHistoryGroups.current.set(effect.widgetId, historyGroup);
+            const written = runDatabaseHistoryGroupForDatabase(
+              current.hostDoc,
+              () =>
+                latest.current.updateRows((rows) => {
+                  const placement = resolveAddPlacement(rows, effect.placement);
 
-                return placement ? addDashboardWidget(rows, widget, placement) : rows;
-              }),
-            historyGroup
-          );
+                  return placement ? addDashboardWidget(rows, widget, placement) : rows;
+                }),
+              historyGroup
+            );
 
-          // Not written: the dashboard filled meanwhile (announced), or write
-          // access went or the context turned mobile (nothing to announce).
-          if (!written) {
-            if (effect.type === 'insert_widget') {
-              handle?.dispatch({ type: 'insert_refused', viewId: effect.viewId, reason: 'access' });
+            if (written) {
+              current.selectWidget(effect.widgetId);
+              current.scrollToWidget(effect.widgetId);
             }
 
-            break;
+            return written;
+          };
+
+          if (effect.type === 'insert_existing_widget') {
+            void current.ownedViews.selectWidgetView(effect, insert);
+          } else if (!insert(effect.viewId)) {
+            handle?.dispatch({ type: 'insert_refused', viewId: effect.viewId, reason: 'access' });
           }
 
-          current.selectWidget(effect.widgetId);
-          current.scrollToWidget(effect.widgetId);
           break;
         }
 
@@ -250,9 +248,7 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
           );
           break;
         case 'swap_widget_view':
-          current.updateRows((rows) =>
-            replaceDashboardWidgetView(rows, effect.widgetId, effect.viewId, effect.databaseId)
-          );
+          void current.ownedViews.selectWidgetView(effect);
           break;
         case 'enqueue_owned_view_deletion':
           current.ownedViews.enqueueOwnedViewDeletion(effect.viewId, current.hostDatabaseId);

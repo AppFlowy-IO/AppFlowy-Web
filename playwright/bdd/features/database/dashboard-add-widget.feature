@@ -37,9 +37,9 @@ Feature: Adding dashboard widgets
     When the user clicks "New view" in the empty dashboard
     And the user picks the "Grid" view in the "New view" picker
     Then the dashboard shows 1 widget
-    And the new widget shows the "Grid" view of "Projects"
+    And the new widget shows a copy of the "Grid" view of "Projects"
     When the user clicks the dashboard Done button
-    Then the "Projects" database has 0 views created by the dashboard
+    Then the "Projects" database has 1 views created by the dashboard
 
   Scenario: Picking a new view type turns the new widget into that view
     When the user clicks "New view" in the empty dashboard

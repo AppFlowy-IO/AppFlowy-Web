@@ -49,6 +49,7 @@ import {
   waitForDashboardWidgetsLoaded,
   WIDGET_TIMEOUT_MS,
 } from './dashboard-shared-helpers';
+import { addFormViewToTabBar } from './form-test-helpers';
 import { ensurePageExpandedByViewId, expandSpaceByName } from './page-utils';
 import { DatabaseViewSelectors, SidebarSelectors, TimelineSelectors } from './selectors';
 import { grantWorkspaceProSubscription } from './subscription-test-helpers';
@@ -249,6 +250,7 @@ export const LAYOUT_BY_NAME: Record<string, DatabaseViewLayout> = {
   Board: DatabaseViewLayout.Board,
   Calendar: DatabaseViewLayout.Calendar,
   Chart: DatabaseViewLayout.Chart,
+  Form: DatabaseViewLayout.Form,
   List: DatabaseViewLayout.List,
   Gallery: DatabaseViewLayout.Gallery,
   Timeline: DatabaseViewLayout.Timeline,
@@ -1345,13 +1347,17 @@ export async function addViewThroughTabs(page: Page, name: string, layoutName: s
   await openDatabasePage(page, name);
   const before = new Set((await readDatabaseViews(page, database.databaseId)).map((view) => view.id));
 
-  await DatabaseViewSelectors.addViewButton(page).click();
-  if (layout === DatabaseViewLayout.Timeline) {
-    await TimelineSelectors.addViewOption(page).click();
-  } else if (layout === DatabaseViewLayout.Dashboard) {
-    await DashboardSelectors.addDashboardViewOption(page).click();
+  if (layout === DatabaseViewLayout.Form) {
+    await addFormViewToTabBar(page);
   } else {
-    await DatabaseViewSelectors.viewTypeOption(page, layoutName).first().click();
+    await DatabaseViewSelectors.addViewButton(page).click();
+    if (layout === DatabaseViewLayout.Timeline) {
+      await TimelineSelectors.addViewOption(page).click();
+    } else if (layout === DatabaseViewLayout.Dashboard) {
+      await DashboardSelectors.addDashboardViewOption(page).click();
+    } else {
+      await DatabaseViewSelectors.viewTypeOption(page, layoutName).first().click();
+    }
   }
 
   let created: DatabaseViewSummary | undefined;
@@ -2133,14 +2139,17 @@ export async function openWidgetPicker(page: Page, trigger?: Locator) {
 /**
  * Pick an existing view in the open picker: searched for, or revealed with
  * "Show n more" / "Other data sources" when it is not listed. In the add
- * flow the picker's widget swaps to the view; in the Source panel (replace
- * mode) the widget it belongs to does.
+ * flow and the Source panel, wait for a new view of the selected database.
+ * The source ID stays available for subsequent picks of the same view.
  */
 export async function pickExistingView(page: Page, viewId: string, search?: string) {
   const picker = DashboardSelectors.picker(page);
   const option = DashboardSelectors.pickerOption(page, viewId);
-  const replace = (await picker.getAttribute('data-mode')) === 'replace';
-  const widgetId = replace ? null : await picker.getAttribute('data-widget-id');
+  const widgetId = await picker.getAttribute('data-widget-id');
+
+  if (!widgetId) throw new Error('The picker has no target widget');
+  const persisted = async () => allWidgets(await readDashboardSetting(page)).find((widget) => widget.id === widgetId);
+  const previous = (await persisted())?.view_id;
 
   if (search !== undefined) await DashboardSelectors.pickerSearch(page).fill(search);
   if (!(await option.isVisible())) {
@@ -2153,18 +2162,23 @@ export async function pickExistingView(page: Page, viewId: string, search?: stri
   }
 
   await expect(option).toBeVisible({ timeout: WIDGET_TIMEOUT_MS });
+  const databaseId = await option.getAttribute('data-database-id');
+
+  if (!databaseId) throw new Error('The selected view has no source database');
   await option.click();
   await expect(picker).toBeHidden({ timeout: WIDGET_TIMEOUT_MS });
-  if (widgetId) {
-    await expect(DashboardSelectors.widget(page, widgetId)).toHaveAttribute('data-view-id', viewId, {
-      timeout: WIDGET_TIMEOUT_MS,
-    });
-    await expect
-      .poll(async () => allWidgets(await readDashboardSetting(page)).find((widget) => widget.id === widgetId)?.view_id, {
-        timeout: WIDGET_TIMEOUT_MS,
-      })
-      .toBe(viewId);
-  }
+  await expect.poll(async () => {
+    const current = await persisted();
+
+    return current?.database_id === databaseId && !!current.view_id &&
+      current.view_id !== previous && current.view_id !== viewId;
+  }, { timeout: WIDGET_TIMEOUT_MS, message: 'waiting for the selected view to be copied' }).toBe(true);
+  const copyId = (await persisted())!.view_id;
+
+  await expect(DashboardSelectors.widget(page, widgetId)).toHaveAttribute('data-view-id', copyId, {
+    timeout: WIDGET_TIMEOUT_MS,
+  });
+  return { id: widgetId, viewId: copyId, databaseId };
 }
 
 export async function expectDashboardMode(page: Page, mode: 'View' | 'Edit') {

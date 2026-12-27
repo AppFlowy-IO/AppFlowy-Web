@@ -10,7 +10,11 @@ import {
   readStoredDashboardWidgets,
   updateDashboardLayoutSetting,
 } from '@/application/database-yjs/dashboard-layout';
-import { createOwnedDatabaseView, deleteOwnedDatabaseView } from '@/application/database-yjs/dashboard-owned-view-ops';
+import {
+  createOwnedDatabaseView,
+  deleteOwnedDatabaseView,
+  duplicateOwnedDatabaseView,
+} from '@/application/database-yjs/dashboard-owned-view-ops';
 import { DASHBOARD_LAYOUT_KEY, DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { DatabaseViewLayout, YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
@@ -133,6 +137,7 @@ jest.mock('@/application/workspace-plan-policy', () => ({
 jest.mock('@/application/database-yjs/dashboard-owned-view-ops', () => ({
   ...jest.requireActual('@/application/database-yjs/dashboard-owned-view-ops'),
   createOwnedDatabaseView: jest.fn(),
+  duplicateOwnedDatabaseView: jest.fn(),
   deleteOwnedDatabaseView: jest.fn(),
   repairDashboardOwnerMarkers: jest.fn().mockResolvedValue(0),
 }));
@@ -349,6 +354,7 @@ function expectNoLimitBanner() {
 describe('Dashboard', () => {
   beforeEach(() => {
     mockCreateView.mockReset();
+    jest.mocked(duplicateOwnedDatabaseView).mockReset().mockResolvedValue('tasks-copy');
     mockDeleteView.mockReset();
     mockDeleteView.mockResolvedValue(undefined);
     mockAnnounce.mockClear();
@@ -388,7 +394,7 @@ describe('Dashboard', () => {
       expect(screen.getByTestId('global-filter-bar-stub')).toBeTruthy();
     });
 
-    it('inserts the selected default widget from New view, then swaps it to the picked view', async () => {
+    it('inserts the selected default widget from New view, then swaps it to a copy of the picked view', async () => {
       const rendered = renderDashboard([]);
 
       serveDefaultView(rendered);
@@ -414,12 +420,16 @@ describe('Dashboard', () => {
       expect(screen.queryByTestId('dashboard-empty-state')).toBeNull();
 
       fireEvent.click(screen.getByTestId('pick-tasks'));
+      await settle();
 
       expect(picker()).toBeNull();
+      expect(duplicateOwnedDatabaseView).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        sourceViewId: 'tasks-view', databaseId: 'tasks-db', owner: VIEW_ID, widgetId: inserted.id,
+      }));
       expect(rendered.persistedRows()[0].widgets).toEqual([
-        { ...inserted, viewId: 'tasks-view', databaseId: 'tasks-db' },
+        { ...inserted, viewId: 'tasks-copy', databaseId: 'tasks-db' },
       ]);
-      expect(screen.getByTestId('dashboard-widget').getAttribute('data-view-id')).toBe('tasks-view');
+      expect(screen.getByTestId('dashboard-widget').getAttribute('data-view-id')).toBe('tasks-copy');
     });
 
     it('shows the pending widget with the picker while the default view is created', async () => {
@@ -671,9 +681,10 @@ describe('Dashboard', () => {
         ['default-view', 6],
       ]);
       fireEvent.click(screen.getByTestId('pick-tasks'));
+      await settle();
       expect(rendered.persistedRows()[0].widgets.map((item) => [item.viewId, item.width])).toEqual([
         ['view-a', 6],
-        ['tasks-view', 6],
+        ['tasks-copy', 6],
       ]);
     });
 
@@ -903,7 +914,7 @@ describe('Dashboard', () => {
     const added = () =>
       screen
         .getAllByTestId('dashboard-widget')
-        .find((element) => element.dataset.viewId === 'tasks-view') as HTMLElement;
+        .find((element) => element.dataset.viewId === 'tasks-copy') as HTMLElement;
     const isSelected = () => added().getAttribute('data-selected');
 
     /** A new widget starts selected, and stays selected after its view is picked. */
@@ -915,6 +926,7 @@ describe('Dashboard', () => {
       fireEvent.click(visibleAddWidgetButton());
       await settle();
       fireEvent.click(screen.getByTestId('pick-tasks'));
+      await settle();
       expect(isSelected()).toBe('true');
     }
 

@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 import {
   convertViewToDashboard,
+  copyLinkedDashboardLayout,
   createOwnedDatabaseView,
   deleteOwnedDatabaseView,
   duplicateDashboardOwnedWidgets,
@@ -13,6 +14,7 @@ import {
   resolveDashboardViewOwner,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
+import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import { readDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
 import { DASHBOARD_LAYOUT_KEY } from '@/application/database-yjs/dashboard.type';
@@ -656,6 +658,87 @@ describe('duplicateOwnedDatabaseView', () => {
   });
 });
 
+describe('selecting existing dashboard views', () => {
+  it('gives two identical picks independent saved filters without adding any visible tab', async () => {
+    const { workspace, hostDoc } = setup();
+    const views = getDatabase(hostDoc).get(YjsDatabaseKey.views);
+    const source = getView(hostDoc, 'v:grid');
+    const filter = new Y.Map<unknown>();
+
+    filter.set('content', 'original');
+    source.set(YjsDatabaseKey.filters, Y.Array.from([filter]));
+    const tabs = () => filterOwnedTabViewIds(Array.from(views.keys()), 'v:dash', (id) =>
+      Boolean(views.get(id)?.get(YjsDatabaseKey.dashboard_owner))
+    );
+    const before = tabs();
+    const pick = (widgetId: string) => duplicateOwnedDatabaseView(workspace.deps(hostDoc), {
+      sourceViewId: 'v:grid', databaseId: HOST_DB, owner: 'v:dash', widgetId,
+    });
+    const first = await pick('w:1');
+    const second = await pick('w:2');
+
+    expect(new Set(['v:grid', first, second]).size).toBe(3);
+    expect(tabs()).toEqual(before);
+    const filters = (id: string) => getView(hostDoc, id).get(YjsDatabaseKey.filters).get(0) as Y.Map<unknown>;
+
+    for (const id of [first, second]) {
+      expect(getView(hostDoc, id).get(YjsDatabaseKey.name)).toBe('Projects Grid');
+      expect(getView(hostDoc, id).get(YjsDatabaseKey.dashboard_owner)).toBe('v:dash');
+      expect(filters(id).get('content')).toBe('original');
+    }
+
+    filters(first).set('content', 'one');
+    filters(second).set('content', 'two');
+    expect(filter.get('content')).toBe('original');
+    filter.set('content', 'three');
+    const reopened = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(hostDoc));
+    expect(['v:grid', first, second].map((id) => toPlainValue(getView(reopened, id).get(YjsDatabaseKey.filters))))
+      .toEqual([[{ content: 'three' }], [{ content: 'one' }], [{ content: 'two' }]]);
+  });
+
+  it('links every occurrence of a legacy reference independently, including a foreign source', async () => {
+    const { workspace, hostDoc, foreignDoc } = setup();
+    const source = getView(hostDoc, 'v:dash');
+    const target = source.clone();
+
+    target.set(YjsDatabaseKey.id, 'v:linked');
+    getDatabase(hostDoc).get(YjsDatabaseKey.views).set('v:linked', target);
+    setDashboardRows(hostDoc, 'v:dash', [{ id: 'r', height: 360, widgets: [
+      widget('w:1', 'v:grid', HOST_DB, 4), widget('w:2', 'v:grid', HOST_DB, 4), widget('w:3', 'v:tasks', FOREIGN_DB, 4),
+    ] }], { global_filters: [{ id: 'global', targets: { [HOST_DB]: 'f:name' } }] });
+    const before = toPlainValue(source.get(YjsDatabaseKey.layout_settings));
+
+    expect(await copyLinkedDashboardLayout(workspace.deps(hostDoc), 'v:dash', 'v:linked')).toBe(true);
+    const stored = toPlainValue(target.get(YjsDatabaseKey.layout_settings));
+    const widgets = readDashboardLayoutSetting(getDatabase(hostDoc), 'v:linked').rows[0].widgets;
+
+    expect(new Set(widgets.map((item) => item.viewId)).size).toBe(3);
+    expect(widgets.map((item) => item.databaseId)).toEqual([HOST_DB, HOST_DB, FOREIGN_DB]);
+    for (const item of widgets) {
+      const doc = item.databaseId === HOST_DB ? hostDoc : foreignDoc;
+
+      expect(getView(doc, item.viewId).get(YjsDatabaseKey.dashboard_owner)).toBe('v:linked');
+    }
+    expect(stored).toMatchObject({ [DASHBOARD_LAYOUT_KEY]: { global_filters: [{ id: 'global', targets: { [HOST_DB]: 'f:name' } }] } });
+    expect(toPlainValue(source.get(YjsDatabaseKey.layout_settings))).toEqual(before);
+    expect(getView(foreignDoc, 'v:tasks').get(YjsDatabaseKey.dashboard_owner)).toBeUndefined();
+  });
+
+  it('rejects nested dashboards and mismatched database IDs before creation', async () => {
+    const { workspace, hostDoc } = setup();
+    const deps = workspace.deps(hostDoc);
+    const pick = (sourceViewId: string, databaseId: string) => duplicateOwnedDatabaseView(deps, {
+      widgetId: 'w:1', owner: 'v:dash', sourceViewId, databaseId,
+    });
+
+    await expect(pick('v:dash', HOST_DB)).rejects.toThrow();
+    await expect(pick('v:tasks', HOST_DB)).rejects.toThrow();
+    expect(workspace.createDatabaseView).not.toHaveBeenCalled();
+  });
+});
+
 describe('duplicateOwnedDatabaseView of a widget (numbered)', () => {
   // WP05 §1.3: "Board" duplicates to the first free "Board (n)" among the database's views.
   it('names the copy with the first free number of its base name', async () => {
@@ -718,6 +801,25 @@ describe('deleteOwnedDatabaseView', () => {
 });
 
 describe('resolveDashboardViewOwner', () => {
+  it('keeps a same-owner Form companion out of the orphan sweep until its Form is gone', async () => {
+    const { workspace, hostDoc } = setup();
+    const form = getView(hostDoc, 'v:board');
+    const owner = 'v:dash';
+
+    form.set(YjsDatabaseKey.layout, DatabaseViewLayout.Form);
+    form.set(YjsDatabaseKey.dashboard_owner, owner);
+    getView(hostDoc, 'v:grid').set(YjsDatabaseKey.dashboard_owner, owner);
+    workspace.addFolderView({ view_id: 'v:board', parent_view_id: CONTAINER, layout: ViewLayout.Form,
+      extra: { dashboard_owner: owner, form_responses_view_id: 'v:grid', database_id: HOST_DB } });
+    const resolveGrid = () => resolveDashboardViewOwner(workspace.deps(hostDoc), 'v:grid');
+
+    await expect(resolveGrid()).resolves.toBeNull();
+    workspace.folder.delete('v:board');
+    await expect(resolveGrid()).resolves.toBeNull();
+    getDatabase(hostDoc).get(YjsDatabaseKey.views).delete('v:board');
+    await expect(resolveGrid()).resolves.toBe(owner);
+  });
+
   it('reads the folder marker first, else the collab mirror', async () => {
     const { workspace, hostDoc, foreignDoc } = setup();
 
