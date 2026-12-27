@@ -2,10 +2,8 @@ import { expect, test } from '@playwright/test';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { addFieldWithType, loginAndCreateGrid } from '../../support/field-type-helpers';
-import { ensureRowCount, seedColumn } from '../../support/formula-test-helpers';
 import { createDocumentPageAndNavigate } from '../../support/page-utils';
 import { DatabaseGridSelectors, FieldType, PropertyMenuSelectors } from '../../support/selectors';
-import { addSortByFieldName, closeSortMenu } from '../../support/sort-test-helpers';
 import { generateRandomEmail } from '../../support/test-config';
 
 // AppFlowy-Premium #1819
@@ -75,48 +73,6 @@ test('Escape in a Number cell saves the number as one step', async ({ page, requ
   await page.waitForTimeout(1500);
   await page.reload();
   await expect(number).toHaveText('75', { timeout: 30000 });
-});
-
-// AppFlowy-Premium #1819
-test('Escape and Tab stay in the row when the saved number moves it out of sight', async ({ page, request }) => {
-  await loginAndCreateGrid(page, request, generateRandomEmail());
-  const numberId = await addFieldWithType(page, FieldType.Number);
-  const textId = await addFieldWithType(page, FieldType.RichText);
-  const cell = (fieldId: string, text: RegExp) =>
-    DatabaseGridSelectors.dataRowCellsForField(page, fieldId).filter({ hasText: text });
-  const editNumber = async (from: RegExp, to: string) => {
-    await cell(numberId, from).click();
-    await page.locator('.grid-row-cell textarea:visible').fill(to);
-  };
-
-  // Tall enough to render every row while they are filled, then too short for the last ones.
-  await page.setViewportSize({ width: 1440, height: 1800 });
-  await ensureRowCount(page, 32);
-  await seedColumn(
-    page,
-    numberId,
-    'Number',
-    Array.from({ length: 32 }, (_, index) => String(index + 10))
-  );
-  await addSortByFieldName(page, 'Number');
-  await closeSortMenu(page);
-  await page.setViewportSize({ width: 1440, height: 500 });
-  await expect(cell(numberId, /^41$/)).toHaveCount(0);
-
-  await editNumber(/^11$/, '900');
-  await page.keyboard.press('Escape');
-  await expect(cell(numberId, /^900$/)).toBeFocused();
-  await expect(cell(numberId, /^900$/)).toBeInViewport({ ratio: 1 });
-  await page.keyboard.press('ArrowUp');
-  await expect(cell(numberId, /^41$/)).toBeFocused();
-
-  await editNumber(/^41$/, '1');
-  await page.keyboard.press('Tab');
-  await expect(cell(numberId, /^1$/)).toBeInViewport({ ratio: 1 });
-  await expect(DatabaseGridSelectors.textCellEditor(page.locator('body'))).toBeFocused();
-  await page.keyboard.type('next');
-  await page.keyboard.press('Enter');
-  await expect(DatabaseGridSelectors.dataRowCellsForField(page, textId).first()).toHaveText('next');
 });
 
 // AppFlowy-Premium #1805

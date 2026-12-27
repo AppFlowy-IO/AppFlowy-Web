@@ -8,6 +8,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Tooltip from '@mui/material/Tooltip';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -17,8 +18,10 @@ import {
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { readDeletedFlags } from '@/application/database-yjs/row-order-visibility';
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
+import { getCurrentOutboxSessionGeneration } from '@/application/sync-outbox';
 import { AccessLevel, Role, View, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
+import { throwIfAborted } from '@/application/utils/shared-request';
 import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as RestoreIcon } from '@/assets/icons/restore.svg';
 import { NormalModal } from '@/components/_shared/modal';
@@ -72,11 +75,13 @@ function TrashPage() {
       : Boolean(deleteView && canManage(deleteView))
   );
 
-  // The list can already change while the pages are being deleted.
-  const [deleting, setDeleting] = useState(false);
+  // The deletion that runs now. It can be cancelled while it still reads and has not changed anything.
+  const [deletion, setDeletion] = useState<{ reading?: AbortController }>();
+  const isDeletionFinal = Boolean(deletion && !deletion.reading);
 
   // Discard invalid intent so a later refresh cannot reopen a destructive dialog.
-  if (pendingDelete && !canConfirmDelete && !deleting) setPendingDelete(undefined);
+  // The list can already change while the pages are being deleted.
+  if (pendingDelete && !canConfirmDelete && !deletion) setPendingDelete(undefined);
 
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
@@ -87,8 +92,10 @@ function TrashPage() {
       viewId: string | undefined,
       mutate: (sharedRoot: YSharedRoot, database: YDatabase, pageIdsByRow: Map<string, string>) => void,
       updateTrash?: (viewId?: string) => Promise<void>,
-      canSkipDatabase?: (error: unknown) => boolean
+      canSkipDatabase?: (error: unknown) => boolean,
+      signal?: AbortSignal
     ) => {
+      const session = getCurrentOutboxSessionGeneration();
       const databases = new Map<string, { viewId: string; pageIdsByRow: Map<string, string> }>();
 
       for (const view of trashList ?? []) {
@@ -117,6 +124,7 @@ function TrashPage() {
             databaseId,
             databaseMetadataOnly: true,
             forceFetch: true,
+            signal,
           }).catch((error) => {
             if (!canSkipDatabase?.(error)) throw error;
           });
@@ -137,6 +145,9 @@ function TrashPage() {
           });
         }
 
+        throwIfAborted(signal);
+        // Row changes are queued for the workspace that is open now. After a switch the server would not get them.
+        if (getCurrentOutboxSessionGeneration() !== session) throw new Error('The workspace was switched or closed');
         changes.forEach((change) => change());
 
         // A failed collab mutation leaves the Folder entry available for retry.
@@ -176,7 +187,9 @@ function TrashPage() {
   const handleDelete = useCallback(
     async (target: DeleteTarget) => {
       if (!currentWorkspaceId || currentWorkspaceId !== target.workspaceId) return;
-      setDeleting(true);
+      const reading = new AbortController();
+
+      setDeletion({ reading });
       try {
         const viewId = target.scope === 'page' ? target.viewId : undefined;
 
@@ -197,11 +210,14 @@ function TrashPage() {
             removeRowsFromDatabase(sharedRoot, database, deletedRowIds);
           },
           async () => {
+            // The rows have changed. Without flushSync, a click on Cancel could still arrive before the next redraw.
+            flushSync(() => setDeletion({}));
             for (const pageId of livePageIds) await restorePage?.(pageId);
             if (viewId === undefined || livePageIds.length === 0) await deleteTrash?.(viewId);
           },
           // Without its database a page has no row to delete. The server decides about the page.
-          (error) => isPermissionDeniedError(error) || isRecordNotFoundError(error)
+          (error) => isPermissionDeniedError(error) || isRecordNotFoundError(error),
+          reading.signal
         );
         if (livePageIds.length > 0) notify.default(t('trash.keptRowsInUse'));
         setPendingDelete((current) => current === target ? undefined : current);
@@ -210,9 +226,10 @@ function TrashPage() {
         });
         // eslint-disable-next-line
       } catch (e: any) {
-        notify.error(`Failed to delete page: ${e.message}`);
+        if (!reading.signal.aborted) notify.error(`Failed to delete page: ${e.message}`);
       } finally {
-        setDeleting(false);
+        // Closing the dialog has already ended a cancelled deletion, and another one may run by now.
+        if (!reading.signal.aborted) setDeletion(undefined);
       }
     },
     [deleteTrash, restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, t]
@@ -400,12 +417,16 @@ function TrashPage() {
         keepMounted={false}
         okText={t('button.delete')}
         cancelText={t('button.cancel')}
-        open={canConfirmDelete || deleting}
+        open={canConfirmDelete || Boolean(deletion)}
         danger={true}
-        okLoading={deleting}
-        closable={!deleting}
-        cancelButtonProps={{ disabled: deleting }}
-        onClose={() => setPendingDelete(undefined)}
+        okLoading={Boolean(deletion)}
+        closable={!isDeletionFinal}
+        cancelButtonProps={{ disabled: isDeletionFinal }}
+        onClose={() => {
+          deletion?.reading?.abort();
+          setDeletion(undefined);
+          setPendingDelete(undefined);
+        }}
         title={
           <div className={'flex w-full items-center text-left font-semibold'}>
             {isDeletingAll
@@ -415,7 +436,7 @@ function TrashPage() {
         }
         onOk={() => {
           // A closing dialog can still receive a click during its exit transition.
-          if (canConfirmDelete && !deleting && pendingDelete) void handleDelete(pendingDelete);
+          if (canConfirmDelete && !deletion && pendingDelete) void handleDelete(pendingDelete);
         }}
         PaperProps={{
           className: 'w-[420px] max-w-[70vw]',

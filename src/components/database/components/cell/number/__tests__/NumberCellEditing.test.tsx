@@ -39,6 +39,17 @@ describe('NumberCellEditing', () => {
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the grid whether it holds unsaved input', () => {
+    render(<NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />);
+    const input = screen.getByRole('textbox');
+
+    expect(input.hasAttribute('data-unsaved')).toBe(false);
+    fireEvent.change(input, { target: { value: '-' } });
+    expect(input.hasAttribute('data-unsaved')).toBe(true);
+    fireEvent.change(input, { target: { value: '1' } });
+    expect(input.hasAttribute('data-unsaved')).toBe(false);
+  });
+
   it('leaves a newer number alone unless something is typed', () => {
     const { rerender } = render(<NumberCellEditing defaultValue='49' fieldId='number' rowId='row' />);
     const input = screen.getByRole<HTMLTextAreaElement>('textbox');
@@ -47,6 +58,7 @@ describe('NumberCellEditing', () => {
     input.setSelectionRange(0, 2);
     rerender(<NumberCellEditing defaultValue='50' fieldId='number' rowId='row' />);
     expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['49', 0, 2]);
+    expect(input.hasAttribute('data-unsaved')).toBe(false);
     fireEvent.keyDown(input, { key: 'Escape', keyCode: 27, which: 27 });
     expect(updateCell).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: '7' } });

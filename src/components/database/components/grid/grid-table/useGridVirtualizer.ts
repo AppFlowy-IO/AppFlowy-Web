@@ -27,6 +27,14 @@ const logDebug = (..._args: Parameters<typeof console.debug>) => {
   // console.debug(..._args);
 };
 
+/** The key of the row in which the user has typed something that is not saved yet. */
+function getUnsavedRowKey(grid: HTMLElement | null) {
+  const editor = document.activeElement;
+
+  if (editor?.getAttribute('data-unsaved') !== 'true' || !grid?.contains(editor)) return undefined;
+  return editor.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey;
+}
+
 export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[]; data: RenderRow[] }) {
   const { isDocumentBlock, isDashboardWidget, paddingStart, paddingEnd } = useDatabaseContext();
   const {
@@ -165,13 +173,19 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
   // Keep one real header in the card's scrollable content so CSS can pin it.
   // Grouped streams begin with a group header and keep their existing layout.
   const pinColumnHeader = Boolean(isDashboardWidget && data[0]?.type === RenderRowType.Header);
+  // A row with unsaved input stays rendered, also when it moves or the user scrolls away: its editor holds the only
+  // copy of what was typed.
   const rangeExtractor = useCallback(
     (range: Range) => {
-      const indexes = defaultRangeExtractor(range);
+      const indexes = new Set(defaultRangeExtractor(range));
+      const unsavedRowKey = getUnsavedRowKey(parentRef.current);
+      const unsavedRow = unsavedRowKey ? data.findIndex((row) => getRenderRowKey(row) === unsavedRowKey) : -1;
 
-      return pinColumnHeader && indexes[0] !== 0 ? [0, ...indexes] : indexes;
+      if (pinColumnHeader) indexes.add(0);
+      if (unsavedRow >= 0) indexes.add(unsavedRow);
+      return Array.from(indexes).sort((a, b) => a - b);
     },
-    [pinColumnHeader]
+    [data, pinColumnHeader]
   );
   const virtualizer = useVirtualizer({
     count: data.length,

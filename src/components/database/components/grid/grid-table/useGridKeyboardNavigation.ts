@@ -1,11 +1,12 @@
-import { type KeyboardEvent, useLayoutEffect, useRef } from 'react';
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
 import { ATTRIBUTION_FIELD_TYPES, FieldType } from '@/application/database-yjs/database.type';
 import { type RenderColumn } from '@/components/database/components/grid/grid-column/useRenderFields';
 import { getRenderRowKey, type RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row';
 
-type ScrollAxis = { scrollToIndex: (index: number, options?: { align: 'center' }) => void };
+type ScrollAxis = { scrollToIndex: (index: number) => void };
+type RowAxis = ScrollAxis & { scrollElement: Element | null; measurementsCache: { start: number }[] };
 type Destination = {
   grid: HTMLElement;
   from: HTMLElement;
@@ -16,9 +17,15 @@ type Destination = {
   /** Tab continues typing in the next cell; arrows only select it. */
   edit?: boolean;
 };
+/** The row whose value was just saved, and one of its cells to keep selected. */
+type EditedRow = { isInPlace: () => boolean; goToRow: () => void; until: number; hasMoved?: boolean };
 
 /** How long the selection follows a row whose value was just saved. A sorted grid moves it a frame later. */
 const FOLLOW_MS = 1000;
+/** Keys that leave an open editor. Every other key types in it. */
+const LEAVE_KEYS = ['Enter', 'Escape', 'Tab'];
+/** Keys that do nothing until another one is pressed with them. */
+const MODIFIER_KEYS = ['Alt', 'Control', 'Meta', 'Shift'];
 
 /** Cells that take typing in place. Others open a menu, so Tab only selects them. */
 const TYPING_FIELDS = [FieldType.RichText, FieldType.Number, FieldType.URL, FieldType.Time];
@@ -45,6 +52,24 @@ function focusCell({ grid, from, row, column, rowKey, fieldId, edit }: Destinati
   return true;
 }
 
+/** Whether a cell shows its first line, or its last one while the user types in it. */
+function isInSight(cell: Element) {
+  const { left, top, bottom, width } = cell.getBoundingClientRect();
+  const shows = (y: number) => cell.contains(document.elementFromPoint(left + width / 2, y));
+
+  if (shows(top + 8) && shows(top + 30)) return true;
+  return cell !== document.activeElement && shows(bottom - 30) && shows(bottom - 8);
+}
+
+/** Scrolls a cell to the middle of the window. At the top, the headers would cover it. */
+function showCell(cell: Element, scrollElement: Element | null) {
+  cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!scrollElement) return;
+  const middle = scrollElement.getBoundingClientRect().top + scrollElement.clientHeight / 2;
+
+  scrollElement.scrollTop += cell.getBoundingClientRect().top - middle;
+}
+
 function isTypingInCell(target: HTMLElement, column?: RenderColumn) {
   if (!TYPING_FIELDS.includes(column?.fieldType as FieldType)) return false;
   return target.tagName === 'TEXTAREA' || target.isContentEditable;
@@ -54,41 +79,75 @@ function isTypingInCell(target: HTMLElement, column?: RenderColumn) {
 export function useGridKeyboardNavigation(
   rows: RenderRow[],
   columns: RenderColumn[],
-  vertical: ScrollAxis,
+  vertical: RowAxis,
   horizontal: ScrollAxis
 ) {
   const pending = useRef<Destination>();
   const latestRows = useRef(rows);
-  const saved = useRef<{ goToRow: () => void; until: number }>();
+  const saved = useRef<EditedRow>();
+
+  const stopFollowing = () => {
+    if (!saved.current) return;
+    saved.current = undefined;
+    pending.current = undefined;
+  };
+
+  /** Once the edited row has moved, keeps its cell selected and in sight. */
+  const follow = () => {
+    const { current } = saved;
+
+    if (!current || performance.now() >= current.until) return;
+    if (!current.isInPlace()) current.hasMoved = true;
+    if (!current.hasMoved) return;
+    // The cell is gone when the row is far away, or when the rows around it turn out to be higher than estimated.
+    if (document.activeElement === document.body) current.goToRow();
+    const cell = document.activeElement?.closest('[data-grid-row]');
+
+    if (cell && !isInSight(cell)) showCell(cell, vertical.scrollElement);
+  };
 
   useLayoutEffect(() => {
-    const isReordered = latestRows.current !== rows;
-
     latestRows.current = rows;
     if (pending.current && focusCell(pending.current)) pending.current = undefined;
-    // The selected cell can also be gone because the user scrolled away from it. Only follow a row that moved.
-    const isCellGone = isReordered && document.activeElement === document.body;
-
-    if (isCellGone && saved.current && performance.now() < saved.current.until) saved.current.goToRow();
+    follow();
   });
 
+  useEffect(() => {
+    // A click or a scroll means that the user goes on somewhere else.
+    const options = { capture: true, passive: true };
+
+    window.addEventListener('pointerdown', stopFollowing, options);
+    window.addEventListener('wheel', stopFollowing, options);
+    return () => {
+      window.removeEventListener('pointerdown', stopFollowing, options);
+      window.removeEventListener('wheel', stopFollowing, options);
+    };
+  }, []);
+
   return (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.shiftKey && event.key !== 'Tab') return;
+    if (event.nativeEvent.isComposing) return;
     const grid = event.currentTarget;
     const target = event.target as HTMLElement;
     const from = target.closest<HTMLElement>('[data-grid-row]');
 
     if (!from || !grid.contains(from)) return;
+    // Undo and other shortcuts stay at the row. Undo can even move it again.
+    const isShortcut = (event.ctrlKey || event.metaKey) && event.key.length === 1;
+    const staysAtCell =
+      target === from ? isShortcut || MODIFIER_KEYS.includes(event.key) : !LEAVE_KEYS.includes(event.key);
+
+    if (!staysAtCell) stopFollowing();
+    if (event.altKey || event.ctrlKey || event.metaKey || (event.shiftKey && event.key !== 'Tab')) return;
     const row = Number(from.dataset.gridRow);
     const column = Number(from.dataset.gridColumn);
     /** Returns how to go to a cell of the edited row. The value just saved can move the row, now or a frame later. */
     const followRow = (next: number, edit = false) => {
+      const isEdited = (item?: RenderRow) => item && getRenderRowKey(item) === from.dataset.rowKey;
       const goToRow = () => {
-        const nextRow = latestRows.current.findIndex((item) =>
-          from.isConnected ? getRenderRowKey(item) === from.dataset.rowKey : item.rowId === rows[row].rowId
-        );
+        let nextRow = latestRows.current.findIndex(isEdited);
 
+        // The key names the group, and the saved value can change that.
+        if (nextRow < 0) nextRow = latestRows.current.findIndex((item) => item.rowId === rows[row].rowId);
         if (nextRow < 0) return;
         const { fieldId = '' } = columns[next];
         const rowKey = getRenderRowKey(latestRows.current[nextRow]);
@@ -97,10 +156,22 @@ export function useGridKeyboardNavigation(
         if (focusCell(destination)) return;
         pending.current = destination;
         horizontal.scrollToIndex(next);
-        if (!from.isConnected) vertical.scrollToIndex(nextRow, { align: 'center' });
+        const { scrollElement } = vertical;
+        const item = vertical.measurementsCache[nextRow];
+
+        if (from.isConnected || !scrollElement || !item) return;
+        // To the middle of the window. The virtualizer's own scrollToIndex stops too early below a page cover.
+        scrollElement.scrollTop = item.start - scrollElement.clientHeight / 2;
+        // The browser reports this a frame later. Without the cell, a key pressed until then would be lost.
+        queueMicrotask(() => scrollElement.dispatchEvent(new Event('scroll')));
       };
 
-      saved.current = { goToRow, until: performance.now() + FOLLOW_MS };
+      saved.current = {
+        isInPlace: () => Boolean(isEdited(latestRows.current[row])),
+        goToRow,
+        until: performance.now() + FOLLOW_MS,
+      };
+
       return goToRow;
     };
 
@@ -112,6 +183,7 @@ export function useGridKeyboardNavigation(
 
         if (from.isConnected) from.focus({ preventScroll: true });
         else goToRow();
+        follow();
       });
       return;
     }
@@ -144,6 +216,7 @@ export function useGridKeyboardNavigation(
       }
 
       followRow(next, editing && !isEnd && TYPING_FIELDS.includes(columns[next].fieldType as FieldType))();
+      follow();
       return;
     }
 
