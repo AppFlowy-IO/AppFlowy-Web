@@ -1413,7 +1413,8 @@
       "addFilter": "Filter hinzufügen",
       "cannotFindCreatableField": "Es wurde kein geeignetes Feld zum Filtern gefunden.",
       "conditon": "Bedingung",
-      "where": "Wo"
+      "where": "Wo",
+      "selectProperty": "Eigenschaft auswählen"
     },
     "textFilter": {
       "contains": "Enthält",
@@ -3332,6 +3333,9 @@
       "viewCount_one": "{{count}} Ansicht",
       "viewCount_other": "{{count}} Ansichten"
     }
+  },
+  "presentationErrors": {
+    "general": "Etwas ist schiefgelaufen. Lade die Seite neu und versuche es erneut."
   },
   "databaseSearch": {
     "clearSearch": "Suche löschen",

@@ -1390,7 +1390,8 @@
       "addFilter": "Ajouter un filtre",
       "cannotFindCreatableField": "Impossible de trouver un champ approprié pour filtrer",
       "conditon": "Condition",
-      "where": "Où"
+      "where": "Où",
+      "selectProperty": "Choisir une propriété"
     },
     "textFilter": {
       "contains": "Contient",
@@ -3433,6 +3434,9 @@
       "viewCount_many": "{{count}} vues",
       "viewCount_other": "{{count}} vues"
     }
+  },
+  "presentationErrors": {
+    "general": "Une erreur s'est produite. Actualisez la page et réessayez."
   },
   "databaseSearch": {
     "clearSearch": "Effacer la recherche",

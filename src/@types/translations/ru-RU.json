@@ -1401,6 +1401,9 @@
       "centerPeek": "Окно по центру",
       "fullPage": "На всю страницу"
     },
+    "filter": {
+      "selectProperty": "Выберите свойство"
+    },
     "conditionalColor": {
       "name": "Цвет по условию",
       "empty": "Выделяйте цветом строки, которые соответствуют условию, например просроченные задачи.",
@@ -2679,6 +2682,9 @@
       "viewCount_many": "{{count}} видов",
       "viewCount_other": "{{count}} вида"
     }
+  },
+  "presentationErrors": {
+    "general": "Что-то пошло не так. Обновите страницу и повторите попытку."
   },
   "databaseSearch": {
     "clearSearch": "Очистить поиск",

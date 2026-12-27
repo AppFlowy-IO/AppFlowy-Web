@@ -347,6 +347,9 @@
         }
     },
     "grid": {
+        "filter": {
+            "selectProperty": "کوئی خاصیت منتخب کریں"
+        },
         "conditionalColor": {
             "name": "مشروط رنگ",
             "empty": "کسی شرط پر پورا اترنے والی قطاروں کو رنگ دیں، جیسے تاخیر شدہ ٹاسکس۔",
@@ -1192,6 +1195,9 @@
             "viewCount_one": "{{count}} ویو",
             "viewCount_other": "{{count}} ویوز"
         }
+    },
+    "presentationErrors": {
+        "general": "کچھ غلط ہو گیا۔ صفحہ ریفریش کریں اور دوبارہ کوشش کریں۔"
     },
     "databaseSearch": {
         "clearSearch": "تلاش صاف کریں",

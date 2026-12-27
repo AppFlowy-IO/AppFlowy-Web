@@ -515,6 +515,9 @@
       "openInCenterPeek": "सेंटर पीक में खोलें",
       "resizeSidePeek": "साइड पीक का आकार बदलें"
     },
+    "filter": {
+      "selectProperty": "कोई गुण चुनें"
+    },
     "conditionalColor": {
       "name": "सशर्त रंग",
       "empty": "किसी शर्त को पूरा करने वाली पंक्तियों को रंग दें, जैसे समय-सीमा पार कर चुके कार्य।",
@@ -1202,6 +1205,9 @@
       "viewCount_one": "{{count}} दृश्य",
       "viewCount_other": "{{count}} दृश्य"
     }
+  },
+  "presentationErrors": {
+    "general": "कुछ गड़बड़ हो गई। पेज को रीफ़्रेश करें और फिर से प्रयास करें।"
   },
   "databaseSearch": {
     "clearSearch": "खोज साफ़ करें",

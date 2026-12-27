@@ -598,6 +598,9 @@
       "centerPeek": "Vista prèvia centrada",
       "fullPage": "Pàgina completa"
     },
+    "filter": {
+      "selectProperty": "Trieu una propietat"
+    },
     "conditionalColor": {
       "name": "Color condicional",
       "empty": "Acoloriu les files que compleixen una condició, com ara les tasques endarrerides.",
@@ -1307,6 +1310,9 @@
       "viewCount_many": "{{count}} vistes",
       "viewCount_other": "{{count}} vistes"
     }
+  },
+  "presentationErrors": {
+    "general": "Alguna cosa ha anat malament. Actualitza la pàgina i torna-ho a provar."
   },
   "databaseSearch": {
     "clearSearch": "Esborra la cerca",

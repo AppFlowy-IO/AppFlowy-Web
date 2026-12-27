@@ -602,6 +602,9 @@
       "centerPeek": "Náhled uprostřed",
       "fullPage": "Celá stránka"
     },
+    "filter": {
+      "selectProperty": "Vyberte vlastnost"
+    },
     "conditionalColor": {
       "name": "Podmíněná barva",
       "empty": "Barevně zvýrazněte řádky, které splňují podmínku, například úkoly po termínu.",
@@ -1593,6 +1596,9 @@
       "viewCount_many": "{{count}} pohledu",
       "viewCount_other": "{{count}} pohledů"
     }
+  },
+  "presentationErrors": {
+    "general": "Něco se pokazilo. Obnovte stránku a zkuste to znovu."
   },
   "databaseSearch": {
     "clearSearch": "Vymazat hledání",

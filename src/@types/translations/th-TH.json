@@ -1358,7 +1358,8 @@
       "addFilter": "เพิ่มตัวกรอง",
       "cannotFindCreatableField": "ไม่พบฟิลด์ที่เหมาะสมในการกรอง",
       "conditon": "เงื่อนไข",
-      "where": "โดยที่"
+      "where": "โดยที่",
+      "selectProperty": "เลือกคุณสมบัติ"
     },
     "textFilter": {
       "contains": "ประกอบด้วย",
@@ -3365,6 +3366,9 @@
     "mobile": {
       "viewCount_other": "{{count}} มุมมอง"
     }
+  },
+  "presentationErrors": {
+    "general": "มีบางอย่างผิดพลาด โปรดรีเฟรชหน้าแล้วลองอีกครั้ง"
   },
   "databaseSearch": {
     "clearSearch": "ล้างการค้นหา",

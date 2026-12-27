@@ -712,6 +712,9 @@
       "centerPeek": "پەنجەرەی ناوەڕاست",
       "fullPage": "لاپەڕەی تەواو"
     },
+    "filter": {
+      "selectProperty": "تایبەتمەندییەک هەڵبژێرە"
+    },
     "conditionalColor": {
       "name": "ڕەنگکردنی مەرجدار",
       "empty": "ئەو ڕیزانە ڕەنگ بکە کە مەرجێکی دیاریکراویان تێدایە، وەک ئەرکە دواکەوتووەکان.",
@@ -1403,6 +1406,9 @@
       "viewCount_one": "{{count}} دیمەن",
       "viewCount_other": "{{count}} دیمەن"
     }
+  },
+  "presentationErrors": {
+    "general": "هەڵەیەک ڕوویدا. لاپەڕەکە نوێ بکەرەوە و دووبارە هەوڵبدەرەوە."
   },
   "databaseSearch": {
     "clearSearch": "پاککردنەوەی گەڕان",
