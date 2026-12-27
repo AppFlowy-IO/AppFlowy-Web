@@ -5,7 +5,7 @@ import { ReadFieldValueContext } from '../cell-values';
 import { compileFormula } from '../compile';
 import { evaluateFormulaCell, evaluateFormulaExpression } from '../evaluate';
 import { readFormulaSchema, toDisplayExpression, toStorageExpression } from '../schema';
-import { typeToString } from '../values';
+import { formulaScope, relationPath, typeToString } from '../values';
 
 import { createFields, createRow, selectOptions } from './fixture';
 
@@ -238,6 +238,47 @@ describe('formulas on related rows', () => {
         ['issues-db', new Set(['Hours'])],
       ])
     );
+  });
+
+  it('keeps direct and referenced formula reads scoped to the relation path that reaches them', () => {
+    const { compile } = fixture();
+    const tasks = relationPath('', 'tasks');
+    const children = relationPath(tasks, 'subtasks');
+
+    expect(compile(`prop("Tasks").map(current.${minutes}).sum()`).relatedPaths).toEqual(
+      new Map([
+        [tasks, new Set(['Subtasks'])],
+        [children, new Set(['Minutes'])],
+      ])
+    );
+    expect(compile('prop("Tasks").first().prop("Subtask minutes")').relatedPaths).toEqual(
+      new Map([
+        [tasks, new Set(['Subtask minutes'])],
+        [relationPath(formulaScope('tasks-db', 'minutes'), 'subtasks'), new Set(['Minutes'])],
+      ])
+    );
+  });
+
+  it('shares the paths of a linked formula across a branching dependency graph', () => {
+    const depth = 12;
+    const entries = Array.from({ length: depth }, (_, i) => ({
+      id: `f${i}`,
+      name: `f${i}`,
+      ...formula(i ? `concat(prop("Left"), prop("Right")).map(current.prop("f${i - 1}")).sum()` : '1'),
+    }));
+    const schema = readFormulaSchema(
+      createFields([
+        { id: 'left', name: 'Left', ...relation('tasks-db') },
+        { id: 'right', name: 'Right', ...relation('tasks-db') },
+        ...entries,
+      ])
+    );
+    const result = compileFormula(`prop("Left").first().prop("f${depth - 1}")`, schema, undefined, undefined, {
+      getRelatedSchema: () => schema,
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.relatedPaths?.size).toBe(1 + 2 * (depth - 1));
   });
 
   it('tracks related databases through local and remote formula fields', () => {

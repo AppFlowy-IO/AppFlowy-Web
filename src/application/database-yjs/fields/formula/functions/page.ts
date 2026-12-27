@@ -1,6 +1,6 @@
 import { FormulaError } from '../errors';
 import { FormulaFunctionSpec } from '../registry';
-import { EMPTY, FormulaType, isListType, isPageType, text, typeToString, unifyTypes } from '../values';
+import { EMPTY, FormulaType, isListType, isPageType, pageOf, text, typeToString, unifyTypes } from '../values';
 
 export const pageFunctions: FormulaFunctionSpec[] = [
   {
@@ -26,11 +26,10 @@ export const pageFunctions: FormulaFunctionSpec[] = [
       const type = ctx.infer(receiver);
 
       if (isPageType(type)) {
-        const targets = typeof type.page === 'string' ? [type.page] : type.page;
         let result: FormulaType | null = 'any';
 
-        for (const id of targets) {
-          const field = ctx.getPagePropType?.(id, name.value, name.position) ?? 'any';
+        for (const { databaseId, path } of type.page) {
+          const field = ctx.getPagePropType?.(databaseId, name.value, name.position, path) ?? 'any';
 
           if (result !== null) result = unifyTypes(result, field);
         }
@@ -64,7 +63,7 @@ export const pageFunctions: FormulaFunctionSpec[] = [
       { expression: 'id()', result: '"a1b2c3..."' },
       { expression: 'prop("Tasks").map(current.id())', result: 'ids of the related tasks' },
     ],
-    params: [{ name: 'page', type: { page: '' }, optional: true }],
+    params: [{ name: 'page', type: pageOf(''), optional: true }],
     returnType: 'text',
     impl: ([page], ctx) => {
       if (!page) return text(ctx.rowId ?? '');

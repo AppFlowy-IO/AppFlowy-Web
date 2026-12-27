@@ -11,6 +11,7 @@ import {
   ReadFieldValueContext,
   resolveFormulaField,
 } from '@/application/database-yjs/fields/formula';
+import { formulaScope, relationPath } from '@/application/database-yjs/fields/formula/values';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { readRelationMembership } from '@/application/database-yjs/relation/cache';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
@@ -28,11 +29,14 @@ interface Target {
   schema: FormulaFieldSchema[];
   membership: ReadonlySet<string> | null;
   primary?: FormulaFieldSchema;
-  rows: Map<string, YDatabaseRow>;
+  rows: Map<string, YDatabaseRow | undefined>;
 }
 
 interface PageInputs extends RelatedRowLoaders {
   observe?: (doc: YDoc) => void;
+  observeRow?: (doc: YDoc, schema: FormulaFieldSchema[], names: ReadonlySet<string> | undefined) => void;
+  onSchemasReady?: (getRelatedSchema: NonNullable<ReadFieldValueContext['getRelatedSchema']>) => void;
+  isRowDenied?: (databaseId: string, rowId: string) => boolean;
   signal?: AbortSignal;
   /** Permanent conversions cannot commit a partial result. */
   requireLoadedSources?: boolean;
@@ -80,14 +84,24 @@ export async function resolveFormulaPages(
   rows: YDatabaseRow[],
   inputs: PageInputs
 ): Promise<ReadFieldValueContext> {
-  const { signal, observe, requireLoadedSources: strict, computeRollup, usesClock, usesPeople, ...loaders } = inputs;
+  const {
+    signal,
+    observe,
+    observeRow,
+    onSchemasReady,
+    requireLoadedSources: strict,
+    computeRollup,
+    usesClock,
+    usesPeople,
+    ...loaders
+  } = inputs;
   const targets = new Map<string, Target | undefined>();
   const rollups = new Map<YDatabaseRow, Map<string, RollupCellValue>>();
   const loadTarget = async (id: string) => {
     throwIfAborted(signal);
     const viewId = await loaders.getViewIdFromDatabaseId?.(id);
     const doc = viewId
-      ? await loaders.loadView?.(viewId, false, false, { databaseId: id, databaseMetadataOnly: true })
+      ? await loaders.loadView?.(viewId, false, false, { databaseId: id, databaseMetadataOnly: true, signal })
       : null;
 
     throwIfAborted(signal);
@@ -119,18 +133,21 @@ export async function resolveFormulaPages(
 
   const getRelatedSchema = (id: string) => targets.get(id)?.schema;
   const accesses = new Map<string, Set<string>>();
+  const paths = new Map<string, Set<string>>();
+  const include = (index: Map<string, Set<string>>, key: string, names: Set<string>) => {
+    const refs = index.get(key) ?? new Set<string>();
+
+    names.forEach((name) => refs.add(name));
+    index.set(key, refs);
+  };
 
   // Resolving one schema can give a nested current.prop() its receiver type.
   for (let depth = 0; depth <= FORMULA_MAX_DEPTH; depth++) {
     for (const { expression, schema, ownerId } of references.pages ?? []) {
       const compiled = compileFormula(expression, schema, ownerId, undefined, { getRelatedSchema });
 
-      compiled.relatedAccesses?.forEach((names, id) => {
-        const refs = accesses.get(id) ?? new Set<string>();
-
-        names.forEach((name) => refs.add(name));
-        accesses.set(id, refs);
-      });
+      compiled.relatedAccesses?.forEach((names, id) => include(accesses, id, names));
+      compiled.relatedPaths?.forEach((names, path) => include(paths, path, names));
     }
 
     const missing = [...accesses.keys()].filter((id) => !targets.has(id));
@@ -139,19 +156,58 @@ export async function resolveFormulaPages(
     await Promise.all(missing.map(loadTarget));
   }
 
-  // Combine repeated links across rows. Each database/row pair is loaded once,
-  // including when a relation points back to a database already visited.
-  const missingRows = new Map<string, Set<string>>();
-  const enqueue = (relations: FormulaFieldSchema[], sources: YDatabaseRow[]) => {
+  throwIfAborted(signal);
+  onSchemasReady?.(getRelatedSchema);
+
+  // Only follow properties reached on this path. In a self-relation the
+  // immediate children and their children share a schema, but different reads.
+  const planFor = (id: string, target: Target, path: string) => {
+    const relations = new Map<string, FormulaFieldSchema[]>();
+    const computed = new Map<string, FormulaFieldSchema>();
+
+    for (const name of paths.get(path) ?? []) {
+      const entry = resolveFormulaField(target.schema, name);
+
+      if (!entry) continue;
+      if (entry.type === FieldType.Relation) {
+        const fields = relations.get(path) ?? [];
+
+        fields.push(entry);
+        relations.set(path, fields);
+      }
+
+      if (entry.type === FieldType.Rollup) computed.set(entry.id, entry);
+      if ([FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(entry.type)) usesPeople?.();
+      if (entry.type === FieldType.Formula) {
+        const nested = collectFormulaExternalReferences(entry.field, target.schema);
+
+        if (nested.people) usesPeople?.();
+        if (nested.clock) usesClock?.();
+        if (nested.relations.length) relations.set(formulaScope(id, entry.id), nested.relations);
+        nested.rollups.forEach((field) => computed.set(field.id, field));
+      }
+    }
+
+    return { relations, computed: [...computed.values()] };
+  };
+
+  // Combine repeated links across rows, preserving each distinct traversal.
+  const missingRows = new Map<string, Map<string, Set<string>>>();
+  const enqueue = (relations: FormulaFieldSchema[], sources: YDatabaseRow[], parent = '') => {
     for (const entry of relations) {
       const id = parseRelationTypeOption(entry.field).database_id;
 
       if (!id) continue;
-      const ids = missingRows.get(id) ?? new Set<string>();
+      const path = relationPath(parent, entry.id);
+      const ids = missingRows.get(id) ?? new Map<string, Set<string>>();
 
       for (const source of sources) {
         for (const rowId of getRelationRowIdsFromCell(source.get(K.cells)?.get(entry.id))) {
-          if (!targets.get(id)?.rows.has(rowId)) ids.add(rowId);
+          if (loaders.isRowDenied?.(id, rowId)) continue;
+          const rowPaths = ids.get(rowId) ?? new Set<string>();
+
+          rowPaths.add(path);
+          ids.set(rowId, rowPaths);
         }
       }
 
@@ -159,13 +215,37 @@ export async function resolveFormulaPages(
     }
   };
 
+  const loadRow = async (id: string, target: Target, rowId: string) => {
+    if (target.rows.has(rowId)) return target.rows.get(rowId);
+    const doc = await loaders.createRow?.(getRowKey(target.doc.guid, rowId));
+
+    throwIfAborted(signal);
+    if (doc && observeRow) observeRow(doc, target.schema, accesses.get(id));
+    else if (doc) observe?.(doc);
+    if (doc && strict) await waitForDatabaseRowHydration(doc);
+    const row = doc?.getMap(E.data_section).get(E.database_row) as YDatabaseRow | undefined;
+    const databaseId = row?.get(K.database_id);
+
+    if (!row || (row.get(K.id) && row.get(K.id) !== rowId) || (databaseId && databaseId !== id)) {
+      if (strict) throw new Error(`Related row ${rowId} could not be loaded for formula conversion`);
+      target.rows.set(rowId, undefined);
+      return;
+    }
+
+    target.rows.set(rowId, row);
+    return row;
+  };
+
+  const traversed = new Map<YDatabaseRow, Set<string>>();
+
   enqueue(references.relations, rows);
   for (let depth = 0; missingRows.size && depth < FORMULA_MAX_DEPTH; depth++) {
+    const queue: Array<() => Promise<void>> = [];
     const batch = [...missingRows];
 
     missingRows.clear();
+    await Promise.all(batch.filter(([id]) => !targets.has(id)).map(([id]) => loadTarget(id)));
     for (const [id, ids] of batch) {
-      if (!targets.has(id)) await loadTarget(id);
       const target = targets.get(id);
 
       if (!target?.membership) continue;
@@ -173,75 +253,66 @@ export async function resolveFormulaPages(
         throw new Error(`Related database ${id} title property could not be loaded for formula conversion`);
       }
 
-      const relations = new Map<string, FormulaFieldSchema>();
-      const computed = new Map<string, FormulaFieldSchema>();
+      const plans = new Map<string, ReturnType<typeof planFor>>();
 
-      for (const name of accesses.get(id) ?? []) {
-        const entry = resolveFormulaField(target.schema, name);
+      for (const [rowId, rowPaths] of ids) {
+        if (!target.membership.has(rowId)) continue;
+        queue.push(async () => {
+          throwIfAborted(signal);
+          const row = await loadRow(id, target, rowId);
 
-        if (!entry) continue;
-        if (entry.type === FieldType.Relation) relations.set(entry.id, entry);
-        if (entry.type === FieldType.Rollup) computed.set(entry.id, entry);
-        if ([FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(entry.type)) usesPeople?.();
-        if (entry.type === FieldType.Formula) {
-          const nested = collectFormulaExternalReferences(entry.field, target.schema);
+          if (!row) return;
+          const seen = traversed.get(row) ?? new Set<string>();
 
-          if (nested.people) usesPeople?.();
-          if (nested.clock) usesClock?.();
-          nested.relations.forEach((field) => relations.set(field.id, field));
-          nested.rollups.forEach((field) => computed.set(field.id, field));
-        }
+          traversed.set(row, seen);
+          const computed = new Map<string, FormulaFieldSchema>();
+
+          for (const path of rowPaths) {
+            if (seen.has(path) || !paths.has(path)) continue;
+            seen.add(path);
+            const plan = plans.get(path) ?? planFor(id, target, path);
+
+            plans.set(path, plan);
+            plan.relations.forEach((fields, scope) => enqueue(fields, [row], scope));
+            plan.computed.forEach((field) => computed.set(field.id, field));
+          }
+
+          if (!computed.size) return;
+          const values = rollups.get(row) ?? new Map<string, RollupCellValue>();
+
+          rollups.set(row, values);
+          await Promise.all(
+            [...computed.values()].map(async (entry) => {
+              if (values.has(entry.id)) return;
+              const value = await computeRollup({
+                ...loaders,
+                baseDoc: target.doc,
+                database: target.database,
+                row,
+                rowId,
+                fieldId: entry.id,
+                rollupField: entry.field,
+              });
+
+              values.set(entry.id, value);
+            })
+          );
+        });
       }
-
-      const loaded: YDatabaseRow[] = [];
-      const queue = [...ids].filter((rowId) => target.membership?.has(rowId) && !target.rows.has(rowId));
-      const worker = async () => {
-        while (queue.length) {
-          throwIfAborted(signal);
-          const rowId = queue.pop()!;
-          const doc = await loaders.createRow?.(getRowKey(target.doc.guid, rowId));
-
-          throwIfAborted(signal);
-          if (doc) observe?.(doc);
-          if (doc && strict) await waitForDatabaseRowHydration(doc);
-          const row = doc?.getMap(E.data_section).get(E.database_row) as YDatabaseRow | undefined;
-
-          const databaseId = row?.get(K.database_id);
-
-          if (!row || (row.get(K.id) && row.get(K.id) !== rowId) || (databaseId && databaseId !== id)) {
-            if (strict) throw new Error(`Related row ${rowId} could not be loaded for formula conversion`);
-            continue;
-          }
-
-          target.rows.set(rowId, row);
-          loaded.push(row);
-          for (const entry of computed.values()) {
-            const value = await computeRollup({
-              ...loaders,
-              baseDoc: target.doc,
-              database: target.database,
-              row,
-              rowId,
-              fieldId: entry.id,
-              rollupField: entry.field,
-            });
-            const values = rollups.get(row) ?? new Map();
-
-            values.set(entry.id, value);
-            rollups.set(row, values);
-          }
-        }
-      };
-
-      await Promise.all(Array.from({ length: Math.min(queue.length, 4) }, worker));
-      enqueue([...relations.values()], loaded);
     }
+
+    // Bound row loads across all independent databases in the same hop.
+    const worker = async () => {
+      while (queue.length) await queue.pop()!();
+    };
+
+    await Promise.all(Array.from({ length: Math.min(queue.length, 4) }, worker));
   }
 
   const getRelatedRow = (id: string, rowId: string) => {
     const target = targets.get(id);
 
-    if (target?.membership && !target.membership.has(rowId)) return null;
+    if (loaders.isRowDenied?.(id, rowId) || (target?.membership && !target.membership.has(rowId))) return null;
     return target?.rows.get(rowId);
   };
 

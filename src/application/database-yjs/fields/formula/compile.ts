@@ -9,7 +9,7 @@ import { FORMULA_MAX_DEPTH } from './formula.type';
 import { parseFormulaTypeOption } from './parse';
 import { parseFormula } from './parser';
 import { FormulaFieldSchema, formulaSchemaSignature, refreshFormulaSchema, resolveFormulaField } from './schema';
-import { FormulaType } from './values';
+import { formulaScope, FormulaType, isListType, isPageType, relationPath, scopedPath } from './values';
 
 export interface CompiledFormula {
   /** Parsed expression, or null when the source is blank or failed to parse. */
@@ -19,6 +19,8 @@ export interface CompiledFormula {
   error?: FormulaError;
   /** Related database ids and property names/ids needed by this expression, including nested formulas. */
   relatedAccesses?: Map<string, Set<string>>;
+  /** Same accesses indexed by the receiver's path, for bounded row loading. */
+  relatedPaths?: Map<string, Set<string>>;
 }
 
 interface CachedCompilation {
@@ -50,6 +52,19 @@ function remember(key: string, value: CachedCompilation): CachedCompilation {
 function compilationError(error: unknown, position?: SourcePosition): FormulaError {
   if (error instanceof FormulaError) return error;
   return new FormulaError(error instanceof RangeError ? 'Formula is too complex' : String(error), position);
+}
+
+/** Cached formulas describe paths relative to their own row. */
+function prefixPagePaths(type: FormulaType, prefix: string): FormulaType {
+  if (isListType(type)) return { list: prefixPagePaths(type.list, prefix) };
+  if (!isPageType(type)) return type;
+  return { page: type.page.map(({ databaseId, path }) => ({ databaseId, path: scopedPath(prefix, path) })) };
+}
+
+function fieldType(entry: FormulaFieldSchema, parent = ''): FormulaType {
+  const type = formulaTypeOfField(entry);
+
+  return entry.type === FieldType.Relation ? prefixPagePaths(type, relationPath(parent, entry.id)) : type;
 }
 
 /**
@@ -127,13 +142,13 @@ export function compileFormula(
     }
 
     const dependencies = new Set<string>();
-    let relatedAccesses: CompiledFormula['relatedAccesses'];
-    const recordAccess = (databaseId: string, ref: string) => {
-      relatedAccesses ??= new Map();
-      const refs = relatedAccesses.get(databaseId) ?? new Set<string>();
+    const relatedAccesses = new Map<string, Set<string>>();
+    const relatedPaths = new Map<string, Set<string>>();
+    const recordAccess = (index: Map<string, Set<string>>, key: string, ref: string) => {
+      const refs = index.get(key) ?? new Set<string>();
 
       refs.add(ref);
-      relatedAccesses.set(databaseId, refs);
+      index.set(key, refs);
     };
 
     let depth = 0;
@@ -141,8 +156,9 @@ export function compileFormula(
     const finish = (result: CompiledFormula): CachedCompilation => {
       const compiled: CachedCompilation = { result, dependencies, depth, contextualError };
 
-      if (relatedAccesses) {
+      if (relatedAccesses.size) {
         result.relatedAccesses = relatedAccesses;
+        result.relatedPaths = relatedPaths;
         compiled.relatedSignatures = new Map(Array.from(relatedAccesses.keys(), (id) => [id, relatedSignature(id)]));
       }
 
@@ -163,21 +179,27 @@ export function compileFormula(
       return finish({ ast: null, resultType: 'any', error: compilationError(error) });
     }
 
-    const includeAccesses = (nested: CachedCompilation) => {
+    const includeAccesses = (nested: CachedCompilation, prefix = '') => {
       contextualError ||= Boolean(nested.contextualError);
-      nested.result.relatedAccesses?.forEach((refs, id) => refs.forEach((ref) => recordAccess(id, ref)));
+      nested.result.relatedAccesses?.forEach((refs, id) =>
+        refs.forEach((ref) => recordAccess(relatedAccesses, id, ref))
+      );
+      nested.result.relatedPaths?.forEach((refs, path) =>
+        refs.forEach((ref) => recordAccess(relatedPaths, scopedPath(prefix, path), ref))
+      );
     };
 
-    const getPagePropType = (databaseId: string, ref: string, position: SourcePosition): FormulaType => {
-      recordAccess(databaseId, ref);
+    const getPagePropType = (databaseId: string, ref: string, position: SourcePosition, path: string): FormulaType => {
+      recordAccess(relatedAccesses, databaseId, ref);
+      recordAccess(relatedPaths, path, ref);
       const target = relatedSchema(databaseId);
 
       if (!target) return 'any';
       const entry = resolveFormulaField(target, ref);
 
       if (!entry) throw new FormulaError(`Unknown property "${ref}" on the related page`, position);
-      if (entry.type !== FieldType.Formula) return formulaTypeOfField(entry);
-      const id = JSON.stringify([databaseId, entry.id]);
+      if (entry.type !== FieldType.Formula) return fieldType(entry, path);
+      const id = formulaScope(databaseId, entry.id);
 
       // A relation can point back to the same field on another row. Only
       // evaluation knows whether the actual row graph contains a cycle.
@@ -190,7 +212,7 @@ export function compileFormula(
       try {
         const nested = compile(parseFormulaTypeOption(entry.field).formula.trim(), entry.id, new Set(), target);
 
-        includeAccesses(nested);
+        includeAccesses(nested, id);
         if (nested.result.error) {
           throw new FormulaError(
             `Property "${entry.name}" of the related page has an invalid formula: ${nested.result.error.message}`,
@@ -198,7 +220,7 @@ export function compileFormula(
           );
         }
 
-        return nested.result.resultType;
+        return prefixPagePaths(nested.result.resultType, id);
       } finally {
         relatedChain.delete(id);
       }
@@ -220,7 +242,7 @@ export function compileFormula(
         }
       }
 
-      if (entry.type !== FieldType.Formula) return formulaTypeOfField(entry);
+      if (entry.type !== FieldType.Formula) return fieldType(entry);
       if (chain.has(entry.id)) {
         contextualError = true;
         throw new FormulaError(`Property "${entry.name}" would reference itself`, position);

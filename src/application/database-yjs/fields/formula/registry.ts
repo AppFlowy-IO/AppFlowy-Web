@@ -41,7 +41,7 @@ export interface EvalContext {
 
 /** What the type checker hands to a function's `check` hook. */
 export interface TypeCheckContext {
-  getPagePropType?: (databaseId: string, ref: string, position: SourcePosition) => FormulaType;
+  getPagePropType?: (databaseId: string, ref: string, position: SourcePosition, path: string) => FormulaType;
   getPropType(ref: string, position?: SourcePosition): FormulaType;
   env: ReadonlyMap<string, FormulaType>;
   infer(node: FormulaNode): FormulaType;

@@ -1,4 +1,5 @@
 import { APP_EVENTS } from '@/application/constants';
+import { ViewMetadataError } from '@/application/errors/view-metadata-error';
 import type { LoadViewMeta } from '@/application/types';
 
 import type EventEmitter from 'events';
@@ -11,6 +12,7 @@ interface Access {
 interface Subscription {
   access: Access;
   listeners: Set<() => void>;
+  start: () => void;
   dispose: () => void;
 }
 
@@ -18,7 +20,7 @@ interface Subscription {
 // and one authoritative access check per view for each permission change.
 const subscriptions = new WeakMap<EventEmitter, Subscription>();
 
-function subscribe(emitter: EventEmitter): Subscription {
+function createSubscription(emitter: EventEmitter): Subscription {
   const access: Access = { denied: new Set() };
   const listeners = new Set<() => void>();
   const revoke = ({ viewId }: { viewId?: string } = {}) => {
@@ -32,6 +34,7 @@ function subscribe(emitter: EventEmitter): Subscription {
       access.checks?.delete(viewId);
     }
 
+    if (!listeners.size && !access.denied.size) emitter.off(APP_EVENTS.VIEW_ACCESS_RESTORED, restore);
     listeners.forEach((notify) => notify());
   };
 
@@ -43,27 +46,32 @@ function subscribe(emitter: EventEmitter): Subscription {
     restore({ viewId: objectId });
   };
 
-  emitter.on(APP_EVENTS.VIEW_ACCESS_REVOKED, revoke);
-  emitter.on(APP_EVENTS.PERMISSION_CHANGED, changed);
-  emitter.on(APP_EVENTS.VIEW_ACCESS_RESTORED, restore);
   return {
     access,
     listeners,
+    start: () => {
+      emitter.on(APP_EVENTS.VIEW_ACCESS_REVOKED, revoke);
+      emitter.on(APP_EVENTS.PERMISSION_CHANGED, changed);
+      if (!access.denied.size) emitter.on(APP_EVENTS.VIEW_ACCESS_RESTORED, restore);
+    },
     dispose: () => {
       emitter.off(APP_EVENTS.VIEW_ACCESS_REVOKED, revoke);
       emitter.off(APP_EVENTS.PERMISSION_CHANGED, changed);
-      emitter.off(APP_EVENTS.VIEW_ACCESS_RESTORED, restore);
-      subscriptions.delete(emitter);
+      // A virtualized column may disappear before a grant arrives. Keep only
+      // the restore listener for outstanding denials and discard cached grants.
+      if (!access.denied.size) emitter.off(APP_EVENTS.VIEW_ACCESS_RESTORED, restore);
+      if (access.checks) access.checks = new Map();
     },
   };
 }
 
 export function watchFormulaAccess(emitter: EventEmitter | undefined, reset: () => void) {
   if (!emitter) return { denied: new Set<string>(), dispose: () => undefined, canRead: () => true };
-  const subscription = subscriptions.get(emitter) ?? subscribe(emitter);
+  const subscription = subscriptions.get(emitter) ?? createSubscription(emitter);
   const { access, listeners } = subscription;
 
   subscriptions.set(emitter, subscription);
+  if (!listeners.size) subscription.start();
   listeners.add(reset);
   return {
     denied: access.denied,
@@ -71,14 +79,16 @@ export function watchFormulaAccess(emitter: EventEmitter | undefined, reset: () 
       if (access.denied.has(viewId) || access.denied.has(databaseId)) return false;
       const checks = access.checks;
 
-      if (!checks || !loadMeta) return true;
+      if (!checks) return true;
+      if (!loadMeta) return false;
       let check = checks.get(viewId);
 
       if (!check) {
         check = loadMeta(viewId, undefined, { metadataOnly: true, authoritative: true })
           .then((view) => Boolean(view))
           .catch((error: unknown) => {
-            checks.delete(viewId);
+            if (error instanceof ViewMetadataError) return false;
+            if (checks.get(viewId) === check) checks.delete(viewId);
             throw error;
           });
         checks.set(viewId, check);

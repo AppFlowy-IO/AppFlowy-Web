@@ -11,6 +11,7 @@ import {
   FORMULA_BUILTINS,
   FORMULA_FUNCTIONS,
   FormulaBuiltinSpec,
+  formulaExternalReferencesKey,
   FormulaFieldSchema,
   FormulaFunctionSpec,
   formulaPropertyReference,
@@ -204,8 +205,10 @@ export function FormulaEditor({
     () => collectExpressionExternalReferences(value, schema, fieldId),
     [value, schema, fieldId]
   );
+  const [pageReader, setPageReader] = useState(previewReferences.pages ? previewReferences : undefined);
   const { context: previewContext, revision: previewRevision } = useFormulaReadContext({
-    references: previewReferences,
+    references: pageReader ?? previewReferences,
+    preview: true,
     row: previewDatabaseRow,
     rowId: previewId,
     rowClock: previewClock,
@@ -217,6 +220,18 @@ export function FormulaEditor({
     void previewRevision;
     return compileFormula(value, schema, fieldId, undefined, previewContext);
   }, [value, schema, fieldId, previewContext, previewRevision]);
+  // Keep the active reader across edits such as typing "+" then "1". Check
+  // again as schemas arrive, since a deeper property may only become visible then.
+  const nextPageReader = useMemo(() => {
+    if (!previewReferences.pages) return compiled.error && !compiled.ast ? pageReader : undefined;
+    if (!pageReader || pageReader === previewReferences) return previewReferences;
+    const currentKey = formulaExternalReferencesKey(pageReader, previewContext);
+
+    return currentKey === formulaExternalReferencesKey(previewReferences, previewContext) ? pageReader : previewReferences;
+  }, [previewReferences, pageReader, compiled, previewContext]);
+
+  if (nextPageReader !== pageReader) setPageReader(nextPageReader);
+
   const awaitingSchema =
     !compiled.error &&
     Array.from(compiled.relatedAccesses?.keys() ?? []).some((id) => !previewContext.getRelatedSchema?.(id));

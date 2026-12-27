@@ -79,6 +79,7 @@ export async function evaluateRollupFormula(
       observe: current.observe,
       requireLoadedSources: context.requireLoadedSources,
       signal: current.signal,
+      isRowDenied: context.isRowDenied,
       usesPeople: () => {
         usesPeople = true;
       },

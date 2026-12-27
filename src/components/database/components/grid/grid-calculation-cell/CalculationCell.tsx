@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -46,8 +46,6 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [field, fieldType, clock],
   );
-  const [num, setNum] = useState<string>();
-
   const prefix = useMemo(() => {
     if (!cell) return '';
 
@@ -103,10 +101,10 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     );
   }, [cell]);
 
-  useEffect(() => {
-    if (!prefix) return;
-    setNum(EnhancedBigStats.formatCalculation(cell?.value, isCount ? undefined : format));
-  }, [cell?.value, format, prefix, isCount]);
+  const num = useMemo(
+    () => prefix && cell?.value ? EnhancedBigStats.formatCalculation(cell.value, isCount ? undefined : format) : '',
+    [cell?.value, format, prefix, isCount]
+  );
 
   return (
     <Tooltip delayDuration={1500}>

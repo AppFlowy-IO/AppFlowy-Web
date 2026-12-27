@@ -193,12 +193,15 @@ export function useFormulaReadContext({
   row,
   rowId,
   rowClock,
+  preview = false,
 }: {
   references: FormulaExternalReferences;
   row?: YDatabaseRow;
   rowId: string;
   /** Bumps when the row's cells change. */
   rowClock: number;
+  /** Let the editor validate the expression before preview rows finish loading. */
+  preview?: boolean;
 }): { context: ReadFieldValueContext; revision: string } {
   const database = useDatabase();
   const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId } = useDatabaseContext();
@@ -209,7 +212,7 @@ export function useFormulaReadContext({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const references = useMemo(() => nextReferences, [referencesKey]);
   const observedRows = useMemo(() => (row?.doc ? { [rowId]: row.doc as YDoc } : {}), [row, rowId]);
-  const pages = useFormulaPages(references, { rows: observedRows });
+  const pages = useFormulaPages(references, { rows: observedRows }, preview);
   const clock = useFormulaClock(!history && (references.clock || pages.clock));
   const loadersRef = useRef<RelatedRowLoaders>({ loadView, createRow, getViewIdFromDatabaseId, workspaceId });
 

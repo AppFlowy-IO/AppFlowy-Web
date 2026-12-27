@@ -16,7 +16,7 @@ import { isNumericRollupField } from '@/application/database-yjs/rollup/utils';
 import { YDatabaseCell, YDatabaseField, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 
 import { FormulaFieldSchema } from './schema';
-import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, text } from './values';
+import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, pageOf, text } from './values';
 
 /**
  * Static formula type of a `prop()` reference to a field of this type.
@@ -68,7 +68,7 @@ export function formulaTypeOfField(entry: Pick<FormulaFieldSchema, 'type' | 'fie
     const { database_id } = parseRelationTypeOption(entry.field);
 
     // A legacy relation without a target can only supply titles.
-    if (database_id) return listOf({ page: database_id });
+    if (database_id) return listOf(pageOf(database_id));
   }
 
   return entry.type === FieldType.Rollup ? rollupFormulaType(entry.field) : formulaTypeOfFieldType(entry.type);
@@ -137,11 +137,15 @@ function personIds(data: unknown): string[] {
   }
 }
 
+// Abort an aggregate only when the expression actually reads a pending source.
+export const PENDING = Symbol('pending related value');
+
 function rollupValue(
   entry: FormulaFieldSchema,
   value: RollupCellValue | undefined,
   context: ReadFieldValueContext
 ): FormulaValue {
+  if (value?.pending) throw PENDING;
   const type = rollupFormulaType(entry.field);
 
   if (typeof type !== 'string') {

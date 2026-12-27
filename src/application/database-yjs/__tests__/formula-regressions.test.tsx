@@ -1,5 +1,6 @@
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import EventEmitter from 'events';
+
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { createContext, type ReactNode, useContext, useMemo } from 'react';
 import * as Y from 'yjs';
 
@@ -1100,6 +1101,62 @@ describe('live related property formulas', () => {
     expect(unsubscribe).toHaveBeenCalled();
   });
 
+  it('stops following a self-relation after the children needed for the count', async () => {
+    const f = fixture('prop("Related").map(current.prop("Children").length()).sum()');
+    const db = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const field = f.fields.get('relation').clone() as YDatabaseField;
+
+    db.get(YjsDatabaseKey.fields).set('children', field);
+    field.set(YjsDatabaseKey.id, 'children');
+    field.set(YjsDatabaseKey.name, 'Children');
+    const child = createRow('child', { children: { type: FieldType.Relation, data: { yArray: ['grandchild'] } } });
+    const links = f.row.get(YjsDatabaseKey.cells).get('relation').clone() as YDatabaseCell;
+
+    f.relatedRow.get(YjsDatabaseKey.cells).set('children', links);
+    links.set(YjsDatabaseKey.data, Y.Array.from(['child']));
+    setRelatedMembership(f, [f.relatedRowId, 'child', 'grandchild']);
+    f.context.createRow = jest.fn(async (key: string) =>
+      key === getRowKey(f.relatedDoc.guid, f.relatedRowId) ? f.relatedRowDoc : child.doc
+    );
+    const { result } = renderFormula(f);
+
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(1));
+    expect(f.context.createRow).not.toHaveBeenCalledWith(getRowKey(f.relatedDoc.guid, 'grandchild'));
+  });
+
+  it('keeps a total pending while a linked rollup still has an unhydrated subtask', async () => {
+    const f = fixture('prop("Related").map(current.prop("Rollup")).sum()');
+    const child = fixture('');
+    const db = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+
+    for (const id of ['rollup', 'relation']) {
+      db.get(YjsDatabaseKey.fields).set(id, child.fields.get(id).clone() as YDatabaseField);
+    }
+
+    const links = child.row.get(YjsDatabaseKey.cells).get('relation').clone() as YDatabaseCell;
+
+    f.relatedRow.get(YjsDatabaseKey.cells).set('relation', links);
+    links.set(YjsDatabaseKey.data, Y.Array.from([child.relatedRowId, 'second']));
+    setRelatedMembership(child, [child.relatedRowId, 'second']);
+    const shell = new Y.Doc() as YDoc;
+    const second = createRow('second', { amount: { type: FieldType.Number, data: '45' } });
+    const secondKey = getRowKey(child.relatedDoc.guid, 'second');
+
+    f.context.getViewIdFromDatabaseId = async (id) => id.replace('related-db-', 'related-view-');
+    f.context.loadView = async (id) => (id === f.relatedDoc.guid ? f.relatedDoc : child.relatedDoc);
+    f.context.createRow = jest.fn(async (key: string) => {
+      if (key === secondKey) return shell;
+      return key === getRowKey(child.relatedDoc.guid, child.relatedRowId) ? child.relatedRowDoc : f.relatedRowDoc;
+    });
+    const { result } = renderFormula(f);
+
+    await waitFor(() => expect(f.context.createRow).toHaveBeenCalledWith(secondKey));
+    expect(result.current?.rawNumeric).toBeUndefined();
+    expect(result.current?.data).toBe('');
+    act(() => Y.applyUpdate(shell, Y.encodeStateAsUpdate(second.doc)));
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(52));
+  });
+
   it('updates a filter with no mounted cells after a remote row edit', async () => {
     const f = fixture(sum);
 
@@ -1136,6 +1193,61 @@ describe('live related property formulas', () => {
     await waitFor(() => expect(result.current.cells?.get(f.rowId)).toBe(19));
   });
 
+  it('keeps the footer evaluator stable on unrelated edits but tracks indirect inputs', async () => {
+    const f = fixture('prop("Related").first().prop("Cost")');
+    const db = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const cost = f.fields.get('formula').clone() as YDatabaseField;
+
+    db.get(YjsDatabaseKey.fields).set('cost', cost);
+    cost.set(YjsDatabaseKey.id, 'cost');
+    cost.set(YjsDatabaseKey.name, 'Cost');
+    cost.get(YjsDatabaseKey.type_option).get(String(FieldType.Formula)).set('expression', 'prop("Amount") * 2');
+    const { result } = renderHook(() => useFormulaColumnEvaluator('formula'), { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current?.(f.rowId, f.row)).toBe(14));
+    const before = result.current;
+
+    await act(async () => {
+      f.relatedRow.set(YjsDatabaseKey.last_modified, '1999999999');
+      f.relatedRow.get(YjsDatabaseKey.cells).set('other', new Y.Map() as YDatabaseCell);
+      f.relatedRow.get(YjsDatabaseKey.cells).get('other').set(YjsDatabaseKey.data, 'unrelated');
+    });
+    expect(result.current).toBe(before);
+    act(() => setAmount(f.relatedRow, '9'));
+    await waitFor(() => expect(result.current).not.toBe(before));
+    expect(result.current?.(f.rowId, f.row)).toBe(18);
+  });
+
+  it('excludes only the denied row from a shared column and reads it again after restoration', async () => {
+    const f = fixture(sum);
+    const events = new EventEmitter();
+    const other = createRow('other', { relation: { type: FieldType.Relation, data: { yArray: ['second'] } } });
+    const second = createRow('second', { amount: { type: FieldType.Number, data: '45' } });
+    const load = jest.fn(async (key: string) =>
+      key === getRowKey(f.relatedDoc.guid, 'second') ? second.doc : f.relatedRowDoc
+    );
+
+    f.context.eventEmitter = events;
+    setRelatedMembership(f, [f.relatedRowId, 'second']);
+    f.context.createRow = load;
+    f.context.rowMap = { ...f.context.rowMap, other: other.doc };
+    const { result } = renderHook(() => useFormulaColumnEvaluator('formula'), { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current?.('other', other.row)).toBe(45));
+    expect(result.current?.(f.rowId, f.row)).toBe(7);
+    load.mockClear();
+    await act(async () => {
+      events.emit(APP_EVENTS.PERMISSION_CHANGED, { objectId: f.relatedRowId, reason: 0 });
+    });
+    expect(result.current?.('other', other.row)).toBe(45);
+    expect(result.current?.(f.rowId, f.row)).toBe(0);
+    expect(load).not.toHaveBeenCalledWith(getRowKey(f.relatedDoc.guid, f.relatedRowId));
+    await act(async () => {
+      events.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: f.relatedRowId });
+    });
+    expect(result.current?.(f.rowId, f.row)).toBe(7);
+  });
+
   it('drops revoked data, ignores old updates, and refreshes when access returns', async () => {
     const f = fixture(sum);
     const events = new EventEmitter();
@@ -1150,22 +1262,51 @@ describe('live related property formulas', () => {
     expect(result.current?.rawNumeric).toBeUndefined();
     act(() => setAmount(f.relatedRow, '42'));
     expect(result.current?.data).toBe('');
+    unmount();
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_REVOKED)).toBe(0);
+    const reopened = renderFormula(f);
+
+    await waitFor(() => expect(f.context.getViewIdFromDatabaseId).toHaveBeenCalledTimes(3));
+    expect(reopened.result.current?.data).toBe('');
+    expect(f.context.createRow).toHaveBeenCalledTimes(1);
     act(() => {
       events.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: f.relatedDoc.guid });
     });
-    await waitFor(() => expect(result.current?.rawNumeric).toBe(42));
-    unmount();
+    await waitFor(() => expect(reopened.result.current?.rawNumeric).toBe(42));
+    reopened.unmount();
     expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_REVOKED)).toBe(0);
+  });
+
+  it('accepts a grant that arrives while the last formula is unmounted', async () => {
+    const f = fixture(sum);
+    const events = new EventEmitter();
+
+    f.context.eventEmitter = events;
+    const first = renderFormula(f);
+
+    await waitFor(() => expect(first.result.current?.rawNumeric).toBe(7));
+    act(() => {
+      events.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: f.relatedDoc.guid });
+    });
+    first.unmount();
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_RESTORED)).toBe(1);
+    events.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: f.relatedDoc.guid });
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_RESTORED)).toBe(0);
+    const reopened = renderFormula(f);
+
+    await waitFor(() => expect(reopened.result.current?.rawNumeric).toBe(7));
+    reopened.unmount();
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_RESTORED)).toBe(0);
   });
 
   it('rechecks the target after a role change without exposing a cached row during validation', async () => {
     const f = fixture(sum);
     const events = new EventEmitter();
-    const loadMeta = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ view_id: f.relatedDoc.guid });
+    const loadMeta = jest.fn().mockResolvedValue(null);
 
     f.context.eventEmitter = events;
     f.context.loadViewMeta = loadMeta;
-    const { result } = renderFormula(f);
+    const { result, unmount } = renderFormula(f);
 
     await waitFor(() => expect(result.current?.rawNumeric).toBe(7));
     const notify = () => events.emit(APP_EVENTS.PERMISSION_CHANGED, { objectId: 'parent', reason: 2 });
@@ -1176,10 +1317,17 @@ describe('live related property formulas', () => {
     expect(result.current?.data).toBe('');
     expect(loadMeta).toHaveBeenCalledWith(f.relatedDoc.guid, undefined, { metadataOnly: true, authoritative: true });
     expect(f.context.createRow).toHaveBeenCalledTimes(1);
+    unmount();
+    const reopened = renderFormula(f);
+
+    await waitFor(() => expect(loadMeta).toHaveBeenCalledTimes(2));
+    expect(reopened.result.current?.data).toBe('');
+    expect(f.context.createRow).toHaveBeenCalledTimes(1);
+    loadMeta.mockResolvedValue({ view_id: f.relatedDoc.guid });
     act(() => {
       notify();
     });
-    await waitFor(() => expect(result.current?.rawNumeric).toBe(7));
+    await waitFor(() => expect(reopened.result.current?.rawNumeric).toBe(7));
   });
 
   it('resolves the same inputs before permanently converting a related formula', async () => {

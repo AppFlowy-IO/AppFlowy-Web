@@ -2,7 +2,7 @@ import { FieldType } from '@/application/database-yjs/database.type';
 import { YDatabaseField, YDatabaseRow } from '@/application/types';
 
 import { FormulaEvaluationBudget } from './budget';
-import { readFieldFormulaValue, ReadFieldValueContext } from './cell-values';
+import { PENDING, readFieldFormulaValue, ReadFieldValueContext } from './cell-values';
 import { compileFormula } from './compile';
 import { FormulaError, SourcePosition } from './errors';
 import { evaluateFormula } from './evaluator';
@@ -25,9 +25,6 @@ export interface EvaluateFormulaCellOptions extends ReadFieldValueContext {
   /** Formula fields already on the evaluation stack (cycle guard). */
   visiting?: ReadonlySet<string>;
 }
-
-/** Only waits for values actually read, so a skipped if() branch cannot block a result. */
-const PENDING = Symbol('pending related value');
 
 /** Per top-level evaluation, shared by nested formulas and all related rows. */
 class EvaluationSession {
@@ -267,6 +264,7 @@ function readRelatedProperty(
     const result = options.getRelatedRollupValue?.(databaseId, targetId, id);
 
     if (result === undefined) throw PENDING;
+    if (result.error) throw new FormulaError(result.error, position);
     return result;
   };
 

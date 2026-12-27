@@ -23,6 +23,7 @@ function website(linked = true) {
     { id: 'name', name: 'Name', type: FieldType.RichText },
     { id: 'checked', name: 'Done', type: FieldType.Checkbox },
     { id: 'duration', name: 'Hours', type: FieldType.Number },
+    { id: 'sub', name: 'Subtasks', type: FieldType.Relation, typeOption: { database_id: 'subtasks-db' } },
   ]);
   const taskDoc = tasks.context.databaseDoc;
   const database = taskDoc.getMap(E.data_section).get(E.database) as YDatabase;
@@ -118,6 +119,80 @@ describe('formulas that read related rows in the editor', () => {
     expect(preview()).toBe('Loading…');
     act(() => Y.applyUpdate(shell, Y.encodeStateAsUpdate(build)));
     await waitFor(() => expect(preview()).toBe('28'));
+  });
+
+  it('validates and saves against the linked schema while the preview is still fetching rows', async () => {
+    const { open, projects, tasks } = website();
+    const load = projects.context.createRow!;
+    const key = getRowKey(tasks.context.databaseDoc.guid, 'build');
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+
+    projects.context.createRow = async (id) => {
+      if (id === key) await pending;
+
+      return load(id);
+    };
+
+    open();
+    await waitFor(() => expect(editorType()).toContain('number'));
+    expect(doneDisabled()).toBe(false);
+    expect(preview()).toBe('Loading…');
+
+    await setFormulaSource('prop("Tasks").map(current.prop("Missing"))');
+    await waitFor(() =>
+      expect(screen.getByTestId('formula-editor-error').textContent).toContain('Unknown property "Missing"')
+    );
+    expect(doneDisabled()).toBe(true);
+    await setFormulaSource('prop("Tasks").map(current.prop("Hours")).sum()');
+    await waitFor(() => expect(doneDisabled()).toBe(false));
+    expect(preview()).toBe('Loading…');
+    clickDone();
+    expect(projects.saved('formula')).toBe('prop("tasks").map(current.prop("Hours")).sum()');
+    finish();
+    await waitFor(() => expect(preview()).toBe('34'));
+  });
+
+  it('keeps the loaded rows and schema when editing only the calculation', async () => {
+    const { open, projects } = website();
+    const loadView = jest.spyOn(projects.context, 'loadView');
+    const createRow = jest.spyOn(projects.context, 'createRow');
+
+    open();
+    await waitFor(() => expect(preview()).toBe('28'));
+    loadView.mockClear();
+    createRow.mockClear();
+    const source = formulaSource();
+
+    await setFormulaSource(source + ' +');
+    expect(doneDisabled()).toBe(true);
+    await setFormulaSource(source + ' + 1');
+    expect(preview()).toBe('29');
+    expect(doneDisabled()).toBe(false);
+    await setFormulaSource(source + ' + 12');
+    expect(preview()).toBe('40');
+    expect(loadView).not.toHaveBeenCalled();
+    expect(createRow).not.toHaveBeenCalled();
+  });
+
+  it('loads a new nested schema even when the same top-level properties are referenced', async () => {
+    const { open, projects, tasks } = website(false);
+    const subtasks = formulaEditorFixture([{ id: 'minutes', name: 'Minutes', type: FieldType.Number }]);
+    const subDoc = subtasks.context.databaseDoc;
+    const database = subDoc.getMap(E.data_section).get(E.database) as YDatabase;
+
+    database.set(K.id, 'subtasks-db');
+    projects.context.getViewIdFromDatabaseId = async (id) => id;
+    projects.context.loadView = async (id) => (id === 'subtasks-db' ? subDoc : tasks.context.databaseDoc);
+    open();
+    await flushFormulaEditor();
+    await setFormulaSource('prop("Tasks").map(current.prop("Subtasks").length())');
+    await waitFor(() => expect(editorType()).toContain('list<number>'));
+    await setFormulaSource('prop("Tasks").map(current.prop("Subtasks").map(current.prop("Minutes")))');
+    await waitFor(() => expect(editorType()).toContain('list<list<number>>'));
+    expect(doneDisabled()).toBe(false);
   });
 
   it('previews a Desktop expression and keeps related names on save and reopen', async () => {

@@ -10,9 +10,31 @@ import dayjs from 'dayjs';
 
 export type FormulaScalarType = 'text' | 'number' | 'boolean' | 'date';
 
-/** A page normally has one database. concat() or a conditional can combine several. */
+/** The same database may occur several times along a single relation path. */
 interface PageType {
-  page: string | readonly string[];
+  page: readonly { databaseId: string; path: string }[];
+}
+
+/** JSON-quoted field IDs keep paths unambiguous even for imported IDs containing separators. */
+export function relationPath(parent: string, id: string): string {
+  return parent + JSON.stringify(id);
+}
+
+/**
+ * A referenced formula has its own root. Sharing this root across all callers
+ * bounds paths by the expressions, even for a branching recursive relation.
+ */
+export function formulaScope(databaseId: string, fieldId: string): string {
+  return JSON.stringify([databaseId, fieldId]);
+}
+
+export function scopedPath(scope: string, path: string): string {
+  // A quoted field id starts a relative path, a [database, formula] tuple an absolute one.
+  return path.startsWith('[') ? path : scope + path;
+}
+
+export function pageOf(databaseId: string, path = ''): FormulaType {
+  return { page: [{ databaseId, path }] };
 }
 
 /** Static type of an expression. `empty` unifies with anything; `any` is unknown. */
@@ -110,8 +132,10 @@ export function unifyTypes(a: FormulaType, b: FormulaType): FormulaType | null {
   }
 
   if (isPageType(a) && isPageType(b)) {
-    if (a.page === b.page) return a;
-    return { page: [...new Set([a.page, b.page].flat())] };
+    if (a === b) return a;
+    const pages = new Map([...a.page, ...b.page].map((item) => [item.path + JSON.stringify(item.databaseId), item]));
+
+    return { page: [...pages.values()] };
   }
 
   if (isPageType(a) || isPageType(b)) return 'text';
@@ -135,7 +159,7 @@ export function typeOfValue(value: FormulaValue): FormulaType {
     }
 
     case 'page':
-      return { page: value.databaseId };
+      return pageOf(value.databaseId);
     default:
       return value.type;
   }

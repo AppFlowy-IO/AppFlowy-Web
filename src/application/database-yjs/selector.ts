@@ -5283,7 +5283,7 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
     const schema = readFormulaSchema(fields);
     const loaders = { loadView, createRow, getViewIdFromDatabaseId, workspaceId };
 
-    return (rowId: string, row: YDatabaseRow): number | string => {
+    return (rowId: string, row: YDatabaseRow): number | string | undefined => {
       const result = evaluateFormulaCell({
         ...(isHistory
           ? historicalFormulaRowContext(rowId, row, { database, baseDoc: databaseDoc, rows: rowMap })
@@ -5296,7 +5296,9 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
         rowId,
       });
 
-      return result.rawNumeric ?? result.text;
+      // Empty strings are real inputs to Count Empty. An unresolved link
+      // instead makes the whole aggregate unavailable until it settles.
+      return result.pending ? undefined : result.rawNumeric ?? result.text;
     };
   }, [
     isFormula,
@@ -5321,7 +5323,6 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
 }
 
 export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
-  const [cells, setCells] = useState<Map<string, unknown> | null>(null);
   const rowMap = useRowMap();
   const { dataSource } = useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
@@ -5329,10 +5330,15 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
   // A formula column has no stored cell; the footer calculates over its results.
   const rowIds = useMemo(() => rows?.map(({ id }) => id) ?? [], [rows]);
   const evaluateFormula = useFormulaColumnEvaluator(fieldId, { rows: rowMap, rowIds });
+  const [snapshot, setSnapshot] = useState<{
+    cells: Map<string, unknown>;
+    evaluateFormula: typeof evaluateFormula;
+    rows: Row[];
+  }>();
 
   useEffect(() => {
     if (!rows || !rowMap) {
-      setCells(null);
+      setSnapshot(undefined);
       return;
     }
 
@@ -5359,13 +5365,9 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
       };
 
       const observerEvent = () => {
-        setCells((prev) => {
-          const newMap = new Map(prev);
+        const value = getCellValue();
 
-          newMap.set(row.id, getCellValue());
-
-          return newMap;
-        });
+        setSnapshot((prev) => prev && { ...prev, cells: new Map(prev.cells).set(row.id, value) });
       };
 
       nextCells.set(row.id, getCellValue());
@@ -5380,7 +5382,7 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
       });
     });
 
-    setCells(nextCells);
+    setSnapshot({ cells: nextCells, evaluateFormula, rows });
 
     return () => {
       unobserveCells.forEach((unobserverEvent) => {
@@ -5389,9 +5391,21 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
     };
   }, [rows, rowMap, fieldId, field, fieldClock, evaluateFormula, isHistory]);
 
-  return {
-    cells,
-  };
+  const cells = useMemo(() => {
+    if (!snapshot) return null;
+    if (evaluateFormula) {
+      // Never reuse the previous evaluator's values during an access change.
+      if (snapshot.evaluateFormula !== evaluateFormula || snapshot.rows !== rows) return null;
+      if (rows.length && !snapshot.cells.size) return null;
+      for (const value of snapshot.cells.values()) {
+        if (value === undefined) return null;
+      }
+    }
+
+    return snapshot.cells;
+  }, [evaluateFormula, rows, snapshot]);
+
+  return { cells, isFormula: Boolean(evaluateFormula) };
 };
 
 export const useFieldCellsSelector = (fieldId: string) => {

@@ -1,7 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useDatabaseContext } from '@/application/database-yjs/context';
-import { FormulaExternalReferences, ReadFieldValueContext } from '@/application/database-yjs/fields/formula';
+import {
+  FormulaExternalReferences,
+  FormulaFieldSchema,
+  ReadFieldValueContext,
+} from '@/application/database-yjs/fields/formula';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import { useDatabaseDependencyRestoreRevision } from '@/application/database-yjs/restore-dependencies';
 import { inspectRollupCell } from '@/application/database-yjs/rollup/cache';
@@ -12,6 +16,7 @@ import { throwIfAborted } from '@/application/utils/shared-request';
 
 import { rememberFormulaTypes } from './filter';
 import { watchFormulaAccess } from './page-access';
+import { linkedRowChanges, rowChanges } from './page-dependencies';
 import { resolveFormulaPages } from './related-pages';
 
 import type { FormulaRowSources } from './useFormulaRelationTitles';
@@ -34,7 +39,11 @@ const destroyed = new WeakSet<YDoc>();
  * supply a single source, sorts and calculations can also supply detached rows.
  * No rows are needed to resolve the result type for a property menu.
  */
-export function useFormulaPages(references: FormulaExternalReferences, sources: FormulaRowSources = {}): Snapshot {
+export function useFormulaPages(
+  references: FormulaExternalReferences,
+  sources: FormulaRowSources = {},
+  preview = false
+): Snapshot {
   const {
     databaseDoc,
     dataSource,
@@ -92,6 +101,8 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
     const { references, loadView, createRow, getViewIdFromDatabaseId, workspaceId, eventEmitter } = scope;
     const sources = new Set<YDoc>();
     const subscriptions = new Map<YDoc, () => void>();
+    const rowFilters = new Map<YDoc, ReturnType<typeof rowChanges>>();
+    const sourceChanges = rowChanges(new Set(references.relations.map(({ id }) => id)));
     const views = new Map<string, YDoc>();
     const rows = new Map<string, YDoc>();
     const viewIds = new Map<string, string>();
@@ -101,6 +112,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
     let retry: ReturnType<typeof setTimeout> | undefined;
     let backoff = 500;
     let forgetTypes: (() => void) | undefined;
+    let publishSchema = preview;
 
     const refresh = () => {
       if (disposed || scheduled) return;
@@ -119,6 +131,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
       subscriptions.forEach((release, doc) => {
         if (keep.has(doc)) return;
         release();
+        rowFilters.delete(doc);
         subscriptions.delete(doc);
       });
       views.forEach((doc, key) => {
@@ -130,6 +143,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
     };
 
     const reset = () => {
+      publishSchema = preview;
       forgetTypes?.();
       setSnapshot({ scope, value: PENDING });
       viewIds.clear();
@@ -138,6 +152,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
     };
 
     const access = watchFormulaAccess(eventEmitter, reset);
+    const isRowDenied = (_databaseId: string, rowId: string) => access.denied.has(rowId);
     const onDestroy = (doc: YDoc) => {
       destroyed.add(doc);
       reset();
@@ -147,12 +162,23 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
       active = new AbortController();
       const { signal } = active;
       const used = new Set<YDoc>();
-      const observe = (doc: YDoc, metadata = false) => {
+      const filtersBySchema = new Map<FormulaFieldSchema[], ReturnType<typeof rowChanges>>();
+      const observe = (doc: YDoc, metadata = false, matches?: ReturnType<typeof rowChanges>) => {
         throwIfAborted(signal);
+        // A source can itself be a target, or supply an input to a rollup.
+        // In the latter case the rollup owns its own dependency traversal.
+        const previous = rowFilters.get(doc);
+
+        if (!matches) rowFilters.delete(doc);
+        else if (!used.has(doc)) rowFilters.set(doc, matches);
+        else if (previous && previous !== matches) rowFilters.set(doc, (events) => previous(events) || matches(events));
         used.add(doc);
         if (subscriptions.has(doc)) return;
         const release = metadata ? retainRollupSource(scope, doc) : undefined;
-        const unsubscribe = subscribeSharedYjsDeep(doc.getMap(E.data_section), refresh);
+        const unsubscribe = subscribeSharedYjsDeep(doc.getMap(E.data_section), refresh, (events) => {
+          if (metadata && preview) publishSchema = true;
+          return rowFilters.get(doc)?.(events) ?? true;
+        });
 
         doc.on('destroy', onDestroy);
         subscriptions.set(doc, () => {
@@ -162,6 +188,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
         });
       };
 
+      let pending = PENDING;
       const value = { ...EMPTY };
       const usesPeople = () => {
         value.people = true;
@@ -175,7 +202,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
         const inputs: YDatabaseRow[] = [];
 
         for (const doc of sources) {
-          observe(doc);
+          observe(doc, false, sourceChanges);
           const row = doc.getMap(E.data_section).get(E.database_row) as YDatabaseRow | undefined;
 
           if (row) inputs.push(row);
@@ -193,6 +220,26 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
           },
           signal,
           observe,
+          observeRow: (doc, schema, names) => {
+            let matches = filtersBySchema.get(schema);
+
+            if (!matches) {
+              matches = linkedRowChanges(schema, names);
+              filtersBySchema.set(schema, matches);
+            }
+
+            observe(doc, false, matches);
+          },
+          isRowDenied,
+          onSchemasReady: preview
+            ? (getRelatedSchema) => {
+                throwIfAborted(signal);
+                pending = { ...PENDING, context: { ...PENDING.context, getRelatedSchema } };
+                if (!publishSchema) return;
+                publishSchema = false;
+                setSnapshot({ scope, value: pending });
+              }
+            : undefined,
           usesPeople,
           usesClock,
           loadView: async (viewId, sub, awareness, options) => {
@@ -200,7 +247,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
 
             if (!(await access.canRead(viewId, id, scope.loadViewMeta))) return null;
             throwIfAborted(signal);
-            const doc = views.get(id) ?? (await loadView?.(viewId, sub, awareness, options));
+            const doc = views.get(id) ?? (await loadView?.(viewId, sub, awareness, { ...options, signal }));
 
             throwIfAborted(signal);
             if (!doc || destroyed.has(doc)) {
@@ -215,7 +262,6 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
           },
           createRow: createRow
             ? async (key) => {
-                if (access.denied.has(key.split('_rows_')[1])) throw new Error('Related row unavailable');
                 const doc = rows.get(key) ?? (await createRow(key));
 
                 throwIfAborted(signal);
@@ -227,7 +273,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
             : undefined,
           computeRollup: (target) =>
             inspectRollupCell(
-              { ...target, loadSourceDocumentsDirectly: true },
+              { ...target, isRowDenied, loadSourceDocumentsDirectly: true },
               {
                 path: new Set(),
                 now: Date.now(),
@@ -251,7 +297,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
         active?.abort();
         prune(used);
         forgetTypes?.();
-        setSnapshot({ scope, value: PENDING });
+        setSnapshot({ scope, value: pending });
         retry = setTimeout(refresh, backoff);
         backoff = Math.min(30000, backoff * 2);
       }
@@ -275,7 +321,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
       prune(new Set());
       access.dispose();
     };
-  }, [scope]);
+  }, [scope, preview]);
 
   const { rows, rowIds, getCachedRowDocs, subscribeToCachedRowDocChanges } = sources;
 
@@ -294,7 +340,7 @@ export function useFormulaPages(references: FormulaExternalReferences, sources: 
 
     update();
     return subscribeToCachedRowDocChanges?.(update);
-  }, [scope, rows, rowIds, getCachedRowDocs, subscribeToCachedRowDocChanges]);
+  }, [scope, preview, rows, rowIds, getCachedRowDocs, subscribeToCachedRowDocChanges]);
 
   if (!scope) return EMPTY;
   return snapshot?.scope === scope ? snapshot.value : PENDING;
