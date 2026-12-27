@@ -21,7 +21,7 @@ export interface OwnedViewIntent {
   databaseId: string;
   owner: string;
   layout: DatabaseViewLayout;
-  /** A picker copy keeps the authoritative name of its source. */
+  /** A picker copy keeps the authoritative name of its source. Every copy keeps the icon. */
   name?: string;
   recoveryKey: string;
 }
@@ -77,6 +77,7 @@ export async function createOwnedDefaultDatabaseView(deps: DatabaseViewDocDeps, 
       workspaceId, databaseDoc: deps.databaseDoc, databaseId: intent.databaseId,
       parentViewId: parent.view_id, sourceViewId: intent.sourceViewId,
       layout: intent.layout, name: intent.name ?? current.name,
+      icon: intent.sourceViewId === current.view_id ? current.icon : null,
       embedded: isDatabaseContainer(parent) ? isEmbeddedView(parent) : isInDocument,
       dashboardOwner: intent.owner, recoveryKey: intent.recoveryKey, assertCurrent,
       activate: async (_viewId, ownedResponsesId) => {
