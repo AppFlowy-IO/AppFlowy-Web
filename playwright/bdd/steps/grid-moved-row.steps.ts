@@ -1,8 +1,18 @@
 import { expect, type JSHandle, type Page } from '@playwright/test';
 import { createBdd, type DataTable } from 'playwright-bdd';
 
+import { insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
 import { addFieldWithType, loginAndCreateGrid } from '../../support/field-type-helpers';
+import {
+  addFilterByFieldName,
+  changeFilterCondition,
+  deleteFilter,
+  NumberFilterCondition,
+} from '../../support/filter-test-helpers';
 import { ensureRowCount, seedColumn } from '../../support/formula-test-helpers';
+import { getActiveRowIds } from '../../support/gallery-test-helpers';
+import { currentViewIdFromUrl } from '../../support/page-utils';
+import { appendRowToCurrentDatabaseDirect, waitForDatabaseTestContext } from '../../support/relation-test-helpers';
 import { DatabaseGridSelectors, FieldType } from '../../support/selectors';
 import { addSortByFieldName, closeSortMenu } from '../../support/sort-test-helpers';
 import { generateRandomEmail } from '../../support/test-config';
@@ -74,6 +84,18 @@ async function openSearch(page: Page) {
   if (!(await searchField(page).isVisible())) await page.getByTestId('database-actions-search').click();
 }
 
+/** Gives the rows the numbers from `first` up, and sorts by them. */
+async function sortByNumbers(page: Page, rowCount: number, first: number) {
+  await seedColumn(
+    page,
+    stateOf(page).numberId,
+    'Number',
+    Array.from({ length: rowCount }, (_, index) => String(index + first))
+  );
+  await addSortByFieldName(page, 'Number');
+  await closeSortMenu(page);
+}
+
 /** Firefox scrolls by one window at most each time. */
 async function scrollUntil(page: Page, by: number, isThere: () => Promise<void>) {
   await page.mouse.move(700, 300);
@@ -95,14 +117,26 @@ Given(
     // Tall enough to render every row while they are filled.
     await page.setViewportSize({ width: 1440, height: 1800 });
     await ensureRowCount(page, rowCount);
-    await seedColumn(
-      page,
-      numberId,
-      'Number',
-      Array.from({ length: rowCount }, (_, index) => String(index + first))
-    );
-    await addSortByFieldName(page, 'Number');
-    await closeSortMenu(page);
+    await sortByNumbers(page, rowCount, first);
+  }
+);
+
+Given(
+  'it has an embedded grid of {int} rows sorted by their numbers from {int} up',
+  SET,
+  async ({ page }, rowCount: number, first: number) => {
+    await insertInlineGridViaSlash(page, currentViewIdFromUrl(page));
+    await waitForDatabaseTestContext(page);
+    const numberId = await addFieldWithType(page, FieldType.Number);
+    const nextId = await addFieldWithType(page, FieldType.RichText);
+
+    states.set(page, { numberId, nextId, covered: 0, moved: '' });
+    // A row that is added with the button would raise the number of rows that the grid shows.
+    for (let count = (await getActiveRowIds(page)).length; count < rowCount; count++) {
+      await appendRowToCurrentDatabaseDirect(page, `Row ${count + 1}`);
+    }
+
+    await sortByNumbers(page, rowCount, first);
   }
 );
 
@@ -125,6 +159,12 @@ Given('the window has room for the first rows only', SET, async ({ page }) => {
 
 Given('a second Number column', SET, async ({ page }) => {
   stateOf(page).secondNumberId = await addFieldWithType(page, FieldType.Number);
+});
+
+Given('a filter shows only the rows without a number', SET, async ({ page }) => {
+  await addFilterByFieldName(page, 'Number');
+  await changeFilterCondition(page, NumberFilterCondition.NumberIsEmpty);
+  await page.keyboard.press('Escape');
 });
 
 Given('the rows have texts of up to {int} lines', SET, async ({ page }, highest: number) => {
@@ -172,6 +212,33 @@ When('I press ArrowUp', SET, async ({ page }) => {
 When('I type {string} and press Enter', SET, async ({ page }, text: string) => {
   await page.keyboard.type(text);
   await page.keyboard.press('Enter');
+});
+
+When(
+  'I type {string} next to the first number, and the row gets the number {int} meanwhile',
+  SET,
+  async ({ page }, text: string, number: number) => {
+    const { numberId, nextId } = stateOf(page);
+
+    await cellsOf(page, nextId).first().click();
+    await openInput(page).fill(text);
+    await seedColumn(page, numberId, 'Number', [String(number)]);
+  }
+);
+
+When('I delete the filter', SET, async ({ page }) => {
+  await deleteFilter(page);
+});
+
+When('I open the text next to the number {int}', SET, async ({ page }, number: number) => {
+  await cellNextTo(page, number).click({ position: { x: 20, y: 10 } });
+  await expect(openText(page)).toBeFocused();
+});
+
+When('I open the number {int}', SET, async ({ page }, number: number) => {
+  await scroller(page).evaluate((element) => element.scrollTo({ top: 0 }));
+  await numberCell(page, number).click();
+  await expect(openInput(page)).toBeFocused();
 });
 
 When(
@@ -376,6 +443,46 @@ Then(
     }
   }
 );
+
+Then('the grid has {int} rows', SET, async ({ page }, count: number) => {
+  await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(count);
+});
+
+Then('the number {float} is in the last row, above {string}', SET, async ({ page }, number: number, text: string) => {
+  await expect(cellsOf(page, stateOf(page).numberId).last()).toHaveText(String(number));
+  await expect(page.getByTestId('grid-load-more-row')).toHaveText(text);
+});
+
+Then('I see the cursor at the end of the text', SET, async ({ page }) => {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const cursor = window.getSelection()?.getRangeAt(0).getBoundingClientRect();
+
+        return Boolean(cursor?.height && cursor.top > 0 && cursor.bottom < window.innerHeight);
+      })
+    )
+    .toBe(true);
+});
+
+Then('the grid stays where I scroll it when the open cell comes back', SET, async ({ page }) => {
+  const jump = await scroller(page).evaluate(async (element) => {
+    let top = element.scrollTop;
+    const isOpen = () => Boolean(element.querySelector('[data-active-cell]'));
+    const scrollBy = async (distance: number) => {
+      top += distance;
+      element.scrollTo({ top });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+
+    while (isOpen()) await scrollBy(400);
+    while (!isOpen()) await scrollBy(-50);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return Math.abs(element.scrollTop - top);
+  });
+
+  expect(jump).toBeLessThan(50);
+});
 
 Then('no row matches the search', SET, async ({ page }) => {
   await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(0);

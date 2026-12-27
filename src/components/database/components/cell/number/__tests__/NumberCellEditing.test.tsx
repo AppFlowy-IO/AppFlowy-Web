@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
+import * as Y from 'yjs';
 
+import { DatabaseContext, type DatabaseContextState } from '@/application/database-yjs/context';
+import { FieldType } from '@/application/database-yjs/database.type';
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
+import { YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import NumberCellEditing from '@/components/database/components/cell/number/NumberCellEditing';
 
@@ -161,6 +165,113 @@ describe('NumberCellEditing', () => {
       expect(notify.error).toHaveBeenCalledTimes(1);
       // Only Enter stays, so that the input can be corrected.
       expect(onExit).toHaveBeenCalledTimes(action === 'Enter' ? 0 : 1);
+    });
+  });
+
+  describe('when its row leaves the grid', () => {
+    const onExit = jest.fn();
+    const type = (value: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+    const press = (key: string, keyCode: number) =>
+      fireEvent.keyDown(screen.getByRole('textbox'), { key, keyCode, which: keyCode });
+
+    it('saves the number that is being typed', () => {
+      const { unmount } = render(<NumberCellEditing defaultValue='1' fieldId='number' onExit={onExit} rowId='row' />);
+
+      type('2.50');
+      expect(updateCell).not.toHaveBeenCalled();
+      unmount();
+      expect(updateCell).toHaveBeenCalledTimes(1);
+      expect(updateCell).toHaveBeenCalledWith('2.5');
+      // The row can come back, and its cell is still the open one.
+      expect(onExit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['nothing was typed', () => undefined],
+      ['the number is the same again', () => ['12', '1'].forEach(type)],
+    ])('writes nothing if %s', (_, edit) => {
+      const { unmount } = render(<NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />);
+
+      edit();
+      unmount();
+      expect(updateCell).not.toHaveBeenCalled();
+      expect(notify.error).not.toHaveBeenCalled();
+    });
+
+    it('leaves a number alone that has changed elsewhere', () => {
+      const { rerender, unmount } = render(<NumberCellEditing defaultValue='49' fieldId='number' rowId='row' />);
+
+      rerender(<NumberCellEditing defaultValue='50' fieldId='number' rowId='row' />);
+      unmount();
+      expect(updateCell).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Enter', 13],
+      ['Escape', 27],
+    ])('does not save again what %s has saved', (key, keyCode) => {
+      const { unmount } = render(<NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />);
+
+      type('7');
+      press(key, keyCode);
+      unmount();
+      expect(updateCell).toHaveBeenCalledTimes(1);
+    });
+
+    it('explains once that an invalid input is not saved', () => {
+      const { unmount } = render(<NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />);
+
+      type('1/2');
+      press('Escape', 27);
+      unmount();
+      expect(notify.error).toHaveBeenCalledTimes(1);
+
+      const other = render(<NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />);
+
+      type('1/2');
+      other.unmount();
+      expect(notify.error).toHaveBeenCalledTimes(2);
+      expect(updateCell).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing when React mounts it twice in development', () => {
+      const { unmount } = render(
+        <StrictMode>
+          <NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />
+        </StrictMode>
+      );
+
+      expect(updateCell).not.toHaveBeenCalled();
+      type('7');
+      unmount();
+      expect(updateCell).toHaveBeenCalledTimes(1);
+      expect(updateCell).toHaveBeenCalledWith('7');
+    });
+
+    it.each([
+      ['gets another type', (fields: Y.Map<Y.Map<unknown>>) => fields.get('number')?.set(YjsDatabaseKey.type, FieldType.Checkbox)],
+      ['is deleted', (fields: Y.Map<Y.Map<unknown>>) => fields.delete('number')],
+    ])('drops the number if the property %s', (_, change) => {
+      const databaseDoc = new Y.Doc();
+      const database = new Y.Map();
+      const fields = new Y.Map<Y.Map<unknown>>();
+      const field = new Y.Map();
+
+      databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
+      database.set(YjsDatabaseKey.fields, fields);
+      fields.set('number', field);
+      field.set(YjsDatabaseKey.type, FieldType.Number);
+
+      const { unmount } = render(
+        <DatabaseContext.Provider value={{ databaseDoc } as unknown as DatabaseContextState}>
+          <NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />
+        </DatabaseContext.Provider>
+      );
+
+      type('7');
+      change(fields);
+      unmount();
+      expect(updateCell).not.toHaveBeenCalled();
     });
   });
 });
