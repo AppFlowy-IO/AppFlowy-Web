@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
+import { usePublishContext } from '@/application/publish';
 import { UIVariant, View } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
@@ -42,6 +43,7 @@ function BreadcrumbItem({
   }, [disableClick, extra?.is_space, is_published, variant]);
 
   const [search] = useSearchParams();
+  const publishedViewId = usePublishContext()?.viewMeta?.view_id;
 
   return (
     <div
@@ -49,7 +51,9 @@ function BreadcrumbItem({
       className={className}
       onClick={async () => {
         if (disableClick || extra?.is_space || (!is_published && variant === 'publish')) return;
-        const subviewId = search.get('v');
+        // Keep the tab when returning from a row to its database. Ancestors have their own routes.
+        const isPublishedAncestor = variant === UIVariant.Publish && view_id !== publishedViewId;
+        const subviewId = isPublishedAncestor ? null : search.get('v');
 
         try {
           await toView?.(subviewId || view_id);

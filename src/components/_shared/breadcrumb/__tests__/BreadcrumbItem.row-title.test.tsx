@@ -14,7 +14,9 @@ import { EditorContext, EditorContextState } from '@/components/editor/EditorCon
 
 import BreadcrumbItem from '../BreadcrumbItem';
 
-jest.mock('@/application/publish/context', () => ({ usePublishContext: () => null }));
+const mockPublishContext = jest.fn();
+
+jest.mock('@/application/publish/context', () => ({ usePublishContext: () => mockPublishContext() }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: () => 'Untitled' }),
 }));
@@ -92,6 +94,40 @@ function fixture(name = 'Stale view title') {
 
   return { block, tree, cell, crumb, databaseDoc, rowDoc, loadView, registerSyncContext, scheduleDeferredCleanup };
 }
+
+describe('breadcrumb navigation with a selected database tab', () => {
+  afterEach(() => mockPublishContext.mockReset());
+
+  it.each([
+    [UIVariant.Publish, 'parent', 'parent'],
+    [UIVariant.Publish, 'database', 'board'],
+    [UIVariant.App, 'database', 'board'],
+  ] as const)('opens the right target for the %s breadcrumb %s', (variant, viewId, target) => {
+    const toView = jest.fn();
+    const crumb: View = {
+      view_id: viewId,
+      name: 'Destination',
+      layout: viewId === 'database' ? ViewLayout.Grid : ViewLayout.Document,
+      is_published: true,
+      is_private: false,
+      children: [],
+      icon: null,
+      extra: null,
+    };
+
+    if (variant === UIVariant.Publish) {
+      mockPublishContext.mockReturnValue({ viewMeta: { view_id: 'database' } });
+    }
+    render(
+      <MemoryRouter initialEntries={['/public/database?v=board&r=row']}>
+        <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByText('Destination'));
+    expect(toView).toHaveBeenCalledWith(target);
+  });
+});
 
 describe('row ancestor breadcrumb', () => {
   beforeEach(() => jest.clearAllMocks());
