@@ -2,16 +2,22 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner';
 
 import { ViewLayout } from '@/application/types';
-import { importCsvFilesAsDatabases, importDocumentFiles, importHtmlFiles } from '@/components/app/import/import-service';
+import {
+  importCsvFilesAsDatabases,
+  importDocumentFiles,
+  importHtmlFiles,
+  populateDocumentWithTextFile,
+} from '@/components/app/import/import-service';
 import ImportDialog from '@/components/app/import/ImportDialog';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
 
 const toView = jest.fn();
 const addPage = jest.fn();
+const deletePage = jest.fn();
 
 jest.mock('@/components/app/app.hooks', () => ({
-  useAppOperations: () => ({ addPage }),
+  useAppOperations: () => ({ addPage, deletePage }),
   useCurrentWorkspaceId: () => 'workspace-1',
   useOpenPageModal: () => jest.fn(),
   useToView: () => toView,
@@ -123,10 +129,24 @@ describe('ImportDialog document file tiles', () => {
       signal: expect.any(AbortSignal),
       onFileStart: expect.any(Function),
       createPage: expect.any(Function),
+      removePage: deletePage,
     });
     await importHtml.mock.calls[0][0].createPage('article');
     expect(addPage).toHaveBeenCalledWith('parent-1', expect.objectContaining({ name: 'article', layout: ViewLayout.Document }));
     expect(toView).toHaveBeenCalledWith('html-view');
+  });
+
+  it('removes the new page and says why when a Markdown file cannot be saved', async () => {
+    addPage.mockResolvedValue({ view_id: 'markdown-view' });
+    deletePage.mockRejectedValue(new Error('Offline'));
+    jest.mocked(populateDocumentWithTextFile).mockRejectedValue(new Error('Connection lost'));
+    renderDialog();
+
+    pick('import-markdown-input', [new File(['# Notes'], 'notes.md')]);
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Connection lost'));
+    expect(deletePage).toHaveBeenCalledTimes(1);
+    expect(deletePage).toHaveBeenCalledWith('markdown-view');
   });
 
   it('shows every converter warning for a Word document in one notification', async () => {

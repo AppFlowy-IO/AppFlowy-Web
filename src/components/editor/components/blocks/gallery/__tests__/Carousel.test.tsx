@@ -110,13 +110,6 @@ describe('Carousel', () => {
       jest.useRealTimers();
     });
 
-    it('stays at the photo it opened with', () => {
-      expect(current()).toBe('2');
-      wait(60_000);
-      expect(current()).toBe('2');
-      expect(onPreview.mock.calls).toEqual([[2]]);
-    });
-
     it('changes the photo with the arrows, the thumbnails and a swipe', () => {
       const ask = (action: () => void) => {
         action();

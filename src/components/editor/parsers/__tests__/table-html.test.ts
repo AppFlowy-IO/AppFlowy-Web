@@ -59,6 +59,13 @@ describe('HTML tables with cells across columns', () => {
     ]);
   });
 
+  it('shows every column of an imported table whose title row is shorter', () => {
+    const html = row('Team') + row('Ann', 'Done');
+
+    expect(readTable(html)).toEqual([['Team', ''], ['Ann', 'Done']]);
+    expect(readTable(html, { onTableLimit: jest.fn() })).toEqual([['Team'], ['Ann', 'Done']]);
+  });
+
   it('adds no columns for an empty cell that claims thousands of them at the end of every row', () => {
     const line = (...cells: string[]) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join('')}<td colspan="16382"></td></tr>`;
 
@@ -70,6 +77,10 @@ describe('HTML tables with cells across columns', () => {
 });
 
 describe('large HTML tables', () => {
+  const days = Array.from({ length: 365 }, (_, index) => `Day ${index + 1}`);
+  const people = (count: number) => Array.from({ length: count }, (_, index) => `<tr><td>Person ${index}</td>`
+    + `<td colspan="${199 + index}"></td><td colspan="5">Holiday</td><td colspan="${161 - index}"></td></tr>`);
+
   it('refuses a table over the limit only where somebody hears about it', () => {
     const onTableLimit = jest.fn();
     const html = `<p>Before</p><table>${rows(1001)}</table>`;
@@ -93,18 +104,41 @@ describe('large HTML tables', () => {
     expect(table?.[1000]).toEqual(['Name 999', 'Role 999']);
   });
 
-  it('keeps the values of a timetable that counts minutes in columns, without a column for every minute', () => {
-    const channel = (name: string) =>
-      `<tr><td>${name}</td><td colspan="700">Morning</td><td colspan="740">Evening</td></tr>`;
+  it('keeps the holidays of a planner under their days', () => {
+    const [header, ...lines] = readTable(row('Name', ...days) + people(28).join(''))!;
+
+    expect(lines.map((line) => header[line.findIndex((cell) => cell.startsWith('Holiday'))]))
+      .toEqual(lines.map((_, index) => `Day ${200 + index}`));
+  });
+
+  it('keeps the shows of a timetable under their hours, without a column for every minute', () => {
+    const timetable = '<tr><td colspan="1441">Monday</td></tr>'
+      + '<tr><td></td><td colspan="720">AM</td><td colspan="720">PM</td></tr>'
+      + '<tr><td>News</td><td colspan="700">Morning</td><td colspan="740">Evening</td></tr>'
+      + '<tr><td>Sports</td><td colspan="1440">Football</td></tr>';
     const onTableLimit = jest.fn();
 
-    expect(readTable(channel('News') + channel('Sports'))).toEqual([
-      ['News', 'Morning', 'Evening'],
-      ['Sports', 'Morning', 'Evening'],
+    expect(readTable(timetable)).toEqual([
+      ['Monday [1x4]', '~', '~', '~'],
+      ['', 'AM [1x2]', '~', 'PM'],
+      ['News', 'Morning', 'Evening [1x2]', '~'],
+      ['Sports', 'Football [1x3]', '~', '~'],
     ]);
     // Pasted, it is too wide. Its evenings must not shrink until it fits.
-    expect(readTable(channel('News') + channel('Sports'), { onTableLimit })).toBeUndefined();
+    expect(readTable(timetable, { onTableLimit })).toBeUndefined();
     expect(onTableLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when a table is too large for its merged cells, and still shows every value', () => {
+    const onTableFlattened = jest.fn();
+    const html = `<tr><td colspan="366">2027</td></tr>${row('Name', ...days)}${people(70).join('')}`;
+    const [title, header, ...lines] = readTable(html, { onTableFlattened })!;
+
+    expect(onTableFlattened).toHaveBeenCalledTimes(1);
+    expect(title).toEqual(['2027', ...days.map(() => '')]);
+    expect(header).toEqual(['Name', ...days]);
+    // Blank cells after the last value would make the table as large as before.
+    expect(lines).toEqual(lines.map((_, index) => [`Person ${index}`, '', 'Holiday', '']));
   });
 });
 
