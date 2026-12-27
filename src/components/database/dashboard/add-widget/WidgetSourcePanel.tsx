@@ -28,14 +28,15 @@ function DatabaseSearchField({ query, onChange, onPickFirst, listRef }: Database
   const { t } = useTranslation();
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // The input method needs these keys while a word is being composed.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       movePickerFocus(listRef.current, null, 1);
       return;
     }
 
-    // Enter also confirms a word that is being composed.
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing || !onPickFirst) return;
+    if (event.key !== 'Enter' || !onPickFirst) return;
     event.preventDefault();
     onPickFirst();
   };

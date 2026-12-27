@@ -217,16 +217,24 @@ describe('WidgetSourcePanel: a pick', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('picks nothing with Enter if nothing matches or a word is being composed', () => {
+  it('picks nothing with Enter if nothing matches', () => {
     const { onClose } = renderPanel();
-    const composing = createEvent.keyDown(search(), { key: 'Enter' });
 
-    Object.defineProperty(composing, 'isComposing', { value: true });
-    fireEvent(search(), composing);
     type('nothing like this');
     fireEvent.keyDown(search(), { key: 'Enter' });
     expect(mockSelectDatabase).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each(['Enter', 'ArrowDown'])('leaves %s to the input method while a word is being composed', (key) => {
+    renderPanel();
+    const composing = createEvent.keyDown(search(), { key });
+
+    Object.defineProperty(composing, 'isComposing', { value: true });
+    fireEvent(search(), composing);
+    expect(composing.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(search());
+    expect(mockSelectDatabase).not.toHaveBeenCalled();
   });
 
   it('moves with the arrow keys from the search into the list and around it', () => {
