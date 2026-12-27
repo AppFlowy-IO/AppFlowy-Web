@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { BOARD_COLUMN_BASE_COLORS } from '@/application/database-yjs/board-column-color';
 import { ShownRule } from '@/application/database-yjs/conditional-color/settings-store';
 import { SelectOptionColor } from '@/application/database-yjs/fields';
-import { ReactComponent as PaletteIcon } from '@/assets/icons/palette.svg';
+import { ReactComponent as ConditionalColorIcon } from '@/assets/icons/conditional_color.svg';
 import { ColorTile, ColorTileIcon } from '@/components/_shared/color-picker';
 import { SelectOptionColorMap } from '@/components/database/components/cell/cell.const';
 import type { Translate } from '@/components/database/components/filters/filter-conditions';
@@ -80,7 +80,7 @@ export function RuleColorIcon({ rule: { color, matches_option: isMatching } }: {
           role='img'
         >
           {isMatching ? (
-            <PaletteIcon aria-hidden='true' className='text-icon-secondary' />
+            <ConditionalColorIcon aria-hidden='true' className='text-icon-secondary' />
           ) : (
             <ColorTileIcon value={swatch(color)} />
           )}

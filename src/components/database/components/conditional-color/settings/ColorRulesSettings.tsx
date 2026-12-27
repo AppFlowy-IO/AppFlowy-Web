@@ -13,7 +13,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as ChevronIcon } from '@/assets/icons/alt_arrow_right.svg';
-import { ReactComponent as PaletteIcon } from '@/assets/icons/palette.svg';
+import { ReactComponent as ConditionalColorIcon } from '@/assets/icons/conditional_color.svg';
 import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { useSubmenuPointerGuard } from '@/components/_shared/hooks/useSubmenuPointerGuard';
 import { MobileSheet } from '@/components/_shared/mobile-drawer';
@@ -151,7 +151,7 @@ function ColorRulesSubmenu() {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger data-testid='color-rules-trigger' onPointerLeave={onTriggerPointerLeave}>
-        <PaletteIcon aria-hidden='true' />
+        <ConditionalColorIcon aria-hidden='true' />
         {t('grid.conditionalColor.name')}
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
@@ -182,7 +182,7 @@ export function ColorRulesSettings() {
 
   return (
     <DropdownMenuItem data-testid='color-rules-trigger' onSelect={openSheet}>
-      <PaletteIcon aria-hidden='true' />
+      <ConditionalColorIcon aria-hidden='true' />
       {t('grid.conditionalColor.name')}
       <ChevronIcon aria-hidden='true' className='ml-auto text-icon-tertiary' />
     </DropdownMenuItem>
