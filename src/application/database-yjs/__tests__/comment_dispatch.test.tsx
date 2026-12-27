@@ -7,7 +7,13 @@ import { addComment, getRowComments } from '@/application/database-yjs/row_comme
 import { RowService } from '@/application/services/domains';
 import { YDoc } from '@/application/types';
 
-jest.mock('@/application/database-yjs/context', () => ({ useDatabaseContext: jest.fn(), useRowMap: jest.fn() }));
+import { databaseWithViews } from './database-documents';
+
+jest.mock('@/application/database-yjs/context', () => {
+  const useDatabaseContext = jest.fn();
+
+  return { useDatabaseContext, useDatabaseContextOptional: useDatabaseContext, useRowMap: jest.fn() };
+});
 jest.mock('@/application/services/domains', () => ({ RowService: { notifyComment: jest.fn() } }));
 jest.mock('@/utils/log', () => ({ Log: { warn: jest.fn() } }));
 
@@ -48,6 +54,22 @@ describe('row comment notifications', () => {
       })
     );
     expect(getRowComments(rowDoc)).toHaveLength(2);
+  });
+
+  it('names a tab of the database when the comment is written in the widget of a dashboard', () => {
+    const rowDoc = new Y.Doc() as YDoc;
+
+    (useDatabaseContext as jest.Mock).mockReturnValue({
+      workspaceId: 'workspace',
+      activeViewId: 'widget-view',
+      databasePageId: 'widget-view',
+      databaseDoc: databaseWithViews({ 'widget-view': { dashboard_owner: 'dashboard' }, 'feed-view': {} }),
+    });
+    (useRowMap as jest.Mock).mockReturnValue({ row: rowDoc });
+    const { result } = renderHook(() => useAddCommentDispatch('row'));
+
+    act(() => void result.current(`Hello @[Person](${other})`, author));
+    expect(RowService.notifyComment).toHaveBeenCalledWith('workspace', 'feed-view', 'row', expect.anything());
   });
 
   it('keeps a saved comment when notification delivery fails and never notifies for an unhydrated row', async () => {

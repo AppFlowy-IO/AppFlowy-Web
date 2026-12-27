@@ -253,6 +253,8 @@ export class DraftDatabase {
       ...intent,
       databaseDoc: source.doc,
       sourceViewId: source.viewId,
+      // The intent names a view of the draft, the page of the row names the view of the source.
+      pageViewId: undefined,
       assertCurrent: () => {
         intent.assertCurrent();
         source.assertCurrent();

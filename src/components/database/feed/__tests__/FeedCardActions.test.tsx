@@ -4,6 +4,7 @@ import { useDatabaseContext, useToggleRowReactionDispatch } from '@/application/
 import { useDuplicateRowDispatch } from '@/application/database-yjs/dispatch';
 import { UIVariant } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
+import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
 import { copyTextToClipboard } from '@/utils/copy';
 
 import { FeedCardActions } from '../FeedCardActions';
@@ -133,6 +134,23 @@ describe('FeedCardActions', () => {
 
     expect(copyTextToClipboard).toHaveBeenCalledWith(`${window.location.origin}/app/ws-1/page-1?v=view-feed&r=row-1`);
     expect(notify.success).toHaveBeenCalledWith('shareAction.copyLinkSuccess');
+  });
+
+  it('copies the link of a tab when the card is in the widget of a dashboard', async () => {
+    mockUseDatabaseContext.mockReturnValue({
+      ...databaseContext,
+      activeViewId: WIDGET_VIEW_ID,
+      databasePageId: WIDGET_VIEW_ID,
+    });
+    render(
+      <DashboardWidgetContext tabId='view-feed'>
+        <FeedCardActions editable rowId='row-1' />
+      </DashboardWidgetContext>
+    );
+
+    fireEvent.keyDown(screen.getByTestId('feed-card-more-row-1'), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByTestId('feed-row-copy-link'));
+    expect(copyTextToClipboard).toHaveBeenCalledWith(`${window.location.origin}/app/ws-1/view-feed?v=view-feed&r=row-1`);
   });
 
   it('omits Copy link where a row has no shareable address', async () => {

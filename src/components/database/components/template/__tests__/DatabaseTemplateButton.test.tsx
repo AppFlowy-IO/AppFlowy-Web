@@ -126,6 +126,12 @@ jest.mock('@/components/database/components/database-row', () => ({
   ),
 }));
 
+jest.mock('../TemplateRepeatDialog', () => ({
+  TemplateRepeatDialog: ({ scope }: { scope: { viewId: string } }) => (
+    <div data-testid='mock-repeat-dialog'>{scope.viewId}</div>
+  ),
+}));
+
 jest.mock('../../database-row/RowProperty', () => ({
   __esModule: true,
   default: ({ fieldId, isActive }: { fieldId: string; isActive: boolean }) => (
@@ -702,6 +708,34 @@ describe('DatabaseTemplateButton', () => {
       expect.objectContaining({ template: expect.objectContaining({ templateId: template.templateId }) })
     );
     expect(navigateToRow).toHaveBeenCalledWith(rowId, undefined, { source: 'new_row' });
+  });
+
+  it.each([viewId, 'widget-view'])('repeats a template of %s through a view that stays', async (activeViewId) => {
+    const { Wrapper, context, database } = setup();
+    const widgetView = new Y.Map() as YDatabaseView;
+
+    widgetView.set(YjsDatabaseKey.dashboard_owner, 'dashboard-id');
+    widgetView.set(YjsDatabaseKey.layout, DatabaseViewLayout.Grid);
+    database.get(YjsDatabaseKey.views).set('widget-view', widgetView);
+    new DatabaseRowTemplateStore(database).upsert({
+      templateId: 'weekly',
+      name: 'Weekly',
+      docViewId: 'document',
+      isDocumentEmpty: true,
+      embeddedDatabases: [],
+      defaultCells: {},
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    });
+    render(
+      <DatabaseContext.Provider value={{ ...context, activeViewId }}>
+        <DatabaseTemplateButton />
+      </DatabaseContext.Provider>,
+      { wrapper: Wrapper }
+    );
+    await openTemplateActions('weekly');
+    fireEvent.click(await screen.findByTestId('database-template-repeat-weekly'));
+    expect((await screen.findByTestId('mock-repeat-dialog')).textContent).toBe(viewId);
   });
 
   it('sets defaults, duplicates next to the source, reorders, and deletes templates', async () => {

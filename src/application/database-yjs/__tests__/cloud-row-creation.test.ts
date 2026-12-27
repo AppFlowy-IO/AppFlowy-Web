@@ -319,6 +319,32 @@ it.each(['database', 'documents only'] as const)('checks the prepared row copy b
   }
 });
 
+it.each([false, true])('names the view of the page in the graph and places the row in its own view (own=%s)', async (own) => {
+  const f = fixture();
+  const pageViewId = uuidv4();
+
+  if (own) f.intent.pageViewId = pageViewId;
+  f.intent.template = {
+    templateId: uuidv4(), docViewId: uuidv4(), name: '', embeddedDatabases: [],
+    isDocumentEmpty: false, defaultCells: {}, createdAtMs: 0, updatedAtMs: 0,
+  };
+  f.intent.documentState = Y.encodeStateAsUpdate(f.rowDoc);
+  const prepare = jest.spyOn(templateGraph, 'prepareTemplateRowGraph').mockRejectedValue(new Error('prepared'));
+
+  try {
+    await expect(createCloudRow(f.intent)).rejects.toThrow('prepared');
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceViewId: own ? pageViewId : f.intent.sourceViewId,
+        positionViewIds: [f.intent.sourceViewId],
+      })
+    );
+  } finally {
+    prepare.mockRestore();
+    f.cleanup();
+  }
+});
+
 it('creates and registers a row without restore-state checks', async () => {
   const f = fixture();
 

@@ -56,6 +56,7 @@ import { Leaf } from '@/components/editor/components/leaf/Leaf';
 import { useNotifyPersonMention } from '@/components/editor/components/panels/mention-panel/useNotifyPersonMention';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { useEditorContext } from '@/components/editor/EditorContext';
 import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -257,6 +258,7 @@ function RichTextCellEditorInner({
   const { t } = useTranslation();
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const notifyPersonMention = useNotifyPersonMention();
+  const { viewId } = useEditorContext();
   const databaseContext = useDatabaseContextOptional();
   const loadViewMeta = databaseContext?.loadViewMeta;
   const workspaceId = databaseContext?.workspaceId ?? '';
@@ -493,7 +495,7 @@ function RichTextCellEditorInner({
       if (status === 'written') {
         const people = personMentions(delta);
         const target = {
-          viewId: databaseContext?.activeViewId ?? databaseContext?.databasePageId ?? '',
+          viewId,
           rowId,
           rowTitle: isTitle ? text : savedRowTitle(),
         };
@@ -510,8 +512,6 @@ function RichTextCellEditorInner({
       return true;
     },
     [
-      databaseContext?.activeViewId,
-      databaseContext?.databasePageId,
       isTitle,
       keepDraftUnsaved,
       notifyPersonMention,
@@ -522,6 +522,7 @@ function RichTextCellEditorInner({
       reportTooLong,
       rowId,
       savedRowTitle,
+      viewId,
     ]
   );
 

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useDatabaseContext, useToggleRowReactionDispatch } from '@/application/database-yjs';
 import { useDuplicateRowDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { UIVariant } from '@/application/types';
 import { ReactComponent as AddReactionIcon } from '@/assets/icons/add_comment_reaction.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
@@ -70,15 +71,16 @@ export function FeedCardActions(props: FeedCardActionsProps) {
 function useCopyFeedRowLink(rowId: string): (() => void) | null {
   const { t } = useTranslation();
   const { activeViewId, databasePageId, variant, workspaceId } = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
 
   if (!workspaceId || !databasePageId || variant === UIVariant.Publish) return null;
 
   return () => {
     const url = buildFeedRowUrl({
-      databasePageId,
+      databasePageId: lastingViewId(databasePageId),
       origin: window.location.origin,
       rowId,
-      viewId: activeViewId,
+      viewId: activeViewId && lastingViewId(activeViewId),
       workspaceId,
     });
 

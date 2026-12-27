@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { captureAtomicCreationOwner } from '@/application/atomic-creation';
 import { useDatabase, useDatabaseContext, useDatabaseView } from '@/application/database-yjs';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import {
   DatabaseRowTemplate,
@@ -122,6 +123,7 @@ export function DatabaseTemplateButton({
   const [templateListElement, setTemplateListElement] = useState<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const lastingViewId = useLastingViewId();
 
   const templateDragData = useMemo(() => templates.map((template) => ({ id: template.templateId })), [templates]);
   const reorderTemplates = useCallback(
@@ -181,11 +183,12 @@ export function DatabaseTemplateButton({
       workspaceId,
       database,
       databaseDoc,
-      viewId: activeViewId,
+      // A repeat rule stays when the widget that shows the template menu is removed.
+      viewId: lastingViewId(activeViewId),
       assertCurrent: assertWritable,
       load: loadTemplateDocument,
     }),
-    [workspaceId, database, databaseDoc, activeViewId, assertWritable, loadTemplateDocument]
+    [workspaceId, database, databaseDoc, activeViewId, assertWritable, lastingViewId, loadTemplateDocument]
   );
 
   const prepareArchive = useCallback(

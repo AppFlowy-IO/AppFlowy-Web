@@ -49,6 +49,7 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { createNumberGroupingPolicy } from '@/application/database-yjs/number-grouping';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
@@ -451,12 +452,13 @@ export function useTrashAwareDeleteRowsDispatch() {
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
   const context = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
   const { rowMap, ensureRow, workspaceId, activeViewId, databasePageId, databaseDoc } = context;
 
   return useCallback(
     async (rowIds: string[]) => {
       const databaseId = (database?.get(YjsDatabaseKey.id) as string | undefined) || databaseDoc.guid;
-      const databaseViewId = activeViewId || databasePageId;
+      const databaseViewId = lastingViewId(activeViewId || databasePageId);
       const softTargets: { rowId: string; documentId: string; title: string }[] = [];
       const hardCandidates: { rowId: string; documentId: string; rowDoc?: Y.Doc }[] = [];
 
@@ -554,7 +556,7 @@ export function useTrashAwareDeleteRowsDispatch() {
         removeRowsFromDatabase(sharedRoot, database, hardTargets);
       }
     },
-    [activeViewId, database, databaseDoc.guid, databasePageId, ensureRow, rowMap, sharedRoot, workspaceId]
+    [activeViewId, database, databaseDoc.guid, databasePageId, ensureRow, lastingViewId, rowMap, sharedRoot, workspaceId]
   );
 }
 
@@ -564,6 +566,7 @@ export function useNewRowDispatch(action: 'row' | 'calendar-event' = 'row') {
   const createRow = useCreateRow();
   const guid = useDocGuid();
   const viewId = useDatabaseViewId();
+  const lastingViewId = useLastingViewId();
   const currentView = useDatabaseView();
   const layout = useDatabaseViewLayout();
   const isCalendar = layout === DatabaseViewLayout.Calendar;
@@ -804,6 +807,7 @@ export function useNewRowDispatch(action: 'row' | 'calendar-event' = 'row') {
             databaseId: database.get(YjsDatabaseKey.id),
             databaseDoc,
             sourceViewId: viewId,
+            pageViewId: lastingViewId(viewId),
             rowId,
             rowDoc,
             rowKey,
@@ -886,6 +890,7 @@ export function useNewRowDispatch(action: 'row' | 'calendar-event' = 'row') {
       getViewIdFromDatabaseId,
       guid,
       isCalendar,
+      lastingViewId,
       loadView,
       loadViewMeta,
       loadRowDocument,
@@ -916,6 +921,7 @@ export function useDuplicateRowDispatch() {
     getViewIdFromDatabaseId,
     bindViewSync,
   } = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);
   const ownerRef = useRef({ databaseDoc, workspaceId, activeViewId, readOnly, canWrite });
@@ -1029,6 +1035,7 @@ export function useDuplicateRowDispatch() {
           databaseId,
           databaseDoc,
           sourceViewId: activeViewId,
+          pageViewId: lastingViewId(activeViewId),
           rowId,
           rowKey,
           rowDoc,
@@ -1122,6 +1129,7 @@ export function useDuplicateRowDispatch() {
       databaseDoc,
       guid,
       getViewIdFromDatabaseId,
+      lastingViewId,
       loadRowDocument,
       loadView,
       rowMap,

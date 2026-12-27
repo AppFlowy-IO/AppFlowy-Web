@@ -636,6 +636,33 @@ describe('useNewRowDispatch database templates', () => {
     expect(loadViewMeta).not.toHaveBeenCalled();
   });
 
+  it('names a tab in the page of the row when it is created in the widget of a dashboard', async () => {
+    const { doc, database } = createDatabaseDoc();
+    const widgetView = createView(DatabaseViewLayout.Grid);
+
+    widgetView.set(YjsDatabaseKey.dashboard_owner, 'dashboard-id');
+    database.get(YjsDatabaseKey.views).set('widget-view-id', widgetView);
+    const createIn = async (activeViewId: string) => {
+      const { result } = renderHook(() => useNewRowDispatch(), {
+        wrapper: createWrapper({
+          readOnly: false,
+          databaseDoc: doc,
+          databasePageId: activeViewId,
+          activeViewId,
+          rowMap: {},
+          workspaceId: 'workspace-id',
+          createRow: async (key) => new Y.Doc({ guid: key }) as YDoc,
+        }),
+      });
+
+      await act(async () => void (await result.current({})));
+      return mockCreateCloudRow.mock.lastCall?.[0];
+    };
+
+    expect(await createIn('widget-view-id')).toMatchObject({ sourceViewId: 'widget-view-id', pageViewId: viewId });
+    expect(await createIn(otherViewId)).toMatchObject({ sourceViewId: otherViewId, pageViewId: otherViewId });
+  });
+
   it('rejects an unknown explicit template before creating a row', async () => {
     const { doc } = createDatabaseDoc();
     const createRow = jest.fn(async () => new Y.Doc() as YDoc);
