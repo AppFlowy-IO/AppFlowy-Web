@@ -170,17 +170,29 @@ function stopTrying(source: Source) {
   retriedSources.delete(source);
 }
 
+function forgetOpened(source: Source) {
+  source.opened = undefined;
+  openSources.delete(source);
+}
+
+/** A closed document gets no more changes. Whoever needs its database has to open it again. */
+function forgetClosed(doc: YDoc) {
+  openSources.forEach((source) => {
+    if (source.opened?.doc === doc) forgetOpened(source);
+  });
+}
+
 function noteOpen(source: Source, opened: OpenDatabase) {
   source.opened = opened;
   source.outage = undefined;
+  opened.doc.on('destroy', forgetClosed);
   stopTrying(source);
   openSources.delete(source);
   openSources.add(source);
   if (openSources.size > OPEN_DATABASES_MAX) {
     const [oldest] = openSources;
 
-    openSources.delete(oldest);
-    oldest.opened = undefined;
+    forgetOpened(oldest);
   }
 
   const waiting = [...source.waiting];
@@ -299,8 +311,8 @@ export async function openRelatedDatabase(
 }
 
 /**
- * Opens a related database to observe it. The document that is known may have been closed in the
- * meantime, so this asks for the one that is open now.
+ * Opens a related database to observe it. There may be another document of it in the meantime, so this
+ * asks for the one that is open now.
  */
 export async function openRelatedDatabaseToObserve(
   databaseId: string,
@@ -314,15 +326,17 @@ export async function openRelatedDatabaseToObserve(
   const { opened } = source;
 
   if (opened) {
-    const doc = await loadView(opened.viewId, false, false, { databaseId, databaseMetadataOnly: true }).catch(
-      () => null
-    );
+    const current = await load(databaseId, { loadView, getViewIdFromDatabaseId: async () => opened.viewId });
 
-    if (!doc) return source.opened ?? opened;
-    const current = doc === opened.doc ? opened : { ...opened, doc };
+    if (current.doc === opened.doc) return opened;
+    if (current.doc) {
+      if (source.opened === opened) noteOpen(source, current);
+      return current;
+    }
 
-    if (source.opened === opened) source.opened = current;
-    return current;
+    // Without a connection, the open document is still the right one.
+    if (current.reason === 'connection' && source.opened) return source.opened;
+    if (source.opened === opened) forgetOpened(source);
   }
 
   const known = knownDatabase(source, loaders, maxAgeMs);
@@ -372,6 +386,19 @@ export function waitForRelatedDatabase(
     source.leftAt = Date.now();
     stopTrying(source);
   };
+}
+
+/** Tries at once to open every database that is missing, because this person may have got access to it. */
+export function retryMissingDatabases({ loadView }: RelatedLoaders) {
+  const ofLoader = loadView && sources.get(loadView);
+
+  ofLoader?.forEach((source) => {
+    if (!source.outage) return;
+    source.outage.dueAt = Date.now();
+    source.outage.pauseMs = FIRST_PAUSE_MS;
+    stopTrying(source);
+    void keepTrying(source);
+  });
 }
 
 /** A restored database has other documents. Whoever waits for one of the old ones has to ask again. */

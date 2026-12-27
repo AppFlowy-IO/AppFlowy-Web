@@ -54,7 +54,7 @@ function NumberCellEditing ({
     if (save(keepInvalidInput)) onExit?.();
   };
 
-  useSaveOnRemoval(fieldId, () => save(false));
+  useSaveOnRemoval(rowId, fieldId, () => save(false));
 
   return (
     <TextareaAutosize
@@ -64,7 +64,7 @@ function NumberCellEditing ({
       }}
       value={inputValue}
       onChange={e => {
-        isTyped.current = true;
+        isTyped.current = e.target.value !== defaultValue;
         setInputValue(e.target.value);
       }}
       onKeyDown={e => {

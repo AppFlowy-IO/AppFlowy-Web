@@ -180,7 +180,7 @@ function DateTimeCellPicker({
   const saveStartTime = useRef<() => void>();
   const saveEndTime = useRef<() => void>();
 
-  useSaveOnRemoval(fieldId, () => {
+  useSaveOnRemoval(rowId, fieldId, () => {
     saveStartTime.current?.();
     if (isRange) saveEndTime.current?.();
   });

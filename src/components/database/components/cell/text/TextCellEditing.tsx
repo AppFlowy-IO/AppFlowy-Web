@@ -60,7 +60,7 @@ function TextCellEditing(
     isUnsaved.current = false;
   };
 
-  useSaveOnRemoval(fieldId, save);
+  useSaveOnRemoval(rowId, fieldId, save);
 
   return (
     <DatabaseTextInput

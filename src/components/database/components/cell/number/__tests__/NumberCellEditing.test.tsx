@@ -70,6 +70,18 @@ describe('NumberCellEditing', () => {
     expect(updateCell).toHaveBeenCalledWith('7');
   });
 
+  it('leaves a newer number alone after the old one was typed again', () => {
+    const { rerender } = render(<NumberCellEditing defaultValue='10' fieldId='number' rowId='row' />);
+    const input = screen.getByRole('textbox');
+
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.change(input, { target: { value: '10' } });
+    rerender(<NumberCellEditing defaultValue='20' fieldId='number' rowId='row' />);
+    expect(input.hasAttribute('data-unsaved')).toBe(false);
+    fireEvent.blur(input);
+    expect(updateCell).not.toHaveBeenCalled();
+  });
+
   it('explains invalid input again on Enter, but not when it is given up', () => {
     render(<NumberCellEditing defaultValue='42' fieldId='number' rowId='row' />);
     const input = screen.getByRole('textbox');
@@ -198,9 +210,13 @@ describe('NumberCellEditing', () => {
       expect(notify.error).not.toHaveBeenCalled();
     });
 
-    it('leaves a number alone that has changed elsewhere', () => {
+    it.each([
+      ['nothing was typed', () => undefined],
+      ['the old one was typed again', () => ['4', '49'].forEach(type)],
+    ])('leaves a number alone that has changed elsewhere if %s', (_, edit) => {
       const { rerender, unmount } = render(<NumberCellEditing defaultValue='49' fieldId='number' rowId='row' />);
 
+      edit();
       rerender(<NumberCellEditing defaultValue='50' fieldId='number' rowId='row' />);
       unmount();
       expect(updateCell).not.toHaveBeenCalled();
@@ -248,30 +264,64 @@ describe('NumberCellEditing', () => {
       expect(updateCell).toHaveBeenCalledWith('7');
     });
 
-    it.each([
-      ['gets another type', (fields: Y.Map<Y.Map<unknown>>) => fields.get('number')?.set(YjsDatabaseKey.type, FieldType.Checkbox)],
-      ['is deleted', (fields: Y.Map<Y.Map<unknown>>) => fields.delete('number')],
-    ])('drops the number if the property %s', (_, change) => {
-      const databaseDoc = new Y.Doc();
-      const database = new Y.Map();
-      const fields = new Y.Map<Y.Map<unknown>>();
-      const field = new Y.Map();
+    describe('in a database', () => {
+      type Row = { id: string; is_deleted?: boolean };
 
-      databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
-      database.set(YjsDatabaseKey.fields, fields);
-      fields.set('number', field);
-      field.set(YjsDatabaseKey.type, FieldType.Number);
+      function openNumber(listedRows: Row[]) {
+        const databaseDoc = new Y.Doc();
+        const database = new Y.Map();
+        const fields = new Y.Map<Y.Map<unknown>>();
+        const field = new Y.Map();
+        const views = new Y.Map<Y.Map<unknown>>();
+        const view = new Y.Map();
+        const rows = Y.Array.from(listedRows);
 
-      const { unmount } = render(
-        <DatabaseContext.Provider value={{ databaseDoc } as unknown as DatabaseContextState}>
-          <NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />
-        </DatabaseContext.Provider>
-      );
+        databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
+        database.set(YjsDatabaseKey.fields, fields);
+        fields.set('number', field);
+        field.set(YjsDatabaseKey.type, FieldType.Number);
+        database.set(YjsDatabaseKey.views, views);
+        views.set('view', view);
+        view.set(YjsDatabaseKey.row_orders, rows);
 
-      type('7');
-      change(fields);
-      unmount();
-      expect(updateCell).not.toHaveBeenCalled();
+        const { unmount } = render(
+          <DatabaseContext.Provider value={{ databaseDoc } as unknown as DatabaseContextState}>
+            <NumberCellEditing defaultValue='1' fieldId='number' rowId='row' />
+          </DatabaseContext.Provider>
+        );
+
+        return { fields, rows, unmount };
+      }
+
+      type Change = (database: Pick<ReturnType<typeof openNumber>, 'fields' | 'rows'>) => void;
+
+      it.each<[string, Change]>([
+        ['the property gets another type', ({ fields }) => fields.get('number')?.set(YjsDatabaseKey.type, FieldType.Checkbox)],
+        ['the property is deleted', ({ fields }) => fields.delete('number')],
+        ['a teammate deletes the row', ({ rows }) => rows.delete(0)],
+        [
+          'a teammate moves the row to the trash',
+          ({ rows }) => {
+            rows.delete(0);
+            rows.push([{ id: 'row', is_deleted: true }]);
+          },
+        ],
+      ])('drops the number if %s', (_, change) => {
+        const { fields, rows, unmount } = openNumber([{ id: 'row' }]);
+
+        type('7');
+        change({ fields, rows });
+        unmount();
+        expect(updateCell).not.toHaveBeenCalled();
+      });
+
+      it('saves the number of a template, which is in no view', () => {
+        const { unmount } = openNumber([]);
+
+        type('7');
+        unmount();
+        expect(updateCell).toHaveBeenCalledWith('7');
+      });
     });
   });
 });

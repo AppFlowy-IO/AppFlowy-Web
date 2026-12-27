@@ -13,6 +13,7 @@ import {
   OpenDatabase,
   openRelatedDatabaseToObserve,
   peekRelatedDatabase,
+  retryMissingDatabases,
   waitForRelatedDatabase,
 } from '@/application/database-yjs/related-databases';
 import { useDatabaseDependencyRestoreRevision } from '@/application/database-yjs/restore-dependencies';
@@ -193,7 +194,10 @@ export function useFormulaPages(
       refresh();
     };
 
-    const access = watchFormulaAccess(eventEmitter, reset);
+    const access = watchFormulaAccess(eventEmitter, () => {
+      retryMissingDatabases(loaders);
+      reset();
+    });
     const isRowDenied = (_databaseId: string, rowId: string) => access.denied.has(rowId);
     const onDestroy = (doc: YDoc) => {
       destroyed.add(doc);
