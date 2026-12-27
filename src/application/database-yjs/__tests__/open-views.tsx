@@ -210,6 +210,13 @@ export function openTab(databases: Record<string, Database>, { pageTakes = 0 }: 
     /** How often a page was read by a view that was closed already. */
     lateReads: () => pageReads.filter(({ isOpen }) => !isOpen).length,
     open,
+    /** Closes the document of a database, as the app does without access. The next one has these rows. */
+    closeDatabase: (databaseId: string, rows = Object.keys(databases[databaseId].rows)) => {
+      const closed = docs[databaseId];
+
+      docs[databaseId] = docOf(databaseId, rows);
+      act(() => closed.destroy());
+    },
     /** Somebody else edits a page. */
     edit: (rowId: string, fieldId: string, cell: Record<string, unknown>) =>
       act(() => void cellsIn(pages[rowId]).set(fieldId, plainToYCondition(cell) as Y.Map<unknown>)),

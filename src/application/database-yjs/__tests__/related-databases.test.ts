@@ -8,6 +8,7 @@ import {
   openRelatedDatabaseToObserve,
   peekRelatedDatabase,
   RelatedLoaders,
+  retryMissingDatabases,
   stillCounts,
   waitForRelatedDatabase,
   watchReaders,
@@ -15,7 +16,7 @@ import {
 import { Semaphore } from '@/application/database-yjs/semaphore';
 import { YDoc } from '@/application/types';
 
-import { databaseDoc, Failure, NO_ACCESS, NO_CONNECTION, rowDoc } from './database-documents';
+import { databaseDoc, Failure, NO_ACCESS, NO_CONNECTION, NOT_FOUND, rowDoc } from './database-documents';
 
 const START = new Date(2026, 11, 27, 12, 0).getTime();
 const seconds = () => Math.round((Date.now() - START) / 100) / 10;
@@ -137,11 +138,52 @@ describe('opening a related database', () => {
     app.docs.tasks = databaseDoc();
     expect((await openRelatedDatabaseToObserve('tasks', view)).doc).toBe(app.docs.tasks);
     expect(peekRelatedDatabase('tasks', view)?.doc).toBe(app.docs.tasks);
-    app.away.tasks = NO_ACCESS;
+    app.away.tasks = NO_CONNECTION;
     const known = openRelatedDatabaseToObserve('tasks', view);
 
-    await pass(NO_ACCESS.takes);
+    await pass(NO_CONNECTION.takes);
     expect((await known).doc).toBe(app.docs.tasks);
+  });
+
+  it.each([
+    ['is gone', NOT_FOUND],
+    ['this person may not open any more', NO_ACCESS],
+  ])('gives nobody the known document of a database that %s', async (_what, failure) => {
+    const app = openApp();
+    const view = app.openView();
+
+    await openRelatedDatabase('tasks', view);
+    app.away.tasks = failure;
+    const observed = openRelatedDatabaseToObserve('tasks', view);
+
+    await pass(2 * failure.takes);
+    expect(await observed).toEqual({ doc: null, reason: 'source', error: failure.error });
+    expect(peekRelatedDatabase('tasks', view)).toMatchObject({ doc: null, reason: 'source' });
+  });
+
+  it('asks again, once for everybody, after a document was closed', async () => {
+    const app = openApp();
+    const view = app.openView();
+    const close = () => {
+      app.docs.tasks.destroy();
+      delete app.docs.tasks;
+    };
+
+    await openRelatedDatabase('tasks', view);
+    close();
+    expect(peekRelatedDatabase('tasks', view)).toBeUndefined();
+    const opened = await Promise.all([1, 2, 3].map(() => openRelatedDatabaseToObserve('tasks', app.openView())));
+
+    expect(opened.every(({ doc }) => doc === app.docs.tasks)).toBe(true);
+    expect(app.asked.tasks).toEqual([0, 0]);
+
+    // While somebody asks for it, and without a connection.
+    app.away.tasks = NO_CONNECTION;
+    const observed = openRelatedDatabaseToObserve('tasks', view);
+
+    close();
+    await pass(2 * NO_CONNECTION.takes);
+    expect(await observed).toMatchObject({ doc: null, reason: 'connection' });
   });
 
   it('is not held up by an observer that has to look for its view', async () => {
@@ -248,6 +290,19 @@ describe('waiting for a related database', () => {
     delete app.away.tasks;
     await pass(1_000);
     expect(told()).toEqual([[102], [102]]);
+  });
+
+  it('tries at once when this person may have got access, and soon again if that fails', async () => {
+    const app = openApp({ tasks: AT_ONCE });
+    const { told } = await waitFor(app, 2);
+
+    await pass(100_000);
+    retryMissingDatabases(app.openView());
+    await pass(1_000);
+    expect(app.asked.tasks).toEqual([0, 2, 6, 14, 30, 62, 100]);
+    delete app.away.tasks;
+    await pass(3_000);
+    expect(told()).toEqual([[104], [104]]);
   });
 
   it('tries at once when the browser comes online, although a view was opened in the meantime', async () => {

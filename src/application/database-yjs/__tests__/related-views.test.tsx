@@ -1,5 +1,8 @@
+import EventEmitter from 'events';
+
 import { act, cleanup } from '@testing-library/react';
 
+import { APP_EVENTS } from '@/application/constants';
 import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import * as filters from '@/application/database-yjs/filter';
 import { addReader } from '@/application/database-yjs/related-databases';
@@ -11,7 +14,7 @@ import {
 import { invalidateDatabaseDependenciesAfterRestore } from '@/application/database-yjs/restore-dependencies';
 import { readRollupCellSync } from '@/application/database-yjs/rollup/cache';
 import { setYMapBigInt } from '@/application/database-yjs/yjs-bigint';
-import { YjsDatabaseKey } from '@/application/types';
+import { View, YjsDatabaseKey } from '@/application/types';
 
 import { cellsIn, databaseIn, Failure, NO_ACCESS, NO_CONNECTION, NOT_FOUND, rowIn } from './database-documents';
 import { formula, link, NAME, openTab, pass, relation, rollup, text, ViewOptions } from './open-views';
@@ -441,6 +444,95 @@ describe('views in one tab', () => {
       await pass(30 * 60_000, 10_000);
       expect(per10Minutes(tab.requests('people'))).toEqual([expect.any(Number), 1, 1]);
       expect(tab.requests('people').length).toBeLessThanOrEqual(12);
+    });
+  });
+
+  describe('have a formula that follows a relation, while the access of this person changes', () => {
+    const openProjects = () => {
+      const tab = openTab({ projects: projects(12), tasks: TASKS, people: PEOPLE });
+      const eventEmitter = new EventEmitter().setMaxListeners(0);
+      const bindViewSync = jest.fn();
+      const loadViewMeta = async (viewId: string) => {
+        if (tab.away[viewId]) throw tab.away[viewId].error;
+        return { view_id: viewId } as View;
+      };
+
+      return {
+        tab,
+        bindViewSync,
+        openView: () => tab.open('projects', { fields: ['titles'] }, { eventEmitter, loadViewMeta, bindViewSync }),
+        tell: async (event: string, notice: { viewId: string } | { objectId: string; reason: number }) => {
+          act(() => void eventEmitter.emit(event, notice));
+          await pass(50, 1);
+        },
+      };
+    };
+
+    it.each([1, 20])('it is there at once when somebody gives access after %s minutes', async (minutes) => {
+      const { tab, openView, tell } = openProjects();
+
+      tab.away.tasks = NO_ACCESS;
+      const view = openView();
+
+      await pass(minutes * 60_000, 5_000);
+      const before = tab.requests('tasks').length;
+
+      // The first notice can come too early. All rows ask together then.
+      await tell(APP_EVENTS.PERMISSION_CHANGED, { objectId: 'tasks', reason: 2 });
+      const requests = tab.requests('tasks').length - before;
+
+      expect(view.values('titles')).toEqual(['']);
+      delete tab.away.tasks;
+      await tell(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: 'tasks' });
+      expect(view.values('titles')).toEqual(['Clean and Paint']);
+      expect(requests).toBe(1);
+    });
+
+    it.each<[string, (tab: ReturnType<typeof openTab>) => void]>([
+      [
+        'takes the access away',
+        (tab) => {
+          tab.away.tasks = NO_ACCESS;
+          tab.closeDatabase('tasks');
+        },
+      ],
+      [
+        'deletes the database',
+        (tab) => {
+          tab.away.tasks = NOT_FOUND;
+        },
+      ],
+    ])('it is empty when somebody %s while another page is open', async (_what, change) => {
+      const { tab, bindViewSync, openView } = openProjects();
+      const before = openView();
+
+      await pass(2_000);
+      expect(before.values('titles')).toEqual(['Clean and Paint']);
+      before.close();
+      change(tab);
+      bindViewSync.mockClear();
+      const view = openView();
+
+      await pass(60_000);
+      expect(view.values('titles')).toEqual(['']);
+      expect(bindViewSync).not.toHaveBeenCalled();
+    });
+
+    it('it shows the pages that are there when the access is back, although the first attempt fails', async () => {
+      const { tab, openView, tell } = openProjects();
+      const view = openView();
+
+      await pass(2_000);
+      tab.away.tasks = NO_ACCESS;
+      await tell(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: 'tasks' });
+      tab.closeDatabase('tasks', ['clean']);
+      await pass(60_000);
+      expect(view.values('titles')).toEqual(['']);
+      tab.away.tasks = { ...NO_CONNECTION, takes: 0 };
+      await tell(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: 'tasks' });
+      delete tab.away.tasks;
+      await pass(5_000);
+      expect(view.values('titles')).toEqual(['Clean']);
     });
   });
 
