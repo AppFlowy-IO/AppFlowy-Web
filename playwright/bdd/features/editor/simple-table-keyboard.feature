@@ -16,3 +16,9 @@ Feature: Keyboard selection in a simple table with surrounding paragraphs
     Then the task table and both surrounding paragraphs remain intact
     When I reopen the task document
     Then the task table and both surrounding paragraphs remain intact
+
+  Scenario: Arrow keys go through a nested list before they leave its cell
+    Given the first task cell holds "Plan" with "Draft" and "Send" nested below it
+    When I put the caret at the start of "Plan"
+    Then "ArrowDown" moves the caret to "Draft", "Send" and then "Launch"
+    And "ArrowUp" moves the caret to "Send", "Draft" and then "Plan"
