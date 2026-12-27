@@ -105,6 +105,9 @@ function storedCell(cell: YDatabaseCell, field: YDatabaseField): unknown {
     // Older versions of the app have the type of the data in an entry that only the app reads.
     ...(stored.source_field_type === undefined ? {} : { field_type: storedType, source_field_type: undefined }),
     ...(data === undefined ? {} : { data: toJson(data) }),
+    // The app needs them to bring the edits of several people together. The data above is the result.
+    _ms_base: undefined,
+    _ms_data: undefined,
   };
 }
 

@@ -1,3 +1,5 @@
+import * as Y from 'yjs';
+
 import {
   databaseDoc,
   propertiesOf,
@@ -6,9 +8,8 @@ import {
   storeIntegers,
   viewIn,
 } from '@/application/database-yjs/__tests__/database-documents';
-import { parseYDatabaseCommonCellToCell } from '@/application/database-yjs/cell.parse';
-import { Cell } from '@/application/database-yjs/cell.type';
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import type { RollupCellValue } from '@/application/database-yjs/rollup/cache';
 import { rememberRollupTarget } from '@/application/database-yjs/rollup/filter';
 import { ComputedColorValue, stringifyStored } from '@/application/services/js-services/http/conditional-color-api';
@@ -19,21 +20,7 @@ import { colorsQuestion, namedFieldIds, pickFields, settingsQuestion, storedRow 
 import { rowColorsRequest, rowQuestion } from '../row-colors-request';
 import { fieldsOf } from '../view-parts';
 
-import type * as Y from 'yjs';
-
-jest.mock('@/application/database-yjs/cell.parse', () => {
-  const actual = jest.requireActual<typeof import('@/application/database-yjs/cell.parse')>(
-    '@/application/database-yjs/cell.parse'
-  );
-
-  return {
-    ...actual,
-    parseYDatabaseCommonCellToCell: jest.fn(actual.parseYDatabaseCommonCellToCell),
-  };
-});
-
-const mockRead = jest.mocked(parseYDatabaseCommonCellToCell);
-const read = mockRead.getMockImplementation();
+jest.mock('@/utils/runtime-config', () => ({ getConfigValue: (_key: string, fallback: string) => fallback }));
 
 const cells: Record<string, { field_type: FieldType; [key: string]: unknown }> = {
   text: {
@@ -86,11 +73,23 @@ describe('a cell in a question to the server', () => {
   });
 
   it('has the value that the app reads from it, also in the related rows of a rollup', () => {
-    const cell = { field_type: FieldType.MultiSelect, data: 'low' };
-    const row = rowIn(rowDoc({ id: 'row', cells: { tags: cell, empty: { field_type: FieldType.MultiSelect } } }));
+    const doc = rowDoc({ id: 'row', cells: {} });
+    const other = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+    other.clientID = 1;
+    // Two people give the row its first tag at the same time. Only one of the cells is left, but both tags are.
+    [[doc, 'low'] as const, [other, 'high'] as const].forEach(([rowDoc, data]) => {
+      const row = rowIn(rowDoc);
+      const cells = row.get(YjsDatabaseKey.cells);
+
+      writeCellToRow({ rowDoc, row, cells, rowId: 'row', fieldId: 'tags', fieldType: FieldType.MultiSelect, data });
+    });
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+
+    const row = rowIn(doc);
     const fields = propertiesOf({
       tags: { type: FieldType.MultiSelect },
-      empty: { type: FieldType.MultiSelect },
       rollup: {
         type: FieldType.Rollup,
         option: { relation_field_id: 'tasks', target_field_id: 'tags', show_as: RollupDisplayMode.OriginalList },
@@ -101,23 +100,20 @@ describe('a cell in a question to the server', () => {
       targetField: fields.get('tags'),
       filterCells: [{ rowId: 'row', row }],
     } as unknown as RollupCellValue;
+    const stored = row.get(YjsDatabaseKey.cells).get('tags');
+    const tags = {
+      created_at: stored.get(YjsDatabaseKey.created_at),
+      last_modified: stored.get(YjsDatabaseKey.last_modified),
+      field_type: FieldType.MultiSelect,
+      data: 'low,high',
+    };
 
-    mockRead.mockReturnValue({ data: 'low,high' } as Cell);
-    const tags = { tags: { field_type: FieldType.MultiSelect, data: 'low,high' } };
-
-    try {
-      expect(storedRow('row', row, pickFields(['tags', 'empty'], fields)).cells).toEqual({
-        ...tags,
-        empty: { field_type: FieldType.MultiSelect, data: 'low,high' },
-      });
-      expect(rollupColorValue(fields.get('rollup'), collected)).toEqual({
-        type: 'related',
-        rows: [{ id: 'row', cells: tags }],
-        text: 'Low, High',
-      });
-    } finally {
-      mockRead.mockImplementation(read);
-    }
+    expect(storedRow('row', row, pickFields(['tags'], fields)).cells).toEqual({ tags });
+    expect(rollupColorValue(fields.get('rollup'), collected)).toEqual({
+      type: 'related',
+      rows: [{ id: 'row', cells: { tags } }],
+      text: 'Low, High',
+    });
   });
 
   describe('that was written before its property got another type', () => {
