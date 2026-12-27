@@ -1,4 +1,5 @@
 import { render, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 
 import Carousel from '../Carousel';
 import { LOADING_PHOTO } from '../useDisplayPhotos';
@@ -39,6 +40,33 @@ describe('Carousel', () => {
     expect(slide(1)).toBe(opened);
     expect(opened?.getAttribute('src')).toBe('blob:2');
     expect(thumbs()).toEqual(['blob:1', 'blob:2', 'blob:3']);
+  });
+
+  it('notifies only the current preview handler once after the photo list changes', () => {
+    const previous = jest.fn();
+    const current = jest.fn();
+    const initial = uploads(1, 2);
+    const next = uploads(2, 3);
+    const { rerender } = render(
+      <Carousel photos={initial} images={initial} onPreview={previous} />,
+      { wrapper: StrictMode }
+    );
+
+    const oldViewer = document.querySelector('.lg-react-element')!;
+
+    rerender(<Carousel photos={next} images={next} onPreview={current} />);
+    previous.mockClear();
+    current.mockClear();
+    const viewer = document.querySelector('.lg-react-element')!;
+
+    // Toolbar actions can run during a transition, before lgAfterSlide.
+    oldViewer.dispatchEvent(new CustomEvent('lgBeforeSlide', { detail: { index: 0 } }));
+    viewer.dispatchEvent(new CustomEvent('lgBeforeSlide', { detail: { index: 1 } }));
+    expect(previous).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledTimes(1);
+    expect(current).toHaveBeenCalledWith(1);
+    viewer.dispatchEvent(new CustomEvent('lgAfterSlide', { detail: { index: 1 } }));
+    expect(current).toHaveBeenCalledTimes(1);
   });
 
   it('opens another list in the middle, and fills it while the previous viewer is closing', async () => {

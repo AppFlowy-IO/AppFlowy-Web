@@ -75,6 +75,16 @@ export function isAppFlowyAuthenticatedFileUrl(url: string): boolean {
   return resolveAuthenticatedFileRoute(url) !== undefined;
 }
 
+export function fileNameFromUrl(url: string): string | undefined {
+  try {
+    const name = new URL(url, window.location.origin).pathname.split('/').pop();
+
+    return name ? decodeURIComponent(name) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The file storage URL of a blob in its private or public namespace. */
 export function getAppFlowyBlobUrl(workspaceId: string, parentDir: string, fileId: string, isPublic = false): string {
   return `${getFileStorageBaseUrl()}/${workspaceId}/${isPublic ? 'public/' : ''}v1/blob/${parentDir}/${fileId}`;
