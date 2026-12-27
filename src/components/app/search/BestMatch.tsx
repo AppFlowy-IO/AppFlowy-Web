@@ -10,7 +10,7 @@ import type {
 } from '@/application/services/domains/search';
 import { SearchStreamUnsupportedError } from '@/application/services/domains/search';
 import { View } from '@/application/types';
-import { getDatabaseIdFromExtra } from '@/application/view-utils';
+import { getDatabaseIdFromExtra, isDashboardOwnedView } from '@/application/view-utils';
 import { notify } from '@/components/_shared/notify';
 import { findView } from '@/components/_shared/outline/utils';
 import { isSpaceView } from '@/components/ai-chat/rag-scope';
@@ -31,7 +31,8 @@ function findViewByDatabaseId(views: View[], databaseId?: string | null): View |
   if (!databaseId) return;
 
   for (const view of views) {
-    if (getDatabaseIdFromExtra(view) === databaseId) {
+    // The view of a dashboard widget never stands for its database.
+    if (getDatabaseIdFromExtra(view) === databaseId && !isDashboardOwnedView(view)) {
       return view;
     }
 
@@ -203,6 +204,8 @@ function BestMatch({
       const rowId = item.database_row_id || undefined;
 
       if (!view || isSpaceView(view)) continue;
+      // The words can match the name of a dashboard widget's view, which no list shows.
+      if (!rowId && isDashboardOwnedView(view)) continue;
       const targetId = `${view.view_id}:${rowId || ''}`;
 
       const existing = targets.get(targetId);
