@@ -271,10 +271,10 @@ describe('the color for a value from related pages', () => {
     taskDocs.set(TASK_IDS[1], late);
     show();
     await pass(2_000);
-    expect(shown.value).toEqual(['blank', '0']);
+    expect(shown.value).toEqual(['blank']);
     act(() => Y.applyUpdate(late, Y.encodeStateAsUpdate(rowDoc(task('No')))));
     await pass(2_000);
-    expect(shown.value).toEqual(['blank', '0', '1']);
+    expect(shown.value).toEqual(['blank', '1']);
     expect(shown.color).toEqual(['none', 'Red']);
   });
 

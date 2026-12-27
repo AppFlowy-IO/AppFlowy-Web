@@ -2,8 +2,8 @@ import { useCallback } from 'react';
 
 import { getCell, useFieldSelector, useFormulaColumnEvaluator } from '@/application/database-yjs';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
-import { useTimelineRowValuesSnapshot } from '@/application/database-yjs/hooks/useTimelineRowValues';
 import { useTimelineRowSource } from '@/application/database-yjs/hooks/TimelineRowValuesProvider';
+import { useTimelineRowValuesSnapshot } from '@/application/database-yjs/hooks/useTimelineRowValues';
 import { YDatabaseRow, YDoc, YjsEditorKey } from '@/application/types';
 import { GridCalculateRowCellWithValues } from '@/components/database/components/grid/grid-cell/GridCalculateRowCell';
 
@@ -31,6 +31,16 @@ export function TimelineCalculation({ fieldId }: { fieldId: string }) {
     [clock, field, fieldId, evaluateFormula]
   );
   const { values, complete } = useTimelineRowValuesSnapshot(parse);
+  // The store omits undefined results. A populated source document can still
+  // be waiting for linked rows, while an empty formula result counts as ''.
+  const ready = complete && Boolean(field) && (!evaluateFormula || values.size === rowSource.rowIds?.length);
 
-  return <GridCalculateRowCellWithValues fieldId={fieldId} cells={values} ready={complete && Boolean(field)} />;
+  return (
+    <GridCalculateRowCellWithValues
+      fieldId={fieldId}
+      cells={values}
+      ready={ready}
+      isFormula={Boolean(evaluateFormula)}
+    />
+  );
 }

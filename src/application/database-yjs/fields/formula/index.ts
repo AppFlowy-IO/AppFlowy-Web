@@ -6,7 +6,7 @@ export { collectPropRefs } from './ast';
 export { FORMULA_BUILTINS } from './builtins';
 export type { FormulaBuiltinSpec } from './builtins';
 export { formulaTypeOfField, formulaTypeOfFieldType, readFieldFormulaValue } from './cell-values';
-export type { ReadFieldValueContext } from './cell-values';
+export type { FormulaRelatedContext, ReadFieldValueContext } from './cell-values';
 export { inferFormulaType } from './checker';
 export { formatNumberPlain, formatDatePlain } from './coerce';
 export { compileFormula, clearFormulaCompileCache } from './compile';
@@ -45,9 +45,10 @@ export {
   toStorageExpression,
 } from './schema';
 export type { FormulaFieldSchema } from './schema';
-export { isEmptyValue, isListType, typeToString, typeOfValue, typesCompatible, unifyTypes } from './values';
+export { isEmptyValue, isListType, isPageType, typeToString, typeOfValue, typesCompatible, unifyTypes } from './values';
 export type {
   FormulaType,
+  FormulaPage,
   FormulaScalarType,
   FormulaValue,
   FormulaDate,

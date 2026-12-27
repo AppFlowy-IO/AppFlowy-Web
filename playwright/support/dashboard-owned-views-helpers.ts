@@ -46,6 +46,7 @@ export interface CopiedDatabaseDashboard {
   databaseId: string;
   dashboardViewId: string;
   originalDatabaseId: string;
+  originalDashboardViewId: string;
   originals: { name: string; widget: PersistedWidget }[];
 }
 
@@ -129,7 +130,14 @@ export async function duplicateDatabaseDashboardFromSidebar(
     }, { timeout: OWNED_VIEWS_TIMEOUT_MS, message: 'waiting for the copied database document' })
     .not.toBe('');
   expect(databaseId).not.toBe(original.databaseId);
-  return { pageId, databaseId, dashboardViewId: viewId, originalDatabaseId: original.databaseId, originals };
+  return {
+    pageId,
+    databaseId,
+    dashboardViewId: viewId,
+    originalDatabaseId: original.databaseId,
+    originalDashboardViewId: originalDashboard,
+    originals,
+  };
 }
 
 /** Read a copy's widget at its original position from the authoritative persisted layout. */

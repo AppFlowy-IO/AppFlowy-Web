@@ -18,6 +18,7 @@ export function asNumber(value: FormulaValue, position?: SourcePosition): number
       return 0;
     case 'boolean':
       return value.value ? 1 : 0;
+    case 'page':
     case 'text': {
       const parsed = Number(value.value.trim());
 
@@ -37,6 +38,7 @@ export function asNumber(value: FormulaValue, position?: SourcePosition): number
 
 export function asText(value: FormulaValue): string {
   switch (value.type) {
+    case 'page':
     case 'text':
       return value.value;
     case 'number':
@@ -74,6 +76,7 @@ export function asBoolean(value: FormulaValue): boolean {
       return false;
     case 'number':
       return value.value !== 0;
+    case 'page':
     case 'text':
       return value.value !== '';
     case 'list':
@@ -91,6 +94,7 @@ export function asDate(value: FormulaValue, position?: SourcePosition): FormulaD
       return null;
     case 'number':
       return { start: value.value, includeTime: true };
+    case 'page':
     case 'text': {
       const parsed = dayjs(value.value);
 

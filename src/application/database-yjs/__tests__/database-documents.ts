@@ -21,15 +21,16 @@ export const VIEW_ID = 'view';
 
 /** A database with one view, and `fields` as documents have them. */
 export function databaseDoc({
+  id = DATABASE_ID,
   view = {},
   fields = {},
-}: { view?: Record<string, unknown>; fields?: Record<string, unknown> } = {}): YDoc {
+}: { id?: string; view?: Record<string, unknown>; fields?: Record<string, unknown> } = {}): YDoc {
   const doc = new Y.Doc() as YDoc;
 
   doc.getMap(YjsEditorKey.data_section).set(
     YjsEditorKey.database,
     plainToYCondition({
-      [YjsDatabaseKey.id]: DATABASE_ID,
+      [YjsDatabaseKey.id]: id,
       [YjsDatabaseKey.fields]: fields,
       [YjsDatabaseKey.views]: { [VIEW_ID]: { [YjsDatabaseKey.id]: VIEW_ID, [YjsDatabaseKey.layout]: 0, ...view } },
     })

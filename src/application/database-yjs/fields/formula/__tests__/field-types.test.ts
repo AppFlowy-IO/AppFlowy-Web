@@ -257,7 +257,7 @@ describe('formula field type coverage', () => {
     ['Steps', 'number'],
     ['Edited', 'date'],
     ['Created', 'date'],
-    ['Projects', 'list<text>'],
+    ['Projects', 'list<page>'],
     ['Summary', 'text'],
     ['Translation', 'text'],
     ['Duration', 'number'],

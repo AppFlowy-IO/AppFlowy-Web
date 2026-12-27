@@ -97,6 +97,7 @@ describe('a rollup', () => {
     project = rowDoc({ id: 'project', cells: linkTo('tasks', 'ready', 'late') });
     databases = {
       tasks: databaseDoc({
+        id: 'tasks',
         fields: {
           done: { id: 'done', ty: FieldType.Checkbox, type_option: {} },
           'to-steps': relationTo('steps'),
@@ -107,9 +108,18 @@ describe('a rollup', () => {
             ty: FieldType.Formula,
             type_option: { [FieldType.Formula]: { expression: 'prop("rollup") > 0' } },
           },
+          linked: {
+            id: 'linked',
+            name: 'Linked',
+            ty: FieldType.Formula,
+            type_option: {
+              [FieldType.Formula]: { expression: 'prop("to-steps").filter(current.prop("done")).length() > 0' },
+            },
+          },
         },
       }),
       steps: databaseDoc({
+        id: 'steps',
         fields: {
           name: { id: 'name', ty: FieldType.RichText, is_primary: true, type_option: {} },
           done: { id: 'done', ty: FieldType.Checkbox, type_option: {} },
@@ -129,12 +139,13 @@ describe('a rollup', () => {
   ])('of %s is not ready until every related page has its content', async (_, option, value) => {
     const part = await read(option);
 
-    expect(part.isIncomplete).toBe(true);
+    // A part of the value would look like the whole.
+    expect(part).toMatchObject({ value: '', pending: true });
     expect(isRollupValueReady(part)).toBe(false);
     fill(pages.late, checked);
     const whole = await read(option);
 
-    expect(whole).not.toHaveProperty('isIncomplete');
+    expect(whole).not.toHaveProperty('pending');
     expect(isRollupValueReady(whole)).toBe(true);
     expect(whole.value).toBe(value);
   });
@@ -173,6 +184,7 @@ describe('a rollup', () => {
       'to-steps',
     ],
     ['the rollup that a formula of a related page reads', {}, 'formula'],
+    ['the pages that a formula of a related page follows', {}, 'linked'],
   ])('waits for %s', async (_, option, target) => {
     pages = { ready: rowDoc({ cells: linkTo('steps', 'step') }), step: new Y.Doc() as YDoc };
     project = rowDoc({ id: 'project', cells: linkTo('tasks', 'ready') });
@@ -183,6 +195,28 @@ describe('a rollup', () => {
 
     expect(isRollupValueReady(value)).toBe(true);
     expect(value.value).toBe('1');
+  });
+
+  it('waits 25 seconds for a page that a formula follows, and goes on without it', async () => {
+    pages = {
+      ready: rowDoc({ cells: linkTo('steps', 'step', 'empty') }),
+      step: rowDoc({ cells: checked }),
+      empty: new Y.Doc() as YDoc,
+    };
+    project = rowDoc({ id: 'project', cells: linkTo('tasks', 'ready') });
+    listRows(databases.steps, ['step', 'empty']);
+    expect(await read({}, 'linked')).toMatchObject({ value: '', pending: true });
+    jest.setSystemTime(NOW.getTime() + 25_000);
+    expect((await read({}, 'linked')).value).toBe('1');
+  });
+
+  it('asks for all related pages at once, although the first one is still on its way', async () => {
+    const context = contextOf();
+    const createRow = jest.fn(context.createRow);
+
+    project = rowDoc({ id: 'project', cells: linkTo('tasks', 'late', 'ready') });
+    expect(await evaluateRollupCell({ ...context, row: rowIn(project), createRow })).toMatchObject({ pending: true });
+    expect(createRow).toHaveBeenCalledTimes(2);
   });
 
   it.each([

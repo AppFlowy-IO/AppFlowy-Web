@@ -104,8 +104,16 @@ for (const layout of [0, 7]) {
 
           copy.set('id', command.view.view_id); copy.set('name', command.view.name);
           views.set(command.view.view_id, copy);
-          folder.set(command.view.view_id, { view_id: command.view.view_id, parent_view_id: CONTAINER,
-            layout: layout === 7 ? 9 : 1, extra: { database_id: DATABASE, ...command.extra } });
+          folder.set(command.view.view_id, {
+            view_id: command.view.view_id,
+            parent_view_id: CONTAINER,
+            layout: layout === 7 ? 9 : 1,
+            extra: {
+              database_id: DATABASE,
+              ...command.extra,
+              ...(command.view.responses_view_id ? { form_responses_view_id: command.view.responses_view_id } : {}),
+            },
+          });
           if (command.view.responses_view_id) {
             const responses = new Y.Map<unknown>();
 

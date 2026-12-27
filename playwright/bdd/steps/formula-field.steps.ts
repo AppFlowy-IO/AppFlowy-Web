@@ -1,8 +1,8 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page, test } from '@playwright/test';
 import { createBdd, DataTable } from 'playwright-bdd';
 
 import { waitForGridReady } from '../../support/database-ui-helpers';
-import { loginAndCreateGrid, typeTextIntoCell } from '../../support/field-type-helpers';
+import { loginAndCreateGrid, toggleCheckbox, typeTextIntoCell } from '../../support/field-type-helpers';
 import {
   addFilterByFieldName,
   changeCheckboxFilterCondition,
@@ -54,10 +54,14 @@ import {
   typeFormula,
 } from '../../support/formula-test-helpers';
 import {
+  closeRelationMenu,
+  createNamedGridDatabase,
   createOneWayRelationField,
   createRollupCountFieldViaPropertyMenu,
   deleteFieldFromGridHeader,
   getCurrentDatabaseInfo,
+  openRelationCellMenu,
+  renameCurrentDatabasePage,
   setRelationCellDirect,
 } from '../../support/relation-test-helpers';
 import { openRowDetail } from '../../support/row-detail-helpers';
@@ -78,9 +82,12 @@ import {
   openSortMenu,
   SortDirection,
 } from '../../support/sort-test-helpers';
-import { generateRandomEmail, setupPageErrorHandling } from '../../support/test-config';
+import { generateRandomEmail, runtimeConfigFromEnv, setupPageErrorHandling } from '../../support/test-config';
 
-const { Before, Given, When, Then } = createBdd();
+import type { DatabaseTestWindow } from '../../../src/components/database/database-test-context';
+import type { Doc, Map as YMap } from 'yjs';
+
+const { After, Before, Given, When, Then } = createBdd();
 
 // ---------------------------------------------------------------------------
 // Scenario state
@@ -95,6 +102,7 @@ interface ScenarioState {
   rowPage?: string;
   /** The cell the formula editor was last opened from. */
   editorCell?: Locator;
+  tasks?: { url: string; doneId: string; qaId: string; editor?: BrowserContext; projectTimeOrigin?: number };
 }
 
 const scenarioState = new WeakMap<Page, ScenarioState>();
@@ -267,6 +275,81 @@ When('I add a {string} property named {string}', async ({ page }, type: string, 
 // ---------------------------------------------------------------------------
 // Relations, rollups and people
 // ---------------------------------------------------------------------------
+
+Given('Website links the three tasks and Mobile app links only QA testing', async ({ page }) => {
+  test.setTimeout(300_000);
+  await renameCurrentDatabasePage(page, 'Tasks');
+  const tasks = await getCurrentDatabaseInfo(page);
+  const url = page.url();
+  const doneId = await fieldId(page, 'Done');
+  const qaId = tasks.rowIds[2];
+
+  expect(tasks.rowIds).toHaveLength(3);
+  const projects = await createNamedGridDatabase(page, 'Projects', ['Website', 'Mobile app'], {
+    protectedIds: [tasks.databaseId, tasks.pageId, tasks.viewId],
+  });
+
+  await trimRowsDirect(page, 2);
+  const relation = await createOneWayRelationField(page, { fieldName: 'Tasks', relatedDatabaseId: tasks.databaseId });
+
+  // Both databases have Done. A related property must never bind to the project.
+  await seedColumn(page, await fieldIdByName(page, 'Done'), 'Checkbox', ['No', 'No']);
+  await setRelationCellDirect(page, relation, 0, tasks.rowIds);
+  await setRelationCellDirect(page, relation, 1, [qaId]);
+  scenarioState.set(page, {
+    fields: new Map([
+      ['Name', projects.primaryFieldId],
+      ['Tasks', relation],
+    ]),
+    rows: projects.rowIds.slice(0, 2),
+    tasks: { url, doneId, qaId },
+  });
+});
+
+When('another client checks off QA testing', async ({ page, browser }) => {
+  const tasks = state(page).tasks!;
+
+  tasks.projectTimeOrigin = await page.evaluate(() => performance.timeOrigin);
+  // Share the login only. Separate IndexedDB and broadcast channels force realtime sync.
+  tasks.editor = await browser.newContext({ storageState: await page.context().storageState() });
+  const runtime = runtimeConfigFromEnv();
+
+  if ('config' in runtime) {
+    await tasks.editor.addInitScript((config) => {
+      window.__APP_CONFIG__ = config;
+    }, runtime.config);
+  }
+
+  const editor = await tasks.editor.newPage();
+
+  setupPageErrorHandling(editor);
+  await editor.goto(tasks.url);
+  await waitForGridReady(editor);
+  await expect.poll(() => gridCellText(editor, tasks.doneId, 2)).toBe('No');
+  await toggleCheckbox(editor, tasks.doneId, 2);
+  await expect.poll(() => gridCellText(editor, tasks.doneId, 2)).toBe('Yes');
+});
+
+Then('the Projects grid has stayed open without refreshing', async ({ page }) => {
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(state(page).tasks!.projectTimeOrigin);
+});
+
+When('I unlink QA testing from Website', async ({ page }) => {
+  const relation = await fieldId(page, 'Tasks');
+
+  await revealColumn(page, relation);
+  await openRelationCellMenu(page, relation, 0);
+  const picker = page.locator('[data-radix-popper-content-wrapper]').last();
+  const option = picker.locator(`[data-row-id="${state(page).tasks!.qaId}"]`);
+
+  await option.hover();
+  await option.locator('..').getByRole('button').click();
+  await closeRelationMenu(page);
+});
+
+After({ tags: '@formula-relations' }, async ({ page }) => {
+  await state(page).tasks?.editor?.close();
+});
 
 Given('a relation property {string} to this database', async ({ page }, name: string) => {
   const { databaseId } = await getCurrentDatabaseInfo(page);
@@ -1225,12 +1308,15 @@ When(
   async ({ page }, from: string, name: string, to: string) => {
     await page.evaluate(
       ({ fieldId, from, to }) => {
-        const ctx = (window as any).__TEST_DATABASE_CONTEXT__;
-        const field = ctx.databaseDoc.getMap('data').get('database').get('fields').get(fieldId);
-        const typeOptions = field.get('type_option');
+        const doc: Doc | undefined = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__?.databaseDoc;
 
-        ctx.databaseDoc.transact(() => {
-          typeOptions.forEach((option: any) => {
+        if (!doc) throw new Error('Formula grid has not loaded');
+        const fields = doc.getMap<YMap<unknown>>('data').get('database')?.get('fields') as YMap<YMap<unknown>>;
+        const field = fields.get(fieldId)!;
+        const typeOptions = field.get('type_option') as YMap<YMap<unknown>>;
+
+        doc.transact(() => {
+          typeOptions.forEach((option) => {
             const content = option.get('content');
 
             if (typeof content !== 'string' || !content.includes('"options"')) return;
