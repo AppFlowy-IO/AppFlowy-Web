@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { creationFailureReason, discardRefusedCreation } from '@/application/atomic-creation/refusal';
 import { APP_EVENTS } from '@/application/constants';
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs';
 import { useDuplicateDatabaseView, useUpdateDatabaseView } from '@/application/database-yjs/dispatch';
@@ -468,11 +469,14 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
             toast.success(t('button.duplicateSuccessfully'));
           }
         } catch (error) {
+          await discardRefusedCreation(error);
           if (isCurrentDuplicateScope()) {
+            const reason = creationFailureReason(error);
+
             notifyViewCreationError(
-              error,
+              reason,
               t,
-              getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
+              getErrorMessage(reason, t('document.plugins.subPage.errors.failedDuplicatePage'))
             );
           }
         } finally {

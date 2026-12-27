@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Yjs values read inside page.evaluate are untyped. */
-import { expect, Page } from '@playwright/test';
+import { APIRequestContext, expect, Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
 import {
@@ -10,6 +10,7 @@ import {
   persistedWidgetAt,
   readFolderViewName,
   readOwnedViewMarkers,
+  viewsOwnedBy,
   widgetAtIndex,
 } from '../../support/dashboard-add-widget-helpers';
 import {
@@ -68,6 +69,7 @@ import {
   openDatabasePage,
   openWidgetPicker,
   parseViewLabel,
+  PersistedWidget,
   pickExistingView,
   prepareDashboardFixture,
   readDashboardSetting,
@@ -220,21 +222,28 @@ Then('the view of widget {int} belongs to the dashboard', async ({ page, request
     .toBe(owner);
 });
 
-Then('only the copied Form and its own Responses grid belong to the dashboard', async ({ page, request }) => {
-  const { view_id: form, database_id: database } = await persistedWidget(page, 1);
-  const owner = dashboardViewId(page);
+/** A copied Form has another Responses grid than `source`, both belong to `owner`, and neither is a tab. */
+async function expectOwnResponses(
+  page: Page,
+  request: APIRequestContext,
+  { view_id: form, database_id: database }: PersistedWidget,
+  source: string,
+  owner: string
+) {
   const responses = (await readFolderViewExtra(page, request, form)).form_responses_view_id;
 
   if (typeof responses !== 'string') throw new Error('The copied Form has no Responses grid');
-  const original = await readFolderViewExtra(page, request, hostDatabase(page).views.Form);
-
-  expect(responses).not.toBe(original.form_responses_view_id);
+  expect(responses).not.toBe((await readFolderViewExtra(page, request, source)).form_responses_view_id);
   await expect.poll(async () => (await readFolderViewExtra(page, request, responses)).dashboard_owner, WIDGET_TIMEOUT).toBe(owner);
   await expect.poll(async () => (await readOwnedViewMarkers(page, database))[responses], WIDGET_TIMEOUT).toBe(owner);
   const tabs = await tabBarViewIds(page);
 
   expect(tabs).not.toContain(form);
   expect(tabs).not.toContain(responses);
+}
+
+Then('only the copied Form and its own Responses grid belong to the dashboard', async ({ page, request }) => {
+  await expectOwnResponses(page, request, await persistedWidget(page, 1), hostDatabase(page).views.Form, dashboardViewId(page));
 });
 
 Then('the source Form and its original Responses grid remain ordinary tabs', async ({ page, request }) => {
@@ -668,6 +677,27 @@ Then(
   }
 );
 
+Then('no view of {string} belongs to the deleted dashboard', async ({ page, request }, database: string) => {
+  const world = dashboardWorld(page);
+  const { pageId, databaseId } = fixtureDatabase(page, database);
+
+  await expect
+    .poll(async () => {
+      const container = await apiGet<{ children?: { name: string; extra?: { dashboard_owner?: string } | null }[] }>(
+        request,
+        world.owner.accessToken,
+        `/api/workspace/${world.workspaceId}/view/${pageId}?depth=1`
+      );
+
+      return (container.children ?? [])
+        .filter((view) => view.extra?.dashboard_owner === dashboardViewId(page))
+        .map((view) => view.name);
+    }, WIDGET_TIMEOUT)
+    .toEqual([]);
+  // Only a database that is open can be read here.
+  await expect.poll(() => viewsOwnedBy(page, databaseId), WIDGET_TIMEOUT).toEqual([]);
+});
+
 Then('the view of widget {int} is named {string}', async ({ page, request }, index: number, name: string) => {
   const { view_id: viewId, database_id: databaseId } = await persistedWidgetAt(page, index);
 
@@ -833,6 +863,14 @@ Then(
     await expect.poll(async () => (await readOwnedViewMarkers(page, widget.database_id))[widget.view_id], WIDGET_TIMEOUT).toBe(copy);
   }
 );
+
+Then('the Form of the copied dashboard has its own Responses grid', async ({ page, request }) => {
+  const copy = copiedDashboardViewId(page);
+  const [original] = allWidgets(await readDashboardSetting(page));
+  const [form] = allWidgets(await readDashboardSetting(page, copy));
+
+  await expectOwnResponses(page, request, form, original.view_id, copy);
+});
 
 Then('widget {int} of the copied dashboard is titled {string}', async ({ page }, index: number, title: string) => {
   const widget = allWidgets(await readDashboardSetting(page, copiedDashboardViewId(page)))[index - 1];

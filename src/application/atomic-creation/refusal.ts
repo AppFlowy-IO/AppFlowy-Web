@@ -5,7 +5,9 @@ import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import { getAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
-import { AtomicCreationPendingError } from './journal';
+import { AtomicCreationPendingError, parseAtomicCreationRequest } from './journal';
+
+import type { AtomicCreationRecord } from './types';
 
 const TIMEOUT_CODES: ReadonlySet<number> = new Set([
   serverErrorCodes.ActionTimeout,
@@ -24,6 +26,13 @@ const FINAL_CODES: ReadonlySet<number | undefined> = new Set([
   ERROR_CODE.INVALID_SUBSCRIPTION_PLAN,
   ERROR_CODE.STORAGE_SPACE_NOT_ENOUGH,
   ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED,
+]);
+
+/** The view or its database was deleted, is in Trash, or is not shared with this person. */
+const OUT_OF_REACH_CODES: ReadonlySet<number | undefined> = new Set([
+  ERROR_CODE.RECORD_NOT_FOUND,
+  ERROR_CODE.RECORD_DELETED,
+  ERROR_CODE.NOT_HAS_PERMISSION,
 ]);
 
 /** The server's answer when it created nothing. A timeout or a lost reply is none: the creation may still take place. */
@@ -47,6 +56,11 @@ export function isCreationForbidden(error: unknown): boolean {
   return getAPIErrorCode(refusalOf(error)) === ERROR_CODE.NOT_HAS_PERMISSION;
 }
 
+/** There is no copy, because the view is gone or this person cannot copy it. Asking again would not help. */
+export function isSourceOutOfReach(error: unknown): boolean {
+  return OUT_OF_REACH_CODES.has(getAPIErrorCode(error instanceof AtomicCreationPendingError ? refusalOf(error) : error));
+}
+
 /** Forget a request that was refused for good, so that the next attempt asks for the view as it is by then. */
 export async function discardRefusedCreation(error: unknown): Promise<void> {
   if (!(error instanceof AtomicCreationPendingError) || !FINAL_CODES.has(getAPIErrorCode(refusalOf(error)))) return;
@@ -60,5 +74,29 @@ export async function discardRefusedCreation(error: unknown): Promise<void> {
     });
   } catch (cleanupError) {
     Log.warn('[AtomicCreation] could not discard a refused request', cleanupError);
+  }
+}
+
+/**
+ * Forget a request for a view that nobody will repeat. Resolves to the views that the server may make all
+ * the same, because the reply was lost or they could not be opened in time: a Form comes before its grid.
+ */
+export async function abandonViewCreation(error: unknown): Promise<string[]> {
+  if (!(error instanceof AtomicCreationPendingError)) return [];
+  const { recordId, requestId } = error;
+
+  try {
+    return await db.transaction('rw', db.atomic_creation, async () => {
+      const record = await db.atomic_creation.get(recordId);
+
+      if (record?.requestId !== requestId || record.kind !== 'database-view') return [];
+      const { view } = parseAtomicCreationRequest(record as AtomicCreationRecord<'database-view'>);
+
+      await db.atomic_creation.delete(recordId);
+      return view.responses_view_id ? [view.view_id, view.responses_view_id] : [view.view_id];
+    });
+  } catch (cleanupError) {
+    Log.warn('[AtomicCreation] could not forget an abandoned request', cleanupError);
+    return [];
   }
 }

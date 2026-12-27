@@ -3,6 +3,9 @@ import { ReactNode, StrictMode } from 'react';
 import { createEditor, Editor } from 'slate';
 import { toast } from 'sonner';
 
+import { AtomicCreationPendingError } from '@/application/atomic-creation/journal';
+import type { AtomicCreationRecord } from '@/application/atomic-creation/types';
+import { ERROR_CODE } from '@/application/constants';
 import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import type { WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -22,6 +25,7 @@ const mockCreateDatabaseView = jest.fn();
 const mockCheckout = jest.fn();
 const mockLoadCatalog = jest.fn();
 const mockCreateLinkedView = jest.fn();
+const mockCreateLinkedDefaultView = jest.fn();
 /** The block the editor's selection is in (`getBlockEntry`); none unless a test sets it. */
 let mockBlockEntry: unknown;
 const mockCheckCreation = jest.fn();
@@ -94,6 +98,9 @@ jest.mock('@/application/services/domains/view', () => {
 });
 jest.mock('@/application/database-yjs/linked-view-creation', () => ({
   createLinkedDatabaseViewForLayout: (...args: unknown[]) => mockCreateLinkedView(...args),
+}));
+jest.mock('@/application/database-yjs/creation/create-linked-default-view', () => ({
+  createLinkedDefaultDatabaseView: (...args: unknown[]) => mockCreateLinkedDefaultView(...args),
 }));
 /** The loading block of a linked dashboard: its own tests cover what it does to the document. */
 const mockInsertWithLoading = jest.fn();
@@ -495,6 +502,20 @@ describe('linking an existing dashboard from the slash menu', () => {
       )
     );
     expect(notify.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['linkedChart', 'linkedGrid'])('says why the server refused a view for /%s', async (command) => {
+    const record = { id: 'record', requestId: 'request', state: 'pending' } as AtomicCreationRecord;
+
+    mockSearch = command;
+    mockCreateLinkedDefaultView.mockRejectedValue(
+      new AtomicCreationPendingError(record, { code: ERROR_CODE.RECORD_DELETED, message: 'This content was deleted.' })
+    );
+    render(<SlashPanel setEmojiPosition={jest.fn()} />);
+    fireEvent.click(screen.getByTestId(`slash-menu-${command}`));
+    fireEvent.click(await screen.findByText('Source database'));
+
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith('This content was deleted.'));
   });
 
   it('starts an empty dashboard when the database itself is picked', async () => {

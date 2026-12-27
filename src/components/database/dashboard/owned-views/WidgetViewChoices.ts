@@ -14,9 +14,9 @@ export interface WidgetViewChoice {
 }
 
 /**
- * What was chosen last for each widget of a dashboard. A view takes a while to be made, and
- * people go on choosing meanwhile: an older choice never replaces a newer one, and nobody has
- * to hear that it failed.
+ * What was chosen last for each widget. A view takes a while to be made, and people go on
+ * choosing meanwhile: an older choice never replaces a newer one, and nobody has to hear that
+ * it failed. A widget is named by an id that no other dashboard uses.
  */
 export class WidgetViewChoices {
   private readonly newest = new Map<string, WidgetViewChoice | { key?: undefined }>();
@@ -49,30 +49,37 @@ export class WidgetViewChoices {
   }
 
   private async run(widgetId: string, choice: WidgetViewChoice, onAnswer: () => void): Promise<string | undefined> {
-    // The newest choice, if this request serves it: the person may have come back to the same view.
-    const wanted = () => {
-      const newest = this.newest.get(widgetId);
-
-      return newest?.key !== undefined && newest.key === choice.key ? newest : undefined;
-    };
+    let served: WidgetViewChoice | undefined;
 
     try {
       const createdId = await choice.create().finally(onAnswer);
       let isShown = false;
 
+      served = this.takeNewest(widgetId, choice.key);
       try {
-        isShown = wanted()?.show(createdId) ?? false;
+        isShown = served?.show(createdId) ?? false;
       } finally {
         if (!isShown && createdId) await choice.discard(createdId);
       }
 
       return isShown && createdId ? createdId : undefined;
     } catch (error) {
-      const newest = wanted();
-
-      if (newest) newest.fail(error);
+      served ??= this.takeNewest(widgetId, choice.key);
+      if (served) served.fail(error);
       else Log.warn('[Dashboard] could not make a widget view, but another one was chosen since', error);
       return undefined;
     }
+  }
+
+  /**
+   * The newest choice, if the request with this key serves it: the person may have come back to the
+   * same view. A served choice is forgotten, because it holds on to the dashboard it was made in.
+   */
+  private takeNewest(widgetId: string, key: string): WidgetViewChoice | undefined {
+    const newest = this.newest.get(widgetId);
+
+    if (newest?.key === undefined || newest.key !== key) return undefined;
+    this.newest.delete(widgetId);
+    return newest;
   }
 }

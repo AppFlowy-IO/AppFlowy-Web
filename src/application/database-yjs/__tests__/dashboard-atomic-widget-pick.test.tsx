@@ -10,7 +10,12 @@ import { type CreateDefaultDatabaseViewRequest } from '@/application/atomic-crea
 import { ERROR_CODE } from '@/application/constants';
 import { DatabaseContext, type DatabaseContextState } from '@/application/database-yjs/context';
 import { readPersistedDatabaseSource } from '@/application/database-yjs/creation/source-readiness';
-import { readDashboardLayoutSetting, replaceDashboardWidgetView, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
+import {
+  readDashboardLayoutSetting,
+  replaceDashboardWidgetView,
+  sameDashboardRows,
+  updateDashboardLayoutSetting,
+} from '@/application/database-yjs/dashboard-layout';
 import { type DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { db } from '@/application/db';
 import { serverErrorCodes } from '@/application/errors/shared-error-codes';
@@ -140,22 +145,33 @@ function fixture() {
   </AppOutlineContext.Provider></MemoryRouter>;
   const rows = () => readDashboardLayoutSetting(database(doc), DASHBOARD).rows;
   const updateRows = (update: (current: DashboardRow[]) => DashboardRow[]) => {
-    updateDashboardLayoutSetting(view(doc, DASHBOARD), { rows: update(rows()) });
+    const next = update(rows());
+
+    if (sameDashboardRows(rows(), next)) return false;
+    updateDashboardLayoutSetting(view(doc, DASHBOARD), { rows: next });
     return true;
   };
 
-  const { result, unmount } = renderHook(() => useOwnedWidgetViews({ dashboardViewId: DASHBOARD, hostDatabaseId: DATABASE,
+  const showInWidget = (widgetId: string, viewId: string) =>
+    updateRows((current) => replaceDashboardWidgetView(current, widgetId, viewId, DATABASE));
+  const openDashboard = () => renderHook(() => useOwnedWidgetViews({ dashboardViewId: DASHBOARD, hostDatabaseId: DATABASE,
     canEdit: true, mobileContext: false, getRows: rows, updateRows,
     ownerOfNow: (id) => view(doc, id)?.get(YjsDatabaseKey.dashboard_owner) ?? null, getSourceDoc: () => doc,
   }), { wrapper });
-  const pick = (viewId: string) => result.current.selectWidgetView({ widgetId: 'widget', viewId, databaseId: DATABASE });
+  let dashboard = openDashboard();
+
+  const unmount = () => dashboard.unmount();
+  const reopen = () => { dashboard = openDashboard(); };
+
+  const pick = (viewId: string) =>
+    dashboard.result.current.selectWidgetView({ widgetId: 'widget', viewId, databaseId: DATABASE });
   const fail = jest.fn();
-  const addBoard = (widgetId: string) => result.current.chooseNewWidgetView(widgetId,
+  const addBoard = (widgetId: string) => dashboard.result.current.chooseNewWidgetView(widgetId,
     { databaseId: DATABASE, anchorViewId: DASHBOARD, layout: DatabaseViewLayout.Board, baseName: 'Board' },
-    { show: (viewId) => updateRows((current) => replaceDashboardWidgetView(current, widgetId, viewId, DATABASE)), fail });
+    { show: (viewId) => showInWidget(widgetId, viewId), fail });
   const shown = (index = 0) => rows()[0].widgets[index].viewId;
 
-  return { doc, requests, deleted, deletePage, refuse, pick, addBoard, fail, shown, unmount, wrapper };
+  return { doc, requests, deleted, deletePage, refuse, pick, addBoard, fail, shown, showInWidget, unmount, reopen, wrapper };
 }
 
 function hold() {
@@ -352,4 +368,92 @@ describe('a view that is picked, left for another one and picked again', () => {
     expect(toast.error).not.toHaveBeenCalled();
     f.unmount();
   });
+});
+
+describe('a view that is picked just before the dashboard is left', () => {
+  /** The copy is still on its way when the person leaves. */
+  async function pickAndLeave() {
+    const f = fixture();
+    const tasks = hold();
+    let picked!: Promise<void>;
+
+    f.refuse.mockReturnValueOnce(tasks.held);
+    await act(async () => {
+      picked = f.pick(TASKS);
+      await waitFor(() => expect(f.requests).toHaveLength(1));
+    });
+    f.unmount();
+    return { ...f, picked, answer: tasks.release };
+  }
+
+  it('is shown when the person comes back and picks it again', async () => {
+    const f = await pickAndLeave();
+
+    f.reopen();
+    await act(async () => {
+      const again = f.pick(TASKS);
+
+      f.answer();
+      await Promise.all([f.picked, again]);
+    });
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(f.requests).toHaveLength(1);
+    expect(f.shown()).toBe(f.requests[0].view.view_id);
+    expect(f.deleted).toEqual([]);
+    f.unmount();
+  });
+
+  it('does not replace the one that is picked after coming back', async () => {
+    const f = await pickAndLeave();
+
+    f.reopen();
+    await act(async () => {
+      await f.pick(BOARD);
+      f.answer();
+      await f.picked;
+    });
+
+    expect(f.shown()).toBe(f.requests[1].view.view_id);
+    expect(f.deleted).toEqual([f.requests[0].view.view_id]);
+    f.unmount();
+  });
+
+  it('is not kept when nobody asks for it again', async () => {
+    const f = await pickAndLeave();
+
+    f.reopen();
+    await act(async () => {
+      f.answer();
+      await f.picked;
+    });
+
+    expect(f.shown()).toBe(SHOWN);
+    expect(f.deleted).toEqual([f.requests[0].view.view_id]);
+    f.unmount();
+  });
+});
+
+it.each([
+  ['a picked view', (f: ReturnType<typeof fixture>) => f.pick(TASKS)],
+  ['a new view', (f: ReturnType<typeof fixture>) => f.addBoard('widget')],
+])('keeps the copy of %s that another tab of the browser put into the widget first', async (_, choose) => {
+  const f = fixture();
+  const reply = hold();
+
+  f.refuse.mockReturnValueOnce(reply.held);
+  await act(async () => {
+    const chosen = choose(f);
+
+    await waitFor(() => expect(f.requests).toHaveLength(1));
+    // Both tabs repeat the same request, so they get the same view.
+    f.showInWidget('widget', f.requests[0].view.view_id);
+    reply.release();
+    await chosen;
+  });
+
+  expect(f.shown()).toBe(f.requests[0].view.view_id);
+  expect(f.deleted).toEqual([]);
+  expect(toast.error).not.toHaveBeenCalled();
+  f.unmount();
 });

@@ -157,6 +157,20 @@ Feature: Dashboard-owned widget views
     Then the "Projects" tab bar shows the "Grid" view
     And the view that widget 1 showed no longer exists in "Projects"
 
+  # They are no tabs, so nobody could delete them later.
+  Scenario: Deleting a dashboard tab deletes the views it owned in every database
+    Given a "Projects" database with a "Form" view and an empty dashboard in Edit mode
+    And a "Tasks" database with a "Grid" view
+    And the user creates a new "Board" view of "Projects" from the widget picker
+    And the user adds the "Form" view of "Projects" from the widget picker
+    And the user adds the "Grid" view of "Tasks" from the widget picker
+    And the user clicks Done
+    When I delete the dashboard view tab
+    Then the dashboard view tab is gone
+    And no view of "Projects" belongs to the deleted dashboard
+    And no view of "Tasks" belongs to the deleted dashboard
+    And the source Form and its original Responses grid remain ordinary tabs
+
   Scenario: Renaming a widget renames its view
     Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
     And the user creates a new "Board" view of "Projects" from the widget picker
@@ -197,6 +211,14 @@ Feature: Dashboard-owned widget views
     And widget 1 of the copied dashboard shows a view that belongs to the copied dashboard
     And widget 2 of the copied dashboard shows a view that belongs to the copied dashboard
     And widget 2 of the copied dashboard is titled "Board"
+
+  Scenario: The Form of a duplicated dashboard collects its answers in its own Responses grid
+    Given a "Projects" database with a "Form" view and an empty dashboard in Edit mode
+    And the user adds the "Form" view of "Projects" from the widget picker
+    When the user duplicates the dashboard tab
+    Then widget 1 of the copied dashboard shows a view that belongs to the copied dashboard
+    And the Form of the copied dashboard has its own Responses grid
+    And only the copied Form and its own Responses grid belong to the dashboard
 
   Scenario: Duplicating a linked dashboard block keeps its widgets
     Given a document with a linked dashboard of "Projects" showing the "Grid" view and a new "Board" view

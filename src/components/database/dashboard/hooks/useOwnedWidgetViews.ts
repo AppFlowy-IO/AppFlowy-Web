@@ -8,6 +8,7 @@ import { useDatabaseContext } from '@/application/database-yjs';
 import {
   duplicateDashboardWidget,
   findDashboardWidget,
+  isShownByDashboard,
   observeLocalDashboardRowsChanges,
   readStoredDashboardWidgets,
   replaceDashboardWidgetView,
@@ -178,6 +179,12 @@ export interface UseOwnedWidgetViewsOptions {
   getSourceDoc: (databaseId: string) => YDoc | undefined;
 }
 
+/**
+ * Lives longer than an open dashboard: somebody who leaves it and comes back may choose the view
+ * again that is still being made.
+ */
+const choices = new WidgetViewChoices();
+
 function refuseOnMobile(mobileContext: boolean, action: DashboardEditOnlyAction) {
   if (!refusesEditOnlyAction(action, { mobileContext })) return false;
   Log.warn('[Dashboard] edit-only write refused on mobile', [action]);
@@ -263,10 +270,7 @@ export function useOwnedWidgetViews({
     () =>
       new OwnedViewDeletionQueue({
         dashboardViewId,
-        isReferenced: (viewId) =>
-          readStoredDashboardWidgets(getDatabaseFromDoc(latest.current.context.databaseDoc), dashboardViewId).some(
-            (widget) => widget.viewId === viewId
-          ),
+        isReferenced: (viewId) => isShownByDashboard(getDatabaseFromDoc(latest.current.context.databaseDoc), viewId),
         ownerOfNow: (viewId, databaseId) => latest.current.ownerOfNow(viewId, databaseId),
         resolveOwner: (viewId, databaseId) =>
           resolveDashboardViewOwner(getDeps(), viewId, latest.current.getSourceDoc(databaseId)),
@@ -363,19 +367,20 @@ export function useOwnedWidgetViews({
 
   const duplicatingWidget = useMemo(() => createValueStore<string | null>(null), []);
 
-  const choices = useMemo(() => new WidgetViewChoices(), []);
-  const noteWidgetChoice = useCallback((widgetId: string) => choices.note(widgetId), [choices]);
+  // The copy of a dashboard keeps the ids of its widgets.
+  const choiceIdOf = useCallback((widgetId: string) => JSON.stringify([dashboardViewId, widgetId]), [dashboardViewId]);
+  const noteWidgetChoice = useCallback((widgetId: string) => choices.note(choiceIdOf(widgetId)), [choiceIdOf]);
 
   const chooseNewWidgetView = useCallback<OwnedWidgetViews['chooseNewWidgetView']>(
     (widgetId, params, { show, fail }) =>
-      choices.choose(widgetId, {
-        key: JSON.stringify(['new', dashboardViewId, params.databaseId, params.layout, params.baseName]),
+      choices.choose(choiceIdOf(widgetId), {
+        key: JSON.stringify(['new', params.databaseId, params.layout, params.baseName]),
         create: () => createWidgetView(params),
         show: (viewId) => viewId !== null && show(viewId),
         discard: (viewId) => deleteOwnedViewNow(viewId, params.databaseId),
         fail,
       }),
-    [choices, createWidgetView, dashboardViewId, deleteOwnedViewNow]
+    [choiceIdOf, createWidgetView, deleteOwnedViewNow]
   );
 
   // Unmounts invalidate an in-flight pick. Server creation may still complete,
@@ -394,12 +399,12 @@ export function useOwnedWidgetViews({
 
       if (!current.canEdit || current.mobileContext || (!insert && !previous)) return;
       if (previous?.viewId === viewId && previous.databaseId === databaseId) {
-        choices.note(widgetId);
+        choices.note(choiceIdOf(widgetId));
         return;
       }
 
-      await choices.choose(widgetId, {
-        key: JSON.stringify(['copy', dashboardViewId, databaseId, viewId]),
+      await choices.choose(choiceIdOf(widgetId), {
+        key: JSON.stringify(['copy', databaseId, viewId]),
         create: async () => {
           assertDashboardViewCreationOnline();
           return duplicateOwnedDatabaseView(getDeps(), {
@@ -431,7 +436,7 @@ export function useOwnedWidgetViews({
         },
       });
     },
-    [choices, cleanupScope, dashboardViewId, deleteOwnedViewNow, getDeps]
+    [choiceIdOf, cleanupScope, dashboardViewId, deleteOwnedViewNow, getDeps]
   );
 
   const duplicateWidget = useCallback(
