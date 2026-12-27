@@ -197,10 +197,12 @@ describe('Cell values are read with the hooks their field type needs (W17)', () 
         rowDoc: doc, row, cells: row.get(YjsDatabaseKey.cells), fieldId, fieldType: FieldType.MultiSelect, rowId, data,
       });
     };
+
     const sync = () => {
       Y.applyUpdate(rowDoc, Y.encodeStateAsUpdate(peer));
       Y.applyUpdate(peer, Y.encodeStateAsUpdate(rowDoc));
     };
+
     const renderTags = jest.fn((cell?: { data?: unknown }) => (
       <span data-testid='tags'>{String(cell?.data).split(',').sort().join(',')}</span>
     ));
