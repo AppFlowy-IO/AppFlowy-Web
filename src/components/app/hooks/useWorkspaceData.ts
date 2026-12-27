@@ -1560,6 +1560,9 @@ export function useWorkspaceData() {
 
   const requestTrash = useCallback(
     async (workspaceId: string, refresh: boolean, freshnessKey?: string | null) => {
+      // A page action that ends after a switch asks for its own workspace. The list of the open one must still arrive.
+      if (currentWorkspaceIdRef.current !== workspaceId) return false;
+
       const requestSeq = ++trashRequestSeqRef.current;
 
       lastTrashRequestAtRef.current = Date.now();
