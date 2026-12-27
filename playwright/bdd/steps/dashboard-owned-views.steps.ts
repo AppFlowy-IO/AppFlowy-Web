@@ -49,6 +49,7 @@ import {
   addViewThroughTabs,
   allWidgets,
   apiGet,
+  apiPatch,
   createDatabaseViewThroughApi,
   DashboardSelectors,
   dashboardViewId,
@@ -474,8 +475,8 @@ When('the user duplicates the dashboard tab', async ({ page }) => {
 });
 
 Given(
-  'another dashboard of {string} owns a {string} view',
-  async ({ page, request }, database: string, layout: string) => {
+  'another dashboard of {string} owns a {string} view renamed to {string} in the folder',
+  async ({ page, request }, database: string, layout: string, name: string) => {
     const otherDashboard = await createDatabaseViewThroughApi(page, request, {
       database,
       name: 'Other dashboard',
@@ -498,10 +499,14 @@ Given(
     };
 
     await expectOwner();
+    // Desktop's rename writes the canonical folder title without changing the collab's original name.
+    const world = dashboardWorld(page);
+
+    await apiPatch<void>(request, world.owner.accessToken, `/api/workspace/${world.workspaceId}/page-view/${owned}`, { name });
     memory(page).otherDashboardViewId = otherDashboard;
-    dashboardWorld(page).viewsByName = {
-      ...(dashboardWorld(page).viewsByName ?? {}),
-      [`other dashboard ${layout}`]: { viewId: owned, database },
+    world.viewsByName = {
+      ...(world.viewsByName ?? {}),
+      [`other dashboard ${name}`]: { viewId: owned, database },
     };
     await openDashboard(page);
     await expectOwner();
@@ -696,18 +701,20 @@ Then('the widget picker lists the view of widget {int}', async ({ page }, index:
   ).toBeVisible(WIDGET_TIMEOUT);
 });
 
-Then("the widget picker lists the other dashboard's {string} view", async ({ page }, layout: string) => {
-  const viewId = viewIdForLabel(page, `other dashboard ${layout}`);
+Then("the widget picker lists the other dashboard's {string} view", async ({ page }, name: string) => {
+  const viewId = viewIdForLabel(page, `other dashboard ${name}`);
+  const option = DashboardSelectors.pickerOption(page, viewId);
 
-  await expect(DashboardSelectors.pickerOption(page, viewId)).toBeVisible(WIDGET_TIMEOUT);
+  await expect(option).toBeVisible(WIDGET_TIMEOUT);
+  await expect(option).toContainText(name, WIDGET_TIMEOUT);
 });
 
-When("the user searches for and selects the other dashboard's {string} view", async ({ page }, layout: string) => {
-  await pickExistingView(page, viewIdForLabel(page, `other dashboard ${layout}`), layout);
+When("the user searches for and selects the other dashboard's {string} view", async ({ page }, name: string) => {
+  await pickExistingView(page, viewIdForLabel(page, `other dashboard ${name}`), name);
 });
 
-Then("the other dashboard still owns its {string} view", async ({ page, request }, layout: string) => {
-  const viewId = viewIdForLabel(page, `other dashboard ${layout}`);
+Then("the other dashboard still owns its {string} view", async ({ page, request }, name: string) => {
+  const viewId = viewIdForLabel(page, `other dashboard ${name}`);
   const owner = memory(page).otherDashboardViewId;
 
   expect(owner).toBeTruthy();

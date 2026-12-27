@@ -168,18 +168,18 @@ Feature: Dashboard-owned widget views
   Scenario: The picker can browse, search and copy widget views from another dashboard
     Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
     And the user creates a new "Board" view of "Projects" from the widget picker
-    And another dashboard of "Projects" owns a "Calendar" view
+    And another dashboard of "Projects" owns a "Calendar" view renamed to "Team events" in the folder
     When the user opens the widget picker
     Then the widget picker lists the view of widget 1
-    And the widget picker lists the other dashboard's "Calendar" view
-    When the user searches for and selects the other dashboard's "Calendar" view
+    And the widget picker lists the other dashboard's "Team events" view
+    When the user searches for and selects the other dashboard's "Team events" view
     Then the dashboard has 2 widgets
-    And widget 2 is titled "Calendar"
+    And widget 2 is titled "Team events"
     And the view of widget 2 belongs to the dashboard
     And the "Projects" tab bar does not show the view of widget 2
     When the user deletes widget 2
     And the user clicks Done
-    Then the other dashboard still owns its "Calendar" view
+    Then the other dashboard still owns its "Team events" view
 
   Scenario: Opening a widget's own view shows it as the only tab
     Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode

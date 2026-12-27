@@ -160,7 +160,8 @@ beforeEach(() => {
 
 describe('WidgetAddPicker', () => {
   it('requires a matching accessible catalog entry for views from other dashboards', () => {
-    const shared = { ...hostView('overdue', 'Overdue'), dashboardOwner: 'other-dashboard', embedded: true };
+    // Desktop renames the folder view. Its collab name can still be the layout label.
+    const shared = { ...hostView('overdue', 'Grid'), dashboardOwner: 'other-dashboard', embedded: true };
 
     mockHostViews = [hostView('g', 'Grid'), shared, { ...shared, viewId: 'private', name: 'Private' }];
     mockCatalog.push({
@@ -177,6 +178,7 @@ describe('WidgetAddPicker', () => {
     });
     renderPicker();
     expect(optionIds()).toEqual(['g', 'overdue']);
+    expect(screen.getAllByTestId('dashboard-widget-picker-option')[1].textContent).toBe('Overdue');
     const search = screen.getByTestId('dashboard-widget-picker-search');
 
     fireEvent.change(search, { target: { value: 'overdue' } });

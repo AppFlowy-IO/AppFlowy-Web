@@ -122,11 +122,14 @@ export function useWidgetPickerSections({
           .map((view) => [view.viewId, view])
       );
 
-      return hostViews.filter((view) => {
+      return hostViews.flatMap((view) => {
         const owner = view.dashboardOwner || ownerOf(view.viewId);
+        const entry = accessible.get(view.viewId);
 
-        return !owner || owner === dashboardViewId || accessible.has(view.viewId);
-      }).map((view) => ({ ...view, icon: accessible.get(view.viewId)?.icon ?? null }));
+        if (owner && owner !== dashboardViewId && !entry) return [];
+        // Desktop renames the folder entry without rewriting the database view.
+        return [{ ...view, name: entry?.name ?? view.name, icon: entry?.icon ?? null }];
+      });
     }
 
     return (catalogPrimary?.views ?? [])
