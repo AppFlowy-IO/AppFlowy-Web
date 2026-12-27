@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { FieldType } from '@/application/database-yjs/database.type';
 
@@ -150,5 +150,71 @@ it('does not restore a range another editor turned off', () => {
     endTimestamp: undefined,
     isRange: false,
     includeTime: true,
+  });
+});
+
+describe('when the row of the open picker leaves the grid', () => {
+  const type = (value: string, index = 0) =>
+    fireEvent.change(screen.getAllByTestId('datetime-time-input')[index], { target: { value } });
+
+  it('saves the time that is being typed', () => {
+    const updateCell = renderPicker({ includeTime: true });
+
+    type('3:45 PM');
+    expect(updateCell).not.toHaveBeenCalled();
+    cleanup();
+    expect(updateCell).toHaveBeenCalledTimes(1);
+    expect(updateCell).toHaveBeenCalledWith(String(new Date(2026, 11, 16, 15, 45).getTime() / 1000), {
+      endTimestamp: undefined,
+      isRange: false,
+      includeTime: true,
+    });
+  });
+
+  it.each([
+    ['nothing is typed', () => undefined],
+    ['the typed text is not a time yet', () => type('3:4')],
+    ['the time is the same again', () => ['11:00 AM', '12:00 PM'].forEach((text) => type(text))],
+  ])('writes nothing if %s', (_, edit) => {
+    const updateCell = renderPicker({ includeTime: true });
+
+    edit();
+    cleanup();
+    expect(updateCell).not.toHaveBeenCalled();
+  });
+
+  it('does not save a time again', () => {
+    const updateCell = renderPicker({ includeTime: true });
+
+    type('3:45 PM');
+    fireEvent.blur(screen.getByTestId('datetime-time-input'));
+    cleanup();
+    expect(updateCell).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what another editor has changed meanwhile', () => {
+    const { updateCell, timestamp, receive } = renderRange();
+
+    // A new start replaces the time that was being typed for it, and stays next to a new end time.
+    type('9:00 AM');
+    receive(11, 17);
+    type('6:00 PM', 1);
+    receive(12, 17);
+    cleanup();
+    expect(updateCell).toHaveBeenCalledTimes(1);
+    expect(updateCell).toHaveBeenCalledWith(timestamp(12), {
+      endTimestamp: timestamp(18),
+      isRange: true,
+      includeTime: true,
+    });
+  });
+
+  it('does not restore a range another editor turned off', () => {
+    const { updateCell, receive } = renderRange();
+
+    type('6:00 PM', 1);
+    receive(10, 17, false);
+    cleanup();
+    expect(updateCell).not.toHaveBeenCalled();
   });
 });

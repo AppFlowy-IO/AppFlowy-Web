@@ -6,6 +6,7 @@ import { FieldType } from '@/application/database-yjs';
 import { Cell, CellProps, TextCell as TextCellType } from '@/application/database-yjs/cell.type';
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
+import { useCameBackOpen } from '@/components/database/components/cell/Cell.hooks';
 import { usePlainTextCellEditing } from '@/components/database/components/cell/text/PlainTextCellEditing';
 import { RichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
 import RichTextCellContent from '@/components/database/components/cell/text/rich-text/RichTextCellContent';
@@ -46,6 +47,7 @@ export function TextCell({
   // a request to edit shows the update notice instead (rich text spec R53).
   const requiresNewerClient = cellType === FieldType.RichText && Boolean((cell as TextCellType | undefined)?.richTextReadOnly);
   const editsAsPlainText = usePlainTextCellEditing();
+  const cameBack = useCameBackOpen(editing);
   const { t } = useTranslation();
 
   const middleware = useCallback((data: unknown) => {
@@ -71,9 +73,9 @@ export function TextCell({
       const length = el.value.length;
 
       el.setSelectionRange(length, length);
-      el.focus();
+      el.focus({ preventScroll: cameBack });
     }
-  }, []);
+  }, [cameBack]);
 
   const pending = useRef<PendingDate | null>(null);
   const mentions = useMemo(() => ({
@@ -162,6 +164,7 @@ export function TextCell({
               ariaLabel={fieldName || placeholder}
               fieldId={fieldId}
               rowId={rowId}
+              cameBack={cameBack}
               onExit={exitEditing}
             />
           </ErrorBoundary>

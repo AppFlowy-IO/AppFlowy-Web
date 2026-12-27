@@ -1,5 +1,5 @@
 import { defaultRangeExtractor, measureElement, type Range, useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { PADDING_END, useDatabaseContext } from '@/application/database-yjs';
 import { RenderColumn } from '@/components/database/components/grid/grid-column';
@@ -28,11 +28,12 @@ const logDebug = (..._args: Parameters<typeof console.debug>) => {
 };
 
 /** Locate the focused draft by row key and field id, even after sorting or resizing. */
-function getUnsavedCell(grid: HTMLElement | null) {
+function getUnsavedCell(grid: HTMLElement | null, composing: Node | null) {
   if (!grid) return undefined;
   const editor = document.activeElement;
 
-  if (editor?.getAttribute('data-unsaved') !== 'true' || !grid.contains(editor)) return undefined;
+  if (!editor || !grid.contains(editor)) return undefined;
+  if (editor.getAttribute('data-unsaved') !== 'true' && !editor.contains(composing)) return undefined;
   return editor.closest<HTMLElement>('[data-row-key]')?.dataset;
 }
 
@@ -49,6 +50,26 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
   const rafIdRef = useRef<number>();
   const isInitialMountRef = useRef(true);
   const [isReady, setIsReady] = useState(false);
+  // Where an input method composes text. An editor learns of this text only when the composition ends.
+  const composingRef = useRef<Node | null>(null);
+
+  useEffect(() => {
+    const grid = parentRef.current;
+    const onStart = (event: CompositionEvent) => {
+      composingRef.current = event.target as Node;
+    };
+
+    const onEnd = () => {
+      composingRef.current = null;
+    };
+
+    grid?.addEventListener('compositionstart', onStart);
+    grid?.addEventListener('compositionend', onEnd);
+    return () => {
+      grid?.removeEventListener('compositionstart', onStart);
+      grid?.removeEventListener('compositionend', onEnd);
+    };
+  }, []);
 
   const getScrollElement = useCallback(() => {
     if (!parentRef.current) return null;
@@ -179,7 +200,7 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
   const rangeExtractor = useCallback(
     (range: Range) => {
       const indexes = defaultRangeExtractor(range);
-      const draft = getUnsavedCell(parentRef.current);
+      const draft = getUnsavedCell(parentRef.current, composingRef.current);
 
       if (pinColumnHeader && indexes[0] !== 0) indexes.unshift(0);
       if (!draft?.rowKey) return indexes;
@@ -343,7 +364,7 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
 
   return {
     parentRef,
-    unsavedCell: getUnsavedCell(parentRef.current),
+    unsavedCell: getUnsavedCell(parentRef.current, composingRef.current),
     virtualizer,
     columnVirtualizer,
     // The columns' `estimateSize`: a new function whenever a column's width may change.

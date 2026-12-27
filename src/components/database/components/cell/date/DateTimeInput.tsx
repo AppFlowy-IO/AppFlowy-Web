@@ -1,5 +1,5 @@
 import { format, isValid, parse, setHours, setMinutes, setSeconds } from 'date-fns';
-import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { baseInputStyles, inputVariants } from '@/components/ui/search-input';
 import { Separator } from '@/components/ui/separator';
@@ -14,10 +14,13 @@ function DateTimeInput({
   dateFormat,
   timeFormat,
   onDateChange,
+  saveTimeRef,
   autoFocus,
 }: {
   date?: Date;
   onDateChange?: DateTimeInputChange;
+  /** Receives a function that saves the time being typed. An input that is removed reports no blur. */
+  saveTimeRef?: MutableRefObject<(() => void) | undefined>;
   includeTime?: boolean;
   dateFormat: string;
   timeFormat: string;
@@ -68,7 +71,10 @@ function DateTimeInput({
     return '';
   });
 
+  const isTimeTyped = useRef(false);
+
   useEffect(() => {
+    isTimeTyped.current = false;
     if (date) {
       setDateValue(format(date, replacedDateFormat));
       if (includeTime) {
@@ -110,6 +116,7 @@ function DateTimeInput({
   const handleTimeChange = (e: ChangeEvent<HTMLInputElement>) => {
     const inputValue = e.target.value;
 
+    isTimeTyped.current = true;
     setTimeValue(inputValue);
   };
 
@@ -126,6 +133,7 @@ function DateTimeInput({
   const handleTimeBlur = (inputValue: string) => {
     const isAM = inputValue.toLowerCase().includes('am');
 
+    isTimeTyped.current = false;
     try {
       let parsedTime = parse(inputValue, replacedTimeFormat, new Date());
 
@@ -158,6 +166,14 @@ function DateTimeInput({
       Log.debug(error);
     }
   };
+
+  if (saveTimeRef) {
+    saveTimeRef.current = () => {
+      if (!isTimeTyped.current || !includeTime || (date && timeValue === format(date, replacedTimeFormat))) return;
+      // Leaving the field turns any other text into the current time. Nobody would see that here.
+      if (isValid(parse(timeValue, replacedTimeFormat, new Date()))) handleTimeBlur(timeValue);
+    };
+  }
 
   return (
     <div
