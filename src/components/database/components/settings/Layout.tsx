@@ -7,13 +7,12 @@ import { useDatabaseContext } from '@/application/database-yjs/context';
 import { useUpdateDatabaseLayout } from '@/application/database-yjs/dispatch';
 import { DatabaseViewLayout, ViewLayout } from '@/application/types';
 import { ReactComponent as LayoutIcon } from '@/assets/icons/layout.svg';
-import { DatabaseViewCreationHint } from '@/components/_shared/DatabaseViewCreationItem';
+import { DatabaseViewCreationHint, DatabaseViewProBadge } from '@/components/_shared/DatabaseViewCreationItem';
 import { useSubmenuPointerGuard } from '@/components/_shared/hooks/useSubmenuPointerGuard';
-import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { ViewIcon } from '@/components/_shared/view-icon/ViewIcon';
+import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useServerHostingMode } from '@/components/app/hooks/useServerInfo';
-import { isProPlanDatabaseViewLayout } from '@/utils/subscription';
 import {
   DropdownMenuItem,
   DropdownMenuItemTick,
@@ -23,6 +22,7 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { getErrorMessage } from '@/utils/errors';
+import { isProPlanDatabaseViewLayout } from '@/utils/subscription';
 
 interface LayoutOption {
   value: DatabaseViewLayout;
@@ -168,6 +168,9 @@ function Layout({ currentLayout, children }: { currentLayout: DatabaseViewLayout
               >
                 {currentLayout === DatabaseViewLayout.Gallery ? <ViewIcon layout={option.icon} size='small' /> : null}
                 <span>{option.label}</span>
+                {option.value === DatabaseViewLayout.Dashboard && !isDashboard && dashboardAction.requiresPro && (
+                  <DatabaseViewProBadge />
+                )}
                 {currentLayout === option.value && <DropdownMenuItemTick />}
               </DropdownMenuItem>
             );

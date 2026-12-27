@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { toast } from 'sonner';
@@ -238,6 +238,7 @@ describe('database Layout', () => {
     const option = screen.getByTestId(`database-layout-option-${layout}`);
 
     expect(option.getAttribute('aria-disabled')).toBe('true');
+    expect(Boolean(within(option).queryByLabelText('Pro'))).toBe(layout === DatabaseViewLayout.Dashboard);
     // The disabled item ignores pointer events; its wrapper must receive hover.
     fireEvent.pointerMove(option.parentElement!, { pointerType: 'mouse' });
     await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe(message));
@@ -274,6 +275,7 @@ describe('database Layout', () => {
       );
       expect(screen.getByTestId(`database-layout-option-${layout}`)).toBe(item);
       expect(item.hasAttribute('data-disabled')).toBe(false);
+      expect(within(item).queryByLabelText('Pro')).toBeNull();
     }
   );
 
@@ -281,9 +283,10 @@ describe('database Layout', () => {
     mockRequiresPro = true;
     await openLayout(DatabaseViewLayout.Dashboard);
 
-    expect(
-      screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Dashboard}`).hasAttribute('data-disabled')
-    ).toBe(false);
+    const current = screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Dashboard}`);
+
+    expect(current.hasAttribute('data-disabled')).toBe(false);
+    expect(within(current).queryByLabelText('Pro')).toBeNull();
     expect(
       screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Timeline}`).getAttribute('aria-disabled')
     ).toBe('true');

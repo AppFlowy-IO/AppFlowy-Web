@@ -307,7 +307,12 @@ export function useDatabaseViewCreation({
             requiresPro: true,
             reason: t(upgradeReasonKey(layout)),
           }
-        : { type: 'disabled', requiresPro: false, reason: t('databaseViewCreation.askOwner') };
+        : {
+            type: 'disabled',
+            // The Dashboard crown identifies the paid feature even for members who cannot manage billing.
+            requiresPro: layout === ViewLayout.Dashboard,
+            reason: t('databaseViewCreation.askOwner'),
+          };
 
       if (isProPlanDatabaseViewLayout(layout)) {
         if (cached.plan === undefined) return current?.planState === 'failed' ? unavailable : checking;
