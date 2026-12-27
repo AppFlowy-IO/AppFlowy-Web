@@ -60,8 +60,9 @@ export async function duplicateLinkedView(target: LinkedViewCopyTarget, source: 
 
   if (source.layout === ViewLayout.Dashboard) {
     if (!createDatabaseView) throw new Error('Dashboard duplication is unavailable');
-    // The copy of a dashboard keeps the source's widgets, with its own copies of the views they own.
+    // The copy retains the same records with independent settings for every widget.
     const { response } = await createLinkedDatabaseViewForLayout(source.layout, {
+      workspaceId,
       requestViewId: parentId,
       sourceViewId: source.viewId,
       duplicate: true,

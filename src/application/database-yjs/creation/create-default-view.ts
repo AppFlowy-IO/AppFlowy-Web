@@ -53,7 +53,7 @@ export interface DefaultDatabaseViewIntent {
   /** A failed numbered copy must recover its command even if realtime already delivered its name. */
   recoveryKey?: string;
   assertCurrent?: () => void;
-  activate?: (viewId: string) => Promise<void>;
+  activate?: (viewId: string, ownedResponsesId?: string) => Promise<void>;
 }
 
 /** One immutable command, then current-authority hydration. No settings upload or compensating delete. */
@@ -194,6 +194,8 @@ async function createDefaultDatabaseViewOwned(intent: DefaultDatabaseViewIntent)
     const captured = requirements ?? await capture();
     const checkRestoreBeforeRetry = createRestoreRetryGuard();
     const ids = [request.view.view_id, ...(request.view.responses_view_id ? [request.view.responses_view_id] : [])];
+    const ownedResponsesId = intent.dashboardOwner && request.view.layout === DatabaseViewLayout.Form
+      ? request.view.responses_view_id : null;
     // Both reads describe the committed graph. Share their deadline, then verify
     // their identities and the restore/storage fences together before activation.
     const current = await waitForCreatedDatabaseView({
@@ -234,7 +236,23 @@ async function createDefaultDatabaseViewOwned(intent: DefaultDatabaseViewIntent)
               throw new Error('Created Database view is not currently readable in Folder and content');
             }
           });
-          if (!missing) return current;
+          if (!missing) {
+            // The server applies the dashboard marker to the Form only. Claim
+            // just the new Grid from this command and its verified Folder pair.
+            if (ownedResponsesId) {
+              const [form, grid] = views;
+              const mirror = database?.get(YjsDatabaseKey.views)?.get(ownedResponsesId)?.get(YjsDatabaseKey.dashboard_owner);
+
+              if (form.layout !== ViewLayout.Form || grid.layout !== ViewLayout.Grid || grid.is_locked ||
+                form.extra?.form_responses_view_id !== ownedResponsesId || ownedResponsesId === request.view.source_view_id ||
+                (grid.extra?.dashboard_owner && grid.extra.dashboard_owner !== intent.dashboardOwner) ||
+                (mirror && mirror !== intent.dashboardOwner)) {
+                throw new Error('The owned Form and its Responses view do not match');
+              }
+            }
+
+            return current;
+          }
         } catch (error) {
           attempt.abort(error);
           const [, ...folders] = await Promise.allSettled([sourceRead, ...folderReads]);
@@ -263,13 +281,17 @@ async function createDefaultDatabaseViewOwned(intent: DefaultDatabaseViewIntent)
       assertCurrent();
       withDatabaseStorageFence(databaseDoc, capturedFence, () => {
         applyYDoc(databaseDoc, current.missingUpdate);
-        if (intent.dashboardOwner) writeCollabDashboardOwner(databaseDoc, request.view.view_id, intent.dashboardOwner);
+        if (intent.dashboardOwner) {
+          writeCollabDashboardOwner(databaseDoc, request.view.view_id, intent.dashboardOwner);
+          if (ownedResponsesId) writeCollabDashboardOwner(databaseDoc, ownedResponsesId, intent.dashboardOwner);
+        }
       });
     });
 
     if (!published) throw new Error('Database storage changed before activation');
     assertCurrent();
-    await intent.activate?.(request.view.view_id);
+    if (ownedResponsesId) await intent.activate?.(request.view.view_id, ownedResponsesId);
+    else await intent.activate?.(request.view.view_id);
     assertCurrent();
     return request.view.view_id;
   };

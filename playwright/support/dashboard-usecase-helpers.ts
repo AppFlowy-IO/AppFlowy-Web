@@ -127,6 +127,9 @@ export function namedView(page: Page, name: string): UseCaseView {
 }
 
 function viewNameForId(page: Page, viewId: string): string {
+  const widget = Object.entries(dashboardWorld(page).widgets).find(([, item]) => item.viewId === viewId);
+
+  if (widget) return widget[0];
   const view = Object.values(scenarioState(page).views).find((candidate) => candidate.viewId === viewId);
 
   return view?.name ?? `?${viewId}`;
@@ -1052,10 +1055,6 @@ export async function createDashboardThroughUi(page: Page, name: string, host: s
   activateDashboard(page, name);
 }
 
-function widgetsOfView(page: Page, viewName: string): Locator {
-  return DashboardSelectors.widgetsForView(page, namedView(page, viewName).viewId);
-}
-
 async function rowIdOfWidget(page: Page, viewName: string): Promise<string> {
   const row = widgetLocator(page, viewName).locator('xpath=ancestor::div[@data-testid="dashboard-row"][1]');
 
@@ -1076,7 +1075,7 @@ export async function addWidgetThroughPicker(
   search?: string
 ) {
   const view = namedView(page, viewName);
-  const before = await widgetsOfView(page, viewName).count();
+  const before = (await readDashboardSetting(page)).rows.flatMap((row) => row.widgets).length;
 
   await enterEditMode(page);
   if (placement.type === 'next-to') {
@@ -1090,12 +1089,14 @@ export async function addWidgetThroughPicker(
     await openWidgetPicker(page);
   }
 
-  await pickExistingView(page, view.viewId, search);
-  await expect(widgetsOfView(page, viewName)).toHaveCount(before + 1, { timeout: USE_CASE_TIMEOUT });
+  const copy = await pickExistingView(page, view.viewId, search);
+
+  dashboardWorld(page).widgets[viewName] = copy;
+  expect((await readDashboardSetting(page)).rows.flatMap((row) => row.widgets)).toHaveLength(before + 1);
   if (placement.type === 'next-to') {
     const rowId = await rowIdOfWidget(page, placement.target);
 
-    await expect(DashboardSelectors.row(page, rowId).locator(`[data-view-id="${view.viewId}"]`)).toHaveCount(1);
+    await expect(DashboardSelectors.row(page, rowId).locator(`[data-view-id="${copy.viewId}"]`)).toHaveCount(1);
   }
 }
 
@@ -1132,7 +1133,7 @@ export function lastShownRows(page: Page): string[][] {
 
 /** Drag the width handle next to `viewName` until the widget spans `columns`. */
 export async function resizeWidgetTo(page: Page, viewName: string, columns: number) {
-  const viewId = namedView(page, viewName).viewId;
+  const viewId = dashboardWorld(page).widgets[viewName]?.viewId ?? namedView(page, viewName).viewId;
 
   await enterEditMode(page);
   const { rows } = await readDashboardSetting(page);

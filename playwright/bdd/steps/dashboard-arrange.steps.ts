@@ -30,6 +30,7 @@ import {
   addDashboardView,
   allWidgets,
   DashboardSelectors,
+  dashboardWorld,
   enterEditMode,
   expectRowWidths,
   expectWidgetCount,
@@ -475,7 +476,7 @@ When(
     if ((await tool.getAttribute('data-state')) !== 'open') await tool.click();
     await expect(page.getByTestId('dashboard-widget-settings')).toBeVisible(WIDGET_TIMEOUT);
     await page.getByTestId('dashboard-widget-settings-source').click();
-    await pickExistingView(page, viewIdForLabel(page, nextLabel));
+    dashboardWorld(page).widgets[nextLabel] = await pickExistingView(page, viewIdForLabel(page, nextLabel));
     await expect.poll(() => layoutSnapshot(page)).not.toBe(before);
   }
 );

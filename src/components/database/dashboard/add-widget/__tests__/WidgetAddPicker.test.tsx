@@ -159,6 +159,36 @@ beforeEach(() => {
 });
 
 describe('WidgetAddPicker', () => {
+  it('requires a matching accessible catalog entry for views from other dashboards', () => {
+    // Desktop renames the folder view. Its collab name can still be the layout label.
+    const shared = { ...hostView('overdue', 'Grid'), dashboardOwner: 'other-dashboard', embedded: true };
+
+    mockHostViews = [hostView('g', 'Grid'), shared, { ...shared, viewId: 'private', name: 'Private' }];
+    mockCatalog.push({
+      database_id: 'host-db',
+      views: [{
+        view_id: 'overdue',
+        name: 'Overdue',
+        layout: ViewLayout.Grid,
+        is_container: false,
+        embedded: true,
+        icon: null,
+        parent_view_id: null,
+      }],
+    });
+    renderPicker();
+    expect(optionIds()).toEqual(['g', 'overdue']);
+    expect(screen.getAllByTestId('dashboard-widget-picker-option')[1].textContent).toBe('Overdue');
+    const search = screen.getByTestId('dashboard-widget-picker-search');
+
+    fireEvent.change(search, { target: { value: 'overdue' } });
+    expect(optionIds()).toEqual(['overdue']);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(mockDispatch).toHaveBeenCalledWith({ type: 'pick_existing', viewId: 'overdue', databaseId: 'host-db' });
+    fireEvent.change(search, { target: { value: 'private' } });
+    expect(screen.queryByText('Private')).toBeNull();
+  });
+
   it('focuses its search field and lists the host views, then the New view types', () => {
     renderPicker();
 

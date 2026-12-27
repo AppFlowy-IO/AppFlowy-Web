@@ -723,8 +723,8 @@ export function SlashPanel({
       if (!linkedPicker || !checkCreationRef.current(linkedPicker.layout, () => setLinkedPicker(null))) return;
 
       const selection = findLinkedDatabaseSelection(databaseOptions, targetViewId);
-      // Copying a picked dashboard also copies the views its widgets own.
-      const copyUnavailable = Boolean(selection?.dashboard) && (!loadViewMeta || !updatePage || !deletePage);
+      // Copying a picked dashboard creates a view for every widget.
+      const copyUnavailable = Boolean(selection?.dashboard) && (!workspaceId || !loadViewMeta || !updatePage || !deletePage);
 
       if (
         !documentId ||
@@ -849,10 +849,10 @@ export function SlashPanel({
           if (!slashBlockId) throw new Error('The linked Dashboard insertion block is unavailable');
           const layout = linkedPicker.layout;
           // The database starts an empty dashboard. One of its dashboards starts a
-          // copy of its widgets and global filters, with its own copies of the views
-          // those widgets own, as a duplicated block does.
+          // copy of its widgets and global filters with independent view settings.
           const createDashboard = async () => {
             const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(layout, {
+              workspaceId,
               requestViewId: documentId,
               sourceViewId: dashboard?.view_id ?? sourceViewId,
               duplicate: Boolean(dashboard),

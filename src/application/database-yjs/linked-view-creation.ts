@@ -17,6 +17,7 @@ import { createLinkedDatabaseDashboardView, duplicateLinkedDatabaseDashboardView
  */
 
 export interface CreateLinkedDatabaseViewParams {
+  workspaceId?: string;
   /** The view the request is made for (the document that holds the block). */
   requestViewId: string;
   payload: Omit<CreateDatabaseViewPayload, 'layout'>;
@@ -29,8 +30,8 @@ export interface CreateLinkedDatabaseViewParams {
   /**
    * `true` when the new view copies `sourceViewId`: a duplicated block, or an
    * existing dashboard picked in `/Linked Dashboard`. Only a Dashboard tells the
-   * two apart: a copy keeps the source's widgets (with its own copies of the
-   * views they own), a new linked dashboard of a database starts empty.
+   * two apart: a copy keeps the source's widgets with independent settings,
+   * a new linked dashboard of a database starts empty.
    */
   duplicate: boolean;
   createDatabaseView: (viewId: string, payload: CreateDatabaseViewPayload) => Promise<CreateDatabaseViewResponse>;

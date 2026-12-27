@@ -2,6 +2,7 @@ import { DatabaseViewLayout } from '@/application/types';
 import { isDatabaseContainer, isEmbeddedDatabaseViewWithoutChildren, isEmbeddedView } from '@/application/view-utils';
 
 import { createDefaultDatabaseView } from './create-default-view';
+import { markDashboardOwnedView } from '../database-view-doc-ops';
 
 import type { DatabaseViewDocDeps } from '../database-view-doc-ops';
 
@@ -11,7 +12,8 @@ interface OwnedViewIntent {
   databaseId: string;
   owner: string;
   layout: DatabaseViewLayout;
-  name: string;
+  /** A picker copy keeps the authoritative name of its source. */
+  name?: string;
   recoveryKey: string;
 }
 
@@ -27,7 +29,11 @@ export async function createOwnedDefaultDatabaseView(deps: DatabaseViewDocDeps, 
   assertCurrent();
   const current = await loadViewMeta(intent.anchorViewId, undefined, { authoritative: true });
 
-  if (!current) throw new Error('The widget source is no longer in Folder');
+  if (!current || current.view_id !== intent.anchorViewId ||
+    (current.extra?.database_id && current.extra.database_id !== intent.databaseId)) {
+    throw new Error('The widget source is no longer in Folder');
+  }
+
   const parent = isDatabaseContainer(current) && !isEmbeddedDatabaseViewWithoutChildren(current)
     ? current
     : current.parent_view_id
@@ -42,8 +48,11 @@ export async function createOwnedDefaultDatabaseView(deps: DatabaseViewDocDeps, 
   return createDefaultDatabaseView({
     workspaceId, databaseDoc: deps.databaseDoc, databaseId: intent.databaseId,
     parentViewId: parent.view_id, sourceViewId: intent.sourceViewId,
-    layout: intent.layout, name: intent.name,
+    layout: intent.layout, name: intent.name ?? current.name,
     embedded: isDatabaseContainer(parent) ? isEmbeddedView(parent) : isEmbeddedView(current) || Boolean(deps.isDocumentBlock),
     dashboardOwner: intent.owner, recoveryKey: intent.recoveryKey, assertCurrent,
+    activate: async (_viewId, ownedResponsesId) => {
+      if (ownedResponsesId) await markDashboardOwnedView(deps, ownedResponsesId, intent.owner);
+    },
   });
 }

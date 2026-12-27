@@ -11,7 +11,11 @@ import {
   replaceDashboardWidgetView,
   updateDashboardLayoutSetting,
 } from '@/application/database-yjs/dashboard-layout';
-import { createOwnedDatabaseView, deleteOwnedDatabaseView } from '@/application/database-yjs/dashboard-owned-view-ops';
+import {
+  createOwnedDatabaseView,
+  deleteOwnedDatabaseView,
+  duplicateOwnedDatabaseView,
+} from '@/application/database-yjs/dashboard-owned-view-ops';
 import { DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { DatabaseViewLayout, YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
@@ -44,11 +48,13 @@ jest.mock('@/application/workspace-plan-policy', () => ({
 jest.mock('@/application/database-yjs/dashboard-owned-view-ops', () => ({
   ...jest.requireActual('@/application/database-yjs/dashboard-owned-view-ops'),
   createOwnedDatabaseView: jest.fn(),
+  duplicateOwnedDatabaseView: jest.fn(),
   deleteOwnedDatabaseView: jest.fn(),
   repairDashboardOwnerMarkers: jest.fn().mockResolvedValue(0),
 }));
 
 const createMock = createOwnedDatabaseView as jest.Mock;
+const copyMock = jest.mocked(duplicateOwnedDatabaseView);
 const deleteMock = deleteOwnedDatabaseView as jest.Mock;
 const toastError = toast.error as jest.Mock;
 
@@ -246,7 +252,7 @@ describe('useAddWidgetFlow', () => {
     expect(stored(database)[0].widgets[0].viewId).toBe(choice === 'cancel' ? 'first' : 'replacement');
   });
 
-  it.each(['pro', 'free'])('adds an existing view offline on %s without creating an owned view', async (plan) => {
+  it.each(['pro', 'free'])('never stores a shared reference when picking a view offline on %s', async (plan) => {
     mockPlan = plan;
     const { doc, database } = createDoc([]);
     const { result, selectWidget } = renderFlow(doc, database, { withReminder: true });
@@ -273,13 +279,12 @@ describe('useAddWidgetFlow', () => {
 
     act(() => result.current.api.flow.dispatch({ type: 'pick_existing', viewId: 'shared', databaseId: 'other-db' }));
     await settle();
-    expect(stored(database).flatMap((row) => row.widgets)).toEqual([
-      expect.objectContaining({ id: pending!.widgetId, viewId: 'shared', databaseId: 'other-db' }),
-    ]);
+    expect(stored(database)).toEqual([]);
+    expect(copyMock).not.toHaveBeenCalled();
     expect(createMock).not.toHaveBeenCalled();
     expect(deleteMock).not.toHaveBeenCalled();
     expect(result.current.api.flow.getState()).toEqual({ kind: 'idle' });
-    expect(toastError).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith('Connect to the internet to create dashboard widget views.');
   });
 
   it('dismisses an offline pending add without writing a widget or creating a view', async () => {
@@ -299,18 +304,22 @@ describe('useAddWidgetFlow', () => {
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
-  it('adds after a collaborator grows the layout while an offline picker is open, without deleting the shared view', async () => {
+  it('copies a view after reconnecting while the pending picker is open', async () => {
     const { doc, database, view } = createDoc([rowOf('a', 4), rowOf('b', 4), rowOf('c', 3)]);
     const { result, announce } = renderFlow(doc, database);
 
-    jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
     act(() => result.current.startAddWidget({ type: 'new_row' }));
     act(() => doc.transact(() => updateDashboardLayoutSetting(view, {
       rows: [rowOf('a', 4), rowOf('b', 4), rowOf('c', 4)],
     }), 'remote'));
+    online.mockReturnValue(true);
+    copyMock.mockResolvedValueOnce('owned-copy');
     act(() => result.current.api.flow.dispatch({ type: 'pick_existing', viewId: 'shared', databaseId: 'other-db' }));
     await settle();
     expect(stored(database).flatMap((row) => row.widgets)).toHaveLength(13);
+    expect(stored(database)[3].widgets[0]).toMatchObject({ viewId: 'owned-copy', databaseId: 'other-db' });
     expect(announce).not.toHaveBeenCalled();
     expect(createMock).not.toHaveBeenCalled();
     expect(deleteMock).not.toHaveBeenCalled();
@@ -550,13 +559,9 @@ describe('useAddWidgetFlow', () => {
     await settle();
 
     expect(createMock).not.toHaveBeenCalled();
-    if (choice === 'new-source-view') {
-      expect(stored(database)).toEqual(before);
-      expect(toastError).toHaveBeenCalledWith('Connect to the internet to create dashboard widget views.');
-    } else {
-      expect(stored(database).flatMap((row) => row.widgets).map((widget) => widget.viewId)).toEqual(['a-v0', 'a-v0']);
-      expect(toastError).not.toHaveBeenCalled();
-    }
+    expect(copyMock).not.toHaveBeenCalled();
+    expect(stored(database)).toEqual(before);
+    expect(toastError).toHaveBeenCalledWith('Connect to the internet to create dashboard widget views.');
   });
 
   it('removes the pending widget and says so when the view cannot be created', async () => {
@@ -633,7 +638,7 @@ describe('useAddWidgetFlow', () => {
     expect(result.current.api.flow.getState()).toEqual({ kind: 'idle' });
   });
 
-  it('swaps to a picked view in one write and queues the default view', async () => {
+  it('swaps to an owned copy in one write and queues the default view', async () => {
     const { doc, database, views } = createDoc([rowOf('a', 1)]);
     const { result } = renderFlow(doc, database);
     const enqueue = jest.spyOn(result.current.context.ownedViews, 'enqueueOwnedViewDeletion');
@@ -647,11 +652,41 @@ describe('useAddWidgetFlow', () => {
     const writes = jest.fn();
 
     doc.on('update', writes);
+    copyMock.mockResolvedValueOnce('owned-copy');
     act(() => result.current.api.flow.dispatch({ type: 'pick_existing', viewId: 'a-v0', databaseId: DATABASE_ID }));
+    await settle();
 
+    expect(copyMock).toHaveBeenCalledWith(expect.anything(), {
+      sourceViewId: 'a-v0',
+      owner: DASHBOARD,
+      databaseId: DATABASE_ID,
+      widgetId: stored(database)[1].widgets[0].id,
+    });
     expect(writes).toHaveBeenCalledTimes(1);
-    expect(stored(database)[1].widgets[0].viewId).toBe('a-v0');
+    expect(stored(database)[0].widgets[0].viewId).toBe('a-v0');
+    expect(stored(database)[1].widgets[0].viewId).toBe('owned-copy');
     expect(enqueue).toHaveBeenCalledWith('chart-1', DATABASE_ID);
+  });
+
+  it('cleans up a late Source panel copy after a newer selection without touching the source', async () => {
+    const { doc, database } = createDoc([rowOf('a', 2)]);
+    const { result } = renderFlow(doc, database);
+    const pick = result.current.context.ownedViews.selectWidgetView;
+    let finish!: (copyId: string) => void;
+
+    copyMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    copyMock.mockResolvedValueOnce('latest-copy');
+    act(() => {
+      void pick({ widgetId: 'a-w0', databaseId: 'other-db', viewId: 'first' });
+      void pick({ widgetId: 'a-w0', databaseId: DATABASE_ID, viewId: 'second' });
+    });
+    await settle();
+    finish('late-copy');
+    await settle();
+
+    expect(stored(database)[0].widgets.map((widget) => widget.viewId)).toEqual(['latest-copy', 'a-v1']);
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+    expect(deleteMock).toHaveBeenCalledWith(expect.anything(), { viewId: 'late-copy', databaseId: 'other-db' });
   });
 
   it('switches its own view for a type pick and renames an untouched name, outside the undo history', async () => {
