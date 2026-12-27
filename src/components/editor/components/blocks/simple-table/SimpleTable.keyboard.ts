@@ -144,17 +144,20 @@ function memberAt(editor: Editor, table: NodeEntry<Element>, span: TableSpan, id
   return getCellAt(editor, table, row, column);
 }
 
-// A collapsed toggle hides its nested blocks. Its own text is the last one that a person can see.
-function visibleEnd(editor: Editor, cell: Path) {
-  const end = Editor.end(editor, cell);
+// A collapsed toggle hides its nested blocks. In their place, a person sees the end of the toggle's own text.
+function visiblePoint(editor: Editor, cell: Path, at: Point) {
   const toggle = Editor.above<Element>(editor, {
-    at: end,
+    at,
     mode: 'highest',
     match: (n, path) => path.length > cell.length && Element.isElement(n) && n.type === BlockType.ToggleListBlock &&
       !!(n.data as ToggleListBlockData | undefined)?.collapsed,
   });
 
-  return toggle ? Editor.end(editor, [...toggle[1], 0]) : end;
+  return toggle ? Editor.end(editor, [...toggle[1], 0]) : at;
+}
+
+function visibleEnd(editor: Editor, cell: Path) {
+  return visiblePoint(editor, cell, Editor.end(editor, cell));
 }
 
 function moveWithinSpan(
@@ -287,7 +290,7 @@ function isInOuterLine(editor: Editor, cell: Path, direction: 1 | -1, browserCar
   const edge = direction > 0 ? visibleEnd(editor, cell) : Editor.start(editor, cell);
   const caret = browserCaret && Path.isAncestor(cell, browserCaret.path) ? browserCaret : editor.selection?.anchor;
 
-  return !!caret && Path.equals(Path.parent(caret.path), Path.parent(edge.path));
+  return !!caret && Path.equals(Path.parent(visiblePoint(editor, cell, caret).path), Path.parent(edge.path));
 }
 
 /** Arrow Up in the first block of a page leads to the title. In a table, only the first line of a cell may lead there. */

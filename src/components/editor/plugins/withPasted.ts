@@ -13,7 +13,7 @@ import {
   isInsideSimpleTableCell,
 } from '@/application/slate-yjs/utils/editor';
 import { pasteTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
-import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { mergedTextRanges, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { assertDocExists, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, MentionType, YjsEditorKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
@@ -311,6 +311,7 @@ function handleURLPaste(editor: ReactEditor, url: string): boolean {
     currentWorkspaceId &&
     appFlowyPageLink.workspaceId.toLowerCase() === currentWorkspaceId.toLowerCase()
   ) {
+    if (mergedTextRanges(editor)) Transforms.delete(editor);
     const point = editor.selection?.anchor as BasePoint;
 
     if (point) {
@@ -529,6 +530,8 @@ function insertParsedBlocks(editor: ReactEditor, blocks: ParsedBlock[]): boolean
 
     if (insideTable) {
       const sharedRoot = getSharedRoot(editor as YjsEditor);
+      // The text can take the place of the selected block, but the cell stays.
+      const cellId = getParentSimpleTableCellBlockId(editor as YjsEditor, blockId);
 
       // Split blocks: text-like blocks go inside the cell, table blocks go after the parent table
       const cellBlocks = blocks.filter((b) => !TABLE_BLOCK_TYPES.includes(b.type));
@@ -544,7 +547,7 @@ function insertParsedBlocks(editor: ReactEditor, blocks: ParsedBlock[]): boolean
       // Insert table blocks after the parent SimpleTable
       if (tableBlocks.length > 0) {
         // Walk up to find the SimpleTableBlock ancestor
-        let currentId: string | undefined = blockId;
+        let currentId: string | undefined = cellId;
         let tableAncestorId: string | undefined;
 
         while (currentId) {

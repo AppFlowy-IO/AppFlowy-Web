@@ -5,7 +5,12 @@ import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { removeMergedText, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
-import { mergedTextRanges, selectedTableContent, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import {
+  crossesCells,
+  mergedTextRanges,
+  selectedTableContent,
+  tableRange,
+} from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
 import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
@@ -105,6 +110,7 @@ export const withSimpleTable = (editor: ReactEditor) => {
     removeMark,
     setFragmentData,
     insertData,
+    insertFragment,
   } = editor;
   const e = editor as YjsEditor;
 
@@ -112,34 +118,17 @@ export const withSimpleTable = (editor: ReactEditor) => {
     return !at || (Range.isRange(at) && !!editor.selection && Range.equals(editor.selection, at));
   }
 
-  /** Removes the selected text of a merged cell and puts the caret where that text started. */
-  function removeLines(range = editor.selection) {
-    const lines = mergedTextRanges(editor, range);
-
-    if (!range || !lines) return false;
-    if (e.readOnly) return true;
-    // There is no line left when somebody else has emptied the selected ones.
-    const start = lines[0]?.anchor ?? Range.start(range);
-    const cell = Editor.above(editor, { at: start, match: isSimpleTableCellNode })?.[1] ?? [];
-    const caret = Editor.pointRef(editor, start, { affinity: 'backward' });
-
-    removeMergedText(e, lines);
-    // Without its block, the caret stays in the same line.
-    Transforms.select(editor, caret.unref() ?? Editor.start(editor, cell));
-    return true;
-  }
-
-  function replace(text = '', range = editor.selection) {
-    if (removeLines(range)) {
+  function replace(text = '') {
+    if (removeMergedText(e)) {
       if (text && !e.readOnly) insertText(text);
       return true;
     }
 
-    const rows = tableRange(editor, range);
+    const rows = tableRange(editor);
 
     if (!rows) return false;
     if (e.readOnly) return true;
-    const cells = selectedTableContent(editor, rows, range);
+    const cells = selectedTableContent(editor, rows);
     const first = cells[0];
 
     if (!first) return true;
@@ -165,11 +154,12 @@ export const withSimpleTable = (editor: ReactEditor) => {
     if (!replace()) deleteForward(unit);
   };
 
-  // A paste of plain text collapses the selection first and passes the range that was selected.
   editor.delete = (options) => {
-    const at = options?.at ?? editor.selection;
+    const at = options?.at;
 
-    if (!Range.isRange(at) || !replace('', at)) remove(options);
+    // From the edge of a cell, the word or line to delete is in the next cell. Stop there, like Backspace.
+    if (targetsSelection(at) ? replace() : Range.isRange(at) && crossesCells(editor, at)) return;
+    remove(options);
   };
 
   editor.insertBreak = () => {
@@ -293,9 +283,13 @@ export const withSimpleTable = (editor: ReactEditor) => {
     data.setData('text/html', table.outerHTML);
   };
 
+  // Slate inserts after the selected text, which can end in another cell.
+  editor.insertFragment = (fragment, options) => {
+    if (fragment.length && !options?.at) removeMergedText(e);
+    insertFragment(fragment, options);
+  };
+
   editor.insertData = (data) => {
-    // The clipboard goes to the caret, like in the text of any other cell.
-    if (data.getData('text/plain') || data.getData('text/html')) removeLines();
     if (editor.selection && Range.isExpanded(editor.selection) && tableRange(editor)) {
       const text = data.getData('text/plain');
 

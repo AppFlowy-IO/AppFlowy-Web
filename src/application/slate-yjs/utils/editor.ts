@@ -65,7 +65,7 @@ import {
   calculatePointFromParentOffset,
   slatePointToRelativePosition,
 } from './positions';
-import { mergedTextRanges, selectedTableContent, tableRange } from './simple-table-range';
+import { crossesCells, mergedTextRanges, selectedTableContent, tableRange } from './simple-table-range';
 
 export function ensureBlockText(editor: YjsEditor) {
   const { selection } = editor;
@@ -878,7 +878,10 @@ export function beforePasted(editor: ReactEditor) {
     return false;
   }
 
-  if (Range.isExpanded(selection)) {
+  if (crossesCells(editor, selection)) {
+    // The table decides what to remove from the selected cells.
+    editor.delete();
+  } else if (Range.isExpanded(selection)) {
     Transforms.collapse(editor, { edge: 'start' });
 
     editor.delete({

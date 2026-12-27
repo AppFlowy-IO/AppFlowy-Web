@@ -1,4 +1,5 @@
-import { type Editor, type Element, Node, type Point, type Range } from 'slate';
+import { renderHook } from '@testing-library/react';
+import { Editor, type Element, Node, type Point, type Range } from 'slate';
 import { type ReactEditor, withReact } from 'slate-react';
 import * as Y from 'yjs';
 
@@ -10,13 +11,17 @@ import { slateContentInsertToYData, yDocToSlateContent } from '@/application/sla
 import { mergeTableCells, pasteTableCells, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import { deleteBlock, getBlock } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, type YBlock, YjsEditorKey, type YTextMap } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 import { APPFLOWY_FRAGMENT_MIME, extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { setupSimpleTable } from '@/components/editor/components/blocks/simple-table/__tests__/setupSimpleTable';
 import { mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import { withPlugins } from '@/components/editor/plugins';
 import { clipboardFormatKey } from '@/components/editor/plugins/withCopy';
+import { useShortcuts } from '@/components/editor/shortcut.hooks';
+import * as server from '@/utils/server-info';
 
 jest.unmock('lodash-es/isEqual');
+jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ viewId: 'page' }) }));
 jest.mock('@/components/editor/parsers/html-parser', () => ({ parseHTML: jest.fn(() => []) }));
 
 const grid = [['Name', 'Status', 'C1'], ['Alice', 'Ready', 'C2'], ['A3', 'B3', 'C3']];
@@ -30,6 +35,7 @@ const block = (type: BlockType, text: string, children: unknown[] = [], leaf = {
   data: {},
   children: [{ type: YjsEditorKey.text, children: [{ text, ...leaf }] }, ...children],
 });
+const image = { type: BlockType.ImageBlock, data: { url: 'https://example.org/plan.png' }, children: [{ text: '' }] };
 
 /** Merge rows and columns of the grid. Each of these cells is then one line of the merged cell. */
 function open(
@@ -142,6 +148,43 @@ describe('text selected across the lines of one merged cell', () => {
     check([['Name', 'x', 'C1'], ['ice', 'Ready', 'C2'], grid[2]]);
   });
 
+  const line = (...leaves: object[]) => ({
+    type: BlockType.Paragraph, data: {}, children: [{ type: YjsEditorKey.text, children: leaves }],
+  });
+
+  // Each selection starts in the line of Status, right before the last text or image that is named here.
+  it.each<[string, unknown[], number[], string[]]>([
+    ['bold text', [line({ text: 'Status: ' }, { text: 'Ready', bold: true })], [0, 0, 1], ['Status: x']],
+    ['a link', [line({ text: 'See ' }, { text: 'Site', href: 'https://appflowy.com' })], [0, 0, 1], ['See x']],
+    ['a mention', [line({ text: 'Ask ' }, { text: '@', mention: { type: 'page', page_id: 'plan' } })], [0, 0, 1], ['Ask x']],
+    ['a formula', [line({ text: 'Sum ' }, { text: '$', formula: 'a+b' })], [0, 0, 1], ['Sum x']],
+    ['bold text of a second paragraph', [
+      block(BlockType.Paragraph, 'First'), line({ text: 'a ' }, { text: 'b', bold: true }, { text: ' c' }),
+    ], [1, 0, 1], ['First', 'a x']],
+    // The new text gets a line of its own, like the image.
+    ['an image below text', [block(BlockType.Paragraph, 'Status'), image], [1, 0], ['Status', 'x']],
+    ['the second image', [image, image], [1, 0], ['', 'x']],
+  ])('what replaces a selection that starts at %s goes there', (_, blocks, start, left) => {
+    for (const write of [
+      (editor: ReactEditor) => editor.insertText('x'),
+      (editor: ReactEditor) => {
+        editor.deleteBackward('character');
+        editor.insertText('x');
+      },
+      (editor: ReactEditor) => editor.insertData(clipboard({ 'text/plain': 'x' })),
+    ]) {
+      const { editor, table, texts, check } = open([0, 1], [0, 1], { '0,1': blocks });
+      const before = texts();
+
+      editor.select({ anchor: { path: [0, 0, 1, ...start], offset: 0 }, focus: at(1, 0, 2) });
+      write(editor);
+      expect((table().children[0].children[1] as Element).children.map((child) => Node.string(child))).toEqual(left);
+      check([['Name', left.join(''), 'C1'], ['ice', 'Ready', 'C2'], grid[2]]);
+      editor.undo();
+      check(before);
+    }
+  });
+
   it('removes only the selected blocks of a line with several blocks', () => {
     const { editor, check, table } = open([0, 1], [0, 1], {
       '0,1': [
@@ -232,6 +275,85 @@ describe('text selected across the lines of one merged cell', () => {
     check([['Name', 'Stax', 'C1'], ['ice', 'Ready', 'C2'], grid[2]]);
   });
 
+  it('pasting cells over the selected text is one undo step', async () => {
+    for (const range of [selection, reversed(selection)]) {
+      const { editor, check } = open([0, 1], [0, 1]);
+
+      editor.select(range);
+      await Promise.resolve();
+      editor.insertData(clipboard({ 'text/plain': 'a\tb\nc\td' }));
+      check([['Name', 'Staa', 'b'], ['ice', 'c', 'd'], grid[2]]);
+      editor.undo();
+      check(grid);
+      expect(editor.selection).toEqual(range);
+      expect(editor.undoManager.undoStack).toHaveLength(0);
+    }
+  });
+
+  describe('pasting something other than text', () => {
+    const workspace = '3df0c6bb-417f-4f81-939a-c6114f160f9a';
+    const page = '5d62b705-fee1-43c5-bd20-75a40aef254d';
+
+    beforeEach(() => {
+      window.history.pushState({}, '', `/app/${workspace}/0f1a2b3c-4d5e-4f60-8172-93a4b5c6d7e8`);
+      // JSDOM has no DataTransfer.
+      Object.assign(global, { DataTransfer: function () { return clipboard(); } });
+    });
+
+    afterEach(() => {
+      window.history.pushState({}, '', '/');
+      Reflect.deleteProperty(global, 'DataTransfer');
+    });
+
+    it.each<[string, Record<string, string>, string[]]>([
+      ['a web address', { 'text/plain': 'https://example.org' }, ['Stahttps://example.org']],
+      ['a link to a page', { 'text/plain': `${window.location.origin}/app/${workspace}/${page}` }, ['Sta@']],
+      ['a copied image', {
+        [APPFLOWY_FRAGMENT_MIME]: window.btoa(encodeURIComponent(JSON.stringify([image]))),
+      }, ['Sta', '']],
+      ['a copied list', {
+        [APPFLOWY_FRAGMENT_MIME]: window.btoa(encodeURIComponent(JSON.stringify([
+          block(BlockType.BulletedListBlock, 'one'), block(BlockType.BulletedListBlock, 'two'),
+        ]))),
+      }, ['Staone', 'two']],
+    ])('%s takes the place of the selected text', (_, values, left) => {
+      for (const range of [selection, reversed(selection)]) {
+        const { editor, table, check } = open([0, 1], [0, 1]);
+
+        editor.select(range);
+        editor.insertData(clipboard({ ...values }));
+        expect((table().children[0].children[1] as Element).children.map((child) => Node.string(child))).toEqual(left);
+        check([['Name', left.join(''), 'C1'], ['ice', 'Ready', 'C2'], grid[2]]);
+        editor.undo();
+        check(grid);
+      }
+    });
+  });
+
+  it.each<[string, Record<string, string>, number]>([
+    ['too many columns', { 'text/plain': Array(1001).fill('v').join('\t') }, 1],
+    ['too many rows', { 'text/plain': Array(1001).fill('v\tw').join('\n') }, 1],
+    ['too many lines', { 'text/plain': 'x\n'.repeat(100) }, 1],
+    ['only spaces', { 'text/plain': '  ' }, 0],
+    ['a web page without content', { 'text/html': '<meta charset="utf-8">' }, 0],
+  ])('keeps the selected text when %s cannot be pasted', (_, values, messages) => {
+    const { editor, check } = open([0, 1], [0, 1]);
+    const error = jest.spyOn(notify, 'error').mockImplementation(() => undefined);
+    const limit = jest.spyOn(server, 'getServerInfoSnapshot').mockReturnValue({
+      status: 'available',
+      info: { enable_page_history: true, max_update_bytes: 1000 },
+    });
+
+    editor.select(selection);
+    editor.insertData(clipboard(values));
+    expect(error).toHaveBeenCalledTimes(messages);
+    error.mockRestore();
+    limit.mockRestore();
+    check(grid);
+    expect(editor.selection).toEqual(selection);
+    expect(editor.undoManager.undoStack).toHaveLength(0);
+  });
+
   it('removes selected text that an older document keeps in the paragraph itself', () => {
     const { editor, check, table, texts } = open([0, 1], [0, 1], {
       '0,1': [block(BlockType.Paragraph, 'Status')],
@@ -270,6 +392,35 @@ it('keeps the other lines when somebody else empties the selected ones', () => {
   check([['Name', 'Status', ''], ['Alice', 'Ready', ''], grid[2]]);
   editor.insertText('x');
   check([['Name', 'Status', 'x'], ['Alice', 'Ready', ''], grid[2]]);
+});
+
+it.each<[string, Record<string, unknown[]>, Range, string[]]>([
+  ['ends after a list line of a merged cell', { '1,0': [block(BlockType.BulletedListBlock, 'Alice')] },
+    { anchor: at(0, 1, 3), focus: at(1, 0, 5) }, ['StaIntro', '', 'C3']],
+  ['starts at an image in a merged cell', { '0,1': [image] },
+    { anchor: { path: [0, 0, 1, 0, 0], offset: 0 }, focus: at(1, 0, 2) }, ['Intro', 'ice', 'C3']],
+  ['goes over two paragraphs of a cell', {
+    '2,2': [block(BlockType.Paragraph, 'C3'), block(BlockType.Paragraph, 'more')],
+  }, { anchor: at(2, 2, 1), focus: at(2, 2, 2, 1) }, ['Status', 'Alice', 'CIntrore']],
+])('text and a table can be pasted over a selection that %s', (_, content, range, [status, alice, last]) => {
+  for (const selected of [range, reversed(range)]) {
+    const { editor, check } = open([0, 1], [0, 1], content);
+
+    editor.select(selected);
+    editor.insertData(clipboard({ 'text/plain': 'Intro\n\n| a | b |\n| --- | --- |\n| 1 | 2 |' }));
+    check([['Name', status, 'C1'], [alice, 'Ready', 'C2'], ['A3', 'B3', last]]);
+    expect(editor.children.slice(1).map((below) => Node.string(below))).toEqual(['ab12']);
+  }
+});
+
+it('types into the next selected line when somebody else empties the first one', () => {
+  const { editor, replica, doc, peer, cells, check } = open([0, 1, 2], [2]);
+
+  editor.select({ anchor: at(0, 2, 1), focus: at(1, 2, 1) });
+  replaceTableCells(replica, [cells[0][2]], '', true);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer));
+  editor.insertText('x');
+  check([['Name', 'Status', ''], ['Alice', 'Ready', 'x2'], grid[2]]);
 });
 
 describe('a merged cell with lists, an image, a heading and a quote', () => {
@@ -326,6 +477,37 @@ describe('a merged cell with lists, an image, a heading and a quote', () => {
     expect(mergedTableCells(table()).size).toBe(4);
     editor.undo();
     check(text);
+  });
+});
+
+describe('a cell with an indented line below its first line', () => {
+  const nested = (name: string) => [block(BlockType.Paragraph, name, [block(BlockType.Paragraph, 'indented')])];
+  const actions: [string, string, (editor: ReactEditor, ids: string[]) => void][] = [
+    ['Cut', '', (editor) => {
+      editor.setFragmentData(clipboard(), 'cut');
+      editor.deleteFragment();
+    }],
+    ['Clear contents', '', (editor, ids) => replaceTableCells(editor as YHistoryEditor & ReactEditor, ids, '')],
+    ['typing', 'x', (editor) => editor.insertText('x')],
+    ['pasting', 'x', (editor) => editor.insertData(clipboard({ 'text/plain': 'x' }))],
+  ];
+
+  it.each(actions)('%s over whole cells takes the indented line along', (_, typed, run) => {
+    const { editor, cells, check } = open([2], [0, 1], { '0,0': nested('Name') });
+
+    editor.select({ anchor: at(0, 0, 0), focus: at(0, 1, 6) });
+    run(editor, cells[0].slice(0, 2) as string[]);
+    check([[typed, '', 'C1'], ...grid.slice(1)]);
+    editor.undo();
+    check([['Nameindented', 'Status', 'C1'], ...grid.slice(1)]);
+  });
+
+  it('typing over all of a line of a merged cell takes the indented line along', () => {
+    const { editor, check } = open([0, 1], [0, 1], { '0,1': nested('Status') });
+
+    editor.select({ anchor: at(0, 1, 0), focus: at(1, 0, 2) });
+    editor.insertText('x');
+    check([['Name', 'x', 'C1'], ['ice', 'Ready', 'C2'], grid[2]]);
   });
 });
 
@@ -431,4 +613,82 @@ it('pasting plain text by shortcut over several cells keeps the cells', () => {
   editor.select({ anchor: at(0, 0, 1), focus: at(0, 1, 2) });
   CustomEditor.pastedText(editor, 'x');
   check([['x', '', 'C1'], ...grid.slice(1)]);
+});
+
+it('pasting plain text by shortcut replaces a selection that goes on below the table', () => {
+  const { editor, doc } = open([0], [0, 1]);
+
+  doc.transact(() => slateContentInsertToYData('page', 1, [block(BlockType.Paragraph, 'Below')] as Element[], doc));
+  editor.select({ anchor: at(2, 1, 1), focus: { path: [1, 0, 0], offset: 2 } });
+  CustomEditor.pastedText(editor, 'x');
+  editor.flushLocalChanges();
+  expect(editor.children.map((node) => Node.string(node))).toEqual(['NameStatusC1AliceReadyC2A3Bxlow']);
+  expect(yDocToSlateContent(doc)?.children).toEqual(editor.children);
+});
+
+describe('deleting a word or a line by shortcut', () => {
+  type Key = 'Backspace' | 'Delete' | 'Alt+Backspace';
+
+  function press(editor: ReactEditor, key: Key) {
+    const { onKeyDown } = renderHook(() => useShortcuts(editor)).result.current;
+    const target = document.createElement('div');
+    const nativeEvent = new KeyboardEvent('keydown', {
+      key: key.replace('Alt+', ''), which: key === 'Delete' ? 46 : 8, ctrlKey: true, altKey: key.startsWith('Alt'),
+    });
+
+    onKeyDown({ nativeEvent, target, currentTarget: target, preventDefault: jest.fn() } as never);
+  }
+
+  it.each<[string, Key, Point]>([
+    ['the start of a cell', 'Backspace', at(0, 1, 0)],
+    ['the start of a row', 'Backspace', at(1, 0, 0)],
+    ['the start of a row', 'Alt+Backspace', at(1, 0, 0)],
+    ['the end of a cell', 'Delete', at(0, 0, 4)],
+    ['the end of a row', 'Delete', at(0, 2, 2)],
+    ['the start of a merged cell', 'Backspace', at(1, 1, 0)],
+    ['the start of a line in a merged cell', 'Backspace', at(1, 2, 0)],
+    ['the end of a line in a merged cell', 'Delete', at(1, 1, 5)],
+    ['an empty cell', 'Backspace', at(2, 0, 0)],
+    ['an empty cell', 'Delete', at(2, 0, 0)],
+  ])('changes nothing at %s (Ctrl+%s)', (_, key, caret) => {
+    const { editor, check } = open([1, 2], [1, 2], { '2,0': [block(BlockType.Paragraph, '')] });
+
+    editor.select(caret);
+    press(editor, key);
+    check([...grid.slice(0, 2), ['', 'B3', 'C3']]);
+    expect(editor.selection?.anchor).toEqual(caret);
+    expect(editor.undoManager.undoStack).toHaveLength(0);
+  });
+
+  it('keeps the table and the text around it apart', () => {
+    const { editor, doc } = open([0], [0, 1]);
+
+    for (const [index, text] of ['Above', 'Below'].entries()) {
+      doc.transact(() => slateContentInsertToYData('page', index * 2, [block(BlockType.Paragraph, text)] as Element[], doc));
+    }
+
+    const before = editor.children;
+    const places: [Key, Point][] = [
+      ['Backspace', Editor.start(editor, [1])], ['Delete', Editor.end(editor, [1])],
+      ['Delete', Editor.end(editor, [0])], ['Backspace', Editor.start(editor, [2])],
+    ];
+
+    for (const [key, caret] of places) {
+      editor.select(caret);
+      press(editor, key);
+      expect(editor.children).toEqual(before);
+    }
+  });
+
+  it.each<[Key, Point]>([['Backspace', at(0, 1, 6)], ['Alt+Backspace', at(0, 1, 6)], ['Delete', at(0, 1, 0)]])(
+    'still removes the text of a cell (Ctrl+%s)', (key, caret) => {
+      const { editor, check } = open([1, 2], [1, 2]);
+
+      editor.select(caret);
+      press(editor, key);
+      check([['Name', '', 'C1'], ...grid.slice(1)]);
+      editor.undo();
+      check(grid);
+    }
+  );
 });

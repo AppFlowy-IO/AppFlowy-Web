@@ -23,6 +23,11 @@ function cellAt(editor: Editor, at: Range['anchor']) {
   });
 }
 
+/** Whether a range leads from one cell into another one, or into or out of a table. */
+export function crossesCells(editor: Editor, { anchor, focus }: Range) {
+  return cellAt(editor, anchor)?.[0] !== cellAt(editor, focus)?.[0];
+}
+
 /**
  * The selected part of each line when some text of one merged cell is selected. The lines belong to different
  * cells, and other cells can lie between them in the document. All lines together are a range of cells instead.
