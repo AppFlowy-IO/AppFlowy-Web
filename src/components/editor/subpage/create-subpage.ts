@@ -10,7 +10,11 @@ import { EditorContextState } from '@/components/editor/EditorContext';
 
 const creating = new WeakSet<YjsEditor>();
 
-export async function createSubpage(editor: YjsEditor, context: EditorContextState) {
+export async function createSubpage(
+  editor: YjsEditor,
+  context: EditorContextState,
+  dashboard?: { layout: ViewLayout.Dashboard; name: string }
+) {
   if (editor.readOnly || !editor.selection || !context.addPage || creating.has(editor)) return;
   const source = getBlockEntry(editor)?.[0];
   const blockId = source?.blockId;
@@ -23,7 +27,7 @@ export async function createSubpage(editor: YjsEditor, context: EditorContextSta
   try {
     const equation =
       source.type === BlockType.EquationBlock ? (source.data as MathEquationBlockData).formula || '' : undefined;
-    const { view_id } = await context.addPage(context.viewId, {
+    const result = await context.addPage(context.viewId, dashboard ? { ...dashboard, is_embedded: false } : {
       layout: ViewLayout.Document,
       ...(pdf
         ? {
@@ -43,6 +47,8 @@ export async function createSubpage(editor: YjsEditor, context: EditorContextSta
           }
         : {}),
     });
+    // The subpage owns the whole container. Navigate to its selected tab.
+    const view_id = result.container_view_id ?? result.view_id;
     const entry = findSlateEntryByBlockId(editor, blockId);
 
     // The request can outlive the document or its insertion point. Clean up the
@@ -78,7 +84,8 @@ export async function createSubpage(editor: YjsEditor, context: EditorContextSta
     const insertedEntry = findSlateEntryByBlockId(editor, inserted);
 
     if (insertedEntry) editor.select(editor.start(insertedEntry[1]));
-    context.openPageModal?.(view_id);
+    if (dashboard && context.navigateToView) await context.navigateToView(result.view_id);
+    else context.openPageModal?.(result.view_id);
   } finally {
     creating.delete(editor);
   }
