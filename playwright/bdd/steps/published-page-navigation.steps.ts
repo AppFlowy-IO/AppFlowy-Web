@@ -14,6 +14,7 @@ import type {
 
 const { Given, When, Then } = createBdd();
 const initialTimeOrigins = new WeakMap<Page, number>();
+const heldAnswers = new WeakMap<Page, () => void>();
 
 const guide = {
   ...publishedDocumentPayload,
@@ -32,6 +33,7 @@ const database = {
 };
 const { namespace } = guide;
 const { activeViewId, databaseId } = database.database;
+const databaseInfoUrl = `**/api/workspace/v1/published-info/${database.view.viewId}{,?**}`;
 
 async function stubPublishedData(page: Page, path: string, data: unknown) {
   await page.route(`**/api/workspace/${path}{,?**}`, (route) =>
@@ -110,13 +112,52 @@ Then('I see the published guide', async ({ page }) => {
   await expectDocument(page, guide);
 });
 
+async function expectGridTab(page: Page) {
+  await expect(DatabaseGridSelectors.grid(page)).toContainText('First published row');
+  await expect(page.getByRole('tab', { name: 'Grid', selected: true })).toBeVisible();
+}
+
 Given('I open the published database with its grid tab selected', async ({ page }) => {
   const url = `/${namespace}/${database.publishName}?v=${activeViewId}`;
 
   await page.goto(url);
-  await expect(DatabaseGridSelectors.grid(page)).toContainText('First published row');
-  await expect(page.getByRole('tab', { name: 'Grid', selected: true })).toBeVisible();
+  await expectGridTab(page);
   await expect(page).toHaveURL(url);
+});
+
+Given('I open the published database without naming a tab', async ({ page }) => {
+  await page.goto(`/${namespace}/${database.publishName}`);
+  await expectGridTab(page);
+});
+
+Then('I see the grid tab of the published database', async ({ page }) => {
+  await expectGridTab(page);
+});
+
+When('I select the database in the published sidebar', async ({ page }) => {
+  const guideItem = page.getByTestId(`outline-item-${guide.view.viewId}`);
+  const databaseItem = page.getByTestId(`outline-item-${database.view.viewId}`);
+
+  if (!(await databaseItem.isVisible())) await guideItem.getByTestId('outline-toggle-expand').click();
+  await databaseItem.getByTestId('page-name').click();
+});
+
+Given('the published database answers slowly', async ({ page }) => {
+  const answer = new Promise<void>((resolve) => heldAnswers.set(page, resolve));
+
+  await page.route(databaseInfoUrl, async (route) => {
+    await answer;
+    await route.fallback();
+  });
+});
+
+When('the published database answers at last', async ({ page }) => {
+  const response = page.waitForResponse(databaseInfoUrl);
+
+  heldAnswers.get(page)?.();
+  await (await response).finished();
+  // A late navigation would start right after the answer.
+  await page.waitForTimeout(500);
 });
 
 When('I click the guide in the published breadcrumbs', async ({ page }) => {
