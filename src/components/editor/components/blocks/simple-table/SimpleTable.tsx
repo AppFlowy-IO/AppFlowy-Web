@@ -7,6 +7,7 @@ import { useSimpleTable } from '@/components/editor/components/blocks/simple-tab
 import { SimpleTableActionButtons } from '@/components/editor/components/blocks/simple-table/SimpleTableActionButtons';
 import { SimpleTableActionOverlay } from '@/components/editor/components/blocks/simple-table/SimpleTableActionOverlay';
 import {
+  createMemberHosts,
   SimpleTableContext,
   SimpleTableContextValue,
 } from '@/components/editor/components/blocks/simple-table/SimpleTableContext';
@@ -27,6 +28,7 @@ const SimpleTable = memo(
 
       const [hoveringCell, setHoveringCell] = useState<{ row: number; col: number } | null>(null);
       const [interaction, setInteraction] = useState<SimpleTableContextValue['interaction']>(null);
+      const [memberHosts] = useState(createMemberHosts);
 
       const selectedRange = !readOnly && interaction && interaction !== 'drag' ? interaction.range : undefined;
       const spans = useMemo(() => mergedTableCells(node), [node]);
@@ -83,7 +85,7 @@ const SimpleTable = memo(
           </colgroup>
         );
       }, [columns]);
-      const { isIntersection, highlights } = useSimpleTable(node, readOnly, selectedRange);
+      const { isIntersection, highlights, activeBlankMember } = useSimpleTable(node, readOnly, selectedRange);
 
       const className = useMemo(() => {
         const classList = ['simple-table', 'appflowy-scroller'];
@@ -116,7 +118,9 @@ const SimpleTable = memo(
         () => ({
           tableNode: node,
           highlights,
+          activeBlankMember,
           spans,
+          memberHosts,
           cellPositionById,
           rowCount: rowNodes.length,
           columnCount,
@@ -125,7 +129,7 @@ const SimpleTable = memo(
           interaction,
           setInteraction,
         }),
-        [node, spans, highlights, cellPositionById, rowNodes.length, columnCount, readOnly, interaction]
+        [node, spans, memberHosts, highlights, activeBlankMember, cellPositionById, rowNodes.length, columnCount, readOnly, interaction]
       );
 
       return (

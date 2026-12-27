@@ -1,23 +1,32 @@
 import { type Editor, Element, Node } from 'slate';
 
-import { type TableCell, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import type { TableCell } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
 import type { SimpleTableCellBlockNode, SimpleTableNode, SimpleTableRowNode } from '@/components/editor/editor.type';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 
-export type TableSpan = { anchor: string; anchorRow: number; anchorCol: number; rows: number; columns: number };
+export type TableSpan = {
+  anchor: string;
+  anchorRow: number;
+  anchorCol: number;
+  rows: number;
+  columns: number;
+  // Only new in-place merges render paragraphs owned by other cells.
+  members?: string[];
+  visibleMembers?: string[];
+};
 
 // An edit creates a new table and row, but leaves unaffected cell objects intact.
 const blankCells = new WeakMap<SimpleTableCellBlockNode, boolean>();
 
-function blank(cell: SimpleTableCellBlockNode) {
+export function isBlankTableCell(cell: SimpleTableCellBlockNode) {
   const cached = blankCells.get(cell);
 
   if (cached !== undefined) return cached;
   const blocks = cell.children.filter(child => Element.isElement(child) && child.type !== YjsEditorKey.text);
   const empty = blocks.length === 1 && Element.isElement(blocks[0]) && blocks[0].type === BlockType.Paragraph &&
-    blocks[0].children.every(child => Element.isElement(child) && child.type === YjsEditorKey.text) &&
+    blocks[0].children.every(child => !Element.isElement(child) || child.type === YjsEditorKey.text) &&
     Node.string(blocks[0]) === '';
 
   blankCells.set(cell, empty);
@@ -48,8 +57,8 @@ function mergeMembers(row: SimpleTableRowNode) {
   return members;
 }
 
-// A partial copy, reordered group or new content in a covered cell must
-// remain visible. Never trust a span without checking its complete membership.
+// Older groups are valid only while the covered cells are blank. New groups
+// render every member. Malformed or unknown layouts stay unmerged.
 export function mergedTableCells(table: SimpleTableNode) {
   const cached = tableSpans.get(table);
 
@@ -71,14 +80,23 @@ export function mergedTableCells(table: SimpleTableNode) {
   });
   for (const group of groups.values()) {
     const first = group[0];
-    const { row_span: rows, column_span: columns } = first.cell.data ?? {};
+    const { row_span: rows, column_span: columns, merge_content: content } = first.cell.data ?? {};
+    const inPlace = content === 'members';
 
-    if (!rows || !columns || !Number.isSafeInteger(rows) || !Number.isSafeInteger(columns) ||
+    if ((content !== undefined && !inPlace) || !rows || !columns ||
+        !Number.isSafeInteger(rows) || !Number.isSafeInteger(columns) ||
         rows < 1 || columns < 1 || group.length < 2 || rows * columns !== group.length) continue;
     if (!group.every(({ cell, row, col }, i) =>
       row === first.row + Math.floor(i / columns) && col === first.col + i % columns &&
-      (!i || (cell.data?.row_span === undefined && cell.data?.column_span === undefined && blank(cell))))) continue;
-    const span = { anchor: first.cell.blockId, anchorRow: first.rawRow, anchorCol: first.rawCol, rows, columns };
+      (!i || (cell.data?.row_span === undefined && cell.data?.column_span === undefined &&
+        cell.data?.merge_content === undefined && (inPlace || isBlankTableCell(cell)))))) continue;
+    const span: TableSpan = { anchor: first.cell.blockId, anchorRow: first.rawRow, anchorCol: first.rawCol, rows, columns };
+
+    if (inPlace) {
+      span.members = group.map(({ cell }) => cell.blockId);
+      span.visibleMembers = group.filter(({ cell }) => !isBlankTableCell(cell)).map(({ cell }) => cell.blockId);
+      if (!span.visibleMembers.length) span.visibleMembers.push(span.anchor);
+    }
 
     for (const { cell } of group) spans.set(cell.blockId, span);
   }
@@ -100,13 +118,4 @@ export function visibleTableCells(editor: Editor, rows: TableCell[][]) {
 
     return !span || span.anchor === node.blockId;
   });
-}
-
-export function selectedCellIds(editor: Editor, target: string) {
-  const range = tableRange(editor);
-
-  if (!range || (target && !range.some(line => line.some(entry => entry.node.blockId === target)))) return;
-  if (!range.every(line => line.every(({ node }) => isSimpleTableCellNode(node)))) return;
-
-  return range.map(line => line.map(entry => entry.node.blockId ?? ''));
 }

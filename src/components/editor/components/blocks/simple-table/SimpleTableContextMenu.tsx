@@ -13,6 +13,7 @@ import {
   requiresUnmergeForDeletion,
   unmergeTableCells,
 } from '@/application/slate-yjs/utils/simple-table-operations';
+import { selectedCellIds } from '@/application/slate-yjs/utils/simple-table-range';
 import { AlignType } from '@/application/types';
 import { ReactComponent as More } from '@/assets/icons/more.svg';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,6 @@ import { renderColor } from '@/utils/color';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 import { resizeSimpleTable } from './SimpleTable.layout';
-import { selectedCellIds } from './SimpleTable.merge';
 import { useSimpleTableContext } from './SimpleTableContext';
 import { SimpleTableMenuIcons as icons } from './SimpleTableMenuIcons';
 import { TableAlignmentMenu, TableSubmenu } from './TableAlignmentMenu';
@@ -139,10 +139,11 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
 
   if (open && axis !== 'cell' && context.spans) {
     for (const [cellId, span] of context.spans) {
-      if (cellId !== span.anchor) continue;
       const position = context.cellPositionById.get(cellId);
 
-      if ((row ? position?.row : position?.col) === index && requiresUnmergeForDeletion(editor, axis, span)) {
+      if ((row ? position?.row : position?.col) !== index) continue;
+      if (cellId !== span.anchor && !span.visibleMembers?.includes(cellId)) continue;
+      if (requiresUnmergeForDeletion(editor, axis, span)) {
         requiresUnmerge = true;
         break;
       }

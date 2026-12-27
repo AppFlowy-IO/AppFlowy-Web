@@ -4,6 +4,28 @@ import { SimpleTableNode } from '@/components/editor/editor.type';
 
 import type { TableSpan } from './SimpleTable.merge';
 
+// A table can be mounted in multiple editors or previews. Keep the portal
+// targets local to this instance, notifying only the member whose slot changed.
+export function createMemberHosts() {
+  const hosts = new Map<string, HTMLDivElement>();
+  const listeners = new Map<string, () => void>();
+
+  return {
+    get: (id: string) => hosts.get(id) ?? null,
+    set(id: string, host: HTMLDivElement | null) {
+      if (host) hosts.set(id, host);
+      else hosts.delete(id);
+      listeners.get(id)?.();
+    },
+    subscribe(id: string, listener: () => void) {
+      listeners.set(id, listener);
+      return () => { listeners.delete(id); };
+    },
+  };
+}
+
+export type MemberHosts = ReturnType<typeof createMemberHosts>;
+
 export interface SimpleTableCellPosition {
   row: number;
   col: number;
@@ -20,6 +42,8 @@ export type TableInteraction = 'drag' | null | {
 export interface SimpleTableContextValue {
   tableNode: SimpleTableNode;
   spans?: ReadonlyMap<string, TableSpan>;
+  memberHosts?: MemberHosts;
+  activeBlankMember?: string;
   highlights?: Map<string, string>;
   cellPositionById: Map<string, SimpleTableCellPosition>;
   rowCount: number;

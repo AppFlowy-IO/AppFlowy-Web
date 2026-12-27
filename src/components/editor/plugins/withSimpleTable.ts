@@ -5,7 +5,7 @@ import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
-import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { selectedTableContent, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType } from '@/application/types';
 import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
@@ -69,31 +69,36 @@ export const withSimpleTable = (editor: ReactEditor) => {
     insertData,
   } = editor;
   const e = editor as YjsEditor;
+  let pendingCut: Range | null = null;
 
   function targetsSelection(at?: Location) {
     return !at || (Range.isRange(at) && !!editor.selection && Range.equals(editor.selection, at));
   }
 
-  function replace(text = '') {
+  function replace(text = '', mode?: 'cut') {
     const rows = tableRange(editor);
 
     if (!rows) return false;
     if (e.readOnly) return true;
-    const cells = visibleTableCells(editor, rows);
+    const cells = mode === 'cut' ? selectedTableContent(editor, rows) : visibleTableCells(editor, rows);
     const first = cells[0];
 
     if (!first) return true;
     replaceTableCells(
       e,
       cells.map(({ node }) => node.blockId as string),
-      text
+      text,
+      mode
     );
     if (Node.has(editor, first.path)) Transforms.select(editor, Editor.end(editor, first.path));
     return true;
   }
 
   editor.deleteFragment = (options) => {
-    if (!replace()) deleteFragment(options);
+    const cut = pendingCut && pendingCut === editor.selection;
+
+    pendingCut = null;
+    if (!replace('', cut ? 'cut' : undefined)) deleteFragment(options);
   };
 
   editor.deleteBackward = (unit) => {
@@ -132,7 +137,7 @@ export const withSimpleTable = (editor: ReactEditor) => {
     }
 
     Editor.withoutNormalizing(editor, () => {
-      for (const { path } of rows.flat()) {
+      for (const { path } of selectedTableContent(editor, rows)) {
         const options = { at: path, match: Text.isText };
 
         if (value === undefined) Transforms.unsetNodes(editor, key, options);
@@ -174,6 +179,7 @@ export const withSimpleTable = (editor: ReactEditor) => {
     }
 
     const spans = mergedTableCells(source as SimpleTableNode);
+    const selected = new Map(rows.flat().map(({ node }) => [node.blockId, node]));
     const included = new Set<string>();
     const text = rows
       .map((row, r) => {
@@ -199,7 +205,12 @@ export const withSimpleTable = (editor: ReactEditor) => {
               cell.colSpan = span.columns;
             }
 
-            const blocks = node.children.filter((child) => !Text.isText(child) && child.type !== 'text');
+            // Only the native whole-table fragment retains physical ownership.
+            // Never read a paragraph outside the selected rectangle.
+            const children = span?.visibleMembers
+              ? span.visibleMembers.flatMap(id => selected.get(id)?.children ?? [])
+              : node.children;
+            const blocks = children.filter((child) => !Text.isText(child) && child.type !== 'text');
 
             return blocks.map((block, index) => {
               if (index) cell.append(document.createElement('br'));
@@ -212,6 +223,14 @@ export const withSimpleTable = (editor: ReactEditor) => {
 
     data.setData('text/plain', text);
     data.setData('text/html', table.outerHTML);
+
+    // Slate calls deleteFragment synchronously after a cut. Clear only the
+    // physical cells represented in the clipboard, never a clipped member
+    // of a merge whose anchor was outside the selection.
+    if (origin === 'cut' && editor.selection) {
+      pendingCut = editor.selection;
+      queueMicrotask(() => { pendingCut = null; });
+    }
   };
 
   editor.insertData = (data) => {

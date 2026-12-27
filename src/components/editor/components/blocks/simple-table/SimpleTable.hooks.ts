@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo } from 'react';
-import { Path, Range } from 'slate';
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
+import { Editor, Node, Path, Range } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
 import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
-import { SimpleTableNode } from '@/components/editor/editor.type';
+import { SimpleTableCellBlockNode, SimpleTableNode } from '@/components/editor/editor.type';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
+import { isSimpleTableCellNode } from './simple-table.utils';
 import {
   handleArrowDown,
   handleArrowLeft,
@@ -15,7 +16,7 @@ import {
   handleTab,
   resetTableEntry,
 } from './SimpleTable.keyboard';
-import { mergedTableCells } from './SimpleTable.merge';
+import { isBlankTableCell, mergedTableCells } from './SimpleTable.merge';
 
 type TableSelection = { range: Range; table: SimpleTableNode } | 'intersection' | null;
 
@@ -47,6 +48,38 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
     sameTableSelection
   );
   const active = !readOnly && !!selection && selection !== 'intersection';
+
+  useLayoutEffect(() => {
+    if (!active || !mergedTableCells(node).size || !ReactEditor.isFocused(editor)) return;
+    const range = editor.selection;
+
+    if (!range || Path.equals(range.anchor.path, range.focus.path) || !ReactEditor.hasRange(editor, range)) return;
+    // A member below the anchor can precede the next cell in the DOM but
+    // follow it in Slate. Building a DOM Range in Slate order would collapse
+    // that drag. Set both endpoints directly before Editable synchronizes it.
+    try {
+      const [anchor, start] = ReactEditor.toDOMPoint(editor, range.anchor);
+      const [focus, end] = ReactEditor.toDOMPoint(editor, range.focus);
+
+      if (!anchor.isConnected || !focus.isConnected) return;
+      const backward = Boolean(anchor.compareDocumentPosition(focus) & window.Node.DOCUMENT_POSITION_PRECEDING);
+
+      if (backward !== Range.isBackward(range)) {
+        anchor.ownerDocument?.getSelection()?.setBaseAndExtent(anchor, start, focus, end);
+      }
+    } catch {
+      // A remote edit can remove a portal before Slate updates the selection.
+    }
+  }, [active, editor, node, selection]);
+  const activeBlankMember = useMemo(() => {
+    if (!active || !Range.isCollapsed(selection.range) || !mergedTableCells(node).size) return;
+    const point = selection.range.anchor;
+
+    if (!Node.has(editor, point.path)) return;
+    const cell = Editor.above<SimpleTableCellBlockNode>(editor, { at: point, match: isSimpleTableCellNode })?.[0];
+
+    return cell && isBlankTableCell(cell) ? cell.blockId : undefined;
+  }, [active, selection, editor, node]);
   const highlights = useMemo(() => {
     const classesByCellId = new Map<string, string>();
 
@@ -176,5 +209,5 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
     };
   }, [editor, active]);
 
-  return { isIntersection: selection === 'intersection', highlights };
+  return { isIntersection: selection === 'intersection', highlights, activeBlankMember };
 }

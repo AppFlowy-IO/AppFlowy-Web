@@ -302,6 +302,7 @@ function clearMerge(block: YBlock) {
   const data = getTableData(block);
 
   delete data.merge_id;
+  delete data.merge_content;
   delete data.row_span;
   delete data.column_span;
   setTableData(block, data);
@@ -311,9 +312,11 @@ function emptyMember(root: YjsEditor['sharedRoot'], cell: YBlock) {
   const children = getChildrenArray(cell.get(YjsEditorKey.block_children), root);
   const paragraph = children.length === 1 && getBlock(children.get(0), root);
 
-  return paragraph && paragraph.get(YjsEditorKey.block_type) === BlockType.Paragraph &&
-    !getChildrenArray(paragraph.get(YjsEditorKey.block_children), root).length &&
-    getText(paragraph.get(YjsEditorKey.block_external_id), root)?.length === 0;
+  if (!paragraph || paragraph.get(YjsEditorKey.block_type) !== BlockType.Paragraph ||
+      getChildrenArray(paragraph.get(YjsEditorKey.block_children), root).length) return false;
+  const text = getText(paragraph.get(YjsEditorKey.block_external_id), root);
+
+  return text ? text.length === 0 : !!readParagraph(root, paragraph)?.delta.every(op => op.insert === '');
 }
 
 // Keep validation read-only so a rejected merge or deletion cannot change
@@ -329,7 +332,7 @@ function inspectMerges(root: YjsEditor['sharedRoot'], table: YBlock) {
       const id = data.merge_id;
 
       if (typeof id !== 'string' || !id) {
-        if ('merge_id' in data || 'row_span' in data || 'column_span' in data) stale.push(block);
+        if ('merge_id' in data || 'row_span' in data || 'column_span' in data || 'merge_content' in data) stale.push(block);
         return;
       }
 
@@ -341,16 +344,17 @@ function inspectMerges(root: YjsEditor['sharedRoot'], table: YBlock) {
   });
   for (const [id, members] of groups) {
     const first = members[0];
-    const { row_span: rows, column_span: columns } = getTableData(first.block);
+    const { row_span: rows, column_span: columns, merge_content: content } = getTableData(first.block);
 
-    if (typeof rows === 'number' && typeof columns === 'number' &&
+    if ((content === undefined || content === 'members') && typeof rows === 'number' && typeof columns === 'number' &&
         Number.isSafeInteger(rows) && Number.isSafeInteger(columns) && rows > 0 && columns > 0 &&
         members.length > 1 && rows * columns === members.length &&
         members.every(({ block, row, column }, i) => {
           const data = getTableData(block);
 
           return row === first.row + Math.floor(i / columns) && column === first.column + i % columns &&
-            (!i || (data.row_span === undefined && data.column_span === undefined && emptyMember(root, block)));
+            (!i || (data.row_span === undefined && data.column_span === undefined &&
+              data.merge_content === undefined && (content === 'members' || emptyMember(root, block))));
         })) {
       valid.push({ id, members, rows, columns });
     } else {
@@ -402,13 +406,14 @@ function extendMerges(
 
       delete data.row_span;
       delete data.column_span;
+      delete data.merge_content;
       setTableData(cell, { ...data, merge_id: id });
     }
   }
 }
 
-// Concurrent deletions can each remove the other's promoted anchor. A synced
-// document can have another writer even when this editor is offline.
+// Two peers can each promote an anchor or copy the same removed paragraphs
+// into a survivor. Shared documents can have other writers even offline.
 export function requiresUnmergeForDeletion(
   editor: YjsEditor,
   axis: 'row' | 'column',
@@ -417,11 +422,37 @@ export function requiresUnmergeForDeletion(
   return (axis === 'row' ? span.rows : span.columns) > 1 && (editor.sharedRoot.doc as YDoc)?.isIsolatedDraft !== true;
 }
 
+// A structural delete removes some of the paragraphs shown in a merged cell.
+// Copy only the disappearing members into their immediate neighbour, so the
+// surviving paragraphs keep their IDs and the visible reading order is stable.
+function preserveDeletedCells(root: YjsEditor['sharedRoot'], sources: YBlock[], target: YBlock, prepend: boolean) {
+  const blocks = sources.flatMap(cell => {
+    if (emptyMember(root, cell)) return [];
+    return getChildrenArray(cell.get(YjsEditorKey.block_children), root).toArray();
+  });
+
+  if (!blocks.length) return;
+  const children = getChildrenArray(target.get(YjsEditorKey.block_children), root);
+  const copies = blocks.map(id => {
+    const copy = deepCopyTableBlock(root, getBlock(id, root));
+
+    if (!copy) throw new Error('Could not preserve merged cell content');
+    return getBlock(copy, root);
+  });
+
+  if (emptyMember(root, target)) deleteBlock(root, children.get(0));
+  const start = prepend ? 0 : children.length;
+
+  copies.forEach((block, i) => updateBlockParent(root, block, target, start + i));
+}
+
 function shrinkMerges(editor: YjsEditor, table: YBlock, axis: 'row' | 'column', index: number) {
   const root = editor.sharedRoot;
   const { valid, stale } = inspectMerges(root, table);
 
-  if (valid.some(group => group.members[0][axis] === index && requiresUnmergeForDeletion(editor, axis, group))) {
+  if (valid.some(group => requiresUnmergeForDeletion(editor, axis, group) && group.members.some((member, i) =>
+    member[axis] === index && (i === 0 || !emptyMember(root, member.block))
+  ))) {
     return false;
   }
 
@@ -434,20 +465,23 @@ function shrinkMerges(editor: YjsEditor, table: YBlock, axis: 'row' | 'column', 
     if (offset < 0 || offset >= size || size === 1) continue;
     const anchor = offset === 0 ? members[axis === 'row' ? columns : 1].block : first.block;
 
-    if (anchor !== first.block) {
-      // Cross-parent moves leave stale Slate paths. Copy into the survivor
-      // before removing the old axis, keeping the surviving cell ID.
-      const source = getChildrenArray(first.block.get(YjsEditorKey.block_children), root);
-      const target = getChildrenArray(anchor.get(YjsEditorKey.block_children), root);
-      const copies = source.toArray().map(id => {
-        const copy = deepCopyTableBlock(root, getBlock(id, root));
+    if (getTableData(first.block).merge_content === 'members') {
+      const prepend = offset === 0;
 
-        if (!copy) throw new Error('Could not preserve merged cell content');
-        return getBlock(copy, root);
-      });
+      if (axis === 'row') {
+        const start = offset * columns;
+        const removed = members.slice(start, start + columns).map(member => member.block);
 
-      deleteBlock(root, target.get(0));
-      copies.forEach((block, i) => updateBlockParent(root, block, anchor, i));
+        preserveDeletedCells(root, removed, members[prepend ? columns : start - 1].block, prepend);
+      } else {
+        for (let i = offset; i < members.length; i += columns) {
+          preserveDeletedCells(root, [members[i].block], members[prepend ? i + 1 : i - 1].block, prepend);
+        }
+      }
+
+      if (prepend) setTableData(anchor, { ...getTableData(anchor), merge_content: 'members' });
+    } else if (anchor !== first.block) {
+      preserveDeletedCells(root, [first.block], anchor, true);
     }
 
     setSpan(anchor, rows - Number(axis === 'row'), columns - Number(axis === 'column'));
@@ -832,7 +866,7 @@ export function clearRowContent(editor: YjsEditor, tableBlockId: string, rowInde
 
     const cellEntries = getChildEntriesOfType(sharedRoot, rowEntry.block, BlockType.SimpleTableCellBlock);
 
-    for (const cell of cellEntries) writeCell(sharedRoot, cell.block, '');
+    writeTableValues(sharedRoot, [tableBlock], new Map(cellEntries.map(({ block }) => [block, ''])));
   });
 
   executeOperations(sharedRoot, operations, 'clearRowContent');
@@ -852,11 +886,15 @@ export function clearColumnContent(editor: YjsEditor, tableBlockId: string, colI
 
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
 
+    const writes = new Map<YBlock, string>();
+
     for (const rowEntry of rowEntries) {
       const cellEntry = getChildEntriesOfType(sharedRoot, rowEntry.block, BlockType.SimpleTableCellBlock)[colIndex];
 
-      if (cellEntry) writeCell(sharedRoot, cellEntry.block, '');
+      if (cellEntry) writes.set(cellEntry.block, '');
     }
+
+    writeTableValues(sharedRoot, [tableBlock], writes);
   });
 
   executeOperations(sharedRoot, operations, 'clearColumnContent');
@@ -1022,7 +1060,38 @@ function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string | 
   }
 }
 
-export function replaceTableCells(editor: YjsEditor, ids: string[], text: string) {
+// Blank covered slots are padding. A nonempty write into one of them
+// intentionally splits the rectangle, keeping the untouched cells in place.
+function writeTableValues(
+  root: YjsEditor['sharedRoot'], tables: Iterable<YBlock>, writes: Map<YBlock, string | Text[]>
+) {
+  for (const table of tables) {
+    for (const { members } of liveMerges(root, table)) {
+      const [anchor, ...covered] = members;
+      const split = covered.some(({ block }) => {
+        const value = writes.get(block);
+
+        return typeof value === 'string' ? !!value : value?.some(leaf => leaf.text);
+      });
+
+      if (split) {
+        members.forEach(({ block }) => clearMerge(block));
+        continue;
+      }
+
+      const replaceGroup = writes.has(anchor.block) && getTableData(anchor.block).merge_content === 'members';
+
+      for (const { block } of covered) {
+        if (replaceGroup) writes.set(block, '');
+        else writes.delete(block);
+      }
+    }
+  }
+
+  writes.forEach((value, block) => writeCell(root, block, value));
+}
+
+export function replaceTableCells(editor: YjsEditor, ids: string[], text: string, mode?: 'cut') {
   if (editor.readOnly) return;
   editor.flushLocalChanges();
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
@@ -1032,18 +1101,20 @@ export function replaceTableCells(editor: YjsEditor, ids: string[], text: string
   if (cells.some(cell => cell?.get(YjsEditorKey.block_type) !== BlockType.SimpleTableCellBlock)) return;
   executeOperations(root, [() => {
     const tables = new Set<YBlock>();
+    const writes = new Map<YBlock, string>();
 
     cells.forEach((cell, i) => {
-      if (getTableData(cell).merge_id) {
+      // Cut receives the exact physical cells serialized to the clipboard.
+      if (mode !== 'cut' && getTableData(cell).merge_id) {
         const row = getBlock(cell.get(YjsEditorKey.block_parent), root);
         const table = row && getBlock(row.get(YjsEditorKey.block_parent), root);
 
         if (table) tables.add(table);
       }
 
-      writeCell(root, cell, i === 0 ? text : '');
+      writes.set(cell, i === 0 ? text : '');
     });
-    tables.forEach(table => liveMerges(root, table));
+    writeTableValues(root, tables, writes);
   }], 'replaceTableCells');
 }
 
@@ -1088,6 +1159,7 @@ export function pasteTableCells(
   executeOperations(root, [() => {
     // Grow and fill in one transaction so replicas and Undo see a complete rectangle.
     const targets = rows.map(entry => entry.block);
+    const writes = new Map<YBlock, string | Text[]>();
 
     while (targets.length < top + values.length) {
       const added = createEmptyRow(root, width);
@@ -1107,10 +1179,10 @@ export function pasteTableCells(
       }
 
       values[r - top]?.forEach((value, c) => {
-        if (r !== top || c !== 0 || replaceFirst) writeCell(root, cells[left+c], value);
+        if (r !== top || c !== 0 || replaceFirst) writes.set(cells[left + c], value);
       });
     });
-    liveMerges(root, table);
+    writeTableValues(root, [table], writes);
   }], 'pasteTableCells');
   // A normal paste into an editing cell inserts at its caret.
   if (!replaceFirst) {
@@ -1272,8 +1344,9 @@ export function alignTableAxis(
   );
 }
 
-// The merge lives on the original cells. Copy rich paragraphs into the anchor
-// before clearing their source. Cross-parent moves can leave stale Slate paths.
+// Only the layout is shared. Keeping every paragraph and Y.Text in its own
+// cell lets an older or offline peer delete an axis without deleting the
+// values on the other axis. Two simultaneous merges cannot duplicate text.
 export function mergeTableCells(editor: YjsEditor, tableId: string, ids: string[][]): boolean {
   if (editor.readOnly || !YjsEditor.connected(editor)) return false;
   editor.flushLocalChanges();
@@ -1303,57 +1376,32 @@ export function mergeTableCells(editor: YjsEditor, tableId: string, ids: string[
   }
 
   const children = (block: YBlock) => getChildrenArray(block.get(YjsEditorKey.block_children), root);
-  // Yjs transactions do not roll back. Read every paragraph before clearing any source.
-  const parts: TableParagraph[][] = [];
 
   for (const cell of cells) {
-    const paragraphs = [];
-
+    if (!children(cell).length) return false;
     for (const id of children(cell).toArray()) {
       const block = getBlock(id, root);
 
-      if (!block || block.get(YjsEditorKey.block_type) !== BlockType.Paragraph || children(block).length) return false;
-      const paragraph = readParagraph(root, block);
-
-      if (!paragraph) return false;
-      paragraphs.push(paragraph);
+      if (!block || block.get(YjsEditorKey.block_type) !== BlockType.Paragraph ||
+          children(block).length || !readParagraph(root, block)) return false;
     }
-
-    if (!paragraphs.length) return false;
-    parts.push(paragraphs);
   }
 
-  const blank = (blocks: TableParagraph[]) => blocks.length === 1 && blocks[0].delta.every(op => op.insert === '');
   const group = generateBlockId();
   const anchor = cells[0];
 
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
   executeOperations(root, [() => {
     stale.forEach(clearMerge);
-    setTableData(anchor, { ...getTableData(anchor), merge_id: group, row_span: ids.length, column_span: width });
-    const destination = children(anchor);
-    let empty = blank(parts[0]);
-
-    for (let i = 1; i < cells.length; i++) {
-      const cell = cells[i];
-
+    setTableData(anchor, {
+      ...getTableData(anchor),
+      merge_id: group,
+      merge_content: 'members',
+      row_span: ids.length,
+      column_span: width,
+    });
+    for (const cell of cells.slice(1)) {
       setTableData(cell, { ...getTableData(cell), merge_id: group });
-      if (blank(parts[i])) {
-        // Covered placeholders must have an editable Y.Text, including legacy blanks.
-        if (!emptyMember(root, cell)) writeCell(root, cell, '');
-        continue;
-      }
-
-      if (empty) {
-        deleteBlock(root, destination.get(0));
-        empty = false;
-      }
-
-      for (const paragraph of parts[i]) {
-        updateBlockParent(root, copyParagraph(root, paragraph), anchor, destination.length);
-      }
-
-      writeCell(root, cell, '');
     }
   }], 'mergeTableCells');
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
@@ -1376,13 +1424,7 @@ export function unmergeTableCells(editor: YjsEditor, tableId: string, cellId: st
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
   executeOperations(root, [() => {
     for (const cell of cells) {
-      const data = getTableData(cell.block);
-
-      if (data.merge_id !== group) continue;
-      delete data.merge_id;
-      delete data.row_span;
-      delete data.column_span;
-      setTableData(cell.block, data);
+      if (getTableData(cell.block).merge_id === group) clearMerge(cell.block);
     }
   }], 'unmergeTableCells');
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();

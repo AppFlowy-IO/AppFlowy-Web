@@ -833,6 +833,25 @@ test.describe('table interactions', () => {
         .toBe('2px');
     });
 
+    test('editing the last paragraph survives reload and unmerges into its original cell', async ({ page }) => {
+      const anchor = cell(page, 1, 1);
+      const lines = anchor.locator('[data-slate-string]');
+      const edited = ['Echo', 'Fox', 'Hat', 'Ink!'];
+
+      await lines.last().click();
+      await page.keyboard.press('End');
+      await page.keyboard.type('!');
+      await expect(lines).toHaveText(edited);
+      await expect(anchor).toHaveClass(/simple-table-cell-selected/);
+      await page.reload();
+      await expect(lines).toHaveText(edited);
+      await open(page, 'Cell', 1, 1);
+      await button(page, 'Unmerge cells').click();
+      await check(page, rows.map((row, r) => row.map((text, c) => r === 2 && c === 2 ? 'Ink!' : text)));
+      await undo(page);
+      await expect(lines).toHaveText(edited);
+    });
+
     test('arrows enter all merge edges and Tab continues along the entry row', async ({ page }) => {
       const caretIn = (r: number, c: number) =>
         expect.poll(() => cell(page, r, c).evaluate(td => td.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
@@ -873,7 +892,7 @@ test.describe('table interactions', () => {
     });
 
     for (const axis of ['Row', 'Column']) {
-      test('shared ' + axis + ' actions protect the anchor and clear covered cells in place', async ({ page }) => {
+      test('shared ' + axis + ' actions protect populated members and clear covered cells in place', async ({ page }) => {
         const row = axis === 'Row';
         const ids = () => table(page).locator('td').evaluateAll(tds => tds.map(td => td.dataset.blockCell));
         const before = await ids();
@@ -883,7 +902,7 @@ test.describe('table interactions', () => {
         await expect(page.getByText('Unmerge cells and move any text you want to keep before deleting.')).toBeVisible();
         await page.keyboard.press('Escape');
         await open(page, axis, row ? 2 : 0, row ? 0 : 2);
-        await expect(button(page, 'Delete')).toBeEnabled();
+        await expect(button(page, 'Delete')).toBeDisabled();
         await button(page, 'Clear contents').click();
         await expect(cell(page, row ? 2 : 0, row ? 0 : 2).locator('[data-slate-string]')).toHaveCount(0);
         await expect(cell(page, 1, 1)).toHaveAttribute('rowspan', '2');
@@ -1090,7 +1109,7 @@ test.describe('table interactions', () => {
     await page.getByRole('button', { name: 'Unmerge cells', exact: true }).click();
     await expect(anchor).toHaveAttribute('rowspan', '1');
     await expect(cell(page, 1, 1)).toBeVisible();
-    await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveCount(0);
+    await check(page, initial);
     expect(await ids()).toEqual(original);
     await undo(page);
     await verify();
