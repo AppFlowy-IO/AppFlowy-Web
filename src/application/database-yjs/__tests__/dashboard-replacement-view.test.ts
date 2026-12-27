@@ -1,6 +1,7 @@
 import { expect } from '@jest/globals';
 import * as Y from 'yjs';
 
+import { ERROR_CODE } from '@/application/constants';
 import { ChartType } from '@/application/database-yjs/chart.type';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
 import { DashboardOwnedViewDeps } from '@/application/database-yjs/dashboard-owned-view-ops';
@@ -85,7 +86,7 @@ function setup() {
   const loadViewMeta = jest.fn(async (viewId: string) => {
     const view = folder.get(viewId);
 
-    if (!view) throw new Error('not found');
+    if (!view) throw Object.assign(new Error('not found'), { code: ERROR_CODE.RECORD_NOT_FOUND });
     return { ...view, children: Array.from(folder.values()).filter((child) => child.parent_view_id === viewId) };
   });
   const flush = jest.fn(async () => true);
@@ -118,7 +119,7 @@ function setup() {
       ...params,
     });
 
-  return { deps, flush, hostDoc, tasksDoc, create };
+  return { deps, flush, folder, hostDoc, tasksDoc, create };
 }
 
 const intentOf = (call = 0) => createView.mock.calls[call][0];
@@ -156,9 +157,18 @@ describe('createReplacementWidgetView', () => {
     expect(intentOf()).toMatchObject({ parentViewId: 'c:tasks', embedded: false });
   });
 
-  it('puts the view next to the known one if the database has no page', async () => {
+  it('finds the page of the database itself if nobody names it', async () => {
     const { create } = setup();
 
+    await create({ viewId: 'v:linked', containerViewId: undefined });
+    expect(intentOf()).toMatchObject({ parentViewId: 'c:tasks', embedded: false });
+  });
+
+  it('puts the view next to the known one if the database has no page', async () => {
+    const { create, folder } = setup();
+
+    folder.delete('c:tasks');
+    folder.delete('v:tasks');
     await create({ viewId: 'v:linked', containerViewId: undefined });
     expect(intentOf()).toMatchObject({ parentViewId: 'doc', embedded: true });
   });
