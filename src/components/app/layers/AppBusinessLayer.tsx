@@ -24,7 +24,7 @@ import {
 } from '@/application/types';
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
-import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
+import { findNavigationPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
 import { findParentView, findView } from '@/components/_shared/outline/utils';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AppNavigationContext, AppNavigationContextType, PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
@@ -816,7 +816,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   // Calculate breadcrumbs based on current view
   const originalCrumbs = useMemo(() => {
     if (!outline || !breadcrumbViewId) return NO_BREADCRUMB_ANCESTORS;
-    return findBreadcrumbPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
+    return findNavigationPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
   }, [outline, breadcrumbViewId]);
 
   // Reconnecting can update the active page without delivering the sidebar

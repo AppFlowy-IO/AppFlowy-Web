@@ -27,6 +27,8 @@ const PAGES: Record<string, Partial<View> & { parent_view_id: string }> = {
   orphan: { name: 'Orphan', parent_view_id: 'gone' },
   first: { name: 'First', parent_view_id: 'second' },
   second: { name: 'Second', parent_view_id: 'first' },
+  widget: { name: 'Widget view', parent_view_id: 'crm', extra: { is_space: false, dashboard_owner: 'dashboard' } },
+  below: { name: 'Below', parent_view_id: 'widget' },
   row: {
     name: 'Row page',
     parent_view_id: 'elsewhere',
@@ -83,6 +85,7 @@ describe('usePageLocations', () => {
     ['is empty if the page itself cannot be read', 'gone', []],
     ['ends if pages contain each other', 'first', ['Second', 'First']],
     ['goes on from the page of a row to its database', 'row', ['General', 'People', 'CRM', 'Row page']],
+    ['leaves out the hidden view of a widget', 'below', ['General', 'People', 'CRM', 'Below']],
   ])('%s', async (_name, pageId, location) => {
     expect(await locationOf(pageId)).toEqual(location);
   });

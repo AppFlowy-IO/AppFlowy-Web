@@ -3,7 +3,7 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { usePublishContext } from '@/application/publish/context';
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
 import { Role, UIVariant, View, ViewLayout } from '@/application/types';
-import { getFirstChildView, isDatabaseContainer } from '@/application/view-utils';
+import { getFirstChildView, isDashboardOwnedView, isDatabaseContainer } from '@/application/view-utils';
 import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
 import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
 import { notify } from '@/components/_shared/notify';
@@ -93,7 +93,13 @@ export function useDocumentPath() {
   const path = resolved?.local === local && resolved.workspaceId === workspaceId ? resolved.path : local;
   const views = useMemo(
     () =>
-      path.filter((view) => view.view_id !== workspaceId && !view.extra?.is_hidden_space && !(guest && isSpace(view))),
+      path.filter(
+        (view) =>
+          view.view_id !== workspaceId &&
+          !view.extra?.is_hidden_space &&
+          !isDashboardOwnedView(view) &&
+          !(guest && isSpace(view))
+      ),
     [path, guest, workspaceId]
   );
 

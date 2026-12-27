@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
 import { LoadViewMeta, View } from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 
 import { useDashboardHost } from '../DashboardUiContext';
 
@@ -33,7 +34,7 @@ async function readLocation(pageId: string, workspaceId: string, loadPage: LoadP
     const page: View | null = await loadPage(nextId);
 
     if (!page) break;
-    if (!page.extra?.is_hidden_space) names.unshift(page.name.trim() || untitled);
+    if (!page.extra?.is_hidden_space && !isDashboardOwnedView(page)) names.unshift(page.name.trim() || untitled);
     // The page of a row is not in the folder. It belongs to the row's database.
     nextId = getRowDocumentSourceFromView(page)?.database_view_id ?? page.parent_view_id;
   }
