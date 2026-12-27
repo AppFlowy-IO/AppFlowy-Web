@@ -7,6 +7,7 @@ import {
   resolveFormulaField,
 } from '@/application/database-yjs/fields/formula';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
+import { multiSelectChanged } from '@/application/database-yjs/fields/select-option/multi-select';
 import type { YjsDeepEvents } from '@/application/database-yjs/shared-yjs-observer';
 import { YjsDatabaseKey as K, YjsEditorKey as E } from '@/application/types';
 
@@ -26,6 +27,8 @@ export function rowChanges(cells: ReadonlySet<string>, metadata: ReadonlySet<str
       if (row === undefined) return event.changes.keys.has(E.database_row);
       if (row !== E.database_row) return false;
       if (branch === undefined) {
+        // When several people add tags at the same time, some are only on the row.
+        if (multiSelectChanged(event, cells)) return true;
         for (const key of event.changes.keys.keys()) {
           if (key === K.cells || key === K.id || key === K.database_id || metadata.has(key)) return true;
         }

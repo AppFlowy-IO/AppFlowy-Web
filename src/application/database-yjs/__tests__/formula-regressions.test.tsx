@@ -16,6 +16,7 @@ import {
   SortCondition,
 } from '@/application/database-yjs/database.type';
 import { useSwitchPropertyType, useUpdateAdvancedFilterAndRebuild } from '@/application/database-yjs/dispatch';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { applyFilterUpdate } from '@/application/database-yjs/dispatch/filter-update';
 import {
   CheckboxFilterCondition,
@@ -1172,6 +1173,35 @@ describe('live related property formulas', () => {
     await waitFor(() => expect(result.current).toEqual([]));
     act(() => setAmount(f.relatedRow, '8'));
     await waitFor(() => expect(result.current?.length).toBe(1));
+  });
+
+  it('shows the first tags that two people give a related page at the same time', async () => {
+    const f = fixture('prop("Related").first().prop("Tags").join(", ")');
+    const options = ['Red', 'Blue'].map((name) => ({ id: name.toLowerCase(), name, color: 'Purple' }));
+    const target = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const typeOption = { content: JSON.stringify({ options, disable_color: false }) };
+    const tags = { id: 'tags', name: 'Tags', type: FieldType.MultiSelect, typeOption };
+    const addFirstTag = (rowDoc: YDoc, data: string) => {
+      const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+      const cells = row.get(YjsDatabaseKey.cells);
+      const { rowId, fieldType } = { rowId: f.relatedRowId, fieldType: FieldType.MultiSelect };
+
+      writeCellToRow({ rowDoc, row, cells, rowId, fieldId: 'tags', fieldType, data });
+    };
+
+    target.get(YjsDatabaseKey.fields).set('tags', createFields([tags]).get('tags').clone() as YDatabaseField);
+    const other = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(f.relatedRowDoc));
+    other.clientID = 1;
+    addFirstTag(other, 'blue');
+    const { result } = renderFormula(f);
+
+    await waitFor(() => expect(result.current?.data).toBe(''));
+    act(() => addFirstTag(f.relatedRowDoc, 'red'));
+    await waitFor(() => expect(result.current?.data).toBe('Red'));
+    act(() => Y.applyUpdate(f.relatedRowDoc, Y.encodeStateAsUpdate(other)));
+    await waitFor(() => expect(result.current?.data).toBe('Red, Blue'));
   });
 
   it('responds to schema edits and remote changes in a footer with no mounted cells', async () => {
