@@ -1,7 +1,7 @@
 import { KeyboardEvent, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { findDashboardWidget, replaceDashboardWidgetView } from '@/application/database-yjs/dashboard-layout';
+import { findDashboardWidget } from '@/application/database-yjs/dashboard-layout';
 
 import { useDashboardLayout } from '../DashboardContext';
 import { useDashboardUi } from '../DashboardUiContext';
@@ -25,7 +25,7 @@ interface WidgetSourcePanelProps {
 export function WidgetSourcePanel({ widgetId, onClose }: WidgetSourcePanelProps) {
   const { t } = useTranslation();
   const { rows } = useDashboardLayout();
-  const { updateRows, addWidget, hostDatabaseId } = useDashboardUi();
+  const { ownedViews, addWidget, hostDatabaseId } = useDashboardUi();
   const widget = findDashboardWidget(rows, widgetId)?.widget;
   const picker = useWidgetPickerSections({ mode: 'replace', primaryDatabaseId: widget?.databaseId ?? hostDatabaseId });
   const listRef = useRef<HTMLDivElement>(null);
@@ -36,10 +36,10 @@ export function WidgetSourcePanel({ widgetId, onClose }: WidgetSourcePanelProps)
   }, [addWidget, onClose, widgetId]);
   const pick = useCallback(
     (viewId: string, databaseId: string) => {
-      updateRows((current) => replaceDashboardWidgetView(current, widgetId, viewId, databaseId));
+      void ownedViews.selectWidgetView({ widgetId, viewId, databaseId });
       onClose();
     },
-    [onClose, updateRows, widgetId]
+    [onClose, ownedViews, widgetId]
   );
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

@@ -80,7 +80,7 @@ export type AddWidgetFlowEvent =
       /** Generated at the click: the pending slot and the persisted widget share it. */
       widgetId: string;
       spec: DefaultWidgetSpecKind;
-      /** Offline adds can reference existing views without creating an owned view. */
+      /** Offline adds can browse views without creating the default widget. */
       existingOnly?: boolean;
     }
   | { type: 'created'; viewId: string }
