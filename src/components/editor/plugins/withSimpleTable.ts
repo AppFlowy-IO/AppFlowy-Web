@@ -7,6 +7,7 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { removeMergedText, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import {
   crossesCells,
+  mergedCellLines,
   mergedTextRanges,
   selectedTableContent,
   tableRange,
@@ -214,11 +215,10 @@ export const withSimpleTable = (editor: ReactEditor) => {
   };
 
   editor.setFragmentData = (data, origin) => {
-    const lines = mergedTextRanges(editor);
+    const rows = tableRange(editor);
+    const lines = rows ? mergedCellLines(editor, rows) : mergedTextRanges(editor);
 
     if (lines) return copyMergedText(editor, lines, data);
-    const rows = tableRange(editor);
-
     if (!rows) return setFragmentData(data, origin);
     // Slate's native HTML fragment also includes the intervening, unselected cells.
     const table = document.createElement('table');
@@ -285,12 +285,15 @@ export const withSimpleTable = (editor: ReactEditor) => {
 
   // Slate inserts after the selected text, which can end in another cell.
   editor.insertFragment = (fragment, options) => {
-    if (fragment.length && !options?.at) removeMergedText(e);
+    if (fragment.length && !options?.at) replace();
     insertFragment(fragment, options);
   };
 
   editor.insertData = (data) => {
-    if (editor.selection && Range.isExpanded(editor.selection) && tableRange(editor)) {
+    const rows = tableRange(editor);
+
+    // All text of one merged cell is replaced like any other text, so what is pasted keeps its lines.
+    if (rows && !mergedCellLines(editor, rows)) {
       const text = data.getData('text/plain');
 
       if (text.includes('\t') || /<table\b/i.test(data.getData('text/html'))) {

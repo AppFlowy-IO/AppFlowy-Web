@@ -1056,9 +1056,15 @@ export function createSimpleTable(
   return tableId;
 }
 
+type TableValue = string | Text[];
+
+function hasText(value?: TableValue) {
+  return typeof value === 'string' ? !!value : !!value?.some(leaf => leaf.text);
+}
+
 // Keep the cell identity and the original paragraph whenever possible. Removing
 // table rows or cells for a text edit invalidates references and the grid shape.
-function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string | Text[]) {
+function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: TableValue) {
   const children = getChildrenArray(cell.get(YjsEditorKey.block_children), root).toArray();
   const first = children.length ? getBlock(children[0], root) : undefined;
   let text = first && first.get(YjsEditorKey.block_type) === BlockType.Paragraph
@@ -1085,16 +1091,12 @@ function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string | 
 // Blank covered slots are padding. A nonempty write into one of them
 // intentionally splits the rectangle, keeping the untouched cells in place.
 function writeTableValues(
-  root: YjsEditor['sharedRoot'], tables: Iterable<YBlock>, writes: Map<YBlock, string | Text[]>
+  root: YjsEditor['sharedRoot'], tables: Iterable<YBlock>, writes: Map<YBlock, TableValue>
 ) {
   for (const table of tables) {
     for (const { members } of liveMerges(root, table)) {
       const [anchor, ...covered] = members;
-      const split = covered.some(({ block }) => {
-        const value = writes.get(block);
-
-        return typeof value === 'string' ? !!value : value?.some(leaf => leaf.text);
-      });
+      const split = covered.some(({ block }) => hasText(writes.get(block)));
 
       if (split) {
         members.forEach(({ block }) => clearMerge(block));
@@ -1226,10 +1228,35 @@ export function removeMergedText(editor: YjsEditor, write?: () => void): boolean
   return true;
 }
 
+/**
+ * Where values go that are pasted while a merged cell is edited. They are counted from its first cell, also when the
+ * caret is in another line. The text of the covered cells looks like text of the same cell: when a value would replace
+ * it, the values go to the cells that are shown next to the merged cell. Blank values do not count, a spreadsheet writes
+ * them for the covered cells of its own merges. An undefined value leaves its cell as it is.
+ */
+function aroundMergedText(root: YjsEditor['sharedRoot'], table: YBlock, edited: YBlock, values: TableValue[][]) {
+  const merge = inspectMerges(root, table).valid.find(({ members }) => members.some(({ block }) => block === edited));
+
+  if (!merge) return;
+  const { members: [anchor, ...covered], rows, columns } = merge;
+  const hasCoveredText = anchor.block !== edited || covered.some(({ block }) => !emptyMember(root, block));
+  const hitsMerge = values.slice(0, rows).some((row, r) =>
+    row.slice(0, columns).some((value, c) => r + c > 0 && hasText(value)));
+  let grid: (TableValue | undefined)[][] = values;
+
+  if (hasCoveredText && hitsMerge) {
+    const [first, ...below] = values.map(([value, ...others]) => [value, ...Array<undefined>(columns - 1), ...others]);
+
+    grid = [first, ...Array.from({ length: rows - 1 }, () => []), ...below];
+  }
+
+  return { top: anchor.row, left: anchor.column, grid };
+}
+
 export function pasteTableCells(
   editor: YjsEditor,
   cellId: string,
-  values: (string | Text[])[][],
+  values: TableValue[][],
   replaceFirst: boolean
 ): boolean | 'too-large' {
   if (editor.readOnly || !values.length) return false;
@@ -1247,12 +1274,17 @@ export function pasteTableCells(
 
   if (!table || table.get(YjsEditorKey.block_type) !== BlockType.SimpleTableBlock) return false;
   const rows = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock);
-  const top = rows.findIndex(entry => entry.block === row);
-  const left = getChildEntriesOfType(root, row, BlockType.SimpleTableCellBlock).findIndex(entry => entry.id === cellId);
+  // Cells that replace a selection of several lines are counted from the line where it starts.
+  const around = replaceFirst || mergedTextRanges(editor) ? undefined : aroundMergedText(root, table, cell, values);
+  const { top, left, grid } = around ?? {
+    top: rows.findIndex(entry => entry.block === row),
+    left: getChildEntriesOfType(root, row, BlockType.SimpleTableCellBlock).findIndex(entry => entry.id === cellId),
+    grid: values,
+  };
 
   if (top < 0 || left < 0) return false;
-  const width = Math.max(getColumnCount(root, table), left + pastedWidth);
-  const height = Math.max(rows.length, top + values.length);
+  const width = grid.reduce((max, cells) => Math.max(max, left + cells.length), getColumnCount(root, table));
+  const height = Math.max(rows.length, top + grid.length);
 
   if (exceedsTablePasteLimit(width, height)) {
     // An existing oversized grid can still accept a small edit in place.
@@ -1266,9 +1298,9 @@ export function pasteTableCells(
   // Grow and fill in one transaction so replicas and Undo see a complete rectangle.
   const write = () => {
     const targets = rows.map(entry => entry.block);
-    const writes = new Map<YBlock, string | Text[]>();
+    const writes = new Map<YBlock, TableValue>();
 
-    while (targets.length < top + values.length) {
+    while (targets.length < top + grid.length) {
       const added = createEmptyRow(root, width);
 
       updateBlockParent(root, added, table, getChildrenArray(table.get(YjsEditorKey.block_children), root).length);
@@ -1285,8 +1317,8 @@ export function pasteTableCells(
         cells.push(added);
       }
 
-      values[r - top]?.forEach((value, c) => {
-        if (r !== top || c !== 0 || replaceFirst) writes.set(cells[left + c], value);
+      grid[r - top]?.forEach((value, c) => {
+        if (value !== undefined && (r !== top || c !== 0 || replaceFirst)) writes.set(cells[left + c], value);
       });
     });
     writeTableValues(root, [table], writes);

@@ -1,7 +1,11 @@
 import { Editor, Element, Node, Path, Range } from 'slate';
 
 import { BlockType } from '@/application/types';
-import { memberPath, mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
+import {
+  displayedTableMembers,
+  memberPath,
+  mergedTableCells,
+} from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 export type TableCell = { node: Element; path: Path };
@@ -111,6 +115,21 @@ export function tableRange(editor: Editor, range = editor.selection, includeSing
   }
 
   return rows.length ? rows : undefined;
+}
+
+/**
+ * The lines of a merged cell when the selected cells are exactly that one. It is copied and replaced like any other text.
+ * In a table its covered cells would be blank values, which clear the cells next to the place where it is pasted.
+ */
+export function mergedCellLines(editor: Editor, rows: TableCell[][]): Range[] | undefined {
+  const [{ node, path }] = rows[0];
+  const table = path.slice(0, -2);
+  const span = mergedTableCells(Node.get(editor, table) as SimpleTableNode).get(node.blockId ?? '');
+
+  if (!span || span.anchor !== node.blockId || span.rows !== rows.length || span.columns !== rows[0].length) return;
+  return displayedTableMembers(span).map((id) =>
+    Editor.range(editor, memberPath(table, span, span.members?.indexOf(id) ?? 0))
+  );
 }
 
 export function selectedCellIds(editor: Editor, target: string) {

@@ -301,7 +301,7 @@ function handleURLPaste(editor: ReactEditor, url: string): boolean {
     currentWorkspaceId &&
     appFlowyPageLink.workspaceId.toLowerCase() === currentWorkspaceId.toLowerCase()
   ) {
-    if (mergedTextRanges(editor)) Transforms.delete(editor);
+    if (mergedTextRanges(editor) || tableRange(editor)) Transforms.delete(editor);
     const point = editor.selection?.anchor as BasePoint;
 
     if (point) {
