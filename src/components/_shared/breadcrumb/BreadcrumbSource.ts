@@ -1,6 +1,7 @@
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
+import { loadStoredRowView, RowViewLookup } from '@/application/row-document/stored-view';
 import { RowService } from '@/application/services/domains';
 import {
   RowDocumentSourcePayload, Types, UIVariant, View, YDatabase, YDatabaseRow, YjsDatabaseKey, YjsEditorKey,
@@ -19,6 +20,11 @@ export abstract class BreadcrumbSource {
   abstract readonly parentViewId: string | undefined;
 
   abstract watchTitle(services: BreadcrumbTitleServices, onTitle: (title: string) => void): () => void;
+
+  /** Loads the page above this one, which is stored under `parentViewId`. */
+  loadParent(parentViewId: string, { loadView }: RowViewLookup): Promise<View | null> {
+    return loadView(parentViewId);
+  }
 
   static fromView(view: View, variant?: UIVariant): BreadcrumbSource {
     const source = variant === UIVariant.App ? getRowDocumentSourceFromView(view) : null;
@@ -64,6 +70,12 @@ export class DatabaseRowBreadcrumbSource extends BreadcrumbSource {
     // Row documents are detached folder roots; their source supplies the
     // database that belongs in the navigation path.
     this.parentViewId = database_view_id;
+  }
+
+  loadParent(viewId: string, lookup: RowViewLookup): Promise<View | null> {
+    const { database_id: databaseId, row_id: rowId } = this.source;
+
+    return loadStoredRowView({ viewId, rowId, databaseId }, lookup);
   }
 
   watchTitle(services: BreadcrumbTitleServices, onTitle: (title: string) => void): () => void {

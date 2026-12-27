@@ -2,7 +2,9 @@ import { type MouseEvent, useCallback, useContext, useEffect, useState } from 'r
 import { useTranslation } from 'react-i18next';
 
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
+import { loadStoredRowView } from '@/application/row-document/stored-view';
 import { ViewService } from '@/application/services/domains';
+import { UIVariant } from '@/application/types';
 import { ReactComponent as RefPageIcon } from '@/assets/icons/ref_page.svg';
 import { notify } from '@/components/_shared/notify';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -21,7 +23,7 @@ interface MentionDatabaseProps {
 
 function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, title }: MentionDatabaseProps) {
   const cell = useContext(CellMentionContext);
-  const { navigateToView, getViewIdFromDatabaseId, workspaceId } = useEditorContext();
+  const { navigateToView, loadViewMeta, getViewIdFromDatabaseId, variant, workspaceId } = useEditorContext();
   const { t } = useTranslation();
   // Keyed by the fallback inputs so a stale fetch result is never applied to
   // a different mention's ids.
@@ -73,18 +75,35 @@ function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, tit
     };
   }, [databaseId, databaseViewId, fallbackKey, getViewIdFromDatabaseId, rowDocumentId, workspaceId]);
 
+  const openView = useCallback(
+    async (viewId: string) => {
+      let targetViewId = viewId;
+
+      // The view of a mention can be gone while its row is still in the database.
+      if (rowId && loadViewMeta && getViewIdFromDatabaseId && variant !== UIVariant.Publish) {
+        const lookup = { loadView: loadViewMeta, getViewIdFromDatabaseId };
+        const view = await loadStoredRowView({ viewId, rowId, databaseId }, lookup).catch(() => null);
+
+        if (view) targetViewId = view.view_id;
+      }
+
+      await navigateToView?.(targetViewId, rowId);
+    },
+    [databaseId, getViewIdFromDatabaseId, loadViewMeta, navigateToView, rowId, variant]
+  );
+
   const handleClick = useCallback(
     (event: MouseEvent<HTMLSpanElement>) => {
       event.stopPropagation();
       if (!resolvedViewId) return;
 
       setTimeout(() => {
-        void Promise.resolve(navigateToView?.(resolvedViewId, rowId)).catch(() => {
+        void openView(resolvedViewId).catch(() => {
           notify.error(t('chat.openPagePreviewFailedToast'));
         });
       }, 0);
     },
-    [navigateToView, resolvedViewId, rowId, t]
+    [openView, resolvedViewId, t]
   );
 
   return (

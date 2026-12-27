@@ -2,11 +2,12 @@ import EventEmitter from 'events';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useContext, useState, type MutableRefObject, type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { deleteCollabDB } from '@/application/db';
 import { ViewMetadataError } from '@/application/errors/view-metadata-error';
+import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { AccessService, ViewService } from '@/application/services/domains';
 import { handleAPIError } from '@/application/services/js-services/http/core';
 import {
@@ -229,13 +230,20 @@ function OperationsProbe({
   );
 }
 
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+
+  return <span data-testid={'location'}>{pathname + search}</span>;
+}
+
 function renderBusinessLayer(
   eventEmitter: EventEmitter,
   outline: View[],
   modalTargetId = modalViewId,
   child: ReactNode = <NavigationProbe modalTargetId={modalTargetId} />,
   trashList: View[] = [],
-  favoriteViews: View[] = []
+  favoriteViews: View[] = [],
+  search = ''
 ) {
   const stableOutlineRef = { current: outline } as MutableRefObject<View[]>;
 
@@ -263,9 +271,10 @@ function renderBusinessLayer(
   });
 
   render(
-    <MemoryRouter initialEntries={[`/${routeViewId}`]}>
+    <MemoryRouter initialEntries={[`/${routeViewId}${search}`]}>
       <Routes>
         <Route path={'/:viewId'} element={<AppBusinessLayer>{child}</AppBusinessLayer>} />
+        <Route path={'/app/:workspaceId/:viewId'} element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>
   );
@@ -1543,4 +1552,54 @@ describe('AppBusinessLayer permission gates', () => {
       });
     }
   );
+
+  describe('when the view that was stored with a row is gone', () => {
+    const rowId = '7bfad25e-2ba1-4d61-8ee2-4c61099df01a';
+    const goneViewId = '00000000-0000-4000-8000-000000000006';
+    const source = { database_id: modalDatabaseId, database_view_id: goneViewId, row_id: rowId };
+    const rowPage = { ...createView(rowDocumentIdFromRowId(rowId)), extra: { row_document: { source } } };
+    const tab = { ...createView(modalViewId), layout: ViewLayout.Grid, parent_view_id: effectiveModalViewId };
+
+    function serverHas(...views: View[]) {
+      (useViewOperations as jest.Mock).mockReturnValue({
+        awarenessMap: {},
+        getViewIdFromDatabaseId: async (databaseId: string) => (databaseId === modalDatabaseId ? modalViewId : null),
+      });
+      const load = async (_workspaceId: string, id: string) => {
+        const view = views.find(({ view_id }) => view_id === id);
+
+        if (!view) throw handleAPIError({ code: -2, message: 'Record not found' });
+        return view;
+      };
+
+      (ViewService.get as jest.Mock).mockImplementation(load);
+      (ViewService.refresh as jest.Mock).mockImplementation(load);
+    }
+
+    it('connects the breadcrumb of the row page to another view of its database', async () => {
+      const subpage = { ...createView(routeViewId), parent_view_id: rowPage.view_id };
+      const database = { ...createView(effectiveModalViewId), parent_view_id: workspaceId };
+
+      serverHas(subpage, rowPage, tab);
+      renderBusinessLayer(new EventEmitter(), [database]);
+
+      await waitFor(() => {
+        expect(JSON.parse(screen.getByTestId('breadcrumbs').textContent || '[]')).toEqual([
+          effectiveModalViewId, modalViewId, rowPage.view_id, routeViewId,
+        ]);
+      });
+    });
+
+    it.each(['missing', 'in the trash'])('opens a linked row through another view when that of a widget is %s', async (state) => {
+      const widgetView = { ...createView(routeViewId), extra: { is_space: false, dashboard_owner: 'dashboard' } };
+      const trash = state === 'missing' ? [] : [widgetView];
+
+      serverHas(rowPage, tab);
+      renderBusinessLayer(new EventEmitter(), [], modalViewId, undefined, trash, [], `?r=${rowId}`);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('location').textContent).toBe(`/app/${workspaceId}/${modalViewId}?r=${rowId}`);
+      });
+    });
+  });
 });

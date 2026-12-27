@@ -49,6 +49,7 @@ import { DatabaseRestoreNoticeProvider } from '../DatabaseRestoreNotice';
 import { useDatabaseOperations } from '../hooks/useDatabaseOperations';
 import { useMentionLocalIndexSources } from '../hooks/useMentionLocalIndexSources';
 import { usePageOperations } from '../hooks/usePageOperations';
+import { useRowOfMissingView } from '../hooks/useRowOfMissingView';
 import { useRowOperations } from '../hooks/useRowOperations';
 import { useViewOperations } from '../hooks/useViewOperations';
 import { useWorkspaceData } from '../hooks/useWorkspaceData';
@@ -446,6 +447,14 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   }, [viewId, viewHasBeenDeleted, outline, currentWorkspaceId, setRouteViewExistsCache]);
 
   const viewNotFound = Boolean(viewId && !viewHasBeenDeleted && routeViewExists === false);
+
+  useRowOfMissingView({
+    workspaceId: currentWorkspaceId,
+    viewId,
+    viewNotFound,
+    trashList,
+    getViewIdFromDatabaseId,
+  });
 
   // Open-time permission gate: local-first rendering serves cached pages
   // without consulting the server, so a user whose access was revoked could
@@ -865,6 +874,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     void (async () => {
       const visited = new Set<string>();
       const chain: View[] = [];
+      const lookup = { loadView: (id: string) => ViewService.get(currentWorkspaceId, id), getViewIdFromDatabaseId };
+      let source: BreadcrumbSource | undefined;
       let cursorId: string | undefined = breadcrumbViewId;
 
       while (cursorId && cursorId !== currentWorkspaceId && !visited.has(cursorId)) {
@@ -874,7 +885,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
         if (!currentView) {
           try {
-            currentView = await ViewService.get(currentWorkspaceId, cursorId);
+            currentView = await (source ? source.loadParent(cursorId, lookup) : lookup.loadView(cursorId));
           } catch {
             break;
           }
@@ -882,7 +893,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
         if (!currentView) break;
         chain.unshift(currentView);
-        cursorId = BreadcrumbSource.fromView(currentView, UIVariant.App).parentViewId;
+        source = BreadcrumbSource.fromView(currentView, UIVariant.App);
+        cursorId = source.parentViewId;
       }
 
       if (!cancelled) {
@@ -893,7 +905,15 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [viewNoAccess, breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
+  }, [
+    viewNoAccess,
+    breadcrumbViewId,
+    originalCrumbs,
+    hasCompleteOutlinePath,
+    currentWorkspaceId,
+    stableOutlineRef,
+    getViewIdFromDatabaseId,
+  ]);
 
   const sourceCrumbs = !hasCompleteOutlinePath && fallbackCrumbs[fallbackCrumbs.length - 1]?.view_id === breadcrumbViewId
     ? fallbackCrumbs
