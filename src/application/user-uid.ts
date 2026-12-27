@@ -36,6 +36,23 @@ export function canonicalizeUserUid(uid: UserUid): string | null {
   return value > 0n && value <= MAX_I64 ? value.toString() : null;
 }
 
+// Whole members of an object only, so that JSON inside of a text stays untouched.
+const ROW_AUTHOR = /([,{]\s*"(?:created_by|last_edited_by)"\s*:\s*)(-?[1-9]\d{15,})(?=\s*[,}])/g;
+
+/**
+ * JSON of database rows in which the ids of their authors are strings where a
+ * JavaScript number cannot hold them.
+ *
+ * Desktop and the server write these ids as JSON numbers. They have to be
+ * quoted before parsing, because older engines do not show a reviver the
+ * digits of the source.
+ */
+export function quoteRowAuthors(json: string): string {
+  return json.replace(ROW_AUTHOR, (member, prefix: string, digits: string) =>
+    Number.isSafeInteger(Number(digits)) ? member : `${prefix}"${digits}"`
+  );
+}
+
 /**
  * Preserve the legacy current-user identity while exposing a separate value
  * that is safe to persist in automatic attribution fields.
