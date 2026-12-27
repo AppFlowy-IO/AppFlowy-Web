@@ -213,5 +213,15 @@ Feature: Dashboard-owned widget views
     Then the view of widget 2 belongs to the dashboard
     When the user duplicates the "Projects" database page from the sidebar
     Then the copied dashboard's "Board" widget shows a view of the copied database
-    And the sidebar copy's "Grid" widget keeps the original dashboard's "Grid" view of "Tasks"
+    And the sidebar copy's "Grid" widget shows a view of "Tasks"
     And the copied "Board" view is not a tab of the copied database
+
+  # The server copies pages.
+  @cloud-copied-dashboard-views
+  Scenario: The dashboard of a copied database page gets its own view of another database
+    Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
+    And a "Tasks" database with a "Grid" view
+    And the user adds the "Grid" view of "Tasks" from the widget picker
+    When the user duplicates the "Projects" database page from the sidebar
+    Then the sidebar copy's "Grid" widget shows its own view of "Tasks"
+    And the original dashboard keeps its "Grid" view of "Tasks"

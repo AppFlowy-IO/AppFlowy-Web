@@ -46,6 +46,9 @@ function optInSuites(): RegExp | undefined {
     // Needs a Cloud that gives a copied page its own views of the databases linked to its blocks.
     // Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_COPY_LINKED_DATABASES ? [] : ['@cloud-copy-linked-databases']),
+    // Needs a Cloud that gives the dashboards of a copied page their own views of other databases.
+    // Remove once CI's Cloud image includes it.
+    ...(process.env.RUN_CLOUD_COPIED_DASHBOARD_VIEWS ? [] : ['@cloud-copied-dashboard-views']),
     // Needs a Cloud whose server info has `enable_conditional_colors`.
     // Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_CONDITIONAL_COLOR ? [] : ['@conditional-color']),
