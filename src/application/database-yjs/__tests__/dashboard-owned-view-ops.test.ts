@@ -1,6 +1,8 @@
 import { expect } from '@jest/globals';
 import * as Y from 'yjs';
 
+import { AtomicCreationPendingError, type AtomicCreationRecord } from '@/application/atomic-creation';
+import { ERROR_CODE } from '@/application/constants';
 import {
   convertViewToDashboard,
   copyLinkedDashboardLayout,
@@ -262,6 +264,38 @@ function setDashboardRows(doc: YDoc, viewId: string, rows: unknown[], extra: Rec
 
 function widget(id: string, viewId: string, databaseId: string, width = 6) {
   return { id, view_id: viewId, database_id: databaseId, width };
+}
+
+/** A creation the server answered with `cause`; nothing was created unless the record is committed. */
+function creationError(cause: unknown, state: AtomicCreationRecord['state'] = 'pending') {
+  return new AtomicCreationPendingError({
+    id: 'record', serverUrl: 'https://test.appflowy.cloud', userId: 'user', workspaceId: 'workspace',
+    kind: 'database-view', logicalTarget: 'target', requestId: 'request', requestJson: '{}', state, createdAt: 1,
+  }, cause);
+}
+
+/** The database can be read but not changed: the server creates no view in it. */
+function refuseNewViews(workspace: FakeWorkspace, databaseId: string) {
+  const refusal = { code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'No access' };
+  const create = workspace.createDatabaseView.getMockImplementation()!;
+  const createDefault = jest.mocked(createDefaultDatabaseView).getMockImplementation()!;
+
+  workspace.createDatabaseView.mockImplementation(async (viewId, payload) => {
+    if (payload.database_id === databaseId) throw refusal;
+    return create(viewId, payload);
+  });
+  jest.mocked(createDefaultDatabaseView).mockImplementation(async (intent) => {
+    if (intent.databaseId === databaseId) throw creationError(refusal);
+    return createDefault(intent);
+  });
+}
+
+/** A second dashboard of the same database, without widgets yet. */
+function addDashboard(doc: YDoc, viewId: string) {
+  const dashboard = getView(doc, 'v:dash').clone();
+
+  dashboard.set(YjsDatabaseKey.id, viewId);
+  getDatabase(doc).get(YjsDatabaseKey.views).set(viewId, dashboard);
 }
 
 function prepareRedo(doc: YDoc) {
@@ -736,6 +770,188 @@ describe('selecting existing dashboard views', () => {
     await expect(pick('v:dash', HOST_DB)).rejects.toThrow();
     await expect(pick('v:tasks', HOST_DB)).rejects.toThrow();
     expect(workspace.createDatabaseView).not.toHaveBeenCalled();
+  });
+});
+
+describe('widget views of an older database that has no container', () => {
+  /** Older apps keep a database's first view as its page and the other views below that page. */
+  function setupOlderTasks(boardExtra: View['extra'] = { database_id: FOREIGN_DB }) {
+    const { workspace, hostDoc, foreignDoc } = setup();
+    const board = getView(foreignDoc, 'v:tasks').clone();
+
+    board.set(YjsDatabaseKey.id, 'v:tasks-board');
+    board.set(YjsDatabaseKey.name, 'Tasks Board');
+    board.set(YjsDatabaseKey.layout, DatabaseViewLayout.Board);
+    getDatabase(foreignDoc).get(YjsDatabaseKey.views).set('v:tasks-board', board);
+    workspace.folder.delete(FOREIGN_CONTAINER);
+    workspace.addFolderView({ view_id: 'space', name: 'General', layout: ViewLayout.Document });
+    workspace.addFolderView({ view_id: 'v:tasks', name: 'Tasks Grid', parent_view_id: 'space', extra: { database_id: FOREIGN_DB } });
+    workspace.addFolderView({
+      view_id: 'v:tasks-board', name: 'Tasks Board', parent_view_id: 'v:tasks', layout: ViewLayout.Board, extra: boardExtra,
+    });
+    return { workspace, hostDoc, foreignDoc };
+  }
+
+  const pickTasks = (workspace: FakeWorkspace, hostDoc: YDoc, sourceViewId: string) =>
+    duplicateOwnedDatabaseView(workspace.deps(hostDoc), {
+      sourceViewId, databaseId: FOREIGN_DB, owner: 'v:dash', widgetId: 'w:1',
+    });
+
+  it.each([
+    ['Tasks Grid', 'v:tasks'],
+    ['Tasks Board', 'v:tasks-board'],
+  ])('puts a picked "%s" under the page of its database', async (name, sourceViewId) => {
+    const { workspace, hostDoc, foreignDoc } = setupOlderTasks();
+    const viewId = await pickTasks(workspace, hostDoc, sourceViewId);
+
+    expect(workspace.folder.get(viewId)).toMatchObject({ name, parent_view_id: 'v:tasks', extra: { embedded: false } });
+    expect(getView(foreignDoc, viewId).get(YjsDatabaseKey.dashboard_owner)).toBe('v:dash');
+  });
+
+  it('finds the page of its database when the pages do not name their database', async () => {
+    const { workspace, hostDoc } = setupOlderTasks({});
+
+    workspace.addFolderView({ view_id: 'v:tasks', name: 'Tasks Grid', parent_view_id: 'space', extra: {} });
+    const viewId = await pickTasks(workspace, hostDoc, 'v:tasks-board');
+
+    expect(workspace.folder.get(viewId)?.parent_view_id).toBe('v:tasks');
+  });
+
+  it('never puts a copy under the page of another database', async () => {
+    const { workspace, hostDoc } = setupOlderTasks();
+
+    workspace.addFolderView({ view_id: 'v:tasks', name: 'Tasks Grid', parent_view_id: 'v:grid', extra: { database_id: FOREIGN_DB } });
+    const viewId = await pickTasks(workspace, hostDoc, 'v:tasks');
+
+    expect(workspace.folder.get(viewId)?.parent_view_id).toBe('v:tasks');
+  });
+
+  it('needs no access to the page above the database', async () => {
+    const { workspace, hostDoc } = setupOlderTasks();
+    const loadMeta = workspace.loadViewMeta.getMockImplementation()!;
+
+    workspace.loadViewMeta.mockImplementation(async (viewId) => {
+      if (viewId === 'space') throw Object.assign(new Error('No access'), { code: 1012 });
+      return loadMeta(viewId);
+    });
+    const viewId = await pickTasks(workspace, hostDoc, 'v:tasks');
+
+    expect(workspace.folder.get(viewId)?.parent_view_id).toBe('v:tasks');
+  });
+
+  it('waits for a later try when the page above the database cannot be loaded', async () => {
+    const { workspace, hostDoc } = setupOlderTasks();
+    const loadMeta = workspace.loadViewMeta.getMockImplementation()!;
+
+    workspace.loadViewMeta.mockImplementation(async (viewId) => {
+      if (viewId === 'space') throw new Error('Network unavailable');
+      return loadMeta(viewId);
+    });
+
+    await expect(pickTasks(workspace, hostDoc, 'v:tasks')).rejects.toThrow('Network unavailable');
+    expect(workspace.createDatabaseView).not.toHaveBeenCalled();
+  });
+
+  it('adds a new view under the page of its database', async () => {
+    const { workspace, hostDoc } = setupOlderTasks();
+    const viewId = await createOwnedDatabaseView(workspace.deps(hostDoc), {
+      databaseId: FOREIGN_DB, anchorViewId: 'v:tasks-board', layout: DatabaseViewLayout.Grid, baseName: 'Table', owner: 'v:dash',
+    });
+
+    expect(workspace.folder.get(viewId)).toMatchObject({ parent_view_id: 'v:tasks', extra: { embedded: false } });
+  });
+
+  it('links a dashboard that shows one of its views', async () => {
+    const { workspace, hostDoc, foreignDoc } = setupOlderTasks();
+
+    addDashboard(hostDoc, 'v:linked');
+    setDashboardRows(hostDoc, 'v:dash', [
+      { id: 'r', height: 360, widgets: [widget('w:1', 'v:board', HOST_DB), widget('w:2', 'v:tasks-board', FOREIGN_DB)] },
+    ]);
+
+    await expect(copyLinkedDashboardLayout(workspace.deps(hostDoc), 'v:dash', 'v:linked')).resolves.toBe(true);
+    const [board, tasks] = readDashboardLayoutSetting(getDatabase(hostDoc), 'v:linked').rows[0].widgets;
+
+    expect(workspace.folder.get(board.viewId)?.parent_view_id).toBe(CONTAINER);
+    expect(workspace.folder.get(tasks.viewId)?.parent_view_id).toBe('v:tasks');
+    expect(getView(foreignDoc, tasks.viewId).get(YjsDatabaseKey.dashboard_owner)).toBe('v:linked');
+  });
+});
+
+describe('widget views of a database that can only be read', () => {
+  it('keeps showing the view itself in a linked dashboard and copies the others', async () => {
+    const { workspace, hostDoc, foreignDoc } = setup();
+
+    addDashboard(hostDoc, 'v:linked');
+    setDashboardRows(hostDoc, 'v:dash', [{ id: 'r', height: 360, widgets: [
+      widget('w:1', 'v:tasks', FOREIGN_DB, 4), widget('w:2', 'v:grid', HOST_DB, 4), widget('w:3', 'v:tasks', FOREIGN_DB, 4),
+    ] }]);
+    refuseNewViews(workspace, FOREIGN_DB);
+
+    await expect(copyLinkedDashboardLayout(workspace.deps(hostDoc), 'v:dash', 'v:linked')).resolves.toBe(true);
+    const [first, own, last] = readDashboardLayoutSetting(getDatabase(hostDoc), 'v:linked').rows[0].widgets;
+
+    expect([first.viewId, last.viewId]).toEqual(['v:tasks', 'v:tasks']);
+    expect(own.viewId).not.toBe('v:grid');
+    expect(getView(hostDoc, own.viewId).get(YjsDatabaseKey.dashboard_owner)).toBe('v:linked');
+    expect(getView(foreignDoc, 'v:tasks').get(YjsDatabaseKey.dashboard_owner)).toBeUndefined();
+    expect(workspace.deletePage).not.toHaveBeenCalled();
+  });
+
+  it('is left alone when linking the dashboard fails at a later widget', async () => {
+    const { workspace, hostDoc, foreignDoc } = setup();
+
+    addDashboard(hostDoc, 'v:linked');
+    setDashboardRows(hostDoc, 'v:dash', [
+      { id: 'r', height: 360, widgets: [widget('w:1', 'v:tasks', FOREIGN_DB), widget('w:2', 'v:gone', HOST_DB)] },
+    ]);
+    refuseNewViews(workspace, FOREIGN_DB);
+
+    await expect(copyLinkedDashboardLayout(workspace.deps(hostDoc), 'v:dash', 'v:linked')).rejects.toThrow();
+    expect(workspace.deletePage).not.toHaveBeenCalled();
+    expect(getDatabase(foreignDoc).get(YjsDatabaseKey.views).has('v:tasks')).toBe(true);
+  });
+
+  it('keeps showing the view itself in a duplicated dashboard and copies the others', async () => {
+    const { workspace, hostDoc } = setup();
+
+    getView(hostDoc, 'v:board').set(YjsDatabaseKey.dashboard_owner, 'v:dash');
+    workspace.addFolderView({
+      view_id: 'v:tasks', name: 'Tasks Grid', parent_view_id: FOREIGN_CONTAINER,
+      extra: { database_id: FOREIGN_DB, dashboard_owner: 'v:dash' },
+    });
+    setDashboardRows(hostDoc, 'v:dash', [
+      { id: 'r', height: 360, widgets: [widget('w:1', 'v:tasks', FOREIGN_DB), widget('w:2', 'v:board', HOST_DB)] },
+    ]);
+    refuseNewViews(workspace, FOREIGN_DB);
+
+    const copyId = await duplicateDatabaseViewWithOwnedWidgets(workspace.deps(hostDoc), 'v:dash');
+    const [tasks, board] = readDashboardLayoutSetting(getDatabase(hostDoc), copyId).rows[0].widgets;
+
+    expect(tasks.viewId).toBe('v:tasks');
+    expect(board.viewId).not.toBe('v:board');
+    expect(getView(hostDoc, board.viewId).get(YjsDatabaseKey.dashboard_owner)).toBe(copyId);
+    expect(workspace.deletePage).not.toHaveBeenCalled();
+  });
+});
+
+describe('a dashboard that cannot be linked', () => {
+  const lost = new Error('Network response lost');
+
+  it.each([
+    ['the server refuses a copy', { code: ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED }, { code: ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED }],
+    ['a copy is not valid', { code: ERROR_CODE.INVALID_REQUEST }, { code: ERROR_CODE.INVALID_REQUEST }],
+    ['a reply is lost', lost, { cause: { cause: lost } }],
+  ])('says for which widget and why when %s', async (_name, cause, expected) => {
+    const { workspace, hostDoc } = setup();
+
+    addDashboard(hostDoc, 'v:linked');
+    setDashboardRows(hostDoc, 'v:dash', [{ id: 'r', height: 360, widgets: [widget('w:1', 'v:tasks', FOREIGN_DB, 12)] }]);
+    jest.mocked(createDefaultDatabaseView).mockRejectedValueOnce(creationError(cause));
+
+    await expect(copyLinkedDashboardLayout(workspace.deps(hostDoc), 'v:dash', 'v:linked')).rejects.toMatchObject({
+      name: 'DashboardWidgetCopyError', widgetName: 'Tasks Grid', ...expected,
+    });
   });
 });
 

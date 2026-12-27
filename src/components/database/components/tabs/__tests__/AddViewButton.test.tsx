@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -112,10 +113,14 @@ describe('AddViewButton', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it.each(['pending', 'committed'] as const)('distinguishes %s creation without weakening unknown-outcome errors', async (state) => {
+  it.each([
+    ['a lost reply', 'pending', new Error('Network Error'), 'Creation is pending. Retry the original request to finish.'],
+    ['a refusal', 'pending', { code: 1008, message: 'invalid view' }, "This request isn't valid."],
+    ['a committed view', 'committed', { code: 1004, message: 'permission denied' },
+      'Created, but it could not be opened. Retry to open it.'],
+  ] as const)('distinguishes %s without weakening unknown-outcome errors', async (_outcome, state, cause, message) => {
     const onViewAdded = jest.fn();
-    const error = new AtomicCreationPendingError({ id: 'journal', requestId: 'request', state } as AtomicCreationRecord,
-      { code: 1004, message: 'permission denied' });
+    const error = new AtomicCreationPendingError({ id: 'journal', requestId: 'request', state } as AtomicCreationRecord, cause);
 
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     mockAddView.mockRejectedValueOnce(error);
@@ -124,9 +129,7 @@ describe('AddViewButton', () => {
 
     const notify = state === 'committed' ? toast.info : toast.error;
 
-    await waitFor(() => expect(notify).toHaveBeenCalledWith(state === 'committed'
-      ? 'Created, but it could not be opened. Retry to open it.'
-      : 'Creation is pending. Retry the original request to finish.'));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(message));
     expect(state === 'committed' ? toast.error : toast.info).not.toHaveBeenCalled();
     expect(onViewAdded).not.toHaveBeenCalled();
   });

@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 
-import { AtomicCreationPendingError } from '@/application/atomic-creation';
+import { creationFailureReason, isCreationForbidden } from '@/application/atomic-creation/refusal';
 import { ERROR_CODE } from '@/application/constants';
 import {
   DatabaseViewLayout,
@@ -205,14 +205,38 @@ export interface CreateOwnedDatabaseViewParams {
   owner: string;
 }
 
+/** The newest creation of each kind that is still running. */
+const runningCreations = new Map<string, Promise<string>>();
+
 /**
  * Create a new view owned by `owner`, named with `nextViewName` among its
  * database's views: the picker's new views and the add flow's default widget
- * view.
+ * view. When two widgets ask for the same kind of view, the second one waits:
+ * the recovery key, which finds an interrupted request again after a reload,
+ * stands for one request at a time.
  */
 export async function createOwnedDatabaseView(
   deps: DashboardOwnedViewDeps,
   params: CreateOwnedDatabaseViewParams
+): Promise<string> {
+  const recoveryKey = JSON.stringify(['dashboard-create', params.owner, params.layout, params.baseName]);
+  const kind = JSON.stringify([params.databaseId, recoveryKey]);
+  const create = () => createNewOwnedView(deps, params, recoveryKey);
+  const earlier = runningCreations.get(kind);
+  const creation = earlier ? earlier.then(create, create) : create();
+
+  runningCreations.set(kind, creation);
+  try {
+    return await creation;
+  } finally {
+    if (runningCreations.get(kind) === creation) runningCreations.delete(kind);
+  }
+}
+
+async function createNewOwnedView(
+  deps: DashboardOwnedViewDeps,
+  params: CreateOwnedDatabaseViewParams,
+  recoveryKey: string
 ): Promise<string> {
   assertDashboardViewCreationOnline();
   const docs = createDatabaseDocCache(deps);
@@ -226,8 +250,7 @@ export async function createOwnedDatabaseView(
       ? await createDatabaseViewInDoc(viewDeps, params.layout, name, { dashboardOwner: params.owner })
       : await createOwnedDefaultDatabaseView(viewDeps, {
         anchorViewId: params.anchorViewId, databaseId: params.databaseId, owner: params.owner,
-        layout: params.layout, name,
-        recoveryKey: JSON.stringify(['dashboard-create', params.owner, params.layout, params.baseName]),
+        layout: params.layout, name, recoveryKey,
       });
 
     await docs.flush();
@@ -509,8 +532,13 @@ export async function duplicateDashboardOwnedWidgets(
           widget.viewId,
           sourceName || undefined,
           { dashboardOwner: targetDashboardViewId, placeBeforeSource: false, writeDashboardOwnerToFolder: false }
-        );
+        ).catch((error) => {
+          if (!(error instanceof DashboardWidgetCopyError) && isAPIErrorCode(error, ERROR_CODE.NOT_HAS_PERMISSION)) return null;
+          throw error;
+        });
 
+        // In a database that this person cannot change, both dashboards show the same view.
+        if (!copyId) continue;
         created.push({ viewId: copyId, doc: opened.doc });
         viewIdMap[widget.viewId] = copyId;
       } catch (error) {
@@ -635,15 +663,14 @@ export async function copyLinkedDashboardLayout(
             owner: targetViewId,
             widgetId: String(created.length),
           }).catch(async (error) => {
+            if (isCreationForbidden(error)) return null;
             const meta = await safeLoadViewMeta(deps, widget.view_id);
-            // The journal also wraps explicit validation refusals. Surface
-            // that reason without treating a lost reply as a rejection.
-            const refusal = error instanceof AtomicCreationPendingError && !error.committed &&
-              isAPIErrorCode(error.cause, ERROR_CODE.INVALID_REQUEST) ? error.cause : error;
 
-            throw new DashboardWidgetCopyError(meta?.name || 'View', refusal);
+            throw new DashboardWidgetCopyError(meta?.name || 'View', creationFailureReason(error));
           });
 
+          // In a database that this person cannot change, both dashboards show the same view.
+          if (!viewId) continue;
           created.push({ viewId, databaseId: widget.database_id });
           widget.view_id = viewId;
         }
