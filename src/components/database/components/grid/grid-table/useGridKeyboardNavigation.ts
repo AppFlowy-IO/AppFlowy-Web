@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { type KeyboardEvent, useCallback, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
 import { ATTRIBUTION_FIELD_TYPES, FieldType } from '@/application/database-yjs/database.type';
@@ -18,7 +18,13 @@ type Destination = {
   edit?: boolean;
 };
 /** The row whose value was just saved, and one of its cells to keep selected. */
-type EditedRow = { isInPlace: () => boolean; goToRow: () => void; until: number; hasMoved?: boolean };
+type EditedRow = {
+  isInPlace: () => boolean;
+  goToRow: () => void;
+  cleanup: () => void;
+  until: number;
+  hasMoved?: boolean;
+};
 
 /** How long the selection follows a row whose value was just saved. A sorted grid moves it a frame later. */
 const FOLLOW_MS = 1000;
@@ -84,13 +90,17 @@ export function useGridKeyboardNavigation(
 ) {
   const pending = useRef<Destination>();
   const latestRows = useRef(rows);
+  const latestColumns = useRef(columns);
   const saved = useRef<EditedRow>();
 
-  const stopFollowing = () => {
+  const stopFollowing = useCallback(() => {
     if (!saved.current) return;
+    saved.current.cleanup();
     saved.current = undefined;
     pending.current = undefined;
-  };
+  }, []);
+
+  useLayoutEffect(() => stopFollowing, [stopFollowing]);
 
   /** Once the edited row has moved, keeps its cell selected and in sight. */
   const follow = () => {
@@ -108,21 +118,22 @@ export function useGridKeyboardNavigation(
 
   useLayoutEffect(() => {
     latestRows.current = rows;
-    if (pending.current && focusCell(pending.current)) pending.current = undefined;
+    latestColumns.current = columns;
+    const destination = pending.current;
+
+    if (destination) {
+      const { row, column, rowKey, fieldId } = destination;
+      const moved = !rows[row] || getRenderRowKey(rows[row]) !== rowKey || columns[column]?.fieldId !== fieldId;
+
+      // Sorting or moving a column while scrolling changes the target's position, not its identity.
+      if (moved && saved.current) {
+        pending.current = undefined;
+        saved.current.goToRow();
+      } else if (focusCell(destination)) pending.current = undefined;
+    }
+
     follow();
   });
-
-  useEffect(() => {
-    // A click or a scroll means that the user goes on somewhere else.
-    const options = { capture: true, passive: true };
-
-    window.addEventListener('pointerdown', stopFollowing, options);
-    window.addEventListener('wheel', stopFollowing, options);
-    return () => {
-      window.removeEventListener('pointerdown', stopFollowing, options);
-      window.removeEventListener('wheel', stopFollowing, options);
-    };
-  }, []);
 
   return (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -144,18 +155,23 @@ export function useGridKeyboardNavigation(
     const followRow = (next: number, edit = false) => {
       const isEdited = (item?: RenderRow) => item && getRenderRowKey(item) === from.dataset.rowKey;
       const goToRow = () => {
-        let nextRow = latestRows.current.findIndex(isEdited);
+        let nextRow = isEdited(latestRows.current[row]) ? row : latestRows.current.findIndex(isEdited);
 
         // The key names the group, and the saved value can change that.
         if (nextRow < 0) nextRow = latestRows.current.findIndex((item) => item.rowId === rows[row].rowId);
         if (nextRow < 0) return;
         const { fieldId = '' } = columns[next];
+        const nextColumn = latestColumns.current[next]?.fieldId === fieldId
+          ? next
+          : latestColumns.current.findIndex((item) => item.fieldId === fieldId);
+
+        if (nextColumn < 0) return;
         const rowKey = getRenderRowKey(latestRows.current[nextRow]);
-        const destination = { grid, from, row: nextRow, column: next, rowKey, fieldId, edit };
+        const destination = { grid, from, row: nextRow, column: nextColumn, rowKey, fieldId, edit };
 
         if (focusCell(destination)) return;
         pending.current = destination;
-        horizontal.scrollToIndex(next);
+        horizontal.scrollToIndex(nextColumn);
         const { scrollElement } = vertical;
         const item = vertical.measurementsCache[nextRow];
 
@@ -166,10 +182,22 @@ export function useGridKeyboardNavigation(
         queueMicrotask(() => scrollElement.dispatchEvent(new Event('scroll')));
       };
 
+      // Only a grid following a row needs to watch for a click or scroll elsewhere.
+      stopFollowing();
+      const options = { capture: true, passive: true };
+      const timer = window.setTimeout(stopFollowing, FOLLOW_MS);
+
+      window.addEventListener('pointerdown', stopFollowing, options);
+      window.addEventListener('wheel', stopFollowing, options);
       saved.current = {
         isInPlace: () => Boolean(isEdited(latestRows.current[row])),
         goToRow,
         until: performance.now() + FOLLOW_MS,
+        cleanup: () => {
+          window.clearTimeout(timer);
+          window.removeEventListener('pointerdown', stopFollowing, options);
+          window.removeEventListener('wheel', stopFollowing, options);
+        },
       };
 
       return goToRow;
@@ -178,7 +206,7 @@ export function useGridKeyboardNavigation(
     if (event.key === 'Escape' && target.tagName === 'TEXTAREA' && columns[column]?.fieldType === FieldType.Number) {
       // Let the editor save and unmount first. Focusing its parent early would save the draft again on blur.
       requestAnimationFrame(() => {
-        if (target.isConnected || document.activeElement !== document.body) return;
+        if (!grid.isConnected || target.isConnected || document.activeElement !== document.body) return;
         const goToRow = followRow(column);
 
         if (from.isConnected) from.focus({ preventScroll: true });

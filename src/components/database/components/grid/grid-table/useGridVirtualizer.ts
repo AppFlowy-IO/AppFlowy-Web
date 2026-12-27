@@ -27,12 +27,13 @@ const logDebug = (..._args: Parameters<typeof console.debug>) => {
   // console.debug(..._args);
 };
 
-/** The key of the row in which the user has typed something that is not saved yet. */
-function getUnsavedRowKey(grid: HTMLElement | null) {
+/** Locate the focused draft by row key and field id, even after sorting or resizing. */
+function getUnsavedCell(grid: HTMLElement | null) {
+  if (!grid) return undefined;
   const editor = document.activeElement;
 
-  if (editor?.getAttribute('data-unsaved') !== 'true' || !grid?.contains(editor)) return undefined;
-  return editor.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey;
+  if (editor?.getAttribute('data-unsaved') !== 'true' || !grid.contains(editor)) return undefined;
+  return editor.closest<HTMLElement>('[data-row-key]')?.dataset;
 }
 
 export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[]; data: RenderRow[] }) {
@@ -177,13 +178,25 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
   // copy of what was typed.
   const rangeExtractor = useCallback(
     (range: Range) => {
-      const indexes = new Set(defaultRangeExtractor(range));
-      const unsavedRowKey = getUnsavedRowKey(parentRef.current);
-      const unsavedRow = unsavedRowKey ? data.findIndex((row) => getRenderRowKey(row) === unsavedRowKey) : -1;
+      const indexes = defaultRangeExtractor(range);
+      const draft = getUnsavedCell(parentRef.current);
 
-      if (pinColumnHeader) indexes.add(0);
-      if (unsavedRow >= 0) indexes.add(unsavedRow);
-      return Array.from(indexes).sort((a, b) => a - b);
+      if (pinColumnHeader && indexes[0] !== 0) indexes.unshift(0);
+      if (!draft?.rowKey) return indexes;
+      // Scrolling leaves the index unchanged. Search only when the row moved.
+      let index = Number(draft.gridRow);
+
+      if (!data[index] || getRenderRowKey(data[index]) !== draft.rowKey) {
+        index = data.findIndex((row) => getRenderRowKey(row) === draft.rowKey);
+      }
+
+      if (index >= 0 && !indexes.includes(index)) {
+        const after = indexes.findIndex((i) => i > index);
+
+        indexes.splice(after === -1 ? indexes.length : after, 0, index);
+      }
+
+      return indexes;
     },
     [data, pinColumnHeader]
   );
@@ -330,6 +343,7 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
 
   return {
     parentRef,
+    unsavedCell: getUnsavedCell(parentRef.current),
     virtualizer,
     columnVirtualizer,
     // The columns' `estimateSize`: a new function whenever a column's width may change.

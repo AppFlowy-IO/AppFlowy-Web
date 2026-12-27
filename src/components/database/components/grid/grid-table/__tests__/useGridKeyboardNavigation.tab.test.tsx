@@ -27,7 +27,7 @@ const committed = jest.fn();
 const scrolled = jest.fn();
 
 /** Every typing cell shows its editor, so any of them can be the one Tab or Escape leaves. */
-function Grid() {
+function Grid({ windowState }: { windowState?: 'before' | 'after' }) {
   // As in a grid grouped by the edited column: saving another text moves the row to that group.
   const [groups, setGroups] = useState<Record<string, string>>({});
   const [last, setLast] = useState('');
@@ -37,12 +37,12 @@ function Grid() {
   const isFar = (row: { key: string; rowId?: string }) => row.key.startsWith('far') || row.rowId === last;
   const rows = useMemo(
     () =>
-      ['r1', 'r2']
+      (windowState === 'after' ? ['r2', 'r1'] : ['r1', 'r2'])
         .filter((rowId) => groups[rowId] !== 'collapsed')
         .map((rowId) => ({ type: RenderRowType.Row, rowId, key: `${groups[rowId] ?? 'none'}:${rowId}` }))
         .sort((a, b) => Number(isFar(a)) - Number(isFar(b))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [groups, last]
+    [groups, last, windowState]
   );
   // The rows start 500px below the top of the page.
   const vertical = {
@@ -65,7 +65,8 @@ function Grid() {
         }),
     } as unknown as Element,
   };
-  const onKeyDownCapture = useGridKeyboardNavigation(rows, columns, vertical, { scrollToIndex: jest.fn() });
+  const gridColumns = windowState === 'after' ? [...columns.slice(0, 4), columns[5], columns[4]] : columns;
+  const onKeyDownCapture = useGridKeyboardNavigation(rows, gridColumns, vertical, { scrollToIndex: jest.fn() });
   const save = (rowId: string, fieldId: string, text: string) => {
     committed(`${rowId}-${fieldId}`);
     const regroup = () => setGroups((current) => ({ ...current, [rowId]: text }));
@@ -82,7 +83,7 @@ function Grid() {
         if ((isFar(rows[row]) && !isScrolled) || isScrolledAway) return null;
         return (
           <div key={rowKey}>
-            {columns.map(({ fieldId }, column) => (
+            {gridColumns.map(({ fieldId }, column) => windowState === 'before' && fieldId === 'text' ? null : (
               <div
                 key={fieldId}
                 tabIndex={-1}
@@ -121,17 +122,61 @@ function tabFromEditor(cell: string, shiftKey = false) {
   return fireEvent.keyDown(editor, { key: 'Tab', shiftKey });
 }
 
+beforeAll(() => {
+  HTMLElement.prototype.scrollIntoView = jest.fn();
+  HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 200, bottom: 240, width: 100 } as DOMRect);
+  // The selected cell shows, unless a test says otherwise.
+  document.elementFromPoint = jest.fn(() => document.activeElement);
+});
+
+it('only listens globally while following an edited row, including with multiple grids', () => {
+  jest.useFakeTimers();
+  const add = jest.spyOn(window, 'addEventListener');
+  const remove = jest.spyOn(window, 'removeEventListener');
+  const follows = ([type]: [string, ...unknown[]]) => type === 'pointerdown' || type === 'wheel';
+
+  try {
+    const { unmount } = render(<><Grid /><Grid /></>);
+    const [first, second] = screen.getAllByLabelText('r1-number');
+
+    expect(add.mock.calls.filter(follows)).toEqual([]);
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Tab' });
+    expect(add.mock.calls.filter(follows)).toHaveLength(2);
+    jest.advanceTimersByTime(1000);
+    expect(remove.mock.calls.filter(follows)).toEqual(add.mock.calls.filter(follows));
+
+    second.focus();
+    fireEvent.keyDown(second, { key: 'Tab' });
+    expect(add.mock.calls.filter(follows)).toHaveLength(4);
+    unmount();
+    expect(remove.mock.calls.filter(follows)).toEqual(add.mock.calls.filter(follows));
+  } finally {
+    add.mockRestore();
+    remove.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 describe('Tab in a grid row', () => {
-  beforeAll(() => {
-    HTMLElement.prototype.scrollIntoView = jest.fn();
-    HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 200, bottom: 240, width: 100 } as DOMRect);
-    // The selected cell shows, unless a test says otherwise.
-    document.elementFromPoint = jest.fn(() => document.activeElement);
-  });
+  let rerender: (ui: JSX.Element) => void;
+
   beforeEach(() => {
     jest.clearAllMocks();
-    render(<Grid />);
+    ({ rerender } = render(<Grid />));
   });
+
+  it.each(['r1', 'r2'])(
+    'opens the requested row %s and field if both move before the target column renders',
+    (row) => {
+      rerender(<Grid windowState='before' />);
+      expect(tabFromEditor(`${row}-number`)).toBe(false);
+      expect(opened).not.toHaveBeenCalled();
+      rerender(<Grid windowState='after' />);
+      expect(opened.mock.calls).toEqual([[`${row}-text`]]);
+      expect(document.activeElement).toBe(screen.getByTestId(`${row}-text`));
+    }
+  );
 
   it.each(['r1', 'r2'])('commits the number and opens the next editable cell of row %s', (row) => {
     expect(tabFromEditor(`${row}-number`)).toBe(false);

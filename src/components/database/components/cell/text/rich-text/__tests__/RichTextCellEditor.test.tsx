@@ -1526,6 +1526,7 @@ describe('RichTextCellEditor', () => {
       expect(onExit).not.toHaveBeenCalled();
       expect(mockNotifyError).toHaveBeenCalledWith('grid.row.textTooLong');
       expect(editable.getAttribute('aria-invalid')).toBe('true');
+      expect(editable.getAttribute('data-unsaved')).toBe('true');
 
       // Trimming it back under the limit saves.
       await act(async () => {
@@ -1536,6 +1537,7 @@ describe('RichTextCellEditor', () => {
       expect(editable.hasAttribute('aria-invalid')).toBe(false);
       await pressEnter(editable);
       expect(savedTexts()).toEqual(['a'.repeat(9_999)]);
+      expect(editable.hasAttribute('data-unsaved')).toBe(false);
     });
 
     it('cleans unpaired surrogates out of what it saves (R21)', async () => {

@@ -47,7 +47,7 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
   const { dataSource, embeddedHeight, isDocumentBlock, paddingEnd } = useDatabaseContext();
   const isHistoryPreview = dataSource?.type === 'history';
 
-  const { parentRef, virtualizer, columnVirtualizer, getColumnWidth, scrollMarginTop, isReady, pinColumnHeader } =
+  const { parentRef, virtualizer, columnVirtualizer, getColumnWidth, scrollMarginTop, isReady, pinColumnHeader, unsavedCell } =
     useGridVirtualizer({
       data,
       columns,
@@ -58,6 +58,11 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
   // Rows take the column items as a prop: a sideways scroll that renders the
   // same columns keeps every row's render.
   const columnItems = useStableVirtualItems(columnVirtualizer.getVirtualItems());
+  // Removing a focused textarea does not fire blur. Keep the draft's column in its own row only.
+  const draftColumn = unsavedCell?.columnId && !columnItems.some((item) => item.key === unsavedCell.columnId)
+    ? columnVirtualizer.measurementsCache.find((item) => item.key === unsavedCell.columnId)
+    : undefined;
+  const draftColumns = draftColumn ? [...columnItems, draftColumn].sort((a, b) => a.index - b.index) : columnItems;
   const totalSize = columnVirtualizer.getTotalSize();
   const gridContentHeight = virtualizer.getTotalSize();
   const embeddedViewportStyle = getEmbeddedGridViewportStyle({
@@ -237,7 +242,7 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
                       rowData={rowData}
                       columns={columns}
                       totalSize={totalSize}
-                      columnItems={columnItems}
+                      columnItems={row.key === unsavedCell?.rowKey ? draftColumns : columnItems}
                       onResizeColumnStart={handleResizeStart}
                     />
                   )}

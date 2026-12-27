@@ -157,7 +157,10 @@ function GridVirtualRow({
   });
 
   const children = useMemo(() => {
-    return uniqBy(columnItems, 'key').map((column) => {
+    return uniqBy(columnItems, 'key').map((column, index, items) => {
+      // A focused draft can be separated from the visible columns by an unrendered range.
+      const gap = index === 0 ? 0 : column.start - items[index - 1].end;
+
       return (
         <GridVirtualColumn
           key={column.key}
@@ -165,6 +168,7 @@ function GridVirtualRow({
           rowIndex={rowIndex}
           rowData={rowData}
           column={column}
+          gap={gap}
           onResizeColumnStart={onResizeColumnStart}
         />
       );
