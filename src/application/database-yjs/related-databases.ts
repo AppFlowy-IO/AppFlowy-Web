@@ -45,6 +45,8 @@ const FAILURE_COUNTS_MS = 1_000;
 const BACK_SOON_MS = 200;
 /** After this long, a database that is not listed counts as gone. */
 const LIST_WAIT_MS = 25_000;
+/** The longest pause between two attempts while a database is out of reach, so that it is soon back after that. */
+const LONGEST_OUTAGE_PAUSE_MS = 30_000;
 const OPEN_DATABASES_MAX = 50;
 /** How many pages an observer loads at a time. */
 const OBSERVED_PAGES_LOADING = 4;
@@ -248,9 +250,10 @@ async function keepTrying(source: Source) {
     await (source.attempt ?? attempt(source, loaders));
     if (signal.aborted) return;
     const outage: Outage = source.outage;
+    const longestPauseMs = outage.reason === 'connection' ? LONGEST_OUTAGE_PAUSE_MS : LONGEST_PAUSE_MS;
 
     // Right after the browser came online, what fails may work soon.
-    outage.pauseMs = timesOnline === timesOnlineBefore ? Math.min(outage.pauseMs * 2, LONGEST_PAUSE_MS) : FIRST_PAUSE_MS;
+    outage.pauseMs = timesOnline === timesOnlineBefore ? Math.min(outage.pauseMs * 2, longestPauseMs) : FIRST_PAUSE_MS;
     outage.dueAt = Date.now() + outage.pauseMs;
   }
 }

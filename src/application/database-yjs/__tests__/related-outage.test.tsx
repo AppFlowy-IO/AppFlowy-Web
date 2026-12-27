@@ -320,12 +320,24 @@ describe('a view whose related database cannot be opened at first', () => {
     expect(table.shown()).toEqual(without);
   });
 
-  it.each(READERS)('asks less and less often without a connection: %s', async (_reader, options) => {
+  it.each(READERS)(
+    'is right soon after a long time without a connection: %s',
+    async (_reader, options, without, right) => {
+      const table = openTable({ ...options, outage: 300_000, failure: { ...NO_CONNECTION, takes: 0 } });
+
+      await pass(299_000, 1_000);
+      expect(table.shown()).toEqual(without);
+      await pass(32_000, 1_000);
+      expect(table.shown()).toEqual(right);
+    }
+  );
+
+  it.each(READERS)('asks seldom without a connection: %s', async (_reader, options) => {
     const table = openTable({ ...options, outage: Infinity, failure: NO_CONNECTION });
 
-    // Its first pauses are shorter than the time until an answer comes.
+    // An answer takes 25 seconds, and then there is a pause of 30 seconds.
     await pass(15 * 60_000, 2_000);
-    expect(new Set(table.loads).size).toBeLessThanOrEqual(10);
+    expect(new Set(table.loads).size).toBeLessThanOrEqual(20);
   });
 
   it.each(READERS)('costs nothing any more when it is closed: %s', async (_reader, options) => {

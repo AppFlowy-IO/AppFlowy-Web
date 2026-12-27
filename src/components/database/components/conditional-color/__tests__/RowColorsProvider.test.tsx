@@ -350,7 +350,7 @@ describe('the color for a value from related pages', () => {
     expect(shown.color).toEqual(['none', 'Red']);
   });
 
-  it('is asked for less and less often while the related database cannot be reached', async () => {
+  it('is asked for every half a minute at most while the related database cannot be reached', async () => {
     const reads: number[] = [];
     const start = Date.now();
 
@@ -361,9 +361,9 @@ describe('the color for a value from related pages', () => {
       throw CONNECTION_LOST;
     });
     show();
-    await pass(45 * 60_000, 30_000);
-    // After 2 seconds, 4, 8 and so on, and then every ten minutes.
-    expect(reads).toEqual([0, 2, 6, 14, 30, 62, 126, 254, 510, 1_022, 1_622, 2_222]);
+    await pass(290_000, 10_000);
+    // After 2 seconds, 4, 8 and 16 at first.
+    expect(reads).toEqual([0, 2, 6, 14, 30, 60, 90, 120, 150, 180, 210, 240, 270]);
   });
 
   it('is asked for by one request for all rows while the related database cannot be reached', async () => {
