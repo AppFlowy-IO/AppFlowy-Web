@@ -118,6 +118,7 @@ describe('breadcrumb navigation with a selected database tab', () => {
     if (variant === UIVariant.Publish) {
       mockPublishContext.mockReturnValue({ viewMeta: { view_id: 'database' } });
     }
+
     render(
       <MemoryRouter initialEntries={['/public/database?v=board&r=row']}>
         <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
