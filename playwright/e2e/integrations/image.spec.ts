@@ -982,9 +982,12 @@ test('Photo Gallery opens the selected carousel photo in full screen', async ({ 
   const gallery = page.getByTestId('editor-content').locator('.gallery-block');
 
   await expect(gallery.locator('.lg-current .lg-object')).toHaveAttribute('data-index', '1');
-  await gallery.locator('.lg-next').click();
+  // The carousel ignores a click while it is still opening.
+  await expect(async () => {
+    await gallery.locator('.lg-next').click();
+    await expect(gallery.locator('.lg-current')).toHaveAttribute('id', /-2$/, { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
   // Open the preview while the slide is still moving into place.
-  await expect(gallery.locator('.lg-current')).toHaveAttribute('id', /-2$/);
   await gallery.getByRole('button', { name: 'Open in full screen', exact: true }).click();
   await expect(page.getByTestId('gallery-preview-image')).toHaveAttribute('src', images[2].url);
 });
