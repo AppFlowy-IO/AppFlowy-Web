@@ -655,22 +655,12 @@ export async function inspectRollupCell(
   return missing;
 }
 
-/**
- * Evaluates a cell for a formula that observes what it reads. The formula has loaders of its own, which
- * know what is open already, and it has to be told when one of them fails.
- */
+/** Evaluates a cell for a formula that observes what it reads. What cannot be read is an error. */
 export async function evaluateObservedRollupCell(
   context: RollupComputeContext,
-  session: ComputedSession
+  session: ComputedSession,
+  open: (databaseId: string) => Promise<RelatedDatabase>
 ): Promise<RollupCellValue> {
-  const open = async (databaseId: string): Promise<RelatedDatabase> => {
-    const viewId = await context.getViewIdFromDatabaseId?.(databaseId);
-    const doc =
-      viewId && (await context.loadView?.(viewId, false, false, { databaseId, databaseMetadataOnly: true }));
-
-    return doc ? { doc, viewId } : { doc: null, reason: 'source' };
-  };
-
   const evaluation = await evaluate(context, { session, slots: semaphore, open, peek: () => undefined });
 
   if (evaluation?.error) throw evaluation.error;

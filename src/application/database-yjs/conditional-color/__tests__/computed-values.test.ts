@@ -299,6 +299,7 @@ describe('the value of a formula', () => {
     ],
     ['an error', cell({ error: 'Division by zero' }), { type: 'failed' }],
     ['one that waits for a rollup', cell({ resultType: 'number', isWaiting: true }), undefined],
+    ['one that needs pages that nobody can read', cell({ resultType: 'number', isUnavailable: true }), { type: 'failed' }],
   ])('can be %s', (_, formula, value) => {
     expect(formulaColorValue(formula)).toEqual(value);
   });

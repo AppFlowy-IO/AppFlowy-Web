@@ -4539,6 +4539,7 @@ export function useFormulaCellValue({
     context: readContext,
     revision: readRevision,
     isWaiting,
+    isUnavailable,
   } = useFormulaReadContext({
     references,
     row,
@@ -4594,11 +4595,25 @@ export function useFormulaCellValue({
       error: result.error,
       missingPropertyRef: result.missingPropertyRef,
       isBlank: typeOption.formula.trim() === '',
-      ...(isWaiting || result.pending ? { isWaiting: true } : {}),
+      ...(isWaiting || (result.pending && !isUnavailable) ? { isWaiting: true } : {}),
+      ...(result.pending && isUnavailable ? { isUnavailable } : {}),
       numberFormat: typeOption.format,
       visualization: parseFormulaVisualizationOption(typeOption),
     };
-  }, [isFormula, row, field, rowClock, fieldClock, readRevision, readContext, isWaiting, schema, fieldId, rowId]);
+  }, [
+    isFormula,
+    row,
+    field,
+    rowClock,
+    fieldClock,
+    readRevision,
+    readContext,
+    isWaiting,
+    isUnavailable,
+    schema,
+    fieldId,
+    rowId,
+  ]);
 }
 
 /**

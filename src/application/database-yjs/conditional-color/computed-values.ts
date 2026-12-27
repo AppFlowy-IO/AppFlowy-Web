@@ -32,7 +32,7 @@ function toMinute(seconds: number | null | undefined): number | null {
 /** What a formula returned for a row. Undefined while something that it reads is still on its way. */
 export function formulaColorValue(cell: FormulaCell): ComputedColorValue | undefined {
   if (cell.isWaiting) return undefined;
-  if (cell.error) return FAILED;
+  if (cell.error || cell.isUnavailable) return FAILED;
   const { value, data: text } = cell;
 
   if (value?.type === 'list') {

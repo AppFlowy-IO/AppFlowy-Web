@@ -202,6 +202,8 @@ export function useFormulaReadContext({
   revision: string;
   /** Names or rollups that the formula reads are still on their way. */
   isWaiting: boolean;
+  /** Pages that the formula follows cannot be read, now or later. */
+  isUnavailable: boolean;
 } {
   const database = useDatabase();
   const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId } = useDatabaseContext();
@@ -376,5 +378,5 @@ export function useFormulaReadContext({
       titleStore.isLoading() ||
       references.rollups.some((entry) => !isRollupValueReady(rollupValues[entry.id])));
 
-  return { context, revision: `${clock}:${titles}`, isWaiting };
+  return { context, revision: `${clock}:${titles}`, isWaiting, isUnavailable: Boolean(pages.isUnavailable) };
 }

@@ -153,6 +153,8 @@ export interface FormulaCell extends Cell {
   isBlank?: boolean;
   /** Set while something that the formula reads is still on its way, so that the value can change. */
   isWaiting?: boolean;
+  /** Set if there is no value because the formula needs pages that cannot be read. */
+  isUnavailable?: boolean;
   numberFormat?: NumberFormat;
   visualization?: RollupVisualizationOption;
 }

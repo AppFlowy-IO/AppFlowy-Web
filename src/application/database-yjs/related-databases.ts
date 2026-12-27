@@ -25,10 +25,10 @@ export interface RelatedLoaders {
   getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
 }
 
-type OpenDatabase = { doc: YDoc; viewId: string };
+export type OpenDatabase = { doc: YDoc; viewId: string };
 
 /** Why there is no database: it is gone or nobody may read it, or it cannot be reached at the moment. */
-type MissingDatabase = { doc: null; reason: 'source' | 'connection'; error?: unknown };
+export type MissingDatabase = { doc: null; reason: 'source' | 'connection'; error?: unknown };
 
 export type RelatedDatabase = OpenDatabase | MissingDatabase;
 

@@ -35,7 +35,7 @@ interface Target {
 
 interface PageInputs extends RelatedRowLoaders {
   /** Gets a related database from somebody who opened it already. By default it is loaded. */
-  openDatabase?: (databaseId: string) => YDoc | null;
+  openDatabase?: (databaseId: string) => YDoc | null | Promise<YDoc | null>;
   /** Whether a document without content is still waited for. By default it always is. */
   awaits?: (doc: YDoc) => boolean;
   observe?: (doc: YDoc) => void;
