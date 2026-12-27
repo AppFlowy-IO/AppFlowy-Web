@@ -23,6 +23,7 @@ import {
   View,
   ViewIconType,
 } from '@/application/types';
+import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
 import { containsDatabaseView, isDatabaseLayout } from '@/application/view-utils';
 import { findParentView, findView, findViewInShareWithMe } from '@/components/_shared/outline/utils';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
@@ -41,6 +42,8 @@ import { useAuthInternal } from '../contexts/AuthInternalContext';
 // Hook for managing page and space operations
 const DUPLICATE_PRE_SYNC_TIMEOUT_MS = 8000;
 const DOCUMENT_PUBLISH_SERVER_RETRY_DELAYS_MS = [250, 500, 1000, 2000, 4000, 6000] as const;
+// Hundreds of pages can be deleted at once. The rest of the app needs connections meanwhile.
+const MAX_CONCURRENT_TRASH_REQUESTS = 4;
 
 // Cloud through 0.22.24 stores the supplied name literally. Recreate the previous
 // Web address when an unpublished database no longer exposes its saved name.
@@ -67,6 +70,54 @@ function refreshDatabaseCatalogAfterMutation(workspaceId: string): void {
   void ViewService.refreshWorkspaceDatabaseCatalog?.(workspaceId).catch((error) => {
     Log.warn('[WorkspaceDatabaseCatalog] failed to refresh after a database mutation', error);
   });
+}
+
+/**
+ * Deletes these pages for good, one list after the other. A page that is already gone, with the page above it for
+ * example, counts as deleted.
+ */
+async function deletePagesFromTrash(workspaceId: string, lists: readonly (readonly string[])[]) {
+  const deletedIds: string[] = [];
+  const refusals: { viewId: string; error: unknown }[] = [];
+  const failures: unknown[] = [];
+
+  const deleteNext = async (waitingIds: string[]) => {
+    for (let viewId = waitingIds.shift(); viewId !== undefined; viewId = waitingIds.shift()) {
+      try {
+        await PageService.deleteTrash(workspaceId, viewId);
+        deletedIds.push(viewId);
+      } catch (error) {
+        if (isPermissionDeniedError(error) || isRecordNotFoundError(error)) {
+          refusals.push({ viewId, error });
+        } else {
+          failures.push(error);
+          waitingIds.length = 0;
+        }
+      }
+    }
+  };
+
+  // A page that is gone is refused like one without access, and the list of Trash has neither of them.
+  // Only this request tells them apart for every kind of page.
+  const checkNext = async () => {
+    for (let refusal = refusals.shift(); refusal; refusal = refusals.shift()) {
+      const { viewId, error } = refusal;
+      const isGone = await ViewService.getNavigation(workspaceId, viewId).then(() => false, isRecordNotFoundError);
+
+      if (isGone) deletedIds.push(viewId);
+      else failures.push(error);
+    }
+  };
+
+  for (const viewIds of lists) {
+    const waitingIds = [...viewIds];
+
+    await Promise.all(Array.from({ length: MAX_CONCURRENT_TRASH_REQUESTS }, () => deleteNext(waitingIds)));
+    if (failures.length > 0) break;
+  }
+
+  await Promise.all(Array.from({ length: MAX_CONCURRENT_TRASH_REQUESTS }, checkNext));
+  return { deletedIds, failures };
 }
 
 function isDatabaseCatalogView(view: View | null | undefined): boolean {
@@ -405,41 +456,25 @@ export function usePageOperations({
     [currentWorkspaceId, outlineRef, loadOutline, role]
   );
 
-  // Delete from trash permanently
+  // Delete exactly these pages from trash permanently
   const deleteTrash = useCallback(
-    async (viewId?: string) => {
+    async (...viewIds: (readonly string[])[]) => {
       if (!currentWorkspaceId) {
         throw new Error('No workspace or service found');
       }
 
-      try {
-        // Collect view IDs to clear from IndexedDB cache
-        let viewIdsToClear: string[] = [];
+      const { deletedIds, failures } = await deletePagesFromTrash(currentWorkspaceId, viewIds);
 
-        if (viewId) {
-          viewIdsToClear = [viewId];
-        } else {
-          // Delete all — fetch trash list first to know which caches to clear
-          try {
-            const trashItems = await ViewService.refreshTrash(currentWorkspaceId, 'delete-all-snapshot');
-
-            viewIdsToClear = trashItems?.map((item) => item.view_id) || [];
-          } catch {
-            // If we can't fetch trash list, proceed with deletion anyway
-          }
-        }
-
-        await PageService.deleteTrash(currentWorkspaceId, viewId);
+      if (deletedIds.length > 0) {
         refreshDatabaseCatalogAfterMutation(currentWorkspaceId);
 
         // Clear IndexedDB cache for permanently deleted views (parallel)
-        await Promise.allSettled(viewIdsToClear.map((id) => clearViewCache(id)));
+        await Promise.allSettled(deletedIds.map((id) => clearViewCache(id)));
 
         void loadOutline?.(currentWorkspaceId, false);
-        return;
-      } catch (e) {
-        return Promise.reject(e);
       }
+
+      if (failures.length > 0) return Promise.reject(failures[0]);
     },
     [currentWorkspaceId, loadOutline]
   );
