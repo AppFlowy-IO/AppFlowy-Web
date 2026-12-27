@@ -1,4 +1,5 @@
 import { evaluateFormulaCell } from '@/application/database-yjs/fields/formula/evaluate';
+import type { FormulaCellResult } from '@/application/database-yjs/fields/formula/formula.type';
 import { collectFormulaExternalReferences } from '@/application/database-yjs/fields/formula/references';
 import { readFormulaSchema } from '@/application/database-yjs/fields/formula/schema';
 import { resolveFormulaPages } from '@/application/database-yjs/formula/related-pages';
@@ -50,17 +51,21 @@ export function enterComputedCell(
   return { ...session, path, rollupDepth: rollupDepth + (formula ? 0 : 1) };
 }
 
-/** Resolve external inputs first, then evaluate the formula with their raw typed values. */
+/**
+ * Resolve external inputs first, then evaluate the formula with their raw typed values. `lacksConnection`
+ * tells whether the expression reads something that cannot be reached at the moment, and counts as empty.
+ */
 export async function evaluateRollupFormula(
   context: RollupComputeContext,
   session: RunningSession,
   computeRollup: (context: RollupComputeContext, session: RunningSession) => Promise<RollupCellValue>
-) {
+): Promise<FormulaCellResult & { lacksConnection: boolean }> {
   const current = enterComputedCell(context, session, true);
   const schema = readFormulaSchema(context.database.get(K.fields));
   const references = collectFormulaExternalReferences(context.rollupField, schema);
   const { loadView, createRow, getViewIdFromDatabaseId } = context;
   let usesPeople = references.people;
+  let lacksConnection = false;
 
   if (references.clock) current.usesClock?.();
 
@@ -68,9 +73,16 @@ export async function evaluateRollupFormula(
     const related = current.relatedDatabase(databaseId);
 
     if (related.doc) return related.doc;
-    if (related.reason === 'connection') throw new ConnectionError('A related database cannot be reached');
-    if (related.error) throw related.error;
+    const isOutOfReach = related.reason === 'connection';
+
+    if (related.error) throw isOutOfReach ? new ConnectionError('A related database cannot be reached') : related.error;
+    lacksConnection ||= isOutOfReach;
     return null;
+  };
+
+  const noteRead = (value: RollupCellValue | undefined) => {
+    lacksConnection ||= value?.unavailable === 'connection';
+    return value;
   };
 
   const [rollups, pages] = await Promise.all([
@@ -124,16 +136,19 @@ export async function evaluateRollupFormula(
     members?.map((member) => [member.person_id, member.name?.trim() || member.email?.trim()])
   );
 
-  return evaluateFormulaCell({
+  const result = evaluateFormulaCell({
     schema,
     field: context.rollupField,
     fieldId: context.fieldId,
     row: context.row,
     rowId: context.rowId,
     now: () => current.now,
-    getRollupValue: (id) => values.get(id),
     ...pages,
+    getRollupValue: (id) => noteRead(values.get(id)),
+    getRelatedRollupValue: (...source) => noteRead(pages.getRelatedRollupValue?.(...source)),
     getUserName: (uid) => memberByUid.get(canonicalizeUserUid(uid)),
     getPersonName: (id) => memberByPersonId.get(id),
   });
+
+  return { ...result, lacksConnection };
 }

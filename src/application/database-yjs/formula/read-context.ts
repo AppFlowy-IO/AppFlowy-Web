@@ -202,7 +202,7 @@ export function useFormulaReadContext({
   revision: string;
   /** Names, rollups or related pages that the formula reads are still on their way. */
   isWaiting: boolean;
-  /** Some of them are the content of related pages, which may never come. */
+  /** Only related pages are missing, which may never come. */
   isPending: boolean;
 } {
   const database = useDatabase();
@@ -373,7 +373,8 @@ export function useFormulaReadContext({
   );
 
   const rollupsRead = history ? [] : references.rollups.map(({ id }) => rollupValues[id]);
-  const isPending = Boolean(pages.isPending) || rollupsRead.some((value) => value?.pending);
+  const lacksConnection = rollupsRead.some((value) => value?.unavailable === 'connection');
+  const isPending = !lacksConnection && (Boolean(pages.isPending) || rollupsRead.some((value) => value?.pending));
   const isWaiting =
     isPending || (!history && (loading || titleStore.isLoading() || !rollupsRead.every(isRollupValueReady)));
 

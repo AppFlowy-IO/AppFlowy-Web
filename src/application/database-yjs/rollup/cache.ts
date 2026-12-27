@@ -87,10 +87,10 @@ export type RollupCellValue = {
   listItems?: RollupListItem[];
   targetFieldType?: FieldType;
   /**
-   * Why there is no value although nothing is being computed any more: the
-   * rollup has no relation or property to collect, or its related database
-   * cannot be opened, or cannot be reached at the moment. An empty value
-   * without a reason is still to come.
+   * What is missing although nothing is being computed any more: the rollup
+   * has no relation or property to collect, or its related database cannot be
+   * opened, or a database cannot be reached at the moment. Then the value is
+   * the one without it. An empty value without a reason is still to come.
    */
   unavailable?: 'settings' | 'source' | 'connection';
 };
@@ -707,9 +707,10 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
     if (readRelationMembership(databaseDoc)?.has(rowId) !== false) isPending = true;
   };
 
-  // Never publish a partial aggregate while something related is pending or cannot be reached.
+  // Never publish a partial aggregate while something related is pending.
   const withTargetFieldType = (result: RollupCellValue): RollupCellValue => ({
-    ...(isPending ? { value: '', pending: true } : isCutOff ? { value: '', unavailable: 'connection' } : result),
+    ...(isPending ? { value: '', pending: true } : result),
+    ...(isCutOff ? { unavailable: 'connection' } : {}),
     targetFieldType,
     targetField,
   });
@@ -786,7 +787,6 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
     let text = '';
 
     if (storedTargetType === FieldType.Formula) {
-      let lacksConnection = false;
       const result = await evaluateRollupFormula(
         {
           ...context,
@@ -798,17 +798,11 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
           rowId: relatedRowId,
         },
         session,
-        async (nestedContext, nestedSession) => {
-          const nested = await computeRollupInSession(nestedContext, nestedSession);
-
-          lacksConnection ||= nested.unavailable === 'connection';
-          return nested;
-        }
+        computeRollupInSession
       );
 
-      // Only what the expression really reads counts.
-      if (result.pending && lacksConnection) isCutOff = true;
-      else if (result.pending) isPending = true;
+      if (result.pending) isPending = true;
+      if (result.lacksConnection) isCutOff = true;
       // A related property can supply the formula's type only after loading its schema.
       if (result.resultType !== 'any') targetFieldType = predicateFieldTypeForResult(result.resultType);
 

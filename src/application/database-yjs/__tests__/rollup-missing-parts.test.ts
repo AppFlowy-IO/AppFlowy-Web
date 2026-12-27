@@ -280,11 +280,11 @@ describe('a rollup', () => {
     expect(createRow).toHaveBeenCalledTimes(10);
   });
 
-  it.each<[string, string, CalculationType]>([
-    ['the names that a related page links to', 'to-steps', CalculationType.CountNonEmpty],
-    ['the pages that a formula of a related page reads', 'first-step', CalculationType.CountChecked],
-    ['the pages behind a rollup that such a formula reads', 'formula', CalculationType.CountChecked],
-  ])('is not ready while %s cannot be loaded', async (_, target, calculation) => {
+  it.each<[string, string, CalculationType, string]>([
+    ['the names that a related page links to', 'to-steps', CalculationType.CountNonEmpty, '0'],
+    ['the pages that a formula of a related page reads', 'first-step', CalculationType.CountChecked, ''],
+    ['the pages behind a rollup that such a formula reads', 'formula', CalculationType.CountChecked, '0'],
+  ])('is not ready while %s cannot be loaded', async (_, target, calculation, without) => {
     pages = {
       ready: rowDoc({ cells: linkTo('steps', 'step') }),
       step: rowDoc({ cells: { ...checked, name: { field_type: FieldType.RichText, data: 'Buy paint' } } }),
@@ -299,9 +299,32 @@ describe('a rollup', () => {
     });
     const option = { calculation_type: calculation };
 
-    expect(await read(option, target)).toMatchObject({ value: '', unavailable: 'connection' });
+    const first = await read(option, target);
+
+    expect(first).toMatchObject({ value: without, unavailable: 'connection' });
+    expect(isRollupValueReady(first)).toBe(false);
     await forgetFailure();
     const value = await read(option, target);
+
+    expect(isRollupValueReady(value)).toBe(true);
+    expect(value.value).toBe('1');
+  });
+
+  it('is not ready while the list of databases lacks one that a formula reads', async () => {
+    pages = { ready: rowDoc({ cells: linkTo('steps', 'step') }), step: rowDoc({ cells: checked }) };
+    project = rowDoc({ id: 'project', cells: linkTo('tasks', 'ready') });
+    listRows(databases.steps, ['step']);
+    const listed = new Set(['tasks']);
+    const readFirstStep = () =>
+      evaluateRollupCell({
+        ...contextOf({}, 'first-step'),
+        getViewIdFromDatabaseId: async (databaseId) => (listed.has(databaseId) ? databaseId : null),
+      });
+
+    expect(await readFirstStep()).toMatchObject({ value: '', pending: true, unavailable: 'connection' });
+    listed.add('steps');
+    await forgetFailure();
+    const value = await readFirstStep();
 
     expect(isRollupValueReady(value)).toBe(true);
     expect(value.value).toBe('1');

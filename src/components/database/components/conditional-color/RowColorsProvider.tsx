@@ -50,7 +50,7 @@ const ComputedValue = memo(function ComputedValue({ store, rowId, fieldId }: Com
   const cell = { row, field, rowId, fieldId, fieldClock: clock };
   const rollup = useRollupValue(cell)?.value;
   const formula = useFormulaCellValue(cell);
-  const isOverdue = useIsOverdue(Boolean(rollup ? rollup.pending : formula?.isPending));
+  const isOverdue = useIsOverdue(Boolean(rollup ? rollup.pending && !rollup.unavailable : formula?.isPending));
 
   useEffect(() => {
     if (!field) return;

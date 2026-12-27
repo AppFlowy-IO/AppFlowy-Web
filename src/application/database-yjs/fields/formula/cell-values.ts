@@ -145,7 +145,7 @@ function rollupValue(
   value: RollupCellValue | undefined,
   context: ReadFieldValueContext
 ): FormulaValue {
-  if (value?.pending || value?.unavailable === 'connection') throw PENDING;
+  if (value?.pending) throw PENDING;
   const type = rollupFormulaType(entry.field);
 
   if (typeof type !== 'string') {

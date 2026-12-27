@@ -50,6 +50,9 @@ const projects = (count: number) => ({
 const HAS_WORK = {
   filters: [{ id: 'f1', filter_type: 2, field_id: 'work', ty: FieldType.Rollup, condition: 2, content: '0' }],
 };
+const IS_ZERO = {
+  filters: [{ id: 'f3', filter_type: 2, field_id: 'tenfold', ty: FieldType.Formula, condition: 0, content: '0' }],
+};
 const HAS_MEMBERS = { id: 'f2', filter_type: 2, field_id: 'members', ty: FieldType.Formula, condition: 2, content: 'x' };
 const BY_TASK = { groups: [{ id: 'g1', field_id: 'tasks', ty: FieldType.Relation, content: '', groups: [] }] };
 
@@ -275,9 +278,42 @@ describe('views in one tab', () => {
     });
   });
 
+  const OUT_OF_REACH: Failure = { ...NO_CONNECTION, takes: 0 };
+  const NOT_LISTED = { getViewIdFromDatabaseId: async (id: string) => (id === 'tasks' ? null : id) };
+
+  describe('have a formula over a rollup whose database is missing', () => {
+    const SHOWN: [string, ViewOptions, unknown][] = [
+      ['a cell', { fields: ['tenfold'] }, ['0']],
+      ['a filter', { shows: 'rows', settings: IS_ZERO }, 3],
+      ['a calculation', { shows: 'calculation', fields: ['tenfold'] }, [0]],
+    ];
+    const MISSING: [string, Failure | undefined, typeof NOT_LISTED | undefined][] = [
+      ['is not in the list', undefined, NOT_LISTED],
+      ['cannot be opened by anybody', NO_ACCESS, undefined],
+      ['is out of reach at first', OUT_OF_REACH, undefined],
+    ];
+
+    it.each(
+      SHOWN.flatMap(([reader, options, shown]) =>
+        MISSING.map(([what, failure, loaders]) => ({ reader, options, shown, what, failure, loaders }))
+      )
+    )('and show it as empty at all times: $reader, the database $what', async ({ options, shown, failure, loaders }) => {
+      const tab = openTab({ projects: projects(3), tasks: TASKS, people: PEOPLE });
+
+      if (failure) tab.away.tasks = failure;
+      const view = tab.open('projects', options, loaders);
+
+      await pass(500);
+      for (let second = 1; second <= 90; second += 1) {
+        expect(shownBy(view, options)).toEqual(shown);
+        await pass(1_000);
+        // From now on, the next attempt gets this answer.
+        if (second === 40 && failure) tab.away.tasks = NO_ACCESS;
+      }
+    });
+  });
+
   describe('have formulas that read other databases, and wait', () => {
-    const OUT_OF_REACH: Failure = { ...NO_CONNECTION, takes: 0 };
-    const NOT_LISTED = { getViewIdFromDatabaseId: async (id: string) => (id === 'tasks' ? null : id) };
     const NO_PAGES = { createRow: () => Promise.reject(NO_CONNECTION.error) };
 
     it.each<[string, string, number, Failure | undefined, typeof NOT_LISTED | typeof NO_PAGES | undefined]>([

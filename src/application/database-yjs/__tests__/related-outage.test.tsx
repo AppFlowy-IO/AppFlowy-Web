@@ -86,6 +86,7 @@ const FILTERS = {
   open: { id: 'f1', filter_type: 2, field_id: 'open', ty: FieldType.Rollup, condition: 2, content: '0' },
   staff: { id: 'f2', filter_type: 2, field_id: 'staff', ty: FieldType.Rollup, condition: 2, content: 'Ben' },
   names: { id: 'f3', filter_type: 2, field_id: 'names', ty: FieldType.Formula, condition: 2, content: 'Paint' },
+  tenfold: { id: 'f4', filter_type: 2, field_id: 'tenfold', ty: FieldType.Formula, condition: 0, content: '10' },
 };
 const BY_LEADERS = { id: 's1', field_id: 'leaders', condition: 0 };
 const BY_TASK = { id: 'g1', field_id: 'tasks', ty: FieldType.Relation, content: '', groups: [] };
@@ -232,10 +233,12 @@ const pass = async (ms: number, step = 500) => {
 const READERS: [string, TableOptions, unknown, unknown][] = [
   ['a rollup', { fields: ['open'] }, [''], ['1']],
   ['a rollup of links to other pages', { fields: ['staff'], without: 'people' }, [''], ['Ann, Ben']],
+  ['a rollup over a formula over a rollup', { fields: ['staffed'], without: 'people' }, ['0'], ['2']],
   ['a formula over a rollup', { fields: ['tenfold'] }, ['0'], ['10']],
   ['a formula over the names of pages', { fields: ['names'] }, [' and '], ['Clean and Paint']],
   ['a filter on a rollup', { filter: 'open' }, 0, 4],
   ['a filter on a rollup of links to other pages', { filter: 'staff', without: 'people' }, 0, 4],
+  ['a filter on a formula over a rollup', { filter: 'tenfold' }, 0, 4],
   ['a filter on a formula over the names of pages', { filter: 'names' }, 0, 4],
   ['a calculation over rollups', { calculated: 'tenfold' }, [0], [10]],
   ['a calculation over the names of pages', { calculated: 'names' }, [' and '], ['Clean and Paint']],
@@ -246,12 +249,6 @@ const READERS: [string, TableOptions, unknown, unknown][] = [
     ['No tasks', 'Clean', 'Paint'],
   ],
 ];
-
-/** What else is shown while the database may be there again soon: nobody computes with a rollup that lacks it. */
-const WITHOUT_CONNECTION: Record<string, unknown> = {
-  'a formula over a rollup': [''],
-  'a calculation over rollups': [],
-};
 
 describe('a view whose related database cannot be opened at first', () => {
   beforeEach(() => {
@@ -292,11 +289,11 @@ describe('a view whose related database cannot be opened at first', () => {
     expect(table.shown()).toEqual(right);
   });
 
-  it.each(READERS)('is right after a minute without a connection: %s', async (reader, options, without, right) => {
+  it.each(READERS)('is right after a minute without a connection: %s', async (_reader, options, without, right) => {
     const table = openTable({ ...options, outage: 60_000, failure: NO_CONNECTION });
 
     await pass(60_000);
-    expect(table.shown()).toEqual(WITHOUT_CONNECTION[reader] ?? without);
+    expect(table.shown()).toEqual(without);
     await pass(30_000);
     expect(table.shown()).toEqual(right);
   });
