@@ -7,7 +7,6 @@ import { ReactComponent as SearchIcon } from '@/assets/icons/search.svg';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-import { useDashboardContext } from '../DashboardContext';
 import { useDashboardUi } from '../DashboardUiContext';
 import { useDashboardCreationOnline } from '../hooks/useDashboardCreationOnline';
 
@@ -86,19 +85,13 @@ interface WidgetAddPickerProps {
  */
 export function WidgetAddPicker({ state }: WidgetAddPickerProps) {
   const { t } = useTranslation();
-  const { hostDatabaseId } = useDashboardContext();
   const { addWidget } = useDashboardUi();
   const { flow } = addWidget;
   const creating = state.kind === 'creating';
   const online = useDashboardCreationOnline();
   const existingOnly = state.kind === 'choosing_existing' || !online;
   const excludeViewIds = useMemo(() => (state.kind === 'open' ? [state.viewId] : []), [state]);
-  const picker = useWidgetPickerSections({
-    mode: 'add',
-    primaryDatabaseId: hostDatabaseId,
-    excludeViewIds,
-    existingOnly,
-  });
+  const picker = useWidgetPickerSections({ excludeViewIds, existingOnly });
   const [target, setTarget] = useState<{ databaseId: string; name: string } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -215,7 +208,6 @@ export function WidgetAddPicker({ state }: WidgetAddPickerProps) {
         disabled={creating}
         list={picker.list}
         listRef={listRef}
-        mode='add'
         onNewInDatabase={newInDatabase}
         onPickExisting={pickExisting}
         onPickLayout={pickLayout}

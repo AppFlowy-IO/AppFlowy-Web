@@ -11,7 +11,7 @@ import { WidgetMoveDirection } from './widget-moves';
 export interface WidgetActions {
   /** "View data source": navigate to the widget's view (falls back to the source database page). */
   open: () => void;
-  /** Settings › Source: the Source panel docked to the widget (replace mode). */
+  /** Settings › Source: the Source panel docked to the widget. */
   changeView: () => void;
   /**
    * Duplicate next to the widget with an owned copy of its view; on a full

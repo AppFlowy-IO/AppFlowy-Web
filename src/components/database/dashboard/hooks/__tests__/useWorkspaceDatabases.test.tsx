@@ -63,4 +63,39 @@ describe('useWorkspaceDatabases', () => {
     invalidate('ws:2');
     await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
   });
+
+  it('is loading from the first render until the catalog is there, and again after an invalidation', async () => {
+    const catalog = [{ database_id: 'tasks', views: [] }];
+    const states: string[] = [];
+
+    mockLoad.mockImplementation(async () => {
+      mockCached.mockImplementation(() => catalog);
+      return [];
+    });
+    renderHook(() => {
+      const { databases, loading } = useWorkspaceDatabases('ws', true);
+
+      states.push(`${databases.length} ${loading ? 'loading' : 'ready'}`);
+    });
+    await waitFor(() => expect(states[states.length - 1]).toBe('1 ready'));
+    expect(states).not.toContain('0 ready');
+
+    mockCached.mockImplementation(() => undefined);
+    states.length = 0;
+    invalidate('ws:2');
+    await waitFor(() => expect(states[states.length - 1]).toBe('1 ready'));
+    expect(states[0]).toBe('0 loading');
+    expect(states).not.toContain('0 ready');
+  });
+
+  it('is not loading any more after a failure', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    mockLoad.mockImplementation(() => Promise.reject(new Error('refused')));
+    const { result } = renderHook(() => useWorkspaceDatabases('ws', true));
+
+    expect(result.current).toEqual({ databases: [], loading: true, error: null });
+    await waitFor(() => expect(result.current).toEqual({ databases: [], loading: false, error: 'refused' }));
+    warn.mockRestore();
+  });
 });

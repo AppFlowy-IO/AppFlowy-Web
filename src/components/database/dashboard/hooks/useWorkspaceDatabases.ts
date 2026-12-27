@@ -67,8 +67,11 @@ export function useWorkspaceDatabases(workspaceId: string | undefined, enabled: 
     };
   }, [enabled, revision, workspaceId]);
 
+  // The effect starts the request only after a render without a catalog.
+  const loading = status.loading || (enabled && Boolean(workspaceId) && !cached && !status.error);
+
   return useMemo(
-    () => ({ databases: cached ?? EMPTY_DATABASES, loading: status.loading, error: status.error }),
-    [cached, status]
+    () => ({ databases: cached ?? EMPTY_DATABASES, loading, error: status.error }),
+    [cached, loading, status.error]
   );
 }

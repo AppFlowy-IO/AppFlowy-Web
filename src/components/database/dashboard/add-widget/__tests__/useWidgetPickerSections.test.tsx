@@ -49,7 +49,7 @@ describe('useWidgetPickerSections', () => {
   it('keeps the list object through the urgent render of a keystroke, so the memoized list skips it', () => {
     const lists: WidgetPickerListState[] = [];
     const { result } = renderHook(() => {
-      const picker = useWidgetPickerSections({ mode: 'add', primaryDatabaseId: 'host-db', excludeViewIds: mockExclude });
+      const picker = useWidgetPickerSections({ excludeViewIds: mockExclude });
 
       lists.push(picker.list);
       return picker;
@@ -72,7 +72,7 @@ describe('useWidgetPickerSections', () => {
 
   it('is the same object again when nothing the list reads changed', () => {
     const { result, rerender } = renderHook(() =>
-      useWidgetPickerSections({ mode: 'replace', primaryDatabaseId: 'host-db', excludeViewIds: mockExclude })
+      useWidgetPickerSections({ excludeViewIds: mockExclude, existingOnly: true })
     );
     const list = result.current.list;
 

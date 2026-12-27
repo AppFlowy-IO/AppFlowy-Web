@@ -668,7 +668,7 @@ describe('useAddWidgetFlow', () => {
     expect(enqueue).toHaveBeenCalledWith('chart-1', DATABASE_ID);
   });
 
-  it('cleans up a late Source panel copy after a newer selection without touching the source', async () => {
+  it('cleans up a late copy after a newer selection without touching the source', async () => {
     const { doc, database } = createDoc([rowOf('a', 2)]);
     const { result } = renderFlow(doc, database);
     const pick = result.current.context.ownedViews.selectWidgetView;
