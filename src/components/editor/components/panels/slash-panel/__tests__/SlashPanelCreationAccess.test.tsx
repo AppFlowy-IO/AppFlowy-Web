@@ -110,11 +110,11 @@ function SlashPanelHarness({ role = Role.Member }: { role?: Role }) {
 }
 
 const gatedOptions = [
-  ['timeline', ownerTimelineUpgrade],
-  ['linkedTimeline', ownerTimelineUpgrade],
-  ['dashboard', ownerDashboardUpgrade],
-  ['fullPageDashboard', ownerDashboardUpgrade],
-  ['linkedDashboard', ownerDashboardUpgrade],
+  ['timeline', ownerTimelineUpgrade, false],
+  ['linkedTimeline', ownerTimelineUpgrade, false],
+  ['dashboard', ownerDashboardUpgrade, true],
+  ['fullPageDashboard', ownerDashboardUpgrade, true],
+  ['linkedDashboard', ownerDashboardUpgrade, true],
 ] as const;
 
 describe('SlashPanel Timeline and Dashboard creation access', () => {
@@ -135,7 +135,7 @@ describe('SlashPanel Timeline and Dashboard creation access', () => {
     expect(mockQuota).toHaveBeenCalledWith(mockEditorContext.workspaceId);
   });
 
-  it.each(gatedOptions)('greys out %s for a Free member with the ask-owner reason as its tooltip', async (key, reason) => {
+  it.each(gatedOptions)('greys out %s for a Free member with the ask-owner reason as its tooltip', async (key, _message, showMemberCrown) => {
     render(<SlashPanelHarness />);
     const option = screen.getByTestId(`slash-menu-${key}`);
 
@@ -145,7 +145,7 @@ describe('SlashPanel Timeline and Dashboard creation access', () => {
     expect(option.hasAttribute('disabled')).toBe(false);
     fireEvent.pointerMove(option.parentElement!, { pointerType: 'mouse' });
     await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe(memberRequiresPro));
-    expect(Boolean(within(option).queryByLabelText('Pro'))).toBe(reason === ownerDashboardUpgrade);
+    expect(Boolean(within(option).queryByLabelText('Pro'))).toBe(showMemberCrown);
     await act(async () => { fireEvent.click(option); });
     expect(toast.error).toHaveBeenCalledWith(memberRequiresPro);
     expect(screen.getByTestId('search').textContent).toBe('');

@@ -6,6 +6,7 @@ import { View, ViewLayout } from '@/application/types';
 import { isDatabaseLayout } from '@/application/view-utils';
 import { ReactComponent as UploadIcon } from '@/assets/icons/upload.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { buildInitialAIChatSettings } from '@/components/ai-chat/chat-settings';
 import { isSpaceView } from '@/components/ai-chat/rag-scope';
@@ -43,13 +44,21 @@ function AddPageActions({
     getSubscriptions,
     workspaceId: currentWorkspaceId,
   });
+  const checkCreationRef = useLatest(checkCreation);
   const lastChildViewId = view.children?.[view.children.length - 1]?.view_id;
   const handleAddPage = useCallback(
     async (layout: ViewLayout, name?: string) => {
       if (!addPage) return;
       if (layout === ViewLayout.AIChat && !aiEnabled) return;
-      if (!checkCreation(layout, onClose)) return;
-      if (isDatabaseLayout(layout) && !(await confirmViewCreation())) return;
+      if (!checkCreationRef.current(layout, onClose)) return;
+      if (isDatabaseLayout(layout)) {
+        const confirmation = confirmViewCreation();
+
+        if (!(await confirmation)) return;
+        // The reminder can outlive the menu and the connection that allowed the click.
+        if (typeof confirmation !== 'boolean' && !checkCreationRef.current(layout)) return;
+      }
+
       const loadingToastId = toast.loading(t('document.creating'));
 
       try {
@@ -103,7 +112,7 @@ function AddPageActions({
         toast.error(getErrorMessage(e, 'Failed to create page'));
       }
     },
-    [addPage, confirmViewCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreation, onClose, toView, view]
+    [addPage, confirmViewCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreationRef, onClose, toView, view]
   );
 
   const actions: {

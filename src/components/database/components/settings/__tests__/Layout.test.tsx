@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import Layout from '../Layout';
 
 const mockUpdateLayout = jest.fn();
+const mockCheckCreation = jest.fn();
 const mockGetSubscriptions = jest.fn();
 const timelineRequiresPro = 'Upgrade this workspace to Pro to create a Timeline view.';
 const dashboardRequiresPro = 'Upgrade this workspace to Pro to create a Dashboard view.';
@@ -28,6 +29,7 @@ jest.mock('@/components/app/hooks/useDatabaseViewCreation', () => ({
   useDatabaseViewCreation: (options: { enabled?: boolean; workspaceId?: string }) => {
     mockCreationCalls.push(options);
     return {
+      checkCreation: mockCheckCreation,
       // Timeline and Dashboard share the workspace's Pro plan check.
       getAction: (layout?: ViewLayout) => {
         if (layout === ViewLayout.Dashboard) {
@@ -88,6 +90,7 @@ describe('database Layout', () => {
     mockTimelineAllowed = true;
     jest.clearAllMocks();
     mockUpdateLayout.mockReset();
+    mockCheckCreation.mockReturnValue(true);
   });
 
   it('shows all hosted layout choices in Catalan when the user opens Disseny', async () => {
@@ -160,6 +163,18 @@ describe('database Layout', () => {
     expect(option.textContent).toContain('Dashboard');
     fireEvent.click(option);
     expect(mockUpdateLayout).toHaveBeenCalledWith(DatabaseViewLayout.Dashboard);
+  });
+
+  it.each([
+    [DatabaseViewLayout.Dashboard, ViewLayout.Dashboard],
+    [DatabaseViewLayout.Timeline, ViewLayout.Timeline],
+  ])('rechecks access to layout %s when selected', async (layout, viewLayout) => {
+    await openLayout(DatabaseViewLayout.Grid);
+    mockCheckCreation.mockReturnValue(false);
+    fireEvent.click(screen.getByTestId(`database-layout-option-${layout}`));
+
+    expect(mockCheckCreation).toHaveBeenCalledWith(viewLayout);
+    expect(mockUpdateLayout).not.toHaveBeenCalled();
   });
 
   it('awaits the asynchronous Dashboard conversion and reports when creating its copy fails', async () => {

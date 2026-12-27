@@ -194,6 +194,35 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     expect(mockQuota).not.toHaveBeenCalled();
   });
 
+  if (surface === 'page') {
+    it.each(['disconnect', 'downgrade'])('rechecks Dashboard access after a %s during the desktop reminder', async (change) => {
+      mockWorkspaceId = `page-reminder-${change}`;
+      mockGetSubscriptions.mockResolvedValue([{ plan: SubscriptionPlan.Pro }]);
+      render(<FreshDesktopReminder><CreationMenu surface='page' /></FreshDesktopReminder>);
+
+      await waitFor(() => expect(item('dashboard').hasAttribute('data-disabled')).toBe(false));
+      fireEvent.click(item('dashboard'));
+      const accept = await desktopReminderButton('continue');
+
+      expect(screen.queryByTestId('add-dashboard-page-button')).toBeNull();
+      if (change === 'disconnect') {
+        emitter.webSocketReadyState = 3;
+      } else {
+        // Another menu confirms the new plan after the original menu unmounted.
+        mockGetSubscriptions.mockResolvedValue([]);
+        const refreshed = render(<CreationMenu surface='page' />);
+
+        await within(item('dashboard')).findByLabelText('Pro');
+        refreshed.unmount();
+      }
+
+      await act(async () => { fireEvent.click(accept); });
+      expect(mockAddPage).not.toHaveBeenCalled();
+      expect(mockCheckout).not.toHaveBeenCalled();
+      expect(screen.getByTestId('current-location').textContent).toBe(initialLocation);
+    });
+  }
+
   it.each([Role.Member, Role.Guest])('shows the Dashboard crown without offering checkout to a Free %s', async (role) => {
     mockWorkspaceId = `${surface}-dashboard-${role}`;
     mockRole = role;
