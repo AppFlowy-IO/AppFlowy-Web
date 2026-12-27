@@ -1153,6 +1153,11 @@ export function removeMergedText(editor: YjsEditor, write?: () => void): boolean
 
   if (!selection || !ranges) return false;
   if (editor.readOnly) return true;
+  // Pasted cells begin at the line where the selection starts, also when that line is empty.
+  if (write && !ranges.some(({ anchor }) => Point.equals(anchor, Range.start(selection)))) {
+    ranges.unshift(Editor.range(editor, Range.start(selection)));
+  }
+
   // There is no line left when somebody else has emptied the selected ones.
   const first = ranges[0]?.anchor ?? Range.start(selection);
   const firstCell = Editor.above(editor, { at: first, match: isSimpleTableCellNode })?.[1] ?? [];

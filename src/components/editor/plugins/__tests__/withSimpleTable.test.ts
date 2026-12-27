@@ -423,6 +423,43 @@ it('types into the next selected line when somebody else empties the first one',
   check([['Name', 'Status', ''], ['Alice', 'Ready', 'x2'], grid[2]]);
 });
 
+describe('cells pasted over a selection that starts in an empty line of a merged cell', () => {
+  it('start in that line when somebody else has just erased it', () => {
+    const { editor, replica, doc, peer, cells, check } = open([0, 1, 2], [1]);
+
+    editor.select({ anchor: at(0, 1, 3), focus: at(1, 1, 2) });
+    replaceTableCells(replica, [cells[0][1]], '', true);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer));
+    editor.insertData(clipboard({ 'text/plain': 'a\tb\nc\td' }));
+    check([['Name', 'a', 'b'], ['Alice', 'c', 'd'], grid[2]]);
+    editor.undo();
+    check([['Name', '', 'C1'], ...grid.slice(1)]);
+  });
+
+  it('start in that line when the person has erased it before', () => {
+    const { editor, check } = open([0, 1], [0, 1]);
+
+    editor.select({ anchor: at(0, 0, 0), focus: at(0, 0, 4) });
+    editor.deleteFragment({ direction: 'backward' });
+    editor.select({ anchor: at(0, 0, 0), focus: at(0, 1, 2) });
+    editor.insertData(clipboard({ 'text/plain': 'a\tb' }));
+    check([['a', 'b', 'C1'], ...grid.slice(1)]);
+  });
+
+  it('are saved in that line when an older document has no text object for it', () => {
+    const { editor, check } = open([0, 1, 2], [1], {
+      '0,1': [block(BlockType.Paragraph, '')],
+    }, (paragraph, _, textMap) => {
+      textMap.delete(paragraph.get(YjsEditorKey.block_external_id));
+      paragraph.delete(YjsEditorKey.block_external_id);
+    });
+
+    editor.select({ anchor: { path: [0, 0, 1, 0, 0], offset: 0 }, focus: at(1, 1, 2) });
+    editor.insertData(clipboard({ 'text/plain': 'a\tb' }));
+    check([['Name', 'a', 'b'], ['Alice', 'ady', 'C2'], grid[2]]);
+  });
+});
+
 describe('a merged cell with lists, an image, a heading and a quote', () => {
   const content = {
     '0,0': [block(BlockType.BulletedListBlock, 'Plan', [
