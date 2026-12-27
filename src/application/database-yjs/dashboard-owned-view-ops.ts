@@ -389,7 +389,8 @@ const runningDeletions = new Map<string, Promise<void>>();
  * and for a view that never reached a widget (WP05 §1.5, WP06 §1.1). A view
  * that a dashboard of this or of its own database shows stays: two tabs of a
  * browser that ask for the same copy at once get one. `exceptDashboardId` goes
- * away itself, so it keeps nothing. Not an undo step.
+ * away itself, so it keeps nothing. The grid with the answers of a Form goes
+ * with it. Not an undo step.
  */
 export async function deleteOwnedDatabaseView(
   deps: DashboardOwnedViewDeps,
@@ -419,22 +420,51 @@ async function deleteOwnedViewOnce(
       Log.warn('[Dashboard] could not open the database of an owned view', { ...params, error });
       return null;
     });
-
+    const responsesId = await findOwnedResponses(deps, opened?.database, params.viewId);
     const databases = [getDatabaseFromDoc(deps.databaseDoc), opened?.database];
+    const isShown = (viewId: string) =>
+      databases.some((shownIn) => isShownByDashboard(shownIn, viewId, params.exceptDashboardId));
 
-    if (databases.some((shownIn) => isShownByDashboard(shownIn, params.viewId, params.exceptDashboardId))) return;
-
-    if (!opened || !opened.database?.get(YjsDatabaseKey.views)?.get(params.viewId)) {
-      // The collab view is already gone (or out of reach): the folder page still goes.
-      await deps.deletePage?.(params.viewId);
-      return;
-    }
-
-    await deleteDatabaseViewInDoc({ databaseDoc: opened.doc, deletePage: deps.deletePage }, params.viewId);
+    if (isShown(params.viewId)) return;
+    await deleteViewAndPage(deps, opened, params.viewId);
+    if (responsesId && !isShown(responsesId)) await deleteViewAndPage(deps, opened, responsesId);
     await docs.flush();
   } finally {
     docs.release();
   }
+}
+
+async function deleteViewAndPage(deps: DashboardOwnedViewDeps, opened: OpenedDatabaseDoc | null, viewId: string) {
+  if (!opened || !opened.database?.get(YjsDatabaseKey.views)?.get(viewId)) {
+    // The collab view is already gone (or out of reach): the folder page still goes.
+    await deps.deletePage?.(viewId);
+    return;
+  }
+
+  await deleteDatabaseViewInDoc({ databaseDoc: opened.doc, deletePage: deps.deletePage }, viewId);
+}
+
+/**
+ * The hidden grid with the answers of a Form. No widget shows it, so nobody could delete it later. Only the
+ * folder tells which one it is, and only the one of the same dashboard goes: a tab with answers stays.
+ */
+async function findOwnedResponses(
+  deps: DashboardOwnedViewDeps,
+  database: YDatabase | undefined,
+  viewId: string
+): Promise<string | undefined> {
+  const views = database?.get(YjsDatabaseKey.views);
+  const view = views?.get(viewId);
+
+  if (view && Number(view.get(YjsDatabaseKey.layout)) !== DatabaseViewLayout.Form) return undefined;
+  const form = await safeLoadViewMeta(deps, viewId);
+  const responsesId = form?.extra?.form_responses_view_id;
+  const owner = readDashboardOwner(form, view);
+
+  if (!responsesId || !owner) return undefined;
+  const responsesOwner = readDashboardOwner(await safeLoadViewMeta(deps, responsesId), views?.get(responsesId));
+
+  return responsesOwner === owner ? responsesId : undefined;
 }
 
 /**
@@ -528,11 +558,12 @@ export async function deleteDashboardOwnedViews(
       });
 
       const handedOver = new Set<string | undefined>();
+      const stored = new Set(views?.keys());
 
-      // A Form protects its grid of responses, so the grids go last.
+      // A Form protects its grid of responses, so the grids go last. By then they are gone with their Form.
       for (const viewId of Array.from(viewIds).sort((a, b) => Number(isGrid(a)) - Number(isGrid(b)))) {
         try {
-          if (handedOver.has(viewId)) continue;
+          if (handedOver.has(viewId) || (stored.has(viewId) && !views?.has(viewId))) continue;
           if ((await resolveDashboardViewOwner(deps, viewId, doc)) !== dashboardViewId) continue;
           const heir =
             findDashboardShowing(host, viewId, dashboardViewId) ?? findDashboardShowing(database, viewId, dashboardViewId);

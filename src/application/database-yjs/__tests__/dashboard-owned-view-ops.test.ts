@@ -1583,6 +1583,75 @@ describe('deleteOwnedDatabaseView', () => {
   });
 });
 
+describe('deleting the Form of a widget', () => {
+  /** `v:form` and the grid `v:answers` were made for the dashboard `v:dash`. Its widget is gone already. */
+  function setupForm(databaseId = HOST_DB) {
+    const { workspace, hostDoc, foreignDoc } = setup();
+    const doc = databaseId === HOST_DB ? hostDoc : foreignDoc;
+
+    addDashboard(doc, 'v:form', databaseId === HOST_DB ? 'v:grid' : 'v:tasks');
+    addDashboard(doc, 'v:answers', databaseId === HOST_DB ? 'v:grid' : 'v:tasks');
+    getView(doc, 'v:form').set(YjsDatabaseKey.layout, DatabaseViewLayout.Form);
+    workspace.addFolderView({ view_id: 'v:form', layout: ViewLayout.Form, extra: { database_id: databaseId } });
+    workspace.addFolderView({ view_id: 'v:answers', extra: { database_id: databaseId } });
+    connectResponses(workspace, doc, 'v:form', 'v:answers', 'v:dash');
+    const views = getDatabase(doc).get(YjsDatabaseKey.views);
+
+    return {
+      workspace, hostDoc, doc,
+      remove: () => deleteOwnedDatabaseView(workspace.deps(hostDoc), { viewId: 'v:form', databaseId }),
+      left: () => ['v:form', 'v:answers'].filter((viewId) => views.has(viewId)),
+    };
+  }
+
+  it.each([['its own', HOST_DB], ['another', FOREIGN_DB]])(
+    'takes the grid with the answers along, in %s database',
+    async (_, databaseId) => {
+      const { workspace, remove, left } = setupForm(databaseId);
+
+      await remove();
+      expect(workspace.deletePage.mock.calls).toEqual([['v:form'], ['v:answers']]);
+      expect(left()).toEqual([]);
+    }
+  );
+
+  it.each([['belongs to another dashboard', 'v:other'], ['is a tab', undefined]])(
+    'leaves the grid alone if it %s',
+    async (_, owner) => {
+      const { workspace, doc, remove, left } = setupForm();
+      const extra = { database_id: HOST_DB, dashboard_owner: owner } as View['extra'];
+
+      workspace.addFolderView({ view_id: 'v:answers', extra });
+      if (owner) getView(doc, 'v:answers').set(YjsDatabaseKey.dashboard_owner, owner);
+      else getView(doc, 'v:answers').delete(YjsDatabaseKey.dashboard_owner);
+      await remove();
+      expect(workspace.deletePage.mock.calls).toEqual([['v:form']]);
+      expect(left()).toEqual(['v:answers']);
+    }
+  );
+
+  it.each([['v:form', ['v:form', 'v:answers']], ['v:answers', ['v:answers']]])(
+    'keeps %s while a widget shows it',
+    async (viewId, kept) => {
+      const { hostDoc, remove, left } = setupForm();
+
+      setDashboardRows(hostDoc, 'v:dash', [{ id: 'r', height: 360, widgets: [widget('w', viewId, HOST_DB)] }]);
+      await remove();
+      expect(left()).toEqual(kept);
+    }
+  );
+
+  it('deletes the grid once when the whole dashboard goes, also if the folder still lists it', async () => {
+    const { workspace, hostDoc, left } = setupForm();
+
+    getDatabase(hostDoc).get(YjsDatabaseKey.views).delete('v:dash');
+    workspace.deletePage.mockImplementation(async () => undefined);
+    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', []);
+    expect(workspace.deletePage.mock.calls).toEqual([['v:form'], ['v:answers']]);
+    expect(left()).toEqual([]);
+  });
+});
+
 describe('deleteDashboardOwnedViews', () => {
   const shown = (viewId: string, databaseId = HOST_DB): DashboardWidget => ({ id: viewId, viewId, databaseId, width: 6 });
 
