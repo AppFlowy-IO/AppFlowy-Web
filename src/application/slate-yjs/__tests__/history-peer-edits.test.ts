@@ -4183,6 +4183,76 @@ describe('history of a page that is opened again', () => {
 });
 
 describe('history of a document that is open twice', () => {
+  it('keeps a collaborator’s text after the other editor undoes a different split', () => {
+    const [a, b] = open(lines('North South', 'Red Blue'));
+
+    enter(a, 0, 5);
+    const second = edit(a.doc);
+
+    enter(second, 2, 3);
+    second.editor.undo();
+    type(b, 1, ' East');
+    expectBoth([a, b], ['North', ' South East', 'Red Blue']);
+    a.editor.undo();
+    expectBoth([a, b], ['North South East', 'Red Blue']);
+    a.editor.redo();
+    expectBoth([a, b], ['North', ' South East', 'Red Blue']);
+  });
+
+  it('skips the split already undone in the other editor without losing the earlier one', () => {
+    const [a, b] = open(lines('North South', 'Red Blue'));
+    const second = edit(a.doc);
+
+    enter(a, 0, 5);
+    second.editor.undoManager.stopCapturing();
+    enter(a, 2, 3);
+    second.editor.undo();
+    type(b, 1, ' East');
+    a.editor.undo();
+    expectBoth([a, b], ['North South East', 'Red Blue']);
+  });
+
+  it('follows two rapid splits captured together by both editors', () => {
+    const [a, b] = open(lines('North South', 'Red Blue'));
+    const second = edit(a.doc);
+
+    enter(a, 0, 5);
+    enter(a, 2, 3, true);
+    type(b, 1, ' East');
+    a.editor.undo();
+    expectBoth([a, second, b], ['North South East', 'Red Blue']);
+    a.editor.redo();
+    type(b, 1, ' West');
+    second.editor.undo();
+    expectBoth([a, second, b], ['North South East West', 'Red Blue']);
+  });
+
+  it.each(['split', 'join'])('follows a %s redone in another editor after a collaborator types', (operation) => {
+    const split = operation === 'split';
+    const [a, b] = open(split ? lines('North South', 'Red') : lines('North', ' South', 'Red'));
+
+    // Only the first editor sees this earlier exchange.
+    type(a, split ? 1 : 2, ' Blue');
+    type(b, split ? 1 : 2, '!');
+    const second = edit(a.doc);
+
+    if (split) enter(a, 0, 5);
+    else joinNext(a, 0);
+    type(b, split ? 1 : 0, ' East');
+    a.editor.undo();
+    a.editor.redo();
+    type(b, split ? 1 : 0, ' West');
+    second.editor.undo();
+    const before = split ? ['North South East West'] : ['North', ' South East West'];
+    const after = split ? ['North', ' South East West'] : ['North South East West'];
+
+    expectBoth([a, second, b], [...before, 'Red Blue!']);
+    second.editor.redo();
+    expectBoth([a, second, b], [...after, 'Red Blue!']);
+    a.editor.undo();
+    expectBoth([a, second, b], [...before, 'Red Blue!']);
+  });
+
   it('takes back this editor’s own steps one by one', () => {
     const [a, b] = open(bullets(['One'], ['Two'], ['Three']));
     const steps = [
