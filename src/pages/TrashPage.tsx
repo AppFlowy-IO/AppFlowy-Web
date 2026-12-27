@@ -7,7 +7,7 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Tooltip from '@mui/material/Tooltip';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -83,6 +83,15 @@ function TrashPage() {
   // The list can already change while the pages are being deleted.
   if (pendingDelete && !canConfirmDelete && !deletion) setPendingDelete(undefined);
 
+  // A refresh can add unconfirmed pages, remove the selected page, or revoke access while we read.
+  // Once mutation starts, the operation itself can change the list and must be allowed to finish.
+  useLayoutEffect(() => {
+    if (canConfirmDelete || !deletion?.reading) return;
+    deletion.reading.abort();
+    setDeletion(undefined);
+    setPendingDelete(undefined);
+  }, [canConfirmDelete, deletion]);
+
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -129,6 +138,7 @@ function TrashPage() {
             if (!canSkipDatabase?.(error)) throw error;
           });
 
+          throwIfAborted(signal);
           if (!doc) continue;
           const sharedRoot = doc.getMap(YjsEditorKey.data_section) as YSharedRoot;
           const database = sharedRoot.get(YjsEditorKey.database) as YDatabase | undefined;
@@ -195,7 +205,7 @@ function TrashPage() {
 
         // A row can be back in its database while its page is still here, after an Undo whose
         // request failed for example. Such a page leaves the Trash, because the row is in use.
-        const livePageIds: string[] = [];
+        const livePageIds = new Set<string>();
 
         await applyRowTrashAction(
           viewId,
@@ -204,7 +214,7 @@ function TrashPage() {
             const deletedRowIds: string[] = [];
 
             pageIdsByRow.forEach((pageId, rowId) => {
-              if (deletedFlags.get(rowId) === false) livePageIds.push(pageId);
+              if (deletedFlags.get(rowId) === false) livePageIds.add(pageId);
               else deletedRowIds.push(rowId);
             });
             removeRowsFromDatabase(sharedRoot, database, deletedRowIds);
@@ -213,13 +223,20 @@ function TrashPage() {
             // The rows have changed. Without flushSync, a click on Cancel could still arrive before the next redraw.
             flushSync(() => setDeletion({}));
             for (const pageId of livePageIds) await restorePage?.(pageId);
-            if (viewId === undefined || livePageIds.length === 0) await deleteTrash?.(viewId);
+            if (livePageIds.size === 0) {
+              await deleteTrash?.(viewId);
+            } else if (target.scope === 'all') {
+              // Restoring a page refreshes Trash. New arrivals were never confirmed for deletion.
+              for (const pageId of target.viewIds) {
+                if (!livePageIds.has(pageId)) await deleteTrash?.(pageId);
+              }
+            }
           },
           // Without its database a page has no row to delete. The server decides about the page.
           (error) => isPermissionDeniedError(error) || isRecordNotFoundError(error),
           reading.signal
         );
-        if (livePageIds.length > 0) notify.default(t('trash.keptRowsInUse'));
+        if (livePageIds.size > 0) notify.default(t('trash.keptRowsInUse'));
         setPendingDelete((current) => current === target ? undefined : current);
         void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after permanently deleting a page', error);
