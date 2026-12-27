@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { createDatabaseView, waitForGridReady } from '../../support/database-ui-helpers';
 import { renameCurrentPage } from '../../support/duplicate-test-helpers';
 import { createDocumentPageAndNavigate, insertLinkedDatabaseViaSlash } from '../../support/page-utils';
-import { AuthTestUtils } from '../../support/auth-utils';
+import { AuthTestUtils, storeBrowserSession } from '../../support/auth-utils';
 import { BlockSelectors, DatabaseGridSelectors, EditorSelectors, SidebarSelectors } from '../../support/selectors';
 import { setupPageErrorHandling, TestConfig } from '../../support/test-config';
 import { renameCurrentDatabasePage } from '../../support/relation-test-helpers';
@@ -887,23 +887,7 @@ async function signBrowserInWithSession(page: Page, session: AuthSession): Promi
     (window as Window & { Cypress?: boolean }).Cypress = true;
   });
 
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(({ accessToken, refreshToken, tokenData }) => {
-    const storedToken = {
-      ...tokenData,
-      access_token: tokenData.access_token || accessToken,
-      refresh_token: tokenData.refresh_token || refreshToken,
-    };
-
-    localStorage.setItem('af_auth_token', storedToken.access_token);
-    localStorage.setItem('af_refresh_token', storedToken.refresh_token);
-
-    if (storedToken.user?.id) {
-      localStorage.setItem('af_user_id', storedToken.user.id);
-    }
-
-    localStorage.setItem('token', JSON.stringify(storedToken));
-  }, session);
+  await storeBrowserSession(page, session);
   await page.goto('/app', { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/\/app/, { timeout: 30000 });
   await expect(SidebarSelectors.pageHeader(page)).toBeVisible({ timeout: 30000 });

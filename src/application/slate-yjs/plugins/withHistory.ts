@@ -2,8 +2,11 @@ import { Editor, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 import * as Y from 'yjs';
 
+import { replaySplitEdits } from '@/application/slate-yjs/utils/peer-split';
 import { relativeRangeToSlateRange, slateRangeToRelativeRange } from '@/application/slate-yjs/utils/positions';
+import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
+import { attachMoves, noteOutsideEdits, stepHistoryKeepingPeerEdits } from '@/application/slate-yjs/utils/undo-moves';
 import { getDocument } from '@/application/slate-yjs/utils/yjs';
 import { CollabOrigin } from '@/application/types';
 
@@ -12,9 +15,11 @@ import { HistoryStackItem, RelativeRange } from '../types';
 import { YjsEditor } from './withYjs';
 
 const LAST_SELECTION: WeakMap<Editor, RelativeRange | null> = new WeakMap();
+const LOCAL_ORIGINS = [CollabOrigin.Local, CollabOrigin.LocalManual, null];
 
 type HistoryStackEvent = {
-  stackItem: HistoryStackItem;
+  stackItem: Y.UndoManager['undoStack'][number];
+  changedParentTypes: Y.Transaction['changedParentTypes'];
   type: 'redo' | 'undo';
 };
 
@@ -48,6 +53,8 @@ export const YHistoryEditor = {
   },
 };
 
+const HISTORY_TEXT_CLEANUP = Symbol('history-text-cleanup');
+
 export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor {
   const e = editor as T & YHistoryEditor;
 
@@ -57,16 +64,23 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
     return e;
   }
 
-  e.undoManager = new Y.UndoManager(document, {
-    trackedOrigins: new Set([CollabOrigin.Local, CollabOrigin.LocalManual, null]),
-    captureTimeout: 200,
-  });
+  const createUndoManager = () =>
+    new Y.UndoManager(getDocument(e.sharedRoot), { trackedOrigins: new Set(), captureTimeout: 200 });
 
-  const { onChange } = e;
+  e.undoManager = createUndoManager();
 
-  e.onChange = () => {
-    onChange();
+  // Yjs 14.0.0-1 never takes a manager off its document, which the next editor of the page uses too. All managers
+  // have the same ranges of deleted ids and lengthen them when they merge changes, so one that went on recording
+  // for a closed editor would spoil the steps of an open one.
+  const setRecording = (isRecording: boolean) => {
+    const { trackedOrigins } = e.undoManager;
 
+    LOCAL_ORIGINS.forEach((origin) => (isRecording ? trackedOrigins.add(origin) : trackedOrigins.delete(origin)));
+  };
+
+  const { onChange, applyRemoteEvents } = e;
+
+  const rememberSelection = () => {
     const selection = e.selection;
 
     try {
@@ -78,7 +92,32 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
     }
   };
 
-  const handleStackItemChanged = ({ stackItem }: HistoryStackEvent) => {
+  e.onChange = () => {
+    onChange();
+    rememberSelection();
+  };
+
+  e.applyRemoteEvents = (events, transaction) => {
+    // Yjs computes text deltas lazily and can delete redundant formatting
+    // markers while doing so. Keep that cleanup out of the histories of all
+    // editors on this document: it runs in the first one that gets the events,
+    // which need not be the one that has made the undo.
+    if (transaction.origin instanceof Y.UndoManager) {
+      transaction.doc.transact(() => {
+        for (const event of events) {
+          if (event instanceof Y.YTextEvent) void event.delta;
+        }
+      }, HISTORY_TEXT_CLEANUP);
+    }
+
+    applyRemoteEvents(events, transaction);
+    // The caret can only be anchored in the shared text after promotion.
+    if (transaction.origin === LEGACY_TEXT_PROMOTION) rememberSelection();
+  };
+
+  const handleStackItemChanged = ({ stackItem, changedParentTypes }: HistoryStackEvent) => {
+    attachMoves(e.sharedRoot, e.undoManager, stackItem, changedParentTypes);
+
     try {
       // Yjs 14.0.0-1 emits `stack-item-added` again when a transaction is
       // merged into the latest item. Newer Yjs versions emit
@@ -129,13 +168,20 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
     }
   };
 
+  const handleTransaction = (transaction: Y.Transaction) => {
+    noteOutsideEdits(e.sharedRoot, e.undoManager, transaction);
+    replaySplitEdits(e.sharedRoot, e.undoManager, transaction);
+  };
+
   const { connect } = e;
   // The pinned Yjs typings predate `stack-item-updated`, although newer
   // runtimes support it. Keep the compatibility cast local to this event.
   let updatedEventApi = e.undoManager as unknown as UndoManagerUpdatedEventApi;
 
   e.connect = () => {
+    setRecording(true);
     connect();
+    e.sharedRoot.doc?.on('afterTransaction', handleTransaction);
     e.undoManager.on('stack-item-added', handleStackItemChanged);
     updatedEventApi.on('stack-item-updated', handleStackItemChanged);
     e.undoManager.on('stack-item-popped', handleStackItemPopped);
@@ -144,23 +190,26 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
   const { disconnect } = e;
 
   e.disconnect = () => {
+    e.sharedRoot.doc?.off('afterTransaction', handleTransaction);
     e.undoManager.off('stack-item-added', handleStackItemChanged);
     updatedEventApi.off('stack-item-updated', handleStackItemChanged);
     e.undoManager.off('stack-item-popped', handleStackItemPopped);
     disconnect();
+    setRecording(false);
   };
 
   const activateFirstBody = e.activateFirstBody;
 
   e.activateFirstBody = (doc) => {
     e.undoManager.destroy();
+    e.sharedRoot.doc?.off('afterTransaction', handleTransaction);
     activateFirstBody(doc);
-    e.undoManager = new Y.UndoManager(getDocument(e.sharedRoot), {
-      trackedOrigins: new Set([CollabOrigin.Local, CollabOrigin.LocalManual, null]),
-      captureTimeout: 200,
-    });
+    e.undoManager = createUndoManager();
     updatedEventApi = e.undoManager as unknown as UndoManagerUpdatedEventApi;
+    // A save can end after its editor has been closed.
     if (YjsEditor.connected(e)) {
+      setRecording(true);
+      e.sharedRoot.doc?.on('afterTransaction', handleTransaction);
       e.undoManager.on('stack-item-added', handleStackItemChanged);
       updatedEventApi.on('stack-item-updated', handleStackItemChanged);
       e.undoManager.on('stack-item-popped', handleStackItemPopped);
@@ -173,7 +222,7 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
     if (!e.readOnly && YjsEditor.connected(e)) {
       if (e.firstBody && !e.firstBody.allowSlateMutation()) return;
       YjsEditor.flushLocalChanges(e);
-      e.undoManager.undo();
+      stepHistoryKeepingPeerEdits(e.sharedRoot, e.undoManager, 'undo');
     }
   };
 
@@ -181,7 +230,7 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
     if (!e.readOnly && YjsEditor.connected(e)) {
       if (e.firstBody && !e.firstBody.allowSlateMutation()) return;
       YjsEditor.flushLocalChanges(e);
-      e.undoManager.redo();
+      stepHistoryKeepingPeerEdits(e.sharedRoot, e.undoManager, 'redo');
     }
   };
 

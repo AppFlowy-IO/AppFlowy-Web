@@ -1,14 +1,14 @@
 /** Presentation UI projections. The original evidence and immutable plan are retained verbatim. */
+import { presentationMessage } from './presentation-errors';
 import { presentationCapabilities } from './presentation-policy';
 import { PresentationAPIError } from './server-client';
-import { SLIDE_COUNT_PRESETS } from './slide-limits';
 
 import type {
   Artifact, GenerationRequest, Json, PresentationScope, PresentationStatus, ReviewedStyle, ServerGenerationOptions,
   ServerSlidePlan, ServerSourceBlock, SourceEnvelope, SourceSelection, SourceValue, Theme, VersionedId,
 } from './server-contract';
 import type { DeckScene } from './server-scene';
-import type { GenerationOptions, MindMap, PageSnapshot, PresentationStyle, SavedDeck, SourceBlock, SourceProperty, StoryPlan } from './types';
+import type { GenerationOptions, MindMap, PageSnapshot, PresentationStyle, SavedDeck, SourceBlock, SourceProperty } from './types';
 
 export interface PresentationEntitlement {
   isPro: boolean; canGenerate: boolean; canGenerateMap: boolean;
@@ -28,22 +28,34 @@ export function entitlementForStatus(status: PresentationStatus): PresentationEn
   };
 }
 
+/** A .potx file can have pages for new slides and no sample slides. */
+export function isTemplate({ look, templateSlides }: ReviewedStyle): boolean {
+  return !!look || templateSlides.length > 0;
+}
+
+/** The style of a deck whose template could not be read. It names the template, but has no slides and no pages of it. */
+export function isUnreadTemplate({ serverStyle }: PresentationStyle): boolean {
+  return !!serverStyle && !isTemplate(serverStyle);
+}
+
+/** What is left of a style after its template was deleted. Slides that use it have a copy of their own. */
+export function withoutTemplate(style: PresentationStyle): PresentationStyle {
+  return { ...style, serverStyle: undefined, templateName: undefined, templateDeleted: true };
+}
+
 export function serverOptions(options?: Partial<GenerationOptions>, style?: PresentationStyle): ServerGenerationOptions {
-  const fixed = options?.slideCountMode === 'fixed';
-  const count = options?.slideCount;
-  const template = Boolean(style?.serverStyle && style.serverStyle.templateSlides.length > 0);
+  const template = Boolean(style?.serverStyle && isTemplate(style.serverStyle));
 
   return {
     allowWebSearch: options?.allowWebSearch ?? false,
-    design: options?.designMode ?? (template ? 'template' : style ? 'theme' : 'auto'),
-    themeId: style?.serverStyle?.theme.id ?? style?.id ?? null,
-    // Older local options did not retain which count control was selected. New selections and
-    // restored server sessions always provide the explicit intent, including Custom 4/6/8/12.
-    slideCountMode: fixed ? options?.slideCountSelection ?? (SLIDE_COUNT_PRESETS.some((preset) => preset === count) ? 'preset' : 'custom') : 'auto',
-    slideCount: fixed ? count : null,
+    design: options?.designMode === 'template' || (!options?.designMode && template) ? 'template' : 'auto',
+    themeId: style?.serverStyle?.theme.id || null,
+    // The model infers length from the brief. A saved deck's count only describes that deck.
+    slideCountMode: 'auto',
+    slideCount: null,
     instructions: options?.instructionsEnabled === false ? '' : options?.instructions ?? '',
     audience: options?.preconfigure === false ? null : options?.audience || null, tone: options?.preconfigure === false ? 'auto' : options?.tone ?? 'auto', contentDensity: options?.preconfigure === false ? 'auto' : options?.contentDensity ?? 'auto',
-    reviewOutline: options?.reviewOutline ?? false, includeProperties: options?.includeProperties ?? false,
+    reviewOutline: false, includeProperties: options?.includeProperties ?? false,
     templateReuse: options?.templateReuse ?? 'auto',
     layoutPreference: options?.layoutPreference === 'auto' ? null : options?.layoutPreference ?? null,
     purpose: options?.purpose || null, preconfigure: options?.preconfigure, instructionsEnabled: options?.instructionsEnabled,
@@ -52,10 +64,9 @@ export function serverOptions(options?: Partial<GenerationOptions>, style?: Pres
 
 export function uiOptions(options: ServerGenerationOptions): GenerationOptions {
   return {
-    allowWebSearch: options.allowWebSearch, designMode: options.design, slideCountMode: options.slideCountMode === 'auto' ? 'auto' : 'fixed',
-    slideCountSelection: options.slideCountMode === 'auto' ? undefined : options.slideCountMode,
-    slideCount: options.slideCount ?? 6, instructions: options.instructions, audience: options.audience ?? '',
-    tone: options.tone, contentDensity: options.contentDensity, reviewOutline: options.reviewOutline,
+    allowWebSearch: options.allowWebSearch, designMode: options.design === 'template' ? 'template' : 'auto',
+    instructions: options.instructions, audience: options.audience ?? '',
+    tone: options.tone, contentDensity: options.contentDensity, reviewOutline: false,
     includeProperties: options.includeProperties, templateReuse: options.templateReuse,
     layoutPreference: options.layoutPreference === 'title' || options.layoutPreference === 'kpi' || options.layoutPreference === 'closing'
       ? 'auto' : options.layoutPreference ?? 'auto',
@@ -64,7 +75,7 @@ export function uiOptions(options: ServerGenerationOptions): GenerationOptions {
 }
 
 export function styleReference(style?: PresentationStyle): VersionedId | undefined {
-  if (style?.requiresReview || style?.reviewed === false) throw new PresentationAPIError('Review and save this template before using it.', 'TEMPLATE_REVIEW_REQUIRED', 400);
+  if (style?.requiresReview || style?.reviewed === false) throw new PresentationAPIError(presentationMessage('templateNotReviewed'), 'TEMPLATE_REVIEW_REQUIRED', 400);
   return style?.serverStyle?.reference;
 }
 
@@ -72,17 +83,36 @@ export function themeToStyle(theme: Theme): PresentationStyle {
   return { ...theme, id: theme.id, company: false, reviewed: true, requiresReview: false };
 }
 
-export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings: string[] = [], company = false): PresentationStyle {
+/**
+ * A file can leave colors and fonts of its theme open, and the server saves no template without them. The form then
+ * starts with those of the content page, or with neutral ones, so it shows what it saves.
+ */
+function completeTheme({ theme, look }: ReviewedStyle): Theme {
+  const page = look?.content.direction;
+
   return {
-    ...themeToStyle(style.theme), id: style.reference.id, version: String(style.reference.version), serverVersion: style.reference.version,
-    serverStyle: style, reviewed: !requiresReview, requiresReview, compatibilityWarnings: warnings,
-    templateName: style.theme.name, company,
+    ...theme,
+    color: theme.color || page?.accent || '#20242B',
+    background: theme.background || page?.paper || '#FFFFFF',
+    textColor: theme.textColor || page?.ink || '#20242B',
+    font: theme.font || page?.headingFont || 'Arial',
+    bodyFont: theme.bodyFont || page?.bodyFont || 'Arial',
+  };
+}
+
+export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = false, warnings?: string[], company = false): PresentationStyle {
+  const theme = completeTheme(style);
+
+  return {
+    ...themeToStyle(theme), id: style.reference.id, version: String(style.reference.version), serverVersion: style.reference.version,
+    serverStyle: { ...style, theme }, reviewed: !requiresReview, requiresReview, compatibilityWarnings: warnings,
+    templateName: theme.name, company,
     // Server geometry is rendered through the scene endpoint, never as caller-supplied SVG/image URLs.
   };
 }
 
 export function sourceSelections(source: PageSnapshot): SourceSelection[] {
-  if (!source.serverSource) throw new PresentationAPIError('Reload the authorized source before generating.', 'SOURCE_NOT_RESOLVED', 409);
+  if (!source.serverSource) throw new PresentationAPIError(presentationMessage('general'), 'SOURCE_NOT_RESOLVED', 409);
   return source.serverSource.sources.map(({ pageId, revision }) => ({ pageId, expectedRevision: revision }));
 }
 
@@ -160,28 +190,19 @@ export function sourceToSnapshot(source: SourceEnvelope, pageId?: string): PageS
   };
 }
 
-/** Copy only supported contract fields, including schema-v2 assets; never send UI/prototype metadata. */
-export function toServerPlan(plan: StoryPlan): ServerSlidePlan {
-  return { schemaVersion: plan.schemaVersion ?? (plan.slides.some((slide) => slide.assets?.length) ? 2 : 1), title: plan.title,
-    slides: plan.slides.map((slide) => ({ id: slide.id, title: slide.title, message: slide.message, points: slide.points,
-      layout: slide.layout, sourceIds: slide.sourceIds, notes: slide.notes, warnings: slide.warnings,
-      ...(slide.table ? { table: slide.table } : {}), ...(slide.chart ? { chart: slide.chart } : {}),
-      ...(slide.templateSlideId ? { templateSlideId: slide.templateSlideId } : {}),
-      ...(slide.templateContent ? { templateContent: slide.templateContent } : {}),
-      ...(slide.assets?.length ? { assets: slide.assets } : {}),
-    })) };
-}
-
 export interface GenerateInput {
   scope: PresentationScope; requestId?: string; task: 'slides' | 'mindmap'; source: PageSnapshot;
   options: GenerationOptions; style?: PresentationStyle; artifact?: VersionedId;
-  storyPlan?: StoryPlan; storyPlanSourceRevision?: string; targetSlideIds?: string[];
+  targetSlideIds?: string[];
 }
 export function generationRequest(input: GenerateInput, requestId: string): GenerationRequest {
-  return { requestId, task: input.task, sources: sourceSelections(input.source), options: serverOptions(input.options, input.style),
-    style: styleReference(input.style), artifact: input.artifact,
-    storyPlan: input.storyPlan ? toServerPlan(input.storyPlan) : undefined,
-    storyPlanSourceRevision: input.storyPlanSourceRevision, targetSlideIds: input.targetSlideIds };
+  // A mind map has no slide design. Cloud would refuse it for a template that is deleted or not chosen yet.
+  const { options, style } = input.task === 'slides' ? input
+    : { options: { ...input.options, designMode: 'auto' as const }, style: undefined };
+
+  return { requestId, task: input.task, sources: sourceSelections(input.source), options: serverOptions(options, style),
+    style: styleReference(style), artifact: input.artifact,
+    targetSlideIds: input.targetSlideIds };
 }
 
 export function artifactToDeck(artifact: Artifact<ServerSlidePlan>, scene: DeckScene, source?: PageSnapshot, options?: GenerationOptions): SavedDeck {

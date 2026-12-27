@@ -13,7 +13,11 @@ import {
   createLoadingDatabaseNodeData,
 } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
 
-import { CreatedDatabaseBlock, insertDatabaseBlockWithLoading } from '../loading-database-block';
+import {
+  cancelPendingDatabaseBlocks,
+  CreatedDatabaseBlock,
+  insertDatabaseBlockWithLoading,
+} from '../loading-database-block';
 
 const LOADING = createLoadingDatabaseNodeData('document');
 const DASHBOARD = createDatabaseNodeData({ parentId: 'document', viewIds: ['copy'], databaseId: 'database' });
@@ -106,6 +110,52 @@ const settle = async () => {
 };
 
 describe('a database block put in with a loading block', () => {
+  it('cancels a pending insertion without losing later edits or a different editor’s loading block', async () => {
+    const f = setup();
+    const other = setup();
+
+    try {
+      const pending = f.insert();
+      const otherPending = other.insert();
+
+      f.typeIn(2, ' updated');
+      cancelPendingDatabaseBlocks(f.editor);
+      f.editor.disconnect();
+      f.editor.connect();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below updated']);
+      expect(other.hasLoadingBlock()).toBe(true);
+      f.made();
+      other.made();
+      await Promise.all([pending, otherPending]);
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below updated']);
+      expect(f.discard).toHaveBeenCalledTimes(1);
+      expect(other.editor.children[1].data).toEqual(DASHBOARD);
+      expect(other.discard).not.toHaveBeenCalled();
+    } finally {
+      f.dispose();
+      other.dispose();
+    }
+  });
+
+  it('keeps a dashboard that replaced the pending placeholder before navigation', async () => {
+    const f = setup();
+
+    try {
+      const pending = f.insert();
+      const replacement = createDatabaseNodeData({ parentId: 'document', viewIds: ['other'], databaseId: 'database' });
+
+      Transforms.setNodes(f.editor, { data: replacement }, { at: [1] });
+      f.editor.flushLocalChanges();
+      cancelPendingDatabaseBlocks(f.editor);
+      f.made();
+      await pending;
+      expect(f.editor.children[1].data).toEqual(replacement);
+      expect(f.discard).toHaveBeenCalledTimes(1);
+    } finally {
+      f.dispose();
+    }
+  });
+
   it('shows a loading block at once in the place of an empty block, then its database in that block', async () => {
     const f = setup();
 

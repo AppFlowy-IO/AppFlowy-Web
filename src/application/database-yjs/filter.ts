@@ -9,7 +9,13 @@ import {
   getConditionDateCell,
   getRowConditionSnapshot,
 } from '@/application/database-yjs/condition-value-cache';
-import { CalculationType, FieldType, FilterType, RollupDisplayMode } from '@/application/database-yjs/database.type';
+import {
+  CalculationType,
+  FieldType,
+  FilterType,
+  isAttributionFieldType,
+  RollupDisplayMode,
+} from '@/application/database-yjs/database.type';
 import {
   CheckboxFilter,
   CheckboxFilterCondition,
@@ -45,6 +51,7 @@ import {
   formulaPredicateFieldType,
   formulaResultToDateCell,
   formulaResultToNumberText,
+  savedFormulaPredicateType,
 } from '@/application/database-yjs/formula/filter';
 import type { RollupCellValue } from '@/application/database-yjs/rollup/cache';
 import {
@@ -71,7 +78,10 @@ import { compareTimestampDays, isTimestampInDayRange, isTimestampInSameDay } fro
 export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter, fields?: YDatabaseFields) {
   const fieldId = filter.get(YjsDatabaseKey.field_id);
   const field = fields?.get(fieldId);
-  const fieldType = storedFieldType === FieldType.Formula && field ? formulaPredicateFieldType(field, fields) : storedFieldType;
+  const targetType = filter.get(YjsDatabaseKey.rollup_target_type);
+  const savedType = storedFieldType === FieldType.Formula ? savedFormulaPredicateType(targetType) : undefined;
+  const fieldType =
+    savedType ?? (storedFieldType === FieldType.Formula && field ? formulaPredicateFieldType(field, fields) : storedFieldType);
   const filterType = Number(filter.get(YjsDatabaseKey.filter_type));
   const id = filter.get(YjsDatabaseKey.id);
   const content = filter.get(YjsDatabaseKey.content);
@@ -79,7 +89,6 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
 
   const rollupMetadata =
     fieldType === FieldType.Rollup ? parseRollupFilterMetadata(filter.get(YjsDatabaseKey.rollup_meta)) : undefined;
-  const targetType = filter.get(YjsDatabaseKey.rollup_target_type);
   const rollupTargetFieldType =
     fieldType === FieldType.Rollup && targetType !== undefined ? (Number(targetType) as FieldType) : undefined;
   const value = {
@@ -89,6 +98,7 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
     id,
     content,
     ...(fieldType === FieldType.Rollup ? { rollupMetadata, rollupTargetFieldType } : {}),
+    ...(savedType !== undefined ? { rollupTargetFieldType: savedType } : {}),
   };
 
   const predicateType = fieldType === FieldType.Rollup ? rollupPredicateType(value) : fieldType;
@@ -358,6 +368,36 @@ function hasListFilterContent(content: unknown) {
     .some(Boolean);
 }
 
+/** A rule without its value, or a group that such a rule decides. It matches every row. */
+const MATCHES_ALL = 'matches-all';
+
+type MatchesAll = typeof MATCHES_ALL;
+
+/** What a rule does when it narrows no rows (undefined when it does). Null leaves it out of its group. */
+function getIneffectiveRule(filter: YDatabaseFilter, field?: YDatabaseField, fields?: YDatabaseFields) {
+  const isEffective = field ? isDataFilterEffective(filter, field, fields) : null;
+
+  if (isEffective) return undefined;
+  return isEffective === false ? MATCHES_ALL : null;
+}
+
+/**
+ * The rules of a group that narrow its rows, or null when all of them are left out.
+ * A rule without a value decides an OR group and adds nothing to an AND group.
+ */
+function reduceFilterGroup<T extends object>(
+  type: FilterType.And | FilterType.Or,
+  children: (T | MatchesAll | null)[]
+): T[] | MatchesAll | null {
+  const applied = children.filter((child): child is T | MatchesAll => child !== null);
+  const rules = applied.filter((child): child is T => child !== MATCHES_ALL);
+
+  if (applied.length === 0) return null;
+  if (rules.length === 0 || (type === FilterType.Or && rules.length < applied.length)) return MATCHES_ALL;
+  return rules;
+}
+
+/** Whether a rule narrows rows: false while it misses its value, null when its field has no such rules. */
 function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, fields?: YDatabaseFields) {
   const actualType = Number(field.get(YjsDatabaseKey.type));
   const fieldType =
@@ -366,6 +406,15 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
       : actualType === FieldType.Formula
       ? formulaPredicateFieldType(field, fields)
       : actualType;
+
+  if (actualType === FieldType.Formula) {
+    const savedType = savedFormulaPredicateType(filter.get(YjsDatabaseKey.rollup_target_type));
+
+    // Omit an incompatible rule from both AND and OR groups. Keeping the
+    // original filter intact lets it resume when the result type changes back.
+    if (savedType !== undefined && savedType !== fieldType) return null;
+  }
+
   const condition = Number(filter.get(YjsDatabaseKey.condition));
   const content = filter.get(YjsDatabaseKey.content);
 
@@ -443,14 +492,14 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
     case FieldType.Media:
       return true;
     default:
-      return false;
+      return null;
   }
 }
 
 function getEffectiveFilterSnapshot(
   filterNode: YDatabaseFilter,
   fields: YDatabaseFields
-): EffectiveFilterSnapshot | null {
+): EffectiveFilterSnapshot | MatchesAll | null {
   const node = normalizeFilterNode(filterNode);
 
   if (!node) return null;
@@ -459,17 +508,19 @@ function getEffectiveFilterSnapshot(
   const filterType = Number.isFinite(filterTypeValue) ? filterTypeValue : FilterType.Data;
 
   if (filterType === FilterType.And || filterType === FilterType.Or) {
-    const children = getFilterChildren(node)
-      .map((child) => getEffectiveFilterSnapshot(child, fields))
-      .filter((child): child is EffectiveFilterSnapshot => child !== null);
+    const children = reduceFilterGroup(
+      filterType,
+      getFilterChildren(node).map((child) => getEffectiveFilterSnapshot(child, fields))
+    );
 
-    return children.length > 0 ? { filterType, children } : null;
+    return Array.isArray(children) ? { filterType, children } : children;
   }
 
   const fieldId = node.get(YjsDatabaseKey.field_id);
   const field = fields.get(fieldId);
+  const ineffectiveRule = getIneffectiveRule(node, field, fields);
 
-  if (!field || !isDataFilterEffective(node, field, fields)) return null;
+  if (ineffectiveRule !== undefined) return ineffectiveRule;
 
   return {
     filterType,
@@ -492,7 +543,7 @@ export function getEffectiveFiltersSnapshot(filters?: FilterList, fields?: YData
   return filters
     .toArray()
     .map((filterNode) => getEffectiveFilterSnapshot(filterNode, fields))
-    .filter((snapshot): snapshot is EffectiveFilterSnapshot => snapshot !== null);
+    .filter((snapshot): snapshot is EffectiveFilterSnapshot => snapshot !== null && snapshot !== MATCHES_ALL);
 }
 
 export function hasEffectiveFilters(filters?: FilterList, fields?: YDatabaseFields) {
@@ -736,7 +787,9 @@ function collectFiltersRecursive(
   const persistedRollupTargetFieldType = node.get(YjsDatabaseKey.rollup_target_type);
   let rollupTargetFieldType: FieldType | undefined;
 
-  if (fieldTypeNum === FieldType.Rollup) {
+  if (fieldTypeNum === FieldType.Formula) {
+    rollupTargetFieldType = savedFormulaPredicateType(persistedRollupTargetFieldType);
+  } else if (fieldTypeNum === FieldType.Rollup) {
     rollupTargetFieldType =
       persistedRollupTargetFieldType !== undefined
         ? (Number(persistedRollupTargetFieldType) as FieldType)
@@ -909,7 +962,12 @@ function parseJsonStringArray(value: string, logMessage?: string) {
   }
 }
 
-function personFilterCheckWithParsedIds(userIds: string[], filterIds: string[], condition: number) {
+function personFilterCheckWithParsedIds(
+  userIds: string[],
+  filterIds: string[],
+  condition: number,
+  fieldType = FieldType.Person
+) {
   if (PersonFilterCondition.PersonIsEmpty === condition) {
     return userIds.length === 0;
   }
@@ -921,6 +979,9 @@ function personFilterCheckWithParsedIds(userIds: string[], filterIds: string[], 
   switch (condition) {
     case PersonFilterCondition.PersonContains:
       if (filterIds.length === 0) return true;
+      // Each attribution field has one author. Selected authors are alternatives,
+      // while a Person property can contain every selected person at once.
+      if (isAttributionFieldType(fieldType)) return userIds.some((uid) => filterIds.includes(uid));
       return every(filterIds, (id) => userIds.includes(id));
 
     case PersonFilterCondition.PersonDoesNotContain:
@@ -957,7 +1018,7 @@ export function filterBy(
   let formulaSchema: FormulaFieldSchema[] | undefined;
   const getFormulaSchema = () => (formulaSchema ??= readFormulaSchema(fields));
 
-  const compileFilterPredicate = (filterNode: YDatabaseFilter): ((row: Row) => boolean) | null => {
+  const compileFilterPredicate = (filterNode: YDatabaseFilter): ((row: Row) => boolean) | MatchesAll | null => {
     if (!filterNode || typeof filterNode !== 'object') {
       return null;
     }
@@ -971,11 +1032,9 @@ export function filterBy(
     const filterType = Number(node.get(YjsDatabaseKey.filter_type));
 
     if (filterType === FilterType.And || filterType === FilterType.Or) {
-      const childPredicates = getFilterChildren(node)
-        .map(compileFilterPredicate)
-        .filter((predicate): predicate is (row: Row) => boolean => predicate !== null);
+      const childPredicates = reduceFilterGroup(filterType, getFilterChildren(node).map(compileFilterPredicate));
 
-      if (childPredicates.length === 0) return null;
+      if (!Array.isArray(childPredicates)) return childPredicates;
 
       if (filterType === FilterType.And) {
         return (row: Row) => every(childPredicates, (predicate) => predicate(row));
@@ -986,8 +1045,9 @@ export function filterBy(
 
     const fieldId = node.get(YjsDatabaseKey.field_id);
     const field = fields.get(fieldId);
+    const ineffectiveRule = getIneffectiveRule(node, field, fields);
 
-    if (!field || !isDataFilterEffective(node, field, fields)) return null;
+    if (ineffectiveRule !== undefined) return ineffectiveRule;
 
     const fieldType = Number(field.get(YjsDatabaseKey.type));
     // A formula filters with the vocabulary of its result type.
@@ -1123,7 +1183,7 @@ export function filterBy(
           const uid = canonicalizeUserUid(snapshot.row.get(attribute));
           const userIds = uid === null ? [] : [uid];
 
-          return personFilterCheckWithParsedIds(userIds, personFilterIds ?? [], condition);
+          return personFilterCheckWithParsedIds(userIds, personFilterIds ?? [], condition, fieldType);
         }
 
         default:
@@ -1134,7 +1194,7 @@ export function filterBy(
 
   const conditions = filterArray
     .map(compileFilterPredicate)
-    .filter((predicate): predicate is (row: Row) => boolean => predicate !== null);
+    .filter((predicate): predicate is (row: Row) => boolean => predicate !== null && predicate !== MATCHES_ALL);
 
   if (conditions.length === 0) return rows;
 
@@ -1372,13 +1432,13 @@ export function selectOptionFilterCheck(field: YDatabaseField, data: unknown, co
   return selectOptionFilterCheckWithContext(data, condition, createSelectOptionFilterContext(field, content));
 }
 
-export function personFilterCheck(data: string, content: string, condition: number) {
+export function personFilterCheck(data: string, content: string, condition: number, fieldType = FieldType.Person) {
   const userIds = parseJsonStringArray(data, 'Error parsing person filter data:');
   const filterIds = parseJsonStringArray(content, 'Error parsing person filter data:');
 
   if (!userIds || !filterIds) return false;
 
-  return personFilterCheckWithParsedIds(userIds, filterIds, condition);
+  return personFilterCheckWithParsedIds(userIds, filterIds, condition, fieldType);
 }
 
 // Return the default value for the filter
@@ -1769,7 +1829,7 @@ export function rollupFilterCheck(
         case FieldType.Person:
         case FieldType.CreatedBy:
         case FieldType.LastEditedBy:
-          return personFilterCheck(String(cell.data ?? '[]'), content || '[]', condition);
+          return personFilterCheck(String(cell.data ?? '[]'), content || '[]', condition, type);
         case FieldType.Media:
           return mediaFilterCheck(cell.data, condition);
         default:

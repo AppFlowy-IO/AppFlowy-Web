@@ -23,7 +23,9 @@ export function useColumnsDrag(
   getCards: (columnId: string) => Row[] | undefined,
   fieldId: string | null,
   /** The effective view has a sort (WP09 §1.4). */
-  sorted = false
+  sorted: boolean,
+  // Column reordering uses visible positions. A card can also land in a hidden group.
+  allColumns: GroupColumn[]
 ) {
   const readOnly = useReadOnly();
   const [instanceId] = useState(() => Symbol(`board-dnd-group-${groupId}`));
@@ -102,7 +104,7 @@ export function useColumnsDrag(
       }
 
       const startColumn = stableData.current.find((column) => column.id === startColumnId);
-      const finishColumn = stableData.current.find((column) => column.id === finishColumnId);
+      const finishColumn = allColumns.find((column) => column.id === finishColumnId);
 
       if (!startColumn || !finishColumn) {
         return;
@@ -132,7 +134,7 @@ export function useColumnsDrag(
         finishColumnId,
       });
     },
-    [fieldId, getCards, moveColumnCard, sorted]
+    [allColumns, fieldId, getCards, moveColumnCard, sorted]
   );
 
   const contextValue: BoardDragContextValue = useMemo(() => {
@@ -221,7 +223,7 @@ export function useColumnsDrag(
               const [destinationColumnRecord] = location.current.dropTargets;
               const destinationId = destinationColumnRecord.data.columnId;
 
-              const destinationColumn = columns.find((column) => column.id === destinationId);
+              const destinationColumn = allColumns.find((column) => column.id === destinationId);
 
               if (!destinationColumn) {
                 throw new Error(`Column with id ${destinationId} not found`);
@@ -313,7 +315,7 @@ export function useColumnsDrag(
         canScroll: canRespond,
       })
     );
-  }, [columns, getCards, instanceId, moveCard, readOnly, reorderCard, reorderColumn, sorted]);
+  }, [allColumns, columns, getCards, instanceId, moveCard, readOnly, reorderCard, reorderColumn, sorted]);
 
   return {
     scrollableRef,

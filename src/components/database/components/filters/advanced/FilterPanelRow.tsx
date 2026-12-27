@@ -54,9 +54,9 @@ export function FilterPanelRow({ filter, isFirst, onOperatorChange }: FilterPane
   // place, so a [field]-keyed memo would go stale after in-place field edits.
   const actualType: FieldType | null = field ? (Number(field.get(YjsDatabaseKey.type)) as FieldType) : null;
   const formulaResultType = useFormulaResultType(filter.fieldId);
-  // A formula uses the conditions and value input of its result type.
-  const fieldType: FieldType | null =
-    actualType === FieldType.Formula ? predicateFieldTypeForResult(formulaResultType) : actualType;
+  const resultType = predicateFieldTypeForResult(formulaResultType);
+  const fieldType = actualType === FieldType.Formula ? filter.rollupTargetFieldType ?? resultType : actualType;
+  const paused = actualType === FieldType.Formula && fieldType !== resultType;
 
   const handleRemove = useCallback(() => {
     removeFilter(filter.id);
@@ -141,6 +141,9 @@ export function FilterPanelRow({ filter, isFirst, onOperatorChange }: FilterPane
         <RollupFilterControls filter={filter} />
       ) : (
         <>
+          {paused && (
+            <span className='text-sm text-text-secondary'>{t('grid.formula.filterPaused', { defaultValue: 'Paused' })}</span>
+          )}
           <ConditionSelector
             filter={filter}
             fieldType={fieldType}

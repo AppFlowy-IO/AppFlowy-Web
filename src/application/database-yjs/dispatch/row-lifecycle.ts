@@ -9,12 +9,13 @@
  * imperatively opened database collab.
  */
 
-import { deleteCollabDB } from '@/application/db';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
+import { deleteCollabDB } from '@/application/db';
 import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import { YDatabase, YDoc, YjsDatabaseKey, YSharedRoot } from '@/application/types';
 
-import { executeOperationWithAllViews } from './utils';
+import { executeOperationWithAllViews, withAnchoredViewRepair } from './utils';
 
 interface RowOrderEntry {
   id: string;
@@ -80,36 +81,50 @@ export function removeRowsFromDatabase(
   sharedRoot: YSharedRoot,
   database: YDatabase,
   rowIds: string[],
-  options: { cleanupLocalCollab?: boolean } = {}
+  options: {
+    cleanupLocalCollab?: boolean;
+    operationName?: 'deleteRowDispatch' | 'bulkDeleteRowDispatch';
+    historyGroup?: object;
+  } = {}
 ) {
   if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
 
-  const { cleanupLocalCollab = true } = options;
+  const { cleanupLocalCollab = true, operationName = 'removeRowsFromDatabase', historyGroup } = options;
+  const ids = new Set(rowIds);
 
   executeOperationWithAllViews(
     sharedRoot,
     database,
-    (view) => {
+    withAnchoredViewRepair(database, rowIds, (view) => {
       const rows = view.get(YjsDatabaseKey.row_orders);
 
       if (!rows) {
         throw new Error('Row orders not found');
       }
 
-      rowIds.forEach((rowId) => {
-        const rowArray = rows.toJSON() as RowOrderEntry[];
-        const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
+      // Concurrent moves can leave several placements for one visible row.
+      // Delete matching runs backwards so earlier indices stay valid.
+      const entries = rows.toArray();
 
-        if (sourceIndex !== -1) {
-          rows.delete(sourceIndex);
+      for (let end = entries.length; end > 0; ) {
+        if (!ids.has(entries[end - 1].id)) {
+          end--;
+          continue;
         }
-      });
-    },
-    'removeRowsFromDatabase'
+
+        let start = end - 1;
+
+        while (start > 0 && ids.has(entries[start - 1].id)) start--;
+        rows.delete(start, end - start);
+        end = start;
+      }
+    }),
+    operationName,
+    historyGroup
   );
 
   if (cleanupLocalCollab) {
-    rowIds.forEach((rowId) => {
+    ids.forEach((rowId) => {
       void deleteOutboxByObjectId(rowId);
       void deleteCollabDB(rowId, { destroyDoc: false });
     });
@@ -118,7 +133,8 @@ export function removeRowsFromDatabase(
 
 export function isRowOrderTombstoned(database: YDatabase, viewId: string, rowId: string): boolean {
   const view = database.get(YjsDatabaseKey.views)?.get(viewId);
-  const rowArray = view?.get(YjsDatabaseKey.row_orders)?.toJSON() as RowOrderEntry[] | undefined;
+  // An anchored view takes the flag from the storage view's rows.
+  const rowArray = viewMembershipRowOrders(database, view)?.toJSON() as RowOrderEntry[] | undefined;
 
   return Boolean(rowArray?.find((entry) => entry.id === rowId)?.is_deleted);
 }

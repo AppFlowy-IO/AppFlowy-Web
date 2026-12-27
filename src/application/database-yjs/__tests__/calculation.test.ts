@@ -132,6 +132,29 @@ describe('calculation dispatch tests', () => {
   const baseNumberValues = ['1', '2', '3', '14', '', '5', ''];
   const baseTextValues = ['A', '', 'C', 'DA', 'AE', 'AE', 'CB'];
 
+  it.each([CalculationType.Average, CalculationType.Median, CalculationType.Min, CalculationType.Max])(
+    'waits for numeric cells before computing %s and keeps a real zero',
+    (calculationType) => {
+      const calculate = (cellValues: unknown[]) =>
+        calculateFieldValue({ fieldType: FieldType.Number, calculationType, cellValues });
+
+      expect(calculate([])).toBeNull();
+      expect(calculate(['', null, undefined])).toBeNull();
+      expect(calculate(['', 0])).toBe('0');
+      expect(calculate([null, '20'])).toBe('20');
+    }
+  );
+
+  it('still calculates counts and sums without numeric cells', () => {
+    const calculate = (calculationType: CalculationType) =>
+      calculateFieldValue({ fieldType: FieldType.Number, calculationType, cellValues: [null, ''] });
+
+    expect(calculate(CalculationType.Sum)).toBe('0');
+    expect(calculate(CalculationType.Count)).toBe(2);
+    expect(calculate(CalculationType.CountEmpty)).toBe(2);
+    expect(calculate(CalculationType.CountNonEmpty)).toBe(0);
+  });
+
   it('matches rust grid number calculations', () => {
     expect(
       calculateFieldValue({

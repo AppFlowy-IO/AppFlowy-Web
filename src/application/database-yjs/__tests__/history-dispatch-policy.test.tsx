@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import * as Y from 'yjs';
 
 import { updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
+import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import {
@@ -14,11 +15,13 @@ import {
   useMoveCardDispatch,
   useNewFormQuestionDispatch,
   useNewPropertyDispatch,
+  useNewRowDispatch,
   useSwitchPropertyType,
   useUpdateCellDispatch,
   useUpdateDatabaseLayout,
   useUpdateRelationDatabaseId,
   useUpdateRowMetaDispatch,
+  useUpdateSelectOption,
 } from '@/application/database-yjs/dispatch';
 import { useDeleteGroupColumnDispatch as useDeleteGroupColumnDispatchModule } from '@/application/database-yjs/dispatch/group';
 import { useUpdateRelationTypeOption } from '@/application/database-yjs/dispatch/relation';
@@ -28,6 +31,8 @@ import {
 } from '@/application/database-yjs/dispatch/row';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
+import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
+import { SelectOptionColor } from '@/application/database-yjs/fields/select-option/select_option.type';
 import { FORM_DECIDED_SENTINEL, FORM_INCLUDED, FORM_ORDER } from '@/application/database-yjs/form-questions';
 import {
   createDatabaseHistoryGroup,
@@ -478,6 +483,47 @@ describe('database history production dispatch policies', () => {
     expect(relationHistory.canRedo()).toBe(true);
   });
 
+  it.each([1, 3])('preserves a concurrent tag addition when clearing a field on client %d', (client) => {
+    const fixture = createFixture([[fieldId, createField(fieldId, FieldType.MultiSelect)]]);
+    const local = createRowDoc(rowId, databaseId, {
+      [fieldId]: { fieldType: FieldType.MultiSelect, data: 'x,y' },
+    });
+    const peer = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(local));
+    local.clientID = client;
+    peer.clientID = 2;
+    const history = getOrCreateDatabaseHistoryManager(fixture.databaseDoc);
+
+    history.registerRowDoc(rowId, local);
+    const clear = renderHook(() => useClearCellsWithFieldDispatch(), {
+      wrapper: createWrapper(fixture.databaseDoc, { [rowId]: local }),
+    });
+    const peerFixture = createFixture([[fieldId, createField(fieldId, FieldType.MultiSelect)]]);
+    const add = renderHook(() => useUpdateCellDispatch(rowId, fieldId), {
+      wrapper: createWrapper(peerFixture.databaseDoc, { [rowId]: peer }),
+    });
+    const verify = (expected: string[]) => {
+      Y.applyUpdate(peer, Y.encodeStateAsUpdate(local));
+      Y.applyUpdate(local, Y.encodeStateAsUpdate(peer));
+      for (const doc of [local, peer]) {
+        const row = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+        const cell = row.get(YjsDatabaseKey.cells).get(fieldId);
+
+        expect(cell?.get(YjsDatabaseKey.field_type)).toBe(FieldType.MultiSelect);
+        expect((parseYDatabaseCellToCell(cell).data as string).split(',').sort()).toEqual(expected);
+      }
+    };
+
+    void act(() => clear.result.current(fieldId));
+    void act(() => { void add.result.current('x,y,z'); });
+    verify(['z']);
+    void act(() => history.undo());
+    verify(['x', 'y', 'z']);
+    void act(() => history.redo());
+    verify(['z']);
+  });
+
   it('captures clearing an ordinary field but skips clearing a relation field', () => {
     const ordinary = createFixture([[fieldId, createField(fieldId, FieldType.RichText)]]);
     const ordinaryRow = createRowDoc(rowId, databaseId, {
@@ -554,6 +600,75 @@ describe('database history production dispatch policies', () => {
     expect(getCellData(rowDoc)).toBe('finish');
     expect(fixture.rowOrders.toJSON().map(({ id }) => id)).toEqual([rowId, secondRowId]);
   });
+
+  it('rejects duplicate names and IDs without creating phantom board columns or undo entries', () => {
+    const screen = { id: 'screen', name: 'Screen', color: SelectOptionColor.OptionColor1 };
+    const interview = { ...screen, id: 'interview', name: 'Interview' };
+    const selectField = createSelectField(fieldId, [screen, interview]);
+    const fixture = createFixture([[fieldId, selectField]]);
+    const columns = addSelectGroup(fixture.view, [screen.id, interview.id]);
+    const history = getOrCreateDatabaseHistoryManager(fixture.databaseDoc);
+    const hook = renderHook(() => ({ add: useAddSelectOption(fieldId), update: useUpdateSelectOption(fieldId) }), {
+      wrapper: createWrapper(fixture.databaseDoc),
+    });
+
+    act(() => {
+      hook.result.current.update(interview.id, { name: ' Screen ' });
+      hook.result.current.update(interview.id, { name: '   ' });
+      hook.result.current.add({ ...screen, id: 'duplicate', name: ' Screen' });
+      hook.result.current.add({ ...screen, name: 'New option' });
+      hook.result.current.add({ ...screen, id: 'blank', name: ' ' });
+    });
+
+    expect(parseSelectOptionTypeOptions(selectField).options).toEqual([screen, interview]);
+    expect(columns.toJSON().map(({ id }) => id)).toEqual(['screen', 'interview']);
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('preserves the latest option name and color when editing them independently', () => {
+    const screen = { id: 'screen', name: 'Screen', color: SelectOptionColor.OptionColor1 };
+    const selectField = createSelectField(fieldId, [screen]);
+    const fixture = createFixture([[fieldId, selectField]]);
+    const hook = renderHook(() => useUpdateSelectOption(fieldId), { wrapper: createWrapper(fixture.databaseDoc) });
+
+    act(() => {
+      hook.result.current(screen.id, { name: 'Interview' });
+      hook.result.current(screen.id, { color: SelectOptionColor.OptionColor2 });
+    });
+
+    expect(parseSelectOptionTypeOptions(selectField).options).toEqual([
+      { ...screen, name: 'Interview', color: SelectOptionColor.OptionColor2 },
+    ]);
+  });
+
+  it.each([FieldType.SingleSelect, FieldType.MultiSelect])(
+    'adds choices to an empty type option from the fields API (type %s)',
+    (type) => {
+      const field = createField(fieldId, type);
+      const typeOptions = new Y.Map() as YDatabaseFieldTypeOption;
+      const entry = new Y.Map() as YMapFieldTypeOption;
+
+      typeOptions.set(String(type), entry);
+      field.set(YjsDatabaseKey.type_option, typeOptions);
+      const fixture = createFixture([[fieldId, field]]);
+      const hook = renderHook(() => useAddSelectOption(fieldId), { wrapper: createWrapper(fixture.databaseDoc) });
+      const first = { id: 'a', name: '確認 검토', color: SelectOptionColor.OptionColor1 };
+      const second = { id: 'b', name: '削除用 임시', color: SelectOptionColor.OptionColor2 };
+
+      act(() => {
+        hook.result.current(first);
+        hook.result.current(second);
+      });
+
+      expect(parseSelectOptionTypeOptions(field).options).toEqual([first, second]);
+      const history = getOrCreateDatabaseHistoryManager(fixture.databaseDoc);
+
+      void act(() => history.undo());
+      expect(parseSelectOptionTypeOptions(field).options).toEqual([first]);
+      void act(() => history.redo());
+      expect(parseSelectOptionTypeOptions(field).options).toEqual([first, second]);
+    }
+  );
 
   it('groups select option catalog and board-column creation into one action', () => {
     const selectField = createSelectField(fieldId);
@@ -664,6 +779,36 @@ describe('database history production dispatch policies', () => {
     expect(getSelectOptionIds(selectField)).toEqual(['cell-option']);
     expect(columns.toJSON().map(({ id }) => id)).toEqual(['cell-option']);
     expect(getCellData(rowDoc)).toBe('cell-option');
+  });
+
+  it.each([
+    { canWrite: true, canEditMobileCalendar: true, allowed: true },
+    { canWrite: true, canEditMobileCalendar: false, allowed: false },
+    { canWrite: false, canEditMobileCalendar: true, allowed: false },
+  ])('limits mobile creation to authorized calendar events ($canWrite, $canEditMobileCalendar)', async ({
+    canWrite, canEditMobileCalendar, allowed,
+  }) => {
+    const fixture = createFixture([[fieldId, createField(fieldId, FieldType.DateTime)]]);
+    const createRow = jest.fn().mockResolvedValue(new Y.Doc() as YDoc);
+
+    fixture.view.set(YjsDatabaseKey.layout, DatabaseViewLayout.Calendar);
+    updateCalendarLayoutSetting(fixture.view, { fieldId });
+    const hook = renderHook(() => ({ addEvent: useCreateCalendarEvent(), addRow: useNewRowDispatch() }), {
+      wrapper: createWrapper(fixture.databaseDoc, {}, { createRow, readOnly: true, canWrite, canEditMobileCalendar }),
+    });
+
+    await act(async () => {
+      await expect(hook.result.current.addRow({})).rejects.toThrow('no longer writable');
+      const event = hook.result.current.addEvent({ startTimestamp: '100', includeTime: false });
+
+      if (allowed) await expect(event).resolves.toBeTruthy();
+      else await expect(event).rejects.toThrow('no longer writable');
+    });
+    expect(fixture.rowOrders).toHaveLength(allowed ? 1 : 0);
+    if (allowed) {
+      void act(() => getOrCreateDatabaseHistoryManager(fixture.databaseDoc).undo());
+      expect(fixture.rowOrders).toHaveLength(0);
+    }
   });
 
   it('undoes and redoes first-event calendar setup and row insertion as one action', async () => {

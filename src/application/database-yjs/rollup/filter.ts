@@ -50,7 +50,10 @@ export function rememberRollupTarget(field: YDatabaseField, target: YDatabaseFie
     (_key, value) => (typeof value === 'bigint' ? value.toString() : value)
   );
 
-  if (resolvedTargets.get(field)?.signature === signature) return;
+  const before = resolvedTargets.get(field);
+
+  // A property that was restored looks the same, but it is another object.
+  if (before?.field === target && before.signature === signature) return;
   resolvedTargets.set(field, {
     relationId: option?.relation_field_id,
     targetId: option?.target_field_id,
@@ -65,6 +68,7 @@ export function resolvedRollupTarget(field?: YDatabaseField) {
   const cached = resolvedTargets.get(field);
   const option = parseRollupTypeOption(field);
 
+  if (cached?.field._item?.deleted) return undefined;
   return cached && cached.relationId === option?.relation_field_id && cached.targetId === option?.target_field_id
     ? cached.field
     : undefined;

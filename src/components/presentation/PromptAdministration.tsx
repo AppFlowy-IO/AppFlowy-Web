@@ -16,6 +16,12 @@ import { Action, Notice } from './ui';
 
 import type { ActivePrompts, PromptBundle, PromptReference, PromptTest, PromptVersion } from './admin-client';
 
+/** Maintainers act on the reason code, which the sentence for readers leaves out. */
+function failureText(error: unknown): string {
+  if (error instanceof PresentationAPIError) return `${error.message} (${error.code})`;
+  return error instanceof Error ? error.message : 'Prompt maintenance failed.';
+}
+
 /** Separate maintainer surface; never imported by ordinary generation or presentation UI. */
 export default function PromptAdministration({ workspaceId }: { workspaceId: string }) {
   const [active, setActive] = useState<ActivePrompts>();
@@ -29,10 +35,6 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
   const [pageId, setPageId] = useState('');
   const [task, setTask] = useState<PromptTest['task']>('assess');
   const [execute, setExecute] = useState(false);
-  const [story, setStory] = useState('');
-  const [artifactId, setArtifactId] = useState('');
-  const [artifactVersion, setArtifactVersion] = useState(1);
-  const [sourceRevision, setSourceRevision] = useState('');
   const [result, setResult] = useState('');
   const [notice, setNotice] = useState('');
   const [denied, setDenied] = useState(false);
@@ -68,7 +70,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
         setNotice(
           error instanceof PresentationAPIError && error.status === 403
             ? 'Presentation prompt maintenance requires a server administrator account.'
-            : error.message
+            : failureText(error)
         );
       });
     return () => controller.abort();
@@ -88,7 +90,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
         if (!controller.signal.aborted) setHistory(value);
       })
       .catch((error: Error) => {
-        if (!controller.signal.aborted) setNotice(error.message);
+        if (!controller.signal.aborted) setNotice(failureText(error));
       });
     return () => controller.abort();
   }, [loaded, component]);
@@ -100,7 +102,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
     try {
       await action();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Prompt maintenance failed.');
+      setNotice(failureText(error));
     } finally {
       setBusy(false);
     }
@@ -239,7 +241,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
       <label className='ps-field'>
         Task
         <select value={task} onChange={(event) => setTask(event.target.value as PromptTest['task'])}>
-          {(['assess', 'mindmap', 'slides', 'regenerate_story_plan'] as const).map((value) => (
+          {(['assess', 'mindmap', 'slides'] as const).map((value) => (
             <option key={value}>{value}</option>
           ))}
         </select>
@@ -248,33 +250,8 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
         <input type='checkbox' checked={execute} onChange={(event) => setExecute(event.target.checked)} /> Execute model
         (slides and regeneration require execution)
       </label>
-      {task === 'regenerate_story_plan' && (
-        <>
-          <label className='ps-field'>
-            Artifact ID
-            <input value={artifactId} onChange={(event) => setArtifactId(event.target.value)} />
-          </label>
-          <label className='ps-field'>
-            Expected artifact version
-            <input
-              type='number'
-              min={1}
-              value={artifactVersion}
-              onChange={(event) => setArtifactVersion(Number(event.target.value))}
-            />
-          </label>
-          <label className='ps-field'>
-            Captured source revision
-            <input value={sourceRevision} onChange={(event) => setSourceRevision(event.target.value)} />
-          </label>
-          <label className='ps-field'>
-            Edited story plan JSON
-            <textarea value={story} onChange={(event) => setStory(event.target.value)} />
-          </label>
-        </>
-      )}
       <Action
-        disabled={busy || !pageId || !bundleId || (!execute && (task === 'slides' || task === 'regenerate_story_plan'))}
+        disabled={busy || !pageId || !bundleId || (!execute && task === 'slides')}
         onClick={() =>
           void perform(async () => {
             const value = await testPromptBundle({
@@ -286,18 +263,11 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
                 sources: [{ pageId }],
                 options: serverOptions({
                   audience: '',
-                  slideCount: 8,
-                  slideCountMode: 'auto',
                   instructions: '',
                   includeProperties: true,
                   allowWebSearch: false,
                 }),
               },
-              ...(task === 'regenerate_story_plan' && {
-                artifact: { id: artifactId, version: artifactVersion },
-                storyPlan: JSON.parse(story),
-                sourceRevision,
-              }),
             });
 
             setResult(JSON.stringify(value, null, 2));

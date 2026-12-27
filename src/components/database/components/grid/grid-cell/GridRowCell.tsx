@@ -28,7 +28,7 @@ export function GridRowCell({ rowId, rowKey, fieldId }: GridCellProps) {
   const isReadOnlyCell = readOnly || disableRelationRollupEdit;
   const isRowLoaded = useIsRowLoaded(rowId);
 
-  const { setActiveCell } = useGridInteractionActions();
+  const { setActiveCell, clearActiveCell } = useGridInteractionActions();
 
   const [hovered, setHovered] = useState(false);
 
@@ -80,10 +80,10 @@ export function GridRowCell({ rowId, rowKey, fieldId }: GridCellProps) {
           fieldId,
         });
       } else {
-        setActiveCell(undefined);
+        clearActiveCell(rowKey, fieldId);
       }
     },
-    [disableRelationRollupEdit, fieldId, rowId, rowKey, setActiveCell]
+    [clearActiveCell, disableRelationRollupEdit, fieldId, rowId, rowKey, setActiveCell]
   );
 
   const paddingVertical = useMemo(() => {

@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { BlockType } from '@/application/types';
@@ -158,10 +159,8 @@ export function GoogleDriveBlockMenu({
         <DriveMenuRow
           icon='link'
           onClick={() => {
-            const link = new URL(location.href);
-
-            link.searchParams.set('blockId', node.blockId);
-            void copy(link.href);
+            void copyBlockLink(context.workspaceId, context.viewId, node.blockId);
+            onClose();
           }}
         >
           {t('document.plugins.optionAction.copyLinkToBlock')}

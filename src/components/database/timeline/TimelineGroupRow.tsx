@@ -53,7 +53,7 @@ interface TimelineGroupFooterProps {
 /** Notion's per-group "+ New": creates a row already holding the group's value. */
 export const TimelineGroupFooter = memo(({ group, fieldId, sidebarWidth, showSidebar }: TimelineGroupFooterProps) => {
   const { t } = useTranslation();
-  const createRow = useCreateListGroupRow(fieldId, group.id, true);
+  const createRow = useCreateListGroupRow(fieldId, group.id);
 
   return (
     <div className='flex h-full w-full'>

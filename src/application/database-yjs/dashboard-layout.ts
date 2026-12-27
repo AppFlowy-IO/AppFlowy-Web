@@ -168,7 +168,9 @@ function storedWidgetId(widget: { id?: unknown }, rowIndex: number, index: numbe
 }
 
 /** A stored widget every client reads: an object with a view and a database. */
-function isStoredWidget(value: unknown): value is Record<string, unknown> {
+export function isStoredWidget(
+  value: unknown
+): value is Record<string, unknown> & { id?: unknown; view_id: string; database_id: string } {
   return isPlainRecord(value) && Boolean(nonEmptyString(value.view_id)) && Boolean(nonEmptyString(value.database_id));
 }
 
@@ -191,8 +193,8 @@ function parseStoredRows(raw: unknown[]): DashboardRow[] {
       if (!isStoredWidget(widget)) return;
       widgets.push({
         id: storedWidgetId(widget, rowIndex, index),
-        viewId: widget.view_id as string,
-        databaseId: widget.database_id as string,
+        viewId: widget.view_id,
+        databaseId: widget.database_id,
         width: clampInteger(widget.width, 1, DASHBOARD_GRID_COLUMNS, 0),
       });
     });
@@ -237,6 +239,22 @@ export function readStoredDashboardWidgets(database: YDatabase | undefined, view
   );
 
   return Array.isArray(raw) ? parseStoredRows(raw).flatMap((row) => row.widgets) : [];
+}
+
+/** A dashboard of this database (but `exceptId`) with a widget that shows the view, hidden widgets included. */
+export function findDashboardShowing(
+  database: YDatabase | undefined,
+  viewId: string,
+  exceptId?: string
+): string | undefined {
+  return Array.from(database?.get(YjsDatabaseKey.views)?.keys() ?? []).find(
+    (id) => id !== exceptId && readStoredDashboardWidgets(database, id).some((widget) => widget.viewId === viewId)
+  );
+}
+
+/** Whether any dashboard of this database (but `exceptId`) shows the view. */
+export function isShownByDashboard(database: YDatabase | undefined, viewId: string, exceptId?: string): boolean {
+  return findDashboardShowing(database, viewId, exceptId) !== undefined;
 }
 
 export function readDashboardLayoutSetting(database: YDatabase | undefined, viewId: string): DashboardLayoutSetting {

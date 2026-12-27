@@ -96,6 +96,8 @@ export interface TemplateRowGraphInput {
   positionViewIds: string[];
   rowDoc: Y.Doc;
   isTemplateSource?: boolean;
+  /** Only Apply uses the rewritten, detached body and partitions the child graphs by ownership. */
+  existingPage?: { source: Y.Doc; rowOwners: Map<string, string> };
   template: DatabaseRowTemplate;
   documentState: Uint8Array;
   signal: AbortSignal;

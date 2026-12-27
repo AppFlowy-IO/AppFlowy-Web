@@ -65,7 +65,10 @@
   "chart.emptyState.title": "Nincs megjeleníthető adat",
   "chart.emptyValue": "Üres",
   "chart.groupBy": "Csoportosítás",
-  "chart.groups.count": "{count} csoport",
+  "chart.groups.count": {
+    "one": "{count} csoport",
+    "other": "{count} csoport"
+  },
   "chart.groups.hideAll": "Összes elrejtése",
   "chart.groups.hideGroup": "Csoport elrejtése",
   "chart.groups.noGroups": "Nincsenek csoportok",

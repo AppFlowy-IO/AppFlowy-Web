@@ -1,6 +1,13 @@
+import i18next from 'i18next';
+
 import { Role } from '@/application/types';
 
-import { aiMapUpgradeMessage, presentationAIAccessReason, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage } from '../presentation-policy';
+import {
+  aiMapUpgradeMessage, presentationAIAccessReason, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage,
+  templateUploadHint, templateUploadSizeMessage,
+} from '../presentation-policy';
+
+import { MARKED_LANGUAGE } from './marked-language';
 
 import type { PresentationStatus } from '../server-contract';
 
@@ -29,10 +36,24 @@ test.each([
   expect(presentationUpgradeRequired({ status, details: { upgradeRequired } })).toBe(expected);
 });
 
-test('known slide limits offer a smaller count and do not confuse deck count with slide allowance', () => {
-  expect(slideCountLimitMessage(8, free)).toMatch(/4 slides remaining.*Auto or a smaller/);
-  expect(slideCountLimitMessage(4, free)).toBeUndefined();
-  expect(slideCountLimitMessage(0, { remainingSlides: 0, maxSlides: 0 })).toMatch(/Saved presentations/);
+test('only an exhausted slide allowance prevents automatic generation', () => {
+  expect(slideAllowanceMessage(free.remainingSlides)).toBeUndefined();
+  expect(slideAllowanceMessage(undefined)).toBeUndefined();
+  expect(slideAllowanceMessage(0)).toMatch(/Saved presentations/);
+});
+
+test('messages about the plan and access have their texts from the locale files', async () => {
+  await i18next.changeLanguage(MARKED_LANGUAGE);
+  const messages = [
+    slideAllowanceMessage(0),
+    ...[5, 50].map((megabytes) => templateUploadSizeMessage(megabytes * 1024 * 1024)),
+    ...[null, 50 * 1024 * 1024].map(templateUploadHint),
+    presentationAIAccessReason({ role: Role.Guest, canWrite: true, permissionsLoaded: true }),
+    presentationAIAccessReason({ role: Role.Member, canWrite: false, permissionsLoaded: true }),
+  ];
+
+  await i18next.changeLanguage('en');
+  expect(messages.filter((message) => !/^«.*»$/.test(message ?? ''))).toEqual([]);
 });
 
 test('only authoritative exhausted AI usage offers an upgrade', () => {

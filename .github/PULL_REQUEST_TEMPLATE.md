@@ -23,5 +23,6 @@ Before marking your pull request as ready for review, ensure the following check
 - [ ] I've added or updated tests to validate the changes introduced for AppFlowy Web.
 
 #### **Feature-Specific**
+- [ ] For database row templates, I checked `docs/database-row-template-parity.md`, recorded two-way tests and linked the Premium PR or explained why none is needed.
 - [ ] For feature additions, I've added a preview (video, screenshot, or demo) in the "Feature Preview" section.
 - [ ] I've verified that this feature integrates seamlessly with existing functionality.

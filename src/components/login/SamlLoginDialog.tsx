@@ -1,11 +1,12 @@
-import { getErrorMessage } from '@/utils/errors';
 import { useCallback, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AuthService } from '@/application/services/domains';
 import { NormalModal } from '@/components/_shared/modal';
 import { MODAL_CLASSES } from '@/components/app/workspaces/modal-props';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { getErrorMessage } from '@/utils/errors';
 
 // Email validation regex - checks for valid email format
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -19,7 +20,7 @@ const ERROR_ID = 'saml-login-error';
 interface SamlLoginDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (domain: string) => Promise<void>;
+  onSubmit: (domain: string, providerId?: string) => Promise<void>;
 }
 
 function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps) {
@@ -27,10 +28,15 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [choices, setChoices] = useState<AuthService.SamlLoginProvider[]>([]);
+  const [providerId, setProviderId] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
 
   const reset = useCallback(() => {
     setEmail('');
+    setChoices([]);
+    setProviderId('');
     setError(null);
     setLoading(false);
     submittingRef.current = false;
@@ -65,7 +71,7 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
   const handleSubmit = useCallback(async () => {
     // NormalModal fires `onOk` on Enter regardless of the button's disabled
     // state, so the guard has to live here rather than on the button alone.
-    if (submittingRef.current) return;
+    if (submittingRef.current || (choices.length && !providerId)) return;
 
     const validationError = validateEmail(email);
 
@@ -74,15 +80,29 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
       return;
     }
 
-    // Extract domain from email
-    const domain = email.split('@')[1];
+    const domain = email.split('@')[1].toLowerCase();
 
     submittingRef.current = true;
     setLoading(true);
     setError(null);
 
     try {
-      await onSubmit(domain);
+      if (providerId) {
+        await onSubmit(domain, providerId);
+      } else {
+        const { providers, requiredProvider } = await AuthService.getSamlLoginOptions(domain);
+
+        if (!inputRef.current) return;
+
+        if (!requiredProvider && providers.length > 1) {
+          setChoices(providers);
+          submittingRef.current = false;
+          setLoading(false);
+          return;
+        }
+
+        await onSubmit(domain, (requiredProvider ?? providers[0])?.id);
+      }
       // Success redirects to the identity provider. `loading` is deliberately
       // left set so the form stays disabled for the unload window, otherwise a
       // second Enter starts another authorize round-trip.
@@ -93,7 +113,7 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
       submittingRef.current = false;
       setLoading(false);
     }
-  }, [email, validateEmail, onSubmit, t]);
+  }, [choices.length, email, providerId, validateEmail, onSubmit, t]);
 
   const handleOk = useCallback(() => {
     void handleSubmit();
@@ -101,6 +121,8 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
 
   const handleEmailChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     setEmail(e.target.value);
+    setChoices([]);
+    setProviderId('');
     setError(null);
   }, []);
 
@@ -123,7 +145,7 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
       closable={!loading}
       okText={t('web.continueWithSso')}
       okLoading={loading}
-      okButtonProps={{ disabled: !email.trim() || loading }}
+      okButtonProps={{ disabled: !email.trim() || loading || (choices.length > 0 && !providerId) }}
       cancelButtonProps={{ disabled: loading }}
       title={title}
       classes={MODAL_CLASSES}
@@ -139,6 +161,7 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
           <Label htmlFor='saml-email'>{t('signIn.emailHint')}</Label>
           <Input
             id='saml-email'
+            ref={inputRef}
             type='email'
             autoFocus
             size='md'
@@ -153,6 +176,29 @@ function SamlLoginDialog({ open, onOpenChange, onSubmit }: SamlLoginDialogProps)
             onChange={handleEmailChange}
           />
         </div>
+
+        {choices.length > 0 && (
+          <fieldset className='flex flex-col gap-2' disabled={loading}>
+            <legend className='mb-2 text-sm font-medium' aria-live='polite'>
+              {t('web.chooseSsoProvider')}
+            </legend>
+            {choices.map(({ id, label }) => (
+              <label key={id} className='flex cursor-pointer items-center gap-2 text-sm'>
+                <input
+                  name='saml-provider'
+                  type='radio'
+                  value={id}
+                  checked={providerId === id}
+                  onChange={() => {
+                    setProviderId(id);
+                    setError(null);
+                  }}
+                />
+                <span className='min-w-0 break-words'>{label}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
 
         {error && (
           <div id={ERROR_ID} className='help-text text-xs text-text-error' role='alert'>

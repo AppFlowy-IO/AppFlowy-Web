@@ -56,6 +56,35 @@ describe('useViewActionPermissions permission cache', () => {
     clearObjectPermissionCache();
   });
 
+  it('fails closed and retries an interrupted permission request on reconnect', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      mockGetObjectPermission.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce(databasePermission('db'));
+      const { result } = renderWidgetPermission('grid', 'db');
+
+      await waitFor(() => expect(result.current.retryPermission).toBeDefined());
+      expect(result.current.canRead).toBe(false);
+      act(() => { window.dispatchEvent(new Event('online')); });
+      await waitFor(() => expect(result.current.canRead).toBe(true));
+      expect(result.current.retryPermission).toBeUndefined();
+      expect(mockGetObjectPermission).toHaveBeenCalledTimes(2);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('does not re-probe a denied database on reconnect', async () => {
+    mockGetObjectPermission.mockResolvedValueOnce(databasePermission('db', { can_read: false }));
+    const { result } = renderWidgetPermission('grid', 'db');
+
+    await waitFor(() => expect(result.current.hasLoadedViewActionPermissions).toBe(true));
+    expect(result.current.canRead).toBe(false);
+    expect(result.current.retryPermission).toBeUndefined();
+    act(() => { window.dispatchEvent(new Event('online')); });
+    expect(mockGetObjectPermission).toHaveBeenCalledTimes(1);
+  });
+
   afterEach(() => {
     jest.useRealTimers();
   });

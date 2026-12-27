@@ -217,7 +217,7 @@ describe('workspace search', () => {
   it('submits the current query and clears submission on editing, workspace changes, and reopening', async () => {
     const { rerender } = render(<Search />);
 
-    fireEvent.click(screen.getByText('button.search'));
+    fireEvent.click(screen.getByRole('button', { name: 'search.sidebarSearchIcon' }));
     const input = screen.getByRole('textbox');
     const submitButton = screen.getByRole('button', { name: 'button.search' });
 

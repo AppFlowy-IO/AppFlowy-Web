@@ -45,6 +45,7 @@ export function HoverControls () {
       <div
         ref={ref}
         data-testid={'hover-controls'}
+        data-hovered-block-id={hoveredBlockId ?? undefined}
         contentEditable={false}
         // Prevent the toolbar from being selected
         onMouseDown={(e) => {

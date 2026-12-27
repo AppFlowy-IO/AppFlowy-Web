@@ -15,8 +15,6 @@ import { useOptionDragContext } from '@/components/database/components/property/
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-
-
 export enum DragState {
   IDLE = 'idle',
   DRAGGING = 'dragging',
@@ -130,10 +128,9 @@ function Option({
             setOpen(true);
           }
         }}
-        onMouseEnter={() => {
-          if (onHover) {
-            onHover(option.id);
-          }
+        // Scrolling under a stationary pointer also fires mouseenter.
+        onMouseMove={() => {
+          if (!isHovered) onHover?.(option.id);
         }}
         className={cn(
           'relative',
@@ -141,7 +138,7 @@ function Option({
           open && 'bg-fill-content-hover',
           'relative flex min-h-[32px] cursor-pointer items-center gap-[10px] rounded-300 px-2 py-1',
           'outline-hidden select-none text-sm text-text-primary',
-          'hover:bg-fill-content-hover hover:text-text-primary',
+          !onHover && 'hover:bg-fill-content-hover hover:text-text-primary',
           isHovered && 'bg-fill-content-hover text-text-primary'
         )}
       >

@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { AuthService } from '@/application/services/domains';
 import { buildLoginUrl } from '@/application/session/sign_in';
 import { LOGIN_ACTION } from '@/components/login/const';
+import { LoginStep } from '@/components/login/LoginStep';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
@@ -49,39 +50,30 @@ export function ForgotPassword({ redirectTo, email: initialEmail }: { redirectTo
   };
 
   return (
-    <div className={'flex w-[320px] flex-col items-center justify-center gap-5 text-text-primary'}>
-      <div
-        onClick={() => {
-          window.location.href = '/';
-        }}
-        className={'flex cursor-pointer'}
-      >
-        <Logo className={'h-10 w-10'} />
-      </div>
-      <div className={'text-xl font-semibold text-text-primary'}>{t('resetPassword.title')}</div>
+    <LoginStep title={t('resetPassword.title')}>
       <div className={'flex w-full items-center justify-center gap-1.5 text-center text-sm'}>
         {t('resetPassword.description')}
       </div>
-      <div className={'flex w-full flex-col gap-2'}>
-        <div className={'flex flex-col gap-1'}>
-          <Input
-            autoFocus
-            size={'md'}
-            className={'w-full'}
-            onChange={(e) => {
-              setEmail(e.target.value);
-            }}
-            value={email}
-            placeholder={t('resetPassword.placeholder')}
-            type='email'
-            disabled={loading}
-            onKeyDown={(e) => {
-              if (createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
-                void handleSubmit(e);
-              }
-            }}
-          />
-        </div>
+      <div className='flex w-full flex-col gap-1'>
+        <Label htmlFor='reset-email'>{t('signIn.emailHint')}</Label>
+        <Input
+          id='reset-email'
+          autoFocus
+          size={'md'}
+          className={'w-full'}
+          onChange={(e) => {
+            setEmail(e.target.value);
+          }}
+          value={email}
+          placeholder={t('resetPassword.placeholder')}
+          type='email'
+          disabled={loading}
+          onKeyDown={(e) => {
+            if (createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
+              void handleSubmit(e);
+            }
+          }}
+        />
       </div>
       <Button
         data-testid='forgot-password-submit-button'
@@ -103,6 +95,6 @@ export function ForgotPassword({ redirectTo, email: initialEmail }: { redirectTo
       >
         {t('backToLogin')}
       </Button>
-    </div>
+    </LoginStep>
   );
 }

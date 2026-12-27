@@ -65,7 +65,10 @@
   "chart.emptyState.title": "Keine Daten zum Anzeigen",
   "chart.emptyValue": "Leer",
   "chart.groupBy": "Gruppieren nach",
-  "chart.groups.count": "{count} Gruppen",
+  "chart.groups.count": {
+    "one": "{count} Gruppe",
+    "other": "{count} Gruppen"
+  },
   "chart.groups.hideAll": "Alle ausblenden",
   "chart.groups.hideGroup": "Gruppe ausblenden",
   "chart.groups.noGroups": "Keine Gruppen",

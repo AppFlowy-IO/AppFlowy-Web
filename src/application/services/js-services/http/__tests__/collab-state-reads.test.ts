@@ -4,7 +4,7 @@ import { AtomicCreationOwner } from '@/application/atomic-creation/owner';
 import { getAxios } from '@/application/services/js-services/http/core';
 import { Types } from '@/application/types';
 
-import { readCollabStates } from '../collab-api';
+import { getPageCollab, getPageRestoreReason, readCollabStates } from '../collab-api';
 
 jest.mock('@/application/services/js-services/http/core', () => ({
   getAxios: jest.fn(),
@@ -32,6 +32,37 @@ function fixture() {
 }
 
 beforeEach(() => jest.resetAllMocks());
+
+test.each([
+  { wire: { collab_version: 'current-version' }, expected: { collabVersion: 'current-version' } },
+  { wire: {}, expected: {} },
+  { wire: { collab_version: null }, expected: {} },
+])('reads a page snapshot with optional version metadata $wire', async ({ wire, expected }) => {
+  const data = { encoded_collab: [0, 0], row_data: {}, owner: { uid: 1 }, last_editor: { uid: 2 }, ...wire };
+  const get = jest.fn(async () => ({ data: { data: { view: {}, data } } }));
+  const { signal } = new AbortController();
+
+  jest.mocked(getAxios).mockReturnValue({ get } as never);
+  const result = await getPageCollab('workspace', 'page', signal);
+
+  expect(get).toHaveBeenCalledWith('/api/workspace/workspace/page-view/page', { signal });
+  expect(result).toStrictEqual({
+    data: new Uint8Array([0, 0]), rows: {}, owner: data.owner, lastEditor: data.last_editor, ...expected,
+  });
+});
+
+test.each(['repair', 'history', 'future value'])('reads a fresh, bounded page restore reason for %s', async (reason) => {
+  const get = jest.fn(async () => ({ data: { data: { reason } } }));
+  const { signal } = new AbortController();
+
+  jest.mocked(getAxios).mockReturnValue({ get } as never);
+  const result = await getPageRestoreReason('workspace', 'object', 'version', signal);
+
+  expect(get).toHaveBeenCalledWith('/api/workspace/workspace/collab/object/restore-reason/version', expect.objectContaining({
+    signal, timeout: 2000, skipResponseCache: true, skipTransportRetry: true, skipAuthRefresh: true,
+  }));
+  expect(result).toBe(reason === 'future value' ? 'unknown' : reason);
+});
 
 test.each([0, 1])('reads encoding %s through GET without a sync upload and preserves source evidence', async (version) => {
   const f = fixture();

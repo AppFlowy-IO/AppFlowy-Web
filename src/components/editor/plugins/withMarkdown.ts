@@ -30,11 +30,18 @@ export const withMarkdown = (editor: ReactEditor) => {
       return;
     }
 
-    if (allTriggerChars.has(text) && applyMarkdown(editor as ReactEditor & YjsEditor, text)) {
+    // A pair can arrive in a single beforeinput event. Check its final
+    // character against the same rules as separate keystrokes.
+    const paired = !options?.at && (text === '**' || text === '__' || text === '~~');
+    const trigger = paired ? text[1] : text;
+
+    if (paired) insertText(text[0], options);
+
+    if (allTriggerChars.has(trigger) && applyMarkdown(editor as ReactEditor & YjsEditor, trigger)) {
       return;
     }
 
-    insertText(text, options);
+    insertText(trigger, options);
   };
 
   return editor;

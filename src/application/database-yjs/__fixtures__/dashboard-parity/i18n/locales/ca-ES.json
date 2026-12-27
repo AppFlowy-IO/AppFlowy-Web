@@ -65,7 +65,11 @@
   "chart.emptyState.title": "No hi ha dades per mostrar",
   "chart.emptyValue": "Buit",
   "chart.groupBy": "Agrupa per",
-  "chart.groups.count": "{count} grups",
+  "chart.groups.count": {
+    "one": "{count} grup",
+    "many": "{count} grups",
+    "other": "{count} grups"
+  },
   "chart.groups.hideAll": "Amaga-ho tot",
   "chart.groups.hideGroup": "Amaga el grup",
   "chart.groups.noGroups": "Cap grup",

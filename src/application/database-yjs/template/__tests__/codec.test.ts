@@ -167,7 +167,6 @@ describe('database row template codec', () => {
   });
 
   it('uses stable fallbacks for optional legacy metadata', () => {
-    const before = Date.now();
     const parsed = parseDatabaseRowTemplates(
       JSON.stringify([{ template_id: 'legacy-minimum', name: 'Legacy minimum', doc_view_id: 'document-id' }])
     )[0];
@@ -176,7 +175,7 @@ describe('database row template codec', () => {
     expect(parsed.isDocumentEmpty).toBe(true);
     expect(parsed.embeddedDatabases).toEqual([]);
     expect(parsed.defaultCells).toEqual({});
-    expect(parsed.createdAtMs).toBeGreaterThanOrEqual(before);
+    expect(parsed.createdAtMs).toBe(0);
     expect(parsed.updatedAtMs).toBe(parsed.createdAtMs);
   });
 

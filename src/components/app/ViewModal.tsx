@@ -434,6 +434,8 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
     if (!effectiveViewId) return false;
     return getViewCanWriteStatus(effectiveViewId, outline, resolvedView, objectPermission);
   }, [effectiveViewId, objectPermission, outline, resolvedView]);
+  const canEditMobileCalendar =
+    isReadOnly && !!effectiveViewId && canWrite && !getViewReadOnlyStatus(effectiveViewId, outline, resolvedView, objectPermission, 'calendar');
   const canShare = objectPermission.can_share;
 
   const View = useMemo(() => {
@@ -471,6 +473,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
         readOnly={!canReadEffectiveView || isReadOnly}
         canComment={canReadEffectiveView && canComment}
         canWrite={canReadEffectiveView && canWrite}
+        canEditMobileCalendar={canReadEffectiveView && canEditMobileCalendar}
         canShare={canReadEffectiveView && canShare}
         viewMeta={viewMeta}
         navigateToView={toView}
@@ -524,6 +527,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
     requestInstance,
     workspaceId,
     isReadOnly,
+    canEditMobileCalendar,
     canComment,
     canWrite,
     canShare,
@@ -602,7 +606,6 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       onClose={handleClose}
       fullWidth={true}
       keepMounted={false}
-      disableAutoFocus={true}
       // Comment controls use viewport coordinates and therefore portal to the
       // body. Relax focus enforcement only while an external comment surface
       // needs focus; otherwise the modal keeps its normal focus boundary.

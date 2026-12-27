@@ -31,12 +31,27 @@ async function insertCode(page: Page, text = '', mermaid = false) {
   await expect(block(page)).toHaveCount(1);
   if (text) await page.keyboard.insertText(text);
 }
+
+async function openSixDotMenu(target: Locator) {
+  const controls = target.page().getByTestId('hover-controls');
+
+  // After reload, the code can render before EditorOverlay listens for mouse movement.
+  await expect(controls).toBeAttached();
+  await target.hover();
+  await expect(controls).toHaveCSS('pointer-events', 'auto');
+  await controls.getByTestId('drag-block').click();
+}
+
 async function menu(page: Page, sixDot = false) {
   const target = block(page).first();
 
-  await target.hover();
-  if (sixDot) await page.getByTestId('drag-block').click();
-  else await target.getByTestId('code-block-options').click();
+  if (sixDot) {
+    await openSixDotMenu(target);
+  } else {
+    await target.hover();
+    await target.getByTestId('code-block-options').click();
+  }
+
   return page.getByTestId('code-block-menu');
 }
 async function language(page: Page, value: string) {
@@ -614,7 +629,9 @@ for (const entry of ['floating', 'six-dot', 'expanded'] as const) {
 
 async function replaceCode(page: Page, text: string) {
   // The center of a multiline pre can be blank space outside a text leaf.
-  await source(page).first().click({ position: { x: 4, y: 10 } });
+  await source(page)
+    .first()
+    .click({ position: { x: 4, y: 10 } });
   // Slate throttles native selectionchange; wait until the click's selection
   // reaches the model so Select All targets code instead of the whole document.
   await expect(snapshot(page)).toHaveAttribute('data-selection-in-code', 'true');
@@ -868,8 +885,13 @@ test('wrap toggles long lines, grows vertically, and preserves long reverse sele
   await insertCode(page, text);
   expect(await source(page).evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
   expect(await source(page).evaluate((node) => node.clientHeight)).toBeGreaterThan(1300);
-  await (await menu(page)).getByRole('menuitemcheckbox', { name: 'Wrap code' }).click();
-  await page.keyboard.press('Escape');
+  const options = await menu(page);
+  const wrap = options.getByRole('menuitemcheckbox', { name: 'Wrap code' });
+
+  await wrap.click();
+  await expect(wrap).toHaveAttribute('aria-checked', 'true');
+  await wrap.press('Escape');
+  await expect(options).toBeHidden();
   await expect(source(page)).toHaveCSS('white-space', 'pre-wrap');
   expect(await source(page).evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await source(page).click();
@@ -926,10 +948,7 @@ test('turn text into code, undo and redo preserve its content and identity (#814
   });
   const original = JSON.parse((await snapshot(page).textContent()) ?? '[]')[0];
 
-  // The editor connects before its lazy overlay installs hover listeners.
-  await expect(page.getByTestId('hover-controls')).toBeAttached();
-  await editor(page).getByText(text, { exact: true }).hover();
-  await page.getByTestId('drag-block').click();
+  await openSixDotMenu(editor(page).getByText(text, { exact: true }));
   await page.getByRole('button', { name: 'Turn into', exact: true }).click();
   await page.getByTestId('turn-into-menu').getByRole('button', { name: 'Code Block', exact: true }).click();
   await expect(source(page)).toHaveText(text);

@@ -4,6 +4,7 @@ import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType, ImageType, ImageBlockData } from '@/application/types';
 import { ImageBlockNode } from '@/components/editor/editor.type';
 import { FileHandler } from '@/utils/file';
+import { checkImage } from '@/utils/image';
 import { createPendingUploadId } from '@/utils/pending-upload';
 
 import { imageUploadLimitCode, isImageUploadLimit, isSupportedImage } from './image-data';
@@ -20,6 +21,53 @@ export function writableImage(editor: YjsEditor, blockId: string) {
     !editor.isElementReadOnly(node)
     ? (node as ImageBlockNode)
     : undefined;
+}
+
+export async function embedImageUrl(
+  editor: YjsEditor,
+  blockId: string,
+  url: string,
+  source: 'network' | 'unsplash',
+  signal?: AbortSignal
+) {
+  const original = writableImage(editor, blockId);
+
+  if (!original || signal?.aborted || isImageUploading(editor, blockId)) return 'stale';
+
+  // A syntactically valid link can point to an HTML page. Keep an existing image (including
+  // a pending local upload) until the replacement is readable and we still own the target.
+  if (original.data.url || original.data.retry_local_url || original.data.pending_upload_id) {
+    const initial = imageUploadSource(original.data);
+    const ownership = watchImageUploadSource(editor, blockId);
+
+    try {
+      const result = await checkImage(url, { signal }).catch(() => undefined);
+
+      if (result?.validatedUrl?.startsWith('blob:') && result.validatedUrl !== url) {
+        URL.revokeObjectURL(result.validatedUrl);
+      }
+
+      const live = writableImage(editor, blockId);
+
+      if (signal?.aborted || !ownership.valid() || !live || imageUploadSource(live.data) !== initial) return 'stale';
+      if (!result?.ok) return 'invalid';
+    } finally {
+      ownership.dispose();
+    }
+  }
+
+  CustomEditor.setBlockData(editor, blockId, {
+    url,
+    source,
+    name: '',
+    image_type: ImageType.External,
+    retry_local_url: '',
+    pending_upload_id: '',
+    upload_error: false,
+    upload_error_code: null,
+  });
+
+  return 'saved';
 }
 
 type Upload = (file: File) => Promise<string | undefined>;

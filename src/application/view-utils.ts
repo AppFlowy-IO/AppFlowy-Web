@@ -13,7 +13,20 @@
  */
 
 import { readDashboardOwner } from './database-yjs/dashboard-owned-views';
-import { View, ViewLayout } from './types';
+import { type LoadViewMeta, View, ViewLayout } from './types';
+
+/** The toolbar and template editor use the owning database name before its tab name. */
+export async function loadDatabaseDisplayView(viewId: string, loadViewMeta: LoadViewMeta) {
+  const current = await loadViewMeta(viewId);
+
+  if (current?.parent_view_id && !isDatabaseContainer(current)) {
+    const parent = await loadViewMeta(current.parent_view_id);
+
+    if (isDatabaseContainer(parent)) return parent;
+  }
+
+  return current;
+}
 
 /**
  * Check whether a view represents a space.
@@ -50,6 +63,13 @@ export function isDatabaseLayout(layout: ViewLayout): boolean {
   );
 }
 
+type ViewTree = { layout: ViewLayout; children?: ViewTree[]; child_views?: ViewTree[] | null };
+
+/** Both a workspace subtree and a published template can contain nested databases. */
+export function containsDatabaseView(view: ViewTree | null | undefined): boolean {
+  return Boolean(view && (isDatabaseLayout(view.layout) || (view.children ?? view.child_views)?.some(containsDatabaseView)));
+}
+
 /**
  * Check if a view is marked as embedded in its extra.
  *
@@ -74,6 +94,11 @@ export function getDashboardOwner(view: View | null | undefined): string | null 
  */
 export function isDashboardOwnedView(view: View | null | undefined): boolean {
   return getDashboardOwner(view) !== null;
+}
+
+/** The children of a view that a list of pages shows. */
+export function getListedChildren(view: View | null | undefined): View[] {
+  return view?.children?.filter((child) => !isDashboardOwnedView(child)) ?? [];
 }
 
 /**
@@ -152,11 +177,10 @@ export function isReferencedDatabaseView(view: View | null | undefined, parentVi
  * @returns The first child view or undefined if none exists
  */
 export function getFirstChildView(view: View | null | undefined): View | undefined {
-  if (isDatabaseContainer(view) && view?.children && view.children.length > 0) {
-    return view.children[0];
-  }
+  if (!isDatabaseContainer(view)) return undefined;
 
-  return undefined;
+  // A view that belongs to a dashboard comes first when the tabs before it are deleted.
+  return getListedChildren(view)[0] ?? view?.children?.[0];
 }
 
 /**

@@ -15,6 +15,7 @@ import { createDashboardUiValue, createWidgetActions, createWidgetContextValue }
 let mockLayout: DatabaseViewLayout | null = DatabaseViewLayout.Grid;
 let mockFilters: { id: string }[] = [];
 let mockSorts: { id: string; fieldId: string }[] = [];
+let mockReadOnly = false;
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -28,8 +29,8 @@ jest.mock('@/application/database-yjs', () => ({
   ...jest.requireActual('@/application/database-yjs/database.type'),
   useDatabaseContext: () => ({ databaseDoc: mockWidgetDoc }),
   useDatabaseViewLayout: () => mockLayout,
-  useReadOnly: () => false,
-  useConditionsReadOnly: () => false,
+  useReadOnly: () => mockReadOnly,
+  useConditionsReadOnly: () => mockReadOnly,
   useFiltersSelector: () => mockFilters,
   useSortsSelector: () => mockSorts,
   useFieldSelector: (fieldId: string) => ({
@@ -174,6 +175,7 @@ beforeEach(() => {
   mockLayout = DatabaseViewLayout.Grid;
   mockFilters = [];
   mockSorts = [];
+  mockReadOnly = false;
   actions = createWidgetActions();
   renameWidgetView = jest.fn().mockResolvedValue(true);
   flow = createAddWidgetFlowStore(() => undefined);
@@ -414,6 +416,22 @@ describe('WidgetSettingsHost', () => {
     const host = await openHost();
 
     expect(rowIds(host)).toEqual(['dashboard-widget-settings-source']);
+  });
+
+  it.each([
+    ['table', DatabaseViewLayout.Grid],
+    ['calendar', DatabaseViewLayout.Calendar],
+    ['gallery', DatabaseViewLayout.Gallery],
+  ])('offers only another source for a %s whose database can only be read', async (_name, layout) => {
+    mockReadOnly = true;
+    mockLayout = layout;
+    render(<Harness />);
+    const host = await openHost();
+
+    expect(rowIds(host)).toEqual(['dashboard-widget-settings-source']);
+    expect(within(host).getByTestId<HTMLInputElement>('dashboard-widget-view-name-input').disabled).toBe(true);
+    fireEvent.click(within(host).getByTestId('dashboard-widget-settings-source'));
+    expect(actions.changeView).toHaveBeenCalledTimes(1);
   });
 
   it('does not exist outside Edit mode', () => {

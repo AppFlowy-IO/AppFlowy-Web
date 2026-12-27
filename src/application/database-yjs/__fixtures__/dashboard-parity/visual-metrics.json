@@ -2683,8 +2683,9 @@
       "when": "menu-open",
       "instance": "middle widget",
       "expected": [
-        "dash-widget-menu-item-edit-view", "dash-widget-menu-item-move-left", "dash-widget-menu-item-move-right",
-        "dash-widget-menu-item-move-to-row", "dash-widget-menu-item-duplicate", "dash-widget-menu-item-delete"
+        "dash-widget-menu-item-view-data-source", "dash-widget-menu-item-edit-view", "dash-widget-menu-item-move-left",
+        "dash-widget-menu-item-move-right", "dash-widget-menu-item-move-to-row", "dash-widget-menu-item-duplicate",
+        "dash-widget-menu-item-delete"
       ],
       "states": ["edit-light", "edit-dark"],
       "source": "WP04 §2.2; spec §7.1",

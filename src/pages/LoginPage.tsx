@@ -134,7 +134,9 @@ function LoginPage() {
   }, [action, email, safeRedirectTo, type]);
 
   return (
-    <div className={'flex h-screen w-screen items-center justify-center bg-background-primary'}>{renderContent}</div>
+    <main className='login-page'>
+      <div className='login-panel'>{renderContent}</div>
+    </main>
   );
 }
 

@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import * as Y from 'yjs';
 
+import { searchRows } from '../database-search';
 import { CalculationType, FieldType, FilterType, RollupDisplayMode } from '../database.type';
 import { DateFilterCondition, NumberFilterCondition, NumberFormat, TextFilterCondition } from '../fields';
 import { createRelationField } from '../fields/relation/utils';
@@ -249,6 +250,29 @@ describe('desktop rollup list contract (#1343–#1353)', () => {
 
     f.targetOption.set('format', 36); // NumberFormat.Percent
     expect(await visibility(f, NumberFilterCondition.GreaterThan, '50')).toEqual([true, false, false]);
+  });
+
+  test.each([
+    [FieldType.CreatedBy, RollupDisplayMode.OriginalList],
+    [FieldType.LastEditedBy, RollupDisplayMode.UniqueList],
+  ] as const)('searches attribution rollup %s by name while filtering by UID', async (type, showAs) => {
+    const f = fixture(type, [undefined, undefined], showAs);
+    const uidKey = type === FieldType.CreatedBy ? K.created_by : K.last_edited_by;
+
+    (f.relatedRows[0].getMap(E.data_section).get(E.database_row) as YDatabaseRow).set(uidKey, '101');
+    (f.relatedRows[1].getMap(E.data_section).get(E.database_row) as YDatabaseRow).set(uidKey, '9007199254740991');
+    expect(await visibility(f, 0, '["101","9007199254740991"]')).toEqual([true, false, true]);
+    const rows = [{ id: f.rowId }];
+    const search = (query: string) =>
+      searchRows(rows, query, f.fields, undefined, { [f.rowId]: f.rowDoc }, {
+        getRollupCellValue: () => readRollupCellSync(f),
+        getUserName: (uid) => uid === '101' ? 'Alice' : undefined,
+      });
+
+    expect(search('appflowy automation')).toEqual(rows);
+    expect(search('Alice, AppFlowy Automation')).toEqual(rows);
+    expect(search('9007199254740991')).toEqual([]);
+    expect(readRollupCellSync(f).value).toBe('101, 9007199254740991');
   });
 
   test.each([FieldType.CreatedBy, FieldType.LastEditedBy])(

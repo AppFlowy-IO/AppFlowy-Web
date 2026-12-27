@@ -65,7 +65,10 @@
   "chart.emptyState.title": "दिखाने के लिए कोई डेटा नहीं",
   "chart.emptyValue": "रिक्त",
   "chart.groupBy": "इसके अनुसार समूह बनाएँ",
-  "chart.groups.count": "{count} समूह",
+  "chart.groups.count": {
+    "one": "{count} समूह",
+    "other": "{count} समूह"
+  },
   "chart.groups.hideAll": "सभी छिपाएँ",
   "chart.groups.hideGroup": "समूह छिपाएँ",
   "chart.groups.noGroups": "कोई समूह नहीं",

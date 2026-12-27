@@ -258,6 +258,41 @@ describe('useBackgroundRowDocLoader', () => {
     }
   });
 
+  it('checks a batch of retries against one row list and drops rows removed during backoff', async () => {
+    jest.useFakeTimers();
+    const { databaseDoc, rowOrders, viewId } = createDatabaseFixture();
+    const ensureRow = jest.fn().mockRejectedValue(new Error('temporarily unavailable'));
+    const contextValue: DatabaseContextState = {
+      activeViewId: viewId, databaseDoc, databasePageId: viewId, readOnly: false,
+      rowMap: {}, workspaceId: 'workspace-id', seedsReady: true, blobPrefetchComplete: true, ensureRow,
+    };
+
+    rowOrders.push(['second', 'third'].map((id) => ({ id, height: 44 })));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DatabaseContext.Provider value={contextValue}>{children}</DatabaseContext.Provider>
+    );
+    const { unmount } = renderHook(() => useBackgroundRowDocLoader(true, 'batch-retry', 'live'), { wrapper });
+
+    try {
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(ensureRow).toHaveBeenCalledTimes(3);
+      const reads = jest.spyOn(rowOrders, 'toJSON');
+
+      await act(async () => { await jest.advanceTimersByTimeAsync(ROW_SYNC_RETRY_DELAYS_MS[0] + 1); });
+      expect(ensureRow).toHaveBeenCalledTimes(6);
+      expect(reads.mock.calls.length).toBeLessThanOrEqual(1);
+
+      act(() => rowOrders.delete(1, 1));
+      ensureRow.mockClear();
+      await act(async () => { await jest.advanceTimersByTimeAsync(ROW_SYNC_RETRY_DELAYS_MS[1] + 1); });
+      expect(ensureRow.mock.calls.map(([id]) => id)).toEqual(['initial-row', 'third']);
+    } finally {
+      unmount();
+      databaseDoc.destroy();
+      jest.useRealTimers();
+    }
+  });
+
   it('stops connecting offscreen rows after the live consumer unmounts', async () => {
     const { databaseDoc, databaseId, rowOrders, viewId } = createDatabaseFixture();
     const rowIds = Array.from({ length: 25 }, (_, index) => `live-row-${index}`);
@@ -717,6 +752,72 @@ describe('useBackgroundRowDocLoader', () => {
       await nextFrame();
 
       expect(peeked.slice(firstFrame, firstFrame + 11)).toEqual([...rowIds.slice(0, 10), rowIds[10 + firstFrame]]);
+    } finally {
+      unmount();
+      Object.values(seedDocs).forEach((doc) => doc.destroy());
+      databaseDoc.destroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('hydrates the rows of an anchored view in the order the view shows them, and a row that joins it', async () => {
+    jest.useFakeTimers();
+    const { databaseDoc, databaseId, rowOrders, viewId } = createDatabaseFixture();
+    const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database);
+    const inlineRowOrders = new Y.Array<{ id: string; height: number }>() as YDatabaseRowOrders;
+    const inline = new Y.Map();
+    const placements = new Y.Map<{ a: string; p: Uint8Array }>();
+    const seedDocs: Record<string, YDoc> = {};
+    const peeked: string[] = [];
+
+    ['a', 'b', 'c', 'd'].forEach((id) => {
+      seedDocs[id] = createRowDoc(id, databaseId, {});
+    });
+    // The view lists no rows: the inline view does, and one placement moves the last row up.
+    databaseDoc.transact(() => {
+      rowOrders.delete(0, rowOrders.length);
+      inlineRowOrders.push(['a', 'b', 'c'].map((id) => ({ id, height: 44 })));
+      inline.set(YjsDatabaseKey.is_inline, true);
+      inline.set(YjsDatabaseKey.row_orders, inlineRowOrders);
+      (database.get(YjsDatabaseKey.views) as unknown as Y.Map<unknown>).set('inline-view-id', inline);
+      placements.set('c', { a: '', p: Uint8Array.from([128, 1]) });
+      (database.get(YjsDatabaseKey.views).get(viewId) as unknown as Y.Map<unknown>).set(
+        YjsDatabaseKey.row_placements,
+        placements
+      );
+    });
+
+    const contextValue: DatabaseContextState = {
+      activeViewId: viewId,
+      blobPrefetchComplete: false,
+      databaseDoc,
+      databasePageId: viewId,
+      peekRowDocFromSeed: (rowId) => {
+        peeked.push(rowId);
+        return seedDocs[rowId] ?? null;
+      },
+      readOnly: false,
+      rowMap: {},
+      seedsReady: true,
+      workspaceId: 'workspace-id',
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DatabaseContext.Provider value={contextValue}>{children}</DatabaseContext.Provider>
+    );
+    const { result, unmount } = renderHook(() => useBackgroundRowDocLoader(true, 'anchored-order').cachedRowDocs, {
+      wrapper,
+    });
+    const nextFrames = () => act(async () => void (await jest.advanceTimersByTimeAsync(64)));
+
+    try {
+      await nextFrames();
+      expect(peeked).toEqual(['c', 'a', 'b']);
+      expect(Object.keys(result.current).sort()).toEqual(['a', 'b', 'c']);
+
+      // A row another client adds joins through the inline view.
+      act(() => inlineRowOrders.push([{ id: 'd', height: 44 }]));
+      await nextFrames();
+      expect(Object.keys(result.current).sort()).toEqual(['a', 'b', 'c', 'd']);
     } finally {
       unmount();
       Object.values(seedDocs).forEach((doc) => doc.destroy());

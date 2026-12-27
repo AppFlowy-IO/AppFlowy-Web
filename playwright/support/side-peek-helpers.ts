@@ -433,7 +433,7 @@ export async function openRowFromChartDrilldown(page: Page, barIndex: number, ti
     .click({ force: true });
   await expect(ChartDrilldownSelectors.dialog(page)).toBeVisible({ timeout: 10_000 });
   // The row takes the click; its cells are a read-only preview.
-  await ChartDrilldownSelectors.rows(page)
+  await ChartDrilldownSelectors.row(page)
     .filter({ has: page.getByText(title, { exact: true }) })
     .click();
   await expectPeekOpen(page, undefined, title);
@@ -777,7 +777,10 @@ export async function gridCell(page: Page, rowTitle: string, fieldName: string):
 
 export async function reloadDatabasePage(page: Page): Promise<void> {
   await page.reload();
-  await expect(DatabaseViewSelectors.viewTab(page).first()).toBeVisible({ timeout: 30_000 });
+  // A narrow window has one button for its views instead of tabs.
+  await expect(DatabaseViewSelectors.viewTab(page).or(page.getByTestId('database-view-pill')).first()).toBeVisible({
+    timeout: 30_000,
+  });
   if (await DatabaseViewSelectors.gridView(page).isVisible()) await waitForGridReady(page);
   await waitForDatabaseTestContext(page);
 }

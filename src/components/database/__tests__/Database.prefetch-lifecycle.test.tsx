@@ -14,6 +14,7 @@ import type { DatabaseContextState } from '@/application/database-yjs';
 import { DatabaseContext } from '@/application/database-yjs/context';
 import { dashboardLoadStats } from '@/application/database-yjs/dashboard-load-stats';
 import { useBackgroundRowDocLoader } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
+import { storageViewId } from '@/application/database-yjs/row-placements-doc';
 import { getCachedRowDoc, openRowDoc } from '@/application/services/js-services/cache';
 import { DatabaseViewLayout, UIVariant, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { useChartedRowDataClock } from '@/components/database/chart/hooks/useChartedRowDataClock';
@@ -1755,6 +1756,61 @@ describe('Database blob prefetch lifecycle', () => {
       unmount();
       doc.destroy();
       Object.values(rowDocs).forEach((rowDoc) => rowDoc.destroy());
+      jest.useRealTimers();
+    }
+  });
+
+  it('reconciles the first row a collaborator adds to an empty Database open in an anchored view', async () => {
+    jest.useFakeTimers();
+    const databaseId = '0b8cd6c3-6f3a-4f0e-9f7e-2a1d9f0c5b11';
+    const doc = createDatabaseDoc(databaseId, databaseId);
+    const viewsOf = (target: YDoc) =>
+      target.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database).get(YjsDatabaseKey.views);
+    const rowDoc = createHydratedRowDoc('remote-row-id');
+    const createRow = jest.fn(async () => rowDoc);
+
+    doc.transact(() => {
+      const view = viewsOf(doc).get('view-id') as unknown as Y.Map<unknown>;
+      const storage = new Y.Map<unknown>();
+
+      view.set(YjsDatabaseKey.database_id, databaseId);
+      view.set(YjsDatabaseKey.row_orders, new Y.Array());
+      view.set(YjsDatabaseKey.row_placements, new Y.Map());
+      // The view that lists the rows has no list before the first one.
+      storage.set(YjsDatabaseKey.is_inline, true);
+      (viewsOf(doc) as unknown as Y.Map<unknown>).set(storageViewId(databaseId), storage);
+    });
+    const { unmount } = render(
+      <Database {...databaseProps(doc)} createRow={createRow} initialRowMap={{ 'remote-row-id': rowDoc }} />
+    );
+
+    try {
+      await act(async () => {
+        const remoteDoc = new Y.Doc() as YDoc;
+
+        Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(doc));
+        const before = Y.encodeStateVector(remoteDoc);
+
+        (viewsOf(remoteDoc).get(storageViewId(databaseId)) as unknown as Y.Map<unknown>).set(
+          YjsDatabaseKey.row_orders,
+          Y.Array.from([{ id: 'remote-row-id' }])
+        );
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(remoteDoc, before));
+        remoteDoc.destroy();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await requestRemoteRowEnsure();
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+      });
+
+      expect(createRow).toHaveBeenCalledWith(`${databaseId}_rows_remote-row-id`, { forceSync: true });
+    } finally {
+      unmount();
+      doc.destroy();
+      rowDoc.destroy();
       jest.useRealTimers();
     }
   });

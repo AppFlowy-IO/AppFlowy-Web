@@ -11,7 +11,6 @@ import {
   list,
   listOf,
   num,
-  text,
   typesCompatible,
   typeToString,
   unifyTypes,
@@ -314,14 +313,4 @@ export const listFunctions: FormulaFunctionSpec[] = [
     true,
     (items, evaluateBody) => bool(items.every((item, index) => asBoolean(evaluateBody(item, index))))
   ),
-  {
-    name: 'id',
-    category: 'page',
-    signature: 'id()',
-    description: 'Returns the id of the current row.',
-    examples: [{ expression: 'id()', result: '"a1b2c3..."' }],
-    params: [],
-    returnType: 'text',
-    impl: (_args, ctx) => text(ctx.rowId ?? ''),
-  },
 ];

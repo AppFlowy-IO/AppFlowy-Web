@@ -1,13 +1,20 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { startTransition, Suspense, useState } from 'react';
-import { Editor, Transforms } from 'slate';
+import { Editor, Element, Transforms } from 'slate';
 
 import { insertBlock, withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
+import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import type { YjsEditor } from '@/application/slate-yjs/plugins/withYjs';
-import type { YDoc } from '@/application/types';
+import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
+import { BlockType, type YDoc, YjsEditorKey } from '@/application/types';
 import CollaborativeEditor from '@/components/editor/CollaborativeEditor';
+import {
+  createDatabaseNodeData,
+  createLoadingDatabaseNodeData,
+} from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
+import { insertDatabaseBlockWithLoading } from '@/components/editor/utils/loading-database-block';
 
 jest.mock('@/components/editor/Editable', () => ({
   __esModule: true,
@@ -35,6 +42,62 @@ jest.mock('@/components/inline-comment/editor/useInlineCommentEditorRegistration
 }));
 
 describe('CollaborativeEditor permission transitions', () => {
+  it.each(['success', 'failure'])('removes the pending dashboard before leaving the page on a late %s', async (result) => {
+    const doc = withTestingYDoc('view-id') as YDoc;
+
+    const paragraph = {
+      type: BlockType.Paragraph,
+      data: {},
+      children: [{ type: YjsEditorKey.text, children: [{ text: 'Keep me' }] }],
+    } as Element;
+
+    slateContentInsertToYData('view-id', 0, [paragraph], doc);
+    let editor!: YjsEditor;
+    const { unmount } = render(
+      <EditorContextProvider readOnly={false} viewId={'view-id'} workspaceId={'workspace-id'}>
+        <CollaborativeEditor
+          doc={doc}
+          onEditorConnected={(connected) => {
+            editor = connected;
+          }}
+        />
+      </EditorContextProvider>
+    );
+
+    await waitFor(() => expect(editor?.children).toHaveLength(1));
+    const original = yDocToSlateContent(doc);
+    const discard = jest.fn().mockResolvedValue(undefined);
+    let finish!: () => void;
+    const response = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let pending!: Promise<void>;
+
+    await act(async () => {
+      pending = insertDatabaseBlockWithLoading(editor, {
+        targetBlockId: editor.children[0].blockId!,
+        insertLoading: (id) =>
+          CustomEditor.addBelowBlock(editor, id, BlockType.DashboardBlock, createLoadingDatabaseNodeData('view-id')),
+        create: async () => {
+          await response;
+          if (result === 'failure') throw new Error('Copy failed');
+          return { data: createDatabaseNodeData({ parentId: 'view-id', viewIds: ['copy'], databaseId: 'db' }), discard };
+        },
+      });
+    });
+    expect(yDocToSlateContent(doc)?.children[1].data).toMatchObject({ is_loading: true });
+    unmount();
+    const savedOnLeave = yDocToSlateContent(doc);
+
+    finish();
+    if (result === 'failure') await expect(pending).rejects.toThrow('Copy failed');
+    else await expect(pending).resolves.toBeUndefined();
+    expect(discard).toHaveBeenCalledTimes(result === 'success' ? 1 : 0);
+    expect(savedOnLeave).toEqual(original);
+    expect(yDocToSlateContent(doc)).toEqual(original);
+    doc.destroy();
+  });
+
   it('keeps one editor and makes its imperative guards writable when permission resolves', async () => {
     const doc = withTestingYDoc('view-id') as YDoc;
     const connectedEditors: YjsEditor[] = [];

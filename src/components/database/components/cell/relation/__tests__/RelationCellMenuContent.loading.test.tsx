@@ -124,13 +124,13 @@ function rowIdFromKey(rowKey: string): string {
   return rowKey.split('_rows_')[1];
 }
 
-function renderPicker(relationRowIds: string[] = []) {
+function renderPicker(relationRowIds: string[] = [], onAddRelationRowId = jest.fn()) {
   return render(
     <RelationCellMenuContent
       relationRowIds={relationRowIds}
       selectedView={{ view_id: VIEW_ID, name: 'Tasks' } as View}
       relatedDatabaseId={DATABASE_ID}
-      onAddRelationRowId={jest.fn()}
+      onAddRelationRowId={onAddRelationRowId}
       onRemoveRelationRowId={jest.fn()}
     />
   );
@@ -185,6 +185,44 @@ describe('RelationCellMenuContent loading states', () => {
     ]);
     expect(onAddRelationRowId).toHaveBeenCalledTimes(1);
     expect(Y.encodeStateAsUpdate(target)).toEqual(originalTarget);
+  });
+
+  it('links only the highlighted live search result, including after the filter changes', async () => {
+    const onAdd = jest.fn();
+    const names: Record<string, string> = { blue: 'Blue', first: 'Event 1', second: 'Event 10' };
+
+    mockDatabaseContext.loadView.mockResolvedValue(createTargetDoc(Object.keys(names)));
+    mockDatabaseContext.createRow.mockImplementation(async (key: string) => {
+      const id = rowIdFromKey(key);
+
+      return createTitledRowDoc(id, names[id]);
+    });
+    renderPicker(['deleted'], onAdd);
+    await screen.findByText('Event 10');
+    const input = screen.getByPlaceholderText('searchLabel');
+
+    fireEvent.mouseEnter(screen.getByText('Blue'));
+    fireEvent.change(input, { target: { value: 'Event 1' } });
+    expect(screen.getByText('Event 1').parentElement?.classList.contains('bg-fill-content-hover')).toBe(true);
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onAdd).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getByText('Event 10').parentElement?.classList.contains('bg-fill-content-hover')).toBe(true);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onAdd).toHaveBeenCalledWith('second');
+
+    fireEvent.change(input, { target: { value: 'Blue' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onAdd).toHaveBeenLastCalledWith('blue');
+    fireEvent.change(input, { target: { value: 'No matches' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onAdd).toHaveBeenCalledTimes(2);
+
+    fireEvent.change(input, { target: { value: DELETED } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(mockDatabaseContext.navigateToRow).not.toHaveBeenCalled();
+    expect(onAdd).toHaveBeenCalledTimes(2);
   });
 
   it('holds a placeholder per row until its title arrives, rather than reading "Untitled"', async () => {

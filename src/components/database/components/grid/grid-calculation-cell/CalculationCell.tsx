@@ -1,9 +1,7 @@
-import { isNaN } from 'lodash-es';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  currencyFormaterMap,
   FieldType,
   parseFormulaTypeOption,
   parseNumberTypeOptions,
@@ -48,8 +46,6 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [field, fieldType, clock],
   );
-  const [num, setNum] = useState<string>();
-
   const prefix = useMemo(() => {
     if (!cell) return '';
 
@@ -105,36 +101,10 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     );
   }, [cell]);
 
-  useEffect(() => {
-    if (!prefix) return;
-    const readValue = () => {
-      const value = cell?.value;
-
-      if (value === undefined || isNaN(parseInt(value))) return '0';
-
-      const data = EnhancedBigStats.parse(value) || '0';
-
-      const isInteger = Number.isInteger(data);
-
-      if (isInteger) {
-        if (format && currencyFormaterMap[format] && !isCount) {
-          return currencyFormaterMap[format](BigInt(data));
-        }
-
-        return data.toString();
-      }
-
-      const res = parseFloat(data).toFixed(2).replace(/(\.[0-9]*[1-9])0+$/, '$1').replace(/\.0+$/, '');
-
-      if (format && currencyFormaterMap[format] && !isCount) {
-        return currencyFormaterMap[format](parseFloat(res));
-      }
-
-      return res;
-    };
-
-    setNum(readValue());
-  }, [cell?.value, format, prefix, isCount]);
+  const num = useMemo(
+    () => prefix && cell?.value ? EnhancedBigStats.formatCalculation(cell.value, isCount ? undefined : format) : '',
+    [cell?.value, format, prefix, isCount]
+  );
 
   return (
     <Tooltip delayDuration={1500}>

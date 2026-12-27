@@ -12,7 +12,7 @@ import {
   insertBoardInitializationValue,
   setBoardInitializationValue,
 } from '@/application/database-yjs/board-initialization';
-import { CalendarLayoutUpdate, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
+import { CalendarLayoutUpdate, canEditCalendarEvents, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
@@ -30,9 +30,15 @@ import {
   useRowMap,
   useSharedRoot,
 } from '@/application/database-yjs/context';
-import { initializeDashboardLayoutSetting, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
+import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
+import {
+  initializeDashboardLayoutSetting,
+  readStoredDashboardWidgets,
+  updateDashboardLayoutSetting,
+} from '@/application/database-yjs/dashboard-layout';
 import {
   convertViewToDashboard,
+  deleteDashboardOwnedViews,
   duplicateDatabaseViewWithOwnedWidgets,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
@@ -42,8 +48,8 @@ import {
   createDatabaseViewInDoc,
   DatabaseViewDocDeps,
   deleteDatabaseViewInDoc,
+  getDatabaseFromDoc,
 } from '@/application/database-yjs/database-view-doc-ops';
-import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
 import {
   AITranslateLanguage,
   CalculationType,
@@ -55,8 +61,9 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
-import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
+import { useBulkDeleteRowDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import {
   collectFormulaExternalReferences,
   evaluateFormulaCell,
@@ -69,17 +76,19 @@ import {
   SelectOptionColor,
   readFormulaSchema,
   ReadFieldValueContext,
-  SelectTypeOption,
 } from '@/application/database-yjs/fields';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
-import { generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
+import { readChoices, writeChoices } from '@/application/database-yjs/fields/select-option/choices';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
+import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
 import { createDateTimeField } from '@/application/database-yjs/fields/text/utils';
+import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { isFormQuestionFieldType } from '@/application/database-yjs/form-field-types';
 import { attachNewFormQuestion } from '@/application/database-yjs/form-writer';
 import { observeFormulaRelatedDocuments, resolveFormulaRowContext } from '@/application/database-yjs/formula/materialize';
@@ -108,7 +117,6 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import type { DatabaseHistoryAction, DatabaseHistoryPolicy } from '@/application/database-yjs/history';
-import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import {
   initializeListLayoutSetting,
 } from '@/application/database-yjs/list-layout';
@@ -124,15 +132,20 @@ import {
   migrateRollupFilters, migrateRollupsForRelation,
   rollupResultType,
 } from '@/application/database-yjs/rollup/filter';
+import {
+  databaseOfView,
+  fillDefaultOrder,
+  isAnchoredView,
+  reorderRowInAnchoredView,
+} from '@/application/database-yjs/row-placements-doc';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { useCalendarLayoutSetting, useFieldType } from '@/application/database-yjs/selector';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   initializeTimelineLayoutSetting,
   TimelineLayoutUpdate,
   updateTimelineLayoutSetting,
 } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB } from '@/application/db';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
   DatabaseViewLayout,
   DateFormat,
@@ -1294,8 +1307,10 @@ export function useCreateDatabaseSelectGroupDispatch(layout: GroupableDatabaseLa
 
       if (!field || !view || ![FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType)) return undefined;
 
+      if (!name.trim()) return undefined;
+
       const options = parseSelectOptionTypeOptions(field)?.options ?? [];
-      const existing = options.find((option) => option.name === name);
+      const existing = findSelectOptionByName(options, name);
       const optionId = existing?.id ?? generateOptionId();
       const historyGroup = createDatabaseHistoryGroup();
 
@@ -1554,6 +1569,15 @@ export function useToggleHideEmptyGroups() {
 }
 
 function reorderRow(rowId: string, beforeRowId: string | undefined, view: YDatabaseView) {
+  if (isAnchoredView(view)) {
+    // An anchored view has no row list to move in: the drag writes one placement.
+    reorderRowInAnchoredView(databaseOfView(view), view, rowId, beforeRowId);
+    return;
+  }
+
+  // A view that shows the default order has no entry to move: it gets that order as its list.
+  fillDefaultOrder(databaseOfView(view), view);
+
   const rows = view.get(YjsDatabaseKey.row_orders);
 
   if (!rows) {
@@ -1605,85 +1629,7 @@ export function useReorderRowDispatch() {
 }
 
 // Keep the public and modular dispatch entry points on the same mutation path.
-export { useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
-
-export function useDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        },
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
-    },
-    [sharedRoot, database]
-  );
-}
-
-export function useBulkDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        },
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
-    },
-    [sharedRoot, database]
-  );
-}
+export { useBulkDeleteRowDispatch, useDeleteRowDispatch, useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
 
 // One implementation of the footer calculation hooks: this module shadows
 // `dispatch/index.ts` in Vite, so the dashboard-widget guard (WP07 P0-5) must
@@ -1716,6 +1662,14 @@ export function useUpdatePropertyNameDispatch(fieldId: string) {
     },
     [database, fieldId, sharedRoot]
   );
+}
+
+// A field converted from Text needs the same saved settings as a new Person field.
+function initializePersonOptions(typeOption: YMapFieldTypeOption) {
+  typeOption.set(YjsDatabaseKey.is_single_select, false);
+  typeOption.set(YjsDatabaseKey.fill_with_creator, false);
+  typeOption.set(YjsDatabaseKey.disable_notification, false);
+  typeOption.set(YjsDatabaseKey.persons, JSON.stringify([]));
 }
 
 function createField(type: FieldType, fieldId: string, fieldName?: string, createdAt?: string) {
@@ -1817,12 +1771,7 @@ function createField(type: FieldType, fieldId: string, fieldName?: string, creat
         );
       });
     case FieldType.Person:
-      return createSimpleField(FieldType.Person, (typeOption) => {
-        typeOption.set(YjsDatabaseKey.is_single_select, false);
-        typeOption.set(YjsDatabaseKey.fill_with_creator, false);
-        typeOption.set(YjsDatabaseKey.disable_notification, false);
-        typeOption.set(YjsDatabaseKey.persons, JSON.stringify([]));
-      });
+      return createSimpleField(FieldType.Person, initializePersonOptions);
     case FieldType.Rollup:
       return createRollupField(fieldId);
     default:
@@ -2159,8 +2108,10 @@ export function useDeletePropertyDispatch() {
 }
 
 export function useCreateCalendarEvent() {
-  const newRowDispatch = useNewRowDispatch();
+  const newRowDispatch = useNewRowDispatch('calendar-event');
+  const context = useDatabaseContext();
   const currentView = useDatabaseView();
+  const writable = canEditCalendarEvents(context, Number(currentView?.get(YjsDatabaseKey.layout)));
   const sharedRoot = useSharedRoot();
   const enhanceCalendarLayoutByFieldExists = useEnhanceCalendarLayoutByFieldExists();
   const calendarSetting = useCalendarLayoutSetting();
@@ -2178,6 +2129,9 @@ export function useCreateCalendarEvent() {
       if (!currentView) {
         throw new Error('Current view not found');
       }
+
+      // Check access before repairing the layout, which can create a field.
+      if (!writable) throw new Error('This database is no longer writable.');
 
       const historyGroup = createDatabaseHistoryGroup();
 
@@ -2229,7 +2183,7 @@ export function useCreateCalendarEvent() {
 
       return rowId;
     },
-    [newRowDispatch, currentView, enhanceCalendarLayoutByFieldExists, calendarSetting, sharedRoot]
+    [newRowDispatch, currentView, enhanceCalendarLayoutByFieldExists, calendarSetting, sharedRoot, writable]
   );
 }
 
@@ -2411,18 +2365,15 @@ export function useClearCellsWithFieldDispatch() {
         sharedRoot,
         [
           () => {
-            const fieldType = Number(database.get(YjsDatabaseKey.fields)?.get(fieldId)?.get(YjsDatabaseKey.type));
+            const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+            const fieldType = Number(field?.get(YjsDatabaseKey.type));
 
             if (fieldType === FieldType.Button) return;
             if (!rowMap) {
-              throw new Error('Row docs not found');
+              throw new Error(`Row docs not found`);
             }
 
             const rows = Object.keys(rowMap);
-
-            if (!rows) {
-              throw new Error(`Row orders not found`);
-            }
 
             // Clearing is refused as a whole, before any cell changes, when a
             // cell holds formatting that needs a newer client (rich text spec R49).
@@ -2447,18 +2398,27 @@ export function useClearCellsWithFieldDispatch() {
                 return;
               }
 
-              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
-                const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-                const row = rowSharedRoot.get(YjsEditorKey.database_row);
-                const cells = row.get(YjsDatabaseKey.cells);
-                const hadCell = cells.has(fieldId);
+              const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+              const row = rowSharedRoot.get(YjsEditorKey.database_row);
+              const cells = row?.get(YjsDatabaseKey.cells);
 
+              if (!cells?.has(fieldId)) return;
+
+              // Delete only the observed tags. Deleting the cell map also
+              // discards any concurrent additions made against that map.
+              if (fieldType === FieldType.MultiSelect) {
+                writeCellToRow({ rowDoc, row, cells, fieldId, field, fieldType, rowId, data: '', actorUid });
+                return;
+              }
+
+              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
                 // Re-checked in the transaction that writes (R50).
                 if (checkExistingCellWrite(cells.get(fieldId), null) !== 'proceed') return;
 
+                clearMultiSelect(row, fieldId, cells.get(fieldId));
                 cells.delete(fieldId);
 
-                if (hadCell && !isAttributionFieldType(fieldType)) {
+                if (!isAttributionFieldType(fieldType)) {
                   touchRowAttribution(row, actorUid);
                 }
               });
@@ -2957,10 +2917,26 @@ export function useAddDatabaseView() {
     const databaseId = database?.get(YjsDatabaseKey.id);
 
     if (!databaseId || !databasePageId) throw new Error('Database creation source is unavailable');
-    const owner = captureAtomicCreationOwner(workspaceId, () => {
+    const assertCurrent = () => {
       if (!lifetime.current) throw new Error('Database creation owner changed');
       if (!canCreateRef.current) throw new Error(FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION);
-    });
+    };
+
+    const names = ['Grid', 'Board', 'Calendar', 'Chart', 'List', 'Gallery', 'Feed', 'Form builder', 'Timeline'];
+    const name = nameOverride ?? names[layout];
+    const preview = templatePreview(databaseDoc);
+
+    // Draft tabs belong to the template archive, even for linked databases.
+    // Their primary view has no corresponding Folder node to look up.
+    if (preview) {
+      return preview.addView({
+        workspaceId, databaseDoc, databaseId, parentViewId: preview.parent,
+        sourceViewId: options?.sourceViewId, layout, name, embedded: true, assertCurrent,
+      });
+    }
+
+    const owner = captureAtomicCreationOwner(workspaceId, assertCurrent);
+
     // Older linked tabs can be nested beneath the primary. New tabs belong beside the block's primary view.
     const primaryView = database?.get(YjsDatabaseKey.views)?.get(databasePageId);
     const useBlockPrimary =
@@ -2984,11 +2960,10 @@ export function useAddDatabaseView() {
       ? (container.children ?? []).findIndex((child) => child.view_id === options.insertBeforeViewId) : -1;
 
     if (options?.insertBeforeViewId && index < 0) throw new Error('The source view is no longer in its Folder parent');
-    const names = ['Grid', 'Board', 'Calendar', 'Chart', 'List', 'Gallery', 'Feed', 'Form builder', 'Timeline'];
 
     return createDefaultDatabaseView({
       workspaceId, databaseDoc, databaseId, parentViewId: container.view_id,
-      sourceViewId: options?.sourceViewId, layout, name: nameOverride ?? names[layout],
+      sourceViewId: options?.sourceViewId, layout, name,
       embedded: isDatabaseContainer(container) ? isEmbeddedView(container) : isEmbeddedView(current) || Boolean(isDocumentBlock),
       position: index >= 0 ? { kind: 'index', index } : { kind: 'end' },
       assertCurrent: () => owner.assertCurrent(),
@@ -3253,12 +3228,18 @@ export function useUpdateDatabaseView() {
   );
 }
 
+/** Delete a tab. It is gone when the promise resolves; the views that a dashboard owned are deleted after that. */
 export function useDeleteView() {
-  const { databaseDoc, deletePage } = useDatabaseContext();
+  const deps = useDatabaseViewDocDeps();
 
   return useCallback(
-    (viewId: string) => deleteDatabaseViewInDoc({ databaseDoc, deletePage }, viewId),
-    [databaseDoc, deletePage]
+    async (viewId: string) => {
+      const widgets = readStoredDashboardWidgets(getDatabaseFromDoc(deps.databaseDoc), viewId);
+
+      await deleteDatabaseViewInDoc(deps, viewId);
+      void deleteDashboardOwnedViews(deps, viewId, widgets);
+    },
+    [deps]
   );
 }
 
@@ -3551,6 +3532,7 @@ export function useSwitchPropertyType() {
                   FieldType.CreatedBy,
                   FieldType.LastEditedBy,
                   FieldType.Media,
+                  FieldType.Person,
                   FieldType.Translate,
                   FieldType.Rollup,
                   FieldType.Formula,
@@ -3586,6 +3568,8 @@ export function useSwitchPropertyType() {
                     newTypeOption.set(YjsDatabaseKey.content, '');
                   } else if (fieldType === FieldType.Translate) {
                     newTypeOption.set(YjsDatabaseKey.language, AITranslateLanguage.English);
+                  } else if (fieldType === FieldType.Person) {
+                    initializePersonOptions(newTypeOption);
                   } else if (fieldType === FieldType.Media) {
                     const content = JSON.stringify({
                       hide_file_names: true,
@@ -4093,6 +4077,15 @@ export function useAddSelectOptionDispatch() {
         throw new Error(`Field not found`);
       }
 
+      // Validate before either history operation so a rejected choice cannot add a board column.
+      if (!option.name.trim()) return;
+
+      const current = parseSelectOptionTypeOptions(field).options;
+      const existing = findSelectOptionByName(current, option.name);
+
+      if (existing) return existing.id;
+      if (current.some((item) => item?.id === option.id)) return;
+
       const historyGroup = explicitHistoryGroup ?? createDatabaseHistoryGroup();
 
       executeOperations(
@@ -4114,39 +4107,16 @@ export function useAddSelectOptionDispatch() {
             if (!typeOption) {
               typeOption = new Y.Map() as YMapFieldTypeOption;
 
-              typeOption.set(
-                YjsDatabaseKey.content,
-                JSON.stringify({
-                  disable_color: false,
-                  options: [],
-                })
-              );
-
               typeOptionMap.set(String(fieldType), typeOption);
             }
 
+            // The fields API can create an empty map before the first choice is added.
             const content = typeOption.get(YjsDatabaseKey.content);
+            const options =
+              content === undefined ? { disable_color: false, options: [] } : readChoices(typeOption, content);
+            const newOptions = [...options.options, option];
 
-            if (!content) {
-              throw new Error(`Content not found`);
-            }
-
-            const options = JSON.parse(content) as SelectTypeOption;
-            const newOptions = [...options.options];
-
-            // Check if the option already exists
-            if (newOptions.some((opt) => opt.name === option.name)) {
-              return;
-            }
-
-            newOptions.push(option);
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...options,
-                options: newOptions,
-              })
-            );
+            writeChoices(typeOption, { ...options, options: newOptions });
           },
         ],
         'addSelectOption',
@@ -4177,6 +4147,8 @@ export function useAddSelectOptionDispatch() {
         'insertSelectOptionToGroup',
         historyGroup
       );
+
+      return option.id;
     },
     [database, sharedRoot]
   );
@@ -4187,7 +4159,7 @@ export function useAddSelectOption(fieldId: string) {
 
   return useCallback(
     (option: SelectOption, explicitHistoryGroup?: object) => {
-      addSelectOption(fieldId, option, explicitHistoryGroup);
+      return addSelectOption(fieldId, option, explicitHistoryGroup);
     },
     [addSelectOption, fieldId]
   );
@@ -4243,7 +4215,7 @@ export function useReorderSelectFieldOptions(fieldId: string) {
               });
             }
 
-            const data = JSON.parse(content) as SelectTypeOption;
+            const data = readChoices(typeOption, content);
 
             const options = data.options;
 
@@ -4271,13 +4243,7 @@ export function useReorderSelectFieldOptions(fieldId: string) {
               newOptions.splice(targetIndex + 1, 0, option);
             }
 
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...data,
-                options: newOptions,
-              })
-            );
+            writeChoices(typeOption, { ...data, options: newOptions });
           },
         ],
         'updateSelectOptions'
@@ -4341,16 +4307,10 @@ export function useDeleteSelectOption(fieldId: string) {
               throw new Error(`Content not found`);
             }
 
-            const options = JSON.parse(content) as SelectTypeOption;
+            const options = readChoices(typeOption, content);
             const newOptions = options.options.filter((opt) => opt.id !== optionId);
 
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...options,
-                options: newOptions,
-              })
-            );
+            writeChoices(typeOption, { ...options, options: newOptions });
           },
         ],
         'deleteSelectOption',
@@ -4405,68 +4365,30 @@ export function useUpdateSelectOption(fieldId: string) {
   const sharedRoot = useSharedRoot();
 
   return useCallback(
-    (optionId: string, option: SelectOption) => {
+    (optionId: string, patch: Pick<SelectOption, 'name'> | Pick<SelectOption, 'color'>) => {
+      const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+      const typeOption = getTypeOptions(field);
+      const content = typeOption?.get(YjsDatabaseKey.content);
+
+      if (!typeOption || !content) return;
+
+      // Merge with the latest shared data. A peer may have changed the other attribute while the menu was open.
+      const options = readChoices(typeOption, content);
+      const current = options.options.find((item) => item?.id === optionId);
+
+      if (!current) return;
+      if ('name' in patch) {
+        if (patch.name === current.name || !patch.name.trim()) return;
+        if (findSelectOptionByName(options.options, patch.name, optionId)) return 'duplicate';
+      } else if (patch.color === current.color) {
+        return;
+      }
+
+      const next = options.options.map((item) => (item === current ? { ...item, ...patch } : item));
+
       executeOperations(
         sharedRoot,
-        [
-          () => {
-            const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
-
-            if (!field) {
-              throw new Error(`Field not found`);
-            }
-
-            const fieldType = Number(field.get(YjsDatabaseKey.type));
-
-            let typeOptionMap = field?.get(YjsDatabaseKey.type_option);
-
-            if (!typeOptionMap) {
-              typeOptionMap = new Y.Map() as YDatabaseFieldTypeOption;
-
-              field.set(YjsDatabaseKey.type_option, typeOptionMap);
-            }
-
-            let typeOption = typeOptionMap.get(String(fieldType));
-
-            if (!typeOption) {
-              typeOption = new Y.Map() as YMapFieldTypeOption;
-
-              typeOption.set(
-                YjsDatabaseKey.content,
-                JSON.stringify({
-                  disable_color: false,
-                  options: [],
-                })
-              );
-
-              typeOptionMap.set(String(fieldType), typeOption);
-            }
-
-            const content = typeOption.get(YjsDatabaseKey.content);
-
-            if (!content) {
-              throw new Error(`Content not found`);
-            }
-
-            const options = JSON.parse(content) as SelectTypeOption;
-
-            const newOptions = options.options.map((opt) => {
-              if (opt.id === optionId) {
-                return option;
-              }
-
-              return opt;
-            });
-
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...options,
-                options: newOptions,
-              })
-            );
-          },
-        ],
+        [() => writeChoices(typeOption, { ...options, options: next })],
         'updateSelectOption'
       );
     },

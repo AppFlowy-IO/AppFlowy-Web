@@ -5,7 +5,7 @@ import { YDatabaseField } from '@/application/types';
 
 import { getTypeOptions } from '../type_option';
 
-import { currencyFormaterMap } from './format';
+import { formatDecimal, parseCurrencyDisplay } from './format';
 import { NumberFormat } from './number.type';
 
 const RUST_DECIMAL_MAX_COEFFICIENT = 79_228_162_514_264_337_593_543_950_335n;
@@ -27,35 +27,52 @@ export function parseNumberTypeOptions(field: YDatabaseField, fieldType?: FieldT
   };
 }
 
-/**
- * Decode text with Desktop's Number type-option rules, but return the
- * unformatted decimal expected by the Web number cell renderer.
- */
-export function parseDesktopNumberValue(input: string | number, format: NumberFormat): string {
-  const text = String(input);
-  let candidate = '';
+// Only remove separators that form a complete group. A single dot always
+// denotes a decimal in stored values, even when the view displays euros.
+function decimalCandidate(input: string): string | null {
+  // A currency marker disambiguates a grouped integer such as €1.234.
+  // Unmarked stored decimals remain locale-independent.
+  const text = /[^0-9.,+eE\s-]/u.test(input) ? parseCurrencyDisplay(input) ?? input : input;
 
-  if (format === NumberFormat.Num) {
-    if (/[+-]?\d*\.?\d+e[+-]?\d+/.test(text)) {
-      candidate = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)e[+-]?\d+$/.test(text) ? text : '';
-    } else {
-      candidate = text.match(/^\.\d+/)?.[0] ?? text.match(/-?\d+(?:\.\d+)?/)?.[0] ?? '';
-      if (candidate.startsWith('.')) candidate = `0${candidate}`;
-    }
-  } else {
-    const matches = text.match(/-?\d+(?:\.\d+)?/g) ?? [];
+  const match = /^([+-]?)(\p{Sc}?)\s*([+-]?)([\d., \u00a0\u202f]+?)([eE][+-]?\d+)?\s*(\p{Sc}?)$/u.exec(text.trim());
 
-    candidate = matches.join('');
-    if (candidate && !text.startsWith('-')) candidate = candidate.replace(/^-/, '');
+  if (!match) return null;
+  const [, sign, prefix, innerSign, mantissa, exponent = '', suffix] = match;
+
+  if ((sign && innerSign) || (prefix && suffix)) return null;
+
+  let digits = mantissa;
+
+  if (/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(digits)) {
+    digits = digits.replace(/[ \u00a0\u202f]/g, '').replace(',', '.');
+  } else if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(digits)) {
+    digits = digits.replace(/,/g, '');
+  } else if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(digits) || /^\d{1,3}(?:\.\d{3}){2,}$/.test(digits)) {
+    digits = digits.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d*,\d+$/.test(digits)) {
+    digits = digits.replace(',', '.');
+  } else if (!/^(?:\d+\.?\d*|\.\d+)$/.test(digits)) {
+    return null;
   }
 
-  if (!candidate) return '';
+  return ((sign || innerSign) === '-' ? '-' : '') + digits + exponent;
+}
 
-  try {
-    return normalizeRustDecimal(candidate);
-  } catch {
-    return '';
-  }
+/** Validate before expanding exponents, and reject lossy edits before writing. */
+export function parseNumberInput(input: string | number): string | null {
+  const candidate = decimalCandidate(String(input));
+
+  if (!candidate) return null;
+  const decimal = normalizeRustDecimal(candidate);
+
+  return decimal && new Big(candidate).eq(decimal) ? decimal : null;
+}
+
+/** Stored values use the same decimal syntax in every display format. */
+export function parseDesktopNumberValue(input: string | number, _format: NumberFormat): string {
+  const candidate = decimalCandidate(String(input));
+
+  return candidate ? normalizeRustDecimal(candidate) : '';
 }
 
 /** Match Desktop's 96-bit rust_decimal range and half-up precision reduction. */
@@ -98,13 +115,5 @@ export function stringifyDesktopNumberValue(input: string | number, format: Numb
 
   if (!value || format === NumberFormat.Num) return value;
 
-  const formatter = currencyFormaterMap[format];
-
-  if (!formatter) return value;
-
-  try {
-    return formatter(value.includes('.') ? Number(value) : BigInt(value));
-  } catch {
-    return value;
-  }
+  return formatDecimal(value, format);
 }

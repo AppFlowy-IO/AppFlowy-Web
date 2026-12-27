@@ -7,8 +7,10 @@ import { FormSharePopover } from './FormSharePopover';
  * Toolbar entry point for the share popover. Sits next to the
  * Preview button at the top-right of the form-builder view.
  */
-export function FormShareButton() {
+export function FormShareButton({ brokenQuestion }: { brokenQuestion?: number }) {
   const share = useFormShareContext();
+
+  if (brokenQuestion) return null;
   const url = share.resolveShareUrl();
 
   return (

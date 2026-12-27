@@ -21,6 +21,7 @@ export interface SlashMenuFilterContext {
   searchText?: string;
   isInsideSimpleTableCell?: boolean;
   isInsideAIMeeting?: boolean;
+  isTemplateDocument?: boolean;
 }
 
 export const SLASH_MENU_GROUP_ORDER = [
@@ -47,6 +48,7 @@ export const SIMPLE_TABLE_EXCLUDED_OPTION_KEYS = new Set([
   'timeline',
   'linkedTimeline',
   'dashboard',
+  'fullPageDashboard',
   'linkedDashboard',
   'list',
   'linkedList',
@@ -73,6 +75,7 @@ export const AI_MEETING_EXCLUDED_OPTION_KEYS = new Set([
   'timeline',
   'linkedTimeline',
   'dashboard',
+  'fullPageDashboard',
   'linkedDashboard',
   'list',
   'linkedList',
@@ -100,6 +103,8 @@ export function matchesSlashMenuOption(option: SlashMenuOptionBase, searchText?:
 export function filterSlashMenuOptions<T extends SlashMenuOptionBase>(options: T[], context: SlashMenuFilterContext) {
   return options.filter((option) => {
     if (option.disabled) return false;
+    // The row-template draft can store databases and references, but cannot own new child pages.
+    if (context.isTemplateDocument && (option.key === 'document' || option.key === 'fullPageDashboard')) return false;
     if (context.isInsideSimpleTableCell && SIMPLE_TABLE_EXCLUDED_OPTION_KEYS.has(option.key)) return false;
     if (context.isInsideAIMeeting && AI_MEETING_EXCLUDED_OPTION_KEYS.has(option.key)) return false;
 

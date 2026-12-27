@@ -88,9 +88,18 @@ function useGridInteractionContext() {
 }
 
 export function useGridInteractionActions() {
-  const { setActiveCell, setHoverRowKey } = useGridInteractionContext();
+  const { setActiveCell, setHoverRowKey, store } = useGridInteractionContext();
+  // An editor may finish saving after another cell has become active, which must stay open.
+  const clearActiveCell = useCallback(
+    (rowKey: string, fieldId: string) => {
+      const active = store.getActiveCell();
 
-  return { setActiveCell, setHoverRowKey };
+      if (active?.rowKey === rowKey && active.fieldId === fieldId) setActiveCell(undefined);
+    },
+    [setActiveCell, store]
+  );
+
+  return { setActiveCell, clearActiveCell, setHoverRowKey };
 }
 
 export function useGridHistoryScopeId() {

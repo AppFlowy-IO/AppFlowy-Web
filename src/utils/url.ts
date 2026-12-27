@@ -1,6 +1,6 @@
-import isFQDN from 'validator/lib/isFQDN';
-import isIP from 'validator/lib/isIP';
-import isURL from 'validator/lib/isURL';
+import isFQDN from 'validator/lib/isFQDN.js';
+import isIP from 'validator/lib/isIP.js';
+import isURL from 'validator/lib/isURL.js';
 
 export const downloadPage = 'https://appflowy.com/download';
 
@@ -26,8 +26,14 @@ export function isSingleURLText(input: string) {
 
 const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID_VALUE = new RegExp(`^${UUID_PATTERN}$`, 'i');
-const APPFLOWY_PAGE_PATH = new RegExp(`^/app/(${UUID_PATTERN})/(${UUID_PATTERN})/?$`, 'i');
+const APPFLOWY_PAGE_PATH = /^\/app\/([^/]+)\/([^/]+)\/*$/i;
 const APPFLOWY_WORKSPACE_PATH = new RegExp(`^/app/(${UUID_PATTERN})(?:/|$)`, 'i');
+const PRESENTATION_JOB_PATH = new RegExp(`^/app/${UUID_PATTERN}/presentation-(?:jobs|exports)/${UUID_PATTERN}$`);
+
+/** Sign-in can resume only a canonical job path built from two normalized IDs. */
+export function isPresentationJobPath(pathname: string): boolean {
+  return PRESENTATION_JOB_PATH.test(pathname);
+}
 
 /** Convert Cloud's supported UUID spellings to the IDs used in workspace navigation and caches. */
 export function normalizeAppRouteId(value: string): string | undefined {
@@ -57,6 +63,32 @@ export function workspaceIdFromAppPathname(pathname: string): string | undefined
   return APPFLOWY_WORKSPACE_PATH.exec(pathname)?.[1];
 }
 
+/** Even targets a page mention cannot encode (such as a selected tab) are private workspace URLs. */
+export function parseAppFlowyPageRoute(input: string, appHostname: string) {
+  const normalized = processUrl(input);
+
+  if (!normalized) return;
+
+  try {
+    const url = new URL(normalized);
+
+    if (url.hostname !== appHostname) return;
+
+    const match = APPFLOWY_PAGE_PATH.exec(url.pathname);
+
+    if (!match) return;
+
+    // AuthLayout receives decoded params and canonicalizes compact, braced and URN UUIDs.
+    const workspaceId = normalizeAppRouteId(decodeURIComponent(match[1]));
+    const viewId = normalizeAppRouteId(decodeURIComponent(match[2]));
+
+    if (!workspaceId || !viewId) return;
+    return { workspaceId, viewId, searchParams: url.searchParams };
+  } catch {
+    return;
+  }
+}
+
 /**
  * Resolves a page link hosted by this AppFlowy installation.
  *
@@ -74,62 +106,50 @@ export function parseAppFlowyPageLink(
   appHostname: string,
   allowDatabaseTab = false
 ): AppFlowyPageLink | undefined {
-  const normalized = processUrl(input);
+  const route = parseAppFlowyPageRoute(input, appHostname);
 
-  if (!normalized) return;
+  if (!route) return;
+  const { workspaceId, viewId, searchParams } = route;
+  const blockId = searchParams.get('blockId')?.trim();
+  const rowId = searchParams.get('r')?.trim();
+  const databaseViewId = searchParams.get('v')?.trim();
 
-  try {
-    const url = new URL(normalized);
+  if (rowId) {
+    if (blockId) return;
+    if (!UUID_VALUE.test(rowId)) return;
 
-    if (url.hostname !== appHostname) return;
-
-    const match = APPFLOWY_PAGE_PATH.exec(url.pathname);
-
-    if (!match) return;
-
-    const blockId = url.searchParams.get('blockId')?.trim();
-    const rowId = url.searchParams.get('r')?.trim();
-    const databaseViewId = url.searchParams.get('v')?.trim();
-
-    if (rowId) {
-      if (blockId) return;
-      if (!UUID_VALUE.test(rowId)) return;
-
-      for (const key of url.searchParams.keys()) {
-        if (key !== 'r' && key !== 'v') return;
-      }
-
-      if (databaseViewId && !UUID_VALUE.test(databaseViewId)) return;
-
-      return {
-        workspaceId: match[1],
-        viewId: match[2],
-        rowId,
-        ...(databaseViewId ? { databaseViewId } : {}),
-      };
+    for (const key of searchParams.keys()) {
+      if (key !== 'r' && key !== 'v') return;
     }
 
-    if (
-      allowDatabaseTab &&
-      databaseViewId &&
-      UUID_VALUE.test(databaseViewId) &&
-      [...url.searchParams.keys()].every((key) => key === 'v')
-    ) {
-      return { workspaceId: match[1], viewId: match[2], databaseViewId };
-    }
-
-    for (const key of url.searchParams.keys()) {
-      if (key !== 'blockId') return;
-    }
+    if (databaseViewId && !UUID_VALUE.test(databaseViewId)) return;
 
     return {
-      workspaceId: match[1],
-      viewId: match[2],
-      ...(blockId ? { blockId } : {}),
+      workspaceId,
+      viewId,
+      rowId,
+      ...(databaseViewId ? { databaseViewId } : {}),
     };
-  } catch {
-    return;
   }
+
+  if (
+    allowDatabaseTab &&
+    databaseViewId &&
+    UUID_VALUE.test(databaseViewId) &&
+    [...searchParams.keys()].every((key) => key === 'v')
+  ) {
+    return { workspaceId, viewId, databaseViewId };
+  }
+
+  for (const key of searchParams.keys()) {
+    if (key !== 'blockId') return;
+  }
+
+  return {
+    workspaceId,
+    viewId,
+    ...(blockId ? { blockId } : {}),
+  };
 }
 
 // Process the URL to make sure it's a valid URL

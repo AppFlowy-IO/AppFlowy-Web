@@ -75,7 +75,7 @@ export function DatabaseRow({
           </div>
 
           <Suspense fallback={<EditorSkeleton />}>
-            <div className={'min-h-[300px]'}>
+            <div className={cn('min-h-[300px]', !readOnly && 'row-document-editable')}>
               <RowSubDocument rowId={rowId} onRegisterPendingMetaFlush={registerMetaFlush} />
             </div>
           </Suspense>

@@ -1,4 +1,3 @@
-
 import Delta from 'quill-delta';
 
 import { YjsEditor } from '@/application/slate-yjs';
@@ -18,15 +17,20 @@ import {
 } from '@/application/slate-yjs/utils/yjs';
 import {
   AlignType,
+  AudioUrlType,
   BlockData,
   BlockType,
   LinkPreviewBlockData,
   LinkPreviewType,
-  VideoBlockData,
   VideoType,
   YjsEditorKey,
 } from '@/application/types';
-import { isValidVideoUrl, videoTypeData } from '@/utils/video-url';
+import { parseAudioLink } from '@/components/editor/components/blocks/audio/audio-data';
+import { driveLinkData, validDriveSource } from '@/components/editor/components/blocks/google-drive/drive-data';
+import { parseVideoLink, videoTypeData } from '@/utils/video-url';
+
+import { imageName, imageURL } from '../image/image-data';
+import { parsePDFLink } from '../pdf/pdf-data';
 
 import type { Range } from 'slate';
 
@@ -34,12 +38,44 @@ export function inlineLinkBlock(
   url: string,
   target: 'bookmark' | 'embed',
   identity: Pick<LinkPreviewBlockData, 'link_name' | 'is_page_link'> = {}
-): { ty: BlockType.VideoBlock; data: VideoBlockData } | { ty: BlockType.LinkPreview; data: LinkPreviewBlockData } {
-  if (target === 'embed' && isValidVideoUrl(url)) {
+) {
+  if (target === 'embed' && /^https?:\/\//i.test(url)) {
+    const audio = parseAudioLink(url);
+
+    if (audio?.isAudio) {
+      return {
+        ty: BlockType.AudioBlock,
+        data: { url: audio.url, name: identity.link_name || audio.name, url_type: AudioUrlType.Network },
+      };
+    }
+
+    if (validDriveSource(url)) return { ty: BlockType.GoogleDriveBlock, data: driveLinkData(url) };
+    const pdf = parsePDFLink(url);
+
+    if (pdf?.isPDF) {
+      return {
+        ty: BlockType.PDFBlock,
+        data: { url, url_type: 'network' as const, name: identity.link_name || pdf.name },
+      };
+    }
+
+    const image = imageURL(url);
+
+    if (image && /\.(png|jpe?g|webp|gif|avif)$/i.test(new URL(image).pathname)) {
+      return {
+        ty: BlockType.ImageBlock,
+        data: { url, source: 'network' as const, name: identity.link_name || imageName({ url }) },
+      };
+    }
+  }
+
+  const video = target === 'embed' && parseVideoLink(url);
+
+  if (video && video.isVideo) {
     return {
       ty: BlockType.VideoBlock,
       data: {
-        url,
+        url: video.url,
         align: AlignType.Center,
         ...videoTypeData(VideoType.External),
         ...(identity.link_name && { name: identity.link_name }),

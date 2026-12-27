@@ -61,7 +61,6 @@ import {
   pickExistingView,
   readDashboardSetting,
   readDatabaseViews,
-  readViewConditions,
   registerDashboardWorld,
   removeGlobalFilterTarget,
   rowColumnPitch,
@@ -128,6 +127,9 @@ export function namedView(page: Page, name: string): UseCaseView {
 }
 
 function viewNameForId(page: Page, viewId: string): string {
+  const widget = Object.entries(dashboardWorld(page).widgets).find(([, item]) => item.viewId === viewId);
+
+  if (widget) return widget[0];
   const view = Object.values(scenarioState(page).views).find((candidate) => candidate.viewId === viewId);
 
   return view?.name ?? `?${viewId}`;
@@ -339,18 +341,24 @@ export async function addRowsThroughApi(
   request: APIRequestContext,
   databaseName: string,
   rows: ApiRow[],
-  timeout = FIXTURE_TIMEOUT
+  timeout = FIXTURE_TIMEOUT,
+  // Rows that are made at the same time come in any order.
+  atOnce = 1
 ) {
   const world = dashboardWorld(page);
   const database = fixtureDatabase(page, databaseName);
   const base = `/api/workspace/${world.workspaceId}/database/${database.databaseId}`;
 
-  for (const { title, cells } of rows) {
-    database.rowIds[title] = await apiPost<string>(request, world.owner.accessToken, `${base}/row`, {
-      cells,
-      document: null,
-      parse_link_as_link_preview: false,
-    });
+  for (let start = 0; start < rows.length; start += atOnce) {
+    await Promise.all(
+      rows.slice(start, start + atOnce).map(async ({ title, cells }) => {
+        database.rowIds[title] = await apiPost<string>(request, world.owner.accessToken, `${base}/row`, {
+          cells,
+          document: null,
+          parse_link_as_link_preview: false,
+        });
+      })
+    );
   }
 
   // The browser shows the database: wait for the rows to reach its doc.
@@ -1053,10 +1061,6 @@ export async function createDashboardThroughUi(page: Page, name: string, host: s
   activateDashboard(page, name);
 }
 
-function widgetsOfView(page: Page, viewName: string): Locator {
-  return DashboardSelectors.widgetsForView(page, namedView(page, viewName).viewId);
-}
-
 async function rowIdOfWidget(page: Page, viewName: string): Promise<string> {
   const row = widgetLocator(page, viewName).locator('xpath=ancestor::div[@data-testid="dashboard-row"][1]');
 
@@ -1077,7 +1081,7 @@ export async function addWidgetThroughPicker(
   search?: string
 ) {
   const view = namedView(page, viewName);
-  const before = await widgetsOfView(page, viewName).count();
+  const before = (await readDashboardSetting(page)).rows.flatMap((row) => row.widgets).length;
 
   await enterEditMode(page);
   if (placement.type === 'next-to') {
@@ -1091,12 +1095,14 @@ export async function addWidgetThroughPicker(
     await openWidgetPicker(page);
   }
 
-  await pickExistingView(page, view.viewId, search);
-  await expect(widgetsOfView(page, viewName)).toHaveCount(before + 1, { timeout: USE_CASE_TIMEOUT });
+  const copy = await pickExistingView(page, view.viewId, search);
+
+  dashboardWorld(page).widgets[viewName] = copy;
+  expect((await readDashboardSetting(page)).rows.flatMap((row) => row.widgets)).toHaveLength(before + 1);
   if (placement.type === 'next-to') {
     const rowId = await rowIdOfWidget(page, placement.target);
 
-    await expect(DashboardSelectors.row(page, rowId).locator(`[data-view-id="${view.viewId}"]`)).toHaveCount(1);
+    await expect(DashboardSelectors.row(page, rowId).locator(`[data-view-id="${copy.viewId}"]`)).toHaveCount(1);
   }
 }
 
@@ -1133,7 +1139,7 @@ export function lastShownRows(page: Page): string[][] {
 
 /** Drag the width handle next to `viewName` until the widget spans `columns`. */
 export async function resizeWidgetTo(page: Page, viewName: string, columns: number) {
-  const viewId = namedView(page, viewName).viewId;
+  const viewId = dashboardWorld(page).widgets[viewName]?.viewId ?? namedView(page, viewName).viewId;
 
   await enterEditMode(page);
   const { rows } = await readDashboardSetting(page);
@@ -1341,34 +1347,34 @@ export async function clickChartSegment(page: Page, widget: Locator, label: stri
     return;
   }
 
-  // Every slice has an anchor at the middle of its ring arc (drawn with the slice labels, once the
-  // entry animation has finished), whatever labels are shown and however large the ring is.
-  const anchor = widget.locator(`[data-testid="chart-donut-slice-anchor"][data-label="${label}"]`);
+  // Scrolling from a calendar can collapse its sticky header between hover and click.
+  // Keep the arc midpoint relative to the named path so Playwright checks the hit
+  // against that slice and follows it when the dashboard shifts.
+  const name = JSON.stringify(label);
+  const anchor = widget.locator(`[data-testid="chart-donut-slice-anchor"][data-label=${name}]`);
+  const selector = `.recharts-pie-sector path[name=${name}]`;
+  const slice = widget.locator(selector);
 
   await expect(anchor).toHaveCount(1, { timeout: USE_CASE_TIMEOUT });
-  await widget.locator('.recharts-pie').evaluate((element) => element.scrollIntoView({ block: 'center' }));
-  const point = await anchor.evaluate((element) => {
+  await slice.scrollIntoViewIfNeeded();
+  const position = await anchor.evaluate((element, selector) => {
     const surface = element.closest('svg');
+    const path = surface?.querySelector(selector);
+    const ring = surface?.querySelector('[data-testid="chart-donut-ring"]');
+    const transform = surface?.getScreenCTM();
 
-    if (!surface) return null;
-    const rect = surface.getBoundingClientRect();
-    const x = rect.x + Number(element.getAttribute('data-x'));
-    const y = rect.y + Number(element.getAttribute('data-y'));
-    const hit = document.elementFromPoint(x, y);
-    const sector = hit?.closest('.recharts-pie-sector');
-    // The anchors and the sectors both follow the slices in display order: the
-    // slice under the pointer must be this anchor's own, not a neighbour.
-    const anchors = Array.from(surface.querySelectorAll('[data-testid="chart-donut-slice-anchor"]'));
-    const sectors = Array.from(surface.querySelectorAll('.recharts-pie-sector'));
-    const sliceIndex = anchors.indexOf(element);
+    if (!ring || !path || !transform) throw new Error('Cannot locate the donut slice');
+    // Recharts adds the plot margin to the sector centre. The label anchors
+    // use the unshifted ring centre, which can put a thin slice out of reach.
+    const dx = Number(path.getAttribute('cx')) - Number(ring.getAttribute('cx'));
+    const dy = Number(path.getAttribute('cy')) - Number(ring.getAttribute('cy'));
+    const point = new DOMPoint(Number(element.dataset.x) + dx, Number(element.dataset.y) + dy).matrixTransform(transform);
+    const sector = path.getBoundingClientRect();
 
-    return { x, y, hits: Boolean(sector) && sliceIndex !== -1 && sectors[sliceIndex] === sector };
-  });
+    return { x: point.x - sector.x, y: point.y - sector.y };
+  }, selector);
 
-  if (!point) throw new Error(`Cannot locate the "${label}" slice`);
-  expect(point.hits, `the "${label}" slice is not under the pointer`).toBe(true);
-  await page.mouse.move(point.x, point.y);
-  await page.mouse.click(point.x, point.y);
+  await slice.click({ position });
 }
 
 /** The chart drill-down (WP13): the dialog, or the phone sheet's content. */
@@ -1532,23 +1538,14 @@ async function primaryFieldId(page: Page, databaseId: string): Promise<string> {
 }
 
 /**
- * Add a row through a grid widget's inline "+ New page" row (in the widget
- * body: the header's `+ New` tool opens a row page instead, WP09) and type its
- * name into the new row. A filtered widget opens the new row's page instead (its title
- * focused) so the row can be filled in. The widget's effective filters decide
- * (saved, private and global ones, WP07 P0-5), so with any filter active the
- * page is waited for briefly. `viewName` is a use-case view name or a fixture
- * widget label ("Tasks Grid").
+ * Use the grid widget's "New page" button and type directly into the focused row title. The page
+ * opens beside the dashboard. On a phone it opens full screen, and Back returns to the dashboard.
  */
 export async function addRowInWidget(page: Page, viewName: string, title: string) {
   const widget = widgetLocator(page, viewName);
   const database = fixtureDatabase(page, databaseForLabel(page, viewName));
   const viewId = viewIdForLabel(page, viewName);
   const before = await browserRowIds(page, database.databaseId, viewId);
-  const mayFilter =
-    (await readViewConditions(page, viewId)).filters.length > 0 ||
-    (await widget.getByTestId('database-actions-filter').getAttribute('data-active').catch(() => null)) === 'true' ||
-    (await page.locator('[data-testid="dashboard-global-filter-chip"][data-active="true"]').count()) > 0;
   const button = widget.getByTestId('dashboard-widget-body').getByTestId('grid-new-row');
 
   await button.scrollIntoViewIfNeeded();
@@ -1565,28 +1562,17 @@ export async function addRowInWidget(page: Page, viewName: string, title: string
     )
     .not.toBe('');
   const cell = widget.getByTestId(`grid-cell-${rowId}-${await primaryFieldId(page, database.databaseId)}`);
-  const titleInput = rowPage(page).getByTestId('row-title-input');
-  const opensPage =
-    mayFilter &&
-    (await titleInput
-      .waitFor({ state: 'visible', timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false));
+  const titleInput = page.getByTestId('row-title-input').last();
 
-  if (opensPage) {
-    await titleInput.click();
-    await page.keyboard.type(title);
-    await expect(titleInput).toContainText(title);
+  await expect(titleInput).toBeFocused({ timeout: USE_CASE_TIMEOUT });
+  await page.keyboard.type(title);
+  await expect(titleInput).toContainText(title);
+  if ((await rowPage(page).count()) > 0) {
     await closeRowDetailWithEscape(page);
-    await expect(rowPage(page)).toHaveCount(0, { timeout: USE_CASE_TIMEOUT });
   } else {
-    await cell.scrollIntoViewIfNeeded();
-    await cell.click();
-    const input = cell.locator('input, textarea, [contenteditable="true"]').first();
-
-    await expect(input).toBeVisible({ timeout: USE_CASE_TIMEOUT });
-    await input.fill(title);
-    await input.press('Enter');
+    await page.goBack();
+    // The dashboard opens at its top again, and draws a widget once it is in view.
+    await widget.scrollIntoViewIfNeeded({ timeout: USE_CASE_TIMEOUT });
   }
 
   database.rowIds[title] = rowId;

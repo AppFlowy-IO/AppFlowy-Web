@@ -639,12 +639,13 @@ function CommentThread({
       data-testid={'inline-comment-thread'}
       data-focused={focused || hasFocusedReply}
       className={cn(
-        'group/card cursor-pointer rounded-xl border transition-colors',
+        'group/card rounded-xl border transition-colors',
+        !comment.isDeleted && 'cursor-pointer',
         focused || hasFocusedReply
           ? 'border-border-theme-thick bg-fill-list-active'
           : 'border-border-primary bg-background-primary hover:bg-fill-content-hover'
       )}
-      onClick={() => focusComment(comment.commentId)}
+      onClick={comment.isDeleted ? undefined : () => focusComment(comment.commentId)}
     >
       <CommentEntry
         comment={comment}
@@ -779,7 +780,9 @@ export function InlineCommentSidebar({
     const result: InlineComment[] = [];
 
     for (const comment of comments) {
-      if (comment.replyCommentId || comment.isDeleted || !anchors.has(comment.commentId)) continue;
+      if (comment.replyCommentId) continue;
+      // Deleting a parent removes its document anchor, but its replies still belong to the thread.
+      if (comment.isDeleted ? !repliesByParent.has(comment.commentId) : !anchors.has(comment.commentId)) continue;
       if (filter !== 'all' && (filter === 'resolved' ? !comment.isResolved : comment.isResolved)) continue;
 
       result.push(comment);
@@ -788,7 +791,7 @@ export function InlineCommentSidebar({
     return result.sort(
       (left, right) => (createdAtMs.get(right.commentId) ?? 0) - (createdAtMs.get(left.commentId) ?? 0)
     );
-  }, [anchors, comments, createdAtMs, filter]);
+  }, [anchors, comments, createdAtMs, filter, repliesByParent]);
 
   if (!active || !isPanelOpen) return null;
 
@@ -853,7 +856,7 @@ export function InlineCommentSidebar({
                   key={comment.commentId}
                   comment={comment}
                   focusedCommentId={focusedCommentId}
-                  quote={anchors.get(comment.commentId)?.quotedText}
+                  quote={comment.isDeleted ? undefined : anchors.get(comment.commentId)?.quotedText}
                   reactionsByComment={reactionsByComment}
                   replies={repliesByParent.get(comment.commentId) ?? EMPTY_REPLIES}
                 />

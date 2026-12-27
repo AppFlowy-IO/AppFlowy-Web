@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useSelectFieldOptions } from '@/application/database-yjs';
 import { useAddSelectOption } from '@/application/database-yjs/dispatch';
-import { getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
+import { generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { ReactComponent as AddIcon } from '@/assets/icons/plus.svg';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +23,14 @@ function AddGroupColumn({ fieldId }: { fieldId: string; groupId: string }) {
   const addOption = useAddSelectOption(fieldId);
 
   const [focused, setFocused] = useState(false);
+
+  const handleSubmit = () => {
+    if (!value.trim()) return;
+
+    addOption({ id: generateOptionId(), name: value, color: getColorByOption(options) });
+    setIsCreating(false);
+    setValue('');
+  };
 
   return (
     <>
@@ -58,14 +66,9 @@ function AddGroupColumn({ fieldId }: { fieldId: string; groupId: string }) {
             avoidCollisions={false}
             onCloseAutoFocus={(e) => e.preventDefault()}
             onKeyDown={(e) => {
-              if (createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
-                addOption({
-                  id: value,
-                  name: value,
-                  color: getColorByOption(options),
-                });
-                setIsCreating(false);
-                setValue('');
+              if (!e.nativeEvent.isComposing && createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
+                e.preventDefault();
+                handleSubmit();
               }
             }}
           >
@@ -92,13 +95,7 @@ function AddGroupColumn({ fieldId }: { fieldId: string; groupId: string }) {
               />
               <Button
                 data-testid={'board-add-group-submit'}
-                onClick={() => {
-                  addOption({
-                    id: value,
-                    name: value,
-                    color: getColorByOption(options),
-                  });
-                }}
+                onClick={handleSubmit}
                 size={'sm'}
                 className={'h-[22px] rounded-200 px-2 text-xs'}
               >

@@ -65,7 +65,9 @@
   "chart.emptyState.title": "表示するデータがありません",
   "chart.emptyValue": "空",
   "chart.groupBy": "グループ化",
-  "chart.groups.count": "{count}個のグループ",
+  "chart.groups.count": {
+    "other": "{count}個のグループ"
+  },
   "chart.groups.hideAll": "すべて非表示",
   "chart.groups.hideGroup": "グループを非表示",
   "chart.groups.noGroups": "グループがありません",

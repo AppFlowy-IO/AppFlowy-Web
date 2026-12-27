@@ -22,6 +22,12 @@ const testDir = defineBddConfig({
 
 function optInSuites(): RegExp | undefined {
   const skipped = [
+    // Requires a Cloud with the durable row template worker (Cloud Premium #1836).
+    ...(process.env.RUN_CLOUD_TEMPLATE_SCHEDULES === '1' ? [] : ['@cloud-template-schedules']),
+    // Requires the worker to resolve This page on scheduled relation properties.
+    ...(process.env.RUN_CLOUD_TEMPLATE_SELF_RELATIONS === '1' ? [] : ['@cloud-template-self-relations']),
+    // Requires the Cloud scheduler to persist multiple weekdays on one weekly rule.
+    ...(process.env.RUN_CLOUD_TEMPLATE_WEEKDAYS === '1' ? [] : ['@cloud-template-weekdays']),
     ...(process.env.RUN_AUTOMATION_WALKTHROUGHS === '1' ? [] : ['@automation-walkthroughs']),
     // The paired Web and Cloud job explicitly starts Worker with database automations enabled.
     ...(process.env.APPFLOWY_TEST_REQUIRE_ROW_AUTOMATIONS === 'true' ? [] : ['@database-automations']),
@@ -40,6 +46,15 @@ function optInSuites(): RegExp | undefined {
     // Needs AppFlowy-Cloud-Premium#1743 (a member's own removal also ends access that a group or a
     // space gives them). Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_OWN_REMOVAL ? [] : ['@cloud-own-removal']),
+    // Needs a Cloud that gives a copied page its own views of the databases linked to its blocks.
+    // Remove once CI's Cloud image includes it.
+    ...(process.env.RUN_CLOUD_COPY_LINKED_DATABASES ? [] : ['@cloud-copy-linked-databases']),
+    // Needs a Cloud that gives the dashboards of a copied page their own views of other databases.
+    // Remove once CI's Cloud image includes it.
+    ...(process.env.RUN_CLOUD_COPIED_DASHBOARD_VIEWS ? [] : ['@cloud-copied-dashboard-views']),
+    // Needs a Cloud whose server info has `enable_conditional_colors`.
+    // Remove once CI's Cloud image includes it.
+    ...(process.env.RUN_CLOUD_CONDITIONAL_COLOR ? [] : ['@conditional-color']),
     ...(process.env.RUN_PAGE_STARTER_LOCAL === '1' ? [] : ['@page-starter-live', '@page-source-boundary']),
     // Needs a Cloud whose AI service and Search take chat mentions, which no released image has yet.
     // Remove once CI's Cloud image includes them.

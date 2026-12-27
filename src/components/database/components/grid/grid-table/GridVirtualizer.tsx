@@ -10,6 +10,7 @@ import GridNewRow from '@/components/database/components/grid/grid-row/GridNewRo
 import GridVirtualRow from '@/components/database/components/grid/grid-row/GridVirtualRow';
 import GridStickyHeader from '@/components/database/components/grid/grid-table/GridStickyHeader';
 import { useGridDnd } from '@/components/database/components/grid/grid-table/useGridDnd';
+import { useGridKeyboardNavigation } from '@/components/database/components/grid/grid-table/useGridKeyboardNavigation';
 import { PADDING_INLINE, useGridVirtualizer } from '@/components/database/components/grid/grid-table/useGridVirtualizer';
 import { useStableVirtualItems } from '@/components/database/components/grid/grid-table/useStableVirtualItems';
 import { RowsLoadingRow } from '@/components/database/components/loading/RowsLoadingRow';
@@ -46,16 +47,22 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
   const { dataSource, embeddedHeight, isDocumentBlock, paddingEnd } = useDatabaseContext();
   const isHistoryPreview = dataSource?.type === 'history';
 
-  const { parentRef, virtualizer, columnVirtualizer, getColumnWidth, scrollMarginTop, isReady, pinColumnHeader } =
+  const { parentRef, virtualizer, columnVirtualizer, getColumnWidth, scrollMarginTop, isReady, pinColumnHeader, unsavedCell } =
     useGridVirtualizer({
       data,
       columns,
     });
 
+  const onKeyDownCapture = useGridKeyboardNavigation(data, columns, virtualizer, columnVirtualizer);
   const rowItems = virtualizer.getVirtualItems();
   // Rows take the column items as a prop: a sideways scroll that renders the
   // same columns keeps every row's render.
   const columnItems = useStableVirtualItems(columnVirtualizer.getVirtualItems());
+  // Removing a focused textarea does not fire blur. Keep the draft's column in its own row only.
+  const draftColumn = unsavedCell?.columnId && !columnItems.some((item) => item.key === unsavedCell.columnId)
+    ? columnVirtualizer.measurementsCache.find((item) => item.key === unsavedCell.columnId)
+    : undefined;
+  const draftColumns = draftColumn ? [...columnItems, draftColumn].sort((a, b) => a.index - b.index) : columnItems;
   const totalSize = columnVirtualizer.getTotalSize();
   const gridContentHeight = virtualizer.getTotalSize();
   const embeddedViewportStyle = getEmbeddedGridViewportStyle({
@@ -153,6 +160,7 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
           ref={parentRef}
+          onKeyDownCapture={onKeyDownCapture}
           data-parity-id='dash-widget-grid-scrollbar'
           className={cn(
             'appflowy-custom-scroller appflowy-hidden-horizontal-scrollbar',
@@ -234,7 +242,7 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
                       rowData={rowData}
                       columns={columns}
                       totalSize={totalSize}
-                      columnItems={columnItems}
+                      columnItems={row.key === unsavedCell?.rowKey ? draftColumns : columnItems}
                       onResizeColumnStart={handleResizeStart}
                     />
                   )}

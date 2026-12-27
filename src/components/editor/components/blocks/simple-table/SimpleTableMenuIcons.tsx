@@ -1,7 +1,8 @@
+import { TableCellsMerge, TableCellsSplit } from 'lucide-react';
+
 import alignLeft from '@/assets/icons/simple-table/align-left.svg?url';
 import clearContents from '@/assets/icons/simple-table/clear-contents.svg?url';
 import convertText from '@/assets/icons/simple-table/convert-text.svg?url';
-import copyLink from '@/assets/icons/simple-table/copy-link.svg?url';
 import deleteColumn from '@/assets/icons/simple-table/delete-column.svg?url';
 import deleteRow from '@/assets/icons/simple-table/delete-row.svg?url';
 import distribute from '@/assets/icons/simple-table/distribute-columns.svg?url';
@@ -14,6 +15,8 @@ import setPageWidth from '@/assets/icons/simple-table/set-page-width.svg?url';
 import submenuArrow from '@/assets/icons/simple-table/submenu-arrow.svg?url';
 import turnInto from '@/assets/icons/simple-table/turn-into.svg?url';
 import header from '@/assets/icons/table_header.svg?url';
+import { ReactComponent as TextColor } from '@/assets/icons/text_color.svg';
+import { ReactComponent as TextHighlight } from '@/assets/icons/text_highlight.svg';
 
 import { SimpleTableFigmaIcon } from './SimpleTableFigmaIcon';
 
@@ -28,7 +31,6 @@ const assets = {
   clearContents: mask(clearContents),
   deleteColumn: mask(deleteColumn),
   deleteRow: mask(deleteRow),
-  copyLink: mask(copyLink),
   turnInto: mask(turnInto),
   convertText: mask(convertText),
   duplicate: mask(duplicate),
@@ -46,9 +48,15 @@ function Icon({ name, className = '' }: { name: keyof typeof assets; className?:
 }
 
 // Static elements and masks stay stable while the table's hover context changes.
+const cellIcon = { size: 20, strokeWidth: 1, absoluteStrokeWidth: true, className: 'text-icon-primary' };
+
 export const SimpleTableMenuIcons = {
+  mergeCells: <TableCellsMerge {...cellIcon} aria-hidden='true' />,
+  unmergeCells: <TableCellsSplit {...cellIcon} aria-hidden='true' />,
   align: <Icon name="align" />,
-  clearContents: <Icon name="clearContents" />,
+  textColor: <TextColor aria-hidden='true' className='h-5 w-5 text-icon-primary' />,
+  cellBackground: <TextHighlight aria-hidden='true' className='h-5 w-5 text-icon-primary' />,
+  clearContents: <Icon name="clearContents" className="clear-contents" />,
   color: <span className="simple-table-menu-color-icon" aria-hidden="true" />,
   deleteColumn: <Icon name="deleteColumn" />,
   deleteRow: <Icon name="deleteRow" />,
@@ -57,7 +65,6 @@ export const SimpleTableMenuIcons = {
     inkLuminance={(0.2126 * 31 + 0.7152 * 35 + 0.0722 * 41) / 255}
     className="simple-table-menu-icon"
   />,
-  copyLink: <Icon name="copyLink" />,
   turnInto: <Icon name="turnInto" />,
   convertText: <Icon name="convertText" />,
   duplicate: <Icon name="duplicate" />,

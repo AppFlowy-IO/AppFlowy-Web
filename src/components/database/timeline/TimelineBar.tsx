@@ -3,6 +3,7 @@ import { memo, PointerEvent as ReactPointerEvent, ReactNode, useLayoutEffect, us
 import { useTranslation } from 'react-i18next';
 
 import { Column } from '@/application/database-yjs';
+import { RowTint } from '@/components/database/components/conditional-color/row-tint';
 import { CardField } from '@/components/database/components/field/CardField';
 import { EventIconButton } from '@/components/database/fullcalendar/event/components/EventIconButton';
 import {
@@ -40,6 +41,8 @@ export interface TimelineBarDragLabel {
 interface TimelineBarProps {
   row: TimelineRowModel;
   rect: BarRect;
+  /** The color that a rule of the view gives the row. */
+  tint?: RowTint;
   /** Non-primary properties shown as chips after the title. */
   propertyFields: Column[];
   editable: boolean;
@@ -144,6 +147,7 @@ export const TimelineBar = memo(
   ({
     row,
     rect,
+    tint: rowTint,
     propertyFields,
     editable,
     dateEditable = editable,
@@ -171,6 +175,8 @@ export const TimelineBar = memo(
     const shownProgress = progressPreview ?? progress;
     const showProgress = shownProgress !== undefined;
     const highlighted = dragging || following || selected;
+    // Moved or resized, a bar has the accent color, like every other one.
+    const tint = dragging && progressPreview === undefined ? undefined : rowTint;
     // Like calendar cards, a bar whose span has ended fades unless it is being handled.
     const isPast = useCalendarEventPast(
       calendarEventCompletionTime({ start: row.start, end: row.end, allDay: row.allDay, isRange: row.isRange })
@@ -213,12 +219,15 @@ export const TimelineBar = memo(
           row.allDay
             ? 'bg-other-colors-filled-event text-other-colors-text-event hover:bg-other-colors-filled-event-hover'
             : 'time-event-content text-text-primary hover:bg-fill-content-hover',
+          tint && 'text-text-primary hover:[--row-tint-hover:var(--fill-content-hover)]',
+          tint && highlighted && '[--row-tint-hover:var(--fill-content-hover)]',
           'transition-shadow duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-theme-thick',
           editable && dateEditable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
           highlighted && (row.allDay ? 'bg-other-colors-filled-event-hover' : 'bg-fill-content-hover'),
           (highlighted || linkTarget) && 'ring-1 ring-fill-theme-thick',
           'py-0 pl-1 pr-1'
         )}
+        {...tint?.props}
       >
         {showProgress ? (
           <div

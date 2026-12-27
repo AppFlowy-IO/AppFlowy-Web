@@ -4,7 +4,7 @@ import { NumberFormat } from '@/application/database-yjs';
 import { CellProps, NumberCell as NumberCellType } from '@/application/database-yjs/cell.type';
 import EnhancedBigStats from '@/application/database-yjs/fields/number/EnhancedBigStats';
 import { YjsDatabaseKey } from '@/application/types';
-import { useFieldTypeOption } from '@/components/database/components/cell/Cell.hooks';
+import { useCameBackOpen, useFieldTypeOption } from '@/components/database/components/cell/Cell.hooks';
 import NumberCellEditing from '@/components/database/components/cell/number/NumberCellEditing';
 import { cn } from '@/lib/utils';
 
@@ -29,14 +29,15 @@ export function NumberCell({
     return EnhancedBigStats.parse(cell.data, format) || '';
   }, [cell, format]);
 
+  const cameBack = useCameBackOpen(editing);
   const focusToEnd = useCallback((el: HTMLTextAreaElement) => {
     if (el) {
       const length = el.value.length;
 
       el.setSelectionRange(length, length);
-      el.focus();
+      el.focus({ preventScroll: cameBack });
     }
-  }, []);
+  }, [cameBack]);
 
   const undefinedValue = value === undefined;
 
@@ -57,7 +58,7 @@ export function NumberCell({
           ref={focusToEnd}
           fieldId={fieldId}
           rowId={rowId}
-          defaultValue={value}
+          defaultValue={cell?.data ?? ''}
           onExit={() => {
             setEditing?.(false);
           }}

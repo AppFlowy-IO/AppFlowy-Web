@@ -4,8 +4,9 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType, ImageType, ImageBlockData } from '@/application/types';
 import { FileHandler } from '@/utils/file';
+import { checkImage } from '@/utils/image';
 
-import { retryImageUpload, uploadImageBlocks } from '../image-upload';
+import { embedImageUrl, retryImageUpload, uploadImageBlocks } from '../image-upload';
 import { isImageUploading } from '../image-upload-state';
 
 jest.mock('@/application/slate-yjs/command', () => ({
@@ -13,6 +14,7 @@ jest.mock('@/application/slate-yjs/command', () => ({
 }));
 jest.mock('@/application/slate-yjs/utils/editor', () => ({ findSlateEntryByBlockId: jest.fn() }));
 jest.mock('@/utils/file', () => ({ FileHandler: jest.fn() }));
+jest.mock('@/utils/image', () => ({ checkImage: jest.fn() }));
 const file = new File(['test'], 'report.png', { type: 'image/png' });
 const cleanup = jest.fn().mockResolvedValue(undefined);
 const releaseUrl = jest.fn();
@@ -36,6 +38,46 @@ beforeEach(() => {
   (FileHandler as jest.Mock).mockImplementation(storage);
 });
 afterEach(() => jest.restoreAllMocks());
+
+describe('replacing an image by URL', () => {
+  const original = 'https://example.com/original.png';
+  const url = 'https://example.com/new';
+  const replace = (signal?: AbortSignal) => embedImageUrl(editor, 'block', url, 'network', signal);
+
+  beforeEach(() => {
+    current!.data = { url: original, source: 'network' };
+  });
+
+  it('retains a working image when the link cannot be loaded as an image', async () => {
+    jest.mocked(checkImage).mockResolvedValueOnce({ ok: false, status: 0, statusText: 'Invalid image' });
+
+    expect(await replace()).toBe('invalid');
+    expect(current?.data.url).toBe(original);
+    expect(CustomEditor.setBlockData).not.toHaveBeenCalled();
+  });
+
+  it('commits a valid extensionless image while preserving a concurrent caption edit', async () => {
+    jest.mocked(checkImage).mockResolvedValueOnce({ ok: true, status: 200, statusText: 'OK', validatedUrl: url });
+    const pending = replace();
+
+    current!.data = { ...current!.data, caption: 'Peer caption' };
+    expect(await pending).toBe('saved');
+    expect(current?.data).toMatchObject({ url, caption: 'Peer caption' });
+  });
+
+  it.each(['closed', 'changed', 'locked'])('skips a late validation when the target is %s', async (reason) => {
+    jest.mocked(checkImage).mockResolvedValueOnce({ ok: true, status: 200, statusText: 'OK', validatedUrl: url });
+    const controller = new AbortController();
+    const pending = replace(controller.signal);
+
+    if (reason === 'closed') controller.abort();
+    if (reason === 'changed') current!.data = { url: 'https://example.com/peer.png' };
+    if (reason === 'locked') editor.readOnly = true;
+    expect(await pending).toBe('stale');
+    expect(CustomEditor.setBlockData).not.toHaveBeenCalled();
+  });
+});
+
 it('uploads images, with desktop metadata and without a second confirmation', async () => {
   const onStarted = jest.fn();
   const uploadFile = jest.fn(async () => {

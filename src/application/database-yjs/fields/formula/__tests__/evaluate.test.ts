@@ -412,7 +412,9 @@ describe('formula evaluation over database rows', () => {
       ]);
       const schema = readFormulaSchema(fields);
 
-      for (const cells of [{}, { title: { type: FieldType.RichText, data: '' } }]) {
+      const variants: Record<string, CellSpec>[] = [{}, { title: { type: FieldType.RichText, data: '' } }];
+
+      for (const cells of variants) {
         const { row } = createRow('blank', cells);
 
         expect(

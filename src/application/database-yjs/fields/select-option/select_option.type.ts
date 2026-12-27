@@ -1,4 +1,4 @@
-import { Filter } from '@/application/database-yjs';
+import type { Filter } from '../../database.type';
 
 export enum SelectOptionColor {
   OptionColor1 = 'Purple',

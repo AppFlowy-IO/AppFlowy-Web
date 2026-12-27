@@ -147,6 +147,25 @@ it.each(['side', 'center'] as const)(
   }
 );
 
+it.each(['side', 'center'] as const)('lets a template dialog own Escape over the %s peek', async (mode) => {
+  render(
+    <>
+      <Fixture />
+      <div data-slot='dialog-content' data-state='open' data-testid='template-dialog' />
+    </>
+  );
+  await screen.findByRole('textbox', { name: 'Draft first' });
+  if (mode === 'center') await chooseMode('center');
+  const dialog = screen.getByTestId('template-dialog');
+
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(mockCommit).not.toHaveBeenCalled();
+  expect(screen.getByTestId('row-detail')).toBeTruthy();
+  dialog.setAttribute('data-state', 'closed');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByTestId('row-detail')).toBeNull());
+});
+
 it.each(['side', 'center'] as const)('lets an open menu handle Escape without closing the %s peek', async (mode) => {
   render(<Fixture />);
   await screen.findByRole('textbox', { name: 'Draft first' });

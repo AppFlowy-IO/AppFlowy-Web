@@ -65,7 +65,11 @@
   "chart.emptyState.title": "אין נתונים להצגה",
   "chart.emptyValue": "ריק",
   "chart.groupBy": "קיבוץ לפי",
-  "chart.groups.count": "{count} קבוצות",
+  "chart.groups.count": {
+    "one": "{count} קבוצה",
+    "two": "{count} קבוצות",
+    "other": "{count} קבוצות"
+  },
   "chart.groups.hideAll": "הסתרת הכול",
   "chart.groups.hideGroup": "הסתרת הקבוצה",
   "chart.groups.noGroups": "אין קבוצות",

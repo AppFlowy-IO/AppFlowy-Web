@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { ERROR_CODE } from '@/application/constants';
 import { NormalModal } from '@/components/_shared/modal';
-import { HIDDEN_BUTTON_PROPS, MODAL_CLASSES, MODAL_PAPER_PROPS } from '@/components/app/workspaces/modal-props';
+import { MODAL_CLASSES, MODAL_PAPER_PROPS } from '@/components/app/workspaces/modal-props';
 import { useCurrentUser } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 function EditWorkspace({
   open,
@@ -16,6 +18,7 @@ function EditWorkspace({
   onOk,
   okText,
   title,
+  permissionDeniedMessage,
 }: {
   defaultName?: string;
   open?: boolean;
@@ -23,6 +26,7 @@ function EditWorkspace({
   onOk?: (name: string) => Promise<void>;
   okText?: string;
   title?: string;
+  permissionDeniedMessage?: string;
 }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
@@ -35,13 +39,16 @@ function EditWorkspace({
     try {
       await onOk?.(name);
       openOnChange?.(false);
-      // eslint-disable-next-line
-    } catch (e: any) {
-      toast.error(e.message);
+    } catch (error) {
+      toast.error(
+        permissionDeniedMessage && isAPIErrorCode(error, ERROR_CODE.NOT_HAS_PERMISSION)
+          ? permissionDeniedMessage
+          : getErrorMessage(error)
+      );
     } finally {
       setLoading(false);
     }
-  }, [name, openOnChange, onOk]);
+  }, [name, openOnChange, onOk, permissionDeniedMessage]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -60,8 +67,7 @@ function EditWorkspace({
       }
       classes={MODAL_CLASSES}
       PaperProps={MODAL_PAPER_PROPS}
-      okButtonProps={HIDDEN_BUTTON_PROPS}
-      cancelButtonProps={HIDDEN_BUTTON_PROPS}
+      showActions={false}
     >
       <div className='grid gap-4'>
         <div className='grid gap-3'>
@@ -92,7 +98,7 @@ function EditWorkspace({
           />
         </div>
       </div>
-      <div className='flex w-full justify-end gap-3 mt-4'>
+      <div data-testid='workspace-edit-actions' className='mt-4 flex w-full justify-end gap-3'>
         <Button variant='outline' onClick={() => openOnChange?.(false)}>
           {t('button.cancel')}
         </Button>

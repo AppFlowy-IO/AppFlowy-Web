@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import i18next from 'i18next';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import { setActiveRowPage } from '@/application/row-document/row-page-state';
@@ -10,7 +11,9 @@ import '../PresentationDialog';
 import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
 import { artifactToDeck } from '../server-adapter';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
+import { AUTOMATIC_STYLE } from '../automatic-style';
+
+import { MARKED_LANGUAGE, untranslated } from './marked-language';
 
 import type { Artifact, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
 import type { DeckScene } from '../server-scene';
@@ -25,7 +28,7 @@ const mockOperations = { loadView: mockLoadView, loadRowDocument: jest.fn(), toV
 const mockAccess = jest.fn((_enabled?: boolean) => ({ isPro: false, canManageStyles: false, onUpgrade: jest.fn() }));
 let mockName = 'Live document';
 let mockCover: ViewCover | undefined;
-const mockTheme = APPFLOWY_SLIDE_THEMES[0] as Theme;
+const mockTheme = AUTOMATIC_STYLE as Theme;
 const mockContent = {
   type: 'page',
   children: [
@@ -86,7 +89,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
       plan: 'free',
       usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 },
       remainingSlides: 12,
-      themes: [mockTheme],
+      themes: [],
       slideSchemas: [1, 2],
       maxSlides: 100,
       aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 },
@@ -108,7 +111,6 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
         rationale: 'Source evidence',
         recommendations: [{ layout: 'summary', reason: 'Summary' }],
         question: null,
-        recommendedThemeId: mockTheme.id,
         recommendedSlideCount: 4,
         similarTemplate: false,
         templateReason: '',
@@ -152,7 +154,6 @@ jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
 }));
 jest.mock('../usePresentationAccess', () => ({ usePresentationAccess: (enabled?: boolean) => mockAccess(enabled) }));
 jest.mock('@/application/slate-yjs/utils/convert', () => ({ yDocToSlateContent: () => mockContent }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 function presentDocument() {
   fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
@@ -178,7 +179,8 @@ beforeAll(() => {
     value: () => '00000000-0000-4000-8000-000000000001',
   });
 });
-beforeEach(() => {
+beforeEach(async () => {
+  await i18next.changeLanguage('en');
   jest.clearAllMocks();
   mockPermissions = allowed;
   mockOperations.loadView = mockLoadView;
@@ -207,7 +209,8 @@ test('a rename keeps an open AI Slides studio and its running generation', async
   await flush();
 
   expect(screen.getByRole('region', { name: 'Create presentation settings' })).toBe(setup);
-  expect(screen.getByRole('button', { name: 'Generating…' })).toBeTruthy();
+  expect(generate.getAttribute('aria-busy')).toBe('true');
+  expect((generate as HTMLButtonElement).disabled).toBe(true);
   expect(requests('DELETE', '/jobs/job')).toBe(0);
   expect(requests('POST', '/sources')).toBe(reads.sources);
   expect(requests('GET', '/status')).toBe(reads.status);
@@ -237,27 +240,28 @@ test('AI Slides prepares and analyzes sources only after Generate, then submits 
   await waitFor(() => expect(generate.disabled).toBe(false));
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
-  fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
-  fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides and a navy background' } });
   await flush();
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
 
   fireEvent.click(generate);
   await waitFor(() => expect(requests('POST', '/sources')).toBe(1));
-  expect(screen.getByText('Analyzing your sources…')).toBeTruthy();
+  expect(screen.getByText('Reading your sources…')).toBeTruthy();
   expect(generate.disabled).toBe(true);
   expect(requests('POST', '/slides/assess')).toBe(0);
   await act(async () => finishSource());
   await waitFor(() => expect(requests('POST', '/slides/assess')).toBe(1));
+  expect(screen.getByText('Analyzing your sources…')).toBeTruthy();
   expect(requests('POST', '/generate')).toBe(0);
   await act(async () => finishAssessment());
   await waitFor(() => expect(requests('POST', '/generate')).toBe(1));
+  expect((await screen.findByText('Writing your slides…')).closest('footer')).not.toBeNull();
   expect(requests('POST', '/sources')).toBe(1);
   expect(requests('POST', '/slides/assess')).toBe(1);
   const submitted = mockRequest.mock.calls.find(([config]) => config.url.endsWith('/generate'))![0].data;
 
-  expect(submitted.options).toMatchObject({ allowWebSearch: true, slideCount: 4 });
+  expect(submitted.options).toMatchObject({ allowWebSearch: false, instructions: 'Use 4 slides and a navy background', slideCountMode: 'auto', slideCount: null });
   expect(submitted.sources).toEqual([{ pageId: 'document', expectedRevision: 'native-document' }]);
   unmount();
 });
@@ -328,11 +332,7 @@ test('a permission re-check keeps the open AI Slides studio and its source analy
   const setup = await screen.findByRole('region', { name: 'Create presentation settings' }, { timeout: 5000 });
 
   await generateEnabled();
-  const reads = {
-    assess: requests('POST', '/slides/assess'),
-    status: requests('GET', '/status'),
-    session: requests('GET', '/session'),
-  };
+  const calls = mockRequest.mock.calls.length;
 
   // An access notification drops the page's permission until the server answers again.
   mockPermissions = { canRead: false, canWrite: false, hasLoadedViewActionPermissions: false };
@@ -347,12 +347,35 @@ test('a permission re-check keeps the open AI Slides studio and its source analy
 
   expect(screen.getByRole('region', { name: 'Create presentation settings' })).toBe(setup);
   await generateEnabled();
-  // Restored write access may re-extract the source (linked content can depend on access), but an
-  // unchanged source keeps its analysis, and the studio never reloads as if it were reopened.
+  // The studio never reloads as if it were reopened.
   expect(screen.queryByText('Analyzing your sources…')).toBeNull();
-  expect(requests('POST', '/slides/assess')).toBe(reads.assess);
-  expect(requests('GET', '/status')).toBe(reads.status);
-  expect(requests('GET', '/session')).toBe(reads.session);
+  expect(mockRequest.mock.calls.length).toBe(calls);
+});
+
+test('a running template upload outlives a permission re-check, but not the loss of edit access', async () => {
+  let signal: AbortSignal | undefined;
+
+  mockRequest.mockImplementation((config) => {
+    if (!config.url.endsWith('/template')) return mockWire(config);
+    signal = config.signal;
+    return new Promise(() => undefined);
+  });
+  const { rerender } = render(<PresentEntry viewId='document' slidesOnly />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate AI ppt' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Import template' }));
+  fireEvent.change(screen.getByLabelText('Import presentation template'), { target: { files: [new File(['deck'], 'brand.pptx')] } });
+  await waitFor(() => expect(signal).toBeDefined());
+
+  mockPermissions = { canRead: false, canWrite: false, hasLoadedViewActionPermissions: false };
+  rerender(<PresentEntry viewId='document' slidesOnly />);
+  await flush();
+  expect(signal?.aborted).toBe(false);
+
+  mockPermissions = { canRead: true, canWrite: false, hasLoadedViewActionPermissions: true };
+  rerender(<PresentEntry viewId='document' slidesOnly />);
+  await flush();
+  expect(signal?.aborted).toBe(true);
 });
 
 test('a settled denial still replaces the open AI Slides studio', async () => {
@@ -408,6 +431,36 @@ test('PPT loading and settings stay in the same large dialog without an intermed
   expect(screen.getByRole('dialog', { name: 'Create presentation' })).toBe(dialog);
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   expect(dialog.classList.contains('ps-ppt-preview-popover')).toBe(true);
+});
+
+test('the dialog has its texts from the locale files while it loads, after a failure, in the settings and without access', async () => {
+  let failLookup: (() => void) | undefined;
+
+  mockName = '頁';
+  mockRequest.mockImplementation((config) =>
+    config.url.endsWith('/decks') && !failLookup
+      ? new Promise((_resolve, reject) => {
+          failLookup = () => reject(new Error());
+        })
+      : mockWire(config)
+  );
+  await i18next.changeLanguage(MARKED_LANGUAGE);
+  const { rerender } = render(<PresentEntry viewId='document' slidesOnly />);
+
+  fireEvent.click(screen.getByRole('button', { name: /Generate AI ppt/ }));
+  await screen.findByText(/Loading saved presentation/);
+  expect(untranslated()).toEqual([]);
+  await waitFor(() => expect(failLookup).toBeDefined());
+  await act(async () => failLookup?.());
+  await screen.findByRole('alert');
+  expect(untranslated()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
+  await screen.findByRole('region', { name: /settings/ });
+  expect(untranslated()).toEqual([]);
+  mockPermissions = { canRead: false, canWrite: false, hasLoadedViewActionPermissions: true };
+  rerender(<PresentEntry viewId='document' slidesOnly />);
+  await screen.findByRole('alert');
+  expect(untranslated()).toEqual([]);
 });
 
 test('a rename keeps a document presentation on its slide and shows the new title', async () => {

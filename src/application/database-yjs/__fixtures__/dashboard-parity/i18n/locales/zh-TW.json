@@ -65,7 +65,9 @@
   "chart.emptyState.title": "沒有可顯示的資料",
   "chart.emptyValue": "空白",
   "chart.groupBy": "分組依據",
-  "chart.groups.count": "{count} 個群組",
+  "chart.groups.count": {
+    "other": "{count} 個群組"
+  },
   "chart.groups.hideAll": "全部隱藏",
   "chart.groups.hideGroup": "隱藏群組",
   "chart.groups.noGroups": "沒有群組",

@@ -65,7 +65,12 @@
   "chart.emptyState.title": "Нет данных для отображения",
   "chart.emptyValue": "Пусто",
   "chart.groupBy": "Группировать по",
-  "chart.groups.count": "Групп: {count}",
+  "chart.groups.count": {
+    "one": "Групп: {count}",
+    "few": "Групп: {count}",
+    "many": "Групп: {count}",
+    "other": "Групп: {count}"
+  },
   "chart.groups.hideAll": "Скрыть все",
   "chart.groups.hideGroup": "Скрыть группу",
   "chart.groups.noGroups": "Нет групп",

@@ -22,7 +22,10 @@ const volumeModifiers = [
 const volumeSx = { zIndex: 5 };
 
 function startPlayback(player: HTMLAudioElement, fail: () => void) {
-  if (player.ended) player.currentTime = 0;
+  // Seeking to the end updates currentTime before the browser sets ended.
+  const atEnd = Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration;
+
+  if (player.ended || atEnd) player.currentTime = 0;
   void player.play().catch((error: DOMException) => {
     // AbortError: a newer load replaced this one. NotAllowedError: after an
     // asynchronous download the browser may want another click; Play remains.

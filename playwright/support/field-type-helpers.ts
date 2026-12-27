@@ -15,6 +15,7 @@ import {
 import { generateRandomEmail } from './test-config';
 import { signInAndWaitForApp } from './auth-flow-helpers';
 import { waitForGridReady, createDatabaseView } from './database-ui-helpers';
+import { closeRowDetail } from './row-detail-helpers';
 
 // Re-export for convenience
 export { generateRandomEmail, FieldType };
@@ -156,7 +157,7 @@ export async function addFieldWithType(page: Page, fieldType: FieldType): Promis
 
 /**
  * Type text into a cell at the specified index
- * NOTE: Uses Enter to save the value, not Escape.
+ * NOTE: Uses Enter to save the value.
  */
 export async function typeTextIntoCell(page: Page, fieldId: string, cellIndex: number, text: string): Promise<void> {
   // Close any open popover from previous operations
@@ -254,6 +255,7 @@ export async function addRows(page: Page, count: number): Promise<void> {
     await button.click();
     await created;
     await expect(button).toBeEnabled();
+    await closeRowDetail(page);
   }
 }
 

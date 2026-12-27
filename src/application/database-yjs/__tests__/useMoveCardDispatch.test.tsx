@@ -159,5 +159,13 @@ describe('useMoveCardDispatch', () => {
     expect(cell.get(YjsDatabaseKey.data)).toBe('beta-id,gamma-id');
     expect(cell.get(YjsDatabaseKey.field_type)).toBe(FieldType.MultiSelect);
     expect(cell.get(YjsDatabaseKey.source_field_type)).toBeUndefined();
+    expect(cell.get('_ms_data')).toBe('beta-id,gamma-id');
+
+    // The source can already be gone because a collaborator moved this card.
+    act(() => result.current({ rowId, fieldId, startColumnId: 'alpha-id', finishColumnId: 'beta-id' }));
+    expect(cell.get(YjsDatabaseKey.data)).toBe('beta-id,gamma-id');
+    act(() => result.current({ rowId, fieldId, startColumnId: 'beta-id', finishColumnId: fieldId }));
+    expect(cell.get(YjsDatabaseKey.data)).toBe('gamma-id');
+    expect(row.toJSON()['ms1:["field-id","beta-id"]']).toBe(false);
   });
 });

@@ -1,12 +1,16 @@
 import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
+import { DatabaseGridSelectors } from '../../support/selectors';
+
 const { When, Then } = createBdd();
 const layoutWidths = new WeakMap<Page, number>();
 const blockLinks = new WeakMap<Page, string>();
 const originalTables = new WeakMap<Page, TestNode>();
 const convertedDatabases = new WeakMap<Page, TestNode>();
 const originalDocuments = new WeakMap<Page, TestNode[]>();
+const rosterWidths = new WeakMap<Page, number[]>();
+const convertedRosters = new WeakMap<Page, { ids: string[]; grid?: unknown; rowId?: string | null }>();
 
 type TestNode = {
   type?: string;
@@ -14,6 +18,18 @@ type TestNode = {
   children?: TestNode[];
   [key: string]: unknown;
 };
+
+function readDocument(page: Page) {
+  return page.evaluate(() => {
+    type TestEditor = { children: TestNode[] };
+    const testWindow = window as Window & {
+      __TEST_EDITOR__?: TestEditor;
+      __TEST_EDITORS__?: Record<string, TestEditor>;
+    };
+
+    return (testWindow.__TEST_EDITOR__ ?? Object.values(testWindow.__TEST_EDITORS__ ?? {})[0])?.children ?? [];
+  });
+}
 
 async function readBlock(page: Page, type: string) {
   return page.evaluate((type) => {
@@ -132,7 +148,7 @@ When('I resize the first simple table column by {int} pixels', async ({ page }, 
 });
 
 When('I choose simple table alignment {string}', async ({ page }, alignment: string) => {
-  await page.locator('.simple-table-context-menu:visible').getByRole('button', { name: alignment, exact: true }).click();
+  await page.getByRole('menuitemradio', { name: alignment, exact: true }).click();
 });
 
 Then('the simple table block menu offers all design actions', async ({ page }) => {
@@ -331,16 +347,9 @@ Then('a paragraph is inserted {string} the simple table', async ({ page }, direc
 });
 
 When('I select the whole table document', async ({ page }) => {
-  const document = await page.evaluate(() => {
-    type TestEditor = { children: TestNode[] };
-    const testWindow = window as Window & {
-      __TEST_EDITOR__?: TestEditor; __TEST_EDITORS__?: Record<string, TestEditor>;
-    };
+  const document = await readDocument(page);
 
-    return (testWindow.__TEST_EDITOR__ ?? Object.values(testWindow.__TEST_EDITORS__ ?? {})[0])?.children;
-  });
-
-  expect(document).toBeTruthy();
+  expect(document.length).toBeGreaterThan(0);
   originalDocuments.set(page, document);
   await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+a`);
 });
@@ -351,16 +360,81 @@ Then('the block menu targets multiple selected blocks', async ({ page }) => {
 });
 
 Then('every selected table document block is restored in its original order', async ({ page }) => {
-  await expect.poll(() => page.evaluate(() => {
-    type TestEditor = { children: TestNode[] };
-    const testWindow = window as Window & {
-      __TEST_EDITOR__?: TestEditor; __TEST_EDITORS__?: Record<string, TestEditor>;
-    };
-
-    return (testWindow.__TEST_EDITOR__ ?? Object.values(testWindow.__TEST_EDITORS__ ?? {})[0])?.children;
-  })).toEqual(originalDocuments.get(page));
+  await expect.poll(() => readDocument(page)).toEqual(originalDocuments.get(page));
   await expect(table(page)).toContainText('Alice');
   await expect(page.locator('[data-slate-editor="true"]').first()).toContainText('A sibling paragraph');
+});
+
+// Keep literal tabs, which a rendered-text assertion normalizes to spaces.
+function paragraphText(node: TestNode): string {
+  return typeof node.text === 'string' ? node.text : (node.children ?? []).map(paragraphText).join('');
+}
+
+Then('the roster has a header row and unequal widths between the original paragraphs', async ({ page }) => {
+  await expect(table(page)).toHaveClass(/enable-header-row/);
+  await expect(table(page)).not.toHaveClass(/enable-header-column/);
+  await expect(table(page).locator('td')).toHaveText(['Name', 'Status', 'Alice', 'Ready']);
+  const widths = await cells(page).evaluateAll(nodes => nodes.map(td => td.getBoundingClientRect().width));
+  const blocks = await readDocument(page);
+
+  // Slash insertion leaves a trailing blank after the two added neighbors.
+  expect(blocks.map(node => node.type)).toEqual(['paragraph', 'simple_table', 'paragraph', 'paragraph']);
+  expect(blocks.filter(node => node.type === 'paragraph').map(paragraphText)).toEqual(['Before roster', 'After roster', '']);
+  expect(Math.abs(widths[0] - widths[1])).toBeGreaterThan(10);
+  if (originalDocuments.has(page)) {
+    expect(blocks).toEqual(originalDocuments.get(page));
+    expect(widths).toEqual(rosterWidths.get(page));
+  } else {
+    originalDocuments.set(page, blocks);
+    rosterWidths.set(page, widths);
+  }
+});
+
+Then('the roster is now {string} with its original values and neighbors', async ({ page, $testInfo }, result: string) => {
+  $testInfo.setTimeout(240_000);
+  await expect(page.locator('.simple-table')).toHaveCount(0, { timeout: 120_000 });
+  const database = result === 'database';
+  const row = DatabaseGridSelectors.dataRows(page);
+
+  if (database) {
+    const grid = DatabaseGridSelectors.grid(page);
+
+    await expect(grid).toHaveAttribute('data-row-count', '1', { timeout: 30_000 });
+    await expect(grid.locator('[data-testid^="grid-field-header-"]:visible')).toHaveText(['Name', 'Status']);
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('[data-testid^="grid-cell-"]')).toHaveText(['Alice', 'Ready'], { timeout: 30_000 });
+  } else {
+    await expect(page.locator('[data-block-type="grid"]')).toHaveCount(0);
+    await expect(page.locator('[data-slate-editor="true"]').first()).toContainText('Ready');
+  }
+
+  const original = originalDocuments.get(page)!;
+  const blocks = await readDocument(page);
+  const ids = blocks.map(node => node.blockId ?? '');
+
+  expect(blocks.map(node => node.type)).toEqual(database
+    ? ['paragraph', 'grid', 'paragraph', 'paragraph']
+    : ['paragraph', 'paragraph', 'paragraph', 'paragraph', 'paragraph']);
+  expect(ids).not.toContain('');
+  expect(new Set(ids).size).toBe(ids.length);
+  expect([ids[0], ...ids.slice(-2)]).toEqual([original[0].blockId, original[2].blockId, original[3].blockId]);
+  expect(blocks.filter(node => node.type === 'paragraph').map(paragraphText)).toEqual(database
+    ? ['Before roster', 'After roster', '']
+    : ['Before roster', 'Name\tStatus', 'Alice\tReady', 'After roster', '']);
+
+  // Redo and reopen must preserve the generated database, view and row IDs.
+  const identity = database
+    ? { ids, grid: blocks[1].data, rowId: await row.getAttribute('data-testid') }
+    : { ids };
+
+  if (database) expect(blocks[1].data).toMatchObject({ database_id: expect.any(String), view_ids: [expect.any(String)] });
+  if (convertedRosters.has(page)) expect(identity).toEqual(convertedRosters.get(page));
+  else convertedRosters.set(page, identity);
+});
+
+When('I reopen the document containing the converted roster', async ({ page }) => {
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-slate-editor="true"]').first()).toBeVisible();
 });
 
 Then('the converted table preserves its displayed inline values', async ({ page, $testInfo }) => {

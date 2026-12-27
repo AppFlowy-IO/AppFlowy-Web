@@ -26,12 +26,12 @@ import {
   resolveMeetingSpeakerName,
 } from './ai-meeting.speaker-inference';
 import {
-  buildSummaryRegeneratePrompt,
   FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG,
   fetchSummaryRegenerateTemplateConfig,
   getSummaryDetailId,
   getSummaryLanguageCode,
   getSummaryTemplateId,
+  meetingParticipants,
   normalizeGeneratedSummaryMarkdown,
   replaceBlockChildrenWithMarkdown,
   SUMMARY_LANGUAGE_OPTIONS,
@@ -187,7 +187,7 @@ export function useAIMeetingRegenerate({
     try {
       // Template loading and speaker inference are independent. Start both
       // before waiting for the template used by the final summary.
-      const templateConfigRequest = summaryTemplateConfig.fixedPrompt
+      const templateConfigRequest = summaryTemplateConfig.isRemote
         ? Promise.resolve(summaryTemplateConfig)
         : fetchSummaryRegenerateTemplateConfig(requestInstance ?? undefined);
       const request = new WriterRequest(workspaceId, viewId, requestInstance ?? undefined);
@@ -246,7 +246,6 @@ export function useAIMeetingRegenerate({
       const sourceText = formatMeetingSummarySources(sources);
 
       if (!sourceText) return;
-      const customPrompt = buildSummaryRegeneratePrompt({ templateId, detailId, languageCode, templateConfig: activeTemplateConfig, speakerInfoMap });
       let generatedContent = '';
 
       const { streamPromise } = await request.fetchAIAssistant(
@@ -255,7 +254,15 @@ export function useAIMeetingRegenerate({
           assistantType: AIAssistantType.CustomPrompt,
           ragIds: [],
           completionHistory: [],
-          customPrompt,
+          meetingPrompt: {
+            operation: 'summary',
+            language_code: languageCode,
+            template_id: templateId,
+            detail_id: detailId,
+            speaker_labels: Array.from(new Set(sources.flatMap(({ speakerName }) => speakerName ? [speakerName] : []))),
+            // Participant emails are only sent for the server's own templates.
+            participants: activeTemplateConfig.isRemote ? meetingParticipants(speakerInfoMap) : [],
+          },
           signal: controller.signal,
         },
         (text, comment) => {

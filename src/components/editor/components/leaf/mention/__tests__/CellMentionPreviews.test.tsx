@@ -1,0 +1,40 @@
+import { render, screen } from '@testing-library/react';
+
+import type { View } from '@/application/types';
+import { AppOperationsContext } from '@/components/app/contexts/AppOperationsContext';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+
+import { CellPagePreview } from '../CellMentionPreviews';
+
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/components/_shared/view-icon/PageIcon', () => () => <span data-testid='page-icon' />);
+jest.mock('../style.css', () => ({}));
+
+it('shares the workspace trash list and removes stale titles and icons when it changes', () => {
+  const item = { view_id: 'page', name: 'Archived brief' } as View;
+  const loadTrashViews = jest.fn().mockResolvedValue([item]);
+  const operations = { loadTrashViews, toView: jest.fn(), loadViewMeta: jest.fn(), loadView: jest.fn() };
+  const previews = (trashList?: View[]) => (
+    <AppOperationsContext.Provider value={operations}>
+      <AppOutlineContext.Provider value={{ trashList }}>
+        {['title', 'property'].map((key) => (
+          <CellPagePreview key={key} pageId='page' view={null} error='in_trash' name='Saved name' />
+        ))}
+      </AppOutlineContext.Provider>
+    </AppOperationsContext.Provider>
+  );
+
+  const { rerender } = render(previews());
+
+  expect(screen.getAllByText('document.mention.pageInTrash')).toHaveLength(2);
+  rerender(previews([item]));
+  expect(screen.getAllByText('Archived brief')).toHaveLength(2);
+  expect(screen.getAllByTestId('page-icon')).toHaveLength(2);
+  rerender(previews([{ ...item, name: 'Renamed' }]));
+  expect(screen.getAllByText('Renamed')).toHaveLength(2);
+  rerender(previews([]));
+  expect(screen.getAllByText('document.mention.pageInTrash')).toHaveLength(2);
+  expect(screen.queryByText('Renamed')).toBeNull();
+  expect(screen.queryByTestId('page-icon')).toBeNull();
+  expect(loadTrashViews).not.toHaveBeenCalled();
+});

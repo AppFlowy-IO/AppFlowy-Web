@@ -1,14 +1,17 @@
+import { TFunction } from 'i18next';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { AtomicCreationPendingError } from '@/application/atomic-creation';
+import { creationFailureReason, isCreationForbidden } from '@/application/atomic-creation/refusal';
 import { useDatabaseContext } from '@/application/database-yjs';
 import {
   duplicateDashboardWidget,
   findDashboardWidget,
+  isShownByDashboard,
   observeLocalDashboardRowsChanges,
   readStoredDashboardWidgets,
+  replaceDashboardWidgetView,
 } from '@/application/database-yjs/dashboard-layout';
 import {
   createOwnedDatabaseView,
@@ -24,6 +27,7 @@ import { seedNumberWidgetChart } from '@/application/database-yjs/dashboard-widg
 import { DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { getDatabaseFromDoc } from '@/application/database-yjs/database-view-doc-ops';
 import { DatabaseViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { assertDashboardViewCreationOnline } from '@/application/view-online-policy';
 import { isInvalidSubscriptionPlanError } from '@/utils/billing-error';
 import { getErrorMessage } from '@/utils/errors';
@@ -32,6 +36,7 @@ import { Log } from '@/utils/log';
 import { DEFAULT_WIDGET_LAYOUTS, DefaultWidgetSpecKind } from '../add-widget/add-widget-flow';
 import { DashboardEditOnlyAction, refusesEditOnlyAction } from '../dashboard-mode';
 import { OwnedViewDeletionQueue } from '../owned-views/OwnedViewDeletionQueue';
+import { WidgetViewChoices } from '../owned-views/WidgetViewChoices';
 import { canDuplicateWidget } from '../widget-moves';
 
 import { dashboardViewMetaLoader } from './viewMetaBatch';
@@ -44,6 +49,16 @@ export class DefaultWidgetPlanError extends Error {
   }
 }
 
+/** Say why a widget did not get its new view. */
+export function toastWidgetViewFailure(error: unknown, t: TFunction): void {
+  toast.error(
+    getErrorMessage(
+      creationFailureReason(error),
+      t('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' })
+    )
+  );
+}
+
 export interface CreateWidgetViewParams {
   /** The database of the new view (the host's or another one). */
   databaseId: string;
@@ -54,6 +69,12 @@ export interface CreateWidgetViewParams {
   baseName: string;
   /** Keep a user-entered name when replacing the flow's disposable view. */
   preserveName?: boolean;
+}
+
+interface WidgetViewSelection {
+  widgetId: string;
+  viewId: string;
+  databaseId: string;
 }
 
 /** A tiny external store, so only the widget whose duplicate is in flight re-renders. */
@@ -84,6 +105,19 @@ function createValueStore<T>(initial: T): ValueStore<T> & { set: (value: T) => v
 export interface OwnedWidgetViews {
   /** Create a view owned by this dashboard (the picker's "New view in {database}"). */
   createWidgetView: (params: CreateWidgetViewParams) => Promise<string>;
+  /** Note a choice that needs no new view, such as another layout (`WidgetViewChoices.note`). */
+  noteWidgetChoice: (widgetId: string) => () => boolean;
+  /**
+   * Create a view for a widget, and show it unless something else is chosen for the widget until
+   * then: it is deleted in that case. Resolves to the view if it is shown.
+   */
+  chooseNewWidgetView: (
+    widgetId: string,
+    params: CreateWidgetViewParams,
+    handlers: { show: (viewId: string) => boolean; fail: (error: unknown) => void }
+  ) => Promise<string | undefined>;
+  /** Copy a picked view and install it only if its target still exists. */
+  selectWidgetView: (source: WidgetViewSelection, insert?: (copyId: string) => boolean) => Promise<void>;
   /**
    * The add flow's default widget view on the host database, owned by this
    * dashboard and named `baseName` numbered; a Chart spec is seeded as a
@@ -115,6 +149,9 @@ export function createInertOwnedWidgetViews(): OwnedWidgetViews {
 
   return {
     createWidgetView: unavailable,
+    noteWidgetChoice: () => () => true,
+    chooseNewWidgetView: unavailable,
+    selectWidgetView: unavailable,
     createDefaultWidgetView: unavailable,
     duplicateWidget: async () => undefined,
     renameWidgetView: async () => false,
@@ -142,6 +179,12 @@ export interface UseOwnedWidgetViewsOptions {
   getSourceDoc: (databaseId: string) => YDoc | undefined;
 }
 
+/**
+ * Lives longer than an open dashboard: somebody who leaves it and comes back may choose the view
+ * again that is still being made.
+ */
+const choices = new WidgetViewChoices();
+
 function refuseOnMobile(mobileContext: boolean, action: DashboardEditOnlyAction) {
   if (!refusesEditOnlyAction(action, { mobileContext })) return false;
   Log.warn('[Dashboard] edit-only write refused on mobile', [action]);
@@ -167,23 +210,24 @@ export function useOwnedWidgetViews({
   ownerOfNow,
   getSourceDoc,
 }: UseOwnedWidgetViewsOptions): OwnedWidgetViews {
+  const confirmViewCreation = useAnchoredViewPrompt();
   const { t } = useTranslation();
   const context = useDatabaseContext();
-  const latest = useRef({ context, t, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc });
+  const latest = useRef({ context, t, canEdit, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc });
 
-  latest.current = { context, t, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc };
+  latest.current = { context, t, canEdit, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc };
   const hostDoc = context.databaseDoc;
   // An async creation can finish after this hook starts serving another
   // dashboard. Its immediate cleanup keeps the originating services, while
   // still following service refreshes within that same scope.
-  const cleanupScopeRef = useRef({ context, workspaceId: context.workspaceId, dashboardViewId, hostDoc });
+  const cleanupScopeRef = useRef({ context, workspaceId: context.workspaceId, dashboardViewId, hostDoc, isOpen: false });
 
   if (
     cleanupScopeRef.current.workspaceId !== context.workspaceId ||
     cleanupScopeRef.current.dashboardViewId !== dashboardViewId ||
     cleanupScopeRef.current.hostDoc !== hostDoc
   ) {
-    cleanupScopeRef.current = { context, workspaceId: context.workspaceId, dashboardViewId, hostDoc };
+    cleanupScopeRef.current = { context, workspaceId: context.workspaceId, dashboardViewId, hostDoc, isOpen: false };
   }
 
   const cleanupScope = cleanupScopeRef.current;
@@ -226,10 +270,7 @@ export function useOwnedWidgetViews({
     () =>
       new OwnedViewDeletionQueue({
         dashboardViewId,
-        isReferenced: (viewId) =>
-          readStoredDashboardWidgets(getDatabaseFromDoc(latest.current.context.databaseDoc), dashboardViewId).some(
-            (widget) => widget.viewId === viewId
-          ),
+        isReferenced: (viewId) => isShownByDashboard(getDatabaseFromDoc(latest.current.context.databaseDoc), viewId),
         ownerOfNow: (viewId, databaseId) => latest.current.ownerOfNow(viewId, databaseId),
         resolveOwner: (viewId, databaseId) =>
           resolveDashboardViewOwner(getDeps(), viewId, latest.current.getSourceDoc(databaseId)),
@@ -314,9 +355,10 @@ export function useOwnedWidgetViews({
         return viewId;
       } catch (error) {
         // A known pre-commit plan refusal may fall back; an acknowledged view must recover its hydration.
-        const refusal = error instanceof AtomicCreationPendingError && !error.committed ? error.cause : error;
+        if (spec === 'chart' && isInvalidSubscriptionPlanError(creationFailureReason(error))) {
+          throw new DefaultWidgetPlanError(error);
+        }
 
-        if (spec === 'chart' && isInvalidSubscriptionPlanError(refusal)) throw new DefaultWidgetPlanError(error);
         throw error;
       }
     },
@@ -324,6 +366,78 @@ export function useOwnedWidgetViews({
   );
 
   const duplicatingWidget = useMemo(() => createValueStore<string | null>(null), []);
+
+  // The copy of a dashboard keeps the ids of its widgets.
+  const choiceIdOf = useCallback((widgetId: string) => JSON.stringify([dashboardViewId, widgetId]), [dashboardViewId]);
+  const noteWidgetChoice = useCallback((widgetId: string) => choices.note(choiceIdOf(widgetId)), [choiceIdOf]);
+
+  const chooseNewWidgetView = useCallback<OwnedWidgetViews['chooseNewWidgetView']>(
+    (widgetId, params, { show, fail }) =>
+      choices.choose(choiceIdOf(widgetId), {
+        key: JSON.stringify(['new', params.databaseId, params.layout, params.baseName]),
+        create: () => createWidgetView(params),
+        show: (viewId) => viewId !== null && show(viewId),
+        discard: (viewId) => deleteOwnedViewNow(viewId, params.databaseId),
+        fail,
+      }),
+    [choiceIdOf, createWidgetView, deleteOwnedViewNow]
+  );
+
+  // Unmounts invalidate an in-flight pick. Server creation may still complete,
+  // so the originating dashboard must clean up the copy.
+  useEffect(() => {
+    cleanupScope.isOpen = true;
+    return () => {
+      cleanupScope.isOpen = false;
+    };
+  }, [cleanupScope]);
+
+  const selectWidgetView = useCallback<OwnedWidgetViews['selectWidgetView']>(
+    async ({ widgetId, viewId, databaseId }, insert) => {
+      const current = latest.current;
+      const previous = findDashboardWidget(current.getRows(), widgetId)?.widget;
+
+      if (!current.canEdit || current.mobileContext || (!insert && !previous)) return;
+      if (previous?.viewId === viewId && previous.databaseId === databaseId) {
+        choices.note(choiceIdOf(widgetId));
+        return;
+      }
+
+      await choices.choose(choiceIdOf(widgetId), {
+        key: JSON.stringify(['copy', databaseId, viewId]),
+        create: async () => {
+          assertDashboardViewCreationOnline();
+          return duplicateOwnedDatabaseView(getDeps(), {
+            widgetId,
+            sourceViewId: viewId,
+            databaseId,
+            owner: dashboardViewId,
+          }).catch((error) => {
+            // In a database that this person cannot change, the widget shows the picked view itself.
+            if (isCreationForbidden(error)) return null;
+            throw error;
+          });
+        },
+        show: (copyId) => {
+          if (!cleanupScope.isOpen || !latest.current.canEdit || latest.current.mobileContext) return false;
+          const shownId = copyId ?? viewId;
+
+          return insert ? insert(shownId) : latest.current.updateRows((rows) => {
+            const target = findDashboardWidget(rows, widgetId)?.widget;
+
+            if (!target || target.viewId !== previous?.viewId || target.databaseId !== previous.databaseId) return rows;
+            return replaceDashboardWidgetView(rows, widgetId, shownId, databaseId);
+          });
+        },
+        discard: (copyId) => deleteOwnedViewNow(copyId, databaseId),
+        fail: (error) => {
+          Log.warn('[Dashboard] could not copy the selected widget view', error);
+          toastWidgetViewFailure(error, current.t);
+        },
+      });
+    },
+    [choiceIdOf, cleanupScope, dashboardViewId, deleteOwnedViewNow, getDeps]
+  );
 
   const duplicateWidget = useCallback(
     async (widgetId: string) => {
@@ -340,6 +454,10 @@ export function useOwnedWidgetViews({
 
       try {
         assertDashboardViewCreationOnline();
+        const decision = confirmViewCreation();
+
+        if (typeof decision === 'boolean' ? !decision : !(await decision)) return;
+        if (!findDashboardWidget(latest.current.getRows(), widgetId)) return;
         duplicatingWidget.set(widgetId);
         const meta = await deps.loadViewMeta?.(viewId).catch(() => null);
         const doc = databaseId === hostDatabaseId ? deps.databaseDoc : latest.current.getSourceDoc(databaseId);
@@ -362,17 +480,12 @@ export function useOwnedWidgetViews({
         }
       } catch (error) {
         Log.warn('[Dashboard] could not duplicate a widget', error);
-        toast.error(
-          getErrorMessage(
-            error,
-            translate('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' })
-          )
-        );
+        toastWidgetViewFailure(error, translate);
       } finally {
         duplicatingWidget.set(null);
       }
     },
-    [dashboardViewId, deleteOwnedViewNow, duplicatingWidget, getDeps, hostDatabaseId]
+    [confirmViewCreation, dashboardViewId, deleteOwnedViewNow, duplicatingWidget, getDeps, hostDatabaseId]
   );
 
   const renameWidgetView = useCallback(
@@ -420,6 +533,9 @@ export function useOwnedWidgetViews({
   return useMemo<OwnedWidgetViews>(
     () => ({
       createWidgetView,
+      noteWidgetChoice,
+      chooseNewWidgetView,
+      selectWidgetView,
       createDefaultWidgetView,
       duplicateWidget,
       renameWidgetView,
@@ -431,6 +547,9 @@ export function useOwnedWidgetViews({
     [
       createDefaultWidgetView,
       createWidgetView,
+      noteWidgetChoice,
+      chooseNewWidgetView,
+      selectWidgetView,
       deleteOwnedViewNow,
       duplicateWidget,
       duplicatingWidget,

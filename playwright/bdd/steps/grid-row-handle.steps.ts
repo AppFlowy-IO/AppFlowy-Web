@@ -24,7 +24,9 @@ Given('a full-page grid with 33 rows is ready for handle dragging', async ({ pag
   titles[3] = 'Striving to reform';
   const order = await seedPrimaryTitlesDirect(page, titles);
   await page.getByRole('button', { name: 'Open as a Page', exact: true }).click();
-  await expect(page.locator('[data-slate-editor="true"]')).toHaveCount(0);
+  // Full-page databases have a Slate title, but no document body.
+  await expect(page.getByTestId('editor-content')).toHaveCount(0);
+  await expect(page.getByTestId('database-grid')).toBeVisible();
   await waitForDatabaseTestContext(page);
   await expect.poll(() => getActiveRowIds(page)).toEqual(order);
   stateByPage.set(page, { order, emptyRowId: order[2], namedRowId: order[3] });

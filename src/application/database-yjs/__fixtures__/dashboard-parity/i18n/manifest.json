@@ -602,11 +602,14 @@
       "id": "chart.groups.count",
       "web": "chart.groups.count",
       "desktop": "chart.groups.count",
-      "en": "{count} groups",
+      "en": {
+        "one": "{count} group",
+        "other": "{count} groups"
+      },
       "placeholders": [
         "count"
       ],
-      "plural": false,
+      "plural": true,
       "source": "en"
     },
     {

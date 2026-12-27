@@ -480,6 +480,12 @@
     "dateFilter": {
       "is": "Är"
     },
+    "personFilter": {
+      "contains": "Innehåller",
+      "doesNotContain": "Innehåller inte",
+      "isEmpty": "Är tom",
+      "isNotEmpty": "Är inte tom"
+    },
     "openPagesIn": {
       "title": "Öppna sidor i",
       "sidePeek": "Sidopanel",
@@ -489,6 +495,29 @@
     "rowPage": {
       "openInCenterPeek": "Öppna i centrerad panel",
       "resizeSidePeek": "Ändra storlek på sidopanelen"
+    },
+    "filter": {
+      "selectProperty": "Välj en egenskap"
+    },
+    "conditionalColor": {
+      "name": "Villkorsstyrd färg",
+      "empty": "Färglägg rader som uppfyller ett villkor, till exempel försenade uppgifter.",
+      "order": "Om en rad uppfyller flera regler är det den översta som gäller.",
+      "rule": "Färgregel",
+      "chooseAValue": "Välj ett värde",
+      "matchOption": "Använd alternativets färg",
+      "matchFirstOption": "Använd första alternativets färg",
+      "applyTo": "Gäller för",
+      "entireRow": "Hela raden",
+      "thisProperty": "Den här egenskapen",
+      "deletedProperty": "Borttagen egenskap",
+      "propertyDeleted": "Egenskapen har tagits bort. Välj en annan.",
+      "propertyChanged": "Egenskapen har ändrats. Välj ett villkor igen.",
+      "chooseAnotherProperty": "Egenskapen har ändrats. Välj en annan.",
+      "needsNewerVersion": "Uppdatera AppFlowy för att använda den här regeln.",
+      "onlyInTables": "Färgen syns bara i tabeller eftersom regeln färglägger en enda egenskap.",
+      "dragToReorder": "Dra för att ändra ordning, eller tryck på {{key}} och en piltangent",
+      "movedTo": "Flyttad till plats {{position}} av {{count}}"
     }
   },
   "document": {
@@ -759,7 +788,8 @@
     },
     "emptyValue": "Tom",
     "groups": {
-      "count": "{{count}} grupper",
+      "count_one": "{{count}} grupp",
+      "count_other": "{{count}} grupper",
       "hideAll": "Dölj alla",
       "hideGroup": "Dölj grupp",
       "noGroups": "Inga grupper",
@@ -1111,9 +1141,17 @@
       "viewCount_other": "{{count}} vyer"
     }
   },
+  "presentationErrors": {
+    "general": "Något gick fel. Uppdatera sidan och försök igen."
+  },
   "databaseSearch": {
     "clearSearch": "Rensa sökning",
     "noResults": "Inga resultat",
     "placeholder": "Skriv för att söka..."
+  },
+  "relativeDates": {
+    "yesterday": "I går",
+    "today": "I dag",
+    "tomorrow": "I morgon"
   }
 }

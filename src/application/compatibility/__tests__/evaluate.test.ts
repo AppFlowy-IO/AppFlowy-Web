@@ -1,3 +1,4 @@
+import { reportedClientVersion, WEB_CLIENT_REPORTED_VERSION, WEB_CLIENT_VERSION } from '../client-version';
 import { evaluateCompatibility, normalizeVersion, updateBannerSession, type BannerSession } from '../evaluate';
 import policy from '../web-server-compatibility.json';
 
@@ -45,13 +46,24 @@ describe('web/server compatibility', () => {
     });
   });
 
-  it.each([undefined, '', 'manual-build', '0.17.0', '0.17.1', '0.20.1'])('does not deprecate for floor %s', (floor) => {
+  it('requires server 0.23.2 starting with web 0.22.13', () => {
+    expect(evaluate('0.18.10', undefined, '0.22.12').type).toBe('compatible');
+    expect(evaluate('0.23.1', undefined, '0.22.13')).toMatchObject({
+      type: 'server-too-old',
+      requiredServerVersion: '0.23.2',
+    });
+    expect(evaluate('0.23.2-rc.1', undefined, '0.22.13').type).toBe('server-too-old');
+    expect(evaluate('0.23.2', undefined, '0.22.13').type).toBe('compatible');
+    expect(evaluate('0.23.3', undefined, '0.22.13').type).toBe('compatible');
+  });
+
+  it.each([undefined, '', 'manual-build', '0.17.0', '0.17.1', '0.23.1'])('does not deprecate for floor %s', (floor) => {
     expect(evaluate('0.18.1', floor).type).toBe('compatible');
   });
 
   it('warns above the installed version, including at the clamp', () => {
     for (const floor of ['0.17.2', policy.max_enforceable_client_floor]) {
-      expect(evaluate('0.18.10', floor)).toMatchObject({
+      expect(evaluate('0.23.2', floor)).toMatchObject({
         type: 'client-too-old',
         requiredClientVersion: floor,
         remedyReachable: true,
@@ -123,5 +135,30 @@ describe('session dismissal identity', () => {
     ] as const) {
       expect(updateBannerSession(session, verdict, server).dismissed).toBe(false);
     }
+  });
+});
+
+describe('the version reported to the server', () => {
+  it.each([
+    ['0.20.11', '0.20.11'],
+    ['v0.21.0', '0.21.0'],
+    ['0.21.0-rc.1', '0.21.0-rc.1'],
+    // Build metadata does not order versions and has no place in a query string.
+    ['0.21.0+build.7', '0.21.0'],
+    // Test images are tagged with the release they were built from.
+    ['0.20.11_test', '0.20.11'],
+    // Unversioned builds use the source build's version for protocol negotiation.
+    ['local-4f2a9c1', policy.source_build_version],
+    ['', policy.source_build_version],
+    ['01.2.3', policy.source_build_version],
+  ])('reports %s as %s', (buildVersion, expected) => {
+    expect(reportedClientVersion(buildVersion, policy.source_build_version)).toBe(expected);
+  });
+
+  it('is a version the server can compare, never the constant older builds sent', () => {
+    expect(WEB_CLIENT_REPORTED_VERSION).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+    expect(WEB_CLIENT_VERSION).toBe(policy.source_build_version);
+    expect(WEB_CLIENT_REPORTED_VERSION).toBe(WEB_CLIENT_VERSION);
+    expect(WEB_CLIENT_REPORTED_VERSION).not.toBe('0.10.0');
   });
 });

@@ -547,11 +547,40 @@
     "dateFilter": {
       "is": "É"
     },
+    "personFilter": {
+      "contains": "contém",
+      "doesNotContain": "Não contém",
+      "isEmpty": "Está vazia",
+      "isNotEmpty": "Não está vazio"
+    },
     "openPagesIn": {
       "title": "Abrir páginas em",
       "sidePeek": "Pré-visualização lateral",
       "centerPeek": "Pré-visualização central",
       "fullPage": "Página inteira"
+    },
+    "filter": {
+      "selectProperty": "Escolha uma propriedade"
+    },
+    "conditionalColor": {
+      "name": "Cor condicional",
+      "empty": "Dê cor às linhas que cumprem uma condição, como as tarefas em atraso.",
+      "order": "Se uma linha cumprir várias regras, aplica-se a primeira da lista.",
+      "rule": "Regra de cor",
+      "chooseAValue": "Escolha um valor",
+      "matchOption": "Usar a cor da opção",
+      "matchFirstOption": "Usar a cor da primeira opção",
+      "applyTo": "Aplicar a",
+      "entireRow": "Linha inteira",
+      "thisProperty": "Esta propriedade",
+      "deletedProperty": "Propriedade eliminada",
+      "propertyDeleted": "A propriedade foi eliminada. Escolha outra.",
+      "propertyChanged": "A propriedade mudou. Volte a escolher uma condição.",
+      "chooseAnotherProperty": "A propriedade mudou. Escolha outra.",
+      "needsNewerVersion": "Atualize o AppFlowy para usar esta regra.",
+      "onlyInTables": "A regra colore só uma propriedade, por isso aparece apenas nas tabelas.",
+      "dragToReorder": "Arraste para reordenar ou prima {{key}} + uma tecla de seta",
+      "movedTo": "Movida para a posição {{position}} de {{count}}"
     }
   },
   "document": {
@@ -952,7 +981,9 @@
     },
     "emptyValue": "Vazio",
     "groups": {
-      "count": "{{count}} grupos",
+      "count_one": "{{count}} grupo",
+      "count_many": "{{count}} grupos",
+      "count_other": "{{count}} grupos",
       "hideAll": "Ocultar tudo",
       "hideGroup": "Ocultar grupo",
       "noGroups": "Sem grupos",
@@ -1314,6 +1345,9 @@
       "viewCount_many": "{{count}} vistas",
       "viewCount_other": "{{count}} vistas"
     }
+  },
+  "presentationErrors": {
+    "general": "Algo correu mal. Atualize a página e tente novamente."
   },
   "databaseSearch": {
     "clearSearch": "Limpar pesquisa",

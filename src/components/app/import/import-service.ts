@@ -1,5 +1,7 @@
+import { t } from 'i18next';
 import * as Y from 'yjs';
 
+import { getCachedProviderDoc } from '@/application/db';
 import { supportedPublicError } from '@/application/errors/error-message';
 import errorCatalog from '@/application/errors/shared-error-catalog.json';
 import { serverErrorCodes } from '@/application/errors/shared-error-codes';
@@ -32,6 +34,7 @@ import {
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
+import { forgetCreatedDocument } from '@/application/view-loader/created-document';
 import { parsedBlockToSlateElement } from '@/components/app/import/markdown-to-blocks';
 import type { ParsedBlock } from '@/components/editor/parsers/types';
 // Import failures arrive either as `Error`s or as `{ code, message }` rejections from the
@@ -50,28 +53,43 @@ const DOCUMENT_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 // the same way — see `ensure_import_task_capacity` in the server's workspace/database API.
 const TOO_MANY_IMPORT_TASK_CODE = 1046;
 
+// A request that saves a document can have 2 MB, and in JSON a byte takes up to four characters.
+const MAX_SAVED_BYTES = 500_000;
+
 export function stripFileExtension(name: string): string {
   const dot = name.lastIndexOf('.');
 
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
-/**
- * Populate a freshly-created Document page with the contents of a Markdown / plain-text file.
- *
- * The server has no single-file MD endpoint, so we fetch the page's empty Y.Doc, mutate it
- * locally with `slateContentInsertToYData`, and PUT the encoded update back via `updateCollab`.
- * The page must already exist (created via PageService.add by the caller).
- */
-export async function populateDocumentWithMarkdown(workspaceId: string, viewId: string, file: File): Promise<void> {
-  // ZIP and CSV imports do not need the Markdown parser. Load it only for Markdown,
-  // alongside the independent file and empty-page reads.
-  const [text, collab, { parseMarkdown }] = await Promise.all([
+async function readTextBlocks(file: File): Promise<ParsedBlock[]> {
+  // Some browsers report Markdown as text/plain. Prefer an explicit file extension.
+  const plainText = /\.txt$/i.test(file.name) || (file.type === 'text/plain' && !/\.(md|markdown)$/i.test(file.name));
+
+  if (plainText) {
+    const text = await file.text();
+
+    if (!text) return [];
+    return text.split(/\r\n?|\n/).map((line) => ({
+      type: BlockType.Paragraph,
+      data: {},
+      text: line,
+      formats: [],
+      children: [],
+    }));
+  }
+
+  const [text, { parseMarkdown }] = await Promise.all([
     file.text(),
-    getCollab(workspaceId, viewId, Types.Document),
     import('@/components/editor/parsers/markdown-parser'),
   ]);
-  const blocks = parseMarkdown(text);
+
+  return parseMarkdown(text);
+}
+
+/** Populate the empty page created by the import dialog with the file's document blocks. */
+export async function populateDocumentWithTextFile(workspaceId: string, viewId: string, file: File): Promise<void> {
+  const [blocks, collab] = await Promise.all([readTextBlocks(file), getCollab(workspaceId, viewId, Types.Document)]);
 
   await populateDocumentWithBlocks(workspaceId, viewId, collab.data, blocks);
 }
@@ -99,19 +117,41 @@ async function populateDocumentWithBlocks(
 
     const childrenArray = getChildrenArray(pageBlock.get(YjsEditorKey.block_children), sharedRoot);
     const existingChildIds = childrenArray ? childrenArray.toArray() : [];
-    const slateNodes = blocks.map(parsedBlockToSlateElement);
+    const updates = [docState];
 
-    doc.transact(() => {
-      existingChildIds.forEach((id) => deleteBlock(sharedRoot, id));
-      slateContentInsertToYData(pageId, 0, slateNodes, doc);
-    });
+    doc.on('update', (update: Uint8Array) => updates.push(update));
+    doc.transact(() => existingChildIds.forEach((id) => deleteBlock(sharedRoot, id)));
+    insertBlocks(doc, pageId, blocks);
 
-    const update = Y.encodeStateAsUpdate(doc);
+    while (updates.length > 0) {
+      let count = 1;
 
-    await updateCollab(workspaceId, viewId, Types.Document, update, { version_vector: 0 });
+      for (let size = updates[0].length; count < updates.length; count++) {
+        size += updates[count].length;
+        if (size > MAX_SAVED_BYTES) break;
+      }
+
+      const update = Y.mergeUpdates(updates.splice(0, count));
+
+      await updateCollab(workspaceId, viewId, Types.Document, update, { version_vector: 0 });
+    }
+
+    const local = getCachedProviderDoc(viewId);
+
+    if (local) forgetCreatedDocument(local);
   } finally {
     doc.destroy();
   }
+}
+
+/** Every block is an update of its own, because one table can need several requests. */
+function insertBlocks(doc: Y.Doc, parentId: string, blocks: ParsedBlock[]): void {
+  blocks.forEach((block, index) => {
+    const element = parsedBlockToSlateElement({ ...block, children: [] });
+    const [id] = Y.transact(doc, () => slateContentInsertToYData(parentId, index, [element], doc));
+
+    insertBlocks(doc, id, block.children);
+  });
 }
 
 export interface ImportCsvInput {
@@ -266,31 +306,43 @@ export interface ImportHtmlFilesInput {
   workspaceId: string;
   files: File[];
   createPage: (name: string) => Promise<{ view_id: string }>;
+  /** Removes a new page whose content could not be saved. */
+  removePage?: (viewId: string) => Promise<void>;
   onFileStart?: (index: number, total: number) => void;
   signal?: AbortSignal;
 }
 
 /** HTML needs no worker conversion: parse locally and persist through the ordinary page APIs. */
 export async function importHtmlFiles(input: ImportHtmlFilesInput): Promise<ImportFileBatchResult> {
-  const { workspaceId, files, createPage, onFileStart, signal } = input;
+  const { workspaceId, files, createPage, removePage, onFileStart, signal } = input;
 
   return importFilesSequentially(files, signal, onFileStart, async (file) => {
+    let flattenedTables = 0;
     const [html, { parseHTML }] = await Promise.all([file.text(), import('@/components/editor/parsers/html-parser')]);
 
     throwIfAborted(signal);
-    const blocks = parseHTML(html, { preserveBlockStructure: true });
+    const blocks = parseHTML(html, { preserveBlockStructure: true, onTableFlattened: () => flattenedTables++ });
 
     throwIfAborted(signal);
     const { view_id: viewId } = await createPage(stripFileExtension(file.name));
 
     // Once the page exists, finish saving it even if the dialog closes. Cancellation stops
     // subsequent files without abandoning this page halfway through its content upload.
-    await uploadHtmlImages(workspaceId, viewId, blocks);
-    const collab = await getCollab(workspaceId, viewId, Types.Document);
+    try {
+      await uploadHtmlImages(workspaceId, viewId, blocks);
+      const collab = await getCollab(workspaceId, viewId, Types.Document);
 
-    await populateDocumentWithBlocks(workspaceId, viewId, collab.data, blocks);
+      await populateDocumentWithBlocks(workspaceId, viewId, collab.data, blocks);
+    } catch (err) {
+      await removePage?.(viewId).catch(noop);
+      throw err;
+    }
 
-    return { viewId };
+    if (flattenedTables === 0) return { viewId };
+    return {
+      viewId,
+      warnings: [{ code: 'html_merged_cells_flattened', count: flattenedTables, message: t('editor.table') }],
+    };
   });
 }
 

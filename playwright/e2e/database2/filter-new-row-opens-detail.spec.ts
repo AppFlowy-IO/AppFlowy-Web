@@ -1,21 +1,16 @@
-/**
- * When filters are active, clicking "+ New row" should open the row detail
- * modal so the user can complete the row (its primary cell is empty and may
- * need to be filled to satisfy the filter or just to be useful).
- */
 import { test, expect } from '@playwright/test';
 
-import { addRows } from '../../support/field-type-helpers';
 import {
   addFilterByFieldName,
   generateRandomEmail,
   loginAndCreateGrid,
   setupFilterTest,
 } from '../../support/filter-test-helpers';
+import { closeRowDetail } from '../../support/row-detail-helpers';
 import { DatabaseGridSelectors, RowDetailSelectors } from '../../support/selectors';
 
-test.describe('New row opens detail when filter is active', () => {
-  test('clicking new row with filter opens row detail modal', async ({ page, request }) => {
+test.describe('New page opens the row for title editing', () => {
+  test('opens one side peek with the title focused under an active filter', async ({ page, request }) => {
     setupFilterTest(page);
     const email = generateRandomEmail();
     await loginAndCreateGrid(page, request, email);
@@ -31,22 +26,33 @@ test.describe('New row opens detail when filter is active', () => {
     // Verify the filter persists.
     await expect(page.getByTestId('database-filter-condition')).toHaveCount(1);
 
-    // Click "+ New row".
     await DatabaseGridSelectors.newRowButton(page).click();
-
-    // Grid rows default to a side peek unless Open pages in is configured (#702).
-    await expect(RowDetailSelectors.modal(page)).toBeVisible({ timeout: 8000 });
     await expect(RowDetailSelectors.modal(page)).toHaveAttribute('data-peek-mode', 'side');
+    await expect(RowDetailSelectors.titleInput(page)).toBeFocused();
   });
 
-  test('clicking new row without filter does NOT open detail modal', async ({ page, request }) => {
+  test('accepts typing immediately on consecutive new pages without filters', async ({ page, request }) => {
     setupFilterTest(page);
     const email = generateRandomEmail();
     await loginAndCreateGrid(page, request, email);
 
-    await expect(RowDetailSelectors.modal(page)).toHaveCount(0);
-    await addRows(page, 1);
-    await page.waitForTimeout(1500);
-    await expect(RowDetailSelectors.modal(page)).toHaveCount(0);
+    const rows = DatabaseGridSelectors.dataRows(page);
+    const initialCount = await rows.count();
+    const title = RowDetailSelectors.titleInput(page);
+
+    for (const name of ['First task', 'Next task']) {
+      await DatabaseGridSelectors.newRowButton(page).click();
+      await expect(RowDetailSelectors.modal(page)).toHaveAttribute('data-peek-mode', 'side');
+      await expect(title).toBeFocused();
+      await expect(title).toHaveText('');
+      await page.keyboard.type(name);
+      await expect(title).toHaveText(name);
+      await expect(rows.last()).toContainText(name);
+    }
+
+    await closeRowDetail(page);
+    await expect(rows).toHaveCount(initialCount + 2);
+    await expect(rows.nth(initialCount)).toContainText('First task');
+    await expect(rows.last()).toContainText('Next task');
   });
 });

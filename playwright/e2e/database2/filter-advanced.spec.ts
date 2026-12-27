@@ -20,6 +20,7 @@ import {
   typeTextIntoCell,
   getPrimaryFieldId,
   addFilterByFieldName,
+  enterFilterText,
   clickFilterChip,
   assertRowCount,
   navigateAwayAndBack,
@@ -654,6 +655,47 @@ test.describe('Database Advanced Filter Tests (Desktop Parity)', () => {
 
       await page.keyboard.press('Escape');
       await page.waitForTimeout(500);
+      await assertFilterBadgeText(page, '2 rules');
+    });
+
+    // AppFlowy-Premium #1807
+    test('an OR group shows every row while one of its rules has no value', async ({ page, request }) => {
+      await loginAndCreateGrid(page, request, generateRandomEmail());
+      const nameFieldId = await getPrimaryFieldId(page);
+      const numberFieldId = await addFieldWithType(page, FieldType.Number);
+      const names = DatabaseGridSelectors.dataRowCellsForField(page, nameFieldId);
+
+      for (const [index, name] of ['Maple', 'Cedar', 'Orchid'].entries()) {
+        await typeTextIntoCell(page, nameFieldId, index, name);
+        await typeTextIntoCell(page, numberFieldId, index, ['10', '30', '20'][index]);
+      }
+
+      for (const [field, value] of [
+        ['Name', 'Orchid'],
+        ['Number', '30'],
+      ]) {
+        await addFilterByFieldName(page, field);
+        await enterFilterText(page, value);
+      }
+
+      await clickFilterMoreOptions(page);
+      await clickAddToAdvancedFilter(page);
+      await openAdvancedFilterPanel(page);
+      await changeFilterOperator(page, 'Or');
+      await expect(names).toHaveText(['Cedar', 'Orchid']);
+
+      const number = page.getByTestId('advanced-filter-number-input');
+
+      await number.fill('');
+      await expect(names).toHaveText(['Maple', 'Cedar', 'Orchid']);
+      await number.fill('30');
+      await expect(names).toHaveText(['Cedar', 'Orchid']);
+      await page.getByTestId('advanced-filter-text-input').fill('');
+      await expect(names).toHaveText(['Maple', 'Cedar', 'Orchid']);
+
+      await page.waitForTimeout(1500);
+      await page.reload();
+      await expect(names).toHaveText(['Maple', 'Cedar', 'Orchid'], { timeout: 30000 });
       await assertFilterBadgeText(page, '2 rules');
     });
   });

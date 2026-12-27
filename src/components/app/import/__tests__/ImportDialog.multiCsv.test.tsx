@@ -7,6 +7,7 @@ import {
   importNotionZipToView,
 } from '@/components/app/import/import-service';
 import ImportDialog from '@/components/app/import/ImportDialog';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 const toView = jest.fn();
 const addPage = jest.fn();
@@ -40,7 +41,7 @@ jest.mock('@/components/app/import/import-service', () => ({
   ImportAbortError: class ImportAbortError extends Error {},
   importCsvFilesAsDatabases: jest.fn(),
   importNotionZipToView: jest.fn(),
-  populateDocumentWithMarkdown: jest.fn(),
+  populateDocumentWithTextFile: jest.fn(),
   stripFileExtension: (name: string) => name,
 }));
 
@@ -91,6 +92,23 @@ describe('ImportDialog — multiple CSV files', () => {
     renderDialog();
 
     expect((screen.getByTestId('import-csv-input')).multiple).toBe(true);
+  });
+
+  it.each(['CSV batch', 'Notion archive'])('starts the %s import only after Continue', async (format) => {
+    render(<ImportDialog open parentViewId={PARENT_VIEW_ID} onOpenChange={jest.fn()} />, { wrapper: FreshDesktopReminder });
+    const pick = format === 'CSV batch' ? () => pickCsvFiles(['one.csv', 'two.csv']) : pickNotionFile;
+    const write = format === 'CSV batch' ? importCsv : importNotion;
+
+    importNotion.mockResolvedValue(undefined);
+    pick();
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(write).not.toHaveBeenCalled();
+    pick();
+    const button = await desktopReminderButton('continue');
+
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
   });
 
   it('forwards every selected file to the batch import and opens the first new grid', async () => {
@@ -144,8 +162,10 @@ describe('ImportDialog — multiple CSV files', () => {
     pickCsvFiles(['one.csv', 'two.csv', 'three.csv']);
 
     await waitFor(() => expect(toView).toHaveBeenCalledWith('view-1'));
-    expect(toastSuccess).toHaveBeenCalledWith('importPanel.partialSuccess:{"success":1,"count":3}');
-    expect(toastError).toHaveBeenCalledWith('importPanel.failedFiles:{"names":"two.csv, three.csv"}');
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError.mock.calls[0][0]).toContain('importPanel.partialSuccess:{"success":1,"count":3}');
+    expect(toastError.mock.calls[0][0]).toContain('importPanel.failedFiles:{"names":"two.csv, three.csv"}');
   });
 
   it('translates the overflow marker instead of appending a bare +N', async () => {
@@ -203,11 +223,8 @@ describe('ImportDialog — multiple CSV files', () => {
     renderDialog();
     pickCsvFiles(['one.csv', 'two.csv', 'three.csv']);
 
-    await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith(
-        'importPanel.failedFile:{"name":"two.csv","reason":"file too large"}'
-      )
-    );
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(toastError.mock.calls[0][0]).toContain('importPanel.failedFile:{"name":"two.csv","reason":"file too large"}');
   });
 
   it('still reports files that failed before the batch was cancelled', async () => {
@@ -222,11 +239,11 @@ describe('ImportDialog — multiple CSV files', () => {
     renderDialog();
     pickCsvFiles(['one.csv', 'two.csv', 'three.csv']);
 
-    await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith('importPanel.failedFile:{"name":"two.csv","reason":"bad header"}')
-    );
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(toastError.mock.calls[0][0]).toContain('importPanel.failedFile:{"name":"two.csv","reason":"bad header"}');
     // The third file was never attempted, so it must not be counted as a failure.
-    expect(toastSuccess).toHaveBeenCalledWith('importPanel.success');
+    expect(toastError.mock.calls[0][0]).toContain('importPanel.successCount:{"count":1}');
+    expect(toastError.mock.calls[0][0]).not.toContain('partialSuccess');
     expect(toView).not.toHaveBeenCalled();
   });
 
@@ -302,8 +319,8 @@ describe('ImportDialog — multiple CSV files', () => {
 
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     // "Imported 1 of 3" would count a file that was never attempted as a loss.
-    expect(toastSuccess).toHaveBeenCalledWith('importPanel.success');
-    expect(toastSuccess).not.toHaveBeenCalledWith(expect.stringContaining('partialSuccess'));
+    expect(toastError.mock.calls[0][0]).toContain('importPanel.successCount:{"count":1}');
+    expect(toastError.mock.calls[0][0]).not.toContain('partialSuccess');
     // The untried file is still worth retrying, so the dialog stays put.
     expect(toView).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();

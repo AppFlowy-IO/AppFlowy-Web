@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import MindMapNodePopover from '../MindMapNodePopover';

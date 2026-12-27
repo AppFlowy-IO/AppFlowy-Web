@@ -8,8 +8,8 @@ import { AFScroller } from '@/components/_shared/scroller';
 import { useConditionsContext } from '@/components/database/components/conditions/context';
 import { Separator } from '@/components/ui/separator';
 
-import Filters from 'src/components/database/components/filters/Filters';
-import Sorts from 'src/components/database/components/sorts/Sorts';
+import { Filters } from 'src/components/database/components/filters/Filters';
+import { Sorts } from 'src/components/database/components/sorts/Sorts';
 
 const SCROLL_STEP = 200;
 
@@ -77,8 +77,10 @@ function useHorizontalScrollOverlay() {
     };
   }, []);
 
-  const scrollBy = useCallback((offset: number) => {
-    scrollElRef.current?.scrollBy({ left: offset, behavior: 'smooth' });
+  const scrollBy = useCallback((offset: number, pointer: boolean) => {
+    const smooth = pointer && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    scrollElRef.current?.scrollBy({ left: offset, behavior: smooth ? 'smooth' : 'auto' });
   }, []);
 
   return { setScrollEl, canScrollLeft, canScrollRight, scrollBy, updateScrollState };
@@ -94,7 +96,8 @@ export function DatabaseConditions() {
   const layout = Number(view?.get(YjsDatabaseKey.layout));
   const { setScrollEl, canScrollLeft, canScrollRight, scrollBy, updateScrollState } = useHorizontalScrollOverlay();
   const className = useMemo(() => {
-    const classList = ['database-conditions min-w-0 max-w-full relative transform overflow-hidden transition-all'];
+    // Settle the row before its filter or sort editor measures the trigger.
+    const classList = ['database-conditions min-w-0 max-w-full relative transform overflow-hidden'];
 
     if (layout === DatabaseViewLayout.Grid) {
       classList.push('max-sm:!pl-6');
@@ -125,7 +128,7 @@ export function DatabaseConditions() {
         hideScrollbars
         ref={setScrollEl}
         onScroll={updateScrollState}
-        className={`flex items-center border-b border-border-primary`}
+        className={`flex items-center scroll-auto border-b border-border-primary`}
       >
         <Sorts />
         {sorts.length > 0 && filters.length > 0 && <Separator orientation={'vertical'} className={'!mx-2 !h-5'} />}
@@ -141,7 +144,7 @@ export function DatabaseConditions() {
               'pointer-events-auto flex h-7 w-7 items-center justify-center rounded-md bg-background-primary text-icon-secondary hover:text-icon-primary'
             }
             data-testid={'conditions-scroll-left'}
-            onClick={() => scrollBy(-SCROLL_STEP)}
+            onClick={(event) => scrollBy(-SCROLL_STEP, event.detail > 0)}
           >
             <ArrowLeftSvg className={'h-5 w-5'} />
           </button>
@@ -159,7 +162,7 @@ export function DatabaseConditions() {
               'pointer-events-auto flex h-7 w-7 items-center justify-center rounded-md bg-background-primary text-icon-secondary hover:text-icon-primary'
             }
             data-testid={'conditions-scroll-right'}
-            onClick={() => scrollBy(SCROLL_STEP)}
+            onClick={(event) => scrollBy(SCROLL_STEP, event.detail > 0)}
           >
             <ArrowRightSvg className={'h-5 w-5'} />
           </button>

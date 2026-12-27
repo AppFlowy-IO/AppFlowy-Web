@@ -167,6 +167,16 @@ describe('serializePublishedPage', () => {
       expect(body([blk('outline', null)])).toBe('');
     });
 
+    it('leaves document breadcrumbs to the client and preserves surrounding text', () => {
+      const blocks = [
+        blk('paragraph', [leaf('Before')]),
+        blk('document_breadcrumb', null),
+        blk('paragraph', [leaf('After')]),
+      ];
+
+      expect(body(blocks)).toBe('<p>Before</p><p>After</p>');
+    });
+
     it('skips an icon-library callout icon', () => {
       expect(body([blk('callout', [leaf('c')], { icon: '{"iconContent":"<svg/>"}', icon_type: 'icon' })])).toBe(
         '<aside><p>c</p></aside>'

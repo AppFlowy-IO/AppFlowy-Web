@@ -62,9 +62,14 @@ test.describe('Database Grid Edit Operations', () => {
     await DatabaseGridSelectors.firstCell(page).click({ force: true });
     await page.waitForTimeout(1000);
 
+    const toolbar = page.getByTestId('rich-text-cell-toolbar');
     const testText = 'Test Edit ' + Date.now();
-    await page.keyboard.type(testText);
-    await page.waitForTimeout(1000);
+
+    await page.keyboard.type('Draft');
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(toolbar.getByTestId('toolbar-bold-button')).toBeVisible();
+    await page.keyboard.insertText(testText);
+    await expect(toolbar).toBeHidden();
     await page.keyboard.press('Enter');
     await page.waitForTimeout(2000);
 

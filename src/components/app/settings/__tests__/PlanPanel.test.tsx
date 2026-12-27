@@ -378,14 +378,17 @@ describe('PlanPanel', () => {
     fireEvent.click(await screen.findByTestId('plan-change-plan'));
     fireEvent.click(await screen.findByTestId('pricing-downgrade-free'));
     expect(screen.getByTestId('location-search').textContent).toBe('?action=change_plan');
-    for (let question = 0; question < 3; question++) {
+    for (let question = 0; question < 4; question++) {
       fireEvent.click(await screen.findByRole('button', { name: 'button.next' }));
     }
 
-    fireEvent.click(screen.getByRole('button', { name: 'button.done' }));
+    const confirm = await screen.findByRole('button', { name: 'settings.comparePlanDialog.downgradeDialog.downgradeLabel' });
+
+    expect(api.cancelSubscription).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
     await waitFor(() => expect(api.cancelSubscription).toHaveBeenCalledWith('workspace-1', SubscriptionPlan.Pro, '[]'));
     await screen.findByTestId('pricing-upgrade-pro');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'subscribe.cancelPlan.title' })).toBeNull());
+    await waitFor(() => expect(document.body.contains(confirm)).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'button.close' }));
 
     expect(await screen.findByText(`Downgraded to Free on ${renderDate(PERIOD_END, 'MM/DD/YYYY', true)}.`)).toBeTruthy();

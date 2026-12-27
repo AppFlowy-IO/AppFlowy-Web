@@ -57,6 +57,7 @@ liveTest.each([ViewLayout.Document, ViewLayout.Grid])('real HTTP compact creatio
   try {
     const parent = await atomicRead<View>(owner, `/api/workspace/${fixture.workspaceId}/view/${fixture.workspaceId}`, { depth: 1 });
     const prepared = prepareDefaultPage(fixture.workspaceId, parent, { layout, name: 'Owned current-cache contract' });
+    if (prepared.kind === 'database-page') throw new Error('Expected a compact creation request');
     const path = prepared.kind === 'document' ? 'document' : 'database';
     const started = Date.now();
     const response = await getAxios()!.post(`/api/workspace/${fixture.workspaceId}/v2/page-view/${path}/default`, prepared.request);

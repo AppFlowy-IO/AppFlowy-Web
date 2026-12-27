@@ -43,8 +43,8 @@ import { useCurrentUser } from '@/components/main/app.hooks';
 
 /** Where a record is opened from, for the "Open pages in" resolver (WP13 §3.8). */
 export interface NavigateToRowOptions {
-  /** A chart drill-down: records open in a side peek by default, even on a standalone chart page. */
-  source?: 'drilldown';
+  /** New pages open for editing. Drill-downs use the chart's record-opening defaults. */
+  source?: 'drilldown' | 'new_row';
 }
 
 export interface DatabaseContextState {
@@ -59,6 +59,8 @@ export interface DatabaseContextState {
   canComment?: boolean;
   /** Canonical server write permission, independent from database UI state. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server permission to change sharing and public Form access. */
   canShare?: boolean;
   databaseDoc: YDoc;
@@ -144,7 +146,8 @@ export interface DatabaseContextState {
     rowId: string,
     viewId: string,
     permissions: DatabaseRowPermissions,
-    source?: DatabaseRowPeekSource
+    source?: DatabaseRowPeekSource,
+    options?: NavigateToRowOptions
   ) => void;
   loadView?: LoadView;
   bindViewSync?: BindViewSync;

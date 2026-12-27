@@ -1,4 +1,8 @@
+import { t } from 'i18next';
+
 import { Role } from '@/application/types';
+
+import { presentationMessage } from './presentation-errors';
 
 import type { PresentationStatus } from './server-contract';
 
@@ -36,9 +40,7 @@ export function presentationQuotaReason(reason: string): boolean {
   return ['SLIDE_GENERATION_LIMIT', 'PPT_EXPORT_LIMIT', 'CUSTOM_SLIDE_COUNT', 'AI_LIMIT', 'AI_RESPONSE_LIMIT', 'MINDMAP_STYLE', 'COMPANY_STYLE'].includes(reason);
 }
 
-export const CUSTOM_SLIDE_MESSAGE = 'Custom slide counts require Pro, including counts below 12. Choose Auto or 4, 6, 8, or 12 slides, or upgrade to Pro.';
 export const MINDMAP_STYLE_MESSAGE = 'Left-facing, two-sided, top-down, and curved mind-map branches require Pro. Right-facing maps with rounded branches remain available.';
-export const COMPANY_STYLE_MESSAGE = 'Saving or editing a company style requires Pro. You can still upload and use ordinary templates within your plan’s upload allowance.';
 
 export function aiMapUpgradeMessage(status?: PresentationStatus): string | undefined {
   const ai = status?.aiResponses;
@@ -59,31 +61,20 @@ export function templateUploadLimit(status?: Pick<PresentationStatus, 'plan' | '
 
 /** An explicit null means self-host has no upload-size cap; undefined is legacy/unknown. */
 export function templateUploadHint(maxBytes: number | null): string {
-  return maxBytes === null ? '.pptx or .potx' : `.pptx or .potx · up to ${maxBytes / MIB} MB`;
+  return maxBytes === null
+    ? t('presentation.template.formats')
+    : t('presentation.template.formatsUpTo', { size: maxBytes / MIB });
 }
 
 export function templateUploadSizeMessage(maxBytes: number): string {
   return maxBytes === 5 * MIB
-    ? 'The Free plan allows PowerPoint templates up to 5 MB.'
-    : `Choose a PowerPoint template up to ${maxBytes / MIB} MB.`;
+    ? t('presentation.template.freeSize')
+    : t('presentation.template.maxSize', { size: maxBytes / MIB });
 }
 
-interface SlideLimits {
-  remainingSlides?: number | null;
-  maxSlides?: number;
-}
-
-/** Explain a known server limit. Missing capability or quota fields are not admission decisions. */
-export function slideCountLimitMessage(count: number, limits: SlideLimits): string | undefined {
-  if (limits.remainingSlides === 0) return 'This workspace has used its generated-slide allowance. Saved presentations, preview, and presenting remain available.';
-  if (limits.remainingSlides !== undefined && limits.remainingSlides !== null && count > limits.remainingSlides) {
-    return `This workspace has ${limits.remainingSlides} slides remaining. Choose Auto or a smaller available count, or upgrade to Pro.`;
-  }
-
-  if (limits.maxSlides !== undefined && count > limits.maxSlides) {
-    return `Choose at most ${limits.maxSlides} slides per presentation.`;
-  }
-
+// The server fits the inferred deck length to the available allowance.
+export function slideAllowanceMessage(remainingSlides?: number | null): string | undefined {
+  if (remainingSlides === 0) return presentationMessage('slidesUsedUp');
 }
 
 /**
@@ -101,9 +92,7 @@ export function presentationAIAccessReason({
   canWrite: boolean;
   permissionsLoaded: boolean;
 }): string | undefined {
-  if (role === Role.Guest)
-    return 'Guests can’t use AI mind maps or slides. Ask a workspace owner to add you as a member.';
-  if (permissionsLoaded && !canWrite)
-    return 'You need edit access to this page to use AI mind maps or slides. Ask the page owner to give you edit access.';
+  if (role === Role.Guest) return presentationMessage('guestsExcluded');
+  if (permissionsLoaded && !canWrite) return presentationMessage('editAccessNeeded');
   return undefined;
 }

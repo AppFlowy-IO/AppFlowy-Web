@@ -119,6 +119,23 @@ describe('FormBody file uploads', () => {
     mockSubmit.mockResolvedValue({ kind: 'submitted', submission_id: 'submission-1', status: 'accepted' });
   });
 
+  it('retains successful uploads after an invalid_answers schema refresh', async () => {
+    const latest = { ...schema, questions: schema.questions.map((q) => ({ ...q, label: q.label + ' revised' })) };
+
+    mockSubmit.mockRejectedValueOnce({ publicCode: 'invalid_answers' });
+    const { rerender } = render(<FormBody token='form-token' schema={schema} refreshSchema={async () => latest} />);
+
+    fireEvent.click(screen.getByTestId('select-files-a'));
+    fireEvent.click(screen.getByTestId('select-files-b'));
+    fireEvent.click(screen.getByTestId('public-form-submit'));
+    await screen.findByText(/The form changed/);
+    expect(mockUploadFile).toHaveBeenCalledTimes(3);
+    rerender(<FormBody token='form-token' schema={latest} />);
+    fireEvent.click(screen.getByTestId('public-form-submit'));
+    await screen.findByTestId('public-form-confirmation');
+    expect(mockUploadFile).toHaveBeenCalledTimes(3);
+  });
+
   it('uploads across questions concurrently and retains successful file IDs after a sibling fails', async () => {
     let failSecondQuestion = true;
 

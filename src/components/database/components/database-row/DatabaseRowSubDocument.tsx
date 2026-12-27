@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Y from 'yjs';
 
@@ -37,7 +37,9 @@ import {
 import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
 import { EditorSkeleton } from '@/components/_shared/skeleton/EditorSkeleton';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
+import { ApplyTemplate } from '@/components/database/components/template/ApplyTemplate';
 import { Editor } from '@/components/editor';
 import type { EditorContentPadding } from '@/components/editor/EditorContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
@@ -85,6 +87,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);
   const workspaceId = useCurrentWorkspaceIdOptional();
+  const getMentionUser = useContext(AppOutlineContext)?.getMentionUser;
   const databaseId = database?.get(YjsDatabaseKey.id) as string | undefined;
 
   // Get context for Editor props and row document operations
@@ -777,21 +780,35 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   const { openPageModal: _openPageModal, ...editorContext } = context;
 
   return (
-    <Editor
-      {...editorContext}
-      fullWidth
-      contentPadding={contentPadding}
-      workspaceId={workspaceId}
-      viewId={documentId}
-      doc={doc}
-      readOnly={context.readOnly}
-      canComment={context.canComment ?? false}
-      canWrite={context.canWrite ?? !context.readOnly}
-      mentionContext={mentionContext}
-      mentionLocalRows={mentionLocalRows}
-      getMoreAIContext={getMoreAIContext}
-      onEditorConnected={handleEditorConnected}
-    />
+    <>
+      {!context.readOnly && context.canWrite !== false && !context.templateEditingRowId && (
+        <ApplyTemplate
+          key={documentId}
+          doc={doc}
+          editorRef={editorRef}
+          rowId={rowId}
+          row={row}
+          documentId={documentId}
+          workspaceId={workspaceId}
+        />
+      )}
+      <Editor
+        {...editorContext}
+        fullWidth
+        contentPadding={contentPadding}
+        workspaceId={workspaceId}
+        viewId={documentId}
+        doc={doc}
+        readOnly={context.readOnly}
+        canComment={context.canComment ?? false}
+        canWrite={context.canWrite ?? !context.readOnly}
+        mentionContext={mentionContext}
+        getMentionUser={getMentionUser}
+        mentionLocalRows={mentionLocalRows}
+        getMoreAIContext={getMoreAIContext}
+        onEditorConnected={handleEditorConnected}
+      />
+    </>
   );
 });
 

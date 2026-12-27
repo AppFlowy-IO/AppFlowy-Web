@@ -15,7 +15,7 @@ for (const initial of ['url', 'mention'] as const) {
       const actions = page.getByTestId('inline-link-actions');
 
       await expect(actions).toBeVisible();
-      if (target !== 'Remove link') await actions.locator('summary').click();
+      if (target !== 'Remove link' || initial === 'mention') await actions.locator('summary').click();
       await actions.getByRole('button', { name: target, exact: true }).click();
       await expect(snapshot(page)).toContainText(url);
       if (target === 'Bookmark' || target === 'Embed') await expect(block(page)).toBeVisible();
@@ -25,6 +25,7 @@ for (const initial of ['url', 'mention'] as const) {
         await expect(page.locator('.href-link')).toHaveCount(0);
         await expect(page.locator('[data-mention-link]')).toHaveCount(0);
       }
+
       await page.keyboard.press('ControlOrMeta+z');
       await expect(leaf).toBeVisible();
       await page.keyboard.press('ControlOrMeta+Shift+z');
@@ -57,6 +58,7 @@ test('Flutter mention copy and heading typography', async ({ page, context, inte
     expect(font.actual).toBe(font.heading);
     expect(font.actual).toBe(level === 1 ? '32px' : '28px');
     await mention.hover();
+    await page.getByTestId('inline-link-actions').locator('summary').click();
     await page.getByTestId('inline-link-actions').getByRole('button', { name: 'Copy link', exact: true }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url);
     await expect(page.getByText('Copied to clipboard', { exact: true })).toBeVisible();
@@ -165,9 +167,19 @@ test('a Text property offers its own link controls and saves the pasted URL', as
   await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible();
   await expect(page.getByText('Convert to', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Remove link', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit link', exact: true }).click();
+  const address = page.getByRole('textbox', { name: 'URL', exact: true });
+  const changed = 'https://example.com/updated';
+
+  await expect(address).toHaveValue(url);
+  await address.press('ControlOrMeta+a');
+  await address.pressSequentially(changed);
+  await address.press('Enter');
+  await expect(address).toBeHidden();
+  await editor.click();
   await page.keyboard.press('Escape');
   await expect(editor).toBeHidden();
-  await expect(page.getByTestId('saved-cell')).toContainText(url);
+  await expect(page.getByTestId('saved-cell')).toContainText(changed);
   await page.reload();
-  await expect(page.getByTestId('saved-cell')).toContainText(url);
+  await expect(page.getByTestId('saved-cell')).toContainText(changed);
 });

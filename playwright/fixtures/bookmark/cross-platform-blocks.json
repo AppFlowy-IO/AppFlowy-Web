@@ -33,5 +33,10 @@
     "name": "embed with caption",
     "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\",\"caption\":\"Embed caption\\n第二行\"}",
     "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"\",\"caption\":\"Edited in Flutter\\n第二行\"}"
+  },
+  {
+    "name": "resized Web Embed",
+    "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\",\"align\":\"right\",\"width_factor\":0.75,\"height_factor\":1.1}",
+    "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"\",\"align\":\"right\",\"width_factor\":0.75,\"height_factor\":1.1,\"caption\":\"Edited in Flutter\\n第二行\"}"
   }
 ]

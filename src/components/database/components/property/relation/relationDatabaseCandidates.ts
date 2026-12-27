@@ -33,7 +33,8 @@ export interface RelationDatabaseCandidatesResult {
   databases: WorkspaceDatabaseWithViews[];
 }
 
-function indexViews(views: View[]): Map<string, IndexedView> {
+/** Every page with the path that leads to it. A page listed twice keeps its first path. */
+export function indexViews(views: View[]): Map<string, IndexedView> {
   const index = new Map<string, IndexedView>();
   const ancestry: View[] = [];
 

@@ -20,11 +20,14 @@ import { TextFilterCondition } from '../fields/text/text.type';
 import { filterBy } from '../filter';
 import { useGroupsSelector } from '../selector';
 import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../template/document';
+import { TEMPLATE_PARENT_ROW } from '../template/metadata';
 import { readTimelineLayoutSetting } from '../timeline-layout';
 
 import { decodeCreatedRowCollab } from './encoded-collab';
+import { templatePageCommands } from '../template/apply-views';
+
 import { prepareTemplateRowGraph } from './row-template-graph';
-import { archivedRowDocument, databaseDocument, documentBlocks } from './row-template-graph-data';
+import { archivedRowDocument, databaseDocument, documentBlocks, parseArchive } from './row-template-graph-data';
 import { TemplateSources } from './row-template-graph-sources';
 import type {
   PreparedTemplateRowGraph,
@@ -670,7 +673,7 @@ test('nested template v2 edits and tombstones survive a copied backing without s
     template_id: 'legacy-id',
     name: 'Old',
     doc_view_id: id('old-doc'),
-    doc_data: [],
+    doc_data: encodeTemplateDocumentSnapshot(document()),
     is_document_empty: true,
     embedded_databases: [],
     default_cells: [],
@@ -682,6 +685,9 @@ test('nested template v2 edits and tombstones survive a copied backing without s
     row_templates: JSON.stringify([old]),
     'row_template_v2:legacy-id': JSON.stringify({ ...old, name: 'Current' }),
     default_row_template: 'legacy-id',
+    ['default_row_template_view:' + source.views[0].id]: 'legacy-id',
+    ['default_row_template_view:' + id('not-copied')]: '',
+    'row_template_repeat:legacy-id': JSON.stringify({ view_id: source.views[0].id, settings: 'saved', cursor: 0 }),
   };
   const params = input(document([{ viewIds: [source.views[0].id], databaseId: source.database_id }]));
 
@@ -696,6 +702,143 @@ test('nested template v2 edits and tombstones survive a copied backing without s
   expect(template.template_id).not.toBe('legacy-id');
   expect(template.doc_view_id).toBe(old.doc_view_id);
   expect(metas.get('default_row_template')).toBe(template.template_id);
+  const targetView = result.manifest.views.find((view) => view.content.kind === 'database_view')!;
+
+  expect(metas.get('default_row_template_view:' + targetView.view_id)).toEqual(template.template_id);
+  expect(metas.has('default_row_template_view:' + id('not-copied'))).toBe(false);
+  expect(metas.has('row_template_repeat:legacy-id')).toBe(false);
+  const rule = JSON.parse(String(metas.get('row_template_repeat:' + template.template_id)));
+
+  expect(rule).toMatchObject({ view_id: targetView.view_id, settings: 'saved' });
+  expect(rule.cursor).toBeGreaterThan(0);
+});
+
+test('Apply publishes only child collabs and keeps the existing row and document out of the request', async () => {
+  const source = archive();
+  const doc = document([{ viewIds: source.views.map((view) => view.id), databaseId: source.database_id }]);
+  const params = input(doc);
+  const rowOwners = new Map<string, string>();
+
+  params.existingPage = { source: doc, rowOwners };
+  snapshots(params, source);
+  const result = compound(await prepareTemplateRowGraph(params));
+  const parent = uuidv5('document_id', params.rowId);
+  const commands = templatePageCommands(result.manifest, parent, rowOwners);
+
+  expect(commands).toHaveLength(1);
+  const [page] = commands;
+
+  expect(page.target.parent_view_id).toBe(parent);
+  expect(page.views[0].content.kind).toBe('database_container');
+  expect(page.objects.map((o) => o.object_id)).not.toContain(parent);
+  expect(page.objects.map((o) => o.object_id)).not.toContain(params.rowId);
+  expect(page.objects.filter((o) => o.kind === 'database_row')).toHaveLength(source.rows.length);
+  expect(page.objects.filter((o) => o.kind === 'database')).toHaveLength(1);
+  expect(page.views.map((v) => v.view_id)).not.toContain(parent);
+  expect(() => templatePageCommands(result.manifest, parent, new Map())).toThrow('Incomplete template graph');
+});
+
+test('linked relation filters bind the new parent only when the backing relation targets the parent database', async () => {
+  const source = archive();
+  const params = input(document([{ viewIds: [source.views[0].id], databaseId: source.database_id }]));
+  const placeholder = '00000000-0000-8000-8000-000000000001';
+
+  for (const [name, target] of [
+    ['owner', params.databaseId],
+    ['other', id('other')],
+  ]) {
+    source.fields.push({
+      id: name,
+      name,
+      field_type: FieldType.Relation,
+      type_options: { '10': { database_id: target } },
+    });
+  }
+  source.views[0].filters = ['owner', 'other'].map((field_id) => ({
+    id: field_id,
+    field_id,
+    ty: FieldType.Relation,
+    filter_type: FilterType.Data,
+    condition: RelationFilterCondition.RelationContains,
+    content: JSON.stringify([placeholder]),
+  }));
+  provideSource(source);
+  snapshots(params, source, true);
+  const { manifest } = compound(await prepareTemplateRowGraph(params));
+  const [page] = templatePageCommands(manifest, uuidv5('document_id', params.rowId), new Map());
+
+  expect(page.objects).toEqual([]);
+  expect(page.database_extensions[0].views[0].view.filters).toMatchObject([
+    { content: JSON.stringify([params.rowId]) },
+    { content: JSON.stringify([placeholder]) },
+  ]);
+});
+
+test('settings of a linked view that this version does not know reach the created view, bound to the new parent row', async () => {
+  const source = archive();
+  const params = input(document([{ viewIds: [source.views[0].id], databaseId: source.database_id }]));
+  const later = (row: string) => ({ note: `about ${row}, not ${row}1` });
+
+  source.views[0]['one'] = later(TEMPLATE_PARENT_ROW);
+  source.views[0]['empty'] = null;
+  provideSource(source);
+  snapshots(params, source, true);
+  const { manifest } = compound(await prepareTemplateRowGraph(params));
+  const { view } = manifest.database_extensions[0].views[0];
+
+  expect(view['one']).toEqual({
+    note: `about ${params.rowId}, not ${TEMPLATE_PARENT_ROW}1`,
+  });
+  expect(view).not.toHaveProperty('empty');
+});
+
+test('settings of a copied view that this version does not know stay with it and follow the copied rows', async () => {
+  const source = archive();
+  const [first, second] = source.views;
+  const later = (rows: string[]) => ({ more: { note: rows.join(' and ') }, steps: [{ size: 1 }, 'text'] });
+
+  first['one'] = later([id('source-row-1'), id('elsewhere')]);
+  first['empty'] = null;
+  const params = input(document([{ viewIds: source.views.map((view) => view.id), databaseId: source.database_id }]));
+
+  snapshots(params, source);
+  const result = compound(await prepareTemplateRowGraph(params));
+  const descriptor = result.manifest.objects.find((object) => object.kind === 'database')!;
+  const views = (
+    decode(result.seeds.get(descriptor.object_id)!).getMap('data').get('database') as Y.Map<Y.Map<Y.Map<unknown>>>
+  ).get('views')!;
+  const [copied, copiedSecond] = [first.name, second.name].map(
+    (name) => [...views.values()].find((view) => view.get('name') === (name as never) && !view.get('is_inline'))!
+  );
+  const copiedRows = (copied.get('row_orders') as unknown as Y.Array<{ id: string }>).toArray().map((row) => row.id);
+  const setting = copied.get('one') as Y.Map<unknown>;
+
+  expect(setting.toJSON()).toEqual(later([copiedRows[1], id('elsewhere')]));
+  // Whoever edits a part of it needs shared types.
+  expect(setting.get('more')).toBeInstanceOf(Y.Map);
+  expect((setting.get('steps') as Y.Array<unknown>).get(0)).toBeInstanceOf(Y.Map);
+  expect(copied.has('empty')).toBe(false);
+  // Neither the other view has it, nor the one that only lists the rows.
+  expect(copiedSecond.has('one')).toBe(false);
+  expect([...views.values()].filter((view) => view.has('one'))).toEqual([copied]);
+});
+
+test('the view for the responses of a copied form starts without the settings of the form', async () => {
+  const source = archive();
+
+  source.views = [{ ...source.views[0], layout: 7, one: 'kept' }];
+  const params = input(document([{ viewIds: [source.views[0].id], databaseId: source.database_id }]));
+
+  snapshots(params, source);
+  const result = compound(await prepareTemplateRowGraph(params));
+  const descriptor = result.manifest.objects.find((object) => object.kind === 'database')!;
+  const views = (
+    decode(result.seeds.get(descriptor.object_id)!).getMap('data').get('database') as Y.Map<Y.Map<Y.Map<unknown>>>
+  ).get('views')!;
+  const settings = [...views.values()].map((view) => [Number(view.get('layout')), view.get('one')]);
+
+  expect(settings).toContainEqual([7, 'kept']);
+  expect(settings.filter(([layout]) => layout === 0).map(([, value]) => value)).toEqual([undefined, undefined]);
 });
 
 test('linked template keeps valid order but drops deleted history and appends new live rows', async () => {
@@ -1317,7 +1460,14 @@ test('legacy nested template freezes a linked database without copying rows or m
     is_linked: true,
     layout_type: 1,
   });
-  expect(JSON.parse(template.embedded_databases[0].raw_data).rows).toEqual([]);
+  const saved = parseArchive(template.embedded_databases[0].raw_data, linked.database_id);
+  const visible = linked.views[0].id;
+
+  expect(saved.rows).toEqual([]);
+  expect(saved.row_templates_meta).toBeUndefined();
+  expect(saved.views.map((view) => view.id)).toEqual([visible]);
+  expect(Object.keys(saved.form_field_settings ?? {})).toEqual([visible]);
+  expect(Object.keys(saved.calculations ?? {})).toEqual([visible]);
   expect(sync.mock.calls.flatMap((call) => call[1]).map((item) => item.collabType)).toEqual([
     Types.Document,
     Types.Database,

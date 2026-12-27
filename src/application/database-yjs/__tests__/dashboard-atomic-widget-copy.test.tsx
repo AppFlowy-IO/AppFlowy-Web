@@ -136,7 +136,8 @@ function fixture(layout: DatabaseViewLayout) {
       copy.delete(YjsDatabaseKey.dashboard_owner);
       database(remote).get(YjsDatabaseKey.views).set(committedId, copy);
       folder.set(committedId, { view_id: committedId, parent_view_id: CONTAINER, name: command.view.name,
-        layout: LAYOUTS[layout], extra: { database_id: DATABASE, ...command.extra } } as View);
+        layout: LAYOUTS[layout], extra: { database_id: DATABASE,
+          form_responses_view_id: command.view.responses_view_id, ...command.extra } } as View);
       if (command.view.responses_view_id) {
         const responses = new Y.Map() as YDatabaseView;
 
@@ -176,7 +177,10 @@ function fixture(layout: DatabaseViewLayout) {
   });
   const context: DatabaseContextState = { databaseDoc: doc, databasePageId: CONTAINER, activeViewId: DASHBOARD,
     workspaceId: WORKSPACE, rowMap: {}, readOnly: false, canWrite: true, createDatabaseView: legacy,
-    loadViewMeta: async (id) => folder.get(id)!, deletePage: jest.fn(), updatePage: jest.fn() };
+    loadViewMeta: async (id) => folder.get(id)!, deletePage: jest.fn(),
+    updatePage: async (id, update) => {
+      folder.set(id, { ...folder.get(id)!, extra: update.extra as View['extra'] });
+    } };
   const { result, unmount } = renderHook(() => useOwnedWidgetViews({ dashboardViewId: DASHBOARD, hostDatabaseId: DATABASE,
     canEdit: true, mobileContext: false, getRows: () => readDashboardLayoutSetting(database(doc), DASHBOARD).rows,
     updateRows: (update) => {
@@ -187,6 +191,23 @@ function fixture(layout: DatabaseViewLayout) {
 
   return { doc, remote, result, unmount, folder, commands, legacy, authored, committed: () => ({ id: committedId, commits, ownerAtCommit }) };
 }
+
+it('leaves a Responses grid alone when the recovered Form no longer points at it', async () => {
+  const f = fixture(DatabaseViewLayout.Form);
+
+  try {
+    await act(async () => f.result.current.duplicateWidget('original-widget'));
+    const form = f.folder.get(f.committed().id)!;
+    const responses = form.extra!.form_responses_view_id!;
+
+    form.extra!.form_responses_view_id = 'unrelated-grid';
+    await act(async () => f.result.current.duplicateWidget('original-widget'));
+    expect(f.folder.get(responses)?.extra?.dashboard_owner).toBeUndefined();
+    expect(view(f.remote, responses).get(YjsDatabaseKey.dashboard_owner)).toBeUndefined();
+    expect(readDashboardLayoutSetting(database(f.doc), DASHBOARD).rows[0].widgets).toHaveLength(1);
+    expect(f.committed().commits).toBe(1);
+  } finally { f.unmount(); f.doc.destroy(); f.remote.destroy(); }
+});
 
 it.each([0, 1, 2, 3, 4, 5, 6, 7, 8] as const)('recovers one owned widget of layout %s after RetryLater and a lost ACK without resetting its configuration', async (layout) => {
   const f = fixture(layout);
@@ -229,6 +250,8 @@ it.each([0, 1, 2, 3, 4, 5, 6, 7, 8] as const)('recovers one owned widget of layo
     if (layout === DatabaseViewLayout.Form) {
       expect(command.view.responses_view_id).toEqual(expect.any(String));
       expect(view(f.doc, command.view.responses_view_id).get(YjsDatabaseKey.layout)).toBe(DatabaseViewLayout.Grid);
+      expect(view(f.doc, command.view.responses_view_id).get(YjsDatabaseKey.dashboard_owner)).toBe(DASHBOARD);
+      expect(f.folder.get(command.view.responses_view_id)?.extra?.dashboard_owner).toBe(DASHBOARD);
     }
 
     expect(f.commands[0]).not.toMatch(/filters|sorts|groups|calculations|layout_settings|field_settings/);

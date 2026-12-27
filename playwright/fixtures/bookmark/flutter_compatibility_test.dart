@@ -45,14 +45,18 @@ void main() {
         appflowyCloudConfig: AppFlowyCloudConfiguration.defaultConfig(),
       ),
     );
-    await LinkInfoCache.set(
-      Uri.parse('https://example.com/article'),
-      LinkInfo(
-        url: 'https://example.com/article',
-        title: 'Example article',
-        description: 'Description',
-      ),
-    );
+    for (final fixture in fixtures) {
+      final url = jsonDecode(fixture['data'] as String)['url'] as String;
+      if (url.isEmpty) continue;
+      await LinkInfoCache.set(
+        Uri.parse(url),
+        LinkInfo(
+          url: url,
+          title: 'Example article',
+          description: 'Description',
+        ),
+      );
+    }
   });
   tearDown(() async => getIt.reset());
 

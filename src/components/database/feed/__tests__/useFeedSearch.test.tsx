@@ -5,7 +5,15 @@ import { DatabaseContext, DatabaseContextState } from '@/application/database-yj
 import { FieldType } from '@/application/database-yjs/database.type';
 import * as decode from '@/application/database-yjs/decode';
 import { createField, createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
-import { MentionablePerson, YDatabase, YDatabaseFields, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import {
+  MentionablePerson,
+  UIVariant,
+  YDatabase,
+  YDatabaseFields,
+  YDoc,
+  YjsDatabaseKey,
+  YjsEditorKey,
+} from '@/application/types';
 
 import { useFeedSearch } from '../useFeedSearch';
 
@@ -124,6 +132,20 @@ it('refreshes member labels when the shared member snapshot changes', () => {
   mockUsers = [{ uid: '42', person_id: 'alice', name: 'Alice', email: 'alice@example.test', avatar_url: null }];
   rerender({ query: 'alice' });
   expect(result.current).toHaveLength(1);
+});
+
+it('finds an author without a name by the stand-in that the card shows, which a published page has not', () => {
+  const { result, rerender, fields, docs, context } = fixture();
+
+  act(() => {
+    fields.get('title').set(YjsDatabaseKey.type, FieldType.CreatedBy);
+    docs['0'].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row)!.set(YjsDatabaseKey.created_by, '42');
+  });
+  rerender({ query: 'user 42' });
+  expect(result.current).toHaveLength(1);
+  context.variant = UIVariant.Publish;
+  rerender({ query: 'user 42' });
+  expect(result.current).toHaveLength(0);
 });
 
 it('rebuilds after the fields map is replaced without changing the query or columns', () => {

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { FileService } from '@/application/services/domains';
 import { notify } from '@/components/_shared/notify';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 import ImporterDialogContent from '../ImporterDialogContent';
 
@@ -44,8 +45,18 @@ describe('ImporterDialogContent', () => {
   ] as const)('routes the %s tab to the matching import task type', async (source, taskType) => {
     const file = new File(['workspace'], `${source}.zip`, { type: 'application/zip' });
 
-    render(<ImporterDialogContent source={source} onSuccess={jest.fn()} />);
+    render(<ImporterDialogContent source={source} onSuccess={jest.fn()} />, { wrapper: FreshDesktopReminder });
     uploadVisibleFile(file);
+
+    if (source !== 'confluence') {
+      fireEvent.click(await desktopReminderButton('cancel'));
+      expect(importFile).not.toHaveBeenCalled();
+      uploadVisibleFile(file);
+      const button = await desktopReminderButton('continue');
+
+      expect(importFile).not.toHaveBeenCalled();
+      fireEvent.click(button);
+    }
 
     await waitFor(() => {
       expect(importFile).toHaveBeenCalledWith(file, {
@@ -53,6 +64,7 @@ describe('ImporterDialogContent', () => {
         onProgress: expect.any(Function),
       });
     });
+    expect(importFile).toHaveBeenCalledTimes(1);
   });
 
   it.each(['html', 'csv'])('lets users select Confluence and upload a %s export ZIP', async (format) => {

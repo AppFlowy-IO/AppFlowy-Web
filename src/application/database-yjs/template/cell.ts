@@ -3,6 +3,7 @@ import { validate as isUuid } from 'uuid';
 import * as Y from 'yjs';
 
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
@@ -112,7 +113,16 @@ export function sanitizeTemplateCells(
       const raw = typedRaw ?? (string ? Number(string) : Number.NaN);
 
       if (Number.isSafeInteger(raw)) {
-        sanitized = fieldType === FieldType.DateTime ? { type: 'date_time', value: raw } : { type: 'time', value: raw };
+        sanitized =
+          fieldType === FieldType.DateTime
+            ? {
+                type: 'date_time',
+                value: raw,
+                ...(value.type === 'date_time' && value.includeTime !== undefined
+                  ? { includeTime: value.includeTime }
+                  : {}),
+              }
+            : { type: 'time', value: raw };
       }
     } else if (fieldType === FieldType.Checkbox) {
       if (value.type === 'checkbox') {
@@ -205,6 +215,10 @@ export function createTemplateCell(fieldId: string, fieldType: FieldType, value:
     cell.set(YjsDatabaseKey.data, templateCellToRawData(value, fieldType));
   }
 
+  if (value.type === 'date_time' && value.includeTime !== undefined) {
+    cell.set(YjsDatabaseKey.include_time, value.includeTime);
+  }
+
   cell.set(YjsDatabaseKey.field_type, fieldType);
   cell.set(YjsDatabaseKey.created_at, now);
   cell.set(YjsDatabaseKey.last_modified, now);
@@ -247,7 +261,7 @@ export function extractTemplateCellsFromRow(row: YDatabaseRow, database: YDataba
     if (!cell) return;
 
     const fieldType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
-    const raw = cell.get(YjsDatabaseKey.data);
+    const raw = readCellData(cell);
     const rawString = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
 
     if (TEXT_FIELD_TYPES.has(fieldType) && rawString.trim()) {
@@ -289,7 +303,7 @@ export function extractTemplateCellsFromRow(row: YDatabaseRow, database: YDataba
   return values;
 }
 
-/** Initializes (or resets) the hidden row collab used as a live Web template editor. */
+/** Initializes the detached row that backs the template title and property editors. */
 export function initializeTemplateSourceRow(
   rowDoc: YDoc,
   database: YDatabase,

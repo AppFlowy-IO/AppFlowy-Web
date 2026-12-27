@@ -63,6 +63,38 @@ describe('useAppLanguage', () => {
     expect(i18n.language).toBe('fr-FR');
   });
 
+  it.each([
+    ['ja', 'ja-JP'],
+    ['ko', 'ko-KR'],
+    ['zh', 'zh-CN'],
+    ['zh-Hans', 'zh-CN'],
+    ['zh-Hant', 'zh-TW'],
+    ['zh-HK', 'zh-TW'],
+    ['zh-MO', 'zh-TW'],
+    ['zh-Hans-HK', 'zh-CN'],
+    ['zh-Hant-CN', 'zh-TW'],
+  ])('resolves browser tag %s to %s before loading resources', async (tag, catalog) => {
+    browserLanguage.mockReturnValue(tag);
+    renderLanguage();
+    expect(document.documentElement.lang).toBe('en');
+    await finishLoading(catalog);
+    expect(i18n.resolvedLanguage).toBe(catalog);
+    expect(document.documentElement.lang).toBe(catalog);
+  });
+
+  it('tracks the active language across saved preferences and direct Settings changes', async () => {
+    const { unmount } = renderLanguage('zh_Hant');
+
+    await finishLoading('zh-TW');
+    expect(document.documentElement.lang).toBe('zh-TW');
+    act(() => { void i18n.changeLanguage('ja-JP'); });
+    await finishLoading('ja-JP');
+    expect(document.documentElement.lang).toBe('ja-JP');
+    unmount();
+    await i18n.changeLanguage('en');
+    expect(document.documentElement.lang).toBe('ja-JP');
+  });
+
   it('applies a preference when the profile arrives and follows later account changes', async () => {
     const { rerender } = renderLanguage();
 
@@ -207,5 +239,6 @@ describe('useAppLanguage', () => {
     await finishLoading('fr-FR', new Error('Translation unavailable'));
     expect(i18n.language).toBe('fr-FR');
     expect(i18n.resolvedLanguage).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
   });
 });

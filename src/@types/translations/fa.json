@@ -450,6 +450,12 @@
     "dateFilter": {
       "is": "هست"
     },
+    "personFilter": {
+      "contains": "شامل",
+      "doesNotContain": "شامل نیست",
+      "isEmpty": "خالی است",
+      "isNotEmpty": "خالی نیست"
+    },
     "openPagesIn": {
       "title": "باز کردن صفحه‌ها در",
       "sidePeek": "پنل کناری",
@@ -459,6 +465,29 @@
     "rowPage": {
       "openInCenterPeek": "باز کردن در پنجره میانی",
       "resizeSidePeek": "تغییر اندازه پنل کناری"
+    },
+    "filter": {
+      "selectProperty": "یک ویژگی انتخاب کنید"
+    },
+    "conditionalColor": {
+      "name": "رنگ‌آمیزی شرطی",
+      "empty": "به سطرهایی که شرط مشخصی را برآورده می‌کنند رنگ بدهید، مانند کارهای عقب‌افتاده.",
+      "order": "اگر سطری با چند قاعده مطابقت داشته باشد، قاعده‌ای که در فهرست بالاتر است اعمال می‌شود.",
+      "rule": "قاعده رنگ‌آمیزی",
+      "chooseAValue": "یک مقدار انتخاب کنید",
+      "matchOption": "هم‌رنگ با گزینه",
+      "matchFirstOption": "هم‌رنگ با اولین گزینه",
+      "applyTo": "اعمال روی",
+      "entireRow": "کل سطر",
+      "thisProperty": "این ویژگی",
+      "deletedProperty": "ویژگی حذف‌شده",
+      "propertyDeleted": "این ویژگی حذف شده است. ویژگی دیگری انتخاب کنید.",
+      "propertyChanged": "این ویژگی تغییر کرده است. شرط را دوباره انتخاب کنید.",
+      "chooseAnotherProperty": "این ویژگی تغییر کرده است. ویژگی دیگری انتخاب کنید.",
+      "needsNewerVersion": "برای استفاده از این قاعده، AppFlowy را به‌روزرسانی کنید.",
+      "onlyInTables": "این قاعده فقط به یک ویژگی رنگ می‌دهد، بنابراین تنها در جدول‌ها دیده می‌شود.",
+      "dragToReorder": "برای تغییر ترتیب بکشید، یا {{key}} را همراه با یک کلید جهت‌دار فشار دهید",
+      "movedTo": "به جایگاه {{position}} از {{count}} منتقل شد"
     }
   },
   "document": {
@@ -771,7 +800,8 @@
     },
     "emptyValue": "خالی",
     "groups": {
-      "count": "{{count}} گروه",
+      "count_one": "{{count}} گروه",
+      "count_other": "{{count}} گروه",
       "hideAll": "پنهان کردن همه",
       "hideGroup": "پنهان کردن گروه",
       "noGroups": "گروهی وجود ندارد",
@@ -1122,6 +1152,9 @@
       "viewCount_one": "{{count}} نما",
       "viewCount_other": "{{count}} نما"
     }
+  },
+  "presentationErrors": {
+    "general": "مشکلی پیش آمد. صفحه را بازخوانی کنید و دوباره تلاش کنید."
   },
   "databaseSearch": {
     "clearSearch": "پاک کردن جستجو",

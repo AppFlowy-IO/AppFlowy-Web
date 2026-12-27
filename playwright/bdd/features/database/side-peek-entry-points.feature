@@ -87,7 +87,7 @@ Feature: Database side peek entry points
   # One category keeps bar 1 unambiguous: a select field always draws its
   # 0-row "No Type" bar (desktop parity), but it sorts last, so bar 1 stays
   # "Design".
-  Scenario: A chart drill-down row opens the side peek and closes the popup
+  Scenario: Closing a chart row's side peek returns to the drill-down
     Given I am signed in for side peek testing
     And I have created a grid named "Peek Chart" with rows "Amber, Birch, Cedar"
     And the row "Amber" has the option "Design" in its "Type" property
@@ -96,7 +96,10 @@ Feature: Database side peek entry points
     When I open a new Chart view of the database
     And I open the row "Birch" in the peek from the chart drill-down of bar 1
     Then the peek is open in side mode showing "Birch"
-    And the chart drill-down popup is closed
+    When I close the peek with the close button
+    Then the drill-down lists "Amber, Birch, Cedar"
+    When I close the drill-down
+    Then the chart drill-down popup is closed
 
   # Timeline creation is Pro-gated on hosted servers, like the timeline suite.
   Scenario: A timeline bar opens the center peek from a click and from Enter

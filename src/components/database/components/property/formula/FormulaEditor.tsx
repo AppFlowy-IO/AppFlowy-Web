@@ -1,4 +1,4 @@
-import { FocusEvent, KeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FocusEvent, KeyboardEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDatabase, useDatabaseFields, useDatabaseView, useRowMap } from '@/application/database-yjs/context';
@@ -11,10 +11,10 @@ import {
   FORMULA_BUILTINS,
   FORMULA_FUNCTIONS,
   FormulaBuiltinSpec,
+  formulaExternalReferencesKey,
   FormulaFieldSchema,
   FormulaFunctionSpec,
   formulaPropertyReference,
-  NO_EXTERNAL_REFERENCES,
   parseFormulaTypeOption,
   readFormulaSchemaForVersion,
   typeToString,
@@ -23,6 +23,7 @@ import { formulaTypeOfField } from '@/application/database-yjs/fields/formula/ce
 import { useFormulaReadContext } from '@/application/database-yjs/formula/read-context';
 import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';
 import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { viewRowOrdersJSON } from '@/application/database-yjs/row-placements-doc';
 import { Row, useFieldSelector, usePrimaryFieldId } from '@/application/database-yjs/selector';
 import { YDatabaseRow, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { ReactComponent as ArrowDownIcon } from '@/assets/icons/alt_arrow_down.svg';
@@ -53,6 +54,8 @@ export interface FormulaEditorProps {
   /** Row to preview with initially (the cell the editor was opened from). */
   initialPreviewRowId?: string;
   onSubmit?: () => void;
+  /** The panel and keyboard shortcut must use the same linked schemas as the preview. */
+  onValidityChange?: (valid: boolean) => void;
   /** Reports whether the suggestion popup is open, so the host lets Escape close only the popup. */
   onAutocompleteOpenChange?: (open: boolean) => void;
 }
@@ -99,6 +102,7 @@ export function FormulaEditor({
   onChange,
   initialPreviewRowId,
   onSubmit,
+  onValidityChange,
   onAutocompleteOpenChange,
 }: FormulaEditorProps) {
   const { t } = useTranslation();
@@ -111,7 +115,7 @@ export function FormulaEditor({
   // Row ids in view order, read once. The picker does not need the live
   // sort/filter pipeline useRowOrdersSelector would run while the editor is open.
   const rowIds = useMemo(() => {
-    const rowOrders = view?.get(YjsDatabaseKey.row_orders)?.toJSON() as Row[] | undefined;
+    const rowOrders = viewRowOrdersJSON(database, view) as Row[] | undefined;
     const canonical = getInlineViewRowOrders(database)?.toJSON() as Row[] | undefined;
 
     return (materializeVisibleRowOrders(rowOrders, canonical) ?? []).map((row) => row.id);
@@ -149,10 +153,6 @@ export function FormulaEditor({
     if (!entry) return null;
     return entry === selected.entry ? selected : { kind: 'property', entry };
   }, [selected, referenceableFields]);
-
-  // Compile what the user typed (names resolve like ids) so error positions
-  // point into the visible text rather than the id-rewritten storage form.
-  const compiled = useMemo(() => compileFormula(value, schema, fieldId), [value, schema, fieldId]);
 
   // Preview rows: the view's row order, capped, labelled by their primary cell.
   // The row the editor was opened from is always offered, even past the cap.
@@ -199,20 +199,50 @@ export function FormulaEditor({
     return () => previewDatabaseRow.unobserveDeep(bump);
   }, [previewDatabaseRow]);
 
-  // Names, related titles and rollups the draft reads, loaded like the cell's.
+  // Discover the draft's dependencies before validation. A related property
+  // needs its database schema even when no row is selected for preview.
   const previewReferences = useMemo(
-    () => (compiled.error ? NO_EXTERNAL_REFERENCES : collectExpressionExternalReferences(value, schema, fieldId)),
-    [compiled.error, value, schema, fieldId]
+    () => collectExpressionExternalReferences(value, schema, fieldId),
+    [value, schema, fieldId]
   );
+  const [pageReader, setPageReader] = useState(previewReferences.pages ? previewReferences : undefined);
   const { context: previewContext, revision: previewRevision } = useFormulaReadContext({
-    references: previewReferences,
+    references: pageReader ?? previewReferences,
+    preview: true,
     row: previewDatabaseRow,
     rowId: previewId,
     rowClock: previewClock,
   });
 
+  // Compile the visible text so errors point into the draft. Schema changes
+  // can invalidate an open draft independently of typing or local field edits.
+  const compiled = useMemo(() => {
+    void previewRevision;
+    return compileFormula(value, schema, fieldId, undefined, previewContext);
+  }, [value, schema, fieldId, previewContext, previewRevision]);
+  // Keep the active reader across edits such as typing "+" then "1". Check
+  // again as schemas arrive, since a deeper property may only become visible then.
+  const nextPageReader = useMemo(() => {
+    if (!previewReferences.pages) return compiled.error && !compiled.ast ? pageReader : undefined;
+    if (!pageReader || pageReader === previewReferences) return previewReferences;
+    const currentKey = formulaExternalReferencesKey(pageReader, previewContext);
+
+    return currentKey === formulaExternalReferencesKey(previewReferences, previewContext) ? pageReader : previewReferences;
+  }, [previewReferences, pageReader, compiled, previewContext]);
+
+  if (nextPageReader !== pageReader) setPageReader(nextPageReader);
+
+  const awaitingSchema =
+    !compiled.error &&
+    Array.from(compiled.relatedAccesses?.keys() ?? []).some((id) => !previewContext.getRelatedSchema?.(id));
+  const valid = !compiled.error && !awaitingSchema;
+
+  useLayoutEffect(() => {
+    onValidityChange?.(valid);
+  }, [onValidityChange, valid]);
+
   const preview = useMemo(() => {
-    if (!field || !previewDatabaseRow || compiled.error) return null;
+    if (!field || !previewDatabaseRow || !valid) return null;
     void previewClock;
     void previewRevision;
     return evaluateFormulaExpression({
@@ -233,7 +263,7 @@ export function FormulaEditor({
     previewClock,
     previewRevision,
     previewContext,
-    compiled.error,
+    valid,
     value,
     schema,
     fieldId,
@@ -241,6 +271,7 @@ export function FormulaEditor({
 
   const errorMessage = compiled.error?.displayMessage ?? preview?.error;
   const missingPropertyRef = compiled.error?.missingPropertyRef ?? preview?.missingPropertyRef;
+  const loadingLabel = t('button.loading', { defaultValue: 'Loading…' });
 
   // ---- editing helpers -------------------------------------------------
 
@@ -258,7 +289,7 @@ export function FormulaEditor({
     const quotes = (before.match(/(?<!\\)"/g) ?? []).length;
 
     if (quotes % 2 === 1) return { start, query: '' };
-    return { start, query: value.slice(start, caret) };
+    return { start, query: value.slice(start, caret), method: before.trimEnd().endsWith('.') };
   }, [caret, value]);
 
   const suggestions = useMemo<Suggestion[]>(() => {
@@ -270,6 +301,9 @@ export function FormulaEditor({
     FORMULA_FUNCTIONS.forEach((spec) => {
       if (spec.name.toLowerCase().startsWith(query)) matches.push({ kind: 'function', spec });
     });
+    // After a dot the receiver supplies the schema. Offering local properties
+    // here could insert a same-named field from the wrong database.
+    if (currentWord.method) return matches.slice(0, AUTOCOMPLETE_LIMIT);
     FORMULA_BUILTINS.forEach((spec) => {
       if (/^[a-z]/.test(spec.name) && spec.name.startsWith(query)) matches.push({ kind: 'builtin', spec });
     });
@@ -278,7 +312,7 @@ export function FormulaEditor({
     });
 
     return matches.slice(0, AUTOCOMPLETE_LIMIT);
-  }, [currentWord.query, suggestionsDismissed, referenceableFields]);
+  }, [currentWord.query, currentWord.method, suggestionsDismissed, referenceableFields]);
 
   const activeSuggestion =
     activeState.word === currentWord.query && activeState.key !== null
@@ -503,7 +537,7 @@ export function FormulaEditor({
           </span>
         ) : null}
         <span className={'ml-auto rounded-300 bg-fill-secondary px-2 py-0.5 text-text-secondary'} data-testid={'formula-editor-type'}>
-          {t('grid.formula.type', { defaultValue: 'Type' })}: {typeToString(compiled.resultType)}
+          {t('grid.formula.type', { defaultValue: 'Type' })}: {awaitingSchema ? loadingLabel : typeToString(compiled.resultType)}
         </span>
       </div>
 
@@ -529,7 +563,10 @@ export function FormulaEditor({
           </DropdownMenu>
           <span className={'min-w-0 flex-1 truncate font-mono text-text-primary'} data-testid={'formula-preview-value'}>
             {preview && !preview.error ? (
-              <FormulaTextContent text={preview.text || (preview.value.type === 'empty' ? '—' : '')} runs={preview.runs} />
+              <FormulaTextContent
+                text={preview.pending ? loadingLabel : preview.text || (preview.value.type === 'empty' ? '—' : '')}
+                runs={preview.runs}
+              />
             ) : null}
           </span>
         </div>

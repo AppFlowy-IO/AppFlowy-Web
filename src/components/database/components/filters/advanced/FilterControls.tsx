@@ -29,7 +29,7 @@ import { ReactComponent as ArrowDownSvg } from '@/assets/icons/alt_arrow_down.sv
 import { ReactComponent as CheckIcon } from '@/assets/icons/tick.svg';
 import { Tag } from '@/components/_shared/tag';
 import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/database/components/cell/cell.const';
-import RelationCellMenuContent from '@/components/database/components/cell/relation/RelationCellMenuContent';
+import { TemplateRelationFilter } from '@/components/database/components/template/TemplateRelationFilter';
 import { FilterSearchInput } from '@/components/database/components/filters/filter-menu/FilterSearchInput';
 import { SelectOptionList } from '@/components/database/components/filters/filter-menu/SelectOptionList';
 import { useDebouncedFilterInput } from '@/components/database/components/filters/hooks/useDebouncedFilterInput';
@@ -461,7 +461,8 @@ function RelationValueInput({ filter, disabled }: { filter: Filter; disabled?: b
               {loading ? <Progress variant='primary' /> : t('grid.relation.inRelatedDatabase')}
             </div>
           ) : (
-            <RelationCellMenuContent
+            <TemplateRelationFilter
+              disabled={disabled}
               relationRowIds={selectedRowIds}
               selectedView={selectedView}
               relatedDatabaseId={relatedDatabaseId}

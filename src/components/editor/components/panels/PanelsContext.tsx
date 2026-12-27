@@ -72,6 +72,7 @@ export const PanelProvider = ({
   editor,
   triggers,
   triggerAtWordStart = false,
+  transientMentionSearch = false,
   inlineEquations = true,
 }: {
   children: React.ReactNode;
@@ -83,6 +84,8 @@ export const PanelProvider = ({
    * address or "C++" stays text. `[[` always opens.
    */
   triggerAtWordStart?: boolean;
+  /** In database headings, Escape discards a search and a space immediately after @ makes it literal. */
+  transientMentionSearch?: boolean;
   /**
    * Whether the host turns `$…$` into an equation, so that a trigger typed after an open `$` is
    * TeX and opens no panel. A plain-text host has no equations: there a `$` is a price, and a
@@ -120,7 +123,6 @@ export const PanelProvider = ({
     startSelection.current = null;
     endSelection.current = null;
     pasteAsPayloadRef.current = undefined;
-    setSearchText('');
   }, []);
 
   const removeContent = useCallback(() => {
@@ -147,6 +149,8 @@ export const PanelProvider = ({
     (panel: PanelType, position: { top: number; left: number }, trigger?: PanelTrigger) => {
       openRef.current = true;
       activePanelRef.current = panel;
+      // Keep the previous results stable during the popover exit animation.
+      setSearchText('');
       setActivePanel(panel);
       setActiveTrigger(trigger);
       setPanelOpenedAt(performance.now());
@@ -323,6 +327,20 @@ export const PanelProvider = ({
         focus: selection.focus,
       });
 
+      if (transientMentionSearch && activePanelRef.current === PanelType.Mention) {
+        // Never extend the range Escape will delete into pre-existing text
+        // when a user moves the caret past the query.
+        const moved =
+          editor.operations.every((op) => op.type === 'set_selection') &&
+          endSelection.current &&
+          !Point.equals(selection.focus, endSelection.current.focus);
+
+        if (moved || /^\s/.test(text)) {
+          closePanel();
+          return;
+        }
+      }
+
       if (Point.isBefore(selection.anchor, start)) {
         closePanel();
         return;
@@ -336,7 +354,7 @@ export const PanelProvider = ({
     return () => {
       editor.onChange = onChange;
     };
-  }, [editor, closePanel]);
+  }, [editor, closePanel, transientMentionSearch]);
 
   useEffect(() => {
     const slateDom = ReactEditor.toDOMNode(editor, editor);
@@ -385,6 +403,10 @@ export const PanelProvider = ({
 
       e.stopPropagation();
       e.preventDefault();
+      if (transientMentionSearch && activePanelRef.current === PanelType.Mention && !e.isComposing) {
+        removeContent();
+      }
+
       closePanel();
     };
 
@@ -393,7 +415,7 @@ export const PanelProvider = ({
     return () => {
       document.removeEventListener('keydown', handleDocumentKeyDown, true);
     };
-  }, [closePanel]);
+  }, [closePanel, removeContent, transientMentionSearch]);
 
   const contextValue = useMemo(
     () => ({

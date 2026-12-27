@@ -107,6 +107,24 @@ it('downloads protected audio on its first Play, then starts it; a blocked autop
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it.each([
+  { position: 3.2, expected: 0 },
+  { position: 3.1, expected: 3.1 },
+])('starts playback at $expected during a pending seek to $position', ({ position, expected }) => {
+  const { audio } = setup();
+  const play = jest.spyOn(audio, 'play').mockResolvedValue(undefined);
+
+  Object.defineProperties(audio, {
+    duration: { value: 3.2 },
+    currentTime: { value: position, writable: true },
+    seeking: { value: true },
+    ended: { value: false },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'web.audioBlock.play' }));
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(audio.currentTime).toBe(expected);
+});
+
 it("keeps playback progress out of the player's own renders", () => {
   const { audio } = setup(42);
   const renders = mockSource.mock.calls.length;

@@ -1,18 +1,18 @@
 import { Children, forwardRef, useMemo } from 'react';
-import { ReactEditor, useSlate } from 'slate-react';
+import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { BlockType } from '@/application/types';
 import { EditorElementProps, SimpleTableRowNode } from '@/components/editor/editor.type';
 import { renderColor } from '@/utils/color';
 
-import { useSimpleTableContext } from './SimpleTableContext';
 import { getSlateNodeType, isSimpleTableRowNode } from './simple-table.utils';
+import { useSimpleTableContext } from './SimpleTableContext';
 
 const SimpleTableRow = forwardRef<HTMLTableRowElement, EditorElementProps<SimpleTableRowNode>>(
   ({ node, children, ...attributes }, ref) => {
     const { blockId } = node;
     const context = useSimpleTableContext();
-    const editor = useSlate();
+    const editor = useSlateStatic();
     const path = ReactEditor.findPath(editor, node);
     const renderedCells = useMemo(
       () =>

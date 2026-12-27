@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { useRowsByGroup } from '@/application/database-yjs';
 import { Group } from '@/components/database/components/board/group/Group';
 
+let mockOverlayReady = true;
 let mockSearchQuery = '';
 let mockSorts: { id: string }[] = [];
 const mockUseColumnsDrag = jest.fn();
@@ -29,8 +30,10 @@ jest.mock('@/components/database/board/BoardProvider', () => ({
 }));
 jest.mock('@/components/database/components/board/drag-and-drop/useColumnsDrag', () => ({
   useColumnsDrag: (...args: unknown[]) => {
+    const React = jest.requireActual('react') as typeof import('react');
+
     mockUseColumnsDrag(...args);
-    return { contextValue: { instanceId: 'test-board' }, scrollableRef: { current: null } };
+    return { contextValue: { instanceId: 'test-board' }, scrollableRef: React.useRef<HTMLDivElement>(null) };
   },
 }));
 jest.mock('@/components/database/components/board/group/Columns', () => {
@@ -38,7 +41,7 @@ jest.mock('@/components/database/components/board/group/Columns', () => {
 
   return {
     __esModule: true,
-    default: React.forwardRef<HTMLDivElement>(() => <div data-testid='board-columns'>Hydrated board</div>),
+    default: React.forwardRef<HTMLDivElement>((_, ref) => <div ref={ref} data-testid='board-columns'>Hydrated board</div>),
   };
 });
 jest.mock('@/components/database/components/board/group/GroupStickyHeader', () => {
@@ -46,7 +49,7 @@ jest.mock('@/components/database/components/board/group/GroupStickyHeader', () =
 
   return {
     __esModule: true,
-    default: React.forwardRef<HTMLDivElement>(() => null),
+    default: React.forwardRef<HTMLDivElement>((_, ref) => <div ref={ref} data-testid='sticky-board-header' />),
   };
 });
 jest.mock('@/components/database/components/board/group/useNavigationKey', () => ({
@@ -66,7 +69,7 @@ jest.mock('@/components/database/components/sticky-overlay/DatabaseStickyHorizon
 });
 jest.mock('@/components/database/components/sticky-overlay/DatabaseStickyTopOverlay', () => ({
   __esModule: true,
-  default: ({ children }: { children: React.ReactNode }) => children,
+  default: ({ children }: { children: React.ReactNode }) => (mockOverlayReady ? children : null),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -76,6 +79,7 @@ jest.mock('react-i18next', () => ({
 const mockUseRowsByGroup = useRowsByGroup as jest.MockedFunction<typeof useRowsByGroup>;
 const loadingResult = {
   columns: [],
+  allColumns: [],
   fieldId: 'status-field-id',
   groupResult: new Map(),
   groupRowsReady: false,
@@ -89,7 +93,46 @@ describe('Board group loading state', () => {
     mockUseRowsByGroup.mockReset();
     mockUseColumnsDrag.mockReset();
     mockSearchQuery = '';
+    mockOverlayReady = true;
     mockSorts = [];
+  });
+
+  it('tracks a sticky header mounted after the board, including later scrolls', () => {
+    mockOverlayReady = false;
+    mockUseRowsByGroup.mockReturnValue({ ...loadingResult, groupRowsReady: true });
+    const board = () => (
+      <div className='appflowy-scroll-container' data-testid='page'>
+        <Group groupId='status-group-id' />
+      </div>
+    );
+
+    const { rerender } = render(board());
+    const page = screen.getByTestId('page');
+    const inner = screen.getByTestId('board-columns');
+    const scroller = inner.closest('.appflowy-custom-scroller') as HTMLElement;
+    let top = 240;
+
+    jest.spyOn(inner, 'getBoundingClientRect').mockImplementation(() => ({ top } as DOMRect));
+    jest.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ bottom: 600 } as DOMRect);
+
+    scroller.scrollLeft = 220;
+    mockOverlayReady = true;
+    rerender(board());
+    const header = screen.getByTestId('sticky-board-header');
+
+    expect(header.scrollLeft).toBe(220);
+    expect(header.style.opacity).toBe('0');
+    expect(header.style.pointerEvents).toBe('none');
+
+    top = 36;
+    fireEvent.scroll(page);
+    expect(header.style.opacity).toBe('1');
+    expect(header.style.pointerEvents).toBe('auto');
+
+    top = 160;
+    fireEvent.scroll(page);
+    expect(header.style.opacity).toBe('0');
+    expect(header.style.pointerEvents).toBe('none');
   });
 
   it('keeps the Kanban skeleton through group metadata and first row hydration', () => {
@@ -152,7 +195,9 @@ describe('Board group loading state', () => {
 
   it('tells the drag and drop that the board is sorted (WP09 §1.4)', () => {
     mockSorts = [{ id: 'sort-estimate' }];
-    mockUseRowsByGroup.mockReturnValue({ ...loadingResult, groupRowsReady: true });
+    const hidden = { id: 'done', visible: false, visibleExplicit: true };
+
+    mockUseRowsByGroup.mockReturnValue({ ...loadingResult, allColumns: [hidden], groupRowsReady: true });
 
     render(<Group groupId='status-group-id' />);
 
@@ -161,7 +206,8 @@ describe('Board group loading state', () => {
       [],
       expect.any(Function),
       'status-field-id',
-      true
+      true,
+      [hidden]
     );
   });
 });

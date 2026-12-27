@@ -53,12 +53,15 @@ export function useCalendarEvents() {
         // Convert dates to Unix timestamps
         const startTimestamp = dateToUnixTimestamp(start);
         const isAllDay = dropInfo.event.allDay;
-        
-        // For all-day events, correct end time for storage if needed
-        const endDate = dropInfo.event.end ? dropInfo.event.end : dayjs(new Date(start)).add(1, 'hour').toDate();
+        const wasSingleDay = dropInfo.oldEvent.allDay && dropInfo.oldEvent.extendedProps.isRange === false;
+        let endTimestamp: string | undefined;
 
-        const correctedEndDate = isAllDay && endDate ? correctAllDayEndForStorage(endDate) : endDate;
-        const endTimestamp = correctedEndDate ? dateToUnixTimestamp(correctedEndDate) : undefined;
+        // FullCalendar supplies a display end even when the original cell holds only one date.
+        if (!isAllDay || !wasSingleDay) {
+          const endDate = dropInfo.event.end ?? dayjs(start).add(1, 'hour').toDate();
+
+          endTimestamp = dateToUnixTimestamp(isAllDay ? correctAllDayEndForStorage(endDate) : endDate);
+        }
 
         // Update the event time
         updateEventTime(rowId, startTimestamp, endTimestamp, isAllDay);

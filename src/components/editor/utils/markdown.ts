@@ -2,8 +2,9 @@ import { Editor, Range, Transforms } from 'slate';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
-import { findSlateEntryByBlockId, getBlockEntry, getSharedRoot } from '@/application/slate-yjs/utils/editor';
+import { getBlockEntry, getSharedRoot } from '@/application/slate-yjs/utils/editor';
 import { getBlock, getText } from '@/application/slate-yjs/utils/yjs';
 import {
   BlockData,
@@ -315,11 +316,7 @@ const rules: Rule[] = [
       if (!newBlockId) {
         Transforms.move(editor, { distance: 1, reverse: true });
       } else {
-        const entry = findSlateEntryByBlockId(editor, newBlockId);
-
-        if (entry) {
-          Transforms.select(editor, entry[1]);
-        }
+        CustomEditor.addBelowBlock(editor, newBlockId, BlockType.Paragraph, {});
       }
     },
   },
@@ -334,14 +331,6 @@ const rules: Rule[] = [
     type: 'mark',
     match: /\*(.*?)\*|_(.*?)_/,
     format: EditorMarkFormat.Italic,
-    filter: (_editor, match) => {
-      const key = match[0];
-
-      if (key === '**') return true;
-      const text = match[1] || match[2];
-
-      return !text || text.length === 0;
-    },
   },
   {
     type: 'mark',
@@ -352,11 +341,6 @@ const rules: Rule[] = [
     type: 'mark',
     match: /`(.*?)`/,
     format: EditorMarkFormat.Code,
-    filter: (_editor, match) => {
-      const text = match[1];
-
-      return text.length === 0;
-    },
   },
   {
     type: 'mark',
@@ -423,6 +407,13 @@ const rules: Rule[] = [
   },
 ];
 
+function closeHistoryGroup(editor: YjsEditor) {
+  if (!YHistoryEditor.isYHistoryEditor(editor)) return;
+
+  editor.flushLocalChanges();
+  editor.undoManager.stopCapturing();
+}
+
 export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean => {
   if (insertText === '$') return applyMathShortcut(editor);
   const { selection } = editor;
@@ -464,38 +455,44 @@ export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean =>
           focus: selection.focus,
         }) + insertText;
 
-      const matches = [...text.matchAll(new RegExp(rule.match, 'g'))];
+      // Only the shortcut closed by this key is eligible. Earlier matches
+      // may have been deliberately restored as literal text with Undo.
+      const match = [...text.matchAll(new RegExp(rule.match, 'g'))].pop();
 
-      if (matches.length > 0 && matches.every((match) => !rule.filter?.(editor, match))) {
-        for (const match of matches.reverse()) {
-          const start = match.index!;
-          const end = start + match[0].length - 1;
-          const matchRange = {
-            anchor: { path, offset: start },
-            focus: { path, offset: end },
-          };
+      if (!match || match.index! + match[0].length !== text.length || rule.filter?.(editor, match)) continue;
+      const formatText = match[1] || match[2];
 
-          Transforms.select(editor, matchRange);
-          editor.delete();
+      // Adjacent delimiters have no content to format. Leave them intact.
+      if (!rule.transform && !formatText) continue;
 
-          if (rule.transform) {
-            rule.transform(editor, match);
-          } else {
-            const formatText = match[1] || match[2];
+      // Undo should restore the literal source, including the closing key.
+      // Flush both boundaries so fast typing cannot merge with conversion.
+      Transforms.insertText(editor, insertText);
+      closeHistoryGroup(editor);
+      const start = match.index!;
 
-            editor.insertText(formatText);
-            Transforms.select(editor, {
-              anchor: { path, offset: start },
-              focus: { path, offset: start + formatText.length },
-            });
-            CustomEditor.toggleMark(editor, { key: rule.format as EditorMarkFormat, value: true });
-          }
+      Transforms.select(editor, {
+        anchor: { path, offset: start },
+        focus: { path, offset: text.length },
+      });
+      editor.delete();
 
-          Transforms.collapse(editor, { edge: 'end' });
-        }
-
-        return true;
+      if (rule.transform) {
+        rule.transform(editor, match);
+      } else {
+        editor.insertText(formatText);
+        Transforms.select(editor, {
+          anchor: { path, offset: start },
+          focus: { path, offset: start + formatText.length },
+        });
+        CustomEditor.toggleMark(editor, { key: rule.format as EditorMarkFormat, value: true });
       }
+
+      Transforms.collapse(editor, { edge: 'end' });
+      // A closing delimiter ends this mark. Keep unrelated active marks.
+      if (!rule.transform) editor.removeMark(rule.format);
+      closeHistoryGroup(editor);
+      return true;
     } else if (rule.type === 'symbol') {
       const entry = getBlockEntry(editor);
 

@@ -135,6 +135,10 @@ function unpublishedDatabaseContainer(viewId: string, children: View[]): View {
 }
 
 describe('PublishProvider', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     window.localStorage.clear();
@@ -327,6 +331,30 @@ describe('PublishProvider', () => {
     expect(mockGetRowDocument).not.toHaveBeenCalled();
   });
 
+  it('skips the current published URL but adds a history entry for a different block', async () => {
+    const snapshot = normalizePublishedPageSnapshot(publishedDocumentPayload);
+    const path = `/${snapshot.namespace}/${snapshot.publishName}`;
+    let context: PublishContextType | undefined;
+
+    window.history.replaceState(null, '', path);
+    render(
+      <PublishProvider namespace={snapshot.namespace} publishName={snapshot.publishName} snapshot={snapshot}>
+        <ContextProbe
+          onContext={(value) => {
+            context = value;
+          }}
+        />
+      </PublishProvider>
+    );
+    await waitFor(() => expect(context?.duplicateEnabled).toBe(true));
+
+    await context?.toView(snapshot.view.viewId);
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    await context?.toView(snapshot.view.viewId, 'target');
+    expect(mockNavigate).toHaveBeenCalledWith(`${path}?blockId=target`);
+  });
+
   it('opens a database child through its published container route', async () => {
     const currentSnapshot = normalizePublishedPageSnapshot(publishedDocumentPayload);
     const databaseChildId = 'in-progress-view-id';
@@ -397,9 +425,7 @@ describe('PublishProvider', () => {
 
     expect(mockGetViewInfo).toHaveBeenCalledWith(databaseContainerId);
     expect(mockGetViewInfo).not.toHaveBeenCalledWith(databaseChildId);
-    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/projects?v=in-progress-view-id', {
-      replace: true,
-    });
+    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/projects?v=in-progress-view-id');
   });
 
   it('opens an unpublished database container through its published child route', async () => {
@@ -487,9 +513,7 @@ describe('PublishProvider', () => {
     expect(mockGetViewInfo).toHaveBeenCalledWith(publishedChildId);
     expect(mockGetViewInfo).not.toHaveBeenCalledWith(databaseContainerId);
     expect(mockGetViewInfo).not.toHaveBeenCalledWith(targetChildId);
-    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/by-status?v=board-view-id', {
-      replace: true,
-    });
+    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/by-status?v=board-view-id');
   });
 
   it('uses the requested published child instead of the first published sibling as the route anchor', async () => {
@@ -568,9 +592,7 @@ describe('PublishProvider', () => {
 
     expect(mockGetViewInfo).toHaveBeenCalledTimes(1);
     expect(mockGetViewInfo).toHaveBeenCalledWith(requestedPublishedChildId);
-    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/board?v=board-view-id', {
-      replace: true,
-    });
+    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/board?v=board-view-id');
   });
 
   it('keeps the current published child as the route anchor for an unpublished sibling', async () => {
@@ -659,8 +681,6 @@ describe('PublishProvider', () => {
 
     expect(mockGetViewInfo).toHaveBeenCalledTimes(1);
     expect(mockGetViewInfo).toHaveBeenCalledWith(currentPublishedChildId);
-    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/epics?v=board-view-id', {
-      replace: true,
-    });
+    expect(mockNavigate).toHaveBeenCalledWith('/published-namespace/epics?v=board-view-id');
   });
 });

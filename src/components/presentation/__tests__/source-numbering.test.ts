@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { indexMap } from '../mindmap-layout';
 import { numberSlideSources } from '../slide-sources';
 import { numberSourceIds, sourceIdentities, uniqueNumberedSources } from '../source-numbering';
@@ -76,6 +77,7 @@ test('slides use the same cumulative identity rules across slide, table and char
   const sources = numberSlideSources(plan, new Map(), sourceIdentities(snapshot));
 
   expect([...sources].map(([id, source]) => [id, source.number])).toEqual([['first', 1], ['alias', 1], ['second', 2]]);
+  expect(uniqueNumberedSources(['first', 'alias', 'second'], sources)).toEqual(['first', 'second']);
 });
 
 test('code ranges and attachment pages are separate locations, not merged by block or file alone', () => {

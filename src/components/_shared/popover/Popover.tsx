@@ -3,6 +3,8 @@ import { PopoverOrigin } from '@mui/material/Popover/Popover';
 import isEqual from 'lodash-es/isEqual';
 import { useCallback, useEffect, useState } from 'react';
 
+import { markPopupEntrance } from '@/components/ui/popup-motion';
+
 const defaultProps: Partial<PopoverComponentProps> = {
   keepMounted: false,
   disableRestoreFocus: true,
@@ -119,8 +121,12 @@ export function Popover ({
     anchorOrigin,
   });
 
+  const useSharedEntrance =
+    props.transitionDuration === undefined && !props.TransitionComponent && !props.slots?.transition && !props.slotProps?.transition;
+
   const handleEntered = useCallback((element: HTMLElement) => {
-    const { width, height } = element.getBoundingClientRect();
+    // Placement needs the final dimensions, even during the entrance.
+    const { offsetWidth: width, offsetHeight: height } = element;
     let position: Position;
 
     if (anchorEl && anchorEl instanceof Element) {
@@ -169,8 +175,22 @@ export function Popover ({
       {...props}
       anchorEl={anchorEl}
       anchorPosition={anchorPosition}
+      transitionDuration={useSharedEntrance ? 0 : props.transitionDuration}
       TransitionProps={{
-        onEntered: adjustOrigins ? handleEntered : undefined,
+        ...props.TransitionProps,
+        onEntering: (element, appearing) => {
+          if (useSharedEntrance) markPopupEntrance(element);
+          props.TransitionProps?.onEntering?.(element, appearing);
+        },
+        onEntered: (element, appearing) => {
+          if (adjustOrigins) handleEntered(element);
+          props.TransitionProps?.onEntered?.(element, appearing);
+        },
+        onExit: (element) => {
+          // keepMounted menus can reopen from a different input method.
+          if (useSharedEntrance) element.removeAttribute('data-af-entry');
+          props.TransitionProps?.onExit?.(element);
+        },
       }}
       anchorOrigin={origins.anchorOrigin}
       transformOrigin={origins.transformOrigin}

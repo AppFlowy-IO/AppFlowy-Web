@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Icon / Embed / S">
+<path id="Vector" d="M2 9.4999H7.5M5.5 11.5L7.5 9.4999L5.5 7.5M17 3H4M17 16H4" stroke-linecap="round" stroke-linejoin="round" stroke="#21232A"/>
+<mask id="stroke0_0_897" fill="white">
+<path d="M9 7C9 6.44772 9.44772 6 10 6H16C16.5523 6 17 6.44772 17 7V12C17 12.5523 16.5523 13 16 13H10C9.44772 13 9 12.5523 9 12V7Z"/>
+</mask>
+<path id="Rectangle 1611231731" d="M10 13H16C16.5523 13 17 12.5523 17 12V7C17 6.44772 16.5523 6 16 6H10C9.44772 6 9 6.44772 9 7V12C9 12.5523 9.44772 13 10 13Z" stroke-width="2" stroke="#21232A" mask="url(#stroke0_0_897)"/>
+</g>
+</svg>

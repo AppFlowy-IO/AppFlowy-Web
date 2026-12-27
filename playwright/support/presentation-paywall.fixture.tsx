@@ -10,7 +10,7 @@ import { presentationPricing } from '@/components/billing/__tests__/fixtures/pre
 import UpgradePlan from '@/components/billing/UpgradePlan';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
-import SlideCountDropdown from '@/components/presentation/SlideCountDropdown';
+import PresentationPaywall from '@/components/presentation/PresentationPaywall';
 import { usePresentationAccess } from '@/components/presentation/usePresentationAccess';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
@@ -30,13 +30,12 @@ function Fixture() {
   // Real upgrade handler/router, with status loading disabled: no auth, Cloud, or model calls.
   const { onUpgrade } = usePresentationAccess(false);
   const [draft, setDraft] = useState('Keep my presentation instructions');
-  const [count, setCount] = useState(4);
   const surface = useRef<HTMLDivElement>(null);
 
   return <>
     <div ref={surface} role='dialog' aria-label='Presentation settings' className='ps-root bg-white p-8'>
       <label>Instructions<textarea aria-label='Instructions' value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
-      <SlideCountDropdown value={count} maxCount={12} disabled={false} allowed={false} onValueChange={setCount} onUpgrade={onUpgrade} />
+      <PresentationPaywall message="Slide limit reached" onUpgrade={onUpgrade} />
       <button onClick={() => void surface.current?.requestFullscreen()}>Enter fullscreen</button>
     </div>
     <UpgradePlan />

@@ -5,6 +5,7 @@ import * as React from 'react';
 import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { WEB_CLIENT_VERSION } from '@/application/compatibility/client-version';
 import { ReactComponent as BugIcon } from '@/assets/icons/bug.svg';
 import { ReactComponent as FeedbackIcon } from '@/assets/icons/feedback.svg';
 import { ReactComponent as SupportIcon } from '@/assets/icons/help.svg';
@@ -156,6 +157,10 @@ export default function Help() {
             >
               Reddit - r/appflowy
             </Button>
+            <Divider />
+            <p className='select-text break-words px-1.5 py-1 text-xs leading-[18px] text-text-secondary'>
+              AppFlowy Web {WEB_CLIENT_VERSION}
+            </p>
           </div>
         </Popover>
       </Box>

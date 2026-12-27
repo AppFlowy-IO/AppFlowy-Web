@@ -9,7 +9,11 @@ import {
   insertInlineGridViaSlash,
   openPageByExactText,
 } from '../../support/duplicate-test-helpers';
-import { getActiveDatabaseViewId, withPublishedDatabaseView } from '../../support/publish-database-helpers';
+import {
+  getActiveDatabaseViewId,
+  publishCurrentDatabasePage,
+  withPublishedDatabaseView,
+} from '../../support/publish-database-helpers';
 import {
   createOneWayRelationField,
   openGridDatabaseByName,
@@ -17,12 +21,13 @@ import {
   waitForDatabaseTestContext,
 } from '../../support/relation-test-helpers';
 import { getVisibleDataRowIds } from '../../support/row-detail-helpers';
-import { DatabaseGridSelectors, PageSelectors, ShareSelectors } from '../../support/selectors';
+import { DatabaseGridSelectors, PageSelectors } from '../../support/selectors';
 import {
   activeSidePeekPage,
   expectPeekOpen,
   getActiveRowIds,
   peek,
+  peekDocument,
   peekPropertyValue,
   rowIdByTitle,
   splitList,
@@ -103,55 +108,6 @@ async function openRowExpandButton(row: Locator): Promise<void> {
 
   await expect(expand).toBeVisible({ timeout: 10_000 });
   await expand.click();
-}
-
-/**
- * Publish through the Share popover. Under parallel load the popover can be
- * torn down by an outline refresh, so the sequence is retried until a publish
- * request leaves the page. Returns the published page URL.
- */
-async function publishCurrentDatabasePage(page: Page): Promise<string> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await ShareSelectors.shareButton(page).click({ force: true });
-    const popover = ShareSelectors.sharePopover(page);
-
-    await expect(popover).toBeVisible({ timeout: 10_000 });
-    await popover.getByText('Publish', { exact: true }).click({ force: true });
-    const publishButton = ShareSelectors.publishConfirmButton(page);
-
-    await expect(publishButton).toBeEnabled({ timeout: 15_000 });
-    const response = page
-      .waitForResponse(
-        (candidate) => candidate.request().method() === 'POST' && new URL(candidate.url()).pathname.endsWith('/publish'),
-        { timeout: 20_000 }
-      )
-      .then((res) => ({ res }))
-      .catch(() => ({ timeout: true as const }));
-
-    await publishButton.click({ force: true });
-    const result = await response;
-
-    if ('timeout' in result) {
-      await page.keyboard.press('Escape');
-      await expect(popover).toBeHidden({ timeout: 10_000 });
-      continue;
-    }
-
-    expect(result.res.ok(), `Publishing failed with HTTP ${result.res.status()}`).toBeTruthy();
-    // The panel switches to its published state once the server confirms.
-    await expect(ShareSelectors.visitSiteButton(page)).toBeVisible({ timeout: 30_000 });
-    await expect(ShareSelectors.publishNamespace(page)).toBeVisible({ timeout: 30_000 });
-    const namespace = ((await ShareSelectors.publishNamespace(page).textContent()) ?? '').trim();
-    const publishName = (await ShareSelectors.publishNameInput(page).inputValue()).trim();
-
-    expect(namespace, 'Expected a publish namespace').not.toBe('');
-    expect(publishName, 'Expected a publish name').not.toBe('');
-    await page.keyboard.press('Escape');
-    await expect(popover).toBeHidden({ timeout: 10_000 });
-    return `${new URL(page.url()).origin}/${namespace}/${publishName}`;
-  }
-
-  throw new Error('The publish request never left the page');
 }
 
 // ---------------------------------------------------------------------------
@@ -347,4 +303,23 @@ When('I open the first row of the inline grid in the peek', async ({ page }) => 
   const active = activeSidePeekPage(page);
 
   await openRowExpandButton(inlineGridRows(inlineGridInPeek(active)).first());
+});
+
+When('I click the center of the add block button in the peek document', async ({ page }) => {
+  const active = activeSidePeekPage(page);
+  const block = peekDocument(active).locator('[data-block-type]').first();
+
+  await block.hover();
+  const add = peek(active).getByTestId('add-block');
+
+  // Playwright may otherwise click the small part of a clipped button that remains visible.
+  const center = await add.evaluate((button) => ({ x: button.clientWidth / 2, y: button.clientHeight / 2 }));
+
+  await add.click({ position: center });
+});
+
+Then('the peek document offers a bulleted list', async ({ page }) => {
+  const panel = activeSidePeekPage(page).getByTestId('slash-panel');
+
+  await expect(panel.getByTestId('slash-menu-bulletedList')).toBeVisible();
 });

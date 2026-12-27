@@ -65,7 +65,9 @@
   "chart.emptyState.title": "ไม่มีข้อมูลที่จะแสดง",
   "chart.emptyValue": "ว่างเปล่า",
   "chart.groupBy": "จัดกลุ่มตาม",
-  "chart.groups.count": "{count} กลุ่ม",
+  "chart.groups.count": {
+    "other": "{count} กลุ่ม"
+  },
   "chart.groups.hideAll": "ซ่อนทั้งหมด",
   "chart.groups.hideGroup": "ซ่อนกลุ่ม",
   "chart.groups.noGroups": "ไม่มีกลุ่ม",

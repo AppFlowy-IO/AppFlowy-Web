@@ -94,7 +94,8 @@ export function nameWrittenCitations(
 
   return text.replace(writtenCitation, (id) => {
     const current = citations.get(id);
-    const source = current === undefined ? undefined : details.get(current);
+    const saved = details.get(id);
+    const source = saved?.saved ? saved : current === undefined ? undefined : details.get(current);
     const name = source && ((!id.startsWith('web:') && source.section) || source.documentTitle);
 
     if (name) return `“${name}”`;

@@ -65,7 +65,10 @@
   "chart.emptyState.title": "Ez dago erakusteko daturik",
   "chart.emptyValue": "Hutsik",
   "chart.groupBy": "Taldekatu honen arabera",
-  "chart.groups.count": "{count} talde",
+  "chart.groups.count": {
+    "one": "{count} talde",
+    "other": "{count} talde"
+  },
   "chart.groups.hideAll": "Ezkutatu guztiak",
   "chart.groups.hideGroup": "Ezkutatu taldea",
   "chart.groups.noGroups": "Talderik ez",

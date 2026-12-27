@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { FieldType, usePropertiesSelector } from '@/application/database-yjs';
 import { useNavigationKey } from '@/components/database/components/conditions/useNavigationKey';
@@ -29,7 +29,7 @@ function PropertiesMenu({
   filteredOut?: string[];
   excludedTypes?: FieldType[];
   propertyFilter?: (property: { id: string; visible: boolean; name: string; type: FieldType }) => boolean;
-  children?: React.ReactNode;
+  children?: ReactNode;
   asChild?: boolean;
 }) {
   const { properties } = usePropertiesSelector(false);
@@ -59,8 +59,6 @@ function PropertiesMenu({
     });
   }, [searchInput, properties, filteredOut, excludedTypeSet, propertyFilter]);
 
-  const [element, setElement] = useState<HTMLElement | null>(null);
-
   const handleSelect = useCallback(
     (id: string) => {
       onSelect(id);
@@ -69,10 +67,11 @@ function PropertiesMenu({
     [onOpenChange, onSelect]
   );
 
-  const { selectedId, setSelectedId } = useNavigationKey({
-    element,
-    onToggleItemId: handleSelect,
-  });
+  const { selectedId, setSelectedId, listRef, onKeyDown } = useNavigationKey(
+    filteredProperties,
+    Boolean(searchInput),
+    handleSelect
+  );
 
   useEffect(() => {
     if (!open) {
@@ -97,16 +96,22 @@ function PropertiesMenu({
         }}
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
-        <div ref={setElement}>
+        <div>
           <SearchInput
             placeholder={searchPlaceholder}
             className={'mb-2 w-full'}
             value={searchInput}
+            onKeyDown={onKeyDown}
             onChange={(e) => {
               setSearchInput(e.target.value);
+              setSelectedId(null);
+              if (listRef.current) listRef.current.scrollTop = 0;
             }}
           />
-          <div className={'appflowy-scroller flex max-h-[320px] flex-col overflow-hidden overflow-y-auto '}>
+          <div
+            ref={listRef}
+            className='appflowy-scroller flex max-h-[320px] flex-col overflow-hidden overflow-y-auto scroll-auto'
+          >
             {filteredProperties.map((property) => (
               <div
                 data-item-id={property.id}
@@ -118,7 +123,7 @@ function PropertiesMenu({
                 onClick={() => {
                   handleSelect(property.id);
                 }}
-                onMouseEnter={() => setSelectedId(property.id)}
+                onMouseMove={() => setSelectedId(property.id)}
               >
                 <Tooltip delayDuration={1000}>
                   <TooltipTrigger>

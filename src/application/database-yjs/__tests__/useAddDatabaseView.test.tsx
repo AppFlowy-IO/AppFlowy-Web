@@ -21,6 +21,8 @@ import {
 } from '@/application/database-yjs/dashboard-session';
 import { DASHBOARD_LAYOUT_KEY } from '@/application/database-yjs/dashboard.type';
 import { getOrCreateDatabaseHistoryManager, runDatabaseAction } from '@/application/database-yjs/history';
+import { DraftDatabase } from '@/application/database-yjs/template/draft-database';
+import { blankTemplateDatabase } from '@/application/database-yjs/template/draft-layout';
 import { getView } from '@/application/services/js-services/http/view-api';
 import {
   CreateDatabaseViewPayload,
@@ -97,7 +99,7 @@ function getDatabase(databaseDoc: YDoc): Y.Map<unknown> {
 
 function folder(view_id: string, parent_view_id?: string, extra = {}): View {
   return { view_id, parent_view_id, name: view_id, icon: null, layout: ViewLayout.Grid,
-    extra, children: [], is_published: false, is_private: false };
+    extra: { is_space: false, ...extra }, children: [], is_published: false, is_private: false };
 }
 
 function createView(overrides: Partial<View>): View {
@@ -162,6 +164,7 @@ describe('database layout conversion admission', () => {
       canWrite: true,
       databaseDoc,
       databasePageId: 'base-view-id',
+      activeViewId: 'base-view-id',
       rowMap: {},
       workspaceId: 'workspace-id',
     };
@@ -257,6 +260,26 @@ describe('compact Database view callers', () => {
     return { ...hook, databaseDoc, container, source, ensure, updateContext };
   }
 
+  it.each([false, true])('adds a private template tab without accessing Folder (linked = %s)', async (linked) => {
+    const archive = blankTemplateDatabase(DatabaseViewLayout.Grid, 'Grid');
+    const draft = new DraftDatabase(archive, 'draft-document', linked, jest.fn());
+    const id = archive.views[0].id;
+    const hook = setup({ databaseDoc: draft.doc, databasePageId: id, activeViewId: id, isDocumentBlock: true });
+
+    try {
+      const added = await hook.result.current.add(DatabaseViewLayout.Board, 'Draft board');
+
+      expect(draft.view(added)).toMatchObject({ name: 'Draft board', layout: ViewLayout.Board });
+      expect(draft.view(id)).toMatchObject({ name: 'Grid', layout: ViewLayout.Grid });
+      expect(atomicRead).not.toHaveBeenCalled();
+      expect(createDefaultDatabaseView).not.toHaveBeenCalled();
+      expect(hook.ensure).not.toHaveBeenCalled();
+    } finally {
+      hook.unmount();
+      draft.dispose();
+    }
+  });
+
   it.each([DatabaseViewLayout.Grid, DatabaseViewLayout.Board, DatabaseViewLayout.Calendar,
     DatabaseViewLayout.Chart, DatabaseViewLayout.List, DatabaseViewLayout.Gallery, DatabaseViewLayout.Feed,
     DatabaseViewLayout.Form, DatabaseViewLayout.Timeline])('routes layout %s as a compact server recipe without local mutation', async (layout) => {
@@ -277,8 +300,8 @@ describe('compact Database view callers', () => {
   ])('preserves the Folder parent and embedding of a %s', async (_label, parentExtra, sourceExtra, embedded, parentViewId) => {
     const f = setup();
 
-    f.container.extra = parentExtra;
-    f.source.extra = sourceExtra;
+    f.container.extra = { is_space: false, ...parentExtra };
+    f.source.extra = { is_space: false, ...sourceExtra };
     await f.result.current.add(DatabaseViewLayout.List);
     expect(createDefaultDatabaseView).toHaveBeenCalledWith(expect.objectContaining({ parentViewId, embedded }));
   });
@@ -290,7 +313,7 @@ describe('compact Database view callers', () => {
 
     addExistingGridView(f.databaseDoc, 'nested');
     f.source.parent_view_id = document.view_id;
-    f.source.extra = { embedded: true, is_database_container: containerFlag };
+    f.source.extra = { is_space: false, embedded: true, is_database_container: containerFlag };
     f.source.children = [nested];
     const views = [document, f.source, nested];
 
@@ -662,7 +685,7 @@ describe('dashboard-owned views and creation marks (WP05)', () => {
     });
 
     jest.mocked(atomicRead).mockImplementation(async (_owner, url) =>
-      loadViewMeta(url.split('/').at(-1)) as never);
+      loadViewMeta(url.slice(url.lastIndexOf('/') + 1)) as never);
     jest.mocked(createDefaultDatabaseView).mockImplementation(async (intent) => {
       const response = await createDatabaseView('base-view-id', {
         database_id: intent.databaseId,

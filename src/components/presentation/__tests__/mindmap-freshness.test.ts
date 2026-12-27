@@ -53,6 +53,21 @@ test('newly available attachments and embedded rows refresh a map even when the 
   expect(mindMapNeedsRefresh(before, snapshot([nativePage, { kind: 'vision_model', id: 'adapter', revision: 'v2' }]))).toBe(false);
 });
 
+test.each(['mention_person', 'mention_page'])('a %s that an older map did not record is no edit of the page', (kind) => {
+  const mention = { kind, id: 'mentioned', revision: 'v1' };
+  const before = { ...saved, mapContentRevisions: [nativePage, row] };
+
+  expect(mindMapNeedsRefresh(before, snapshot([nativePage, row, mention]))).toBe(false);
+  expect(mindMapNeedsRefresh({ ...before, origin: 'manual' }, snapshot([nativePage, row, mention]))).toBe(false);
+  // A new mention also changes the page or the row that holds it.
+  expect(mindMapNeedsRefresh(before, snapshot([nativePage, { ...row, revision: 'july' }, mention]))).toBe(true);
+  // A map that recorded the mention follows its changes.
+  const after = { ...saved, mapContentRevisions: [nativePage, row, mention] };
+
+  expect(mindMapNeedsRefresh(after, snapshot([nativePage, row, { ...mention, revision: 'renamed' }]))).toBe(true);
+  expect(mindMapNeedsRefresh(after, snapshot([nativePage, row]))).toBe(true);
+});
+
 test('on an older Cloud only an AI map with comparable evidence can trigger generation', () => {
   const legacy = { ...saved, mapContentRevisions: undefined, options: serverOptions({ allowWebSearch: false }) };
   const page = snapshot([nativePage]);

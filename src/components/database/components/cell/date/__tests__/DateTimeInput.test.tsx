@@ -18,5 +18,5 @@ it.each([
   render(<DateTimeInput date={date} dateFormat='MM/DD/YYYY' timeFormat='HH:mm' onDateChange={onDateChange} />);
   fireEvent.change(screen.getByTestId('datetime-date-input'), { target: { value: typed } });
 
-  expect(onDateChange).toHaveBeenLastCalledWith(expected);
+  expect(onDateChange).toHaveBeenLastCalledWith(expected, 'date');
 });

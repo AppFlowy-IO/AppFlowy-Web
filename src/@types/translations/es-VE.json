@@ -698,6 +698,12 @@
       "isEmpty": "Está vacío",
       "isNotEmpty": "No está vacío"
     },
+    "personFilter": {
+      "contains": "Contiene",
+      "doesNotContain": "No contiene",
+      "isEmpty": "Está vacío",
+      "isNotEmpty": "No está vacío"
+    },
     "field": {
       "hide": "Ocultar",
       "show": "Mostrar",
@@ -870,6 +876,29 @@
       "sidePeek": "Vista previa lateral",
       "centerPeek": "Vista previa centrada",
       "fullPage": "Página completa"
+    },
+    "filter": {
+      "selectProperty": "Elige una propiedad"
+    },
+    "conditionalColor": {
+      "name": "Color condicional",
+      "empty": "Colorea las filas que cumplan una condición, como las tareas vencidas.",
+      "order": "Si una fila cumple varias reglas, se aplica la primera de la lista.",
+      "rule": "Regla de color",
+      "chooseAValue": "Elige un valor",
+      "matchOption": "Usar el color de la opción",
+      "matchFirstOption": "Usar el color de la primera opción",
+      "applyTo": "Aplicar a",
+      "entireRow": "Toda la fila",
+      "thisProperty": "Esta propiedad",
+      "deletedProperty": "Propiedad eliminada",
+      "propertyDeleted": "Se eliminó la propiedad. Elige otra.",
+      "propertyChanged": "La propiedad cambió. Vuelve a elegir una condición.",
+      "chooseAnotherProperty": "La propiedad cambió. Elige otra.",
+      "needsNewerVersion": "Actualiza AppFlowy para usar esta regla.",
+      "onlyInTables": "La regla colorea una sola propiedad, por lo que solo se ve en las tablas.",
+      "dragToReorder": "Arrastra para reordenar o presiona {{key}} + una tecla de flecha",
+      "movedTo": "Movida a la posición {{position}} de {{count}}"
     }
   },
   "document": {
@@ -1636,7 +1665,9 @@
     },
     "emptyValue": "Vacío",
     "groups": {
-      "count": "{{count}} grupos",
+      "count_one": "{{count}} grupo",
+      "count_many": "{{count}} grupos",
+      "count_other": "{{count}} grupos",
       "hideAll": "Ocultar todo",
       "hideGroup": "Ocultar grupo",
       "noGroups": "Sin grupos",
@@ -1998,6 +2029,9 @@
       "viewCount_many": "{{count}} vistas",
       "viewCount_other": "{{count}} vistas"
     }
+  },
+  "presentationErrors": {
+    "general": "Algo ha salido mal. Actualiza la página e inténtalo de nuevo."
   },
   "databaseSearch": {
     "clearSearch": "Borrar búsqueda",

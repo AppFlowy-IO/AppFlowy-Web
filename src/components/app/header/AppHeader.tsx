@@ -1,5 +1,6 @@
 import { IconButton } from '@mui/material';
 import { lazy, memo, Suspense, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { UIVariant } from '@/application/types';
 import { ReactComponent as DoubleArrowRight } from '@/assets/icons/double_arrow_right.svg';
@@ -10,6 +11,8 @@ import BreadcrumbSkeleton from '@/components/_shared/skeleton/BreadcrumbSkeleton
 import { useAppRendered, useToView, useBreadcrumb } from '@/components/app/app.hooks';
 import LockedBadge from '@/components/app/header/LockedBadge';
 import Recent from '@/components/app/recent/Recent';
+
+import './AppHeader.css';
 
 const RightMenu = lazy(() => import('@/components/app/header/RightMenu'));
 
@@ -23,6 +26,7 @@ interface AppHeaderProps {
 const HEADER_HEIGHT = 48;
 
 export function AppHeader({ onOpenDrawer, openDrawer, onCloseDrawer }: AppHeaderProps) {
+  const { t } = useTranslation();
   const { openPopover, debounceClosePopover, handleOpenPopover, debounceOpenPopover, handleClosePopover } =
     useOutlinePopover({
       onOpenDrawer,
@@ -44,12 +48,10 @@ export function AppHeader({ onOpenDrawer, openDrawer, onCloseDrawer }: AppHeader
   return (
     <div
       style={{
-        backdropFilter: 'saturate(180%) blur(16px)',
-        background: 'var(--bg-header)',
         height: HEADER_HEIGHT,
         minHeight: HEADER_HEIGHT,
       }}
-      className={'appflowy-top-bar sticky top-0 z-[100] flex transform-gpu px-5'}
+      className={'appflowy-top-bar appflowy-workspace-header sticky top-0 z-[100] flex transform-gpu px-5'}
     >
       <div className={'flex w-full items-center justify-between gap-4 overflow-hidden'}>
         {displayMenuButton && (
@@ -63,6 +65,8 @@ export function AppHeader({ onOpenDrawer, openDrawer, onCloseDrawer }: AppHeader
             content={recent}
           >
             <IconButton
+              aria-label={t('sideBar.openSidebar')}
+              className='h-7 w-7 rounded-300 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
               size={'small'}
               {...{
                 onMouseEnter: debounceOpenPopover,

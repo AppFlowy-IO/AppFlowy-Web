@@ -13,14 +13,14 @@ function SideBarBottom() {
   const isOfficial = useIsOfficialHosted();
 
   return (
-    <div className={'sticky bottom-0 bg-surface-container-layer-00 px-4'}>
-      <div className={'flex items-center  justify-around gap-1 border-t border-border-primary py-4'}>
+    <div className={'sticky bottom-0 bg-surface-container-layer-00 px-3'}>
+      <div className={'flex items-center justify-around gap-1 border-t border-border-primary py-2.5 [&_button]:h-8 [&_button]:w-8 [&_button]:rounded-300'}>
         {isOfficial && (
           <Tooltip title={t('template.label')}>
             <IconButton
               size={'small'}
               onClick={() => {
-                window.open(`${window.location.origin}/templates`, '_blank');
+                window.open('https://appflowy.com/templates', '_blank', 'noopener,noreferrer');
               }}
             >
               <TemplateIcon />

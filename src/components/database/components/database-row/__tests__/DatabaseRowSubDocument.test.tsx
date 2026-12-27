@@ -46,6 +46,8 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock('@/components/database/components/template/ApplyTemplate', () => ({ ApplyTemplate: () => null }));
+
 jest.mock('@/application/database-yjs', () => ({
   ...jest.requireActual('@/application/database-yjs'),
   useDatabase: jest.fn(),
@@ -213,7 +215,7 @@ function configureRowDocumentTest({
   canComment?: boolean;
   canWrite?: boolean;
 }) {
-  const databaseDoc = new Y.Doc({ guid: 'database-id' }) as YDoc;
+  const databaseDoc = new Y.Doc({ guid: 'database-id' });
   const database = databaseDoc.getMap('database') as YDatabase;
   const fields = new Y.Map();
   const rows = new Map<string, YDatabaseRow>();
@@ -230,9 +232,16 @@ function configureRowDocumentTest({
   }
 
   mockUseDatabase.mockReturnValue(database);
-  mockUseRowData.mockImplementation((rowId) => rows.get(rowId));
+  mockUseRowData.mockImplementation((rowId) => {
+    const row = rows.get(rowId);
+
+    if (!row) throw new Error('Missing test row ' + rowId);
+    return row;
+  });
   mockUseRowMetaSelector.mockImplementation((rowId) => ({
     documentId: documentIds[rowId],
+    cover: null,
+    icon: '',
     isEmptyDocument,
   }));
   mockUseUpdateRowMetaDispatch.mockReturnValue(jest.fn());
@@ -380,7 +389,10 @@ describe('DatabaseRowSubDocument', () => {
     });
     const bindViewSync = jest.fn();
 
-    mockUseDatabaseContextOptional.mockReturnValue({ ...mockUseDatabaseContextOptional(), bindViewSync });
+    const context = mockUseDatabaseContextOptional();
+
+    if (!context) throw new Error('Missing test database context');
+    mockUseDatabaseContextOptional.mockReturnValue({ ...context, bindViewSync });
     const view = render(<DatabaseRowSubDocument rowId='row' />);
 
     await act(flushAsyncWork);
@@ -653,7 +665,7 @@ describe('DatabaseRowSubDocument', () => {
     expect(screen.queryByTestId('row-document-editor')).toBeNull();
     expect(createRowDocument).not.toHaveBeenCalled();
     expect(bindViewSync).not.toHaveBeenCalled();
-    expect(mockUseUpdateRowMetaDispatch()).not.toHaveBeenCalled();
+    expect(mockUseUpdateRowMetaDispatch(rowId)).not.toHaveBeenCalled();
 
     await act(async () => {
       Y.applyUpdate(cachedDoc, createRowDocumentState(documentId));
@@ -663,7 +675,7 @@ describe('DatabaseRowSubDocument', () => {
     expect(mockRenderedDoc).toBe(cachedDoc);
     expect(bindViewSync).toHaveBeenCalledWith(cachedDoc);
     expect(screen.getByTestId('row-document-editor').getAttribute('data-can-add-page')).toBe('true');
-    expect(mockUseUpdateRowMetaDispatch()).not.toHaveBeenCalled();
+    expect(mockUseUpdateRowMetaDispatch(rowId)).not.toHaveBeenCalled();
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
@@ -816,7 +828,7 @@ describe('DatabaseRowSubDocument', () => {
       createRowDocument: jest.fn(),
       isEmptyDocument: true,
     });
-    const updateRowMeta = mockUseUpdateRowMetaDispatch();
+    const updateRowMeta = mockUseUpdateRowMetaDispatch('row');
     let flush: (() => void) | null = null;
     const registerFlush = (current: (() => void) | null) => {
       flush = current;
@@ -830,7 +842,7 @@ describe('DatabaseRowSubDocument', () => {
     expect(updateRowMeta).not.toHaveBeenCalled();
     let revision = 0;
     const change = (origin: CollabOrigin | null) => {
-      cachedDoc.transact(() => cachedDoc.getMap('test').set('revision', ++revision), origin);
+      cachedDoc.transact(() => (cachedDoc as Y.Doc).getMap('test').set('revision', ++revision), origin);
       flush?.();
     };
 
@@ -841,7 +853,7 @@ describe('DatabaseRowSubDocument', () => {
       change(null); // Unattributed hydration is not an authored edit.
     });
     expect(updateRowMeta).not.toHaveBeenCalled();
-    mockUseRowMetaSelector.mockReturnValue({ documentId, isEmptyDocument: false });
+    mockUseRowMetaSelector.mockReturnValue({ documentId, cover: null, icon: '', isEmptyDocument: false });
     rerender(
       <DatabaseRowSubDocument rowId='row' contentPadding='template' onRegisterPendingMetaFlush={registerFlush} />
     );
@@ -864,13 +876,13 @@ describe('DatabaseRowSubDocument', () => {
     expect(updateRowMeta).toHaveBeenCalledTimes(2);
 
     // A peer's clear must not cause the next local nonempty edit to be deduplicated.
-    mockUseRowMetaSelector.mockReturnValue({ documentId, isEmptyDocument: true });
+    mockUseRowMetaSelector.mockReturnValue({ documentId, cover: null, icon: '', isEmptyDocument: true });
     rerender(<DatabaseRowSubDocument rowId='row' onRegisterPendingMetaFlush={registerFlush} />);
     act(() => change(CollabOrigin.Local));
     expect(updateRowMeta).toHaveBeenCalledTimes(3);
     act(() => {
       mockEditor.children = [];
-      cachedDoc.transact(() => cachedDoc.getMap('test').set('revision', ++revision), CollabOrigin.Local);
+      cachedDoc.transact(() => (cachedDoc as Y.Doc).getMap('test').set('revision', ++revision), CollabOrigin.Local);
     });
     unmount();
     expect(updateRowMeta).toHaveBeenLastCalledWith(RowMetaKey.IsDocumentEmpty, true);
@@ -896,7 +908,7 @@ describe('DatabaseRowSubDocument', () => {
       createRowDocument: jest.fn(),
       isEmptyDocument: true,
     });
-    const updateRowMeta = mockUseUpdateRowMetaDispatch();
+    const updateRowMeta = mockUseUpdateRowMetaDispatch('row');
     let flush: (() => void) | null = null;
 
     render(

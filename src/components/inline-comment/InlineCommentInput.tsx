@@ -1,5 +1,4 @@
 import { forwardRef, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentProps, Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DraftMention, updateDraftMentions } from '@/application/comment-mentions';
@@ -13,6 +12,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { cn } from '@/lib/utils';
+
+import type { ComponentProps, Dispatch, SetStateAction } from 'react';
 
 export interface CommentDraft {
   content: string;
@@ -56,7 +57,9 @@ export const InlineCommentInput = forwardRef<HTMLTextAreaElement, InlineCommentI
 ) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  // The picker opens only after the textarea mounts. Radix can detach and
+  // reattach its composed anchor ref on each render, including IME commits.
+  const container = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState<MentionQuery | null>(null);
   const caretAfterRender = useRef<number | null>(null);
   const listId = useId();
@@ -142,7 +145,7 @@ export const InlineCommentInput = forwardRef<HTMLTextAreaElement, InlineCommentI
       }}
     >
       <PopoverAnchor asChild>
-        <div ref={setContainer} className='min-w-0 flex-1'>
+        <div ref={container} className='min-w-0 flex-1'>
           <TextareaAutosize
             {...props}
             ref={setInputRef}
@@ -200,7 +203,7 @@ export const InlineCommentInput = forwardRef<HTMLTextAreaElement, InlineCommentI
       </PopoverAnchor>
       <PopoverContent
         // Keep the portaled options inside the compose popup's outside-click boundary.
-        container={container}
+        container={container.current ?? undefined}
         align='start'
         side='top'
         sideOffset={4}
@@ -211,7 +214,7 @@ export const InlineCommentInput = forwardRef<HTMLTextAreaElement, InlineCommentI
         // the suggestions, rather than closing the parent comment in the same keypress.
         onEscapeKeyDown={(event) => event.preventDefault()}
         onInteractOutside={(event) => {
-          if (container?.contains(event.target as Node)) event.preventDefault();
+          if (container.current?.contains(event.target as Node)) event.preventDefault();
         }}
       >
         <div

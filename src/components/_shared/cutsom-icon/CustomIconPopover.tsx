@@ -77,7 +77,7 @@ export function CustomIconPopover ({
       <PopoverContent
         side={'bottom'}
         align={'start'}
-        className='w-[402px]'
+        className='max-h-[var(--radix-popover-content-available-height)] w-[402px] overflow-y-auto overscroll-contain'
         onCloseAutoFocus={(e) => e.preventDefault()}
         onOpenAutoFocus={(e) => e.preventDefault()}
         onClick={(e) => {

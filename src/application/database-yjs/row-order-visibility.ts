@@ -1,4 +1,10 @@
-import { YDatabase, YDatabaseRowOrders, YjsDatabaseKey } from '@/application/types';
+import {
+  isAnchoredView,
+  RowOrderEntry,
+  viewMembershipRowOrders,
+  viewRowOrdersJSON,
+} from '@/application/database-yjs/row-placements-doc';
+import { YDatabase, YDatabaseRowOrders, YDatabaseView, YjsDatabaseKey } from '@/application/types';
 
 export interface RowOrderVisibilityEntry {
   id: string;
@@ -80,4 +86,46 @@ export function materializeVisibleRowOrders<T extends RowOrderVisibilityEntry>(
   });
 
   return visibleRows;
+}
+
+/**
+ * The rows a view shows, in its order: its own list, the canonical rows in placement order when
+ * it is anchored, or the default order when it has no rows of its own (`row-placements-doc.ts`).
+ * `fallback` stands in for a view that has no list to read yet.
+ */
+export function readVisibleRowOrders(
+  database: YDatabase | undefined,
+  view: YDatabaseView | undefined,
+  fallback?: RowOrderEntry[]
+): RowOrderEntry[] | undefined {
+  const inline = getInlineViewRowOrders(database);
+  const canonical = inline?.toJSON() as RowOrderEntry[] | undefined;
+  // The inline view shows the canonical list itself, so that list is serialized once.
+  const showsInlineList = Boolean(canonical?.length) && !isAnchoredView(view) && view?.get(YjsDatabaseKey.row_orders) === inline;
+  const rows = showsInlineList ? canonical : viewRowOrdersJSON(database, view);
+
+  return materializeVisibleRowOrders(rows ?? fallback, canonical);
+}
+
+/**
+ * Tells for each row whether it is deleted, as the views show it: the inline view decides about
+ * the rows it holds, and any other row is there while one view shows it. A row that no view holds
+ * has no entry.
+ */
+export function readDeletedFlags(database: YDatabase, rowIds: string[]): Map<string, boolean> {
+  const flags = new Map<string, boolean>();
+  const unknown = new Set(rowIds);
+
+  getInlineViewRowOrders(database)?.forEach(({ id, is_deleted }) => {
+    if (unknown.has(id)) flags.set(id, Boolean(is_deleted));
+  });
+  flags.forEach((_, id) => unknown.delete(id));
+  if (unknown.size === 0) return flags;
+
+  database.get(YjsDatabaseKey.views)?.forEach((view) => {
+    viewMembershipRowOrders(database, view)?.forEach(({ id, is_deleted }) => {
+      if (unknown.has(id)) flags.set(id, Boolean(is_deleted) && flags.get(id) !== false);
+    });
+  });
+  return flags;
 }

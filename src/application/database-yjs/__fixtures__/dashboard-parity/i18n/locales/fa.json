@@ -65,7 +65,10 @@
   "chart.emptyState.title": "داده‌ای برای نمایش وجود ندارد",
   "chart.emptyValue": "خالی",
   "chart.groupBy": "گروه‌بندی بر اساس",
-  "chart.groups.count": "{count} گروه",
+  "chart.groups.count": {
+    "one": "{count} گروه",
+    "other": "{count} گروه"
+  },
   "chart.groups.hideAll": "پنهان کردن همه",
   "chart.groups.hideGroup": "پنهان کردن گروه",
   "chart.groups.noGroups": "گروهی وجود ندارد",

@@ -12,6 +12,7 @@ import {
   runAtomicCreation,
   type CreateDefaultDatabaseViewRequest,
 } from '@/application/atomic-creation';
+import { ERROR_CODE } from '@/application/constants';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { db } from '@/application/db';
@@ -219,3 +220,32 @@ it.each(['attached', 'pending', 'committed'] as const)(
     }
   }
 );
+
+it.each([
+  ['asks for a new view after the server refused the first one',
+    { code: ERROR_CODE.INVALID_REQUEST, message: 'Refused' }, false],
+  ['repeats the request after a lost reply', new Error('reply lost'), true],
+] as const)('%s', async (_name, answer, isRepeated) => {
+  const source = new Y.Doc({ guid: 'database' }) as YDoc;
+  const link = () => createLinkedDefaultDatabaseView({
+    workspaceId: 'workspace',
+    requestViewId: 'document',
+    sourceViewId: 'source',
+    layout: DatabaseViewLayout.Grid,
+    payload: { parent_view_id: 'document', database_id: 'database', name: 'Linked', embedded: true },
+    loadView: async () => source,
+    bindViewSync: () => ({} as never),
+    scheduleDeferredCleanup: jest.fn(),
+    activate: jest.fn(),
+  });
+
+  jest.mocked(postAtomicCreation).mockRejectedValueOnce(answer);
+  await expect(link()).rejects.toMatchObject({ name: 'AtomicCreationPendingError', cause: answer });
+  await link();
+
+  const [first, second] = jest.mocked(postAtomicCreation).mock.calls.map((call) => call[2]);
+
+  expect(second === first).toBe(isRepeated);
+  expect(await db.atomic_creation.count()).toBe(0);
+  source.destroy();
+});

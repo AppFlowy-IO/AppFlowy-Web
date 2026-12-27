@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createInstance } from 'i18next';
 
+import en from '@/@types/translations/en.json';
 import { ChartGroupSummary } from '@/application/database-yjs/chart-config';
 import { DEFAULT_CHART_EXTENDED_SETTINGS } from '@/application/database-yjs/chart-extended-settings';
 import { ChartLayoutSettings } from '@/application/database-yjs/chart.type';
@@ -12,15 +14,14 @@ import { chartSettings } from './panelTestUtils';
 const mockUpdate = jest.fn();
 let mockSettings: ChartLayoutSettings = chartSettings();
 
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: string | Record<string, unknown>) => {
-      if (typeof options === 'string') return options;
-      const template = String(options?.defaultValue ?? key);
+const mockI18n = createInstance();
 
-      return template.replace(/{{(\w+)}}/g, (_, name: string) => String(options?.[name] ?? ''));
-    },
-  }),
+beforeAll(async () => {
+  await mockI18n.init({ lng: 'en', resources: { en: { translation: en } } });
+});
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: mockI18n.t.bind(mockI18n) }),
 }));
 
 jest.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams(), jest.fn()] }));
@@ -72,6 +73,12 @@ function renderPage(
 }
 
 describe('GroupsPage', () => {
+  it('uses a singular label for the only group', () => {
+    renderPage(GROUPS.slice(0, 1));
+
+    expect(screen.getByTestId('chart-groups-count').textContent).toBe('1 group');
+  });
+
   it('lists every group in order with its count, hidden ones dimmed', () => {
     renderPage();
 

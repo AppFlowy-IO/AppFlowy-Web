@@ -1,3 +1,5 @@
+import { getFixedT, type TFunction } from 'i18next';
+
 import { cellText } from './server-adapter';
 import { numberSourceIds } from './source-numbering';
 
@@ -5,6 +7,10 @@ import type { ServerSourceBlock } from './server-contract';
 import type { PageSnapshot, Slide, SourceBlock, StoryPlan } from './types';
 
 export interface SourceDetails {
+  saved?: boolean;
+  canOpen?: boolean;
+  revision?: string | null;
+  retrievedAt?: string | null;
   documentTitle: string;
   section?: string;
   excerpt: string;
@@ -14,25 +20,26 @@ export interface SlideSourceReference extends SourceDetails {
   number: number;
 }
 
+const translate: TFunction = getFixedT(null, 'translation');
 const excerptLimit = 320;
 const excerpt = (text: string) =>
   text.length > excerptLimit ? `${text.slice(0, excerptLimit).trimEnd()}…` : text;
 const assetKey = (pageId: string, assetId: string) => JSON.stringify([pageId, assetId]);
 
 /** What to call a cited image or file that has no caption and no text of its own. */
-function mediaKind(mediaType: string): string {
-  if (mediaType.startsWith('image/')) return 'Image';
-  if (mediaType.startsWith('video/')) return 'Video';
-  if (mediaType.startsWith('audio/')) return 'Audio';
-  return mediaType === 'application/pdf' ? 'PDF' : 'File';
+function mediaKind(mediaType: string) {
+  if (mediaType.startsWith('image/')) return 'image';
+  if (mediaType.startsWith('video/')) return 'video';
+  if (mediaType.startsWith('audio/')) return 'audio';
+  return mediaType === 'application/pdf' ? 'pdf' : 'file';
 }
 
 /** Resolve readable passages once per snapshot, including nested table cells and row properties. */
-export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string, SourceDetails> {
+export function describeSlideSources(snapshot: PageSnapshot, t = translate): ReadonlyMap<string, SourceDetails> {
   const details = new Map<string, SourceDetails>();
   const documentTitle = snapshot.title;
 
-  details.set(snapshot.pageId, { documentTitle, excerpt: 'Document title' });
+  details.set(snapshot.pageId, { documentTitle, excerpt: t('presentation.source.pageTitle') });
 
   function visit(blocks: SourceBlock[], ancestors: { level: number; title: string }[] = []): string {
     const headings = [...ancestors];
@@ -54,7 +61,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
       details.set(block.id, {
         documentTitle,
         section: headings.map((heading) => heading.title).filter(Boolean).join(' › '),
-        excerpt: passage || 'Open this source to view its content.',
+        excerpt: passage || t('presentation.source.openToRead'),
       });
       // Parents only need a short preview; each child's own details remain available.
       if (passageLength <= excerptLimit && passage) {
@@ -71,7 +78,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
     details.set(property.id, {
       documentTitle,
       section: property.name,
-      excerpt: excerpt(`${property.name}: ${property.value ?? 'Not provided'}`),
+      excerpt: excerpt(`${property.name}: ${property.value ?? t('presentation.source.noValue')}`),
     });
   }
 
@@ -95,7 +102,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
         const fieldName = fieldNames.get(fieldId);
 
         details.set(cell.sourceId, {
-          documentTitle: view.name || 'Database',
+          documentTitle: view.name || t('presentation.source.database'),
           section: [rowTitle, fieldName].filter(Boolean).join(' › '),
           excerpt: excerpt(cellText(cell.value)),
         });
@@ -141,7 +148,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
 
       if (detail) details.set(id, detail);
       else if (location.kind === 'document' && !location.blockId && !location.propertyId && title)
-        details.set(id, { documentTitle: title, excerpt: 'Document title' });
+        details.set(id, { documentTitle: title, excerpt: t('presentation.source.pageTitle') });
       continue;
     }
 
@@ -161,7 +168,8 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
         excerpt: excerpt(
           extracted ||
             asset.caption.trim() ||
-            (location.kind === 'attachment' && kind === 'PDF' ? `${kind}, page ${location.page}` : kind)
+            (location.kind === 'attachment' && kind === 'pdf'
+              ? t('presentation.source.pdfPage', { page: location.page }) : t(`presentation.source.kind.${kind}`))
         ),
       });
       continue;
@@ -174,7 +182,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
       if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
       details.set(id, {
         documentTitle: url.hostname,
-        section: 'External web source',
+        section: t('presentation.source.web'),
         excerpt: excerpt(location.quote),
       });
     } catch {
@@ -188,8 +196,11 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
 export function slideSourceIds(slide: Slide): string[] {
   return [...new Set([
     ...slide.sourceIds,
+    ...(slide.essentialSourceIds ?? []),
     ...(slide.table?.sourceIds ?? []),
-    ...(slide.chart?.items.map((item) => item.sourceId) ?? []),
+    ...[...(slide.chart?.items ?? []), ...(slide.chart?.format?.series.flatMap((series) => series.items) ?? [])]
+      .flatMap((item) => [item.sourceId, ...(item.calculation ?? []).map((term) => term.sourceId)]),
+    ...(slide.assets ?? []).map((asset) => asset.sourceId),
   ])];
 }
 
@@ -197,15 +208,30 @@ export function slideSourceIds(slide: Slide): string[] {
 export function numberSlideSources(
   plan: StoryPlan | undefined,
   details: ReadonlyMap<string, SourceDetails>,
-  identities?: ReadonlyMap<string, string>
+  identities?: ReadonlyMap<string, string>,
+  t = translate
 ): ReadonlyMap<string, SlideSourceReference> {
   const numbers = numberSourceIds(plan?.slides.flatMap(slideSourceIds) ?? [], identities);
 
-  return new Map([...numbers].map(([id, number]) => [id, {
-    number,
-    ...(details.get(id) ?? {
-      documentTitle: 'Source unavailable',
-      excerpt: 'This location is not available in the saved document snapshot.',
-    }),
-  }]));
+  // One badge represents all aliases of a location. Prefer the captured excerpt even
+  // when the first reference on a slide had no historical text.
+  const saved = new Map<number, SourceDetails>();
+
+  for (const [id, number] of numbers) {
+    const detail = details.get(id);
+
+    if (detail?.saved && (!saved.has(number) || detail.excerpt)) saved.set(number, detail);
+  }
+
+  return new Map([...numbers].map(([id, number]) => {
+    const source = saved.get(number) ?? details.get(id);
+
+    return [id, {
+      number,
+      ...(source ? { ...source, excerpt: source.excerpt || t('presentation.source.originalUnavailable') } : {
+        documentTitle: t('presentation.source.missing'),
+        excerpt: t('presentation.source.notInSnapshot'),
+      }),
+    }];
+  }));
 }

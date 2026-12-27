@@ -14,7 +14,7 @@ interface CompoundReceipt {
   outcome: 'applied' | 'already_applied';
   result: {
     root_id: string;
-    database_id: string;
+    database_id?: string | null;
     collabs: Array<{ object_id: string; kind: string }>;
     view_ids: string[];
     database_branches: Array<{
@@ -23,35 +23,21 @@ interface CompoundReceipt {
       source_view_id: string;
       version: string | null;
     }>;
-    update_batch_id: string;
+    update_batch_id?: string | null;
   };
 }
 
-function validateProgress(progress: Progress, manifest: ClaimCompoundCreationRequest) {
-  const objects = new Set(manifest.objects.map((item) => item.object_id));
+export type TemplatePageCommand = Omit<ClaimCompoundCreationRequest, 'target'> & {
+  target: { kind: 'page'; view_id: string; parent_view_id: string; position: { kind: 'end' } };
+};
 
-  if (
-    !progress ||
-    progress.request_id !== manifest.request_id ||
-    !['uploading', 'published'].includes(progress.state) ||
-    !Array.isArray(progress.uploaded_object_ids) ||
-    progress.uploaded_object_ids.some((id) => !objects.has(id))
-  )
-    throw new Error('Template upload response differs from its command');
-}
-
-/** Claims and chunks remain private. Only finalize permits the caller to activate a Row. */
-export async function submitTemplateRow(
+export async function submitTemplateCompound(
   owner: AtomicCreationOwner,
-  databaseId: string,
-  graph: PreparedTemplateRowGraph,
-  version: string | undefined,
+  manifest: ClaimCompoundCreationRequest | TemplatePageCommand,
+  seeds: Map<string, string>,
   signal: AbortSignal,
   deadline: number
-): Promise<CreatedRowReceipt> {
-  if (graph.kind === 'seeded')
-    return postRowCreation(owner, `database/${databaseId}/row`, graph.request, signal, deadline);
-  const { manifest, seeds } = graph;
+) {
   const post = <T>(operation: string, body: unknown) =>
     postRowCreation<T>(owner, `page-view/compound/${operation}`, body, signal, deadline);
   const progress = await post<Progress>('claim', manifest);
@@ -88,7 +74,35 @@ export async function submitTemplateRow(
     await upload();
   }
 
-  const receipt = await post<CompoundReceipt>('finalize', { request_id: manifest.request_id });
+  return post<CompoundReceipt>('finalize', { request_id: manifest.request_id });
+}
+
+function validateProgress(progress: Progress, manifest: ClaimCompoundCreationRequest | TemplatePageCommand) {
+  const objects = new Set(manifest.objects.map((item) => item.object_id));
+
+  if (
+    !progress ||
+    progress.request_id !== manifest.request_id ||
+    !['uploading', 'published'].includes(progress.state) ||
+    !Array.isArray(progress.uploaded_object_ids) ||
+    progress.uploaded_object_ids.some((id) => !objects.has(id))
+  )
+    throw new Error('Template upload response differs from its command');
+}
+
+/** Claims and chunks remain private. Only finalize permits the caller to activate a Row. */
+export async function submitTemplateRow(
+  owner: AtomicCreationOwner,
+  databaseId: string,
+  graph: PreparedTemplateRowGraph,
+  version: string | undefined,
+  signal: AbortSignal,
+  deadline: number
+): Promise<CreatedRowReceipt> {
+  if (graph.kind === 'seeded')
+    return postRowCreation(owner, `database/${databaseId}/row`, graph.request, signal, deadline);
+  const { manifest, seeds } = graph;
+  const receipt = await submitTemplateCompound(owner, manifest, seeds, signal, deadline);
   const result = receipt?.result;
   const branch = result?.database_branches?.find((item) => item.database_id === databaseId);
   const expectedCollabs = new Set(manifest.objects.map((item) => `${item.object_id}:${item.kind}`));

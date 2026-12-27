@@ -68,6 +68,8 @@ export function calculateFieldValue({
 
   const nums = values.map(itemMap).filter((item) => !!item) as string[];
   const stats = new EnhancedBigStats(nums);
+  // A saved calculation can load before its rows. Null leaves the saved result intact.
+  const hasNumbers = nums.length > 0;
 
   switch (calculationType) {
     case CalculationType.CountEmpty:
@@ -79,13 +81,13 @@ export function calculateFieldValue({
     case CalculationType.Sum:
       return stats.sum().toString();
     case CalculationType.Average:
-      return stats.average().toString();
+      return hasNumbers ? stats.average().toString() : null;
     case CalculationType.Median:
-      return stats.median().toString();
+      return hasNumbers ? stats.median().toString() : null;
     case CalculationType.Max:
-      return stats.max().toString();
+      return hasNumbers ? stats.max().toString() : null;
     case CalculationType.Min:
-      return stats.min().toString();
+      return hasNumbers ? stats.min().toString() : null;
     default:
       return null;
   }

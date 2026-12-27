@@ -58,6 +58,7 @@ import {
   renderedRows,
   seedDashboardWidgets,
   splitList,
+  statusOptionId,
   trashFixtureDatabase,
   viewIdForLabel,
   waitForDashboardSync,
@@ -337,16 +338,30 @@ Then("the document's dashboard is empty in Edit mode", async ({ page }) => {
 });
 
 Then("the document's dashboard shows the widgets {string}", async ({ page }, labels: string) => {
-  const expected = splitList(labels).map((label) => viewIdForLabel(page, label));
+  const expected = splitList(labels);
+  const dashboard = linkedDashboardViewId(page);
   const widgets = dashboardBlock(page).getByTestId('dashboard-widget');
 
   await expect(widgets).toHaveCount(expected.length, WIDGET_TIMEOUT);
-  for (const [index, viewId] of expected.entries()) {
-    await expect(widgets.nth(index)).toHaveAttribute('data-view-id', viewId);
-  }
+  const copies = allWidgets(await readDashboardSetting(page, dashboard));
 
-  // The block's own dashboard, showing the same views (and so the same rows).
-  expect(await dashboardWidgetViewIds(page, linkedDashboardViewId(page))).toEqual(expected);
+  expect(new Set(copies.map((widget) => widget.view_id)).size).toBe(expected.length);
+  for (const [index, label] of expected.entries()) {
+    const source = knownWidget(page, label);
+    const copy = copies[index];
+
+    expect(copy.database_id).toBe(source.databaseId);
+    expect(copy.view_id).not.toBe(source.viewId);
+    await expect(widgets.nth(index)).toHaveAttribute('data-view-id', copy.view_id);
+    await expect.poll(async () => {
+      const views = await readOwnedDatabaseViews(page, copy.database_id);
+      const original = views.find((view) => view.id === source.viewId);
+      const linked = views.find((view) => view.id === copy.view_id);
+
+      return original && linked && linked.dashboardOwner === dashboard &&
+        linked.name === original.name && linked.layout === original.layout;
+    }, WIDGET_TIMEOUT).toBe(true);
+  }
 });
 
 Then("the document's dashboard is in View mode", async ({ page }) => {
@@ -566,7 +581,7 @@ When('I open the widget picker', async ({ page }) => {
 });
 
 When('I pick the {string} view in the widget picker', async ({ page }, label: string) => {
-  await pickExistingView(page, viewIdForLabel(page, label));
+  dashboardWorld(page).widgets[label] = await pickExistingView(page, viewIdForLabel(page, label));
 });
 
 When(
@@ -581,7 +596,7 @@ When(
     await expect(option).toHaveAttribute('data-database-id', fixtureDatabase(page, database).databaseId);
     // Views of databases that do not match the query are filtered out.
     await expect(DashboardSelectors.pickerOption(page, fixtureDatabase(page, 'Notes').views.Grid)).toHaveCount(0);
-    await pickExistingView(page, viewId);
+    dashboardWorld(page).widgets[label] = await pickExistingView(page, viewId);
   }
 );
 
@@ -628,11 +643,12 @@ Then('the {string} widget shows no rows', async ({ page }, label: string) => {
 });
 
 Then(
-  'the dashboard layout setting references the {string} view in row {int}',
+  'the dashboard layout references a copy of the {string} view in row {int}',
   async ({ page }, label: string, rowIndex: number) => {
     const { database } = parseViewLabel(label);
-    const viewId = viewIdForLabel(page, label);
+    const viewId = dashboardWorld(page).widgets[label].viewId;
 
+    expect(viewId).not.toBe(viewIdForLabel(page, label));
     await expect
       .poll(async () => {
         const { rows } = await readDashboardSetting(page);
@@ -753,7 +769,7 @@ Then('the {string} view is open outside the dashboard', async ({ page }, label: 
 Then(
   'dashboard row {int} has {int} widgets showing the {string} view',
   async ({ page }, rowIndex: number, count: number, label: string) => {
-    const viewId = viewIdForLabel(page, label);
+    const viewId = dashboardWorld(page).widgets[label]?.viewId ?? viewIdForLabel(page, label);
 
     await expect
       .poll(
@@ -785,7 +801,7 @@ When(
 
     await DashboardSelectors.row(page, row.id).hover();
     await openWidgetPicker(page, DashboardSelectors.addWidgetRowButton(page, row.id));
-    await pickExistingView(page, viewIdForLabel(page, label));
+    dashboardWorld(page).widgets[label] = await pickExistingView(page, viewIdForLabel(page, label));
   }
 );
 
@@ -913,6 +929,31 @@ Then('dashboard row {int} offers an add widget button', async ({ page }, rowInde
 
 When('the {string} database is moved to the trash', async ({ page, request }, database: string) => {
   await trashFixtureDatabase(page, request, database);
+});
+
+function statusCell(page: Page, database: string, title: string) {
+  const fixture = fixtureDatabase(page, database);
+
+  return `grid-cell-${fixture.rowIds[title]}-${fixture.fieldIds.Status}`;
+}
+
+When(
+  /^I set the status of "([^"]+)" to "([^"]+)" in the "([^"]+)" (widget|source tab)$/,
+  async ({ page }, title: string, value: string, label: string, target: string) => {
+    const widget = target === 'widget';
+    const scope = widget ? widgetLocator(page, label) : page;
+    const cell = scope.getByTestId(statusCell(page, widget ? databaseForLabel(page, label) : label, title));
+    const menu = page.getByTestId('select-option-menu');
+
+    await cell.click();
+    await menu.getByTestId(`select-option-${statusOptionId(value)}`).click();
+    if (await menu.isVisible()) await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+  }
+);
+
+Then('the {string} source row {string} has status {string}', async ({ page }, database: string, title: string, value: string) => {
+  await expect(page.getByTestId(statusCell(page, database, title))).toContainText(value, WIDGET_TIMEOUT);
 });
 
 When('I reload the dashboard', async ({ page }) => {

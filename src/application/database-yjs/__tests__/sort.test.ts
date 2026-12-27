@@ -322,6 +322,18 @@ describe.each([
 
     expect(result).toEqual(['row-a', 'row-b', 'legacy-row']);
   });
+
+  it.each([SortCondition.Ascending, SortCondition.Descending])(
+    'keeps the order of rows whose authors have no names at all (condition %s)',
+    (condition) => {
+      const unordered = ['row-b', 'legacy-row', 'row-a'].map((id) => ({ id, height: 0 }));
+      const result = sortBy(unordered, createSorts([{ fieldId, condition }]), fields, rowMetas, {
+        getAttributionName: () => null,
+      });
+
+      expect(result).toEqual(unordered);
+    }
+  );
 });
 
 describe('date sort tests', () => {

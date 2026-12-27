@@ -10,7 +10,7 @@ import { GalleryNewPageTile } from './GalleryNewRow';
 /** Figma group footer (node 7435:211106): one column wide, used when the group's last row is full. */
 export function GalleryGroupFooter({ fieldId, groupId }: { fieldId?: string; groupId: string }) {
   const { t } = useTranslation();
-  const createRow = useCreateListGroupRow(fieldId, groupId, true);
+  const createRow = useCreateListGroupRow(fieldId, groupId);
   const { pending, run } = useRowCreationAction();
 
   return (
@@ -38,7 +38,7 @@ export function GalleryGroupNewPageTile({
   fieldId?: string;
   groupId: string;
 }) {
-  const createRow = useCreateListGroupRow(fieldId, groupId, true);
+  const createRow = useCreateListGroupRow(fieldId, groupId);
 
   return <GalleryNewPageTile cardSize={cardSize} onCreate={createRow} testId={`gallery-group-new-page-${groupId}`} />;
 }

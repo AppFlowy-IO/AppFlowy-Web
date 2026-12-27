@@ -22,9 +22,20 @@ runbooks and incident evidence out of this repository. Document client behavior,
 contracts and self-hosting requirements here. Use synthetic fixtures for tests and examples.
 The backend checks access independently of the UI and its feature flags.
 
-Use `pnpm build` for distribution. It checks the emitted files, including copied static
-assets, for source maps and the bundle report. `pnpm analyze` writes the report to
-`coverage/bundle/stats.html`, outside the deployment directory.
+Use `pnpm build` for distribution. The build checks bundled and copied assets for source maps,
+bundle reports, development code, local configuration files and private key files. Keep
+`public/.well-known` in the build. Use `pnpm dev:coverage` for browser coverage and
+`pnpm analyze` for a report in `coverage/bundle/stats.html`, outside the deployment directory.
+
+When adding a public setting, update the reviewed key list in
+[`vite-public-config.test.ts`](../src/config/vite-public-config.test.ts). CI supplies the same
+synthetic value through several unlisted settings and fails if it appears in browser files.
+`BROWSER_BUILD_CANARY` is a test value only. Never set it to a real credential.
+
+The release image checks both nginx and Bun asset directories. To repeat the check on
+extracted browser files, run `node scripts/check-browser-build.mjs <nginx-root> <bun-root>`.
+Each root must contain a regular `index.html`. CI also checks the running containers' copies
+against the four public URLs injected at startup and the HTML served at `/app`.
 
 ## 📋 Prerequisites
 

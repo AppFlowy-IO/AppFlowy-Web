@@ -1,19 +1,30 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { AtomicCreationPendingError } from '@/application/atomic-creation/journal';
+import { creationFailureReason, discardRefusedCreation } from '@/application/atomic-creation/refusal';
 import { useDatabaseContext } from '@/application/database-yjs/context';
 import { DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT } from '@/application/database-yjs/database-view-doc-ops';
 import { useAddDatabaseView } from '@/application/database-yjs/dispatch';
 import { DatabaseViewLayout, ViewLayout } from '@/application/types';
+import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
+import { runAfterFeaturePrompt } from '@/components/feature-prompts/FeaturePromptProvider';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { LinkDatabaseContext } from './LinkDatabaseContext';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -49,6 +60,7 @@ export function useAddDatabaseViewMenu({
 }: AddViewButtonProps) {
   const { t } = useTranslation();
   const onAddView = useAddDatabaseView();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const [addLoading, setAddLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const { getSubscriptions, workspaceId } = useDatabaseContext();
@@ -71,13 +83,23 @@ export function useAddDatabaseViewMenu({
     completionCallbacksRef.current = { onAfterAddView, onViewAdded };
   }, [onAfterAddView, onViewAdded]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
       mountedRef.current = false;
       actionScopeRevisionRef.current += 1;
-    },
-    []
-  );
+    };
+  }, []);
+
+  const openMenu = useCallback((anchor?: Element | null, onOpened?: () => void) => {
+    const revision = actionScopeRevisionRef.current;
+
+    runAfterFeaturePrompt(confirmViewCreation(anchor), () => {
+      if (!mountedRef.current || revision !== actionScopeRevisionRef.current) return;
+      setMenuOpen(true);
+      onOpened?.();
+    });
+  }, [confirmViewCreation]);
 
   // Only a database target change invalidates an accepted click. View creation
   // itself updates the tab callbacks while the request is in flight, so using
@@ -110,9 +132,10 @@ export function useAddDatabaseViewMenu({
 
       if (isCurrentActionScope()) completionCallbacksRef.current.onViewAdded(viewId);
     } catch (e: unknown) {
+      await discardRefusedCreation(e);
       if (isCurrentActionScope()) {
         console.error('[AddViewButton] Error adding view:', e);
-        const message = getErrorMessage(e, 'Failed to add view');
+        const message = getErrorMessage(creationFailureReason(e), 'Failed to add view');
 
         if (e instanceof AtomicCreationPendingError && e.committed) toast.info(message);
         else toast.error(message);
@@ -200,6 +223,7 @@ export function useAddDatabaseViewMenu({
   return {
     addLoading,
     menuOpen,
+    openMenu,
     setMenuOpen,
     options,
     addView: handleAddView,
@@ -211,17 +235,21 @@ export function useAddDatabaseViewMenu({
 
 export function AddViewButton({ databasePageId, onBeforeAddView, onAfterAddView, onViewAdded }: AddViewButtonProps) {
   const { t } = useTranslation();
-  const { addLoading, menuOpen, setMenuOpen, options, addView, getAction, checkoutLayout, upgradeView } = useAddDatabaseViewMenu({
+  const { addLoading, menuOpen, openMenu, setMenuOpen, options, addView, getAction, checkoutLayout, upgradeView } = useAddDatabaseViewMenu({
     databasePageId,
     onBeforeAddView,
     onAfterAddView,
     onViewAdded,
   });
 
+  const trigger = useRef<HTMLButtonElement>(null);
+  const link = useContext(LinkDatabaseContext);
+
   return (
-    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+    <DropdownMenu open={menuOpen} onOpenChange={(open) => open ? openMenu(trigger.current) : setMenuOpen(false)}>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           aria-label={t('grid.settings.addView', { defaultValue: 'Add view' })}
           data-testid='add-view-button'
           size={'icon'}
@@ -256,6 +284,15 @@ export function AddViewButton({ databasePageId, onBeforeAddView, onAfterAddView,
             {label}
           </DatabaseViewCreationItem>
         ))}
+        {link?.viewId === databasePageId && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={link.open}>
+              <LinkIcon aria-hidden='true' />
+              {t('document.inlineDatabase.linkAnother', 'Link another database')}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

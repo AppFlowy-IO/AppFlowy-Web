@@ -65,7 +65,9 @@
   "chart.emptyState.title": "Tidak ada data untuk ditampilkan",
   "chart.emptyValue": "Kosong",
   "chart.groupBy": "Kelompokkan berdasarkan",
-  "chart.groups.count": "{count} grup",
+  "chart.groups.count": {
+    "other": "{count} grup"
+  },
   "chart.groups.hideAll": "Sembunyikan semua",
   "chart.groups.hideGroup": "Sembunyikan grup",
   "chart.groups.noGroups": "Tidak ada grup",

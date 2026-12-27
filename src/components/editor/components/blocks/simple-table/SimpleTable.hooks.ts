@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { Editor, Element, Path, Range } from 'slate';
-import { ReactEditor, useSlateStatic } from 'slate-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
+import { Editor, Node, Path, Range } from 'slate';
+import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
-import { SimpleTableNode } from '@/components/editor/editor.type';
-import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+import { coversEntireTable, mergedTextRanges, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { SimpleTableCellBlockNode, SimpleTableNode } from '@/components/editor/editor.type';
+import { createHotkey, HOT_KEY_NAME, isNativeCharacterSelection } from '@/utils/hotkeys';
 
+import { isSimpleTableCellNode } from './simple-table.utils';
 import {
   handleArrowDown,
   handleArrowLeft,
@@ -12,78 +14,160 @@ import {
   handleArrowUp,
   handleShiftTab,
   handleTab,
+  isBelowFirstLine,
+  resetTableEntry,
 } from './SimpleTable.keyboard';
+import { isBlankTableCell, mergedTableCells } from './SimpleTable.merge';
 
-export function useSimpleTable(node: SimpleTableNode) {
+type TableSelection = {
+  range: Range;
+  table: SimpleTableNode;
+  entireTable: boolean;
+  partOfCell: boolean;
+} | 'intersection' | null;
+
+// Moving within a leaf only changes highlights when all text of the table or of a merged cell gets selected.
+function sameTableSelection(a: TableSelection, b: TableSelection) {
+  if (!a || !b || a === 'intersection' || b === 'intersection') return a === b;
+  return (
+    a.table === b.table &&
+    a.entireTable === b.entireTable &&
+    a.partOfCell === b.partOfCell &&
+    Path.equals(a.range.anchor.path, b.range.anchor.path) &&
+    Path.equals(a.range.focus.path, b.range.focus.path)
+  );
+}
+
+export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selectedRange?: string[][]) {
   const editor = useSlateStatic();
-  const [inCurrentTable, setInCurrentTable] = useState(false);
-  const [isIntersection, setIsIntersection] = useState(false);
-  const prevHighlightRef = useRef<Map<string, CellHighlightInfo>>(new Map());
+  const selection = useSlateSelector(
+    useCallback((): TableSelection => {
+      const range = editor.selection;
+
+      if (!range) return null;
+      const path = ReactEditor.findPath(editor, node);
+      const [start, end] = Range.edges(range);
+
+      if (Path.compare(end.path, path) < 0 || Path.compare(start.path, path) > 0) return null;
+      if (!Path.isAncestor(path, start.path) || !Path.isAncestor(path, end.path)) return 'intersection';
+      const merged = !Path.equals(start.path, end.path) && mergedTableCells(node).size > 0;
+
+      return {
+        range,
+        table: node,
+        entireTable: merged && coversEntireTable(editor, path, start, end),
+        partOfCell: merged && !!mergedTextRanges(editor, range),
+      };
+    }, [editor, node]),
+    sameTableSelection
+  );
+  const active = !readOnly && !!selection && selection !== 'intersection';
+
+  useLayoutEffect(() => {
+    if (!active || !mergedTableCells(node).size || !ReactEditor.isFocused(editor)) return;
+    const range = editor.selection;
+
+    if (!range || Path.equals(range.anchor.path, range.focus.path) || !ReactEditor.hasRange(editor, range)) return;
+    // A member below the anchor can precede the next cell in the DOM but
+    // follow it in Slate. Building a DOM Range in Slate order would collapse
+    // that drag. Set both endpoints directly before Editable synchronizes it.
+    try {
+      const [anchor, start] = ReactEditor.toDOMPoint(editor, range.anchor);
+      const [focus, end] = ReactEditor.toDOMPoint(editor, range.focus);
+
+      if (!anchor.isConnected || !focus.isConnected) return;
+      const backward = Boolean(anchor.compareDocumentPosition(focus) & window.Node.DOCUMENT_POSITION_PRECEDING);
+
+      if (backward !== Range.isBackward(range)) {
+        anchor.ownerDocument?.getSelection()?.setBaseAndExtent(anchor, start, focus, end);
+      }
+    } catch {
+      // A remote edit can remove a portal before Slate updates the selection.
+    }
+  }, [active, editor, node, selection]);
+  const activeBlankMember = useMemo(() => {
+    if (!active || !Range.isCollapsed(selection.range) || !mergedTableCells(node).size) return;
+    const point = selection.range.anchor;
+
+    if (!Node.has(editor, point.path)) return;
+    const cell = Editor.above<SimpleTableCellBlockNode>(editor, { at: point, match: isSimpleTableCellNode })?.[0];
+
+    return cell && isBlankTableCell(cell) ? cell.blockId : undefined;
+  }, [active, selection, editor, node]);
+  const highlights = useMemo(() => {
+    const classesByCellId = new Map<string, string>();
+
+    // Cell actions releases Slate's text selection but still owns the merge rectangle.
+    const rows = selectedRange ?? (selection && selection !== 'intersection'
+      ? tableRange(editor, selection.range, true)?.map(row => row.map(({ node }) => node.blockId))
+      : undefined);
+
+    if (!rows) return classesByCellId;
+    const multi = rows.length > 1 || rows[0]?.length > 1;
+    const spans = mergedTableCells(node);
+
+    rows.forEach((row, r) =>
+      row.forEach((id, c) => {
+        if (!id) return;
+        const span = spans.get(id);
+
+        // Only the anchor paints the far edges of a merged cell.
+        const anchor = span?.anchor === id ? span : undefined;
+
+        classesByCellId.set(
+          id,
+          [
+            'simple-table-cell-selected',
+            multi && 'range-cell',
+            r === 0 && 'sel-top',
+            r + (anchor?.rows ?? 1) >= rows.length && 'sel-bottom',
+            c === 0 && 'sel-left',
+            c + (anchor?.columns ?? 1) >= row.length && 'sel-right',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        );
+      })
+    );
+
+    return classesByCellId;
+  }, [editor, node, selection, selectedRange]);
 
   useEffect(() => {
-    const { onChange } = editor;
-
-    editor.onChange = () => {
-      onChange();
-      const { selection } = editor;
-
-      if (!selection) {
-        clearCellHighlights(prevHighlightRef.current);
-        prevHighlightRef.current = new Map();
-        return;
-      }
-
-      let tablePath: Path;
-
-      try {
-        tablePath = ReactEditor.findPath(editor, node);
-      } catch {
-        return;
-      }
-
-      const [start, end] = Editor.edges(editor, selection);
-      const isAncestor = Path.isAncestor(tablePath, end.path) && Path.isAncestor(tablePath, start.path);
-      const isIntersecting = !isAncestor && Range.intersection(selection, Editor.range(editor, tablePath));
-
-      setIsIntersection(!!isIntersecting);
-      setInCurrentTable(isAncestor);
-
-      // Highlight selected cells
-      if (isAncestor) {
-        const selectedCells = getSelectedCellHighlights(editor, selection, tablePath);
-
-        updateCellHighlights(prevHighlightRef.current, selectedCells);
-        prevHighlightRef.current = selectedCells;
-      } else {
-        clearCellHighlights(prevHighlightRef.current);
-        prevHighlightRef.current = new Map();
-      }
-    };
-
-    return () => {
-      editor.onChange = onChange;
-      clearCellHighlights(prevHighlightRef.current);
-    };
-  }, [editor, node]);
-
-  useEffect(() => {
+    if (!active) return;
     const editorDom = ReactEditor.toDOMNode(editor, editor);
 
     const handleKeydown = (event: KeyboardEvent) => {
-      if (!inCurrentTable) return;
+      if (event.isComposing || ReactEditor.isComposing(editor) || isNativeCharacterSelection(event)) return;
+      // This native listener runs before React's shortcut handler. Home/End
+      // can have moved the browser caret before Slate sees selectionchange.
+      const isArrow = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key);
+      const dom = isArrow ? editorDom.ownerDocument.getSelection() : null;
+      const range = dom?.isCollapsed && dom.anchorNode && editorDom.contains(dom.anchorNode)
+        ? ReactEditor.toSlateRange(editor, dom, { exactMatch: false, suppressThrow: true })
+        : null;
+
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        if (range && editor.selection && Range.isCollapsed(editor.selection) &&
+            Path.equals(range.anchor.path, editor.selection.anchor.path) && !Range.equals(range, editor.selection)) {
+          editor.select(range);
+        }
+      }
 
       switch (true) {
         case createHotkey(HOT_KEY_NAME.UP)(event): {
-          if (handleArrowUp(editor)) {
+          if (handleArrowUp(editor, range?.anchor)) {
             event.stopPropagation();
             event.preventDefault();
+          } else if (isBelowFirstLine(editor, range?.anchor)) {
+            event.stopPropagation();
           }
 
           break;
         }
 
         case createHotkey(HOT_KEY_NAME.DOWN)(event): {
-          if (handleArrowDown(editor)) {
+          if (handleArrowDown(editor, range?.anchor)) {
             event.stopPropagation();
             event.preventDefault();
           }
@@ -129,125 +213,17 @@ export function useSimpleTable(node: SimpleTableNode) {
       }
     };
 
+    const resetEntry = (event: PointerEvent) => resetTableEntry(editor, event.target);
+
+    editorDom.addEventListener('pointerdown', resetEntry, true);
     editorDom.addEventListener('keydown', handleKeydown);
 
     return () => {
+      resetTableEntry(editor);
+      editorDom.removeEventListener('pointerdown', resetEntry, true);
       editorDom.removeEventListener('keydown', handleKeydown);
     };
-  }, [editor, inCurrentTable]);
+  }, [editor, active]);
 
-  return {
-    isIntersection,
-  };
-}
-
-interface CellHighlightInfo {
-  blockId: string;
-  top: boolean;
-  bottom: boolean;
-  left: boolean;
-  right: boolean;
-}
-
-/**
- * Get the blockIds of all cells that the current selection covers,
- * with edge flags for drawing the merged rectangle border.
- */
-function getSelectedCellHighlights(editor: Editor, selection: Range, tablePath: Path): Map<string, CellHighlightInfo> {
-  const highlights = new Map<string, CellHighlightInfo>();
-
-  try {
-    const [start, end] = Editor.edges(editor, selection);
-    const tablePathLen = tablePath.length;
-
-    if (start.path.length <= tablePathLen + 1 || end.path.length <= tablePathLen + 1) {
-      return highlights;
-    }
-
-    const startRow = start.path[tablePathLen];
-    const startCol = start.path[tablePathLen + 1];
-    const endRow = end.path[tablePathLen];
-    const endCol = end.path[tablePathLen + 1];
-
-    if (startRow === undefined || startCol === undefined ||
-        endRow === undefined || endCol === undefined) {
-      return highlights;
-    }
-
-    const minRow = Math.min(startRow, endRow);
-    const maxRow = Math.max(startRow, endRow);
-    const minCol = Math.min(startCol, endCol);
-    const maxCol = Math.max(startCol, endCol);
-
-    const tableNode = Editor.node(editor, tablePath)[0] as Element;
-
-    for (let r = minRow; r <= maxRow; r++) {
-      const row = (tableNode.children as Element[])[r];
-
-      if (!row) continue;
-
-      for (let c = minCol; c <= maxCol; c++) {
-        const cell = (row.children as Element[])[c];
-
-        if (!cell) continue;
-
-        const blockId = (cell as Element & { blockId?: string }).blockId;
-
-        if (blockId) {
-          highlights.set(blockId, {
-            blockId,
-            top: r === minRow,
-            bottom: r === maxRow,
-            left: c === minCol,
-            right: c === maxCol,
-          });
-        }
-      }
-    }
-  } catch {
-    // ignore
-  }
-
-  return highlights;
-}
-
-const HIGHLIGHT_CLASSES = ['simple-table-cell-selected', 'sel-top', 'sel-bottom', 'sel-left', 'sel-right'];
-
-/**
- * Apply/remove highlight CSS classes on table cells based on selection changes.
- * Uses directional classes (sel-top/bottom/left/right) to draw a merged rectangle border.
- */
-function updateCellHighlights(prev: Map<string, CellHighlightInfo>, current: Map<string, CellHighlightInfo>) {
-  // Remove highlight from cells no longer selected
-  for (const [id] of prev) {
-    if (!current.has(id)) {
-      const el = document.querySelector(`td[data-block-cell="${id}"]`);
-
-      if (el) el.classList.remove(...HIGHLIGHT_CLASSES);
-    }
-  }
-
-  // Add/update highlight on selected cells
-  for (const [id, info] of current) {
-    const el = document.querySelector(`td[data-block-cell="${id}"]`);
-
-    if (!el) continue;
-
-    el.classList.add('simple-table-cell-selected');
-    el.classList.toggle('sel-top', info.top);
-    el.classList.toggle('sel-bottom', info.bottom);
-    el.classList.toggle('sel-left', info.left);
-    el.classList.toggle('sel-right', info.right);
-  }
-}
-
-/**
- * Remove all cell highlights.
- */
-function clearCellHighlights(prev: Map<string, CellHighlightInfo>) {
-  for (const [id] of prev) {
-    const el = document.querySelector(`td[data-block-cell="${id}"]`);
-
-    if (el) el.classList.remove(...HIGHLIGHT_CLASSES);
-  }
+  return { isIntersection: selection === 'intersection', highlights, activeBlankMember };
 }

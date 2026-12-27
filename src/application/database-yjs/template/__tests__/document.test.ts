@@ -20,8 +20,28 @@ describe('Desktop document snapshots', () => {
     expect(snapshot.isDocumentEmpty).toBe(false);
     expect(document.get(YjsEditorKey.page_id)).toBe('page');
     expect(children.get('page-children')?.toArray()).toEqual(['paragraph']);
+    // This Rust snapshot omits the empty child list referenced by the leaf.
+    expect(children.get('paragraph-children')?.toArray()).toEqual([]);
     expect(texts.get('text')?.toDelta()).toEqual([{ insert: 'Saved snapshot 📘', attributes: { bold: true } }]);
     doc.destroy();
+  });
+
+  it('does not replace a missing parent order with an empty list', () => {
+    const snapshot = decodeTemplateDocumentSnapshot(Array.from(Buffer.from(fixture.document_snapshot, 'base64')))!;
+    const doc = new Y.Doc();
+
+    try {
+      Y.applyUpdate(doc, Buffer.from(snapshot.encodedState, 'base64'));
+      const document = doc.getMap('data').get('document') as Y.Map<unknown>;
+      const meta = document.get('meta') as Y.Map<Y.Map<unknown>>;
+
+      meta.get('children_map')!.delete('page-children');
+      const bytes = encodeTemplateDocumentSnapshot(doc);
+
+      expect(() => decodeTemplateDocumentSnapshot(bytes)).toThrow('Invalid template document snapshot');
+    } finally {
+      doc.destroy();
+    }
   });
 
   it('keeps absent legacy snapshots distinct from corrupt saved content', () => {

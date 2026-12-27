@@ -87,7 +87,8 @@ export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId:
         {fields.map((field) => {
           return (
             <RowProperty
-              key={field.id}
+              // The page stays in place when the browser goes to another row, but an open editor belongs to its row.
+              key={`${rowId}:${field.id}`}
               rowId={rowId}
               fieldId={field.id}
               isActive={activePropertyId === field.id}
@@ -106,7 +107,7 @@ export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId:
                 setIsFilterHidden((prev) => !prev);
               }}
             />
-            {!templateStyle ? <RowNewProperty setActivePropertyId={setActivePropertyId} /> : null}
+            <RowNewProperty setActivePropertyId={setActivePropertyId} templateStyle={templateStyle} />
           </>
         )}
       </div>

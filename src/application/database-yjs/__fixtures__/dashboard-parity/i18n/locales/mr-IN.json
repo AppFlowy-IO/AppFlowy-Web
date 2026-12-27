@@ -65,7 +65,10 @@
   "chart.emptyState.title": "दाखवण्यासाठी डेटा नाही",
   "chart.emptyValue": "रिक्त",
   "chart.groupBy": "या आधारावर गट करा",
-  "chart.groups.count": "{count} गट",
+  "chart.groups.count": {
+    "one": "{count} गट",
+    "other": "{count} गट"
+  },
   "chart.groups.hideAll": "सर्व लपवा",
   "chart.groups.hideGroup": "गट लपवा",
   "chart.groups.noGroups": "कोणतेही गट नाहीत",

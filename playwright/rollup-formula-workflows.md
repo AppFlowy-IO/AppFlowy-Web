@@ -38,9 +38,10 @@ regressions:
 Both browser assertions failed before the fixes and passed afterward without
 refreshing the project page.
 
-These workflows use explicit Formula → Rollup → Formula properties. Direct
-relation traversal such as `current.prop(...)` is a separate unsupported feature;
-`relation-traversal-contract.test.ts` verifies that boundary.
+These workflows use explicit Formula → Rollup → Formula properties. The separate
+`@formula-relations` scenarios in `bdd/features/database/formula-relations.feature`
+cover `current.prop(...)` directly, including updates across browser contexts,
+editor validation, persistence, sorting, filtering and footer calculations.
 
 The verified local setup used AppFlowy Cloud on port 8000, GoTrue on 9999, and an
 isolated Vite server on 3400. From the web repository, start the server in one

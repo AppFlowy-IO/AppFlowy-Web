@@ -110,7 +110,10 @@ export async function discardPageCreationsFromEarlierLoads(workspaceId: string):
     await db.atomic_creation
       .where('[serverUrl+userId+workspaceId]')
       .equals([serverUrl, userId, workspaceId])
-      .filter((record) => (record.kind === 'document' || record.kind === 'database') && isFromEarlierPageLoad(record))
+      .filter((record) =>
+        (record.kind === 'document' || record.kind === 'database' || record.kind === 'database-page') &&
+        isFromEarlierPageLoad(record)
+      )
       .delete();
   });
 }
@@ -222,6 +225,7 @@ export async function runAtomicCreation<K extends AtomicCreationKind, T>(options
   kind: K;
   request: AtomicCreationRequests[K];
   logicalTarget: string;
+  gridFieldNames?: AtomicCreationRecord<K>['gridFieldNames'];
   signal?: AbortSignal;
   onPrepared?: RecoveryOptions<K, T>['onPrepared'];
   beforeSubmit?: RecoveryOptions<K, T>['beforeSubmit'];
@@ -241,6 +245,7 @@ export async function runAtomicCreation<K extends AtomicCreationKind, T>(options
     logicalTarget,
     requestId: request.request_id,
     requestJson,
+    ...(options.gridFieldNames && { gridFieldNames: options.gridFieldNames }),
     state: 'pending',
     createdAt: Date.now(),
   };

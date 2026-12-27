@@ -55,7 +55,7 @@ function ColumnColorRow({ fieldId, optionId }: { fieldId: string; optionId: stri
             )}
             data-testid={`board-column-color-${color}`}
             key={color}
-            onClick={() => updateOption(option.id, { ...option, color })}
+            onClick={() => updateOption(option.id, { color })}
             role='radio'
             type='button'
           >

@@ -46,6 +46,7 @@ export enum BlockType {
   /// Cross-client document block for an embedded/linked Feed database view.
   /// Matches `DatabaseBlockKeys.feedType` on Desktop.
   FeedBlock = 'feed',
+  BreadcrumbBlock = 'document_breadcrumb',
   OutlineBlock = 'outline',
   TableBlock = 'table',
   TableCell = 'table/cell',
@@ -130,6 +131,8 @@ export enum LinkPreviewType {
 }
 
 export interface LinkPreviewBlockData extends BlockData {
+  width_factor?: number;
+  height_factor?: number;
   url?: string;
   preview_type?: LinkPreviewType;
   caption?: string;
@@ -143,6 +146,7 @@ export enum FieldURLType {
 }
 
 export interface FileBlockData extends BlockData {
+  upload_error?: boolean;
   name?: string;
   uploaded_at?: number;
   url?: string;
@@ -319,14 +323,21 @@ export enum TableAlignType {
   Right = 'Right',
 }
 
+// Older Web versions wrote the menu labels. Flutter stores lowercase keys.
+type StoredTableAlign = TableAlignType | Lowercase<TableAlignType>;
+
 export interface SimpleTableData extends BlockData {
+  column_text_colors?: Record<string, string>;
+  row_text_colors?: Record<string, string>;
+  column_bold_attributes?: Record<string, boolean>;
+  row_bold_attributes?: Record<string, boolean>;
   column_widths?: Record<string, number>;
   enable_header_row?: boolean;
   row_colors?: Record<string, string>;
   enable_header_column?: boolean;
-  column_aligns?: Record<string, TableAlignType>;
+  column_aligns?: Record<string, StoredTableAlign>;
   column_colors?: Record<string, string>;
-  row_aligns?: Record<string, TableAlignType>;
+  row_aligns?: Record<string, StoredTableAlign>;
 }
 
 export interface TableCellBlockData extends BlockData {
@@ -338,7 +349,15 @@ export interface TableCellBlockData extends BlockData {
   colBackgroundColor: string;
 }
 
+// Each linked source owns its embedded views. Keep the original view_ids
+// single-source for clients which only understand one database per block.
+export interface LinkedDatabaseSource {
+  database_id: string;
+  view_ids: string[];
+}
+
 export interface DatabaseNodeData extends BlockData {
+  linked_sources?: LinkedDatabaseSource[];
   view_id?: ViewId;
   view_ids?: ViewId[];
   parent_id?: ViewId;
@@ -749,6 +768,8 @@ export enum YjsDatabaseKey {
   layout_settings = 'layout_settings',
   modified_at = 'modified_at',
   row_orders = 'row_orders',
+  /// Present on an anchored view, which lists no rows; see `database-yjs/row-placements.ts`.
+  row_placements = 'row_placements',
   sorts = 'sorts',
   height = 'height',
   cells = 'cells',
@@ -903,6 +924,8 @@ export enum YjsDatabaseKey {
  * - `view_id` is the UI routing identity.
  */
 export interface YDoc extends Y.Doc {
+  /** Private draft with a single writer. Never set on a document that can sync, even when offline. */
+  isIsolatedDraft?: true;
   /** Committed database branch captured before generating local updates. */
   databaseRestoreId?: string;
   /**
@@ -1151,6 +1174,9 @@ export interface YDatabaseView extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.row_orders): YDatabaseRowOrders;
 
+  /// Present only on an anchored view. Read it through `database-yjs/row-placements-doc.ts`.
+  get(key: YjsDatabaseKey.row_placements): YDatabaseRowPlacements | undefined;
+
   get(key: YjsDatabaseKey.calculations): YDatabaseCalculations;
 
   get(key: YjsDatabaseKey.is_inline): boolean;
@@ -1169,6 +1195,9 @@ export type YDatabaseRowOrders = Y.Array<{
   height: number;
   is_deleted?: boolean;
 }>; // [ { id: RowId, height: number, is_deleted?: boolean } ]
+
+/// row id -> { a: anchor row id, or '' for the start slot, p: order key }
+export type YDatabaseRowPlacements = Y.Map<{ a: string; p: Uint8Array }>;
 
 export type YDatabaseGroups = Y.Array<YDatabaseGroup>;
 
@@ -1391,7 +1420,7 @@ export interface YDatabaseFilter extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.type | YjsDatabaseKey.condition | YjsDatabaseKey.content | YjsDatabaseKey.filter_type): string;
 
-  get(key: YjsDatabaseKey.rollup_target_type): number | string | undefined;
+  get(key: YjsDatabaseKey.rollup_target_type): number | bigint | string | undefined;
 
   get(key: YjsDatabaseKey.rollup_meta): unknown;
 
@@ -2106,6 +2135,9 @@ export interface SpaceInfo {
  * Used to track database container views and their children.
  */
 export interface DatabaseViewExtra {
+  /** Database heading mentions. The envelope is valid only while its text matches the page name. */
+  title_rich_text?: string;
+
   /** The database_id that this view is linked to. */
   database_id?: string;
 
@@ -2128,6 +2160,8 @@ export interface DatabaseViewExtra {
    * authoritative copy, mirrored on the database view map (WP05).
    */
   dashboard_owner?: string;
+  /** Folder ID of the Responses grid created alongside this Form. */
+  form_responses_view_id?: string;
 }
 
 /**
@@ -2542,6 +2576,8 @@ export interface ViewComponentProps {
   canComment?: boolean;
   /** Canonical server write permission, independent from locks/mobile UI. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission. Never infer this from editability. */
   canShare?: boolean;
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;
@@ -2605,6 +2641,8 @@ export interface ViewComponentProps {
 
 export interface CreatePagePayload {
   layout: ViewLayout;
+  /** A full-page database in a document has a page link instead of an embedded block. */
+  is_embedded?: boolean;
   name?: string;
   page_data?: unknown;
   /** Use a caller-generated view ID. The backend generates one when omitted. */
@@ -2615,6 +2653,9 @@ export interface CreatePagePayload {
 
 export interface CreatePageResponse {
   view_id: string;
+  /** Ordered, user-visible tabs of a newly authored database page. */
+  view_ids?: string[];
+  container_view_id?: string;
   database_id?: string;
 }
 
@@ -2638,7 +2679,13 @@ export interface DuplicatePageOptions {
   source?: number;
 }
 
+/** Reuse one compatibility decision across all page copies in an editor gesture. */
+export interface DatabaseCopyConfirmation {
+  decision?: boolean | Promise<boolean>;
+}
+
 export interface DuplicatePageOperationOptions extends DuplicatePageOptions {
+  databaseCopyConfirmation?: DatabaseCopyConfirmation;
   /** Registers the created view for cleanup; duplication may still fail after this callback. */
   onDuplicated?: (viewId: string) => void;
   /**

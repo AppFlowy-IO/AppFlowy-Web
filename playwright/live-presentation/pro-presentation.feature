@@ -10,8 +10,8 @@ Feature: Paid presentations persist through the real Gateway and Cloud
     Then the real Gateway returns a saved 13 slide deck from a successful Cloud job
     When the test user reloads the page and reopens its saved presentation from the Present menu
     Then the same saved artifact and version are displayed without another generation
-    When the test user edits the first story title and saves and regenerates the presentation
-    Then the same artifact has a newer version containing the edited story title
+    When the test user regenerates the presentation with six slides
+    Then the same artifact has a newer version with six slides
     When the test user exports the saved presentation and downloads PowerPoint
-    Then the downloaded file contains 13 editable PowerPoint slides
+    Then the downloaded file contains 6 editable PowerPoint slides
     And the paid workflow leaves the workspace Free slide and export allowances unchanged

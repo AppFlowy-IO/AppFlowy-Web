@@ -12,12 +12,12 @@ import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { containsSimpleTableBlocks, extractTSVFromTableFragment } from '@/components/editor/clipboard/table-fragment';
-import { uploadVideoBlocks } from '@/components/editor/components/blocks/video/video-upload';
-import { reportVideoUploadError } from '@/components/editor/components/blocks/video/video-upload-state';
-import { isVideoFile } from '@/utils/video-file';
+import { uploadFileBlock } from '@/components/editor/components/blocks/file/file-upload';
 import { uploadImageBlocks } from '@/components/editor/components/blocks/image/image-upload';
 import { reportImageUploadError } from '@/components/editor/components/blocks/image/image-upload-state';
 import { reportPDFUploadError } from '@/components/editor/components/blocks/pdf/pdf-block-state';
+import { uploadVideoBlocks } from '@/components/editor/components/blocks/video/video-upload';
+import { reportVideoUploadError } from '@/components/editor/components/blocks/video/video-upload-state';
 import { insertFirstBodyFiles } from '@/components/editor/plugins/insert-first-body-files';
 import { convertSlateFragmentTo } from '@/components/editor/utils/fragment';
 import {
@@ -28,6 +28,7 @@ import { FileHandler } from '@/utils/file';
 import { Log } from '@/utils/log';
 import { createPendingUploadId } from '@/utils/pending-upload';
 import { isSingleURLText } from '@/utils/url';
+import { isVideoFile } from '@/utils/video-file';
 
 type BlockElement = Element & { blockId?: string };
 
@@ -65,10 +66,10 @@ export const withInsertData = (editor: ReactEditor) => {
 
     if (tableCheckBlockId && isInsideSimpleTableCell(e, tableCheckBlockId)) {
       // Check plain text for TSV (tab-separated values)
-      const plainText = data.getData('text/plain')?.trim();
+      const plainText = data.getData('text/plain');
       const singleURLText = getSingleURLTextFromClipboard(data);
 
-      if (plainText && plainText.includes('\t')) {
+      if (plainText?.includes('\t') || /<(table|tr)\b/i.test(data.getData('text/html'))) {
         // Delegate to insertTextData which has our TSV handler
         const handled = editor.insertTextData(data);
 
@@ -255,7 +256,14 @@ export const withInsertData = (editor: ReactEditor) => {
             newBlockId = insertedBlockId || newBlockId;
           }
 
-          if (insertedBlockId) {
+          if (insertedBlockId && !isPDF) {
+            pendingUploads.push(
+              uploadFileBlock(e, insertedBlockId, file, {
+                pending_upload_id: pendingUploadId,
+                retry_local_url: fileId,
+              }, e.uploadFile, fileHandler)
+            );
+          } else if (insertedBlockId) {
             pendingUploads.push(
               (async () => {
                 let url: string | undefined;
@@ -269,7 +277,7 @@ export const withInsertData = (editor: ReactEditor) => {
                 }
 
                 if (!url) {
-                  const entry = isPDF && findSlateEntryByBlockId(e, insertedBlockId);
+                  const entry = findSlateEntryByBlockId(e, insertedBlockId);
 
                   if (
                     entry &&

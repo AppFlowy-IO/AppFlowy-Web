@@ -4,12 +4,15 @@ import * as Y from 'yjs';
 
 import { Types } from '@/application/types';
 
+import { TEMPLATE_PARENT_ROW } from '../template/metadata';
+
 import { encodeCreationCollab } from './encoded-collab';
 import { LegacyTemplateSnapshots } from './legacy-template-snapshots';
 import {
   archivedRowDocument,
   blockData,
   blockViews,
+  copyArchivedView,
   databaseDocument,
   DATABASE_BLOCKS,
   detachedDocument,
@@ -411,12 +414,35 @@ export async function prepareTemplateRowGraph(input: TemplateRowGraphInput): Pro
       for (const mount of selected) {
         const source = settings.get(mount.sourceId)!;
         const target = ids.get(mount.sourceId)!;
-        const view = normalizeView(remapReferences(source, ids) as TemplateDatabaseView, target, targetDatabase);
+        const parentRow = new Map([[TEMPLATE_PARENT_ROW, input.rowId]]);
+        const view = copyArchivedView(
+          remapReferences(source, ids) as TemplateDatabaseView,
+          target,
+          targetDatabase,
+          copied ? ids : parentRow
+        );
 
         if (copied) {
           view.row_orders = source.row_orders.map((order) => ({ ...order, id: ids.get(order.id)! }));
           view.filters = remapRelationFilters(view.filters, archive.fields, ids);
         } else {
+          // The reserved row placeholder is meaningful only on a relation
+          // pointing back to the database where this row is being created.
+          const relationsToParent = currentSource!.fields.filter((field) => {
+            const options = field.type_options;
+
+            if (!options || typeof options !== 'object' || Array.isArray(options)) return false;
+            const relation = options['10'];
+
+            return (
+              relation &&
+              typeof relation === 'object' &&
+              !Array.isArray(relation) &&
+              relation.database_id === input.databaseId
+            );
+          });
+
+          view.filters = remapRelationFilters(view.filters, relationsToParent, parentRow);
           const internal = currentSource!.views.find((candidate) => candidate.is_inline);
 
           if (!internal) throw new Error('Template source database has no canonical membership');
@@ -520,6 +546,7 @@ export async function prepareTemplateRowGraph(input: TemplateRowGraphInput): Pro
 
           owned.push(rowDoc);
           addSeed(target, 'database_row', rowDoc);
+          input.existingPage?.rowOwners.set(target, targetDatabase);
         }
       }
     }
@@ -555,6 +582,12 @@ export async function prepareTemplateRowGraph(input: TemplateRowGraphInput): Pro
     }
 
     addSeed(input.rowId, 'database_row', row);
+    if (input.existingPage) {
+      const target = input.existingPage.source;
+
+      Y.applyUpdate(target, Y.encodeStateAsUpdate(document, Y.encodeStateVector(target)));
+    }
+
     const sorted: CompoundFolderView[] = [];
     const remaining = new Map(views.map((view) => [view.view_id, view]));
     const emitted = new Set<string>();

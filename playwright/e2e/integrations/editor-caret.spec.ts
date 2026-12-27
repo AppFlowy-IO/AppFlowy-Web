@@ -103,3 +103,71 @@ test('text typed after leaving an empty line is saved, and the AI writer preview
 
   expect(errors).toEqual([]);
 });
+
+/** Repeats the arrow key without releasing it, as a held key does. */
+async function holdShiftAnd(page: Page, key: 'ArrowRight' | 'ArrowLeft', presses: number) {
+  await page.keyboard.down('Shift');
+  for (let i = 0; i < presses; i++) await page.keyboard.down(key);
+  await page.keyboard.up(key);
+  await page.keyboard.up('Shift');
+}
+
+/** Whether the window, and the box of a code block, show the moving end of the selection. */
+const selectionEndIsVisible = (page: Page) =>
+  page.evaluate(() => {
+    const { focusNode, focusOffset } = document.getSelection()!;
+    const caret = document.createRange();
+
+    caret.setStart(focusNode!, focusOffset);
+    caret.collapse(true);
+    const { left, top, bottom } = caret.getBoundingClientRect();
+    const box = focusNode!.parentElement!.closest('.code-block-source')?.getBoundingClientRect();
+    // In the app, the page header and the toolbar of the selection cover the first 80px.
+    const isInWindow = top >= 79 && bottom <= innerHeight + 1;
+
+    return isInWindow && (!box || (left >= box.left - 1 && left <= box.right + 1));
+  });
+
+// The editor extends this selection itself. Only Firefox scrolls along with that.
+test('the end of the selection stays visible while Shift and an arrow key are held down', async ({ page }) => {
+  const { width, height } = page.viewportSize()!;
+
+  await test.step('over the lower and the upper edge of a long page', async () => {
+    const scroller = page.getByTestId('code-page-scroll');
+
+    await lastLine(page).click();
+    await page.keyboard.insertText('This page is longer than the window. '.repeat(150));
+    await scroller.evaluate((element) => element.scrollTo(0, 0));
+    await page.mouse.click(width / 2, height - 20);
+    await holdShiftAnd(page, 'ArrowRight', 150);
+    await expect.poll(() => selectionEndIsVisible(page)).toBe(true);
+    expect(await scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    await scroller.evaluate((element) => element.scrollTo(0, 400));
+    await page.mouse.click(width / 2, 20);
+    await holdShiftAnd(page, 'ArrowLeft', 150);
+    await expect.poll(() => selectionEndIsVisible(page)).toBe(true);
+    expect(await scroller.evaluate((element) => element.scrollTop)).toBeLessThan(400);
+  });
+
+  await test.step('over the right and the left edge of a code block', async () => {
+    const code = page.locator('.code-block-source');
+
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('```');
+    await page.keyboard.insertText('this line is wider than its box; '.repeat(20));
+    await code.evaluate((element) => element.scrollTo(0, 0));
+    const box = (await code.boundingBox())!;
+
+    await code.click({ position: { x: box.width - 20, y: box.height / 2 } });
+    await holdShiftAnd(page, 'ArrowRight', 100);
+    await expect.poll(() => selectionEndIsVisible(page)).toBe(true);
+    const scrolled = await code.evaluate((element) => element.scrollLeft);
+
+    expect(scrolled).toBeGreaterThan(0);
+    await holdShiftAnd(page, 'ArrowLeft', 130);
+    await expect.poll(() => selectionEndIsVisible(page)).toBe(true);
+    expect(await code.evaluate((element) => element.scrollLeft)).toBeLessThan(scrolled);
+  });
+});

@@ -1,3 +1,5 @@
+import i18next from 'i18next';
+
 import { DatabaseViewLayout, View, ViewLayout } from '@/application/types';
 
 import { prepareDefaultPage, usesDefaultPageCreation } from '../page-default-creation';
@@ -76,5 +78,22 @@ describe('server-owned page recipes', () => {
   it('does not silently discard supplied authored data or route AI chats into default Documents', () => {
     expect(usesDefaultPageCreation({ layout: ViewLayout.Document, page_data: { children: [] } })).toBe(false);
     expect(usesDefaultPageCreation({ layout: ViewLayout.AIChat })).toBe(false);
+  });
+
+  it('keeps the creation language for new Grid fields outside the immutable server request', async () => {
+    const defaultFields = { name: '名前', type: '種類', done: '完了' };
+    const translation = { grid: { menuName: 'グリッド', defaultFields } };
+
+    await i18next.init({ lng: 'ja-JP', resources: { 'ja-JP': { translation } } });
+    const grid = prepareDefaultPage('workspace', parent(), { layout: ViewLayout.Grid, name: 'Projects' }, ids());
+
+    if (grid.kind !== 'database') throw new Error('expected database');
+    expect(grid.request.name).toBe('Projects');
+    expect(grid.request.database.name).toBe('グリッド');
+    expect(JSON.stringify(grid.request)).not.toMatch(/gridFieldNames|名前|種類|完了/);
+    expect(prepareDefaultPage('workspace', parent(), { layout: ViewLayout.Board }, ids())).not.toHaveProperty('gridFieldNames');
+    await i18next.changeLanguage('en');
+    expect(grid.gridFieldNames).toEqual(defaultFields);
+    expect(prepareDefaultPage('workspace', parent(), { layout: ViewLayout.Grid }, ids())).not.toHaveProperty('gridFieldNames');
   });
 });

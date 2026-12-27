@@ -292,8 +292,14 @@ Then("the new widget's chart is saved as a compact Count all Number chart", asyn
     .toEqual(ADD_WIDGET_FIXTURE.default_number_chart.required);
 });
 
-Then('the new widget shows the {string} view of {string}', async ({ page }, layout: string, database: string) => {
-  await expectNewWidgetView(page, fixtureDatabase(page, database).views[layout]);
+Then('the new widget shows a copy of the {string} view of {string}', async ({ page }, layout: string, database: string) => {
+  const target = fixtureDatabase(page, database);
+  const widget = await newWidgetRecord(page);
+
+  expect(widget.view_id).not.toBe(target.views[layout]);
+  expect(widget.database_id).toBe(target.databaseId);
+  await expectNewWidgetView(page, widget.view_id);
+  expect(await viewsOwnedBy(page, target.databaseId)).toContain(widget.view_id);
 });
 
 Then('the new widget shows a {string} view of {string}', async ({ page }, layout: string, database: string) => {

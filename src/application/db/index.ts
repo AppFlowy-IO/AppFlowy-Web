@@ -1598,6 +1598,13 @@ export function getCachedProviderDoc(name: string): YDoc | undefined {
   return providerCache.get(name)?.doc ?? rowProviderCache.get(name)?.doc;
 }
 
+/** A reset can replace the provider under the same GUID while a page request is in flight. */
+export function getCachedCollabProvider(doc: YDoc) {
+  const entry = providerCache.get(doc.guid);
+
+  return entry?.doc === doc && !entry.disposed ? entry.provider : undefined;
+}
+
 /** The canonical row provider owns the durability result for its live document. */
 export function getCachedRowProvider(name: string): SharedIndexeddbPersistence | undefined {
   const entry = rowProviderCache.get(name);

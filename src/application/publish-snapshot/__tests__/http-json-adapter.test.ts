@@ -44,7 +44,31 @@ describe('http JSON publish snapshot adapter', () => {
     await expect(fetchPublishedPageSnapshot('team space', 'document/page')).resolves.toBe(publishedDocumentPayload);
 
     expect(mockExecuteAPIRequest).toHaveBeenCalledTimes(1);
-    expect(mockGet).toHaveBeenCalledWith('/api/workspace/v2/published/team%20space/document%2Fpage/snapshot');
+    expect(mockGet).toHaveBeenCalledWith('/api/workspace/v2/published/team%20space/document%2Fpage/snapshot', {
+      transformResponse: [expect.any(Function)],
+    });
+  });
+
+  it('keeps all digits of the people who made or edited a row', async () => {
+    await fetchPublishedPageSnapshot('namespace', 'table');
+    const [, { transformResponse }] = mockGet.mock.calls[0] as [
+      string,
+      { transformResponse: ((data: unknown) => unknown)[] }
+    ];
+    const parse = transformResponse[0];
+
+    expect(
+      parse('{"data":{"rows":[{"created_by":612839201736192001,"last_edited_by": 612839201736192002, "height":60}]}}')
+    ).toEqual({
+      data: { rows: [{ created_by: '612839201736192001', last_edited_by: '612839201736192002', height: 60 }] },
+    });
+    // Text that only looks like it, and an id that a number holds.
+    expect(parse('{"name":"{\\"created_by\\":612839201736192001}","created_by":7}')).toEqual({
+      name: '{"created_by":612839201736192001}',
+      created_by: 7,
+    });
+    expect(parse('<html>Bad Gateway</html>')).toBe('<html>Bad Gateway</html>');
+    expect(parse('')).toBe('');
   });
 
   it('creates a data source that normalizes sparse JSON payloads', async () => {

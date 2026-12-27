@@ -3,7 +3,12 @@ import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { UIVariant, View } from '@/application/types';
-import { getFirstChildView, isDatabaseContainer, isReferencedDatabaseView } from '@/application/view-utils';
+import {
+  getFirstChildView,
+  getListedChildren,
+  isDatabaseContainer,
+  isReferencedDatabaseView,
+} from '@/application/view-utils';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import PublishIcon from '@/components/_shared/view-icon/PublishIcon';
 import SpaceIcon from '@/components/_shared/view-icon/SpaceIcon';
@@ -56,7 +61,7 @@ function OutlineItemContent({
         paddingLeft:
           variant === 'favorite' || variant === 'recent'
             ? '8px'
-            : item.children?.length
+            : getListedChildren(item).length
             ? 0
             : 1.125 * (level + 1) + 'em',
       }}

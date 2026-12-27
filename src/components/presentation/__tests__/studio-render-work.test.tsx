@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as React from 'react';
 
@@ -12,8 +13,9 @@ import {
   saveSession,
 } from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
-import { flattenBlocks } from '../source';
-import { hasStoryPlanChanges } from '../story-plan';
+import * as slideSources from '../slide-sources';
+import { flattenBlocks, splitDocument } from '../source';
+import * as numbering from '../source-numbering';
 
 import type { JobStatus } from '../server-contract';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
@@ -61,21 +63,13 @@ jest.mock('../SlidesWorkflow', () => {
           <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: !props.options.allowWebSearch })}>
             Toggle web search
           </button>
-          <button disabled={!props.canEdit} onClick={() => props.onStage('story')}>Edit story</button>
           <button onClick={props.onCancel}>Cancel setup</button>
-          <button onClick={() => props.onPlan((plan) => ({ ...plan, title: 'Edited title' }))}>Change story</button>
-          <span data-testid='outline-changed'>{String(props.hasOutlineChanges)}</span>
         </div>
       );
     },
   };
 });
-jest.mock('../source', () => ({ flattenBlocks: jest.fn(() => []), splitDocument: () => [] }));
-jest.mock('../story-plan', () => {
-  const actual = jest.requireActual('../story-plan');
-
-  return { ...actual, hasStoryPlanChanges: jest.fn(actual.hasStoryPlanChanges) };
-});
+jest.mock('../source', () => ({ flattenBlocks: jest.fn(() => []), splitDocument: jest.fn(() => []) }));
 jest.mock('../DocumentPresenter', () => ({ __esModule: true, default: () => null, BlockContent: () => null }));
 jest.mock('../DocumentContentProvider', () => ({
   __esModule: true,
@@ -191,19 +185,20 @@ test('job polls that repeat the shown state do not render the studio again', asy
   });
   open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
-  fireEvent.click(screen.getByText('Edit story'));
   fireEvent.click(generateButton());
   await waitFor(() => expect(run).toHaveBeenCalled());
   act(() => report(job));
-  expect(screen.getByText(/Presentation running/)).toBeTruthy();
+  expect(screen.getByText(/Writing your slides/)).toBeTruthy();
   const renders = mockWorkflowRenders;
 
   act(() => report({ ...job, committedUnits: 2 }));
   act(() => report({ ...job }));
   expect(mockWorkflowRenders).toBe(renders);
+  act(() => report({ ...job, progressStage: 'reviewing' }));
+  expect(screen.getByText(/Checking slide layouts/)).toBeTruthy();
   act(() => report({ ...job, state: 'validating' }));
-  expect(screen.getByText(/Presentation validating/)).toBeTruthy();
-  expect(mockWorkflowRenders).toBe(renders + 1);
+  expect(screen.getByText(/Saving your presentation/)).toBeTruthy();
+  expect(mockWorkflowRenders).toBe(renders + 2);
 });
 
 test('setup uses its footer progress and can cancel without a duplicate banner', async () => {
@@ -219,6 +214,22 @@ test('setup uses its footer progress and can cancel without a duplicate banner',
   expect(signal.aborted).toBe(true);
 });
 
+test('slide setup skips the document outline and mind map source indexes', async () => {
+  const describe = jest.spyOn(slideSources, 'describeSlideSources');
+  const identities = jest.spyOn(numbering, 'sourceIdentities');
+
+  try {
+    open();
+    await waitFor(() => expect(generateButton().disabled).toBe(false));
+    expect(splitDocument).not.toHaveBeenCalled();
+    expect(describe).not.toHaveBeenCalled();
+    expect(identities).not.toHaveBeenCalled();
+  } finally {
+    describe.mockRestore();
+    identities.mockRestore();
+  }
+});
+
 test('source content is not looked up while no source dialog is open', async () => {
   open();
   await waitFor(() => expect(generateButton().disabled).toBe(false));
@@ -228,30 +239,13 @@ test('source content is not looked up while no source dialog is open', async () 
   expect(flattenBlocks).not.toHaveBeenCalled();
 });
 
-test('story plans are compared when the draft changes, not on unrelated renders', async () => {
-  open(deck);
-  await waitFor(() => expect(generateButton().disabled).toBe(false));
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('outline-changed').textContent).toBe('false');
-  const comparisons = jest.mocked(hasStoryPlanChanges).mock.calls.length;
-
-  fireEvent.click(screen.getByText('Toggle web search'));
-  expect(hasStoryPlanChanges).toHaveBeenCalledTimes(comparisons);
-  // An updater edits the latest draft.
-  fireEvent.click(screen.getByText('Change story'));
-  expect(screen.getByTestId('outline-changed').textContent).toBe('true');
-  expect(hasStoryPlanChanges).toHaveBeenCalledTimes(comparisons + 1);
-});
-
 test('the setup stage reaches the dialog before any stage paints', async () => {
   open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
   fireEvent.click(screen.getByText('Regenerate'));
-  fireEvent.click(screen.getByText('Edit story'));
   expect(mockStageReports).toEqual([
     ['preview', false],
     ['setup', true],
-    ['story', false],
   ]);
 });
 
@@ -301,6 +295,34 @@ test('a failed saved-deck lookup stops loading and can be retried', async () => 
   jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], warnings: [], deck } as never);
   fireEvent.click(screen.getByText('Retry'));
   await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+});
+
+test('an unreadable deck opens the settings with a retry that can bring it back', async () => {
+  const unreadable = 'We couldn’t open the latest presentation for this page.';
+
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], warnings: [], unreadable } as never);
+  open();
+  await screen.findByText(unreadable);
+  expect(screen.getByTestId('stage').textContent).toBe('setup');
+  expect(screen.queryByRole('alert')).toBeNull();
+  // Generating a new one stays possible.
+  expect(generateButton().disabled).toBe(false);
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], warnings: [], deck } as never);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+  expect(screen.queryByText(unreadable)).toBeNull();
+});
+
+test('a new presentation ends the notice about the one that could not be opened', async () => {
+  const unreadable = 'We couldn’t open the latest presentation for this page.';
+
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], warnings: [], unreadable } as never);
+  run.mockResolvedValue({ deck: { ...deck, id: 'new-deck' }, status });
+  open();
+  await screen.findByText(unreadable);
+  fireEvent.click(generateButton());
+  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+  expect(screen.queryByText(unreadable)).toBeNull();
 });
 
 test('a failed saved-map lookup returns to the page with a toast instead of a full-screen error', async () => {

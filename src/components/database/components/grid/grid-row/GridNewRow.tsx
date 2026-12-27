@@ -19,16 +19,9 @@ export function useCreateGridGroupRow(groupFieldId?: string, groupId?: string) {
 
   return useCallback(async () => {
     const cellsData = getGridGroupCellsData(fields, groupFieldId, groupId, view);
+    const beforeRowId = isDocumentBlock ? lastVisibleRowId : undefined;
 
-    await onNewRow(
-      isDocumentBlock
-        ? {
-            beforeRowId: lastVisibleRowId,
-            cellsData,
-            tailing: !lastVisibleRowId,
-          }
-        : { cellsData, tailing: true }
-    );
+    await onNewRow({ beforeRowId, cellsData, tailing: !beforeRowId, openAfterCreate: true });
     revealCreatedRow();
   }, [fields, groupFieldId, groupId, isDocumentBlock, lastVisibleRowId, onNewRow, revealCreatedRow, view]);
 }

@@ -314,9 +314,19 @@ test('copy actions show shared success toasts and pasted block mentions use the 
   await (await more(page)).getByRole('button', { name: 'Copy link to original', exact: true }).click();
   await expect(page.locator('[data-sonner-toast][data-type="success"]').last()).toHaveText('Copied to clipboard');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('sample-3s.mp3');
-  await (await more(page)).getByRole('button', { name: 'Copy link to block', exact: true }).click();
+  const blockId = await block(page).getAttribute('data-block-id');
+  const expected = new URL(fixturePath, page.url());
+
+  expect(blockId).toBeTruthy();
+  expected.searchParams.set('blockId', blockId!);
+  const menu = await more(page);
+
+  await menu.getByRole('button', { name: 'Copy link to block', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected.href);
   const editor = page.getByTestId('editor-content');
   const bounds = (await editor.boundingBox())!;
+
   await editor.click({ position: { x: 20, y: bounds.height - 200 } });
   await editor.locator('[data-block-type="paragraph"]').last().click();
   await page.keyboard.press('ControlOrMeta+v');
@@ -387,12 +397,14 @@ for (const trigger of ['three-dot', 'six-dot'] as const) {
       await turn.hover();
       await expect(sub).toBeVisible();
       const row = (await turn.boundingBox())!;
-      const panel = (await sub.boundingBox())!;
+      const item = (await sub.getByRole('button', { name: 'Page', exact: true }).boundingBox())!;
       const parent = (await menu.boundingBox())!;
-      const right = panel.x > parent.x;
-      // Cross the actual portaled-menu gap, including left-flipped placement.
+      const right = item.x > parent.x;
+      // Resolve the target before crossing the gap. Locator actionability checks
+      // can otherwise leave the pointer in the gap past the 180 ms close delay.
       await page.mouse.move(right ? parent.x + parent.width + 2 : parent.x - 2, row.y + row.height / 2);
-      await sub.getByRole('button', { name: 'Page', exact: true }).hover();
+      await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
+      await expect(sub.locator('button:hover')).toHaveText('Page');
       await page.waitForTimeout(250);
       await expect(sub).toBeVisible();
       await turn.hover();

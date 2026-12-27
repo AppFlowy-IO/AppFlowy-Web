@@ -1,8 +1,10 @@
 import { Check, Palette, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { analyzePresentationTemplate, deleteArtifact, importPresentationTemplate, reviewPresentationStyle } from './presentation-client';
-import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
+import DeleteTemplateConfirm from './DeleteTemplateConfirm';
+import { analyzePresentationTemplate, importPresentationTemplate, reviewPresentationStyle } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
+import { presentationUpgradeRequired, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
 import SlideCanvas from './SlideCanvas';
 import { LAYOUTS, type PresentationStyle } from './types';
@@ -38,9 +40,13 @@ export default function StyleSettings({
   const [layout, setLayout] = useState<(typeof LAYOUTS)[number]>('title');
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController>();
+  const root = useRef<HTMLDivElement>(null);
+  const [toDelete, setToDelete] = useState<PresentationStyle>();
+  const deleteButton = useRef<HTMLButtonElement>();
 
   useEffect(() => {
     setDraft(undefined);
+    setToDelete(undefined);
     setStatus('');
     setUpgradeRequired(false);
     setBusy(false);
@@ -49,6 +55,9 @@ export default function StyleSettings({
       request.current = undefined;
     };
   }, [scope.workspaceId]);
+
+  // A color input shows black for a color the template does not define. Save what it shows.
+  const textColor = draft?.serverStyle?.theme.textColor || '#000000';
 
   const updateTheme = (patch: Partial<Theme>) =>
     setDraft((current) =>
@@ -89,12 +98,12 @@ export default function StyleSettings({
     run(async (signal) => {
       if (!draft?.serverStyle || !draft.serverVersion) return;
       if (companyStyles === false) {
-        setStatus(COMPANY_STYLE_MESSAGE);
+        setStatus(presentationMessage('companyStyleNeedsPro'));
         setUpgradeRequired(true);
         return;
       }
 
-      if (!draft.name.trim() || !/^#[\da-f]{6}$/i.test(draft.color) || !/^#[\da-f]{6}$/i.test(draft.background)) {
+      if (!draft.name.trim() || ![draft.color, draft.background, textColor].every((color) => /^#[\da-f]{6}$/i.test(color))) {
         setStatus('Enter a style name and valid six-digit colors.');
         return;
       }
@@ -102,7 +111,7 @@ export default function StyleSettings({
       const candidate = {
         ...draft,
         name: draft.name.trim(),
-        serverStyle: { ...draft.serverStyle, theme: { ...draft.serverStyle.theme, name: draft.name.trim() } },
+        serverStyle: { ...draft.serverStyle, theme: { ...draft.serverStyle.theme, name: draft.name.trim(), textColor } },
       };
       const saved = await reviewPresentationStyle(scope, candidate, signal, true);
 
@@ -123,8 +132,17 @@ export default function StyleSettings({
     if (!signal.aborted) setStatus('Theme analyzed. Review its appearance before saving.');
   }
 
+  function templateDeleted({ id }: PresentationStyle) {
+    setToDelete(undefined);
+    if (draft?.id === id) setDraft(undefined);
+    setStatus('Company style removed.');
+    setUpgradeRequired(false);
+    void onChange(styles.filter((style) => style.id !== id));
+    void onStatusRefresh?.();
+  }
+
   return (
-    <div className='ps-page'>
+    <div ref={root} className='ps-page'>
       <div className='ps-page-heading'>
         <div>
           <span className='ps-eyebrow'>AI SETTINGS / PRESENTATION STYLES</span>
@@ -191,18 +209,11 @@ export default function StyleSettings({
               Edit
             </Action>
             <Action
-              disabled={!editable || busy || !style.serverVersion}
-              onClick={() =>
-                void run(async (signal) => {
-                  if (!style.serverVersion) return;
-                  await deleteArtifact(scope, style.id, style.serverVersion, signal);
-                  if (signal.aborted) return;
-                  await onChange(styles.filter((item) => item.id !== style.id));
-                  if (signal.aborted) return;
-                  if (draft?.id === style.id) setDraft(undefined);
-                  setStatus('Company style removed.');
-                })
-              }
+              disabled={!editable || busy || !style.serverStyle}
+              onClick={(event) => {
+                deleteButton.current = event.currentTarget;
+                setToDelete(style);
+              }}
             >
               Remove
             </Action>
@@ -243,6 +254,14 @@ export default function StyleSettings({
                     type='color'
                     value={draft.background}
                     onChange={(event) => updateTheme({ background: event.target.value })}
+                  />
+                </label>
+                <label className='ps-field'>
+                  Text color
+                  <input
+                    type='color'
+                    value={textColor}
+                    onChange={(event) => updateTheme({ textColor: event.target.value })}
                   />
                 </label>
               </div>
@@ -324,7 +343,20 @@ export default function StyleSettings({
         </div>
       )}
       {status && (upgradeRequired && onUpgrade ? <PresentationPaywall message={status} onUpgrade={onUpgrade} /> : <Notice>{status}</Notice>)}
-      {editable && companyStyles === false && !upgradeRequired && onUpgrade && <PresentationPaywall message={COMPANY_STYLE_MESSAGE} onUpgrade={onUpgrade} />}
+      {editable && companyStyles === false && !upgradeRequired && onUpgrade && <PresentationPaywall message={presentationMessage('companyStyleNeedsPro')} onUpgrade={onUpgrade} />}
+      {toDelete && (
+        <DeleteTemplateConfirm
+          scope={scope}
+          template={toDelete}
+          container={root.current?.closest('[role="dialog"]')}
+          onDeleted={() => templateDeleted(toDelete)}
+          onClose={() => setToDelete(undefined)}
+          // The next style, after the one with this button is gone.
+          onCloseAutoFocus={() =>
+            (deleteButton.current?.isConnected ? deleteButton.current : root.current?.querySelector<HTMLElement>('.ps-saved-style button'))?.focus()
+          }
+        />
+      )}
     </div>
   );
 }

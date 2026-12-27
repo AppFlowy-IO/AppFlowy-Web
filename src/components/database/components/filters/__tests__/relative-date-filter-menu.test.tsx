@@ -154,6 +154,20 @@ describe('"Is relative to today" in the view date filter menu (WP08 §3.3)', () 
     });
   });
 
+  it('shows a paused date formula rule with its saved relative summary', () => {
+    mockField.set(YjsDatabaseKey.type, FieldType.Formula);
+    const filter = filterOf(DateFilterCondition.DateStartsRelative, {
+      rollupTargetFieldType: FieldType.DateTime,
+      relative_direction: 'past',
+      relative_amount: 7,
+      relative_unit: 'day',
+    });
+    const { result } = renderHook(() => useFilterChipLabel(filter));
+
+    expect(result.current.description).toBe('Paused · Past 7 days');
+    expect(result.current.hasContent).toBe(true);
+  });
+
   it('the chip label reads the relative summary', () => {
     const { result } = renderHook(() =>
       useFilterChipLabel(

@@ -15,7 +15,6 @@ import {
 } from '@/components/app/app.hooks';
 import SpaceList from '@/components/publish/header/duplicate/SpaceList';
 import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
-import { cn } from '@/lib/utils';
 import { Log } from '@/utils/log';
 
 const CREATE_SPACE_INITIAL_PAGE = { layout: ViewLayout.Document };
@@ -195,14 +194,16 @@ function NewPage() {
 
   return (
     <>
-      <div
+      <button
+        type='button'
+        aria-haspopup='dialog'
         data-testid='new-page-button'
         onClick={openFlow}
-        className={cn(dropdownMenuItemVariants(), 'w-full')}
+        className={dropdownMenuItemVariants({ className: 'w-full' })}
       >
-        <Add />
+        <Add aria-hidden='true' />
         {t('newPageText')}
-      </div>
+      </button>
       <NormalModal
         data-testid='new-page-modal'
         okText={t('button.add')}

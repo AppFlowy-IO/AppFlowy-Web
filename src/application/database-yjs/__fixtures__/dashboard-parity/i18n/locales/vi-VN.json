@@ -65,7 +65,9 @@
   "chart.emptyState.title": "Không có dữ liệu để hiển thị",
   "chart.emptyValue": "Trống",
   "chart.groupBy": "Nhóm theo",
-  "chart.groups.count": "{count} nhóm",
+  "chart.groups.count": {
+    "other": "{count} nhóm"
+  },
   "chart.groups.hideAll": "Ẩn tất cả",
   "chart.groups.hideGroup": "Ẩn nhóm",
   "chart.groups.noGroups": "Không có nhóm",

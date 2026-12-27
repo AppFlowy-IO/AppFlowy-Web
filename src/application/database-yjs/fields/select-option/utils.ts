@@ -18,6 +18,12 @@ export function createSelectOptionCell (fieldId: string, type: FieldType, data: 
   return cell;
 }
 
+export function findSelectOptionByName(options: SelectOption[], name: string, exceptId?: string) {
+  const trimmed = name.trim();
+
+  return options.find((option) => option?.id !== exceptId && option?.name?.trim() === trimmed);
+}
+
 export function generateOptionId () {
   return nanoid(6);
 }

@@ -4,7 +4,7 @@ import { FieldType } from '../database.type';
 import { dateFilterContentForCondition, isRelativeDateComparison } from '../fields/date/relativeDate';
 import { canWriteRelativeDateComparisons } from '../fields/date/relativeDateCompatibility';
 import { RollupFilterMetadata } from '../fields/rollup/rollup.type';
-import { formulaPredicateFieldType } from '../formula/filter';
+import { formulaPredicateFieldType, savedFormulaPredicateType } from '../formula/filter';
 import {
   newRollupFilterMetadata,
   parseRollupFilterMetadata,
@@ -49,7 +49,7 @@ export function applyFilterUpdate(filters: YDatabaseFilters, fields: YDatabaseFi
       const type = field ? Number(field.get(K.type)) : Number(get(K.type));
       const predicateType =
         type === FieldType.Formula && field
-          ? formulaPredicateFieldType(field, fields)
+          ? savedFormulaPredicateType(get(K.rollup_target_type)) ?? formulaPredicateFieldType(field, fields)
           : type === FieldType.Rollup
           ? rollupPredicateType(
               { rollupMetadata: metadata, rollupTargetFieldType: get(K.rollup_target_type) as FieldType },

@@ -83,7 +83,7 @@ function Fixture() {
             <code className='mb-6 block text-xs'>{location.href}</code>
             <div className='flex items-start gap-5'>
               <span className='pt-3 text-sm'>Notes</span>
-              <div data-testid='notes-property' className='min-h-12 w-[600px] rounded border border-border-primary p-3'>
+              <div data-testid='notes-property' style={{ width: 600 }} className='min-h-12 rounded border border-border-primary p-3'>
                 <TextCell
                   rowId={rowId} fieldId='notes' fieldName='Notes' fieldType={FieldType.RichText}
                   cell={value}

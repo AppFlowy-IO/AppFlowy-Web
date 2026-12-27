@@ -240,7 +240,7 @@ const HOST_VIEWS: HostViewEntry[] = [
   { viewId: 'embedded-tab', name: 'Linked', layout: ViewLayout.Grid, embedded: true },
   { viewId: 'embedded-owned', name: 'Owned board', layout: ViewLayout.Board, embedded: true },
   { viewId: 'embedded-loose', name: 'Inline copy', layout: ViewLayout.Grid, embedded: true },
-  { viewId: 'other-owned', name: 'Other board', layout: ViewLayout.Board, embedded: false },
+  { viewId: 'other-owned', name: 'Other board', layout: ViewLayout.Board, embedded: true },
 ];
 
 const OWNERS: Record<string, string> = { 'embedded-owned': 'dash', 'other-owned': 'dash-2', flow: 'dash' };
@@ -295,26 +295,30 @@ describe('widget picker sections', () => {
     expect(ids).not.toContain('flow');
   });
 
-  // WP05 §1.9: views owned by this dashboard are offered (even embedded ones that are no tab), another dashboard's never.
-  it("offers this dashboard's own views, embedded host views only as tabs, and hides another dashboard's", () => {
+  it('offers accessible dashboard-owned views alongside regular and embedded tabs', () => {
     expect(sections().host?.options.map((option) => option.viewId)).toEqual([
       'host-grid',
       'embedded-tab',
       'embedded-owned',
+      'other-owned',
     ]);
     expect(sections({ hostTabViewIds: [] }).host?.options.map((option) => option.viewId)).toEqual([
       'host-grid',
       'embedded-owned',
+      'other-owned',
     ]);
   });
 
-  it('hides views another dashboard owns in other databases and in search', () => {
+  it('keeps another dashboard’s results grouped under their source database in search', () => {
     const result = sections({
       ownerOf: (viewId) => (({ 'tasks-calendar': 'dash-2' } as Record<string, string>)[viewId] ?? null),
       query: 'tasks',
     });
 
-    expect(result.other.groups.map((group) => group.options.map((option) => option.viewId))).toEqual([['tasks-grid']]);
+    expect(result.other.groups.map((group) => group.options.map((option) => option.viewId))).toEqual([
+      ['tasks-grid', 'tasks-calendar'],
+    ]);
+    expect(result.host).toBeNull();
   });
 
   it('keeps catalog icons and names untitled views after their layout', () => {

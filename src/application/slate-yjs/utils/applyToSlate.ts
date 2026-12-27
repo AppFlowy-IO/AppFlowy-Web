@@ -1,14 +1,16 @@
 import isEqual from 'lodash-es/isEqual';
 import { Editor, Element, Path } from 'slate';
-import { YEvent, YMapEvent, YTextEvent } from 'yjs';
+import { Array as YArray, YArrayEvent, YEvent, YMapEvent, YTextEvent } from 'yjs';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { BlockJson } from '@/application/slate-yjs/types';
 import { applyTextYEvent } from '@/application/slate-yjs/utils/applyTextToSlate';
-import { blockTextToSlateNode, blockToSlateNode } from '@/application/slate-yjs/utils/convert';
+import { blockTextToSlateNode, blockToSlateNode, webBlock } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { splitKey } from '@/application/slate-yjs/utils/moved-text';
+import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
-import { BlockData, YBlock, YjsEditorKey } from '@/application/types';
+import { BlockData, BlockType, YBlock, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -55,6 +57,11 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
       applyUpdateBlockYEvent(editor, blockId, event as YMapEvent<unknown>);
     }
 
+    if (path.length === 4 && path[2] === YjsEditorKey.children_map && event instanceof YArrayEvent) {
+      applyTableMove(editor, event);
+      applySplitOrder(editor, event);
+    }
+
     // Handle text content changes (document.meta.text_map[textId])
     if (path.length === 4 && path[0] === 'document' && path[1] === 'meta' && path[2] === 'text_map') {
       const textId = path[3] as string;
@@ -78,8 +85,10 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
 function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapEvent<unknown>) {
   const { target } = event;
   const block = target as YBlock;
-  const newType = block.get(YjsEditorKey.block_type);
-  const newData = dataStringTOJson(block.get(YjsEditorKey.block_data)) as BlockData;
+  const { type: newType, data: newData } = webBlock(
+    block.get(YjsEditorKey.block_type),
+    dataStringTOJson(block.get(YjsEditorKey.block_data)) as BlockData
+  );
   const entry = findSlateEntryByBlockId(editor, blockId);
 
   if (!entry) {
@@ -119,7 +128,9 @@ function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapE
       ([type, keys]) => Object.is(type, textMap) && keys.has(externalId)
     );
 
-    if (!textMap.has(externalId) || storageChanged) {
+    // The local edit may already have split a leaf for a mark. Rebuilding
+    // the row here would invalidate its pending Slate paths.
+    if (event.transaction.origin !== LEGACY_TEXT_PROMOTION && (!textMap.has(externalId) || storageChanged)) {
       const textRow = blockTextToSlateNode({ ...node, type: newType, data: newData }, externalId, editor.sharedRoot);
       const previous = node.children[0];
 
@@ -387,4 +398,89 @@ function handleDeleteNode(editor: YjsEditor, key: string) {
   });
 
   Log.debug(`✅ Block deleted successfully: ${key}`);
+}
+
+// Reordering preserves block identities, so there is no block add/delete event.
+// Project the changed child order for local, remote and history transactions.
+function applyTableMove(editor: YjsEditor, event: YArrayEvent<string>) {
+  if (!event.changes.added.size || !event.changes.deleted.size) return;
+  const order = (event.target as YArray<string>).toArray();
+  const first = order[0] && getBlock(order[0], editor.sharedRoot);
+
+  if (!first) return;
+  const type = first.get(YjsEditorKey.block_type);
+
+  if (type !== BlockType.SimpleTableRowBlock && type !== BlockType.SimpleTableCellBlock) return;
+  const parent = findSlateEntryByBlockId(editor, first.get(YjsEditorKey.block_parent));
+
+  if (!parent) return;
+  const children = parent[0].children.flatMap((child, index) =>
+    Element.isElement(child) && child.type === type ? [{ id: child.blockId, index }] : []
+  );
+  const ids = children.map((child) => child.id);
+  const members = new Set(ids);
+
+  if (
+    ids.length !== order.length ||
+    members.size !== order.length ||
+    new Set(order).size !== order.length ||
+    !order.every((id) => members.has(id))
+  )
+    return;
+  // A single drag can cross hundreds of rows. Move the reinserted ID once,
+  // instead of shifting each intervening sibling in its own Slate operation.
+  const inserted = event.changes.delta.flatMap((part) => (Array.isArray(part.insert) ? part.insert : []));
+
+  if (inserted.length === 1) {
+    const from = ids.indexOf(inserted[0]);
+    const to = order.indexOf(inserted[0]);
+
+    if (from >= 0 && to >= 0 && from !== to) {
+      editor.apply({
+        type: 'move_node',
+        path: [...parent[1], children[from].index],
+        newPath: [...parent[1], children[to].index],
+      });
+      ids.splice(to, 0, ...ids.splice(from, 1));
+    }
+  }
+
+  for (const [i, id] of order.entries()) {
+    if (ids[i] === id) continue;
+    const from = ids.indexOf(id, i);
+
+    if (from < 0) return;
+    editor.apply({
+      type: 'move_node',
+      path: [...parent[1], children[from].index],
+      newPath: [...parent[1], children[i].index],
+    });
+    ids.splice(i, 0, ...ids.splice(from, 1));
+  }
+}
+
+// Two concurrent breaks can put the later half first in the children array.
+// Reordering those adjacent IDs does not generate a block map event.
+function applySplitOrder(editor: YjsEditor, event: YArrayEvent<string>) {
+  if (event.changes.added.size !== 1 || event.changes.deleted.size !== 1) return;
+
+  const [added] = event.changes.added;
+  const [removed] = event.changes.deleted;
+  const id = added.content.getContent()[0] as string;
+
+  if (!id || removed.content.getContent()[0] !== id) return;
+  const block = getBlock(id, editor.sharedRoot);
+  const text = block && getTextMap(editor.sharedRoot)?.get(block.get(YjsEditorKey.block_external_id));
+
+  if (!text?.getAttribute(splitKey)) return;
+  const ids = (event.target as YArray<string>).toArray();
+  const prior = ids[ids.indexOf(id) - 1];
+
+  if (!prior) return;
+  const previous = findSlateEntryByBlockId(editor, prior);
+  const current = findSlateEntryByBlockId(editor, id);
+
+  if (current && previous && Path.equals(Path.next(current[1]), previous[1])) {
+    editor.apply({ type: 'move_node', path: current[1], newPath: previous[1] });
+  }
 }

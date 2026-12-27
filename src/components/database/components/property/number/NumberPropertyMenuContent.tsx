@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { formats, NumberFormat, parseNumberTypeOptions, useFieldSelector } from '@/application/database-yjs';
 import { useUpdateNumberTypeOption } from '@/application/database-yjs/dispatch';
+import { focusMenuInput } from '@/components/database/components/property/focusMenuInput';
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -55,13 +56,7 @@ function NumberPropertyMenuContent({ fieldId }: { fieldId: string }) {
             <DropdownMenuSubContent className={'appflowy-scroller max-h-[450px] max-w-[240px] overflow-y-auto pt-0'}>
               <div className={'sticky top-0 z-[1] flex flex-col bg-surface-primary pt-2'}>
                 <SearchInput
-                  inputRef={(el) => {
-                    if (el) {
-                      setTimeout(() => {
-                        el.focus();
-                      }, 100);
-                    }
-                  }}
+                  inputRef={focusMenuInput}
                   placeholder={t('searchLabel')}
                   value={searchValue}
                   onChange={(e) => {

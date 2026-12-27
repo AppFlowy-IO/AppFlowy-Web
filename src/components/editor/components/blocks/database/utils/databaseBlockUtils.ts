@@ -1,4 +1,4 @@
-import { DatabaseNodeData, View } from '@/application/types';
+import { DatabaseNodeData, type LinkedDatabaseSource, View } from '@/application/types';
 import { isDashboardOwnedView, isDatabaseContainer, isDatabaseLayout, isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
 import { getErrorDiagnostic } from '@/utils/errors';
 
@@ -197,4 +197,44 @@ export function isViewGoneError(error: unknown): boolean {
   if (code === 404 || code === -2 || code === -4) return true;
 
   return VIEW_GONE_MESSAGE_PATTERN.test(getErrorDiagnostic(error));
+}
+
+/** Untrusted block data cannot bind one view to two databases. Preserve
+ * object identity so tab edits can update the exact source we rendered. */
+export function getLinkedSources(data: DatabaseNodeData): LinkedDatabaseSource[] {
+  if (!data.database_id || !Array.isArray(data.linked_sources)) return [];
+  const databases = new Set([data.database_id]);
+  const views = new Set(getViewIds(data));
+
+  return data.linked_sources.filter((source) => {
+    if (!source || typeof source.database_id !== 'string' || !source.database_id || databases.has(source.database_id)) return false;
+    const ids = source.view_ids;
+
+    if (!Array.isArray(ids) || !ids.length || ids.some((id) => !id || typeof id !== 'string' || views.has(id))) return false;
+    if (new Set(ids).size !== ids.length) return false;
+    databases.add(source.database_id);
+    ids.forEach((id) => views.add(id));
+    return true;
+  });
+}
+
+/** A re-linked database can have the same ID with new view settings. Only
+ * detach the views in the confirmation, preserving concurrent sibling edits. */
+export function detachLinkedSource(data: DatabaseNodeData, expected: LinkedDatabaseSource): DatabaseNodeData | null {
+  const sources = getLinkedSources(data);
+  const target = sources.find((source) => source.database_id === expected.database_id);
+
+  if (
+    !target ||
+    sources.length !== data.linked_sources?.length ||
+    target.view_ids.length !== expected.view_ids.length ||
+    target.view_ids.some((id, index) => id !== expected.view_ids[index])
+  ) {
+    return null;
+  }
+
+  const next: DatabaseNodeData = { ...data, linked_sources: sources.filter((source) => source !== target) };
+
+  if (!next.linked_sources?.length) delete next.linked_sources;
+  return next;
 }

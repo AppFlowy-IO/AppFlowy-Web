@@ -347,6 +347,29 @@
         }
     },
     "grid": {
+        "filter": {
+            "selectProperty": "کوئی خاصیت منتخب کریں"
+        },
+        "conditionalColor": {
+            "name": "مشروط رنگ",
+            "empty": "کسی شرط پر پورا اترنے والی قطاروں کو رنگ دیں، جیسے تاخیر شدہ ٹاسکس۔",
+            "order": "اگر کوئی قطار کئی اصولوں پر پوری اترے تو سب سے اوپر والا اصول لاگو ہوگا۔",
+            "rule": "رنگ کا اصول",
+            "chooseAValue": "کوئی قدر منتخب کریں",
+            "matchOption": "آپشن کا رنگ استعمال کریں",
+            "matchFirstOption": "پہلے آپشن کا رنگ استعمال کریں",
+            "applyTo": "اس پر لاگو کریں",
+            "entireRow": "پوری قطار",
+            "thisProperty": "یہ خاصیت",
+            "deletedProperty": "حذف شدہ خاصیت",
+            "propertyDeleted": "یہ خاصیت حذف کر دی گئی ہے۔ کوئی اور خاصیت منتخب کریں۔",
+            "propertyChanged": "یہ خاصیت بدل گئی ہے۔ شرط دوبارہ منتخب کریں۔",
+            "chooseAnotherProperty": "یہ خاصیت بدل گئی ہے۔ کوئی اور خاصیت منتخب کریں۔",
+            "needsNewerVersion": "اس اصول کو استعمال کرنے کے لیے AppFlowy کو اپ ڈیٹ کریں۔",
+            "onlyInTables": "یہ اصول صرف ایک خاصیت کو رنگ دیتا ہے، اس لیے یہ صرف ٹیبلز میں نظر آتا ہے۔",
+            "dragToReorder": "ترتیب بدلنے کے لیے ڈریگ کریں، یا {{key}} کے ساتھ کوئی تیر والی کلید دبائیں",
+            "movedTo": "{{count}} میں سے نمبر {{position}} پر منتقل ہو گیا"
+        },
         "deleteView": "کیا آپ یقینی طور پر اس نظارے کو حذف کرنا چاہتے ہیں؟",
         "createView": "نیا",
         "settings": {
@@ -494,6 +517,10 @@
         },
         "dateFilter": {
             "is": "ہے"
+        },
+        "personFilter": {
+            "isEmpty": "خالی ہے",
+            "isNotEmpty": "خالی نہیں ہے"
         },
         "openPagesIn": {
             "title": "صفحات کہاں کھلیں",
@@ -816,7 +843,8 @@
         },
         "emptyValue": "خالی",
         "groups": {
-            "count": "{{count}} گروپس",
+            "count_one": "{{count}} گروپ",
+            "count_other": "{{count}} گروپس",
             "hideAll": "سب چھپائیں",
             "hideGroup": "گروپ چھپائیں",
             "noGroups": "کوئی گروپ نہیں",
@@ -1167,6 +1195,9 @@
             "viewCount_one": "{{count}} ویو",
             "viewCount_other": "{{count}} ویوز"
         }
+    },
+    "presentationErrors": {
+        "general": "کچھ غلط ہو گیا۔ صفحہ ریفریش کریں اور دوبارہ کوشش کریں۔"
     },
     "databaseSearch": {
         "clearSearch": "تلاش صاف کریں",

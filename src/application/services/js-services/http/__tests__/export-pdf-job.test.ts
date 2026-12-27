@@ -75,6 +75,20 @@ function loadExportApi(): typeof ExportApi {
 }
 
 describe('requestViewPdf', () => {
+  it.each([
+    ['application/zip', 'zip'],
+    ['application/zip; charset=binary', 'zip'],
+    ['application/pdf', 'pdf'],
+  ])('uses %s when the browser hides the suggested filename', async (type, extension) => {
+    const data = new Blob([], { type });
+    const post = jest.fn().mockResolvedValue({ status: 200, data, headers: { 'content-type': type } });
+
+    mockGetAxios.mockReturnValue({ post });
+    const result = await loadExportApi().requestViewPdf(WORKSPACE, VIEW);
+
+    expect(result).toMatchObject({ kind: 'file', filename: `export-${VIEW}.${extension}` });
+  });
+
   it('offers to take a job and returns the file of an export rendered in the request', async () => {
     const post = jest.fn().mockResolvedValue(fileAnswer('Notes.pdf'));
 
@@ -141,6 +155,16 @@ describe('requestViewPdf', () => {
 });
 
 describe('waitForPdfExportJob', () => {
+  it('uses the ZIP extension when the job and response omit a name', async () => {
+    const data = new Blob(['PK'], { type: 'application/zip' });
+    const get = jest.fn().mockResolvedValue({ status: 200, data, headers: {} });
+
+    mockGetAxios.mockReturnValue({ get });
+    const result = await loadExportApi().waitForPdfExportJob(WORKSPACE, job('ready', { file_name: '' }));
+
+    expect(result).toEqual({ blob: data, filename: 'export-view-1.zip' });
+  });
+
   it('waits for the job, reports each new state and downloads its file under the job name', async () => {
     const states = ['running', 'running', 'ready'];
     const get = jest.fn(async (url: string) =>

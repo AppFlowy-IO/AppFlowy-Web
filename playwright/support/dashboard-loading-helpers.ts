@@ -885,22 +885,17 @@ export class SourceRequestRecorder {
    * when, and the requests in flight then (for a failure message).
    */
   peak(from: number): { sources: number; at: number; inFlight: SourceRequest[] } {
-    const entries = this.since(from);
-    const events = entries.flatMap((entry) => [
-      { at: entry.start, entry, delta: 1 },
-      { at: entry.end ?? Number.POSITIVE_INFINITY, entry, delta: -1 },
-    ]);
-    // Ends before starts at the same instant: a slot handed over is not an overlap.
-    const ordered = events.sort((a, b) => a.at - b.at || a.delta - b.delta);
-    const open = new Set<SourceRequest>();
+    let inFlight: SourceRequest[] = [];
     let best = { sources: 0, at: from, inFlight: [] as SourceRequest[] };
 
-    for (const event of ordered) {
-      if (event.delta > 0) open.add(event.entry);
-      else open.delete(event.entry);
-      const sources = new Set([...open].map((entry) => entry.sourceId)).size;
+    // Requests are recorded in start order. A peak can only grow at a start.
+    // Count even a same-millisecond request then release it before the next start.
+    for (const entry of this.since(from)) {
+      inFlight = inFlight.filter((pending) => pending.end === undefined || pending.end > entry.start);
+      inFlight.push(entry);
+      const sources = new Set(inFlight.map((request) => request.sourceId)).size;
 
-      if (sources > best.sources) best = { sources, at: event.at, inFlight: [...open] };
+      if (sources > best.sources) best = { sources, at: entry.start, inFlight };
     }
 
     return best;

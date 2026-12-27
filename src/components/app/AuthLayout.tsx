@@ -4,6 +4,7 @@ import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { AppProvider } from '@/components/app/AppProvider';
 import MainLayout from '@/components/app/MainLayout';
 import MobileMainLayout from '@/components/app/MobileMainLayout';
+import { RowTemplateMenuProvider } from '@/components/database/components/template/RowTemplateMenu';
 import { getPlatform } from '@/utils/platform';
 import { normalizeAppRouteId } from '@/utils/url';
 
@@ -28,7 +29,9 @@ export function AuthLayout () {
 
   return (
     <AppProvider>
-      {isMobile ? <MobileMainLayout /> : <MainLayout />}
+      <RowTemplateMenuProvider>
+        {isMobile ? <MobileMainLayout /> : <MainLayout />}
+      </RowTemplateMenuProvider>
     </AppProvider>
   );
 }

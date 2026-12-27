@@ -199,6 +199,7 @@ function valueFingerprint(values: Iterable<FormulaValue>): string | undefined {
         }
 
         return true;
+      case 'page':
       case 'date':
         return false;
       case 'list':
@@ -230,7 +231,8 @@ function cloneRuns(runs: FormulaTextRun[]): FormulaTextRun[] {
 }
 
 function cloneType(type: FormulaType): FormulaType {
-  return typeof type === 'string' ? type : { list: cloneType(type.list) };
+  if (typeof type === 'string') return type;
+  return 'page' in type ? { ...type } : { list: cloneType(type.list) };
 }
 
 function cloneResult(result: FormulaCellResult): FormulaCellResult {

@@ -74,7 +74,10 @@ function allBlocksValue(): Descendant[] {
         block(BlockType.HeadingBlock, 'all-cell-heading', { level: 2 }),
       ]),
       container(BlockType.SimpleTableCellBlock, 'all-quote-cell', [
-        block(BlockType.QuoteBlock, 'all-cell-quote', {}, [block(BlockType.Paragraph, 'all-cell-quote-child')]),
+        block(BlockType.QuoteBlock, 'all-cell-quote', {}, [
+          block(BlockType.Paragraph, 'all-cell-quote-child'),
+          block(BlockType.BulletedListBlock, 'all-cell-quote-list'),
+        ]),
       ]),
       container(BlockType.SimpleTableCellBlock, 'all-toggle-cell', [
         block(BlockType.ToggleListBlock, 'all-cell-toggle', { collapsed: true }),

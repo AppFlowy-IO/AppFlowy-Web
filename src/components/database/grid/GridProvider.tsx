@@ -105,11 +105,14 @@ function GridProviderContent({
   const interactionStore = useMemo(() => createGridInteractionStore(), [activeViewId]);
   const [visibleRowLimit, setVisibleRowLimit] = useState(EMBEDDED_GRID_INITIAL_ROW_LIMIT);
   const embeddedVisibleRowLimit = isDocumentBlock ? visibleRowLimit : undefined;
+  // The row in which the user opened a cell last. It outlasts the open cell, because Tab closes one before the next.
+  const [editedRowId, setEditedRowId] = useState<string>();
   const {
     rows: initialRows,
     remainingRowCount,
     lastVisibleRowId,
   } = useRenderRows(rowOrders, {
+    editedRowId,
     grouping,
     hydrating,
     visibleRowLimit: embeddedVisibleRowLimit,
@@ -134,8 +137,41 @@ function GridProviderContent({
   const isWheelingRef = useRef(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
+  // The open cell can be off the screen, because its row has left the grid or is scrolled away. Once the user goes on
+  // somewhere else, it is no longer open. Otherwise its editor would come back with the row and take the focus.
+  useEffect(() => {
+    const root = ref.current;
+
+    if (!root) return;
+    const owner = root.ownerDocument;
+    const forgetUnseenCell = () => {
+      if (!root.querySelector('[data-active-cell]')) interactionStore.setActiveCell(undefined);
+    };
+
+    // A document can embed many grids. Listen only while this grid has an
+    // open cell, without rerendering all rows when the active cell changes.
+    let listening = false;
+    const updateListener = () => {
+      const active = Boolean(interactionStore.getActiveCell());
+
+      if (active === listening) return;
+      listening = active;
+      if (active) owner.addEventListener('focusin', forgetUnseenCell);
+      else owner.removeEventListener('focusin', forgetUnseenCell);
+    };
+
+    const unsubscribe = interactionStore.subscribeActiveCell(updateListener);
+
+    updateListener();
+    return () => {
+      unsubscribe();
+      if (listening) owner.removeEventListener('focusin', forgetUnseenCell);
+    };
+  }, [interactionStore]);
+
   useEffect(() => {
     setVisibleRowLimit(EMBEDDED_GRID_INITIAL_ROW_LIMIT);
+    setEditedRowId(undefined);
     clearHistoryScope?.();
   }, [activeViewId, clearHistoryScope, isDocumentBlock]);
 
@@ -182,7 +218,10 @@ function GridProviderContent({
     (nextActiveCell: ReturnType<typeof interactionStore.getActiveCell>) => {
       interactionStore.setActiveCell(nextActiveCell);
 
-      if (nextActiveCell) activateHistoryScope();
+      if (nextActiveCell) {
+        setEditedRowId(nextActiveCell.rowId);
+        activateHistoryScope();
+      }
     },
     [activateHistoryScope, interactionStore]
   );

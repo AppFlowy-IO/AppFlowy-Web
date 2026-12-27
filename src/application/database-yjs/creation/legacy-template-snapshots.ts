@@ -11,6 +11,7 @@ import {
   DATABASE_BLOCKS,
   FOLDER_LAYOUTS,
   documentBlocks,
+  linkedViewSettings,
   parseArchive,
   record,
   uuid,
@@ -43,7 +44,9 @@ export class LegacyTemplateSnapshots {
       Object.entries(archive.row_templates_meta).forEach(([key, value]) => metas.set(key, value));
       const records = readTemplateRecords(metas);
       const missing = records.filter(
-        (item) => item.is_document_empty === false && (!Array.isArray(item.doc_data) || !item.doc_data.length)
+        (item) =>
+          (item.is_document_empty === false || metas.has(`row_template_repeat:${item.template_id}`)) &&
+          (!Array.isArray(item.doc_data) || !item.doc_data.length)
       );
 
       if (!missing.length) return archive;
@@ -80,7 +83,7 @@ export class LegacyTemplateSnapshots {
     }
   }
 
-  private async freezeDocument(doc: Y.Doc, ownerDatabaseId: string, ancestors: Set<string>): Promise<Snapshot> {
+  async freezeDocument(doc: Y.Doc, ownerDatabaseId: string, ancestors = new Set<string>()): Promise<Snapshot> {
     this.check();
     const snapshots = new Map<string, PersistedTemplateEmbeddedDatabaseSnapshot>();
 
@@ -99,11 +102,7 @@ export class LegacyTemplateSnapshots {
           const view = source.views.find((view) => view.id === mount.viewId && !view.is_inline);
 
           if (!view) throw new Error('Nested template database view is missing');
-          // A link captures view settings, not the source's templates or row bodies.
-          const snapshot = linked
-            ? { ...source, rows: [], row_metas: undefined, row_templates_meta: undefined }
-            : source;
-          const rawData = JSON.stringify(snapshot);
+          const rawData = JSON.stringify(linked ? linkedViewSettings(source) : source);
 
           parseArchive(rawData, mount.databaseId);
           snapshots.set(mount.viewId, {

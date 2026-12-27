@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SelectOption, SelectOptionColor, useDatabaseContext } from '@/application/database-yjs';
 import { useDeleteSelectOption, useUpdateSelectOption } from '@/application/database-yjs/dispatch';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ColorTile } from '@/components/_shared/color-picker';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
+import { useWorkspaceSubscriptionPlan } from '@/components/app/hooks/useWorkspaceSubscriptionPlan';
 import { SelectOptionColorMap } from '@/components/database/components/cell/cell.const';
+import { selectNameOnMount } from '@/components/database/components/property/focusMenuInput';
+import { useSelectOptionName } from '@/components/database/components/property/select/useSelectOptionName';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,13 +32,14 @@ function OptionMenu({
   option: SelectOption;
   fieldId: string;
 }) {
-  const { getSubscriptions } = useDatabaseContext();
+  const { workspaceId, getSubscriptions } = useDatabaseContext();
   const { t } = useTranslation();
 
   const onDelete = useDeleteSelectOption(fieldId);
   const onUpdate = useUpdateSelectOption(fieldId);
 
-  const { isPro } = useSubscriptionPlan(getSubscriptions);
+  // Every visible option mounts a menu, but only the open one needs the palette.
+  const { isPro } = useWorkspaceSubscriptionPlan({ workspaceId, getSubscriptions, enabled: open });
 
   const colors = useMemo(() => {
     const baseColors = [
@@ -150,34 +153,8 @@ function OptionMenu({
     return baseColors;
   }, [isPro, t]);
 
-  const [value, setValue] = useState<string>(option.name);
+  const { value, setValue, commit, reset } = useSelectOptionName(fieldId, option);
   const [editing, setEditing] = useState(false);
-
-  const updateName = () => {
-    if (value === option.name) {
-      return;
-    }
-
-    onUpdate(option.id, {
-      ...option,
-      name: value,
-    });
-  };
-
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setTimeout(() => {
-        const el = inputRef.current;
-
-        if (el) {
-          el.focus();
-          el.setSelectionRange(0, el.value.length);
-        }
-      }, 100);
-    }
-  }, [open]);
 
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
@@ -185,6 +162,8 @@ function OptionMenu({
         <div className={'absolute bottom-0 right-0 z-[-1] h-5 w-5'} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        onInteractOutside={commit}
+        onEscapeKeyDown={reset}
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -198,18 +177,19 @@ function OptionMenu({
               e.stopPropagation();
             }}
             className='w-full'
-            ref={inputRef}
+            ref={selectNameOnMount}
             value={value}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === 'Enter') {
-                updateName();
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                commit();
                 setEditing(false);
                 onOpenChange(false);
               }
             }}
             onBlur={() => {
-              updateName();
+              commit();
               setEditing(false);
             }}
             onFocus={() => {
@@ -235,10 +215,7 @@ function OptionMenu({
                         return;
                       }
 
-                      onUpdate(option.id, {
-                        ...option,
-                        color: color.value,
-                      });
+                      onUpdate(option.id, { color: color.value });
                     }}
                   />
                 </TooltipTrigger>

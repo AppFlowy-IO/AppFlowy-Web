@@ -8,7 +8,7 @@ import {
   LoginProviderId,
   LoginProviders,
 } from '@/application/types';
-import { getErrorDiagnostic } from '@/utils/errors';
+import { getErrorDiagnostic, isUnsupportedRouteError } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
@@ -28,6 +28,8 @@ export interface ServerInfo {
   enable_page_history: boolean;
   /** Batch permission reads preserve singleton repair and typed per-item errors. */
   enable_object_permission_batch?: boolean;
+  /** The server writes the meeting, code and equation AI instructions. Absent on older servers. */
+  enable_server_prompts?: boolean;
   /** Absent on legacy servers; transport pacing must not wait for unsupported ACKs. */
   supports_realtime_update_ack?: boolean;
   /** Both flags must be literal true before a compact atomic command is submitted. */
@@ -50,6 +52,8 @@ export interface ServerInfo {
    * Missing on existing servers, so new-format writes stay disabled.
    */
   enable_relative_date_comparisons?: boolean;
+  /** Whether the server colors the rows of views, and describes the settings for that. */
+  enable_conditional_colors?: boolean;
   ai_enabled?: boolean;
   /** Explicit opt-in for meeting transcription. Older servers omit it. */
   enable_meeting?: boolean;
@@ -211,6 +215,57 @@ export async function getServerInfo(signal?: AbortSignal): Promise<ServerInfo> {
     Log.warn('[Compatibility] Could not read the legacy server version:', error);
     return info;
   }
+}
+
+export interface SamlLoginProvider {
+  id: string;
+  label: string;
+}
+
+interface ManagedDomain {
+  providers: SamlLoginProvider[];
+  required_provider_id: string | null;
+}
+
+/**
+ * Discover sign-in routes for a domain, without sending the person's email.
+ * Older servers route SAML by domain alone. An actual lookup failure should
+ * stay visible instead of silently routing a user to a different provider.
+ */
+export async function getSamlLoginOptions(domain: string) {
+  let result: ManagedDomain;
+
+  try {
+    result = await executeAPIRequest<ManagedDomain>(
+      () =>
+        getAxios()?.get<APIResponse<ManagedDomain>>('/api/user/sso/managed-domain', {
+          params: { domain },
+          timeout: 8000,
+          skipTransportRetry: true,
+          skipSessionAuth: true,
+        }),
+      { suppressResponseDataLogging: true }
+    );
+  } catch (error) {
+    if (isUnsupportedRouteError(error)) return { providers: [], requiredProvider: undefined };
+    throw error;
+  }
+
+  if (
+    !Array.isArray(result?.providers) ||
+    result.providers.some((p) => !p?.id?.trim() || !p.label?.trim()) ||
+    new Set(result.providers.map((p) => p.id)).size !== result.providers.length
+  ) {
+    throw new Error('Invalid SAML provider list');
+  }
+
+  const requiredProvider = result.providers.find((p) => p.id === result.required_provider_id);
+
+  if (result.required_provider_id !== null && !requiredProvider) {
+    throw new Error('Required SAML provider missing');
+  }
+
+  return { providers: result.providers, requiredProvider };
 }
 
 interface AuthProvidersPayload {

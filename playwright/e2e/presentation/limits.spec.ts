@@ -23,26 +23,48 @@ test.beforeEach(async ({ page }) => {
   }));
 });
 
+test('additional instructions count Unicode characters and stop at 1,000 without losing text after the caret', async ({ page }) => {
+  await openFixture(page, 'remaining=12');
+  const field = page.getByRole('textbox', { name: 'Additional instructions', exact: true });
+
+  await expect(page.getByText('0 / 1,000 characters', { exact: true })).toBeVisible();
+  await expect(field).toHaveAccessibleDescription('0 / 1,000 characters');
+  await field.pressSequentially('End');
+  await expect(field).toHaveAccessibleDescription('3 / 1,000 characters');
+  // Home can scroll the page instead of moving the caret on macOS.
+  await field.evaluate((textarea: HTMLTextAreaElement) => textarea.setSelectionRange(0, 0));
+  await page.keyboard.insertText('🙂'.repeat(998));
+  await expect(field).toHaveValue('🙂'.repeat(997) + 'End');
+  await expect(field).toHaveAccessibleDescription('1,000 / 1,000 characters');
+  await field.press('a');
+  await expect(field).toHaveValue('🙂'.repeat(997) + 'End');
+  await field.press('Backspace');
+  await expect(field).toHaveValue('🙂'.repeat(996) + 'End');
+  await expect(field).toHaveAccessibleDescription('999 / 1,000 characters');
+  await expect(page.getByRole('button', { name: 'Generate presentation' })).toBeEnabled();
+});
+
 for (const theme of ['light', 'dark']) {
   for (const width of [390, 1280]) {
-    test(`${theme} ${width}px: a count above the allowance offers Upgrade, then Generate after choosing fewer slides`, async ({ page }, testInfo) => {
+    test(`${theme} ${width}px: zero allowance offers Upgrade and positive allowance enables generation`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       const errors: string[] = [];
 
       page.on('pageerror', (error) => errors.push(error.message));
-      await openFixture(page, `theme=${theme}&remaining=4`);
+      await openFixture(page, `theme=${theme}&remaining=0`);
       await expect(page.getByRole('button', { name: 'Upgrade workspace' })).toBeEnabled();
       await expect(page.getByRole('button', { name: 'Find saved presentation' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(0);
       await page.getByTestId('presentation-upgrade-prompt').scrollIntoViewIfNeeded();
-      await expect(page.getByTestId('presentation-upgrade-prompt')).toContainText('4 slides remaining');
+      await expect(page.getByTestId('presentation-upgrade-prompt')).toContainText('Slide limit reached');
       await page.screenshot({ path: testInfo.outputPath('slide-limit.png') });
       const action = await page.getByRole('button', { name: 'Upgrade workspace' }).boundingBox();
 
       expect(action).not.toBeNull();
       expect(action!.x).toBeGreaterThanOrEqual(0);
       expect(action!.x + action!.width).toBeLessThanOrEqual(width);
-      await page.getByRole('button', { name: '4', exact: true }).click();
+      await openFixture(page, `theme=${theme}&remaining=4`);
+      await expect(page.getByRole('heading', { name: 'Number of slides' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Generate presentation' })).toBeEnabled();
       await expect(page.getByTestId('presentation-upgrade-prompt')).toHaveCount(0);
       expect(errors).toEqual([]);
@@ -62,7 +84,6 @@ for (const theme of ['light', 'dark']) {
     test(`${theme} ${width}px: a notice's icon is centred on its first line${actionOnFirstLine ? ', beside its action' : ''}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await openFixture(page, `theme=${theme}&remaining=4&analysisError=${encodeURIComponent(message)}`);
-      await page.getByRole('button', { name: '4', exact: true }).click();
       await page.getByRole('button', { name: 'Generate presentation' }).click();
       const notice = page.locator('.ps-notice').filter({ hasText: message });
 

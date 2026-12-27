@@ -1413,7 +1413,8 @@
       "addFilter": "Filter hinzufügen",
       "cannotFindCreatableField": "Es wurde kein geeignetes Feld zum Filtern gefunden.",
       "conditon": "Bedingung",
-      "where": "Wo"
+      "where": "Wo",
+      "selectProperty": "Eigenschaft auswählen"
     },
     "textFilter": {
       "contains": "Enthält",
@@ -1481,6 +1482,12 @@
       "greaterThanOrEqualTo": "größer als oder gleich wie",
       "isEmpty": "leer",
       "isNotEmpty": "nicht leer"
+    },
+    "personFilter": {
+      "contains": "Enthält",
+      "doesNotContain": "Beinhaltet nicht",
+      "isEmpty": "Ist leer",
+      "isNotEmpty": "Ist nicht leer"
     },
     "field": {
       "label": "Eigenschaft",
@@ -1591,7 +1598,7 @@
       "action": "Aktion",
       "add": "Klicken, um unten hinzuzufügen",
       "drag": "Ziehen, um zu verschieben",
-      "deleteRowPrompt": "Bist du sicher, dass du diese Zeile löschen willst? Diese Aktion kann nicht rückgängig gemacht werden",
+      "deleteRowPrompt": "Bist du sicher, dass du diese Zeile löschen willst?",
       "deleteCardPrompt": "Bist du sicher, dass du diese Karte löschen willst? Diese Aktion kann nicht rückgängig gemacht werden",
       "dragAndClick": "Ziehen, um zu verschieben. Klicke, um das Menü zu öffnen",
       "insertRecordAbove": "Füge Datensatz oben ein",
@@ -1688,6 +1695,26 @@
       "sidePeek": "Seitliche Vorschau",
       "centerPeek": "Zentrierte Vorschau",
       "fullPage": "Ganze Seite"
+    },
+    "conditionalColor": {
+      "name": "Bedingte Farben",
+      "empty": "Färbe Zeilen ein, die eine Bedingung erfüllen, zum Beispiel überfällige Aufgaben.",
+      "order": "Wenn mehrere Regeln auf eine Zeile zutreffen, gilt die oberste.",
+      "rule": "Farbregel",
+      "chooseAValue": "Wert auswählen",
+      "matchOption": "Farbe der Option nutzen",
+      "matchFirstOption": "Farbe der ersten Option nutzen",
+      "applyTo": "Anwenden auf",
+      "entireRow": "Ganze Zeile",
+      "thisProperty": "Diese Eigenschaft",
+      "deletedProperty": "Gelöschte Eigenschaft",
+      "propertyDeleted": "Die Eigenschaft wurde gelöscht. Wähle eine andere aus.",
+      "propertyChanged": "Die Eigenschaft hat sich geändert. Wähle erneut eine Bedingung aus.",
+      "chooseAnotherProperty": "Die Eigenschaft hat sich geändert. Wähle eine andere aus.",
+      "needsNewerVersion": "Aktualisiere AppFlowy, um diese Regel zu nutzen.",
+      "onlyInTables": "Färbt nur eine Eigenschaft ein und wirkt daher nur in Tabellen.",
+      "dragToReorder": "Zum Neuanordnen ziehen oder {{key}}+Pfeiltaste drücken",
+      "movedTo": "Auf Position {{position}} von {{count}} verschoben"
     }
   },
   "document": {
@@ -2954,7 +2981,8 @@
     },
     "emptyValue": "Leer",
     "groups": {
-      "count": "{{count}} Gruppen",
+      "count_one": "{{count}} Gruppe",
+      "count_other": "{{count}} Gruppen",
       "hideAll": "Alle ausblenden",
       "hideGroup": "Gruppe ausblenden",
       "noGroups": "Keine Gruppen",
@@ -3305,6 +3333,9 @@
       "viewCount_one": "{{count}} Ansicht",
       "viewCount_other": "{{count}} Ansichten"
     }
+  },
+  "presentationErrors": {
+    "general": "Etwas ist schiefgelaufen. Lade die Seite neu und versuche es erneut."
   },
   "databaseSearch": {
     "clearSearch": "Suche löschen",

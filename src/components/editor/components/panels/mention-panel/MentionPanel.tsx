@@ -16,6 +16,7 @@ import { Editor as SlateEditor, Element as SlateElement, Transforms } from 'slat
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { APP_EVENTS } from '@/application/constants';
+import { variableMention } from '@/application/database-yjs/template/variables';
 import { mentionPersonName } from '@/application/mention-person-name';
 import { reportMentionPick } from '@/application/services/js-services/http/mention-pick-feedback';
 import type { MentionSessionSource } from '@/application/services/js-services/http/mention-presentation-metrics';
@@ -46,6 +47,13 @@ import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import { ReactComponent as WarningIcon } from '@/assets/icons/warning.svg';
 import { usePresentPersonIds } from '@/components/_shared/comment-mention/useCommentMentionPicker';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
+import {
+  matchingChoices,
+  TemplateMentionItems,
+  useTemplateChoices,
+  type TemplateChoice,
+} from '@/components/database/components/template/TemplateMentionItems';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -279,6 +287,7 @@ interface MentionShownSections {
 const NO_SHOWN_SECTIONS: MentionShownSections = { sections: NO_MENTION_SECTIONS, accessChangeGeneration: 0 };
 
 type MentionPanelOption =
+  | TemplateChoice
   | {
       kind: 'result';
       key: string;
@@ -817,6 +826,12 @@ export function MentionPanel({
     setSelectionState(next);
   }, []);
   const editor = useSlateStatic() as YjsEditor;
+  const isTemplate = useIsTemplateDocument(editor.sharedRoot?.doc);
+  const choices = useTemplateChoices();
+  const templateOptions = useMemo(
+    () => (open && activeTrigger === '@' && isTemplate ? matchingChoices(choices, searchText ?? '') : []),
+    [open, activeTrigger, isTemplate, choices, searchText]
+  );
   const [mentionSections, setMentionSections] = useState<MentionSearchSection[]>([]);
   // Set with the sections, unset while they show no answer: pick memory orders only the answer to
   // the search on screen, and a session report gives where a pick came from.
@@ -895,7 +910,7 @@ export function MentionPanel({
     [activePanel, hasSearchMentions, itemDetails, open, selectionMemorySwitch, suggestedSwitch, typeaheadV2]
   );
   // The first option is highlighted unless an arrow key holds the highlight (off by default).
-  const defaultHighlight = typeaheadV2 && typeaheadSettings.defaultHighlight;
+  const defaultHighlight = templateOptions.length > 0 || (typeaheadV2 && typeaheadSettings.defaultHighlight);
   // The picker's sections switch (MEN-WEB-12), off by default and read once per opening: every kind
   // in a section of its own, People collapsed to five results and each object section to four, and
   // a typed query offered to create a page. Off, databases fold into Pages, and People and Pages
@@ -905,9 +920,12 @@ export function MentionPanel({
   // The query an arrow key took the highlight at: it stays on its item until the next keystroke.
   const selectionLockRef = useRef<string | undefined>(undefined);
   const hasMentionSearchQuery = Boolean(searchText?.trim());
-  const triggerMentionInclude = activePanel === PanelType.PageReference
-    ? PAGE_REFERENCE_INCLUDE
-    : enableReminderMentions === false ? MENTION_INCLUDE_WITHOUT_REMINDERS : DEFAULT_MENTION_INCLUDE;
+  const triggerMentionInclude =
+    activePanel === PanelType.PageReference
+      ? PAGE_REFERENCE_INCLUDE
+      : enableReminderMentions === false
+      ? MENTION_INCLUDE_WITHOUT_REMINDERS
+      : DEFAULT_MENTION_INCLUDE;
   // The host's kinds as one value, so that a list a host builds on every render changes nothing.
   const hostIncludeKey = include?.join(',');
   const mentionInclude = useMemo(() => {
@@ -1922,7 +1940,7 @@ export function MentionPanel({
 
     let cancelled = false;
 
-    setSelection(null);
+    if (!isTemplate) setSelection(null);
     setSearchStatus('loading');
     setRetrying(false);
 
@@ -1944,7 +1962,7 @@ export function MentionPanel({
     return () => {
       cancelled = true;
     };
-  }, [loadViews, retryNonce, setSelection, useLocalMentionFallback]);
+  }, [loadViews, retryNonce, setSelection, isTemplate, useLocalMentionFallback]);
 
   useEffect(() => {
     if (useLocalMentionFallback) return;
@@ -1953,10 +1971,8 @@ export function MentionPanel({
   }, [useLocalMentionFallback]);
 
   useEffect(() => {
-    if (!useLocalMentionFallback) return;
-
-    setSelection(null);
-  }, [searchText, setSelection, useLocalMentionFallback]);
+    if (useLocalMentionFallback && !templateOptions.length) setSelection(null);
+  }, [searchText, setSelection, templateOptions.length, useLocalMentionFallback]);
 
   // A bare `@` shows no database row, except one Cloud suggests (MEN-X-10): it moved the row out of
   // its section, so leaving it out would hide it.
@@ -1994,7 +2010,7 @@ export function MentionPanel({
       resultsBySection.set(result.sectionIndex, results);
     });
 
-    const options: MentionPanelOption[] = [];
+    const options: MentionPanelOption[] = [...templateOptions];
     const sectionOccurrences = new Map<MentionSearchSectionKind, number>();
     const sections = pickerMentionSections
       .map<MentionPanelResultSection | null>((section, sectionIndex) => {
@@ -2079,7 +2095,15 @@ export function MentionPanel({
       createPageOptions: createOptions,
       resultRanks: ranks,
     };
-  }, [canCreatePage, expandedSections, pickerMentionSections, rawMentionSearchResults, sectionLayout, showRetryOption]);
+  }, [
+    canCreatePage,
+    expandedSections,
+    pickerMentionSections,
+    rawMentionSearchResults,
+    sectionLayout,
+    showRetryOption,
+    templateOptions,
+  ]);
   const { mentionOptionByKey, mentionOptionIndexByKey } = useMemo(
     () => ({
       mentionOptionByKey: new Map(mentionPanelOptions.map((option) => [option.key, option])),
@@ -2108,7 +2132,7 @@ export function MentionPanel({
     if (current?.key === MENTION_RETRY_OPTION_KEY && !mentionOptionByKey.has(current.key)) {
       next = null;
     } else if (defaultHighlight && selectionLockRef.current === undefined) {
-      const first = mentionPanelOptions.find((option) => option.kind === 'result');
+      const first = mentionPanelOptions.find((option) => option.kind === 'template' || option.kind === 'result');
 
       next = first && first.key === current?.key ? current : first ? mentionOptionSelection(first) : null;
     } else {
@@ -2130,6 +2154,7 @@ export function MentionPanel({
   const awaitsTypedAnswer = Boolean(mentionV2View?.provisional) && !mentionSearchScheduler?.keepsLocal(searchText ?? '');
   // Only an answer that came back complete can say that nothing matched.
   const showNoResult =
+    !templateOptions.length &&
     searchStatus === 'ok' &&
     rawMentionSearchResults.length === 0 &&
     !awaitsTypedAnswer &&
@@ -2360,7 +2385,9 @@ export function MentionPanel({
           const current = selectionRef.current;
           const option = current ? mentionOptionByKey.get(current.key) : undefined;
 
-          if (option?.kind === 'result') {
+          if (option?.kind === 'template') {
+            handleAddMention(variableMention(option.key));
+          } else if (option?.kind === 'result') {
             handleSelectedSearchResult(option.result);
           } else if (option?.kind === 'moreResults') {
             expandMoreResults(option);
@@ -2411,6 +2438,7 @@ export function MentionPanel({
     [
       closePanel,
       expandMoreResults,
+      handleAddMention,
       handleAddPage,
       handleSelectedSearchResult,
       mentionOptionByKey,
@@ -2489,8 +2517,13 @@ export function MentionPanel({
         aria-busy={showMentionSearchLoadingState}
       >
         {showMentionSearchProgress && <MentionPanelProgressBar />}
-        {hasMentionPanelSource && (
+        {(hasMentionPanelSource || templateOptions.length > 0) && (
           <div data-option-category={MentionTag.Result} className={'flex flex-col'}>
+            <TemplateMentionItems
+              choices={templateOptions}
+              selected={selectedOptionKey}
+              onSelect={(token) => handleAddMention(variableMention(token))}
+            />
             {showMentionSearchLoadingState ? (
               <MentionPanelLoadingState />
             ) : (

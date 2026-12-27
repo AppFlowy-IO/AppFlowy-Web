@@ -1,6 +1,6 @@
 /* Desktop references: RowPeekPanelHeader, RowBanner, RowPropertyList and
-   DatabasePluginWidgetBuilderSize.peekPanel. Scope these metrics to peeks;
-   full row pages and templates retain their existing layout. The #body scope
+   DatabasePluginWidgetBuilderSize.peekPanel. The template editor shares
+   the row title typography only. Other metrics stay in peeks. The #body scope
    matches Tailwind's important selector so these metrics override utilities. */
 @keyframes database-side-peek-enter {
   from {
@@ -23,6 +23,14 @@
 #body .row-peek[data-peek-mode='side'] {
   --row-page-inset: 40px;
   box-shadow: inset 1px 0 var(--border-primary);
+}
+
+/* HoverControls extends 64px left of the block. Leave space for both buttons
+   inside the scrollable panel, clear of the resize handle. */
+@media (hover: hover) and (min-width: 640px) {
+  #body .row-peek[data-peek-mode='side'] .row-document-editable {
+    padding-left: max(0px, calc(64px - var(--row-page-inset)));
+  }
 }
 
 #body .row-peek[data-peek-mode='center'] .row-peek-header {
@@ -127,7 +135,8 @@
   background: var(--fill-theme-thick);
 }
 
-#body .row-peek .row-page-title {
+#body .row-peek .row-page-title,
+#body .row-page-title.row-template-title {
   font-size: 28px;
   font-weight: 600;
   line-height: 40px;

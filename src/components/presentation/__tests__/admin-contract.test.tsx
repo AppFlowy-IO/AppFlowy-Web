@@ -113,3 +113,17 @@ test('switching components keeps the text of the selected immutable version with
   expect((input as HTMLTextAreaElement).value).toBe('Saved first component');
   expect(JSON.stringify(bundle)).toBe(original);
 });
+
+test('a failed maintainer action names the reason code beside the general sentence', async () => {
+  const bundle = { version: 'bundle-v1', components: { first: { version: 'first-v1', text: 'First', checksum: 'checksum' } } };
+
+  (presentationRequest as jest.Mock).mockImplementation(async (request) => {
+    if (request.url === '/api/admin/presentation/prompts') return { active: null, bundle };
+    if (request.method === 'PUT') throw new PresentationAPIError('Something went wrong.', 'PROMPT_METADATA_TOO_LARGE', 400);
+    return [];
+  });
+  render(<PromptAdministration workspaceId='workspace' />);
+  await screen.findByLabelText('Exact component text');
+  fireEvent.click(screen.getByRole('button', { name: 'Save new component version' }));
+  expect(await screen.findByText('Something went wrong. (PROMPT_METADATA_TOO_LARGE)')).toBeTruthy();
+});

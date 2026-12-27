@@ -39,10 +39,6 @@ on:
         description: Caller correlation ID for the Desktop CI check
         required: false
 
-  # Nightly dashboard coverage over the seeded large database.
-  schedule:
-    - cron: '0 3 * * *'
-
 run-name: ${{ inputs.correlation_id || github.workflow }}
 
 env:
@@ -59,7 +55,7 @@ env:
   PNPM_VERSION: '10.9.0'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || inputs.correlation_id || github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.correlation_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -80,6 +76,16 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # Playwright runs apt-get update. A 403 from the runner's Microsoft feed
+      # can block every browser install even though all dependencies come from Ubuntu.
+      - &prepare-browser-apt
+        name: Exclude the unused Microsoft package feed
+        run: |
+          for source in /etc/apt/sources.list.d/microsoft-prod.{list,sources}; do
+            if [[ -f "$source" ]] && grep -Fq 'packages.microsoft.com/ubuntu/' "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test callout editing and appearance
@@ -108,6 +114,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test code-block editing and appearance
@@ -117,6 +124,35 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: code-block-browser-results
+          path: test-results/
+          retention-days: 7
+
+  block-link:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Copy link to block (light and dark)'
+    runs-on: ubuntu-24.04
+    # Block links and simple tables share the clipboard. A single worker
+    # takes about 15 minutes per theme, plus setup and trace uploads.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test block-link editing and appearance
+        run: pnpm test:e2e:block-link
+      - name: Upload block-link screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: block-link-browser-results
           path: test-results/
           retention-days: 7
 
@@ -136,6 +172,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test pdf editing and appearance
@@ -164,6 +201,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test image editing and appearance
@@ -192,6 +230,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test video playback and editing
@@ -220,6 +259,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test audio playback, editing and appearance
@@ -236,8 +276,8 @@ jobs:
     if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Bookmark blocks (light and dark)'
     runs-on: ubuntu-24.04
-    # Includes Chromium/system dependencies, two theme suites, and artifacts.
-    timeout-minutes: 25
+    # Both themes can take over 25 minutes on hosted runners, before artifact upload.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -248,6 +288,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test bookmark editing and appearance
@@ -276,6 +317,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test Google Drive editing and appearance
@@ -289,10 +331,11 @@ jobs:
           retention-days: 7
 
   connections:
-    if: github.event.pull_request.draft != true && github.event_name != 'schedule' && !inputs.interop_only
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Connections (Chromium, Firefox, WebKit)'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # One worker runs all three browsers after installation and type checking.
+    timeout-minutes: 45
     # Match the browser binaries to the Playwright version in pnpm-lock.yaml.
     container:
       image: mcr.microsoft.com/playwright:v1.58.2-noble
@@ -417,7 +460,7 @@ jobs:
     name: 'Search overviews (three workspace members)'
     needs: build
     if: >-
-      !inputs.interop_only && github.event_name != 'schedule' &&
+      !inputs.interop_only &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -442,6 +485,7 @@ jobs:
         with:
           version: ${{ env.PNPM_VERSION }}
       - run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - run: pnpm exec playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y redis-tools postgresql-client unzip
       - name: Log in to Docker Hub
@@ -502,7 +546,7 @@ jobs:
   test:
     # Fork PRs cannot access the Docker Hub, private Cloud repository, or AI
     # credentials. Keep the standalone browser jobs above running for forks.
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -733,6 +777,7 @@ jobs:
             docker image inspect --format 'id={{.Id}} version={{ index .Config.Labels "org.opencontainers.image.version" }} revision={{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image"
           done
 
+      - *prepare-browser-apt
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
@@ -1030,11 +1075,9 @@ jobs:
               -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" down || true
           fi
 
-  # The @large-database dashboard scenarios (dashboard-loading, dashboard-large-source):
-  # seeding the employees database takes minutes, so they run nightly and on demand.
+  # Seeding the employees database takes minutes, so run these scenarios on demand.
   dashboard-large-database:
-    name: 'dashboard-large-database (nightly)'
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.interop_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.interop_only
     runs-on: ubuntu-24.04
     needs: build
     timeout-minutes: 240
@@ -1138,6 +1181,7 @@ jobs:
             fi
           done
 
+      - *prepare-browser-apt
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4

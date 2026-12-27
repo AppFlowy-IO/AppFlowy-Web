@@ -1,44 +1,24 @@
-import { Dialog } from '@mui/material';
-import { ChevronDown, LoaderCircle } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type PointerEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
-import * as Y from 'yjs';
 
-import { assertAtomicCreationAvailable, captureAtomicCreationOwner } from '@/application/atomic-creation';
-import {
-  DatabaseContext,
-  useCreateRow,
-  useDatabase,
-  useDatabaseContext,
-  useDatabaseView,
-  useDocGuid,
-  useReadOnly,
-} from '@/application/database-yjs';
+import { captureAtomicCreationOwner } from '@/application/atomic-creation';
+import { useDatabase, useDatabaseContext, useDatabaseView } from '@/application/database-yjs';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch';
-import { getRowKey } from '@/application/database-yjs/row_meta';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import {
   DatabaseRowTemplate,
-  initializeTemplateSourceRow,
   mergeTemplateViewDecorations,
   templateDecorationsNeedResolution,
-  templateCoverToViewCover,
-  updateTemplateFromSourceRow,
 } from '@/application/database-yjs/template';
-import {
-  decodeTemplateDocumentSnapshot,
-  encodeTemplateDocument,
-  readTemplateDocumentEmptiness,
-} from '@/application/database-yjs/template/document';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
+import { duplicateTemplateArchive } from '@/application/database-yjs/template/duplicate';
 import { useDatabaseRowTemplates } from '@/application/database-yjs/template/hooks';
-import { materializeTemplateSource } from '@/application/database-yjs/template/materialize';
+import { freezeTemplate, TemplateScope } from '@/application/database-yjs/template/schedule';
 import { getCachedProviderDoc } from '@/application/db';
-import { getRowDocumentSourceFromView, rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
-import { ensureAtomicTemplateDocument } from '@/application/row-document/template-document';
+import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
-import { ViewIconType, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as CheckCircleFilledIcon } from '@/assets/icons/database-template/check-circle-filled.svg';
 import { ReactComponent as CheckCircleOutlinedIcon } from '@/assets/icons/database-template/check-circle-outlined.svg';
@@ -49,12 +29,21 @@ import { ReactComponent as DuplicateIcon } from '@/assets/icons/database-templat
 import { ReactComponent as EditIcon } from '@/assets/icons/database-template/edit.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
-import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
-import { DatabaseRowProperties, RowSubDocument } from '@/components/database/components/database-row';
+import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
+import { notify } from '@/components/_shared/notify';
 import DragItem from '@/components/database/components/drag-and-drop/DragItem';
 import { DragContext, useDragContextValue } from '@/components/database/components/drag-and-drop/useDragContext';
-import DatabaseRowHeader from '@/components/database/components/header/DatabaseRowHeader';
-import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,162 +55,30 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Progress } from '@/components/ui/progress';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
-type EditingTemplate = {
-  templateId: string;
-  rowId: string;
-  rowDoc: YDoc;
-};
+import { useDatabaseTemplateEditor } from './DatabaseTemplateEditor';
+import { rowFocus, templateDialogAction, TemplateLabel } from './TemplateChoices';
+import { TemplateRepeatDialog } from './TemplateRepeatDialog';
 
-const TEMPLATE_EDITOR_PAPER_PROPS = {
-  className:
-    'block h-[70vh] max-h-[calc(100vh-48px)] w-[70vw] min-w-[320px] !max-w-[calc(100vw-80px)] overflow-hidden overscroll-contain !rounded-[16px] bg-surface-primary p-0',
-} as const;
+// Opening a submenu over a stationary pointer fires pointerleave on the
+// covered item. Radix would focus the parent menu and close the submenu.
+function keepSubmenuFocus(event: PointerEvent<HTMLElement>) {
+  const target = event.relatedTarget;
 
-function DatabaseTemplateEditor({
-  editing,
-  template,
-  databaseName,
-  onClose,
-  onSave,
-}: {
-  editing: EditingTemplate;
-  template: DatabaseRowTemplate;
-  databaseName: string;
-  onClose: (template: DatabaseRowTemplate) => void;
-  onSave: (template: DatabaseRowTemplate) => DatabaseRowTemplate;
-}) {
-  const { t } = useTranslation();
-  const parentContext = useDatabaseContext();
-  const database = useDatabase();
-  const saveTimer = useRef<number>();
-  const hasPendingSave = useRef(false);
-  const pendingDocumentMetaFlushRef = useRef<(() => void) | null>(null);
-  const templateRef = useRef(template);
-  const onSaveRef = useRef(onSave);
+  if (target instanceof Element && target.closest('[data-slot="dropdown-menu-sub-content"]')) {
+    event.preventDefault();
+  }
+}
 
-  useLayoutEffect(() => {
-    templateRef.current = template;
-    onSaveRef.current = onSave;
-  }, [onSave, template]);
-
-  const save = useCallback(() => {
-    window.clearTimeout(saveTimer.current);
-    saveTimer.current = undefined;
-    hasPendingSave.current = false;
-    const template = templateRef.current;
-    const updated = updateTemplateFromSourceRow(template, editing.rowDoc, database);
-    const document = getCachedRowSubDoc(template.docViewId) ?? getCachedProviderDoc(template.docViewId);
-    const isDocumentEmpty = document ? readTemplateDocumentEmptiness(document) : undefined;
-    const savedTemplate = onSaveRef.current(isDocumentEmpty === undefined ? updated : { ...updated, isDocumentEmpty });
-
-    templateRef.current = savedTemplate;
-    return savedTemplate;
-  }, [database, editing.rowDoc]);
-
-  const flushPendingSave = useCallback(() => {
-    return hasPendingSave.current ? save() : templateRef.current;
-  }, [save]);
-
-  const flushPendingTemplateChanges = useCallback(() => {
-    // The document editor derives IsDocumentEmpty asynchronously from Slate.
-    // Flush that child state before taking the final row/template snapshot.
-    pendingDocumentMetaFlushRef.current?.();
-    return flushPendingSave();
-  }, [flushPendingSave]);
-
-  const registerPendingDocumentMetaFlush = useCallback((flush: (() => void) | null) => {
-    pendingDocumentMetaFlushRef.current = flush;
-  }, []);
-
-  const close = useCallback(() => {
-    const savedTemplate = flushPendingTemplateChanges();
-
-    onClose(savedTemplate);
-  }, [flushPendingTemplateChanges, onClose]);
-
-  useEffect(() => {
-    const root = editing.rowDoc.getMap(YjsEditorKey.data_section);
-    const row = root.get(YjsEditorKey.database_row) as Y.Map<unknown> | undefined;
-    const meta = root.get(YjsEditorKey.meta) as Y.Map<unknown> | undefined;
-
-    if (!row || !meta) return;
-
-    const onChange = () => {
-      window.clearTimeout(saveTimer.current);
-      hasPendingSave.current = true;
-      saveTimer.current = window.setTimeout(save, 250);
-    };
-
-    row.observeDeep(onChange);
-    meta.observe(onChange);
-    return () => {
-      pendingDocumentMetaFlushRef.current?.();
-      row.unobserveDeep(onChange);
-      meta.unobserve(onChange);
-      flushPendingSave();
-    };
-  }, [editing.rowDoc, flushPendingSave, save]);
-
-  const editorContext = useMemo(
-    () => ({
-      ...parentContext,
-      isDatabaseRowPage: false,
-      templateEditingRowId: editing.rowId,
-      rowMap: { ...(parentContext.rowMap ?? {}), [editing.rowId]: editing.rowDoc },
-      ensureRow: (rowId: string) =>
-        rowId === editing.rowId ? Promise.resolve(editing.rowDoc) : parentContext.ensureRow?.(rowId),
-    }),
-    [editing.rowDoc, editing.rowId, parentContext]
-  );
-
+function DefaultCaption({ children }: { children: string }) {
   return (
-    <Dialog
-      open
-      maxWidth={false}
-      onClose={close}
-      aria-labelledby='database-template-editor-title'
-      aria-describedby='database-template-editor-description'
-      PaperProps={TEMPLATE_EDITOR_PAPER_PROPS}
-    >
-      <div className='h-full w-full' data-testid='database-template-editor'>
-        <div id='database-template-editor-title' className='sr-only'>
-          Edit database template
-        </div>
-        <div id='database-template-editor-description' className='sr-only'>
-          Changes to this page and its properties are used when the template creates a new row.
-        </div>
-        <DatabaseContext.Provider value={editorContext}>
-          <div className='appflowy-scroll-container h-full w-full overflow-y-auto pb-10'>
-            <div
-              className='border-b border-[#F5A623]/40 bg-[#F5A623]/20 px-3 py-4 text-sm font-normal text-text-primary'
-              data-testid='database-template-editor-banner'
-            >
-              {t('grid.rowTemplate.editingTemplateIn', {
-                databaseName,
-                defaultValue: `You're editing a template in ${databaseName}`,
-              })}
-            </div>
-            <div className='mt-6'>
-              <DatabaseRowHeader rowId={editing.rowId} templateStyle />
-            </div>
-            <div className='mt-4 pl-10 pr-[60px] max-sm:px-6'>
-              <DatabaseRowProperties rowId={editing.rowId} templateStyle />
-            </div>
-            <div className='mx-[60px] mt-5 border-t border-border-primary max-sm:mx-6' />
-            <div className='mt-2 h-[clamp(260px,45vh,520px)]'>
-              <RowSubDocument
-                rowId={editing.rowId}
-                contentPadding='template'
-                onRegisterPendingMetaFlush={registerPendingDocumentMetaFlush}
-              />
-            </div>
-          </div>
-        </DatabaseContext.Provider>
-      </div>
-    </Dialog>
+    <span className='max-w-full text-xs font-normal text-text-action'>
+      <TemplateLabel>{children}</TemplateLabel>
+    </span>
   );
 }
 
@@ -233,9 +90,11 @@ function DatabaseTemplateEditor({
 export type DatabaseTemplateButtonVariant = 'default' | 'compact' | 'icon';
 
 export function DatabaseTemplateButton({
+  databaseName,
   variant: variantProp,
   compact = false,
 }: {
+  databaseName?: string;
   variant?: DatabaseTemplateButtonVariant;
   /** Alias of `variant='compact'`. */
   compact?: boolean;
@@ -244,56 +103,26 @@ export function DatabaseTemplateButton({
   const small = variant !== 'default';
   const iconVariant = variant === 'icon';
   const { t } = useTranslation();
-  const readOnly = useReadOnly();
   const database = useDatabase();
   const currentView = useDatabaseView();
-  const {
-    activeViewId,
-    createRowDocument,
-    duplicateRowDocument,
-    loadRowDocument,
-    loadViewMeta,
-    updatePage,
-    workspaceId,
-    databaseDoc,
-    checkIfRowDocumentExists,
-  } = useDatabaseContext();
-  const writableRef = useRef(!readOnly);
-  const mountedRef = useRef(true);
-  const sourceRef = useRef({ workspaceId, databaseDoc, activeViewId });
-
-  writableRef.current = !readOnly;
-  sourceRef.current = { workspaceId, databaseDoc, activeViewId };
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  const assertWritable = useCallback(() => {
-    if (
-      !mountedRef.current ||
-      !writableRef.current ||
-      sourceRef.current.workspaceId !== workspaceId ||
-      sourceRef.current.databaseDoc !== databaseDoc ||
-      sourceRef.current.activeViewId !== activeViewId
-    )
-      throw new Error('The template is no longer writable.');
-  }, [workspaceId, databaseDoc, activeViewId]);
-  const createRow = useCreateRow();
-  const guid = useDocGuid();
+  const { activeViewId, loadRowDocument, loadViewMeta, workspaceId, databaseDoc } = useDatabaseContext();
+  const viewName = databaseName?.trim() || String(currentView?.get(YjsDatabaseKey.name) || 'this view');
+  const { assertWritable, readOnly, createTemplate, insertTemplate, openTemplate, editor } =
+    useDatabaseTemplateEditor(viewName);
+  const linkedPreview = templatePreview(databaseDoc)?.linked;
   const createNewRow = useNewRowDispatch();
+  const [repeatId, setRepeatId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [editing, setEditing] = useState<EditingTemplate | null>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
   const [pendingDelete, setPendingDelete] = useState<DatabaseRowTemplate | null>(null);
-  const { templates, defaultTemplateId, store } = useDatabaseRowTemplates(
-    menuOpen || editing !== null || pendingDelete !== null
+  const { templates, databaseDefaultId, viewDefaultId, store } = useDatabaseRowTemplates(
+    menuOpen || editor !== null || pendingDelete !== null || repeatId !== null,
+    activeViewId
   );
   const [templateListElement, setTemplateListElement] = useState<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const databaseId = database.get(YjsDatabaseKey.id);
-  const viewName = String(currentView?.get(YjsDatabaseKey.name) || 'this view');
+
   const templateDragData = useMemo(() => templates.map((template) => ({ id: template.templateId })), [templates]);
   const reorderTemplates = useCallback(
     ({
@@ -328,42 +157,12 @@ export function DatabaseTemplateButton({
       await action();
     } catch (error) {
       Log.error('[DatabaseTemplateButton] action failed', { fallbackMessage, error });
-      toast.error(getErrorMessage(error));
+      notify.error(getErrorMessage(error));
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }, []);
-
-  const registerSource = useCallback(
-    async (templateId: string) => {
-      await createRowDocument?.(rowDocumentIdFromRowId(templateId), {
-        database_id: databaseId,
-        database_view_id: activeViewId,
-        row_id: templateId,
-      });
-    },
-    [activeViewId, createRowDocument, databaseId]
-  );
-
-  const ensureTemplateRow = useCallback(
-    async (template: DatabaseRowTemplate, assertCurrent = assertWritable, rowId = template.templateId) => {
-      assertCurrent();
-      if (!createRow) throw new Error('No createRow function');
-
-      const rowDoc = await createRow(getRowKey(guid, rowId));
-
-      assertCurrent();
-      const root = rowDoc.getMap(YjsEditorKey.data_section);
-
-      if (!root.has(YjsEditorKey.database_row)) {
-        initializeTemplateSourceRow(rowDoc, database, { ...template, templateId: rowId });
-      }
-
-      return rowDoc;
-    },
-    [createRow, database, guid, assertWritable]
-  );
 
   const loadTemplateDocument = useCallback(
     async (template: DatabaseRowTemplate) => {
@@ -377,332 +176,89 @@ export function DatabaseTemplateButton({
     [loadRowDocument]
   );
 
-  const templateSourceRowId = useCallback(
-    async (template: DatabaseRowTemplate) => {
-      if (
-        !template.docViewId ||
-        template.docViewId === rowDocumentIdFromRowId(template.templateId) ||
-        template.documentData?.length ||
-        template.embeddedDatabases.length ||
-        !loadViewMeta
-      ) return template.templateId;
-
-      const source = getRowDocumentSourceFromView(await loadViewMeta(template.docViewId));
-
-      // The server's document-source metadata owns this identity. Template registry IDs remain
-      // stable when an archived Desktop edit needs a new hidden Web backing document.
-      if (source && source.database_id === databaseId && rowDocumentIdFromRowId(source.row_id) === template.docViewId) {
-        return source.row_id;
-      }
-
-      return template.templateId;
-    },
-    [databaseId, loadViewMeta]
+  const scope = useMemo<TemplateScope>(
+    () => ({
+      workspaceId,
+      database,
+      databaseDoc,
+      viewId: activeViewId,
+      assertCurrent: assertWritable,
+      load: loadTemplateDocument,
+    }),
+    [workspaceId, database, databaseDoc, activeViewId, assertWritable, loadTemplateDocument]
   );
 
-  const migrateSnapshotBackedTemplate = useCallback(
-    async (template: DatabaseRowTemplate, assertCurrent = assertWritable) => {
-      const sourceRowId = await templateSourceRowId(template);
-      const hasPersistedSnapshot = (template.documentData?.length ?? 0) > 0 || template.embeddedDatabases.length > 0;
+  const prepareArchive = useCallback(
+    async (template: DatabaseRowTemplate) => {
+      let source = template;
 
-      assertCurrent();
-      if (template.docViewId === rowDocumentIdFromRowId(sourceRowId) && !hasPersistedSnapshot) {
-        // The row-document editor creates the orphan view when it mounts. The
-        // server source only has to be registered synchronously immediately
-        // before a duplication request.
-        return { template, rowId: sourceRowId, rowDoc: await ensureTemplateRow(template, assertCurrent, sourceRowId) };
+      if (!template.documentData?.length) {
+        if (!template.isDocumentEmpty)
+          source = await freezeTemplate(scope, template, new AbortController().signal, false);
+        if (templateDecorationsNeedResolution(source) && source.docViewId && loadViewMeta) {
+          const meta = await loadViewMeta(source.docViewId);
+
+          if (meta) source = mergeTemplateViewDecorations(source, meta);
+        }
       }
 
-      const snapshot = decodeTemplateDocumentSnapshot(template.documentData);
-      const sourceTemplate = snapshot ? { ...template, isDocumentEmpty: snapshot.isDocumentEmpty } : template;
-      // A previous Web editor may already own the old destination. Deep-copy into a fresh
-      // hidden source, and switch the registry pointer only after the copy succeeds.
-      const targetRowId = uuidv4();
-      const targetDocumentId = rowDocumentIdFromRowId(targetRowId);
-      const publish = (targetRowDoc: YDoc) => {
-        assertCurrent();
-        const migrated = store.upsert({
-          ...updateTemplateFromSourceRow(template, targetRowDoc, database),
-          docViewId: targetDocumentId,
-          documentData: undefined,
-          embeddedDatabases: [],
-        });
-
-        return { template: migrated, rowId: targetRowId, rowDoc: targetRowDoc };
-      };
-
-      if (sourceTemplate.isDocumentEmpty) {
-        return publish(await ensureTemplateRow(sourceTemplate, assertCurrent, targetRowId));
-      }
-
-      const sourceDocument = snapshot ? null : await loadTemplateDocument(sourceTemplate);
-      const encodedState =
-        snapshot?.encodedState ?? (sourceDocument ? encodeTemplateDocument(sourceDocument) : undefined);
-
-      if (!encodedState) {
-        throw new Error('Template document is unavailable for live editing');
-      }
-
-      if (sourceTemplate.embeddedDatabases.length) {
-        const rowDoc = await materializeTemplateSource({
-          workspaceId, databaseDoc, database, sourceViewId: activeViewId,
-          guid, rowId: targetRowId, template: sourceTemplate, encodedState, assertCurrent,
-          registerRow: () => ensureTemplateRow(sourceTemplate, assertCurrent, targetRowId),
-        });
-
-        return publish(rowDoc);
-      }
-
-      if (!duplicateRowDocument) throw new Error('Template document duplication is unavailable');
-      const targetRowDoc = await ensureTemplateRow(sourceTemplate, assertCurrent, targetRowId);
-
-      initializeTemplateSourceRow(targetRowDoc, database, { ...sourceTemplate, templateId: targetRowId });
-      const stagingId = uuidv4();
-      const stagingTemplate: DatabaseRowTemplate = {
-        ...sourceTemplate,
-        templateId: stagingId,
-        name: '',
-        docViewId: rowDocumentIdFromRowId(stagingId),
-      };
-      const stagingRowDoc = await ensureTemplateRow(stagingTemplate, assertCurrent);
-
-      assertCurrent();
-      initializeTemplateSourceRow(stagingRowDoc, database, stagingTemplate);
-      // Text-only legacy snapshots use a temporary live source for the duplication API.
-      store.upsertTransientMigrationSource(stagingTemplate);
-      try {
-        await duplicateRowDocument(databaseId, stagingId, targetRowId, encodedState, () =>
-          registerSource(stagingId)
-        );
-      } finally {
-        store.deleteTransientMigrationSource(stagingId);
-      }
-
-      return publish(targetRowDoc);
+      assertWritable();
+      return source;
     },
-    [activeViewId, assertWritable, database, databaseDoc, databaseId, duplicateRowDocument, ensureTemplateRow, guid, loadTemplateDocument, registerSource, store, templateSourceRowId, workspaceId]
+    [assertWritable, scope, loadViewMeta]
   );
 
   const editTemplate = useCallback(
     async (template: DatabaseRowTemplate) => {
       const owner = captureAtomicCreationOwner(workspaceId, assertWritable);
-      let editableTemplate = template;
-
-      if (templateDecorationsNeedResolution(template) && template.docViewId && loadViewMeta) {
-        try {
-          editableTemplate = mergeTemplateViewDecorations(template, await loadViewMeta(template.docViewId));
-        } catch (error) {
-          Log.warn('[DatabaseTemplateButton] failed to resolve template view decorations', {
-            templateId: template.templateId,
-            error,
-          });
-        }
-      }
+      const source = await prepareArchive(template);
 
       owner.assertCurrent();
-      const { template: migrated, rowDoc, rowId } = await migrateSnapshotBackedTemplate(editableTemplate, owner.assertCurrent);
-
-      owner.assertCurrent();
-      if (migrated !== template && (migrated.icon !== template.icon || migrated.cover !== template.cover)) {
-        store.upsert(migrated);
-      }
-
-      if (!checkIfRowDocumentExists) throw new Error('Template document creation is unavailable.');
-      await ensureAtomicTemplateDocument({
-        workspaceId,
-        documentId: migrated.docViewId,
-        databaseDoc,
-        rowDoc,
-        name: '',
-        source: { database_id: databaseId, database_view_id: activeViewId, row_id: rowId },
-        assertWritable: owner.assertCurrent,
-        exists: checkIfRowDocumentExists,
-      });
-      owner.assertCurrent();
-      setEditing({ templateId: template.templateId, rowId, rowDoc });
+      openTemplate(source, template);
     },
-    [
-      loadViewMeta,
-      migrateSnapshotBackedTemplate,
-      store,
-      workspaceId,
-      databaseDoc,
-      databaseId,
-      activeViewId,
-      assertWritable,
-      checkIfRowDocumentExists,
-    ]
-  );
-
-  const createTemplate = useCallback(async () => {
-    assertAtomicCreationAvailable(captureAtomicCreationOwner(workspaceId, assertWritable));
-    const templateId = uuidv4();
-    const now = Date.now();
-    const primaryFieldId = getPrimaryFieldId(database);
-    const template = store.upsert({
-      templateId,
-      name: t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' }),
-      docViewId: rowDocumentIdFromRowId(templateId),
-      isDocumentEmpty: true,
-      embeddedDatabases: [],
-      icon: '',
-      cover: '',
-      defaultCells: primaryFieldId
-        ? {
-            [primaryFieldId]: {
-              type: 'text',
-              value: t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' }),
-            },
-          }
-        : {},
-      createdAtMs: now,
-      updatedAtMs: now,
-    });
-
-    await editTemplate(template);
-  }, [database, editTemplate, store, t, workspaceId, assertWritable]);
-
-  const syncTemplateViewMetadata = useCallback(
-    async (template: DatabaseRowTemplate) => {
-      try {
-        const existingView = await loadViewMeta?.(template.docViewId).catch(() => null);
-
-        await updatePage?.(template.docViewId, {
-          name: template.name,
-          icon: { ty: ViewIconType.Emoji, value: template.icon ?? '' },
-          extra: {
-            ...(existingView?.extra ?? {}),
-            cover: templateCoverToViewCover(template.cover),
-            database_row_template: true,
-            database_view_id: activeViewId,
-            template_id: template.templateId,
-          },
-        });
-      } catch (error) {
-        Log.warn('[DatabaseTemplateButton] failed to sync template view metadata', {
-          templateId: template.templateId,
-          error,
-        });
-      }
-    },
-    [activeViewId, loadViewMeta, updatePage]
+    [workspaceId, assertWritable, prepareArchive, openTemplate]
   );
 
   const duplicateTemplate = useCallback(
     async (source: DatabaseRowTemplate) => {
-      const preparedSource = store.prepareForRowCreation(source.templateId) ?? source;
-      const snapshot = decodeTemplateDocumentSnapshot(preparedSource.documentData);
-      const sourceTemplate = snapshot
-        ? { ...preparedSource, isDocumentEmpty: snapshot.isDocumentEmpty }
-        : preparedSource;
-
-      if (!sourceTemplate.isDocumentEmpty && !duplicateRowDocument) {
-        throw new Error('Template document duplication is unavailable');
-      }
-
+      const archived = await prepareArchive(source);
       const templateId = uuidv4();
       const now = Date.now();
-      const name = `${source.name} ${t('grid.rowTemplate.copySuffix', { defaultValue: '(Copy)' })}`;
-      const primaryFieldId = getPrimaryFieldId(database);
+      const name = source.name + ' ' + t('grid.rowTemplate.copySuffix', { defaultValue: '(Copy)' });
+      const primary = getPrimaryFieldId(database);
+      const docViewId = rowDocumentIdFromRowId(templateId);
       const duplicate: DatabaseRowTemplate = {
-        ...sourceTemplate,
+        ...archived,
         templateId,
         name,
-        // The editor saves its primary cell as the template name. Keep the
-        // copied row title consistent so an unrelated edit cannot rename it.
+        docViewId,
         defaultCells: {
-          ...sourceTemplate.defaultCells,
-          ...(primaryFieldId ? { [primaryFieldId]: { type: 'text' as const, value: name } } : {}),
+          ...archived.defaultCells,
+          ...(primary ? { [primary]: { type: 'text' as const, value: name } } : {}),
         },
-        docViewId: rowDocumentIdFromRowId(templateId),
-        documentData: undefined,
-        embeddedDatabases: [],
+        ...duplicateTemplateArchive(archived, docViewId, database.get(YjsDatabaseKey.id)),
         createdAtMs: now,
         updatedAtMs: now,
       };
 
-      if (!sourceTemplate.isDocumentEmpty && sourceTemplate.embeddedDatabases.length) {
-        if (!snapshot) throw new Error('Template document snapshot is unavailable');
-        await materializeTemplateSource({
-          workspaceId, databaseDoc, database, sourceViewId: activeViewId, guid,
-          rowId: templateId, template: { ...sourceTemplate, name, defaultCells: duplicate.defaultCells },
-          encodedState: snapshot.encodedState, assertCurrent: assertWritable,
-          registerRow: () => ensureTemplateRow(duplicate),
-        });
-      } else {
-        const sourceDocumentPromise =
-          snapshot || sourceTemplate.isDocumentEmpty ? Promise.resolve(null) : loadTemplateDocument(sourceTemplate);
-        const sourceRowId = await templateSourceRowId(sourceTemplate);
-        const [sourceRowDoc, targetRowDoc, sourceDocument] = await Promise.all([
-          ensureTemplateRow(sourceTemplate, assertWritable, sourceRowId),
-          ensureTemplateRow(duplicate),
-          sourceDocumentPromise,
-        ]);
+      if (!(await insertTemplate(store, duplicate))) return;
+      const following = templates[templates.findIndex((item) => item.templateId === source.templateId) + 1];
 
-        initializeTemplateSourceRow(sourceRowDoc, database, { ...sourceTemplate, templateId: sourceRowId });
-        initializeTemplateSourceRow(targetRowDoc, database, duplicate);
-
-        if (!sourceTemplate.isDocumentEmpty && duplicateRowDocument) {
-          await duplicateRowDocument(
-            databaseId,
-            sourceRowId,
-            duplicate.templateId,
-            snapshot?.encodedState ?? (sourceDocument ? encodeTemplateDocument(sourceDocument) : undefined),
-            () => registerSource(sourceRowId)
-          );
-        } else {
-          await registerSource(duplicate.templateId);
-        }
-      }
-
-      const persistedDuplicate = store.upsert(duplicate);
-
-      void syncTemplateViewMetadata(persistedDuplicate);
-      const sourceIndex = templates.findIndex((template) => template.templateId === source.templateId);
-      const followingTemplate = templates[sourceIndex + 1];
-
-      if (followingTemplate) {
-        store.move(duplicate.templateId, followingTemplate.templateId);
-      }
+      if (following) store.move(templateId, following.templateId);
     },
-    [
-      activeViewId,
-      databaseDoc,
-      guid,
-      workspaceId,
-      database,
-      assertWritable,
-      databaseId,
-      duplicateRowDocument,
-      ensureTemplateRow,
-      loadTemplateDocument,
-      registerSource,
-      store,
-      syncTemplateViewMetadata,
-      templates,
-      t,
-      templateSourceRowId,
-    ]
+    [database, insertTemplate, prepareArchive, store, t, templates]
   );
 
-  const saveEditingTemplate = useCallback(
-    (template: DatabaseRowTemplate) => {
-      return store.upsert(template);
-    },
-    [store]
-  );
-
-  const closeTemplateEditor = useCallback(
-    (template: DatabaseRowTemplate) => {
-      void syncTemplateViewMetadata(template);
-      setEditing(null);
-    },
-    [syncTemplateViewMetadata]
-  );
-
-  const activeTemplate = editing ? templates.find((template) => template.templateId === editing.templateId) : undefined;
+  const repeatTemplate = templates.find((item) => item.templateId === repeatId);
 
   if (readOnly) return null;
+
+  const newRowLabel = t('grid.createView', { defaultValue: 'New' });
+  const templatesLabel = t('grid.rowTemplate.openTemplates', { defaultValue: 'Open database templates' });
+  const emptyDefaultLabel =
+    viewDefaultId === ''
+      ? t('grid.rowTemplate.inheritDefault', { defaultValue: 'Use database default' })
+      : t('grid.rowTemplate.emptyDefault', { defaultValue: 'Start blank in this view' });
 
   return (
     <>
@@ -720,28 +276,35 @@ export function DatabaseTemplateButton({
       >
         {iconVariant ? (
           <>
-            <Button
-              aria-label={t('grid.createView', { defaultValue: 'New' })}
-              className='h-6 w-6 shrink-0 rounded-none bg-transparent p-1 text-text-on-fill hover:bg-fill-theme-thick-hover [&_svg]:h-4 [&_svg]:w-4'
-              disabled={busy}
-              onClick={() =>
-                void runBusyAction('Failed to create database row', () =>
-                  createNewRow({ tailing: true, openAfterCreate: true })
-                )
-              }
-              data-testid='database-new-row-button'
-            >
-              {busy ? (
-                <LoaderCircle aria-hidden='true' className='h-4 w-4 animate-spin' />
-              ) : (
-                <PlusIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__icon' />
-              )}
-            </Button>
-            <span aria-hidden='true' className='h-3 w-px shrink-0 bg-white/30' />
+            <Tooltip delayDuration={500}>
+              <TooltipTrigger asChild>
+                <Button
+                  aria-label={newRowLabel}
+                  className='h-6 w-6 shrink-0 rounded-none bg-transparent p-1 text-text-on-fill hover:bg-fill-theme-thick-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill [&_svg]:h-4 [&_svg]:w-4'
+                  disabled={busy}
+                  onClick={() =>
+                    void runBusyAction('Failed to create database row', () =>
+                      createNewRow({ tailing: true, openAfterCreate: true })
+                    )
+                  }
+                  data-testid='database-new-row-button'
+                >
+                  {busy ? (
+                    <Progress aria-hidden className='[&_svg]:h-4 [&_svg]:w-4' />
+                  ) : (
+                    <PlusIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__icon' />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{newRowLabel}</TooltipContent>
+            </Tooltip>
+            <span aria-hidden='true' className='bg-text-on-fill/30 h-3 w-px shrink-0' />
           </>
         ) : (
           <Button
-            className={`${small ? 'h-6' : 'h-7'} rounded-r-none px-1.5 text-xs font-normal leading-3`}
+            className={`${
+              small ? 'h-6' : 'h-7'
+            } rounded-r-none px-2 text-sm font-normal leading-5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill`}
             disabled={busy}
             loading={busy}
             onClick={() =>
@@ -751,58 +314,54 @@ export function DatabaseTemplateButton({
             }
             data-testid='database-new-row-button'
           >
-            {busy ? <LoaderCircle aria-hidden='true' className='h-4 w-4 animate-spin' /> : null}
-            {t('grid.createView', { defaultValue: 'New' })}
+            {busy ? <Progress aria-hidden className='[&_svg]:h-4 [&_svg]:w-4' /> : null}
+            {newRowLabel}
           </Button>
         )}
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              aria-label='Open database templates'
-              className={
-                iconVariant
-                  ? 'h-6 w-5 shrink-0 rounded-none bg-transparent p-0 text-text-on-fill hover:bg-fill-theme-thick-hover data-[state=open]:bg-fill-theme-thick-hover [&_svg]:h-4 [&_svg]:w-4'
-                  : `relative ${
-                      small ? 'h-6 w-6' : 'h-7 w-7'
-                    } rounded-l-none p-0 before:absolute before:left-0 before:top-1/2 before:h-4 before:w-px before:-translate-y-1/2 before:bg-white/30`
-              }
-              disabled={busy}
-              data-testid='database-template-menu-trigger'
-            >
-              {iconVariant ? (
-                <ChevronDownIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__chevron' />
-              ) : (
-                <ChevronDown aria-hidden='true' className='h-4 w-4' />
-              )}
-            </Button>
-          </DropdownMenuTrigger>
+          {!linkedPreview && (
+            <Tooltip delayDuration={500}>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    aria-label={templatesLabel}
+                    className={
+                      iconVariant
+                        ? 'h-6 w-5 shrink-0 rounded-none bg-transparent p-0 text-text-on-fill hover:bg-fill-theme-thick-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill aria-expanded:bg-fill-theme-thick-hover [&_svg]:h-4 [&_svg]:w-4'
+                        : `relative ${
+                            small ? 'h-6 w-6' : 'h-7 w-7'
+                          } before:bg-text-on-fill/30 rounded-l-none p-0 before:absolute before:left-0 before:top-1/2 before:h-4 before:w-px before:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill aria-expanded:bg-fill-theme-thick-hover`
+                    }
+                    disabled={busy}
+                    data-testid='database-template-menu-trigger'
+                  >
+                    {iconVariant ? (
+                      <ChevronDownIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__chevron' />
+                    ) : (
+                      <ChevronDownIcon aria-hidden='true' className='h-4 w-4' />
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{templatesLabel}</TooltipContent>
+            </Tooltip>
+          )}
           <DropdownMenuContent
             align='end'
-            className='flex max-h-[400px] w-[300px] min-w-[220px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px] p-[6px] shadow-[var(--shadows-sm)]'
+            className='flex max-h-[min(400px,var(--radix-dropdown-menu-content-available-height))] w-[300px] min-w-0 max-w-[calc(100vw-16px)] flex-col overflow-y-auto bg-surface-layer-04'
             data-testid='database-template-menu'
           >
-            <DropdownMenuLabel className='min-h-0 shrink-0 px-[6px] pb-3 pt-[6px] leading-[14px]'>
-              {t('grid.rowTemplate.templatesFor', {
-                databaseName: viewName,
-                defaultValue: `Templates for ${viewName}`,
-              })}
+            <DropdownMenuLabel className='shrink-0 truncate font-normal'>
+              <TemplateLabel>
+                {t('grid.rowTemplate.templatesFor', {
+                  databaseName: viewName,
+                  defaultValue: `Templates for ${viewName}`,
+                })}
+              </TemplateLabel>
             </DropdownMenuLabel>
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
-            <DropdownMenuItem
-              className='shrink-0 gap-2 text-sm'
-              onSelect={() =>
-                void runBusyAction('Failed to create empty database row', () =>
-                  createNewRow({ skipDefaultTemplate: true, tailing: true, openAfterCreate: true })
-                )
-              }
-              data-testid='database-template-empty-row'
-            >
-              <DocumentIcon className='h-4 w-4 text-icon-secondary' />
-              {t('grid.rowTemplate.emptyRow', { defaultValue: 'Empty row' })}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
             {templates.length === 0 ? (
-              <div className='shrink-0 p-4 text-center text-[13px] leading-4 text-text-tertiary'>
+              <div className='shrink-0 p-4 text-center text-sm text-text-tertiary'>
                 {t('grid.rowTemplate.noTemplatesYet', { defaultValue: 'No templates yet' })}
               </div>
             ) : (
@@ -816,8 +375,11 @@ export function DatabaseTemplateButton({
                     <DragItem
                       key={template.templateId}
                       id={template.templateId}
-                      className='group min-h-7 items-stretch rounded-[6px] px-[6px] focus-within:bg-fill-content-hover hover:bg-fill-content-hover'
-                      dragHandleLabel={`Reorder ${template.name}`}
+                      className='group min-h-8 items-stretch rounded-300 px-1 focus-within:bg-fill-content-hover hover:bg-fill-content-hover'
+                      dragHandleLabel={t('grid.rowTemplate.reorder', {
+                        name: template.name,
+                        defaultValue: `Reorder ${template.name}`,
+                      })}
                       onMoveUp={
                         index > 0 ? () => store.move(template.templateId, templates[index - 1].templateId) : undefined
                       }
@@ -827,15 +389,17 @@ export function DatabaseTemplateButton({
                           : undefined
                       }
                       dragIcon={
-                        <DragIcon className='h-4 w-4 text-icon-secondary' data-testid='database-template-drag-handle' />
+                        <DragIcon className='h-5 w-5 text-icon-secondary' data-testid='database-template-drag-handle' />
                       }
                     >
+                      {/* The transparent submenu offset must let clicks through to this row. */}
                       <div
-                        className='flex min-w-0 flex-1 items-stretch'
+                        className='flex min-w-0 flex-1 items-stretch [&>[data-radix-popper-content-wrapper]]:pointer-events-none'
                         data-testid={`database-template-row-${template.templateId}`}
                       >
                         <DropdownMenuItem
-                          className='min-h-7 min-w-0 flex-1 gap-2 rounded-r-none bg-transparent px-0 py-[2px] text-sm hover:bg-transparent focus:bg-transparent [&_svg]:h-4 [&_svg]:w-4'
+                          className='min-w-0 flex-1 rounded-200 px-1 py-1 text-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+                          onPointerLeave={keepSubmenuFocus}
                           onSelect={() =>
                             void runBusyAction('Failed to create row from template', () =>
                               createNewRow({ templateId: template.templateId, tailing: true, openAfterCreate: true })
@@ -844,25 +408,113 @@ export function DatabaseTemplateButton({
                           data-testid={`database-template-${template.templateId}`}
                         >
                           <DocumentIcon className='text-icon-secondary' data-testid='database-template-document-icon' />
-                          <span className='min-w-0 flex-1 truncate leading-[17px]'>{template.name}</span>
-                          {defaultTemplateId === template.templateId ? (
-                            <span className='flex-none rounded bg-fill-theme-select px-1.5 py-0.5 text-[11px] font-medium leading-[13px] text-text-action'>
-                              {t('colors.default', { defaultValue: 'Default' })}
+                          <span className='flex min-w-0 flex-1 flex-col items-start gap-0.5'>
+                            <span className='max-w-full'>
+                              <TemplateLabel>{template.name}</TemplateLabel>
                             </span>
-                          ) : null}
+                            {databaseDefaultId === template.templateId && (
+                              <DefaultCaption>
+                                {t('grid.rowTemplate.databaseDefaultBadge', { defaultValue: 'Database default' })}
+                              </DefaultCaption>
+                            )}
+                            {viewDefaultId === template.templateId && (
+                              <DefaultCaption>
+                                {t('grid.rowTemplate.viewDefault', { defaultValue: 'View default' })}
+                              </DefaultCaption>
+                            )}
+                          </span>
                         </DropdownMenuItem>
                         <DropdownMenuSub>
                           <DropdownMenuSubTrigger
-                            aria-label={`Actions for ${template.name}`}
-                            className='ml-1.5 min-h-7 w-6 flex-none gap-0 rounded-l-none bg-transparent p-0 hover:bg-transparent focus:bg-transparent [&>svg]:hidden [&_svg]:h-4 [&_svg]:w-4'
+                            aria-label={t('grid.rowTemplate.actionsFor', {
+                              name: template.name,
+                              defaultValue: `Actions for ${template.name}`,
+                            })}
+                            className='w-8 flex-none justify-center rounded-200 p-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick [&>svg]:hidden'
                             data-testid={`database-template-actions-${template.templateId}`}
                           >
-                            <span className='flex h-4 w-4 items-center justify-center text-icon-secondary'>
-                              <MoreIcon />
-                            </span>
+                            <Tooltip delayDuration={500}>
+                              <TooltipTrigger asChild>
+                                <span className='flex h-5 w-5 items-center justify-center text-icon-secondary'>
+                                  <MoreIcon />
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent side='top' sideOffset={4} className='max-w-xs break-words'>
+                                {t('grid.rowTemplate.actionsFor', {
+                                  name: template.name,
+                                  defaultValue: `Actions for ${template.name}`,
+                                })}
+                              </TooltipContent>
+                            </Tooltip>
                           </DropdownMenuSubTrigger>
-                          <DropdownMenuSubContent className='min-w-[160px] max-w-[200px] rounded-[10px] border border-border-primary p-[6px] shadow-[var(--shadows-sm)] [&_svg]:h-4 [&_svg]:w-4'>
+                          {/* When the menu flips left, keep the name and any default captions visible above it. */}
+                          <DropdownMenuSubContent className='pointer-events-auto max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[260px] overflow-y-auto border border-border-primary bg-surface-layer-04 data-[side=left]:mt-[var(--radix-dropdown-menu-trigger-height)] data-[side=left]:max-h-[calc(var(--radix-dropdown-menu-content-available-height)-var(--radix-dropdown-menu-trigger-height))]'>
                             <DropdownMenuItem
+                              className={rowFocus}
+                              data-testid={`database-template-repeat-${template.templateId}`}
+                              onSelect={() => setRepeatId(template.templateId)}
+                            >
+                              <TimeIcon aria-hidden className='text-icon-primary' />
+                              {t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
+                              <ChevronDownIcon aria-hidden className='ml-auto text-icon-secondary' />
+                            </DropdownMenuItem>
+                            {activeViewId && (
+                              <DropdownMenuItem
+                                className={rowFocus}
+                                data-testid={`database-template-view-default-${template.templateId}`}
+                                onSelect={() =>
+                                  store.setViewDefault(
+                                    activeViewId,
+                                    viewDefaultId === template.templateId ? undefined : template.templateId
+                                  )
+                                }
+                              >
+                                {viewDefaultId === template.templateId ? (
+                                  <CheckCircleFilledIcon />
+                                ) : (
+                                  <CheckCircleOutlinedIcon />
+                                )}
+                                <TemplateLabel>
+                                  {viewDefaultId === template.templateId
+                                    ? t('grid.rowTemplate.inheritDefault', {
+                                        defaultValue: 'Use database default',
+                                      })
+                                    : t('grid.rowTemplate.forThisView', {
+                                        defaultValue: 'Set as default for this view',
+                                      })}
+                                </TemplateLabel>
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem
+                              className={rowFocus}
+                              onSelect={() =>
+                                store.setDefault(
+                                  databaseDefaultId === template.templateId ? undefined : template.templateId
+                                )
+                              }
+                              data-testid={`database-template-default-${template.templateId}`}
+                            >
+                              {databaseDefaultId === template.templateId ? (
+                                <CheckCircleFilledIcon
+                                  data-icon-style='filled'
+                                  data-testid='database-template-default-icon'
+                                />
+                              ) : (
+                                <CheckCircleOutlinedIcon
+                                  data-icon-style='outlined'
+                                  data-testid='database-template-default-icon'
+                                />
+                              )}{' '}
+                              <TemplateLabel>
+                                {databaseDefaultId === template.templateId
+                                  ? t('grid.rowTemplate.clearDatabaseDefault', {
+                                      defaultValue: 'Clear database default',
+                                    })
+                                  : t('grid.rowTemplate.databaseDefault', { defaultValue: 'Set as database default' })}
+                              </TemplateLabel>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className={rowFocus}
                               onSelect={() =>
                                 void runBusyAction('Failed to open database template', () => editTemplate(template))
                               }
@@ -871,8 +523,8 @@ export function DatabaseTemplateButton({
                               <EditIcon data-testid='database-template-edit-icon' />{' '}
                               {t('button.edit', { defaultValue: 'Edit' })}
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator className='mx-0 my-0' />
                             <DropdownMenuItem
+                              className={rowFocus}
                               onSelect={() =>
                                 void runBusyAction('Failed to duplicate database template', () =>
                                   duplicateTemplate(template)
@@ -885,30 +537,7 @@ export function DatabaseTemplateButton({
                             </DropdownMenuItem>
                             <DropdownMenuSeparator className='mx-0 my-0' />
                             <DropdownMenuItem
-                              onSelect={() =>
-                                store.setDefault(
-                                  defaultTemplateId === template.templateId ? undefined : template.templateId
-                                )
-                              }
-                              data-testid={`database-template-default-${template.templateId}`}
-                            >
-                              {defaultTemplateId === template.templateId ? (
-                                <CheckCircleFilledIcon
-                                  data-icon-style='filled'
-                                  data-testid='database-template-default-icon'
-                                />
-                              ) : (
-                                <CheckCircleOutlinedIcon
-                                  data-icon-style='outlined'
-                                  data-testid='database-template-default-icon'
-                                />
-                              )}{' '}
-                              {defaultTemplateId === template.templateId
-                                ? t('grid.rowTemplate.clearDefault', { defaultValue: 'Clear default' })
-                                : t('grid.rowTemplate.setAsDefault', { defaultValue: 'Set as default' })}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator className='mx-0 my-0' />
-                            <DropdownMenuItem
+                              className={rowFocus}
                               variant='destructive'
                               onSelect={() => setPendingDelete(template)}
                               data-testid={`database-template-delete-${template.templateId}`}
@@ -924,48 +553,116 @@ export function DatabaseTemplateButton({
                 </div>
               </DragContext.Provider>
             )}
+            <div className='flex shrink-0 items-stretch gap-1'>
+              <DropdownMenuItem
+                className={`${rowFocus} min-w-0 flex-1 gap-2 text-sm`}
+                onSelect={() =>
+                  void runBusyAction('Failed to create empty database row', () =>
+                    createNewRow({ skipDefaultTemplate: true, tailing: true, openAfterCreate: true })
+                  )
+                }
+                onPointerLeave={keepSubmenuFocus}
+                data-testid='database-template-empty-row'
+              >
+                <DocumentIcon className='text-icon-secondary' />
+                <span className='flex min-w-0 flex-1 flex-col items-start gap-0.5'>
+                  {t('grid.rowTemplate.emptyRow', { defaultValue: 'Empty row' })}
+                  {viewDefaultId === '' && (
+                    <DefaultCaption>
+                      {t('grid.rowTemplate.viewDefault', { defaultValue: 'View default' })}
+                    </DefaultCaption>
+                  )}
+                </span>
+              </DropdownMenuItem>
+              {(templates.length > 0 || viewDefaultId === '') && activeViewId && (
+                <Tooltip delayDuration={500}>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuItem
+                      className={`${rowFocus} w-8 shrink-0 justify-center px-0 text-icon-secondary`}
+                      aria-label={emptyDefaultLabel}
+                      onPointerLeave={keepSubmenuFocus}
+                      data-testid='database-template-empty-default'
+                      onSelect={() => store.setViewDefault(activeViewId, viewDefaultId === '' ? undefined : '')}
+                    >
+                      {viewDefaultId === '' ? <CheckCircleFilledIcon /> : <CheckCircleOutlinedIcon />}
+                    </DropdownMenuItem>
+                  </TooltipTrigger>
+                  <TooltipContent>{emptyDefaultLabel}</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
             <DropdownMenuItem
-              className='min-h-0 shrink-0 gap-1.5 px-3 py-2 text-sm leading-4 text-text-action [&_svg]:h-4 [&_svg]:w-4'
-              onSelect={() => void runBusyAction('Failed to create database template', () => createTemplate())}
+              className={`${rowFocus} shrink-0 text-sm text-text-action`}
+              onSelect={() => void runBusyAction('Failed to create database template', () => createTemplate(store))}
+              onPointerLeave={keepSubmenuFocus}
               data-testid='database-template-create'
             >
-              <PlusIcon data-testid='database-template-create-icon' />{' '}
+              <PlusIcon aria-hidden className='text-icon-info-thick' data-testid='database-template-create-icon' />{' '}
               {t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {editing && activeTemplate ? (
-        <DatabaseTemplateEditor
-          editing={editing}
-          template={activeTemplate}
-          databaseName={viewName}
-          onClose={closeTemplateEditor}
-          onSave={saveEditingTemplate}
+      {repeatTemplate && (
+        <TemplateRepeatDialog
+          scope={scope}
+          name={repeatTemplate.name}
+          templateId={repeatTemplate.templateId}
+          onClose={() => setRepeatId(null)}
         />
-      ) : null}
-      <ConfirmModal
+      )}
+      {editor}
+      <AlertDialog
         open={pendingDelete !== null}
-        onClose={() => setPendingDelete(null)}
-        title={t('button.delete', { defaultValue: 'Delete' })}
-        description={
-          pendingDelete
-            ? t('grid.rowTemplate.deleteTemplateConfirmation', {
-                templateName: pendingDelete.name,
-                defaultValue: `Are you sure you want to delete "${pendingDelete.name}"?`,
-              })
-            : ''
-        }
-        cancelText={t('button.cancel', { defaultValue: 'Cancel' })}
-        confirmText={t('button.delete', { defaultValue: 'Delete' })}
-        onConfirm={() => {
-          if (pendingDelete) store.delete(pendingDelete.templateId);
-          setPendingDelete(null);
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
         }}
-        dialogTestId='database-template-delete-dialog'
-        confirmTestId='database-template-delete-confirm'
-      />
+      >
+        <AlertDialogContent
+          showCloseButton
+          onOpenAutoFocus={(event) => {
+            // Radix sees two cancel actions. Give Enter to the labeled one.
+            event.preventDefault();
+            cancelDelete.current?.focus();
+          }}
+          closeLabel={t('button.close', { defaultValue: 'Close' })}
+          data-testid='database-template-delete-dialog'
+          className='flex max-h-[calc(100dvh-1rem)] flex-col sm:max-w-[400px]'
+        >
+          <AlertDialogHeader className='min-h-0 text-left'>
+            <AlertDialogTitle className='shrink-0 pr-8 text-base font-bold'>
+              {t('grid.rowTemplate.deleteTemplate', { defaultValue: 'Delete template?' })}
+            </AlertDialogTitle>
+            <AlertDialogDescription className='overflow-y-auto break-words'>
+              {pendingDelete &&
+                t('grid.rowTemplate.deleteTemplateConfirmation', {
+                  templateName: pendingDelete.name,
+                  defaultValue: `Are you sure you want to delete "${pendingDelete.name}"?`,
+                })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className='shrink-0 flex-row flex-wrap justify-end gap-3'>
+            <AlertDialogCancel asChild>
+              <Button ref={cancelDelete} variant='outline' className={templateDialogAction}>
+                {t('button.cancel', { defaultValue: 'Cancel' })}
+              </Button>
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({
+                variant: 'destructive',
+                className: templateDialogAction,
+              })}
+              data-testid='database-template-delete-confirm'
+              onClick={() => {
+                if (pendingDelete) store.delete(pendingDelete.templateId);
+              }}
+            >
+              {t('button.delete', { defaultValue: 'Delete' })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

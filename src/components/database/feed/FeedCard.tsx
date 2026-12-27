@@ -10,8 +10,10 @@ import {
   useRowDataSelector,
   useRowMetaSelector,
 } from '@/application/database-yjs';
+import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
+import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
 import { CommentDraftContext } from '@/components/database/components/database-row/comment/CommentDraftContext';
 import { notify } from '@/components/_shared/notify';
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
@@ -26,7 +28,7 @@ import { FeedCardCover } from './FeedCardCover';
 import { FeedCardProperties } from './FeedCardProperties';
 import { FeedCommentSection } from './FeedCommentSection';
 import { FeedDocumentPreview } from './FeedDocumentPreview';
-import { useFeedMembers } from './FeedMembersContext';
+import { FeedMember, useFeedMembers } from './FeedMembersContext';
 import { FeedRowIcon } from './FeedRowIcon';
 import { FeedRowReactions } from './FeedRowReactions';
 
@@ -117,10 +119,16 @@ export function useFeedRowAttribution(rowId: string): FeedRowAttribution {
   return attribution;
 }
 
-function FeedCreatorInfo({ attribution, rowId }: { attribution: FeedRowAttribution; rowId: string }) {
+function FeedCreatorInfo({
+  attribution,
+  creator,
+  rowId,
+}: {
+  attribution: FeedRowAttribution;
+  creator: FeedMember;
+  rowId: string;
+}) {
   const { t } = useTranslation();
-  const { resolveMember } = useFeedMembers();
-  const creator = resolveMember(attribution.createdBy);
   const createdText =
     attribution.createdAt === undefined ? '' : formatFeedCreatorDate(attribution.createdAt, t, dayjs());
   const edited = isFeedRowEdited(attribution.createdAt, attribution.modifiedAt, FEED_EDITED_THRESHOLD_SECONDS);
@@ -137,7 +145,7 @@ function FeedCreatorInfo({ attribution, rowId }: { attribution: FeedRowAttributi
           className='truncate text-sm font-medium leading-5 text-text-primary'
           data-testid={`feed-card-creator-name-${rowId}`}
         >
-          {creator?.name || creator?.email || t('feed.unknownCreator')}
+          {creator.name || creator.email || t('feed.unknownCreator')}
         </span>
         {dateText ? (
           <span
@@ -179,6 +187,7 @@ export const FeedCard = memo(function FeedCard({
   const meta = useRowMetaSelector(rowId);
   const cell = useCellSelector({ fieldId: primaryFieldId, rowId });
   const attribution = useFeedRowAttribution(rowId);
+  const tint = useRowTint(rowId);
   const previewId = useEditorPreviewId();
   const cardRef = useRef<HTMLElement>(null);
   const draftIds = useRef(new Set<string>());
@@ -201,7 +210,9 @@ export const FeedCard = memo(function FeedCard({
   }, [bindRowSync, rowId]);
 
   const title = typeof cell?.data === 'string' ? cell.data.trim() : '';
-  const hasCreator = Boolean(resolveMember(attribution.createdBy));
+  const creator = attribution.createdBy === AUTOMATION_ATTRIBUTION.uid
+    ? { name: AUTOMATION_ATTRIBUTION.name, email: '', avatarUrl: null }
+    : resolveMember(attribution.createdBy);
   const hasDocument = meta?.isEmptyDocument === false && Boolean(meta.documentId);
   const hasCover = !hidden && Boolean(meta?.cover?.data);
   // Linked databases still render inside a preview, but their Feed cards must
@@ -244,7 +255,8 @@ export const FeedCard = memo(function FeedCard({
       hidden={hidden}
       onClick={handleClick}
       ref={cardRef}
-      style={feedCardStyle}
+      {...tint?.props}
+      style={tint ? { ...feedCardStyle, ...tint.props.style } : feedCardStyle}
     >
       <button
         aria-label={`${t('feed.openRow')}: ${title || t('feed.untitled')}`}
@@ -259,10 +271,10 @@ export const FeedCard = memo(function FeedCard({
 
       {hasCover && meta ? <FeedCardCover cover={meta.cover} rowId={rowId} /> : null}
 
-      {hasCreator ? <FeedCreatorInfo attribution={attribution} rowId={rowId} /> : null}
+      {creator ? <FeedCreatorInfo attribution={attribution} creator={creator} rowId={rowId} /> : null}
 
       <FeedCardBody
-        className={hasCreator ? undefined : 'pt-6'}
+        className={creator ? undefined : 'pt-6'}
         onOpenFullPage={navigateToView ? openRowPage : undefined}
         rowId={rowId}
       >

@@ -5,16 +5,16 @@ import { useTranslation } from 'react-i18next';
 import { Path, Transforms } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
+import { creationFailureReason } from '@/application/atomic-creation/refusal';
 import { prefetchDatabaseBlobDiff } from '@/application/database-blob';
-import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
-import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { ViewService } from '@/application/services/domains';
 import { getAxios, executeAPIRequest, APIResponse } from '@/application/services/js-services/http/core';
 import { getView } from '@/application/services/js-services/http/view-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { BlockType, DatabaseViewLayout, View, ViewLayout } from '@/application/types';
+import { BlockType, View } from '@/application/types';
 import { getDatabaseIdFromExtra } from '@/application/view-utils';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
@@ -28,17 +28,18 @@ import {
   createDatabaseDuplicatePlaceholderData,
   createDatabaseNodeData,
 } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
-import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
+import { DividerTurnInto } from '@/components/editor/components/blocks/divider/DividerTurnInto';
 import { GoogleDriveBlockMenu } from '@/components/editor/components/blocks/google-drive/GoogleDriveBlockMenu';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { ImageBlockMenu } from '@/components/editor/components/blocks/image/ImageBlockMenu';
+import { imageMenuPaper, ImageMenuRow } from '@/components/editor/components/blocks/image/ImageIcons';
 import { BookmarkMenu } from '@/components/editor/components/blocks/link-preview/BookmarkMenu';
 import { MathEquationMenu } from '@/components/editor/components/blocks/math-equation/MathEquationMenu';
 import { PDFBlockMenu } from '@/components/editor/components/blocks/pdf/PDFBlockMenu';
 import { deleteBlocksWithSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.convert';
 import { scrollSimpleTableFromMenu } from '@/components/editor/components/blocks/simple-table/SimpleTable.scroll';
 import { SimpleTableBlockControls } from '@/components/editor/components/blocks/simple-table/SimpleTableBlockControls';
-import { SimpleTableMenuIcons } from '@/components/editor/components/blocks/simple-table/SimpleTableMenuIcons';
+import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import CalloutTextColor from '@/components/editor/components/toolbar/block-controls/CalloutTextColor';
 import {
   OutlineCollapseControl,
@@ -58,12 +59,9 @@ import {
   OutlineNode,
 } from '@/components/editor/editor.type';
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
-import {
-  captureBlockCreationTarget,
-  captureExistingDatabaseBlock,
-} from '@/components/editor/utils/block-creation-target';
+import { captureBlockCreationTarget } from '@/components/editor/utils/block-creation-target';
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
-import { copyTextToClipboard } from '@/utils/copy';
 import { getErrorMessage } from '@/utils/errors';
 
 import { BlockTurnInto } from './BlockTurnInto';
@@ -79,6 +77,8 @@ import {
   loadDatabaseDuplicateSourceViews,
 } from './databaseDuplicateUtils';
 import { duplicateBlockSelection, finalizeDuplicatedBlockData } from './duplicateBlockSelection';
+import { duplicateLinkedSources, duplicateLinkedView, LinkedViewCopyTarget } from './duplicateLinkedViews';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { useBlockMenuNode } from './useBlockMenuNode';
 
 function getViewNoCache(workspaceId: string, viewId: string, depth: number = 1): Promise<View> {
@@ -235,6 +235,15 @@ const simpleTextBlockTypes = new Set<BlockType>([
   BlockType.ToggleListBlock,
 ]);
 
+// Flutter's block-action headers for media that still use the shared menu.
+// Dedicated media menus supply their own titles; text/structural blocks keep
+// their existing actions and header conventions.
+const blockMenuTitles: Partial<Record<BlockType, { key: string; fallback: string }>> = {
+  [BlockType.Paragraph]: { key: 'chat.input.button.paragraph', fallback: 'Paragraph' },
+  [BlockType.CalloutBlock]: { key: 'document.slashMenu.name.callout', fallback: 'Callout' },
+  [BlockType.FileBlock]: { key: 'document.slashMenu.name.file', fallback: 'File' },
+};
+
 const popoverProps: Partial<PopoverProps> = {
   transformOrigin: {
     vertical: 'center',
@@ -276,33 +285,30 @@ function ControlsMenu({
   open,
   onClose,
   anchorEl,
+  divider,
 }: {
+  divider?: { id: string; fitsLeft: boolean };
   open: boolean;
   onClose: () => void;
   anchorEl: HTMLElement | null;
 }) {
   const { selectedBlockIds } = useEditorLocalState();
   const editorContext = useEditorContext();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const outline = useContext(AppOutlineContext);
   const creationRef = useRef({ context: editorContext, outline });
 
   creationRef.current = { context: editorContext, outline };
-  const {
-    workspaceId,
-    loadViewMeta,
-    loadView,
-    bindViewSync,
-    scheduleDeferredCleanup,
-    duplicatePage,
-    createDatabaseView,
-    deletePage,
-    updatePage,
-  } = editorContext;
+  const { workspaceId, loadViewMeta, duplicatePage } = editorContext;
   const editor = useSlateStatic() as YjsEditor;
   const onlySingleBlockSelected = selectedBlockIds?.length === 1;
   const selectedBlockId = selectedBlockIds?.[0];
   const node = useBlockMenuNode(selectedBlockId);
-  // A collaborator can replace or remove a bookmark while its six-dot menu is open.
+  // Never transfer an open menu to a replacement block.
+  const dividerChanged = divider && (
+    !onlySingleBlockSelected || node?.blockId !== divider.id || node.type !== BlockType.DividerBlock ||
+    editor.readOnly || editor.isElementReadOnly(node)
+  );
   const [bookmark] = useState(() =>
     onlySingleBlockSelected && node?.type === BlockType.LinkPreview
       ? { id: node.blockId, url: (node as LinkPreviewNode).data.url }
@@ -316,9 +322,11 @@ function ControlsMenu({
     editor.isElementReadOnly(node)
   );
 
+  const closeStaleMenu = Boolean(bookmarkChanged || dividerChanged);
+
   useEffect(() => {
-    if (bookmarkChanged) onClose();
-  }, [bookmarkChanged, onClose]);
+    if (closeStaleMenu) onClose();
+  }, [closeStaleMenu, onClose]);
 
   const duplicateBlocked = useSlateSelector(
     useCallback(
@@ -333,8 +341,10 @@ function ControlsMenu({
   );
   const isSimpleTable = onlySingleBlockSelected && node?.type === BlockType.SimpleTableBlock;
   const isSimpleTextBlock = !!node && simpleTextBlockTypes.has(node.type);
+  const isPageBlock = node?.type === BlockType.SubpageBlock || node?.type === BlockType.LinkedPageBlock;
   const isCallout = node?.type === BlockType.CalloutBlock;
   const hasTextBlockMenu = isSimpleTextBlock || isCallout;
+  const menuTitle = onlySingleBlockSelected && node ? blockMenuTitles[node.type] : undefined;
 
   const { t } = useTranslation();
   const duplicateCopySuffix = useMemo(() => ` (${t('menuAppHeader.pageNameSuffix')})`, [t]);
@@ -349,7 +359,11 @@ function ControlsMenu({
   );
 
   const resolveDuplicatedDatabaseBlockData = useCallback(
-    async (sourceNode: DatabaseNode, targetBlockId: string): Promise<DatabaseNode['data']> => {
+    async (
+      sourceNode: DatabaseNode,
+      targetBlockId: string,
+      onMissingLinkedView: () => void
+    ): Promise<DatabaseNode['data']> => {
       const target = captureBlockCreationTarget(editor, targetBlockId);
       const parentId = sourceNode.data.parent_id;
       const sourceViewIds = sourceNode.data.view_ids?.length
@@ -374,6 +388,27 @@ function ControlsMenu({
         throw new Error(t('document.plugins.subPage.errors.failedDuplicateFindView'));
       }
 
+      const copyTarget: LinkedViewCopyTarget = {
+        editor,
+        context: editorContext,
+        parentId,
+        assertBlock: target.assertCurrent,
+        assertCurrent: () => {
+          const { context } = creationRef.current;
+
+          target.assertCurrent();
+          if (context.workspaceId !== workspaceId || context.viewId !== editorContext.viewId || editor.firstBody) {
+            throw new Error('Linked Database creation owner changed');
+          }
+        },
+        getEnsureViewVisible: () => creationRef.current.outline?.ensureViewVisibleInOutline,
+      };
+      // The linked databases come last. A copy that fails before has no views to clean up, and the
+      // search for a new inline database below must not find one of them.
+      const createData = async (viewIds: string[], copiedDatabaseId: string) => ({
+        ...createDatabaseNodeData({ parentId, viewIds, databaseId: copiedDatabaseId }),
+        ...(await duplicateLinkedSources(copyTarget, sourceNode.data, onMissingLinkedView)),
+      });
       const isLinkedDuplicate = firstSourceView.parent_view_id === parentId;
 
       if (isLinkedDuplicate) {
@@ -391,7 +426,7 @@ function ControlsMenu({
         assertLinkedDatabaseBlockDuplicateIsSafe(sourceViews);
 
         const duplicatedViewIds = await Promise.all(
-          sourceViewIds.map(async (_, i) => {
+          sourceViewIds.map(async (viewId, i) => {
             const sourceView = sourceViews[i];
             const layout = sourceView?.layout ?? getDatabaseLayoutFromBlockType(sourceNode.type);
 
@@ -399,91 +434,16 @@ function ControlsMenu({
               throw new Error(t('document.plugins.subPage.errors.failedDuplicateFindView'));
             }
 
-            if (layout === ViewLayout.Dashboard) {
-              if (!createDatabaseView) throw new Error('Dashboard duplication is unavailable');
-            // The copy of a dashboard keeps the source's widgets, with its own copies of the views they own.
-            const { response } = await createLinkedDatabaseViewForLayout(layout, {
-              requestViewId: parentId,
-              sourceViewId: sourceView?.view_id ?? sourceViewIds[i],
-              duplicate: true,
-              payload: {
-                parent_view_id: parentId,
-                database_id: databaseId,
-                name: sourceView?.name,
-                embedded: true,
-              },
-              createDatabaseView,
-              loadView,
-              loadViewMeta,
-              updatePage,
-              deletePage,
-              bindViewSync,
-              scheduleDeferredCleanup,
-              });
-
-              target.assertCurrent();
-              return response.view_id;
-            }
-
-            if (!workspaceId || editor.firstBody) throw new Error('Linked Database creation is unavailable');
-            const layouts: Partial<Record<ViewLayout, DatabaseViewLayout>> = {
-              [ViewLayout.Grid]: DatabaseViewLayout.Grid,
-              [ViewLayout.Board]: DatabaseViewLayout.Board,
-              [ViewLayout.Calendar]: DatabaseViewLayout.Calendar,
-              [ViewLayout.Chart]: DatabaseViewLayout.Chart,
-              [ViewLayout.List]: DatabaseViewLayout.List,
-              [ViewLayout.Gallery]: DatabaseViewLayout.Gallery,
-              [ViewLayout.Feed]: DatabaseViewLayout.Feed,
-              [ViewLayout.Form]: DatabaseViewLayout.Form,
-              [ViewLayout.Timeline]: DatabaseViewLayout.Timeline,
-            };
-            const requestedLayout = layouts[layout];
-            const assertCurrent = () => {
-              const current = creationRef.current;
-
-              target.assertCurrent();
-              if (
-                current.context.workspaceId !== workspaceId ||
-                current.context.viewId !== editorContext.viewId ||
-                editor.firstBody
-              ) {
-                throw new Error('Linked Database creation owner changed');
-              }
-            };
-
-            if (requestedLayout === undefined) throw new Error('Unsupported Database view layout');
-            const response = await createLinkedDefaultDatabaseView({
-              workspaceId,
-              requestViewId: parentId,
-              sourceViewId: sourceView?.view_id ?? sourceViewIds[i],
-              layout: requestedLayout,
-              payload: { parent_view_id: parentId, database_id: databaseId, name: sourceView?.name, embedded: true },
-              loadView,
-              bindViewSync,
-              scheduleDeferredCleanup,
-              assertCurrent,
-              findExistingActivation: (id) => captureExistingDatabaseBlock(editor, parentId, databaseId, id),
-              activate: async (id) => {
-                const ensure = creationRef.current.outline?.ensureViewVisibleInOutline;
-
-                if (!ensure) throw new Error('The sidebar creation owner is unavailable');
-                assertCurrent();
-                const ancestors = await ensure(id);
-
-                assertCurrent();
-                if (ancestors.length === 0) throw new Error('Created view is absent from the sidebar');
-              },
+            return duplicateLinkedView(copyTarget, {
+              viewId: sourceView?.view_id ?? viewId,
+              databaseId,
+              layout,
+              name: sourceView?.name,
             });
-
-            return response.view_id;
           })
         );
 
-        return createDatabaseNodeData({
-          parentId,
-          viewIds: duplicatedViewIds,
-          databaseId,
-        });
+        return createData(duplicatedViewIds, databaseId);
       }
 
       if (!workspaceId || !duplicatePage) {
@@ -533,6 +493,7 @@ function ControlsMenu({
         const beforeContainerChildIds = new Set((sourceContainerView.children ?? []).map((c) => c.view_id));
 
         await duplicatePage(sourceViewIds[0], {
+          databaseCopyConfirmation: { decision: true },
           includeChildren: true,
           suffix: duplicateCopySuffix,
           source: 0,
@@ -553,16 +514,13 @@ function ControlsMenu({
         await waitForDatabaseBlobSeeds(workspaceId, rowPageDuplicate.databaseId);
 
         target.assertCurrent();
-        return createDatabaseNodeData({
-          parentId,
-          viewIds: [rowPageDuplicate.viewId],
-          databaseId: rowPageDuplicate.databaseId,
-        });
+        return createData([rowPageDuplicate.viewId], rowPageDuplicate.databaseId);
       }
 
       // Normal-document case (unchanged): duplicate the container under the document
       // and find the freshly created container by diffing the document's children.
       await duplicatePage(sourceContainerId, {
+        databaseCopyConfirmation: { decision: true },
         parentViewId: parentId,
         includeChildren: true,
         suffix: duplicateCopySuffix,
@@ -609,39 +567,31 @@ function ControlsMenu({
           ? duplicatedChildIds.slice(0, sourceViewIds.length)
           : [duplicatedContainer.primaryViewId];
 
-      return createDatabaseNodeData({
-        parentId,
-        viewIds: allDuplicatedViewIds,
-        databaseId: duplicatedContainer.databaseId,
-      });
+      return createData(allDuplicatedViewIds, duplicatedContainer.databaseId);
     },
-    [
-      editor,
-      editorContext.viewId,
-      editorContext.readOnly,
-      editorContext.canWrite,
-      bindViewSync,
-      duplicateCopySuffix,
-      createDatabaseView,
-      deletePage,
-      duplicatePage,
-      loadView,
-      loadViewMeta,
-      scheduleDeferredCleanup,
-      t,
-      updatePage,
-      workspaceId,
-    ]
+    [editor, editorContext, duplicateCopySuffix, duplicatePage, loadViewMeta, t, workspaceId]
   );
 
   const duplicateSelectedBlocks = useCallback(async () => {
-    const duplicated = await duplicateBlockSelection(editor, selectedBlockIds ?? [], editorContext, (source) =>
-      isDatabaseBlockType(source.type as BlockType)
+    const includesDatabase = selectedBlockIds?.some((id) => {
+      const source = findSlateEntryByBlockId(editor, id)?.[0];
+
+      return source && isDatabaseBlockType(source.type as BlockType);
+    });
+
+    if (includesDatabase && !(await confirmViewCreation())) return;
+    const duplicated = await duplicateBlockSelection(
+      editor,
+      selectedBlockIds ?? [],
+      editorContext,
+      (source) => isDatabaseBlockType(source.type as BlockType)
         ? createDatabaseDuplicatePlaceholderData((source as DatabaseNode).data.parent_id)
-        : undefined
+        : undefined,
+      includesDatabase ? { decision: true } : undefined
     );
     const newBlockIds = duplicated.map(({ blockId }) => blockId);
     let hasDatabaseBlock = false;
+    let missesLinkedView = false;
 
     for (const { source: selectedNode, blockId: newBlockId } of duplicated) {
       const isDatabaseBlock = isDatabaseBlockType(selectedNode.type as BlockType);
@@ -652,7 +602,10 @@ function ControlsMenu({
         try {
           const nextDatabaseBlockData = await resolveDuplicatedDatabaseBlockData(
             selectedNode as DatabaseNode,
-            newBlockId
+            newBlockId,
+            () => {
+              missesLinkedView = true;
+            }
           );
 
           setDatabaseBlockData(newBlockId, nextDatabaseBlockData);
@@ -669,10 +622,14 @@ function ControlsMenu({
     }
 
     if (hasDatabaseBlock) {
-      notify.success(t('button.duplicateSuccessfully'));
-    }
+      if (missesLinkedView) {
+        notify.warning(
+          t('document.inlineDatabase.linkFailed', 'Could not link the database. Check your access and try again.')
+        );
+      } else {
+        notify.success(t('button.duplicateSuccessfully'));
+      }
 
-    if (hasDatabaseBlock) {
       Transforms.deselect(editor);
       return;
     }
@@ -682,14 +639,14 @@ function ControlsMenu({
     if (entry) {
       selectPathStartSafely(editor, entry[1]);
     }
-  }, [editor, editorContext, resolveDuplicatedDatabaseBlockData, selectedBlockIds, setDatabaseBlockData, t]);
+  }, [confirmViewCreation, editor, editorContext, resolveDuplicatedDatabaseBlockData, selectedBlockIds, setDatabaseBlockData, t]);
 
   const options = useMemo(() => {
     return [
       {
         key: 'delete',
         content: t('button.delete'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.deleteRow : <DeleteIcon />,
+        icon: <DeleteIcon />,
         onClick: () => {
           const blockIds = selectedBlockIds ?? [];
 
@@ -705,22 +662,17 @@ function ControlsMenu({
       {
         key: 'duplicate',
         content: t('button.duplicate'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.duplicate : <DuplicateIcon />,
+        icon: <DuplicateIcon />,
         onClick: duplicateSelectedBlocks,
       },
       onlySingleBlockSelected && {
         key: 'copyLinkToBlock',
         content: t('document.plugins.optionAction.copyLinkToBlock'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.copyLink : <CopyLinkIcon />,
+        icon: <CopyLinkIcon />,
         onClick: async () => {
           const blockId = selectedBlockIds?.[0];
 
-          const url = new URL(window.location.href);
-
-          url.searchParams.set('blockId', blockId);
-
-          await copyTextToClipboard(url.toString());
-          notify.success(t('shareAction.copyLinkToBlockSuccess'));
+          await copyBlockLink(editorContext.workspaceId, editorContext.viewId, blockId);
         },
       },
     ].filter(Boolean) as {
@@ -729,9 +681,9 @@ function ControlsMenu({
       icon: JSX.Element;
       onClick: () => void | Promise<void>;
     }[];
-  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, isSimpleTable]);
+  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, editorContext.workspaceId, editorContext.viewId]);
 
-  if (bookmarkChanged) return null;
+  if (closeStaleMenu) return null;
 
   if (open && onlySingleBlockSelected && node?.type === BlockType.CodeBlock && anchorEl) {
     return (
@@ -822,6 +774,41 @@ function ControlsMenu({
     );
   }
 
+  if (divider && node && anchorEl) {
+    return (
+      <Popover
+        {...popoverProps}
+        open={open}
+        onClose={onClose}
+        anchorEl={anchorEl}
+        anchorOrigin={{ vertical: -4, horizontal: divider.fitsLeft ? -32 : 32 }}
+        transformOrigin={{ vertical: 'top', horizontal: divider.fitsLeft ? 'right' : 'left' }}
+        PaperProps={imageMenuPaper}
+      >
+        <div data-testid='controls-menu' className='w-[240px] max-w-[calc(100vw-32px)] p-2'>
+          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
+            {t('document.slashMenu.name.divider')}
+          </div>
+          {options.map(({ key, content, onClick }) => (
+            <ImageMenuRow
+              key={key}
+              data-testid={key}
+              icon={key === 'delete' ? 'delete' : key === 'duplicate' ? 'duplicate' : 'link'}
+              danger={key === 'delete'}
+              onClick={() => {
+                onClose();
+                void Promise.resolve(onClick()).catch((error) => notify.error(getErrorMessage(error)));
+              }}
+            >
+              {content}
+            </ImageMenuRow>
+          ))}
+          <DividerTurnInto blockId={node.blockId} onClose={onClose} />
+        </div>
+      </Popover>
+    );
+  }
+
   return (
     <Popover
       anchorEl={anchorEl}
@@ -846,19 +833,20 @@ function ControlsMenu({
           : undefined
       }
       {...popoverProps}
-      PaperProps={
-        hasTextBlockMenu ? { ...popoverProps?.PaperProps, className: 'text-block-menu-paper' } : popoverProps?.PaperProps
-      }
+      PaperProps={{
+        ...popoverProps.PaperProps,
+        className: `block-controls-menu-paper${hasTextBlockMenu ? ' text-block-menu-paper' : ''}`,
+      }}
     >
       <div
         data-testid='controls-menu'
-        className={`flex flex-col p-2 ${hasTextBlockMenu ? 'text-block-menu w-[238px]' : 'w-[240px]'} ${
+        className={`block-controls-menu flex w-[238px] flex-col p-2 ${hasTextBlockMenu ? 'text-block-menu' : ''} ${
           isSimpleTable ? 'simple-table-block-menu' : ''
         } ${isCallout ? 'callout-block-menu' : ''}`}
       >
-        {isCallout && (
-          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
-            {t('document.slashMenu.name.callout')}
+        {menuTitle && (
+          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] tracking-[0.1px] text-text-tertiary'>
+            {t(menuTitle.key, { defaultValue: menuTitle.fallback })}
           </div>
         )}
         {options.map((option) => {
@@ -870,16 +858,19 @@ function ControlsMenu({
               startIcon={option.icon}
               size={'small'}
               color={'inherit'}
-              className={`justify-start ${isSimpleTable && option.key === 'delete' ? 'simple-table-menu-delete' : ''}`}
+              className='justify-start'
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
                 onClose();
                 Promise.resolve(option.onClick()).catch((error) => {
+                  if (error instanceof DatabaseCopyCancelled) return;
+                  const reason = creationFailureReason(error);
+
                   notifyViewCreationError(
-                    error,
+                    reason,
                     t,
-                    getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
+                    getErrorMessage(reason, t('document.plugins.subPage.errors.failedDuplicatePage'))
                   );
                 });
               }}
@@ -895,7 +886,7 @@ function ControlsMenu({
           <SimpleTableBlockControls key={selectedBlockId} blockId={selectedBlockId} onClose={onClose} />
         ) : null}
 
-        {isSimpleTextBlock && node && (
+        {(isSimpleTextBlock || (isPageBlock && onlySingleBlockSelected)) && node && (
           <>
             <Divider className='my-2' />
             <Color node={node} onSelectColor={onClose} />

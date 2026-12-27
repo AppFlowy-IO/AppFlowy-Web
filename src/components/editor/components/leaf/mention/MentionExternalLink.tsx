@@ -2,13 +2,15 @@ import { type MouseEvent, memo, useCallback, useContext, useEffect, useMemo, use
 import { Text } from 'slate';
 
 import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
+import play from '@/assets/icons/video-block/play.svg';
 import { InlineLinkActions } from '@/components/editor/components/blocks/link-preview/InlineLinkActions';
 import { MentionLinkPreviewCard } from '@/components/editor/components/leaf/mention/MentionLinkPreviewCard';
 import { useLinkPreviewPopover } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { ThemeModeContext } from '@/components/main/useAppThemeMode';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
-import { openUrl } from '@/utils/url';
+import { openUrl, parseAppFlowyPageRoute } from '@/utils/url';
+import { isValidVideoUrl } from '@/utils/video-url';
 
 interface RemoteLinkPreviewData {
   data: LinkPreviewData;
@@ -26,7 +28,14 @@ const MentionExternalLink = memo(function MentionExternalLink ({
   const isDark = useContext(ThemeModeContext)?.isDark ?? false;
   const fallbackData = useMemo(() => buildFallbackLinkPreviewData(url), [url]);
   const [remotePreview, setRemotePreview] = useState<RemoteLinkPreviewData | null>(null);
-  const data = remotePreview && remotePreview.url === url ? remotePreview.data : fallbackData;
+  // Converting a workspace hyperlink to a mention keeps the original URL.
+  // Never send it to the external link preview service, even for legacy links without the flag.
+  const isPageRoute = useMemo(
+    () => typeof window !== 'undefined' && !!parseAppFlowyPageRoute(url, window.location.hostname),
+    [url]
+  );
+  const isPage = !!text?.mention?.is_page_link || isPageRoute;
+  const data = !isPage && remotePreview?.url === url ? remotePreview.data : fallbackData;
   const preview = useLinkPreviewPopover(120, 240);
   const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
   const { triggerRef } = preview;
@@ -41,7 +50,7 @@ const MentionExternalLink = memo(function MentionExternalLink ({
   // with many link mentions doesn't fire N requests up front. Falls back to
   // eager fetching where IntersectionObserver is unavailable.
   useEffect(() => {
-    if (isVisible) return;
+    if (isPage || isVisible) return;
     if (!anchor) return;
 
     if (typeof IntersectionObserver === 'undefined') {
@@ -61,14 +70,13 @@ const MentionExternalLink = memo(function MentionExternalLink ({
     observer.observe(anchor);
 
     return () => observer.disconnect();
-  }, [anchor, isVisible]);
+  }, [anchor, isPage, isVisible]);
 
   useEffect(() => {
-    if (!isVisible) return;
+    if (isPage || !isVisible) return;
 
     const controller = new AbortController();
 
-    setRemotePreview(null);
     void fetchLinkPreviewData(url, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) {
@@ -77,12 +85,12 @@ const MentionExternalLink = memo(function MentionExternalLink ({
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setRemotePreview(null);
+          setRemotePreview({ url, data: fallbackData });
         }
       });
 
     return () => controller.abort();
-  }, [url, isVisible]);
+  }, [url, isVisible, isPage, fallbackData]);
 
   const handleOpenLink = useCallback(() => {
     void openUrl(url, '_blank');
@@ -104,6 +112,9 @@ const MentionExternalLink = memo(function MentionExternalLink ({
   // globe when the favicon is missing or fails to load (e.g. a 404 favicon).
   // Derive the error state from the URL that failed so it resets during render
   // when `imageUrl` changes — no effect, no extra render, no stale-error flash.
+  const hasPreview = Boolean(data.image?.url || data.description || data.siteName || (data.title && data.title !== fallbackData.title));
+  const rich = hasPreview && !preview.keyboard;
+  const video = rich && data.image?.url && isValidVideoUrl(url);
   const iconError = imageUrl !== undefined && imageUrl === failedIconUrl;
 
   return (
@@ -136,9 +147,11 @@ const MentionExternalLink = memo(function MentionExternalLink ({
           onClick={handleOpenLink}
           onMouseEnter={handleEnter}
           onMouseLeave={handleLeave}
-          className={'inline-flex cursor-pointer items-center gap-1 text-text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-action'}
+          className={'inline-flex max-w-full cursor-pointer items-center gap-1 align-bottom text-text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-action'}
         >
-          {imageUrl && !iconError ? (
+          {!isPage && isVisible && remotePreview?.url !== url ? (
+            <span aria-hidden className='h-4 w-4 flex-none animate-spin rounded-full border-2 border-text-action border-t-transparent' />
+          ) : imageUrl && !iconError ? (
             <img
               className={'h-[18px] w-[18px] flex-none rounded-sm object-contain'}
               src={imageUrl}
@@ -149,9 +162,9 @@ const MentionExternalLink = memo(function MentionExternalLink ({
             <EarthIcon className={'h-[18px] w-[18px] flex-none text-text-secondary'} />
           )}
           {data.siteName ? (
-            <span className={'leading-[24px] text-text-secondary'}>{data.siteName}</span>
+            <span className={'max-w-[40%] truncate leading-[24px] text-text-secondary'}>{data.siteName}</span>
           ) : null}
-          <span className={'leading-[24px]'}>{text?.mention?.link_name || data.title || url}</span>
+          <span className={'max-w-[330px] truncate'}>{text?.mention?.link_name || (hasPreview && data.title ? data.title : url)}</span>
         </span>
       </PopoverAnchor>
       {/* Portaled by Radix -> escapes the `td { overflow: hidden }` of simple tables.
@@ -174,10 +187,10 @@ const MentionExternalLink = memo(function MentionExternalLink ({
           event.preventDefault();
           preview.close(anchor);
         }}
-        side={'top'}
+        side={'bottom'}
         align={'start'}
         sideOffset={6}
-        className={'w-[280px] overflow-hidden p-0'}
+        className='relative w-[280px] max-w-[calc(100vw-32px)] overflow-visible p-0'
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onClick={(event) => event.stopPropagation()}
@@ -185,8 +198,16 @@ const MentionExternalLink = memo(function MentionExternalLink ({
         onMouseEnter={() => preview.hide.cancel()}
         onMouseLeave={handleLeave}
       >
-        <MentionLinkPreviewCard url={url} data={data} onOpen={handleOpenLink} />
-        {text && <InlineLinkActions text={text} url={url} onClose={() => preview.close()} />}
+        {video ? (
+          <a className='relative flex aspect-video items-center justify-center overflow-hidden rounded-xl' href={url} target='_blank' rel='noopener noreferrer'>
+            <img className='absolute inset-0 h-full w-full object-cover' src={data.image?.url} alt={data.title || url} />
+            <span aria-hidden className='relative h-10 w-10 bg-white drop-shadow-md' style={{ mask: `url("${play}") center / contain no-repeat` }} />
+          </a>
+        ) : hasPreview && <MentionLinkPreviewCard url={url} data={data} onOpen={handleOpenLink} />}
+        <div className={video ? 'absolute right-2 top-2 rounded-md bg-surface-primary' : rich ? 'absolute bottom-2 right-2' : 'flex items-center justify-end gap-2 p-2'}>
+          {!hasPreview && <span className='min-w-0 flex-1 truncate border-r border-border-primary px-2 text-sm'>{url}</span>}
+          {text && <InlineLinkActions rich={rich} text={text} url={url} onClose={() => preview.close()} />}
+        </div>
       </PopoverContent>
     </Popover>
   );

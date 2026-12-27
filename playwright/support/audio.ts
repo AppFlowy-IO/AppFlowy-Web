@@ -13,9 +13,16 @@ export const snapshot = (page: Page) => page.getByTestId('audio-document-snapsho
 export async function insert(page: Page) {
   await page.getByTestId('editor-content').click();
   await page.keyboard.type('/audio');
-  await page.getByRole('button', { name: 'Audio', exact: true }).click();
+  const panel = page.getByTestId('slash-panel');
+  const paper = panel.locator('.MuiPopover-paper');
+
+  // Grow can move the filtered row between pointer down and up. Wait for
+  // the entered state before clicking, even if the row already looks stable.
+  await expect(paper).toHaveCSS('opacity', '1');
+  await expect(paper).toHaveCSS('transform', 'none');
+  await panel.getByRole('button', { name: 'Audio', exact: true }).click();
   await expect(page.getByTestId('audio-uploader')).toBeVisible();
-  await expect(page.getByTestId('slash-panel')).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
   await expect(page.locator('.MuiPopover-paper').filter({ has: page.getByTestId('audio-uploader') })).toHaveCSS(
     'opacity',
     '1'
@@ -37,7 +44,12 @@ export async function embed(page: Page, url = new URL('/fixtures/sample-3s.mp3',
 export async function more(page: Page) {
   await block(page).first().hover();
   await block(page).first().getByRole('button', { name: 'Audio options', exact: true }).click();
-  return page.getByTestId('audio-menu');
+  const menu = page.getByTestId('audio-menu');
+
+  // A row can pass Playwright's stability check before the Grow transition
+  // starts moving it. Wait for the menu paper to finish entering before aiming.
+  await expect(page.locator('.MuiPopover-paper').filter({ has: menu })).toHaveCSS('opacity', '1');
+  return menu;
 }
 
 // A fixture runs for every spec, including multiple specs in the same worker.

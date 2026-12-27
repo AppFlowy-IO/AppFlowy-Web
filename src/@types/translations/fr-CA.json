@@ -543,6 +543,12 @@
       "empty": "Est vide",
       "notEmpty": "N'est pas vide"
     },
+    "personFilter": {
+      "contains": "Contient",
+      "doesNotContain": "Ne contient pas",
+      "isEmpty": "Est vide",
+      "isNotEmpty": "N'est pas vide"
+    },
     "field": {
       "hide": "Cacher",
       "show": "Afficher",
@@ -688,6 +694,29 @@
       "sidePeek": "Aperçu latéral",
       "centerPeek": "Aperçu centré",
       "fullPage": "Pleine page"
+    },
+    "filter": {
+      "selectProperty": "Choisir une propriété"
+    },
+    "conditionalColor": {
+      "name": "Couleur conditionnelle",
+      "empty": "Colorez les lignes qui remplissent une condition, comme les tâches en retard.",
+      "order": "Si plusieurs règles s'appliquent à une ligne, la première de la liste l'emporte.",
+      "rule": "Règle de couleur",
+      "chooseAValue": "Choisir une valeur",
+      "matchOption": "Couleur de l'option",
+      "matchFirstOption": "Couleur de la première option",
+      "applyTo": "Appliquer à",
+      "entireRow": "Toute la ligne",
+      "thisProperty": "Cette propriété",
+      "deletedProperty": "Propriété supprimée",
+      "propertyDeleted": "La propriété a été supprimée. Choisissez-en une autre.",
+      "propertyChanged": "La propriété a changé. Choisissez à nouveau une condition.",
+      "chooseAnotherProperty": "La propriété a changé. Choisissez-en une autre.",
+      "needsNewerVersion": "Mettez à jour AppFlowy pour utiliser cette règle.",
+      "onlyInTables": "Colore une seule propriété et ne s'affiche donc que dans les grilles.",
+      "dragToReorder": "Faites glisser pour réorganiser, ou appuyez sur {{key}} + une touche fléchée",
+      "movedTo": "Déplacée en position {{position}} sur {{count}}"
     }
   },
   "document": {
@@ -1355,7 +1384,9 @@
     },
     "emptyValue": "Vide",
     "groups": {
-      "count": "{{count}} groupes",
+      "count_one": "{{count}} groupe",
+      "count_many": "{{count}} groupes",
+      "count_other": "{{count}} groupes",
       "hideAll": "Tout masquer",
       "hideGroup": "Masquer le groupe",
       "noGroups": "Aucun groupe",
@@ -1717,6 +1748,9 @@
       "viewCount_many": "{{count}} vues",
       "viewCount_other": "{{count}} vues"
     }
+  },
+  "presentationErrors": {
+    "general": "Quelque chose s'est mal passé. Actualisez la page et réessayez."
   },
   "databaseSearch": {
     "clearSearch": "Effacer la recherche",

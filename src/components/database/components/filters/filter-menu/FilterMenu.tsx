@@ -20,8 +20,9 @@ export function FilterMenu({ filter }: { filter: Filter }) {
   const { field } = useFieldSelector(filter?.fieldId);
   const actualType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
   const formulaResultType = useFormulaResultType(filter?.fieldId ?? '');
-  // A formula borrows the filter menu of its result type.
-  const fieldType = actualType === FieldType.Formula ? predicateFieldTypeForResult(formulaResultType) : actualType;
+  // Editing a paused rule must preserve its original condition and value format.
+  const fieldType =
+    actualType === FieldType.Formula ? filter.rollupTargetFieldType ?? predicateFieldTypeForResult(formulaResultType) : actualType;
 
   const menu = useMemo(() => {
     if (!field) return null;

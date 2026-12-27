@@ -54,8 +54,9 @@ test.describe('Single Select Column Type', () => {
     });
     await page.waitForTimeout(500);
 
-    // And: typing "Option A" and pressing Enter
-    await page.keyboard.type('Option A');
+    // A long label should still be readable from the start when the menu reopens.
+    const optionName = 'PR-101 (merged) confirmed';
+    await page.keyboard.type(optionName);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(1000);
 
@@ -84,6 +85,11 @@ test.describe('Single Select Column Type', () => {
     });
     await page.waitForTimeout(500);
 
-    await expect(SingleSelectSelectors.selectOptionMenu(page)).toBeVisible({ timeout: 5000 });
+    const menu = SingleSelectSelectors.selectOptionMenu(page);
+    await expect(menu).toBeVisible({ timeout: 5000 });
+
+    const field = menu.locator('[data-slot="tag-input"]');
+    await expect(field.locator('input')).toBeFocused();
+    await expect(field.getByText(optionName, { exact: true })).toBeInViewport({ ratio: 1 });
   });
 });

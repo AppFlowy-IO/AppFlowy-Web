@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
@@ -11,12 +12,11 @@ import '../PresentationDialog';
 import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
 import { serverOptions, sourceToSnapshot } from '../server-adapter';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
 
 import { cellId } from './fixtures/database-source';
 import { blockCitation, editedPageSource, mediaCitation } from './fixtures/edited-page-source';
 
-import type { Artifact, SourceEnvelope, StoredSession, Theme } from '../server-contract';
+import type { Artifact, SourceEnvelope, StoredSession } from '../server-contract';
 import type { MindMap } from '../types';
 
 mockResizeObserver();
@@ -30,7 +30,6 @@ let mockSavedMap: Artifact<MindMap> | undefined;
 let mockSession: StoredSession | null = null;
 // The page as the server reads it now, for a test that needs more than the default document.
 let mockPage: SourceEnvelope | undefined;
-const mockTheme = APPFLOWY_SLIDE_THEMES[0] as Theme;
 
 function mockSource(pageId = 'document'): SourceEnvelope {
   return {
@@ -60,7 +59,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
 
   if (config.url.endsWith('/sources')) data = mockPage ?? mockSource(config.data?.sources?.[0].pageId ?? 'document');
   else if (config.url.endsWith('/status')) data = { schemaVersion: 1, promptBundleVersion: 'bundle', plan: 'free',
-    usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, remainingSlides: 12, themes: [mockTheme], slideSchemas: [1, 2], maxSlides: 100,
+    usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, remainingSlides: 12, themes: [], slideSchemas: [1, 2], maxSlides: 100,
     aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 } };
   else if (config.url.endsWith('/session')) data = config.method === 'PUT'
     ? { workspaceId: 'workspace', actorId: mockUserId, revision: (mockSession?.revision ?? 0) + 1, payload: config.data?.session, updatedAt: '2026-10-28T00:00:00Z' } : mockSession;
@@ -69,13 +68,16 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
   else if (config.url.endsWith('/artifacts/saved-map')) data = mockSavedMap;
   else if (config.url.endsWith('/reusable')) data = null;
   else if (config.url.endsWith('/slides/assess')) data = { sourceRevision: 'server-envelope-document', promptBundleVersion: 'bundle', coverage: [],
-    assessment: { condition: 'concise', rationale: 'Source evidence', recommendations: [{ layout: 'summary', reason: 'Summary' }], question: null, recommendedThemeId: mockTheme.id, recommendedSlideCount: 4, similarTemplate: false, templateReason: '' } };
+    assessment: { condition: 'concise', rationale: 'Source evidence', recommendations: [{ layout: 'summary', reason: 'Summary' }], question: null, recommendedSlideCount: 4, similarTemplate: false, templateReason: '' } };
   else throw new Error(`Unexpected presentation request ${config.method ?? 'GET'} ${config.url}`);
   return Promise.resolve({ status: 200, data: { code: 0, data, message: 'OK' }, headers: {} });
 }
 
 jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => ({ request: mockRequest }) }));
-jest.mock('@/application/session/token', () => ({ captureTokenSession: () => mockUserId, isTokenSessionCurrent: (actor: string) => actor === mockUserId }));
+jest.mock('@/application/session/token', () => ({
+  captureTokenSession: () => ({ generation: 0, userId: mockUserId }),
+  isTokenSessionCurrent: (session: { userId: string }) => session.userId === mockUserId,
+}));
 const mockToView = jest.fn(async () => undefined);
 let mockCover: ViewCover | undefined;
 const mockPermissions = { canRead: true, canWrite: true, hasLoadedViewActionPermissions: true };
@@ -122,7 +124,6 @@ jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
 jest.mock('../usePresentationAccess', () => ({
   usePresentationAccess: () => ({ isPro: false, canManageStyles: false, onUpgrade: mockUpgrade }),
 }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/slate-yjs/utils/convert', () => ({ yDocToSlateContent: () => mockContent }));
 
 function openPresentMenu() {
@@ -139,6 +140,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionStorage.clear();
   mockPermissions.canRead = true;
   mockPermissions.canWrite = true;
   mockWorkspaceRole = 'Member';
@@ -196,11 +198,10 @@ it('opens compact AI ppt settings on the authorized page and closes back to the 
   expect(screen.queryByLabelText('Test scenario')).toBeNull();
   expect(screen.queryByText('Q3 Product Review')).toBeNull();
   expect(screen.getByText('Live document')).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Custom' }), { key: 'Enter' });
+  expect(screen.queryByText('Number of slides')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Additional instructions' })).toBeTruthy();
   expect(mockUpgrade).not.toHaveBeenCalled();
-  expect(await screen.findByText(/Custom slide counts require Pro/)).toBeTruthy();
-  expect(screen.queryByRole('menuitemradio', { name: '5' })).toBeNull();
-  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: 'Close generation settings' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Create presentation settings' })).toBeNull());
 });
@@ -266,6 +267,42 @@ it('opens Present AI mind map directly in the enlarged view and closes back to t
   fireEvent.click(await screen.findByRole('button', { name: 'Close enlarged mind map' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
   expect(screen.getByRole('button', { name: 'Present' })).toBeTruthy();
+});
+
+it('automatically restores a running mind map after pagehide only if its panel was open', async () => {
+  const job = { id: 'running-map', kind: 'mindmap', state: 'running' };
+  const jobs: string[] = [];
+
+  mockRequest.mockImplementation((config) => {
+    if (config.url.endsWith('/generate') || config.url.endsWith('/jobs/running-map')) {
+      jobs.push(config.method ?? 'GET');
+      return Promise.resolve({ status: 200, data: { code: 0, data: job }, headers: {} });
+    }
+
+    return mockWire(config);
+  });
+  const entry = render(<PresentEntry viewId='document' />);
+
+  await presentMindMap();
+  await waitFor(() => expect(jobs).toEqual(['POST']));
+  fireEvent(window, new Event('pagehide'));
+  entry.unmount();
+
+  const restored = render(<PresentEntry viewId='document' />);
+
+  await screen.findByRole('button', { name: 'Cancel' });
+  expect(jobs).toContain('GET');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to page' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent(window, new Event('pagehide'));
+  restored.unmount();
+
+  // The running job is still available, but a deliberate close leaves the panel closed.
+  render(<PresentEntry viewId='document' />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await presentMindMap();
+  await screen.findByRole('button', { name: 'Cancel' });
+  expect(jobs.filter((method) => method !== 'GET')).toEqual(['POST']);
 });
 
 it('opens the server-saved mind map with canonical source numbers and native source navigation', async () => {
@@ -501,7 +538,18 @@ it('keeps an open presentation when an outline refresh rebuilds an unchanged cov
   expect(screen.getByLabelText('Slide 2 of 2')).toBeTruthy();
 });
 
-it('resolves an empty row through the server without creating a client document', async () => {
+it('prepares a properties-only row and assesses its server revision without creating a client document', async () => {
+  mockPage = mockSource('row-document');
+  mockPage.sources[0].kind = 'row';
+  mockPage.blocks = [{
+    id: 'properties:row-document', pageId: 'row-document', kind: 'row_properties', text: '',
+    children: [], sourceIds: ['property:row-document:budget'],
+    semantic: [{ fieldId: 'budget', name: 'Budget', sourceId: 'property:row-document:budget', value: { type: 'number', value: 0, unit: '' } }],
+  }];
+  mockRequest.mockImplementation((config) => {
+    if (config.url.endsWith('/slides/assess')) return new Promise(() => undefined);
+    return mockWire(config);
+  });
   setActiveRowPage({
     rowId: 'row',
     documentId: 'row-document',
@@ -518,9 +566,27 @@ it('resolves an empty row through the server without creating a client document'
     true,
     'database-view'
   );
+  expect(screen.getByLabelText<HTMLInputElement>('Include database properties').checked).toBe(true);
+  const generate = screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' });
+
+  await waitFor(() => expect(generate.disabled).toBe(false));
+  fireEvent.click(generate);
+  await waitFor(() => expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({
+    url: expect.stringMatching(/\/slides\/assess$/),
+    data: expect.objectContaining({
+      sources: [{ pageId: 'row-document', expectedRevision: 'native-row-document' }],
+      options: expect.objectContaining({ includeProperties: true }),
+    }),
+  })));
+  expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({
+    url: expect.stringMatching(/\/sources$/),
+    data: expect.objectContaining({
+      sources: [{ pageId: 'row-document' }],
+      options: expect.objectContaining({ includeProperties: true }),
+    }),
+  }));
   expect(mockLoadView).not.toHaveBeenCalled();
   expect(mockLoadRowDocument).not.toHaveBeenCalled();
-  expect(screen.getByLabelText<HTMLInputElement>('Include database properties').checked).toBe(true);
 });
 
 it('retains viewer presentation access while disabling source-based generation', async () => {

@@ -101,6 +101,7 @@ const BLOCK = {
   column: 'simple_column',
   subpage: 'sub_page',
   linkedPage: 'linked_page',
+  breadcrumb: 'document_breadcrumb',
   outline: 'outline',
 } as const;
 
@@ -617,6 +618,10 @@ const renderBlock = (block: JsonObject, ctx: RenderContext): string => {
 
       return viewId && name ? renderPageName(viewId, name, ctx, 'p') : '';
     }
+
+    case BLOCK.breadcrumb:
+      // The client builds the trail from the live published page hierarchy.
+      return '';
 
     case BLOCK.outline:
       // Derived from the document's headings, which are already rendered.

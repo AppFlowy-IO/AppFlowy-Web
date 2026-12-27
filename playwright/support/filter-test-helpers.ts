@@ -84,8 +84,7 @@ export async function loginAndCreateGrid(page: Page, request: APIRequestContext,
 
 /**
  * Type text into a cell at the specified index
- * NOTE: Uses Enter to save the value, not Escape.
- * This is important because NumberCell only saves on Enter/blur, not on Escape.
+ * NOTE: Uses Enter to save the value.
  */
 export async function typeTextIntoCell(page: Page, fieldId: string, cellIndex: number, text: string): Promise<void> {
   // Click to enter edit mode (double-click)

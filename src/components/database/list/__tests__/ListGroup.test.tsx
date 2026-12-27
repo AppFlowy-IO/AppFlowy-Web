@@ -160,7 +160,7 @@ describe('ListGroupHeader', () => {
     expect(screen.getByTestId('list-group-collapse-toggle')).toBeTruthy();
   });
 
-  it('creates a row from the group header with the grouping value', async () => {
+  it('opens the row created from the group header with the grouping value', async () => {
     renderHeader();
 
     fireEvent.click(screen.getByTestId('list-group-new-row'));
@@ -168,7 +168,7 @@ describe('ListGroupHeader', () => {
     await waitFor(() =>
       expect(createRow).toHaveBeenCalledWith({
         cellsData: { status: 'todo' },
-        openAfterCreate: false,
+        openAfterCreate: true,
         tailing: true,
       })
     );
@@ -262,7 +262,7 @@ describe('ListGroupFooter', () => {
     await waitFor(() =>
       expect(createRow).toHaveBeenCalledWith({
         cellsData: { status: 'todo' },
-        openAfterCreate: false,
+        openAfterCreate: true,
         tailing: true,
       })
     );
@@ -274,7 +274,7 @@ describe('ListGroupFooter', () => {
     await waitFor(() =>
       expect(createRow).toHaveBeenCalledWith({
         cellsData: { status: '' },
-        openAfterCreate: false,
+        openAfterCreate: true,
         tailing: true,
       })
     );

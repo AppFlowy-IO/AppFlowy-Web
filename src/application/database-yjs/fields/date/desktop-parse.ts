@@ -272,6 +272,25 @@ function parseDateOnly(value: string): DateParts | null {
   return first <= 12 ? dateParts(year, first, second) : dateParts(year, second, first);
 }
 
+/**
+ * A date-only string names a day on the calendar. Desktop's deterministic
+ * conversion encodes that day at UTC midnight, which would put it on the
+ * preceding day in western time zones. Leave instants to the normal decoder.
+ */
+export function calendarDateFromText(raw: unknown): Date | undefined {
+  if (typeof raw !== 'string') return;
+  const input = parseTimezoneAnnotation(raw.trim());
+  const parts = input && parseDateOnly(input.value);
+
+  if (!parts || toUnixSeconds(parts, 0) === null) return;
+
+  const date = new Date(0);
+
+  date.setFullYear(parts.year, parts.month - 1, parts.day);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
 /** Deterministic port of Desktop's cast_string_to_timestamp parser. */
 export function parseDesktopDateToUnixSeconds(input: string): string | null {
   const timezone = parseTimezoneAnnotation(input.trim());
