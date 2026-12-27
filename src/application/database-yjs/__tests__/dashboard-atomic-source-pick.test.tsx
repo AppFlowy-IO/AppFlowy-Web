@@ -2,9 +2,11 @@ import 'fake-indexeddb/auto';
 import { deserialize, serialize } from 'v8';
 
 import { act, renderHook } from '@testing-library/react';
+import { toast } from 'sonner';
 import * as Y from 'yjs';
 
 import { CreateDefaultDatabaseViewRequest } from '@/application/atomic-creation';
+import { ERROR_CODE } from '@/application/constants';
 import { ChartType } from '@/application/database-yjs/chart.type';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { readPersistedDatabaseSource } from '@/application/database-yjs/creation/source-readiness';
@@ -94,8 +96,8 @@ function databaseOf(databaseId: string) {
 
 /**
  * A dashboard with one widget, a Donut chart of its own database. The other
- * database has a page, and its only view is in a document. `reply` can fail
- * after the server has created the view.
+ * database has a page, and its only view is in a document. The server can
+ * `refuse` a view, and `reply` can fail after it has created the view.
  */
 function setup() {
   const databases = { [HOST_DB]: databaseOf(HOST_DB), [TASKS_DB]: databaseOf(TASKS_DB) };
@@ -117,6 +119,7 @@ function setup() {
     [LINKED, { view_id: LINKED, name: 'Table', parent_view_id: DOCUMENT, extra: linked, children: [] }],
   ]);
   const requests: CreateDefaultDatabaseViewRequest[] = [];
+  const refuse = jest.fn((): number | null => null);
   const reply = jest.fn(async () => undefined);
 
   jest.mocked(readPersistedDatabaseSource).mockImplementation(async (doc) => Y.encodeStateAsUpdate(doc));
@@ -145,7 +148,10 @@ function setup() {
     if (config.method === 'get') return answer(folder.get(config.url!.split('/').pop()!));
     const request = JSON.parse(config.data as string) as CreateDefaultDatabaseViewRequest;
     const { view_id, database_id, parent_view_id, layout, name } = request.view;
+    const code = refuse();
 
+    requests.push(request);
+    if (code !== null) return { ...answer(null), data: { code, message: 'refused' } };
     if (!folder.has(view_id)) {
       addView(databases[database_id].remote, database_id, view_id, layout, name);
       folder.set(view_id, {
@@ -157,7 +163,6 @@ function setup() {
       });
     }
 
-    requests.push(request);
     await reply();
     return answer({
       request_id: request.request_id,
@@ -211,6 +216,7 @@ function setup() {
   return {
     remote: databases[TASKS_DB].remote,
     requests,
+    refuse,
     reply,
     unmount,
     pick: () => act(() => result.current.selectWidgetDatabase(choice)),
@@ -247,10 +253,24 @@ it('shows the same view after a lost reply and another pick, and creates no seco
   reply.mockRejectedValueOnce(new Error('connection lost'));
   await pick();
   expect(shown()).toEqual([{ databaseId: HOST_DB, viewId: CHART }]);
+  expect(jest.mocked(toast.error).mock.calls).toEqual([['Creation is pending. Retry the original request to finish.']]);
   await pick();
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
   expect(shown()).toEqual([{ databaseId: TASKS_DB, viewId: requests[0].view.view_id }]);
   expect(Array.from(viewsOf(remote).keys()).sort()).toEqual([LINKED, requests[0].view.view_id].sort());
+  unmount();
+});
+
+it('tells why the server refused the view, and asks again at the next pick', async () => {
+  const { pick, refuse, requests, shown, unmount } = setup();
+
+  refuse.mockReturnValueOnce(ERROR_CODE.NOT_HAS_PERMISSION);
+  await pick();
+  expect(shown()).toEqual([{ databaseId: HOST_DB, viewId: CHART }]);
+  expect(jest.mocked(toast.error).mock.calls).toEqual([["You don't have permission to do this."]]);
+  await pick();
+  expect(requests).toHaveLength(2);
+  expect(shown()).toEqual([{ databaseId: TASKS_DB, viewId: requests[1].view.view_id }]);
   unmount();
 });

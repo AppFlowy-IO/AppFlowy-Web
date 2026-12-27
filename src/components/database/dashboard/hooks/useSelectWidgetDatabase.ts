@@ -2,6 +2,7 @@ import { TFunction } from 'i18next';
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
+import { AtomicCreationPendingError } from '@/application/atomic-creation';
 import { findDashboardWidget, replaceDashboardWidgetView } from '@/application/database-yjs/dashboard-layout';
 import { DashboardOwnedViewDeps } from '@/application/database-yjs/dashboard-owned-view-ops';
 import {
@@ -11,6 +12,7 @@ import {
 } from '@/application/database-yjs/dashboard-replacement-view';
 import { DashboardRow, DashboardWidget } from '@/application/database-yjs/dashboard.type';
 import { getDatabaseFromDoc } from '@/application/database-yjs/database-view-doc-ops';
+import { readErrorIdentity } from '@/application/errors/error-message';
 import { YDoc } from '@/application/types';
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
@@ -74,6 +76,13 @@ function canShow({ canEdit, mobileContext, getRows }: DashboardState, { previous
   );
 }
 
+/** The answer of the server, if it refused the view. After any other failure the creation can still be finished. */
+function failureReason(error: unknown): unknown {
+  const answer = error instanceof AtomicCreationPendingError && !error.committed ? error.cause : undefined;
+
+  return readErrorIdentity(answer).sourceDomain === 'appflowy.server' ? answer : error;
+}
+
 /**
  * Create the view of a choice, and show it or delete it. A choice is pending
  * until `end`, or until the dashboard is closed.
@@ -110,7 +119,10 @@ async function createAndShow(
     Log.warn('[Dashboard] could not show another database in a widget', error);
     if (!isWanted()) return;
     toast.error(
-      getErrorMessage(error, t('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' }))
+      getErrorMessage(
+        failureReason(error),
+        t('dashboard.picker.createFailed', { defaultValue: 'Could not create the view' })
+      )
     );
   } finally {
     end();
