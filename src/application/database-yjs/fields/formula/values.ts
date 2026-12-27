@@ -64,6 +64,8 @@ export interface FormulaTextValue {
   value: string;
   /** Nonempty runs cover the entire value; omitted when all text is unstyled. */
   runs?: FormulaTextRun[];
+  /** Who it is, for a user whose name is not known: blank as text, but not empty and not equal to anybody else. */
+  uid?: string;
 }
 
 /** A related row keeps its identity when used in a list and reads as its title in text. */
@@ -86,6 +88,7 @@ export type FormulaValue =
 export const EMPTY: FormulaValue = { type: 'empty' };
 
 export const text = (value: string): FormulaTextValue => ({ type: 'text', value });
+export const unnamedUser = (uid: string): FormulaTextValue => ({ type: 'text', value: '', uid });
 export const num = (value: number): FormulaValue => (Number.isFinite(value) ? { type: 'number', value } : EMPTY);
 export const bool = (value: boolean): FormulaValue => ({ type: 'boolean', value });
 export const date = (value: FormulaDate): FormulaValue => ({ type: 'date', value });
@@ -171,8 +174,9 @@ export function isEmptyValue(value: FormulaValue): boolean {
     case 'empty':
       return true;
     case 'page':
-    case 'text':
       return value.value === '';
+    case 'text':
+      return value.value === '' && value.uid === undefined;
     case 'number':
       return value.value === 0;
     case 'boolean':
@@ -198,6 +202,7 @@ export function valuesEqual(a: FormulaValue, b: FormulaValue, visit?: () => void
 
   switch (a.type) {
     case 'text':
+      return a.value === (b as typeof a).value && a.uid === (b as typeof a).uid;
     case 'number':
     case 'boolean':
       return a.value === (b as typeof a).value;

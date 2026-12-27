@@ -160,6 +160,7 @@ import {
   RowId,
   SortId,
   TimeFormat,
+  UIVariant,
   YDatabase,
   YDatabaseField,
   YDatabaseFields,
@@ -3118,6 +3119,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     ensureRow,
     loadRowFromSeed,
     peekRowDocFromSeed,
+    variant,
   } = databaseContext;
   const { blobPrefetchComplete, seedsReady } = useRowPassState(databaseContext);
   const extraFilters = useDatabaseExtraFilters();
@@ -3487,7 +3489,6 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
 
     return names;
   }, [conditionMentionableUsers, isHistory]);
-  const attributionNameGetter = useCallback((uid: string) => attributionNameByUid.get(uid), [attributionNameByUid]);
   const searchNameById = useMemo(() => {
     // Person cells store workspace person ids; attribution fields store user uids.
     const names = new Map(attributionNameByUid);
@@ -3500,8 +3501,14 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     });
     return names;
   }, [attributionNameByUid, conditionMentionableUsers, isHistory]);
-  const searchNameGetter = useCallback((id: string) => searchNameById.get(id), [searchNameById]);
-  const conditionMembers = useMemo(() => memberNames(isHistory ? [] : conditionMentionableUsers), [conditionMentionableUsers, isHistory]);
+  const searchNameGetter = useCallback(
+    (id: string) => searchNameById.get(id) ?? (variant === UIVariant.Publish ? null : undefined),
+    [searchNameById, variant]
+  );
+  const conditionMembers = useMemo(
+    () => memberNames(isHistory ? [] : conditionMentionableUsers, variant),
+    [conditionMentionableUsers, isHistory, variant]
+  );
   const conditionReadsRelatedTitles =
     !formulaConditionReferences.pages?.length && formulaConditionReferences.relations.length > 0;
 
@@ -3792,7 +3799,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
             sortBy(rows, sorts, fields, rowDocsForConditions, {
               getRelationCellText: relationTextGetter,
               getRollupCellValue: rollupValueGetter,
-              getAttributionName: attributionNameGetter,
+              getAttributionName: conditionMembers.getUserName,
               getFormulaContext: formulaContextGetter,
             })
         : undefined,
@@ -3886,7 +3893,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     logConditionCompute(result.readable, result.rows?.length);
   }, [
     fields,
-    attributionNameGetter,
+    conditionMembers,
     conditionInputs,
     derivedRowOrdersOf,
     formulaContextGetter,
@@ -5270,7 +5277,8 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
   // Only a formula column recalculates when another field changes.
   const fieldsVersion = useDatabaseFieldsVersion(isFormula);
   const database = useDatabase();
-  const { databaseDoc, loadView, createRow, getViewIdFromDatabaseId, workspaceId, dataSource } = useDatabaseContext();
+  const { databaseDoc, loadView, createRow, getViewIdFromDatabaseId, workspaceId, dataSource, variant } =
+    useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
   const references = useMemo(() => {
     void fieldsVersion;
@@ -5285,7 +5293,7 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
   );
   const clock = useFormulaClock(!isHistory && (references.clock || pages.clock));
   const { users } = useMentionableUsersWithAutoFetch(!isHistory && (references.people || pages.people));
-  const members = useMemo(() => memberNames(isHistory ? [] : users), [users, isHistory]);
+  const members = useMemo(() => memberNames(isHistory ? [] : users, variant), [users, isHistory, variant]);
   // Related titles and rollup results arrive asynchronously; recalculate once they settle.
   const [externalRevision, setExternalRevision] = useState(0);
   const readsRelatedData = (!references.pages?.length && references.relations.length > 0) || references.rollups.length > 0;

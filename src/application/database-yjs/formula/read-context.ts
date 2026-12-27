@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
+import { AttributionNameLookup } from '@/application/database-yjs/attribution';
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs/context';
 import {
   FormulaExternalReferences,
@@ -36,6 +37,7 @@ import {
 } from '@/application/database-yjs/rollup/cache';
 import {
   MentionablePerson,
+  UIVariant,
   YDatabase,
   YDatabaseField,
   YDatabaseRow,
@@ -53,12 +55,16 @@ export interface RelatedRowLoaders extends RelatedLoaders {
 }
 
 export interface MemberNames {
-  getUserName: (uid: string) => string | undefined;
+  getUserName: AttributionNameLookup;
   getPersonName: (personId: string) => string | undefined;
 }
 
+/** Published pages have no member list, so a name that is missing there never arrives. */
+const NO_MEMBER_NAMES: MemberNames = { getUserName: () => null, getPersonName: () => undefined };
+
 /** Name lookups over a workspace member list (name, else email). */
-export function memberNames(users: readonly MentionablePerson[]): MemberNames {
+export function memberNames(users: readonly MentionablePerson[], variant?: UIVariant): MemberNames {
+  if (variant === UIVariant.Publish) return NO_MEMBER_NAMES;
   const byUid = new Map<string, string>();
   const byPersonId = new Map<string, string>();
 
@@ -206,7 +212,8 @@ export function useFormulaReadContext({
   isUnavailable: boolean;
 } {
   const database = useDatabase();
-  const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId } = useDatabaseContext();
+  const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId, variant } =
+    useDatabaseContext();
   const history = dataSource?.type === 'history' || isDatabaseHistoryDocumentImmutable(databaseDoc);
   // Recomputed references to the same fields keep one identity, so a draft
   // being typed does not re-subscribe on every keystroke.
@@ -223,7 +230,7 @@ export function useFormulaReadContext({
 
   // Member names (Person, Created by, Last edited by).
   const { users, loading } = useMentionableUsersWithAutoFetch(!history && (references.people || pages.people));
-  const members = useMemo(() => memberNames(history ? [] : users), [history, users]);
+  const members = useMemo(() => memberNames(history ? [] : users, variant), [history, users, variant]);
 
   // Related row titles: re-render only when one of this row's titles changes.
   const relatedRowIdsKey = useMemo(() => {

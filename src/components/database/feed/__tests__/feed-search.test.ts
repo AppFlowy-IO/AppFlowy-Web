@@ -235,6 +235,10 @@ it.each([
   await waitFor(() => expect(index.getSnapshot().get('card')).toBe('appflowy automation'));
   row.set(key, '42');
   await waitFor(() => expect(index.getSnapshot().get('card')).not.toContain('appflowy automation'));
+  // Without a name the card shows the id, but not on a published page.
+  expect(index.getSnapshot().get('card')).toBe('42');
+  index.configure({ ...input, isPublished: true });
+  expect(index.getSnapshot().get('card')).toBe('');
   index.configure({ ...input, users });
   expect(index.getSnapshot().get('card')).toBe('alice');
   index.dispose();

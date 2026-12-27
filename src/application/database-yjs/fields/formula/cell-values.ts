@@ -1,4 +1,4 @@
-import { attributionName } from '@/application/database-yjs/attribution';
+import { attributionName, AttributionNameLookup } from '@/application/database-yjs/attribution';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DateTimeCell, FileMediaCellData } from '@/application/database-yjs/cell.type';
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
@@ -16,7 +16,7 @@ import { isNumericRollupField } from '@/application/database-yjs/rollup/utils';
 import { YDatabaseCell, YDatabaseField, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 
 import { FormulaFieldSchema } from './schema';
-import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, pageOf, text } from './values';
+import { bool, date, EMPTY, FormulaType, FormulaValue, list, listOf, num, pageOf, text, unnamedUser } from './values';
 
 /**
  * Static formula type of a `prop()` reference to a field of this type.
@@ -114,7 +114,7 @@ export interface FormulaRelatedContext {
 /** Values that live outside the row document; each resolver is optional. */
 export interface ReadFieldValueContext extends FormulaRelatedContext {
   /** Display name of a workspace member by numeric uid (Created by / Last edited by). */
-  getUserName?: (uid: string) => string | undefined;
+  getUserName?: AttributionNameLookup;
   /** Display name of a workspace member by person id (Person cells). */
   getPersonName?: (personId: string) => string | undefined;
   /** Title of a related row; null means deleted, undefined means not loaded yet. */
@@ -135,6 +135,13 @@ function personIds(data: unknown): string[] {
   } catch {
     return [];
   }
+}
+
+/** Who made or changed a row. `standIn` is shown until the member list is there. */
+function author(uid: string, standIn: string, context: ReadFieldValueContext): FormulaValue {
+  const name = attributionName(uid, context.getUserName);
+
+  return name === null ? unnamedUser(uid) : text(name || standIn);
 }
 
 // Abort an aggregate only when the expression actually reads a pending source.
@@ -168,7 +175,7 @@ function rollupValue(
     }
 
     if (value?.targetFieldType === FieldType.CreatedBy || value?.targetFieldType === FieldType.LastEditedBy) {
-      return list(items.flatMap(parseRollupPersonIds).map((uid) => text(attributionName(uid, context.getUserName) || uid)));
+      return list(items.flatMap(parseRollupPersonIds).map((uid) => author(uid, uid, context)));
     }
 
     return list(items.map((item) => text(item)));
@@ -216,7 +223,7 @@ export function readFieldFormulaValue(
 
       if (uid === null) return list([]);
       // Same fallback as the cell while the member list loads.
-      return list([text(attributionName(uid, context.getUserName) || `User ${uid}`)]);
+      return list([author(uid, `User ${uid}`, context)]);
     }
 
     case FieldType.Rollup:
