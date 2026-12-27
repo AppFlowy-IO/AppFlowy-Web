@@ -80,23 +80,24 @@ export async function discardRefusedCreation(error: unknown): Promise<void> {
 /**
  * Forget a request for a view that nobody will repeat. Resolves to the views that the server may make all
  * the same, because the reply was lost or they could not be opened in time: a Form comes before its grid.
+ * `restoreId` is the restore of their database that the request was made after.
  */
-export async function abandonViewCreation(error: unknown): Promise<string[]> {
-  if (!(error instanceof AtomicCreationPendingError)) return [];
+export async function abandonViewCreation(error: unknown): Promise<{ viewIds: string[]; restoreId?: string }> {
+  if (!(error instanceof AtomicCreationPendingError)) return { viewIds: [] };
   const { recordId, requestId } = error;
 
   try {
     return await db.transaction('rw', db.atomic_creation, async () => {
       const record = await db.atomic_creation.get(recordId);
 
-      if (record?.requestId !== requestId || record.kind !== 'database-view') return [];
-      const { view } = parseAtomicCreationRequest(record as AtomicCreationRecord<'database-view'>);
+      if (record?.requestId !== requestId || record.kind !== 'database-view') return { viewIds: [] };
+      const { view, database_restore_id: restoreId } = parseAtomicCreationRequest(record as AtomicCreationRecord<'database-view'>);
 
       await db.atomic_creation.delete(recordId);
-      return view.responses_view_id ? [view.view_id, view.responses_view_id] : [view.view_id];
+      return { viewIds: view.responses_view_id ? [view.view_id, view.responses_view_id] : [view.view_id], restoreId };
     });
   } catch (cleanupError) {
     Log.warn('[AtomicCreation] could not forget an abandoned request', cleanupError);
-    return [];
+    return { viewIds: [] };
   }
 }
