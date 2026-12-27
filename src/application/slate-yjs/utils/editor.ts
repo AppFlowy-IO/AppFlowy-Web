@@ -65,7 +65,7 @@ import {
   calculatePointFromParentOffset,
   slatePointToRelativePosition,
 } from './positions';
-import { selectedTableContent, tableRange } from './simple-table-range';
+import { mergedTextRanges, selectedTableContent, tableRange } from './simple-table-range';
 
 export function ensureBlockText(editor: YjsEditor) {
   const { selection } = editor;
@@ -1153,18 +1153,16 @@ export function getSelectionTexts(editor: ReactEditor) {
   if (isExpanded) {
     const start = Range.start(selection);
     const end = Range.end(selection);
+    const ranges = mergedTextRanges(editor)?.filter(Range.isExpanded) ?? [{ anchor: start, focus: end }];
 
     try {
-      Array.from(
+      ranges.flatMap((at) => Array.from(
         Editor.nodes(editor, {
-          at: {
-            anchor: start,
-            focus: end,
-          },
+          at,
           voids: true,
           match: (n) => Text.isText(n),
         })
-      ).forEach((match) => {
+      )).forEach((match) => {
         const node = match[0] as Element;
 
         if (Text.isText(node)) {

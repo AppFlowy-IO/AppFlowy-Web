@@ -76,6 +76,29 @@ Feature: Merge and separate simple table cells
       | horizontal | 0   | 1      | 1      | 2     | Second    | Next   |
       | vertical   | 1   | 0      | 2      | 1     | Next      | Second |
 
+  Scenario: A heading and a list stay what they are in a merged cell
+    When I enter "Task" in simple table cell 0, 0
+    And I enter "Plan" in simple table cell 0, 1
+    And I type "# " at the start of simple table cell 0, 1
+    And I enter "Draft" in simple table cell 1, 0
+    And I type "- " at the start of simple table cell 1, 0
+    And I merge simple table cells from 0, 0 to 1, 1
+    Then the merged simple table cell spans 2 by 2 and shows these lines
+      | Task  |
+      | Plan  |
+      | Draft |
+    When I move to the end of line 3 in the merged simple table cell
+    And I type "!" without refocusing the editor
+    And I reload the document containing the simple table
+    Then simple table cell 0, 0 shows the "heading" "Plan"
+    And simple table cell 0, 0 shows the "bulleted_list" "Draft!"
+    When I unmerge the top left simple table cell
+    Then the original simple table cells are separate with these values
+      | Task   | Plan |
+      | Draft! |      |
+    And simple table cell 0, 1 shows the "heading" "Plan"
+    And simple table cell 1, 0 shows the "bulleted_list" "Draft!"
+
   Scenario: An empty merge has one editable line and saves typing in the first cell
     When I merge simple table cells from 0, 0 to 1, 1
     Then the merged simple table cell spans 2 by 2 and shows these lines

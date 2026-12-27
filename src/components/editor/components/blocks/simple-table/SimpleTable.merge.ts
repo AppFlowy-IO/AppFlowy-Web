@@ -1,4 +1,4 @@
-import { type Editor, Element, Node } from 'slate';
+import { type Editor, Element, Node, type Path } from 'slate';
 
 import type { TableCell } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
@@ -102,6 +102,26 @@ export function mergedTableCells(table: SimpleTableNode) {
 
   tableSpans.set(table, spans);
   return spans;
+}
+
+/**
+ * The menu and the command must agree: the cells form a full rectangle and none of them is merged yet.
+ * Their content does not matter, because a merge only changes the layout.
+ */
+export function canMergeTableCells(grid: string[][], merged: { has(id: string): boolean }, ids: string[][]) {
+  const [first] = ids;
+  const top = grid.findIndex(row => row.includes(first?.[0]));
+
+  if (top < 0 || ids.length * first.length < 2) return false;
+  const left = grid[top].indexOf(first[0]);
+
+  return ids.every((row, r) => row.length === first.length &&
+    row.every((id, c) => grid[top + r]?.[left + c] === id && !merged.has(id)));
+}
+
+/** Where the cell of a line lies in the document, counted in reading order. */
+export function memberPath(table: Path, span: TableSpan, index: number): Path {
+  return [...table, span.anchorRow + Math.floor(index / span.columns), span.anchorCol + (index % span.columns)];
 }
 
 // Keep the caret's paragraph visible after its last character is erased.
