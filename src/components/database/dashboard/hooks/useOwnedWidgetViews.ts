@@ -36,6 +36,7 @@ import { DashboardEditOnlyAction, refusesEditOnlyAction } from '../dashboard-mod
 import { OwnedViewDeletionQueue } from '../owned-views/OwnedViewDeletionQueue';
 import { canDuplicateWidget } from '../widget-moves';
 
+import { useSelectWidgetDatabase, WidgetDatabaseChoice } from './useSelectWidgetDatabase';
 import { dashboardViewMetaLoader } from './viewMetaBatch';
 
 /** A Chart default view refused by the workspace plan: the add flow retries it as a table (WP06 §1.2). */
@@ -94,6 +95,8 @@ export interface OwnedWidgetViews {
   createWidgetView: (params: CreateWidgetViewParams) => Promise<string>;
   /** Copy a picked view and install it only if its target still exists. */
   selectWidgetView: (source: WidgetViewSelection, insert?: (copyId: string) => boolean) => Promise<void>;
+  /** Show another database in a widget, in a new view with the layout that the widget has now. */
+  selectWidgetDatabase: (choice: WidgetDatabaseChoice) => Promise<void>;
   /**
    * The add flow's default widget view on the host database, owned by this
    * dashboard and named `baseName` numbered; a Chart spec is seeded as a
@@ -126,6 +129,7 @@ export function createInertOwnedWidgetViews(): OwnedWidgetViews {
   return {
     createWidgetView: unavailable,
     selectWidgetView: unavailable,
+    selectWidgetDatabase: unavailable,
     createDefaultWidgetView: unavailable,
     duplicateWidget: async () => undefined,
     renameWidgetView: async () => false,
@@ -394,6 +398,25 @@ export function useOwnedWidgetViews({
     [dashboardViewId, deleteOwnedViewNow, getDeps, selections]
   );
 
+  /** Note a choice that is not a copy of a view. The result tells whether it is still the newest one. */
+  const noteWidgetChoice = useCallback(
+    (widgetId: string) => {
+      const choice = { widgetId, viewId: '', databaseId: '' };
+
+      selections.set(widgetId, choice);
+      return () => selections.get(widgetId) === choice;
+    },
+    [selections]
+  );
+  const selectWidgetDatabase = useSelectWidgetDatabase({
+    dashboardViewId,
+    latest,
+    scope: cleanupScope,
+    getDeps,
+    noteWidgetChoice,
+    deleteOwnedViewNow,
+  });
+
   const duplicateWidget = useCallback(
     async (widgetId: string) => {
       const { t: translate, mobileContext: mobile } = latest.current;
@@ -494,6 +517,7 @@ export function useOwnedWidgetViews({
     () => ({
       createWidgetView,
       selectWidgetView,
+      selectWidgetDatabase,
       createDefaultWidgetView,
       duplicateWidget,
       renameWidgetView,
@@ -506,6 +530,7 @@ export function useOwnedWidgetViews({
       createDefaultWidgetView,
       createWidgetView,
       selectWidgetView,
+      selectWidgetDatabase,
       deleteOwnedViewNow,
       duplicateWidget,
       duplicatingWidget,

@@ -15,6 +15,7 @@ import {
   ChartAggregationType,
   ChartLayoutSetting,
   ChartType,
+  parseChartLayoutSettings,
   writeChartLayoutValue,
 } from './chart.type';
 import { DateGroupCondition } from './database.type';
@@ -83,6 +84,33 @@ export function seedNumberWidgetChart(sharedRoot: YSharedRoot, viewId: string): 
       },
     ],
     'seedNumberWidgetChart',
+    { type: 'view.chart.seed', policy: 'skip' }
+  );
+  return true;
+}
+
+/** The chart type of a chart view. */
+export function readChartType(view: YDatabaseView): ChartType {
+  const chart: unknown = view.get(YjsDatabaseKey.layout_settings)?.get(CHART_LAYOUT_SETTINGS_KEY);
+
+  return chart instanceof Y.Map ? parseChartLayoutSettings(chart).chartType : ChartType.Bar;
+}
+
+/**
+ * Give the new view of a widget the chart type of the view that it replaces. A
+ * Number chart starts like the one of a new widget. Not an undo step. Returns
+ * false when the view is not in `sharedRoot`'s database.
+ */
+export function seedChartType(sharedRoot: YSharedRoot, viewId: string, chartType: ChartType): boolean {
+  if (chartType === ChartType.Number) return seedNumberWidgetChart(sharedRoot, viewId);
+  const database = sharedRoot.get(YjsEditorKey.database) as YDatabase | undefined;
+  const view = database?.get(YjsDatabaseKey.views)?.get(viewId);
+
+  if (!view) return false;
+  executeDatabaseOperations(
+    sharedRoot,
+    [() => writeChartLayoutValue(chartLayoutMapOf(view), 'chartType', chartType)],
+    'seedChartType',
     { type: 'view.chart.seed', policy: 'skip' }
   );
   return true;

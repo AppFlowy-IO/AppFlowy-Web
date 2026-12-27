@@ -98,7 +98,7 @@ interface OpenedDatabaseDoc {
   isHost: boolean;
 }
 
-function createDatabaseDocCache(deps: DashboardOwnedViewDeps) {
+export function createDatabaseDocCache(deps: DashboardOwnedViewDeps) {
   const hostDatabase = getDatabaseFromDoc(deps.databaseDoc);
   const hostDatabaseId = hostDatabase?.get(YjsDatabaseKey.id);
   const opened = new Map<string, Promise<OpenedDatabaseDoc>>();
@@ -150,7 +150,7 @@ function createDatabaseDocCache(deps: DashboardOwnedViewDeps) {
  * new view is placed like its anchor (next to it, under the same container or
  * document).
  */
-function anchoredDeps(
+export function anchoredDeps(
   deps: DashboardOwnedViewDeps,
   opened: OpenedDatabaseDoc,
   anchorViewId: string
@@ -165,7 +165,7 @@ function anchoredDeps(
 }
 
 /** Every folder name of the views next to `anchorViewId` (its container's or document's children). */
-async function folderNamesAround(deps: DashboardOwnedViewDeps, anchorViewId: string) {
+export async function folderNamesAround(deps: DashboardOwnedViewDeps, anchorViewId: string) {
   const names = new Map<string, string>();
   const anchor = await safeLoadViewMeta(deps, anchorViewId);
   const parent = anchor?.parent_view_id ? await safeLoadViewMeta(deps, anchor.parent_view_id) : null;
