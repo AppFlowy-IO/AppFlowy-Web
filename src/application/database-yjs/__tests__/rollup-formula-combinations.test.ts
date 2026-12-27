@@ -386,6 +386,33 @@ describe('computed dependency lifecycle', () => {
     return { ...f, child, childRow, nestedOption: option };
   }
 
+  it('waits for every related property before summing a formula with a dynamically resolved numeric type', async () => {
+    const f = nested();
+    const second = row('second', f.child.doc.guid, { amount: [F.Number, '7'] });
+    const shell = new Y.Doc() as YDoc;
+    const view = new Y.Map();
+    const views = new Y.Map();
+
+    view.set(K.is_inline, true);
+    view.set(K.row_orders, Y.Array.from([{ id: f.childRow.row.get(K.id) }, { id: 'second' }]));
+    views.set(f.child.doc.guid, view);
+    f.child.db.set(K.views, views);
+    f.rows.set(getRowKey(f.child.doc.guid, 'second'), shell);
+    f.targetRows[1].row.get(K.cells).get('nestedRelation')!.set(K.data, ['second']);
+    f.target.fields
+      .get('formula')!
+      .get(K.type_option)
+      .get(String(F.Formula))
+      .set('expression', 'prop("nestedRelation").first().prop("amount")');
+
+    const pending = await evaluateRollupCell(f.context);
+
+    expect(pending.value).toBe('');
+    expect(pending.rawNumeric).toBeUndefined();
+    Y.applyUpdate(shell, Y.encodeStateAsUpdate(second.doc));
+    expect(await evaluateRollupCell(f.context)).toMatchObject({ rawNumeric: 10, targetFieldType: F.Number });
+  });
+
   it('resolves nested rollup inputs and refreshes when an external source changes', async () => {
     const f = nested();
     expect((await readRollupCell(f.context)).rawNumeric).toBe(12);

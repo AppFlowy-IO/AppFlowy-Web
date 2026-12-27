@@ -33,6 +33,8 @@ export interface FormulaCellResult {
   /** Unix seconds start/end for date results (used by sorts and filters). */
   rawDate?: { start: number; end?: number; includeTime: boolean };
   rawBoolean?: boolean;
+  /** A linked row or its schema is still loading. Do not present a partial aggregate. */
+  pending?: boolean;
   /** A parse, type or evaluation error message; the cell shows an error state. */
   error?: string;
   /** A missing reference, including one reached through another formula. */

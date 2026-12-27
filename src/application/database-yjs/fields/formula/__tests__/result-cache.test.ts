@@ -15,6 +15,7 @@ import { evaluateFormulaCell, evaluateFormulaExpression, EvaluateFormulaCellOpti
 import * as evaluator from '../evaluator';
 import { FORMULA_RESULT_CACHE_LIMITS } from '../result-cache';
 import { readFormulaSchema } from '../schema';
+import { isListType } from '../values';
 
 interface FieldSpec {
   id: string;
@@ -335,7 +336,7 @@ describe('saved formula result cache', () => {
 
     if (first.value.type !== 'list') throw new Error('expected list');
     first.value.items.length = 0;
-    if (typeof first.resultType !== 'string') first.resultType.list = 'text';
+    if (isListType(first.resultType)) first.resultType.list = 'text';
     first.text = 'poisoned';
     const cached = f.evaluate();
 

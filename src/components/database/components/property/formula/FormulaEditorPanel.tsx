@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useDatabaseFields } from '@/application/database-yjs/context';
 import { useUpdateFormulaTypeOption } from '@/application/database-yjs/dispatch';
 import {
-  compileFormula,
   parseFormulaTypeOption,
   readFormulaSchema,
   readFormulaSchemaForVersion,
@@ -115,8 +114,8 @@ export function FormulaEditorPanel({
 
   if (draftState.schema !== schema) setDraftState({ value: draft, schema });
   const setDraft = useCallback((value: string) => setDraftState({ value, schema }), [schema]);
-  // Derived, not reported back by the editor: the compile cache makes this a lookup.
-  const valid = useMemo(() => !compileFormula(draft, schema, fieldId).error, [draft, schema, fieldId]);
+  // The editor validates against the draft's live related database schemas.
+  const [valid, setValid] = useState(false);
 
   const handleSave = useCallback(() => {
     if (!valid) return;
@@ -165,6 +164,7 @@ export function FormulaEditorPanel({
           onChange={setDraft}
           initialPreviewRowId={rowId}
           onSubmit={handleSave}
+          onValidityChange={setValid}
           onAutocompleteOpenChange={onAutocompleteOpenChange}
         />
       </div>

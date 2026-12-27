@@ -11,7 +11,7 @@ import { FORMULA_MAX_DEPTH, FormulaCellResult } from './formula.type';
 import { parseFormulaTypeOption } from './parse';
 import { withFormulaResultCache } from './result-cache';
 import { FormulaFieldSchema, refreshFormulaSchema, resolveFormulaField } from './schema';
-import { EMPTY, FormulaTextValue, FormulaValue } from './values';
+import { EMPTY, FormulaPage, FormulaTextValue, FormulaValue } from './values';
 
 export interface EvaluateFormulaCellOptions extends ReadFieldValueContext {
   schema: FormulaFieldSchema[];
@@ -24,6 +24,17 @@ export interface EvaluateFormulaCellOptions extends ReadFieldValueContext {
   format?: FormulaFormatOptions;
   /** Formula fields already on the evaluation stack (cycle guard). */
   visiting?: ReadonlySet<string>;
+}
+
+/** Only waits for values actually read, so a skipped if() branch cannot block a result. */
+const PENDING = Symbol('pending related value');
+
+/** Per top-level evaluation, shared by nested formulas and all related rows. */
+class EvaluationSession {
+  readonly budget = new FormulaEvaluationBudget();
+  readonly relatedChain = new Set<string>();
+  readonly relatedValues = new Map<YDatabaseRow, Map<string, FormulaValue>>();
+  readonly schemas = new Map<string, FormulaFieldSchema[]>();
 }
 
 function describeError(error: unknown): string {
@@ -62,14 +73,14 @@ function withRaw(
 }
 
 /**
- * Evaluates one formula cell synchronously from the row's own cells.
+ * Evaluates one formula cell synchronously from the row and its related snapshots.
  * Never throws: parse, type and runtime failures come back as `error`.
  */
 export function evaluateFormulaCell(options: EvaluateFormulaCellOptions): FormulaCellResult {
   const current = refreshEvaluationSchema(options);
 
   return withFormulaResultCache(current, (values) =>
-    evaluateFormulaCellWithCache(current, values, new FormulaEvaluationBudget())
+    evaluateFormulaCellWithCache(current, values, new EvaluationSession())
   );
 }
 
@@ -83,7 +94,7 @@ function refreshEvaluationSchema<T extends EvaluateFormulaCellOptions>(options: 
 function evaluateFormulaCellWithCache(
   options: EvaluateFormulaCellOptions,
   values: Map<string, FormulaValue>,
-  budget: FormulaEvaluationBudget
+  session: EvaluationSession
 ): FormulaCellResult {
   const typeOption = parseFormulaTypeOption(options.field);
 
@@ -94,7 +105,7 @@ function evaluateFormulaCellWithCache(
       format: { numberFormat: typeOption.format, ...options.format },
     },
     values,
-    budget
+    session
   );
 }
 
@@ -105,18 +116,18 @@ export interface EvaluateFormulaExpressionOptions extends EvaluateFormulaCellOpt
 
 /** Evaluates an arbitrary expression as if it were `field`'s formula (used for live previews). */
 export function evaluateFormulaExpression(options: EvaluateFormulaExpressionOptions): FormulaCellResult {
-  return evaluateFormulaExpressionWithCache(refreshEvaluationSchema(options), new Map(), new FormulaEvaluationBudget());
+  return evaluateFormulaExpressionWithCache(refreshEvaluationSchema(options), new Map(), new EvaluationSession());
 }
 
 /** Share raw property values only within this synchronous evaluation of one row. */
 function evaluateFormulaExpressionWithCache(
   options: EvaluateFormulaExpressionOptions,
   values: Map<string, FormulaValue>,
-  budget: FormulaEvaluationBudget
+  session: EvaluationSession
 ): FormulaCellResult {
   const { schema, fieldId, row, rowId, now, expression } = options;
   const formatOptions: FormulaFormatOptions = { ...options.format };
-  const compiled = compileFormula(expression, schema, fieldId, options.visiting);
+  const compiled = compileFormula(expression, schema, fieldId, options.visiting, options);
 
   if (compiled.error) {
     return {
@@ -134,12 +145,31 @@ function evaluateFormulaExpressionWithCache(
 
   visiting.add(fieldId);
 
+  // A title predicate may skip the subsequent page.prop() altogether. During
+  // hydration an unknown title must not silently exclude that row from a sum.
+  const requirePageTitles = (value: FormulaValue): FormulaValue => {
+    if (compiled.relatedAccesses && value.type === 'list') {
+      for (const page of value.items) {
+        if (
+          page.type === 'page' &&
+          !page.value &&
+          compiled.relatedAccesses.has(page.databaseId) &&
+          options.getRelatedRow?.(page.databaseId, page.rowId) === undefined
+        ) {
+          throw PENDING;
+        }
+      }
+    }
+
+    return value;
+  };
+
   const getProp = (ref: string, position: SourcePosition): FormulaValue => {
     const entry = resolveFormulaField(schema, ref);
 
     if (!entry) throw new FormulaError(`Unknown property "${ref}"`, position, ref);
     if (entry.type !== FieldType.Formula) {
-      const value = values.get(entry.id) ?? readFieldFormulaValue(entry, row, options);
+      const value = values.get(entry.id) ?? requirePageTitles(readFieldFormulaValue(entry, row, options));
 
       values.set(entry.id, value);
       return value;
@@ -155,22 +185,17 @@ function evaluateFormulaExpressionWithCache(
     if (cached !== undefined) return cached;
     const nested = evaluateFormulaCellWithCache(
       {
-        schema,
+        ...options,
         field: entry.field,
         fieldId: entry.id,
-        row,
-        rowId,
-        now,
-        getUserName: options.getUserName,
-        getPersonName: options.getPersonName,
-        getRelatedRowTitle: options.getRelatedRowTitle,
-        getRollupValue: options.getRollupValue,
         visiting,
+        format: undefined,
       },
       values,
-      budget
+      session
     );
 
+    if (nested.pending) throw PENDING;
     if (nested.error) {
       throw new FormulaError(
         `Property "${entry.name}" has an error: ${nested.error}`,
@@ -179,15 +204,19 @@ function evaluateFormulaExpressionWithCache(
       );
     }
 
-    values.set(entry.id, nested.value);
+    values.set(entry.id, requirePageTitles(nested.value));
     return nested.value;
   };
 
+  const getPageProp = (page: FormulaPage, ref: string, position: SourcePosition) =>
+    requirePageTitles(readRelatedProperty(session, options, page, ref, position));
+
   try {
-    const value = evaluateFormula(compiled.ast, { getProp, now, rowId, budget });
+    const value = evaluateFormula(compiled.ast, { getProp, getPageProp, now, rowId, budget: session.budget });
 
     return withRaw(value, compiled.resultType, formatFormulaText(value, formatOptions));
   } catch (error) {
+    if (error === PENDING) return { value: EMPTY, resultType: compiled.resultType, text: '', pending: true };
     return {
       value: EMPTY,
       resultType: compiled.resultType,
@@ -195,5 +224,95 @@ function evaluateFormulaExpressionWithCache(
       error: describeError(error),
       missingPropertyRef: error instanceof FormulaError ? error.missingPropertyRef : undefined,
     };
+  }
+}
+
+/** Resolve a property in its own row and schema, with a separate cache and rollup lookup. */
+function readRelatedProperty(
+  session: EvaluationSession,
+  options: EvaluateFormulaCellOptions,
+  page: FormulaPage,
+  ref: string,
+  position: SourcePosition
+): FormulaValue {
+  const { databaseId, rowId: targetId } = page;
+  const targetRow = options.getRelatedRow?.(databaseId, targetId);
+
+  if (targetRow === null) return EMPTY;
+  if (!targetRow) throw PENDING;
+  let target = session.schemas.get(databaseId);
+
+  if (!target) {
+    const snapshot = options.getRelatedSchema?.(databaseId);
+
+    if (!snapshot) throw PENDING;
+    target = refreshFormulaSchema(snapshot);
+    session.schemas.set(databaseId, target);
+  }
+
+  const entry = resolveFormulaField(target, ref);
+
+  if (!entry) throw new FormulaError(`Unknown property "${ref}" on the related page`, position);
+  let cache = session.relatedValues.get(targetRow);
+
+  if (!cache) {
+    cache = new Map();
+    session.relatedValues.set(targetRow, cache);
+  }
+
+  const cached = cache.get(entry.id);
+
+  if (cached) return cached;
+  const getRollupValue = (id: string) => {
+    const result = options.getRelatedRollupValue?.(databaseId, targetId, id);
+
+    if (result === undefined) throw PENDING;
+    return result;
+  };
+
+  if (entry.type !== FieldType.Formula) {
+    const value = readFieldFormulaValue(entry, targetRow, { ...options, getRollupValue });
+
+    cache.set(entry.id, value);
+    return value;
+  }
+
+  const key = JSON.stringify([databaseId, targetId, entry.id]);
+
+  if (session.relatedChain.has(key)) {
+    throw new FormulaError(`Property "${entry.name}" of a related page would reference itself`, position);
+  }
+
+  if (session.relatedChain.size >= FORMULA_MAX_DEPTH) {
+    throw new FormulaError(`Relations can only be followed ${FORMULA_MAX_DEPTH} levels deep`, position);
+  }
+
+  session.relatedChain.add(key);
+  try {
+    const nested = evaluateFormulaCellWithCache(
+      {
+        ...options,
+        field: entry.field,
+        fieldId: entry.id,
+        schema: target,
+        row: targetRow,
+        rowId: targetId,
+        getRollupValue,
+        visiting: undefined,
+        format: undefined,
+      },
+      cache,
+      session
+    );
+
+    if (nested.pending) throw PENDING;
+    if (nested.error) {
+      throw new FormulaError(`Property "${entry.name}" of a related page has an error: ${nested.error}`, position);
+    }
+
+    cache.set(entry.id, nested.value);
+    return nested.value;
+  } finally {
+    session.relatedChain.delete(key);
   }
 }

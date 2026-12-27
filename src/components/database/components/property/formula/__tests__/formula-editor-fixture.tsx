@@ -61,6 +61,7 @@ export function formulaEditorFixture(specs: FieldSpec[], cells: Record<string, C
   };
 
   return {
+    context,
     fields,
     wrapper,
     /** Plain field edits, for use inside `transact`. */

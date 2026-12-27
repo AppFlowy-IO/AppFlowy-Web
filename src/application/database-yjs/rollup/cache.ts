@@ -2,8 +2,8 @@ import Big from 'big.js';
 
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DateTimeCell, RollupListItem } from '@/application/database-yjs/cell.type';
-import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { waitForDatabaseHydration } from '@/application/database-yjs/database.hydration';
+import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import { getDateCellStr, getRowTimeString } from '@/application/database-yjs/fields/date/utils';
 import { EnhancedBigStats } from '@/application/database-yjs/fields/number/EnhancedBigStats';
@@ -11,13 +11,17 @@ import { NumberFormat } from '@/application/database-yjs/fields/number/number.ty
 import { parseNumberTypeOptions, stringifyDesktopNumberValue } from '@/application/database-yjs/fields/number/parse';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { readRollupCondition } from '@/application/database-yjs/fields/rollup/condition';
-import { formulaPredicateFieldType, formulaResultToDateCell } from '@/application/database-yjs/formula/filter';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { parseCheckboxValue } from '@/application/database-yjs/fields/text/utils';
+import {
+  formulaPredicateFieldType,
+  formulaResultToDateCell,
+  predicateFieldTypeForResult,
+} from '@/application/database-yjs/formula/filter';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
-import { getRowKey } from '@/application/database-yjs/row_meta';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
+import { getRowKey } from '@/application/database-yjs/row_meta';
 import {
   LoadViewOptions,
   RowId,
@@ -32,8 +36,9 @@ import {
 } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 
-import { rememberRollupTarget } from './filter';
 import { ComputedDependencyError, ComputedSession, enterComputedCell, evaluateRollupFormula } from './computed';
+import { rememberRollupTarget } from './filter';
+
 import type { RollupSourceSync } from './source-sync';
 
 export type RollupFilterCell = {
@@ -597,7 +602,7 @@ async function computeRollupCellValue(
 
   rememberRollupTarget(rollupField, targetField);
   const storedTargetType = Number(targetField.get(YjsDatabaseKey.type)) as FieldType;
-  const targetFieldType =
+  let targetFieldType =
     storedTargetType === FieldType.Formula ? formulaPredicateFieldType(targetField, relatedFields) : storedTargetType;
   const withTargetFieldType = (result: RollupCellValue): RollupCellValue => ({
     ...result,
@@ -677,6 +682,10 @@ async function computeRollupCellValue(
         computeRollupInSession
       );
 
+      // A related property can supply the formula's type only after loading
+      // its schema. Never publish a partial aggregate while a row is pending.
+      if (result.pending) return withTargetFieldType({ value: '' });
+      if (result.resultType !== 'any') targetFieldType = predicateFieldTypeForResult(result.resultType);
       text = result.error ? '' : result.text;
       parsedData = result.rawNumeric ?? result.rawBoolean ?? result.rawDate?.start ?? text;
       filterData = parsedData;

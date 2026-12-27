@@ -66,7 +66,13 @@ function matchesValue(actual: FormulaValue, contract: ValueContract, value: Conc
       return (
         actual.type === 'list' &&
         actual.items.length === expected.items!.length &&
-        actual.items.every((item, i) => item.type === 'text' && item.value === expected.items![i])
+        actual.items.every((item, i) => {
+          if (contract.field_type === FieldType.Relation) {
+            return item.type === 'page' && item.rowId === value.input?.rows?.[i] && item.value === expected.items![i];
+          }
+
+          return item.type === 'text' && item.value === expected.items![i];
+        })
       );
     case 'date':
       return expected.start_ms === null

@@ -1,20 +1,8 @@
-import { waitForDatabaseHydration } from '@/application/database-yjs/database.hydration';
-import { readRelationMembership } from '@/application/database-yjs/relation/cache';
-import { decodeCellToText } from '@/application/database-yjs/decode';
 import { evaluateFormulaCell } from '@/application/database-yjs/fields/formula/evaluate';
 import { collectFormulaExternalReferences } from '@/application/database-yjs/fields/formula/references';
 import { readFormulaSchema } from '@/application/database-yjs/fields/formula/schema';
-import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
-import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
-import { getRowKey } from '@/application/database-yjs/row_meta';
-import {
-  YDatabase,
-  YDatabaseField,
-  YDatabaseRow,
-  YDoc,
-  YjsDatabaseKey as K,
-  YjsEditorKey as E,
-} from '@/application/types';
+import { resolveFormulaPages } from '@/application/database-yjs/formula/related-pages';
+import { YDoc, YjsDatabaseKey as K } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 
 import type { RollupCellValue, RollupComputeContext } from './cache';
@@ -62,11 +50,11 @@ export async function evaluateRollupFormula(
   const current = enterComputedCell(context, session, true);
   const schema = readFormulaSchema(context.database.get(K.fields));
   const references = collectFormulaExternalReferences(context.rollupField, schema);
-  const titles = new Map<YDatabaseField, Map<string, string | null>>();
+  let usesPeople = references.people;
 
   if (references.clock) current.usesClock?.();
-  if (references.people) current.usesPeople?.();
-  const [rollups, members] = await Promise.all([
+
+  const [rollups, pages] = await Promise.all([
     Promise.all(
       references.rollups.map(
         async (entry) =>
@@ -83,78 +71,29 @@ export async function evaluateRollupFormula(
           ] as const
       )
     ),
-    references.people && (context.workspaceId || context.requireLoadedSources)
-      ? import('@/components/database/components/cell/person/useMentionableUsers').then(({ loadMentionableUsers }) =>
-          loadMentionableUsers(context.workspaceId)
-        )
-      : undefined,
-    Promise.all(
-      references.relations.map(async (entry) => {
-        const ids = getRelationRowIdsFromCell(context.row.get(K.cells)?.get(entry.id));
-        const names = new Map<string, string | null>();
-
-        titles.set(entry.field, names);
-        if (ids.length === 0) return;
-        const databaseId = parseRelationTypeOption(entry.field)?.database_id;
-        const viewId = databaseId ? await context.getViewIdFromDatabaseId?.(databaseId) : null;
-        const doc =
-          viewId && databaseId
-            ? await context.loadView?.(viewId, false, false, { databaseId, databaseMetadataOnly: true })
-            : null;
-
-        if (!doc) {
-          if (context.requireLoadedSources)
-            throw new Error(`Related database ${databaseId ?? ''} could not be loaded for formula conversion`);
-          return;
-        }
-
-        current.observe?.(doc);
-        const database = context.requireLoadedSources
-          ? await waitForDatabaseHydration(doc)
-          : (doc.getMap(E.data_section).get(E.database) as YDatabase | undefined);
-
-        if (!database && context.requireLoadedSources)
-          throw new Error(`Related database ${databaseId} could not be loaded for formula conversion`);
-        const membership = context.requireLoadedSources
-          ? await import('@/application/database-yjs/formula/materialize').then(({ waitForRelationMembership }) =>
-              waitForRelationMembership(doc)
-            )
-          : readRelationMembership(doc);
-        const primary = Array.from(database?.get(K.fields)?.values() ?? []).find((field) => field.get(K.is_primary));
-
-        if (!primary) {
-          if (context.requireLoadedSources)
-            throw new Error(`Related database ${databaseId} title property could not be loaded for formula conversion`);
-          return;
-        }
-
-        for (const id of ids) {
-          if (current.signal?.aborted) throw new DOMException('Rollup observation cancelled', 'AbortError');
-          if (membership && !membership.has(id)) {
-            names.set(id, null);
-            continue;
-          }
-
-          const rowDoc = await context.createRow?.(getRowKey(doc.guid, id));
-
-          if (!rowDoc) {
-            if (context.requireLoadedSources)
-              throw new Error(`Related row ${id} could not be loaded for formula conversion`);
-            continue;
-          }
-
-          current.observe?.(rowDoc);
-          const row = rowDoc.getMap(E.data_section).get(E.database_row) as YDatabaseRow | undefined;
-
-          if (!row && context.requireLoadedSources)
-            throw new Error(`Related row ${id} could not be loaded for formula conversion`);
-          const cell = row?.get(K.cells)?.get(primary.get(K.id));
-
-          names.set(id, cell ? decodeCellToText(cell, primary) : '');
-        }
-      })
-    ),
+    resolveFormulaPages(references, [context.row], {
+      loadView: context.loadView,
+      createRow: context.createRow,
+      getViewIdFromDatabaseId: context.getViewIdFromDatabaseId,
+      workspaceId: context.workspaceId,
+      observe: current.observe,
+      requireLoadedSources: context.requireLoadedSources,
+      signal: current.signal,
+      usesPeople: () => {
+        usesPeople = true;
+      },
+      usesClock: current.usesClock,
+      computeRollup: (target) => computeRollup({ ...context, ...target }, current),
+    }),
   ]);
+
+  if (usesPeople) current.usesPeople?.();
+  const members =
+    usesPeople && (context.workspaceId || context.requireLoadedSources)
+      ? await import('@/components/database/components/cell/person/useMentionableUsers').then(
+          ({ loadMentionableUsers }) => loadMentionableUsers(context.workspaceId)
+        )
+      : undefined;
   const values = new Map(rollups);
   const memberByUid = new Map(
     members?.map((member) => [canonicalizeUserUid(member.uid), member.name?.trim() || member.email?.trim()])
@@ -171,7 +110,7 @@ export async function evaluateRollupFormula(
     rowId: context.rowId,
     now: () => current.now,
     getRollupValue: (id) => values.get(id),
-    getRelatedRowTitle: (field, id) => titles.get(field)?.get(id),
+    ...pages,
     getUserName: (uid) => memberByUid.get(canonicalizeUserUid(uid)),
     getPersonName: (id) => memberByPersonId.get(id),
   });

@@ -377,6 +377,7 @@ export const textFunctions: FormulaFunctionSpec[] = [
           return num(value.value ? 1 : 0);
         case 'date':
           return num(value.value.start);
+        case 'page':
         case 'text': {
           const cleaned = value.value.replace(/,/g, '').trim();
           const parsed = Number(cleaned);
