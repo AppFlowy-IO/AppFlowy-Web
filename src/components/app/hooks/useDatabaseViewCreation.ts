@@ -281,8 +281,8 @@ export function useDatabaseViewCreation({
     };
   }, [scope, enabled, hostingMode, connected, authenticated, workspaceId, getSubscriptions, eventEmitter, planCacheKey]);
 
-  const getAction = useCallback(
-    (layout?: ViewLayout): DatabaseViewCreationAction => {
+  const resolveAction = useCallback(
+    (layout: ViewLayout | undefined, cached: CreationSnapshot): DatabaseViewCreationAction => {
       if (!isLimitedDatabaseViewLayout(layout)) return CREATE;
       if (hostingMode === 'self-hosted') return CREATE;
       if (hostingMode !== 'cloud' || !workspaceId || !authenticated) {
@@ -294,8 +294,6 @@ export function useDatabaseViewCreation({
         return { type: 'disabled', reason: t('databaseViewCreation.connectionRequired') };
 
       const current = status.scope === scope ? status : undefined;
-      // Menu visibility controls requests, not the last confirmed display state.
-      const cached = snapshot;
       const checking: DatabaseViewCreationAction = { type: 'disabled', reason: t('databaseViewCreation.checking') };
       const unavailable: DatabaseViewCreationAction = {
         type: 'disabled',
@@ -307,7 +305,12 @@ export function useDatabaseViewCreation({
             requiresPro: true,
             reason: t(upgradeReasonKey(layout)),
           }
-        : { type: 'disabled', requiresPro: false, reason: t('databaseViewCreation.askOwner') };
+        : {
+            type: 'disabled',
+            // The Dashboard crown identifies the paid feature even for members who cannot manage billing.
+            requiresPro: layout === ViewLayout.Dashboard,
+            reason: t('databaseViewCreation.askOwner'),
+          };
 
       if (isProPlanDatabaseViewLayout(layout)) {
         if (cached.plan === undefined) return current?.planState === 'failed' ? unavailable : checking;
@@ -322,7 +325,14 @@ export function useDatabaseViewCreation({
       if (quota) return allowed ? CREATE : requiresPro;
       return current?.quotaState === 'failed' ? unavailable : checking;
     },
-    [hostingMode, workspaceId, authenticated, connected, readConnection, status, scope, snapshot, isOwner, t]
+    [hostingMode, workspaceId, authenticated, connected, readConnection, status, scope, isOwner, t]
+  );
+  // Render from React's snapshot. A confirmation can outlive the menu, so
+  // event handlers must read the latest decision for the same workspace.
+  const getAction = useCallback((layout?: ViewLayout) => resolveAction(layout, snapshot), [resolveAction, snapshot]);
+  const currentAction = useCallback(
+    (layout?: ViewLayout) => resolveAction(layout, readSnapshot()),
+    [resolveAction, readSnapshot]
   );
   const pendingCheckout = useRef<Promise<void> | null>(null);
   const [, setSearch] = useSearchParams();
@@ -330,7 +340,7 @@ export function useDatabaseViewCreation({
   const startCheckout = useCallback(
     (layout?: ViewLayout): Promise<void> | undefined => {
       if (pendingCheckout.current) return pendingCheckout.current;
-      if (!workspaceId || getAction(layout).type !== 'upgrade') return;
+      if (!workspaceId || currentAction(layout).type !== 'upgrade') return;
       setSearch((previous) => {
         previous.set('action', 'change_plan');
         return previous;
@@ -343,11 +353,11 @@ export function useDatabaseViewCreation({
       });
       return opening;
     },
-    [getAction, workspaceId, setSearch]
+    [currentAction, workspaceId, setSearch]
   );
   const checkCreation = useCallback(
     (layout?: ViewLayout, closeMenu?: () => void): boolean => {
-      const action = getAction(layout);
+      const action = currentAction(layout);
 
       if (action.type === 'create') return true;
       if (action.type === 'disabled') {
@@ -365,7 +375,7 @@ export function useDatabaseViewCreation({
       void startCheckout(layout);
       return false;
     },
-    [getAction, startCheckout]
+    [currentAction, startCheckout]
   );
 
   return { getAction, checkCreation, startCheckout };

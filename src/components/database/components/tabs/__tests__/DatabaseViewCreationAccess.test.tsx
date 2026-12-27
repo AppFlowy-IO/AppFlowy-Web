@@ -153,13 +153,6 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     expect(within(timeline).queryByLabelText('Pro')).toBeNull();
     expect(timeline.getAttribute('aria-disabled')).toBe('true');
     expect(timeline.className).toContain('data-[disabled]:text-text-tertiary');
-    if (surface === 'view') {
-      // Dashboard follows Timeline's Pro policy: a member gets no crown.
-      const dashboard = screen.getByTestId('add-dashboard-view-button');
-
-      expect(within(dashboard).queryByLabelText('Pro')).toBeNull();
-      expect(dashboard.getAttribute('aria-disabled')).toBe('true');
-    }
 
     fireEvent.click(timeline);
     expect(mockAddPage).not.toHaveBeenCalled();
@@ -179,15 +172,75 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     await waitFor(() =>
       expect(screen.getByTestId(`add-timeline-${surface}-button`).hasAttribute('data-disabled')).toBe(false)
     );
-    if (surface === 'view') {
-      expect(screen.getByTestId('add-dashboard-view-button').hasAttribute('data-disabled')).toBe(false);
-    }
+    expect(item('dashboard').hasAttribute('data-disabled')).toBe(false);
+    expect(within(item('dashboard')).queryByLabelText('Pro')).toBeNull();
 
     fireEvent.click(screen.getByTestId(`add-timeline-${surface}-button`));
     await waitFor(() => expect(surface === 'page' ? mockAddPage : mockAddView).toHaveBeenCalledTimes(1));
   });
-  // Dashboard is a database view only, so the sidebar's page menu has none.
-  it.each(surface === 'view' ? (['timeline', 'dashboard', 'chart', 'form'] as const) : (['timeline', 'chart', 'form'] as const))(
+
+  it('disables offline Cloud Dashboard creation without suggesting an upgrade', async () => {
+    mockWorkspaceId = `${surface}-offline`;
+    mockRole = Role.Owner;
+    emitter.webSocketReadyState = 3;
+    openMenu();
+    const dashboard = item('dashboard');
+
+    expect(dashboard.getAttribute('aria-disabled')).toBe('true');
+    expect(within(dashboard).queryByLabelText('Pro')).toBeNull();
+    fireEvent.pointerMove(dashboard.parentElement!, { pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('databaseViewCreation.connectionRequired'));
+    expect(mockGetSubscriptions).not.toHaveBeenCalled();
+    expect(mockQuota).not.toHaveBeenCalled();
+  });
+
+  if (surface === 'page') {
+    it.each(['disconnect', 'downgrade'])('rechecks Dashboard access after a %s during the desktop reminder', async (change) => {
+      mockWorkspaceId = `page-reminder-${change}`;
+      mockGetSubscriptions.mockResolvedValue([{ plan: SubscriptionPlan.Pro }]);
+      render(<FreshDesktopReminder><CreationMenu surface='page' /></FreshDesktopReminder>);
+
+      await waitFor(() => expect(item('dashboard').hasAttribute('data-disabled')).toBe(false));
+      fireEvent.click(item('dashboard'));
+      const accept = await desktopReminderButton('continue');
+
+      expect(screen.queryByTestId('add-dashboard-page-button')).toBeNull();
+      if (change === 'disconnect') {
+        emitter.webSocketReadyState = 3;
+      } else {
+        // Another menu confirms the new plan after the original menu unmounted.
+        mockGetSubscriptions.mockResolvedValue([]);
+        const refreshed = render(<CreationMenu surface='page' />);
+
+        await within(item('dashboard')).findByLabelText('Pro');
+        refreshed.unmount();
+      }
+
+      await act(async () => { fireEvent.click(accept); });
+      expect(mockAddPage).not.toHaveBeenCalled();
+      expect(mockCheckout).not.toHaveBeenCalled();
+      expect(screen.getByTestId('current-location').textContent).toBe(initialLocation);
+    });
+  }
+
+  it.each([Role.Member, Role.Guest])('shows the Dashboard crown without offering checkout to a Free %s', async (role) => {
+    mockWorkspaceId = `${surface}-dashboard-${role}`;
+    mockRole = role;
+    openMenu();
+    const dashboard = item('dashboard');
+
+    expect(await within(dashboard).findByLabelText('Pro')).toBeTruthy();
+    expect(dashboard.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.pointerMove(dashboard.parentElement!, { pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('databaseViewCreation.askOwner'));
+    fireEvent.click(dashboard);
+    expect(screen.getByTestId('current-location').textContent).toBe(initialLocation);
+    expect(mockCheckout).not.toHaveBeenCalled();
+    expect(mockAddPage).not.toHaveBeenCalled();
+    expect(mockAddView).not.toHaveBeenCalled();
+  });
+
+  it.each(['timeline', 'dashboard', 'chart', 'form'] as const)(
     'offers the owner a %s crown and opens plan comparison before checkout, without creating a view',
     async (layout) => {
       mockWorkspaceId = `${surface}-${layout}-owner`;
@@ -295,8 +348,7 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
   });
 
   function item(layout: 'form' | 'chart' | 'timeline' | 'dashboard') {
-    if (layout === 'timeline') return screen.getByTestId(`add-timeline-${surface}-button`);
-    if (layout === 'dashboard') return screen.getByTestId('add-dashboard-view-button');
+    if (layout === 'timeline' || layout === 'dashboard') return screen.getByTestId(`add-${layout}-${surface}-button`);
     if (layout === 'form') return screen.getByTestId(surface === 'view' ? 'add-form-view-option' : 'add-form-button');
     return surface === 'page' ? screen.getByTestId('add-chart-button') : screen.getByText('chart.menuName');
   }
@@ -379,7 +431,9 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
       info: { enable_page_history: true, self_hosted: true },
     });
     // Repeated real menu clicks exceed all hosted trial allowances.
-    for (const layout of ['form', 'chart', 'timeline', 'form', 'chart', 'timeline'] as const) {
+    const layouts = ['form', 'chart', 'timeline', 'dashboard'] as const;
+
+    for (const layout of [...layouts, ...layouts]) {
       const menu = render(<CreationMenu surface={surface} />);
 
       if (surface === 'view') fireEvent.keyDown(screen.getByTestId('add-view-button'), { key: 'ArrowDown' });
@@ -390,7 +444,7 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
       menu.unmount();
     }
 
-    expect(surface === 'page' ? mockAddPage : mockAddView).toHaveBeenCalledTimes(6);
+    expect(surface === 'page' ? mockAddPage : mockAddView).toHaveBeenCalledTimes(2 * layouts.length);
     expect(mockQuota).not.toHaveBeenCalled();
     expect(mockGetSubscriptions).not.toHaveBeenCalled();
     expect(mockCheckout).not.toHaveBeenCalled();
@@ -439,9 +493,7 @@ const databaseMenuLayouts = [
 ] as const;
 
 describe.each(['page', 'view'] as const)('desktop reminder on the %s menu', (surface) => {
-  const layouts = databaseMenuLayouts.filter(([layout]) => surface === 'view' || layout !== 'Dashboard');
-
-  it.each(layouts)('waits for confirmation before creating %s', async (layout, label) => {
+  it.each(databaseMenuLayouts)('waits for confirmation before creating %s', async (layout, label) => {
     mockWorkspaceId = `reminder-${surface}-${layout}`;
     mockAddPage.mockReset().mockResolvedValue({ view_id: 'created' });
     mockAddView.mockReset().mockResolvedValue('created');

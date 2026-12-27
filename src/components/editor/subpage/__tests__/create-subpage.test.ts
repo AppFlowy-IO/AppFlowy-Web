@@ -12,6 +12,7 @@ import {
   CreatePageResponse,
   MathEquationBlockData,
   PDFBlockData,
+  ViewLayout,
   YDoc,
 } from '@/application/types';
 import { EditorContextState } from '@/components/editor/EditorContext';
@@ -48,6 +49,26 @@ function setup() {
     },
   };
 }
+
+it('links the full Dashboard page and navigates to its first tab', async () => {
+  const f = setup();
+
+  try {
+    f.context.navigateToView = jest.fn().mockResolvedValue(undefined);
+    const pending = createSubpage(f.editor, f.context, { layout: ViewLayout.Dashboard, name: 'New database' });
+
+    f.complete({ view_id: 'dashboard', view_ids: ['dashboard', 'grid'], container_view_id: 'container' });
+    await pending;
+    expect(f.context.addPage).toHaveBeenCalledWith('parent', {
+      layout: ViewLayout.Dashboard, name: 'New database', is_embedded: false,
+    });
+    expect(f.editor.children[0]).toMatchObject({ type: BlockType.SubpageBlock, data: { view_id: 'container' } });
+    expect(f.context.navigateToView).toHaveBeenCalledWith('dashboard');
+    expect(f.context.openPageModal).not.toHaveBeenCalled();
+  } finally {
+    f.dispose();
+  }
+});
 
 it('inserts at the original block when the selection changes while creating the child', async () => {
   const f = setup();
