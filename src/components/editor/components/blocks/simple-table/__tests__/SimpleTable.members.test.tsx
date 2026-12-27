@@ -151,6 +151,27 @@ test.each([
   expect(visibleParagraphs(cells[0])).toHaveLength(2);
 });
 
+test('the table lets Shift+Right extend from the native Home position', async () => {
+  const { editor } = renderMergedTable(['Task', 'B', 'C', 'D']);
+  const editable = screen.getByRole('textbox');
+
+  Object.defineProperty(editable, 'isContentEditable', { value: true });
+  await act(async () => {
+    editable.focus();
+    editor.select(editor.end([0, 0, 0]));
+  });
+  const [text] = ReactEditor.toDOMPoint(editor, editor.start([0, 0, 0]));
+  const selection = window.getSelection()!;
+
+  selection.collapse(text, 0);
+  await act(async () => {
+    if (fireEvent.keyDown(editable, { key: 'ArrowRight', which: 39, keyCode: 39, shiftKey: true })) {
+      selection.extend(text, 1);
+    }
+  });
+  expect(selection.toString()).toBe('T');
+});
+
 test('an empty group presents one editable blank at the anchor', async () => {
   const { editor, cells } = renderMergedTable(['', '', '', '']);
 

@@ -4,7 +4,7 @@ import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
 import { coversEntireTable, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { SimpleTableCellBlockNode, SimpleTableNode } from '@/components/editor/editor.type';
-import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+import { createHotkey, HOT_KEY_NAME, isNativeCharacterSelection } from '@/utils/hotkeys';
 
 import { isSimpleTableCellNode } from './simple-table.utils';
 import {
@@ -127,7 +127,7 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
     const editorDom = ReactEditor.toDOMNode(editor, editor);
 
     const handleKeydown = (event: KeyboardEvent) => {
-      if (event.isComposing || ReactEditor.isComposing(editor)) return;
+      if (event.isComposing || ReactEditor.isComposing(editor) || isNativeCharacterSelection(event)) return;
       // This native listener runs before React's shortcut handler. Home/End
       // can have moved the browser caret before Slate sees selectionchange.
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
