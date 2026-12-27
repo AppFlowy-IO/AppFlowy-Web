@@ -68,7 +68,10 @@ function createBoard() {
 }
 
 describe('useBoardGroupCalculations', () => {
+  afterEach(() => { jest.useRealTimers(); });
+
   beforeEach(() => {
+    jest.useFakeTimers();
     mockFields = createFields([
       { id: 'amount', type: FieldType.Number },
       { id: 'note', type: FieldType.RichText },
@@ -90,11 +93,13 @@ describe('useBoardGroupCalculations', () => {
       cellOf(board.groupingRows.r1, 'note').set(YjsDatabaseKey.data, 'changed');
       rowOf(board.groupingRows.r1).set(YjsDatabaseKey.last_modified, '300');
     });
+    act(() => { jest.advanceTimersByTime(150); });
     expect(result.current).toBe(initial);
 
     act(() => {
       cellOf(board.groupingRows.r1, 'amount').set(YjsDatabaseKey.data, '20');
     });
+    act(() => { jest.advanceTimersByTime(150); });
     expect(result.current).not.toBe(initial);
     expect(result.current?.get('col')?.text).toContain('40');
   });
@@ -121,6 +126,7 @@ describe('useBoardGroupCalculations', () => {
       cell.set(YjsDatabaseKey.field_type, FieldType.Number);
       cell.set(YjsDatabaseKey.data, '5');
     });
+    act(() => { jest.advanceTimersByTime(150); });
     expect(result.current).not.toBe(initial);
     expect(result.current?.get('col')?.text).toContain('35');
   });
@@ -136,7 +142,31 @@ describe('useBoardGroupCalculations', () => {
     act(() => {
       rowOf(board.groupingRows.r1).set(YjsDatabaseKey.last_modified, '900');
     });
+    act(() => { jest.advanceTimersByTime(150); });
     expect(result.current).not.toBe(initial);
+  });
+
+  it('updates a multi-select calculation only for changes to its own tags', () => {
+    mockFields = createFields([{ id: 'tags', type: FieldType.MultiSelect }]);
+    const board = createBoard();
+    const row = rowOf(board.groupingRows.r1);
+    const cell = new Y.Map() as YDatabaseCell;
+
+    row.get(YjsDatabaseKey.cells).set('tags', cell);
+    cell.set(YjsDatabaseKey.field_type, FieldType.MultiSelect);
+    cell.set(YjsDatabaseKey.data, '');
+    cell.set('_ms_data', '');
+    const { result } = renderHook(() =>
+      useBoardGroupCalculations({ ...board, calculation: { type: CalculationType.CountNonEmpty, fieldId: 'tags' } })
+    );
+    const initial = result.current;
+
+    act(() => { row.set('ms1:["other","Rose"]', true); });
+    act(() => { jest.advanceTimersByTime(150); });
+    expect(result.current).toBe(initial);
+    act(() => { row.set('ms1:["tags","Rose"]', true); });
+    act(() => { jest.advanceTimersByTime(150); });
+    expect(result.current?.get('col')?.text).toContain('1');
   });
 
   it('shows card counts (null) without a calculation', () => {

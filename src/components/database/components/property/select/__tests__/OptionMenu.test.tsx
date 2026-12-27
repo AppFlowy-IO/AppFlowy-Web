@@ -1,22 +1,30 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { SelectOptionColor } from '@/application/database-yjs/fields/select-option/select_option.type';
+import { SubscriptionInterval, SubscriptionPlan } from '@/application/types';
 import OptionMenu from '@/components/database/components/property/select/OptionMenu';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 const mockUpdate = jest.fn();
+const mockGetSubscriptions = jest.fn();
+let mockWorkspaceId = 'recruiting';
+let mockAccount = 'account-a';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/database-yjs', () => ({
   ...jest.requireActual('@/application/database-yjs/fields/select-option/select_option.type'),
-  useDatabaseContext: () => ({}),
+  useDatabaseContext: () => ({ workspaceId: mockWorkspaceId, getSubscriptions: mockGetSubscriptions }),
 }));
 jest.mock('@/application/database-yjs/dispatch', () => ({
   useDeleteSelectOption: () => jest.fn(),
   useUpdateSelectOption: () => mockUpdate,
 }));
-jest.mock('@/components/app/hooks/useSubscriptionPlan', () => ({ useSubscriptionPlan: () => ({ isPro: false }) }));
+jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => mockAccount }));
+jest.mock('@/components/app/hooks/useServerInfo', () => ({
+  useServerHostingMode: () => 'cloud',
+  useServerInfoState: () => ({ status: 'available' }),
+}));
 
 function menu(name: string, open = true) {
   return (
@@ -32,7 +40,53 @@ function menu(name: string, open = true) {
 }
 
 describe('select option edits', () => {
-  beforeEach(() => mockUpdate.mockClear());
+  beforeEach(() => {
+    mockUpdate.mockClear();
+    mockGetSubscriptions.mockReset().mockResolvedValue([]);
+    mockWorkspaceId = 'recruiting';
+    mockAccount = 'account-a';
+  });
+
+  it('loads the palette plan only for an open option editor and shares it within the current account and workspace', async () => {
+    mockWorkspaceId = 'hiring';
+    mockGetSubscriptions.mockResolvedValueOnce([
+      { currency: 'USD', plan: SubscriptionPlan.Pro, price_cents: 1000, recurring_interval: SubscriptionInterval.Month },
+    ]);
+    const choices = (active?: number) => (
+      <TooltipProvider>
+        {Array.from({ length: 10 }, (_, index) => (
+          <OptionMenu
+            key={index}
+            fieldId='stage'
+            onOpenChange={jest.fn()}
+            open={index === active}
+            option={{ id: String(index), name: String(index), color: SelectOptionColor.OptionColor4 }}
+          />
+        ))}
+      </TooltipProvider>
+    );
+
+    const { rerender } = render(choices());
+
+    expect(mockGetSubscriptions).not.toHaveBeenCalled();
+    await act(async () => rerender(choices(0)));
+    expect(mockGetSubscriptions).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('button')).toHaveLength(20);
+
+    await act(async () => rerender(choices(1)));
+    expect(mockGetSubscriptions).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('button')).toHaveLength(20);
+
+    mockAccount = 'account-b';
+    await act(async () => rerender(choices(1)));
+    expect(mockGetSubscriptions).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole('button')).toHaveLength(10);
+
+    mockWorkspaceId = 'interviews';
+    await act(async () => rerender(choices(1)));
+    expect(mockGetSubscriptions).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByRole('button')).toHaveLength(10);
+  });
 
   it('selects a nested option name immediately and preserves the caret on rerender', async () => {
     const propertyMenu = (open: boolean) => (

@@ -10,6 +10,7 @@ import {
   formatBoardGroupCalculation,
 } from '@/application/database-yjs/board-group-calculation';
 import { resolveChartLocale } from '@/application/database-yjs/chart-format';
+import { multiSelectChanged } from '@/application/database-yjs/fields/select-option/multi-select';
 import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';
 import type { Row } from '@/application/database-yjs/selector';
 import { RowId, YDatabaseRow, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
@@ -46,6 +47,7 @@ function touchesCalculation(events: Y.YEvent[], fieldId: string, timeField: bool
 
     // The row itself was replaced.
     if (event.path.length === 0) return event.keys.has(YjsEditorKey.database_row);
+    if (event.path.length === 1 && multiSelectChanged(event, fieldId)) return true;
     if (section === YjsDatabaseKey.cells) {
       return cellFieldId === undefined ? event.keys.has(fieldId) : cellFieldId === fieldId;
     }

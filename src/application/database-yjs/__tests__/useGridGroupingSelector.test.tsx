@@ -536,6 +536,53 @@ describe('useGridGroupingSelector refresh behavior', () => {
     fixture.databaseDoc.destroy();
   });
 
+  it('regroups only for remote multi-select markers belonging to the grouping field', async () => {
+    const fixture = createGridGroupingFixture({ fieldType: FieldType.MultiSelect });
+    const database = fixture.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const field = database.get(YjsDatabaseKey.fields).get(fixture.fieldId);
+    const typeOptions = new Y.Map();
+    const selectOptions = new Y.Map();
+    const options = ['A', 'B'].map((id) => ({ id, name: id, color: 'Purple' }));
+
+    selectOptions.set(YjsDatabaseKey.content, JSON.stringify({ options }));
+    typeOptions.set(String(FieldType.MultiSelect), selectOptions);
+    field.set(YjsDatabaseKey.type_option, typeOptions as never);
+    const row = fixture.rowA.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row);
+    const cell = row.get(YjsDatabaseKey.cells).get(fixture.fieldId);
+
+    cell.set('_ms_data', 'A');
+    const remote = new Y.Doc();
+
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(fixture.rowA));
+    const peer = remote.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+    const { result, unmount } = renderHook(useGridGroupingSelector, { wrapper: fixture.wrapper });
+    const members = (id: string) => result.current.visibleGroups.find((group) => group.id === id)?.rows.map((r) => r.id);
+    const sync = () => act(() => Y.applyUpdate(fixture.rowA, Y.encodeStateAsUpdate(remote)));
+
+    await waitFor(() => expect(members('B')).toEqual(['row-b']));
+    const previous = result.current;
+
+    peer.set('ms1:["notes","B"]', true);
+    sync();
+    expect(result.current).toBe(previous);
+
+    peer.set('ms1:["name","B"]', true);
+    sync();
+    await waitFor(() => expect(members('B')).toEqual(['row-a', 'row-b']));
+    expect(members('A')).toEqual(['row-a']);
+
+    peer.set('ms1:["name","A"]', false);
+    sync();
+    await waitFor(() => expect(members('A')).toBeUndefined());
+    expect(cell.get(YjsDatabaseKey.data)).toBe('A');
+
+    unmount();
+    remote.destroy();
+    fixture.rowA.destroy();
+    fixture.rowB.destroy();
+    fixture.databaseDoc.destroy();
+  });
+
   it('observes grouping changes in seed-only row documents', async () => {
     const fixture = createGridGroupingFixture();
     const contextValue: DatabaseContextState = {
