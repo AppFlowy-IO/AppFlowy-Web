@@ -13,6 +13,7 @@ import {
   expectViewOpenOutsideDashboard,
   layoutSnapshot,
   moveWidgetDrag,
+  pickSourceDatabase,
   releaseWidgetDrag,
   rowGapPoint,
   rowsOfCounts,
@@ -36,6 +37,7 @@ import {
   expectWidgetCount,
   openWidgetMenu,
   openWidgetPicker,
+  parseViewLabel,
   persistedRow,
   pickExistingView,
   prepareDashboardFixture,
@@ -461,14 +463,14 @@ Then('the dashboard shows no drop indicator', async ({ page }) => {
 });
 
 // ---------------------------------------------------------------------------
-// Settings › Source (WP03's Source row replaces the menu's "Change view")
+// Settings › Source (lists databases; a pick gives the widget a new view)
 // ---------------------------------------------------------------------------
 
 When(
-  'I change the {string} widget to the {string} view from its view settings',
-  async ({ page }, label: string, nextLabel: string) => {
+  'I change the source of the {string} widget to the {string} database from its view settings',
+  async ({ page }, label: string, database: string) => {
+    const { layout } = parseViewLabel(label);
     const widget = widgetLocator(page, label);
-    const before = await layoutSnapshot(page);
     const tool = widget.getByTestId('dashboard-widget-settings-button');
 
     await widget.hover();
@@ -476,7 +478,6 @@ When(
     if ((await tool.getAttribute('data-state')) !== 'open') await tool.click();
     await expect(page.getByTestId('dashboard-widget-settings')).toBeVisible(WIDGET_TIMEOUT);
     await page.getByTestId('dashboard-widget-settings-source').click();
-    dashboardWorld(page).widgets[nextLabel] = await pickExistingView(page, viewIdForLabel(page, nextLabel));
-    await expect.poll(() => layoutSnapshot(page)).not.toBe(before);
+    dashboardWorld(page).widgets[`${database} ${layout}`] = await pickSourceDatabase(page, database);
   }
 );
