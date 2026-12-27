@@ -44,17 +44,36 @@ function Grid() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [groups, last]
   );
-  const onKeyDownCapture = useGridKeyboardNavigation(
-    rows,
-    columns,
-    { scrollToIndex: () => { scrolled(); setIsScrolled(true); } },
-    { scrollToIndex: jest.fn() }
-  );
+  // The rows start 500px below the top of the page.
+  const vertical = {
+    scrollToIndex: jest.fn(),
+    measurementsCache: rows.map((_, index) => ({ start: 500 + index * 40 })),
+    scrollElement: {
+      clientHeight: 100,
+      getBoundingClientRect: () => ({ top: 0 }),
+      get scrollTop() {
+        return 300;
+      },
+      set scrollTop(top: number) {
+        scrolled(top);
+      },
+      // As in the virtualizer: this event renders the rows at the new place.
+      dispatchEvent: () =>
+        act(() => {
+          setIsScrolled(true);
+          setIsScrolledAway(false);
+        }),
+    } as unknown as Element,
+  };
+  const onKeyDownCapture = useGridKeyboardNavigation(rows, columns, vertical, { scrollToIndex: jest.fn() });
   const save = (rowId: string, fieldId: string, text: string) => {
     committed(`${rowId}-${fieldId}`);
+    const regroup = () => setGroups((current) => ({ ...current, [rowId]: text }));
+
     // As in a sorted grid: the row moves on the next frame.
     if (text === 'sorted') requestAnimationFrame(() => act(() => setLast(rowId)));
-    else if (text) setGroups((current) => ({ ...current, [rowId]: text }));
+    else if (text === 'later') requestAnimationFrame(() => act(regroup));
+    else if (text) regroup();
   };
 
   return (
@@ -79,7 +98,7 @@ function Grid() {
                     aria-label={`${rowId}-${fieldId}`}
                     onBlur={(event) => save(rowId, fieldId, event.currentTarget.value)}
                     onKeyDown={(event) => {
-                      if (event.key !== 'Escape') return;
+                      if (event.key !== 'Escape' && event.key !== 'Enter') return;
                       save(rowId, fieldId, event.currentTarget.value);
                       setClosed(`${rowId}-${fieldId}`);
                     }}
@@ -105,6 +124,9 @@ function tabFromEditor(cell: string, shiftKey = false) {
 describe('Tab in a grid row', () => {
   beforeAll(() => {
     HTMLElement.prototype.scrollIntoView = jest.fn();
+    HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 200, bottom: 240, width: 100 } as DOMRect);
+    // The selected cell shows, unless a test says otherwise.
+    document.elementFromPoint = jest.fn(() => document.activeElement);
   });
   beforeEach(() => {
     jest.clearAllMocks();
@@ -158,21 +180,52 @@ describe('Tab in a grid row', () => {
     expect(screen.getByTestId('r1-number').dataset.rowKey).toBe('other:r1');
   });
 
-  it('scrolls to a row that the saved value moves out of sight', () => {
+  it('scrolls to a row that the saved value moves out of sight before another key is handled', async () => {
     fireEvent.change(screen.getByLabelText('r1-text'), { target: { value: 'far' } });
     expect(tabFromEditor('r1-text', true)).toBe(false);
+    await act(async () => undefined);
     expect(opened.mock.calls).toEqual([['r1-number']]);
     expect(document.activeElement).toBe(screen.getByTestId('r1-number'));
     expect(screen.getByTestId('r1-number').dataset.gridRow).toBe('1');
+    // To the middle of the window, however much there is above the grid.
+    expect(scrolled).toHaveBeenLastCalledWith(490);
   });
 
-  it('goes on after a row that a sorted grid moves out of sight a frame later', async () => {
+  it.each([false, true])('goes on after a row that a sorted grid moves a frame later (typed: %s)', async (isTyped) => {
     fireEvent.change(screen.getByLabelText('r1-text'), { target: { value: 'sorted' } });
     tabFromEditor('r1-text', true);
     expect(screen.getByTestId('r1-number').dataset.gridRow).toBe('0');
+    if (isTyped) fireEvent.keyDown(screen.getByLabelText('r1-number'), { key: '5' });
     await waitFor(() => expect(screen.getByTestId('r1-number').dataset.gridRow).toBe('1'));
     expect(document.activeElement).toBe(screen.getByTestId('r1-number'));
     expect(opened.mock.calls).toEqual([['r1-number'], ['r1-number']]);
+  });
+
+  it.each([
+    ['Enter', 'other'],
+    ['Escape', 'other'],
+    ['Enter', 'far'],
+    ['Escape', 'sorted'],
+    ['a click elsewhere', 'other'],
+    ['a click elsewhere', 'far'],
+  ])('keeps the next cell closed after %s, also when its value (%s) moves the row', async (leave, value) => {
+    tabFromEditor('r1-name');
+    expect(opened.mock.calls).toEqual([['r1-time']]);
+    const editor = screen.getByLabelText('r1-time');
+
+    editor.focus();
+    fireEvent.change(editor, { target: { value } });
+    if (leave === 'a click elsewhere') {
+      // Like the handle of a row.
+      document.body.addEventListener('pointerdown', (event) => event.stopPropagation(), { once: true });
+      fireEvent.pointerDown(document.body);
+      act(() => editor.blur());
+    } else fireEvent.keyDown(editor, { key: leave });
+    await act(async () => void (await new Promise(requestAnimationFrame)));
+    expect(committed).toHaveBeenLastCalledWith('r1-time');
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('stays on the cell at the end of the row when the saved value moves the row', () => {
@@ -194,9 +247,11 @@ describe('Tab in a grid row', () => {
 });
 
 describe('Escape in a Number cell', () => {
+  let rerender: (ui: JSX.Element) => void;
+
   beforeEach(() => {
     jest.clearAllMocks();
-    render(<Grid />);
+    ({ rerender } = render(<Grid />));
   });
 
   it.each([
@@ -206,6 +261,8 @@ describe('Escape in a Number cell', () => {
     ['far', 'far:r1', 1],
     // A sorted grid moves it a frame later.
     ['sorted', 'none:r1', 1],
+    // Its old group can disappear, so that the row keeps its number.
+    ['later', 'later:r1', 0],
   ])('selects the cell after saving %p once', async (value, rowKey, row) => {
     const editor = screen.getByLabelText('r1-number');
 
@@ -220,16 +277,19 @@ describe('Escape in a Number cell', () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
-  it.each(['', 'other', 'sorted'])('leaves the focus alone when it is already elsewhere after saving %p', async (value) => {
-    const editor = screen.getByLabelText('r1-number');
+  it.each(['', 'other', 'sorted'])(
+    'leaves the focus alone when it is already elsewhere after saving %p',
+    async (value) => {
+      const editor = screen.getByLabelText('r1-number');
 
-    editor.focus();
-    fireEvent.change(editor, { target: { value } });
-    fireEvent.keyDown(editor, { key: 'Escape' });
-    screen.getByTestId('r2-text').focus();
-    await act(async () => void (await new Promise(requestAnimationFrame)));
-    expect(document.activeElement).toBe(screen.getByTestId('r2-text'));
-  });
+      editor.focus();
+      fireEvent.change(editor, { target: { value } });
+      fireEvent.keyDown(editor, { key: 'Escape' });
+      screen.getByTestId('r2-text').focus();
+      await act(async () => void (await new Promise(requestAnimationFrame)));
+      expect(document.activeElement).toBe(screen.getByTestId('r2-text'));
+    }
+  );
 
   it('selects nothing when the row moves to a collapsed group', async () => {
     const editor = screen.getByLabelText('r1-number');
@@ -242,14 +302,110 @@ describe('Escape in a Number cell', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('does not come back to the cell when the user scrolls away from it', async () => {
-    const editor = screen.getByLabelText('r1-number');
+  it.each([
+    // Its top is at 200px, and the middle of the window at 50px.
+    ['brings a row to the middle of the window that moves but stays rendered', () => null, [[450]]],
+    ['does not scroll when that row still shows', () => document.activeElement, []],
+  ])('%s', async (_, elementFromPoint, calls) => {
+    const moveToEnd = async (cell: string) => {
+      const editor = screen.getByLabelText(cell);
 
-    editor.focus();
-    fireEvent.keyDown(editor, { key: 'Escape' });
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('r1-number')));
-    fireEvent.scroll(screen.getByTestId('grid'));
-    expect(screen.queryByTestId('r1-number')).toBeNull();
-    expect(scrolled).not.toHaveBeenCalled();
+      editor.focus();
+      fireEvent.change(editor, { target: { value: 'sorted' } });
+      fireEvent.keyDown(editor, { key: 'Escape' });
+      await waitFor(() => expect(screen.getByTestId(cell).dataset.gridRow).toBe('1'));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(cell)));
+    };
+
+    // The grid scrolls to this row, so from now on it renders both.
+    await moveToEnd('r1-number');
+    scrolled.mockClear();
+    const cell = screen.getByTestId('r2-number');
+
+    jest.mocked(document.elementFromPoint).mockImplementationOnce(elementFromPoint);
+    await moveToEnd('r2-number');
+    expect(screen.getByTestId('r2-number')).toBe(cell);
+    expect(scrolled.mock.calls).toEqual(calls);
+  });
+
+  describe('for a second', () => {
+    const start = performance.now();
+    const cell = () => screen.getByTestId('r1-number');
+    let now: jest.SpyInstance;
+
+    /** The grid scrolls away from the cell. The virtualizer does so when rows are higher than it expected. */
+    const scrollAway = async () => {
+      scrolled.mockClear();
+      fireEvent.scroll(screen.getByTestId('grid'));
+      await act(async () => undefined);
+    };
+
+    const save = async (value: string, row: string) => {
+      const editor = screen.getByLabelText('r1-number');
+
+      editor.focus();
+      fireEvent.change(editor, { target: { value } });
+      fireEvent.keyDown(editor, { key: 'Escape' });
+      await waitFor(() => expect(cell().dataset.gridRow).toBe(row));
+      await waitFor(() => expect(document.activeElement).toBe(cell()));
+      scrolled.mockClear();
+    };
+
+    beforeEach(() => void (now = jest.spyOn(performance, 'now').mockReturnValue(start)));
+    afterEach(() => now.mockRestore());
+
+    it.each([
+      ['Shift', { shiftKey: true }],
+      // Undo moves the row back.
+      ['z', { ctrlKey: true }],
+      ['z', { metaKey: true }],
+    ])('comes back to the cell of a row that has moved, also after %s %p', async (key, modifiers) => {
+      await save('sorted', '1');
+      fireEvent.keyDown(cell(), { key, ...modifiers });
+      await scrollAway();
+      expect(scrolled.mock.calls).toEqual([[490]]);
+      expect(document.activeElement).toBe(cell());
+    });
+
+    it.each([
+      ['the user scrolls', () => fireEvent.wheel(screen.getByTestId('grid'))],
+      ['the user clicks', () => fireEvent.pointerDown(document.body)],
+      ['the user goes on with the keyboard', () => fireEvent.keyDown(cell(), { key: 'Home' })],
+      ['the user goes to the end of the page', () => fireEvent.keyDown(cell(), { key: 'End', ctrlKey: true })],
+      ['a second has passed', () => now.mockReturnValue(start + 1000)],
+    ])('does not come back to it when %s', async (_, goOn) => {
+      await save('sorted', '1');
+      goOn();
+      await scrollAway();
+      expect(screen.queryByTestId('r1-number')).toBeNull();
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    it('never scrolls when the row has not moved', async () => {
+      await save('', '0');
+      jest.mocked(document.elementFromPoint).mockReturnValueOnce(null);
+      rerender(<Grid />);
+      expect(scrolled).not.toHaveBeenCalled();
+      await scrollAway();
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    // The first line of the cell is above the window. The last one goes from 210px to 240px.
+    it.each([
+      ['lets the user type at the end of a cell that is higher than the window', 205, 0],
+      ['shows the line that the user types in when a header covers most of it', 225, 1],
+    ])('%s', async (_, firstVisible, scrolls) => {
+      await save('sorted', '1');
+      screen.getByLabelText('r1-text').focus();
+      jest
+        .spyOn(screen.getByTestId('r1-text'), 'getBoundingClientRect')
+        .mockReturnValue({ left: 0, top: -600, bottom: 240, width: 100 } as DOMRect);
+      jest
+        .mocked(document.elementFromPoint)
+        .mockImplementation((_x, y) => (y > firstVisible ? document.activeElement : document.body));
+      rerender(<Grid />);
+      jest.mocked(document.elementFromPoint).mockImplementation(() => document.activeElement);
+      expect(scrolled).toHaveBeenCalledTimes(scrolls);
+    });
   });
 });

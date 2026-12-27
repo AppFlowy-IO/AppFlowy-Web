@@ -21,6 +21,7 @@ describe('TextCellEditing external value reconciliation', () => {
     rerender(<TextCellEditing defaultValue='after' fieldId='field-id' rowId='row-id' />);
 
     expect(screen.getByRole('textbox').value).toBe('after');
+    expect(screen.getByRole('textbox').hasAttribute('data-unsaved')).toBe(false);
     expect(mockUpdateCell).not.toHaveBeenCalled();
   });
 
@@ -36,6 +37,8 @@ describe('TextCellEditing external value reconciliation', () => {
 
     expect(editor.value).toBe('local draft');
     expect(editor.getAttribute('data-database-history-hotkeys')).toBeNull();
+    // The grid keeps the row of such an editor.
+    expect(editor.hasAttribute('data-unsaved')).toBe(true);
 
     fireEvent.blur(editor);
 
