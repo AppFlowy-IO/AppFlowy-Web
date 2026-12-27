@@ -120,6 +120,16 @@ function holdCreations() {
   };
 }
 
+const DESKTOP_WIDTH = window.innerWidth;
+
+function resizeTo(width: number) {
+  act(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+    window.dispatchEvent(new Event('resize'));
+  });
+}
+
+afterEach(() => resizeTo(DESKTOP_WIDTH));
 beforeEach(() => {
   jest.clearAllMocks();
   createMock.mockReset();
@@ -293,35 +303,39 @@ describe('selectWidgetDatabase', () => {
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
-  it.each(['the widget is removed', 'the widget shows another view', 'write access ends', 'the dashboard is closed'])(
-    'deletes the new view and changes nothing if %s meanwhile',
-    async (event) => {
-      const { doc, widgets, writeRows, shown } = createDoc();
-      const access = { readOnly: false };
-      const { result, rerender, unmount } = render(doc, access);
-      const { finish } = holdCreations();
+  it.each([
+    'the widget is removed',
+    'the widget shows another view',
+    'write access ends',
+    'the phone layout starts',
+    'the dashboard is closed',
+  ])('deletes the new view and changes nothing if %s meanwhile', async (event) => {
+    const { doc, widgets, writeRows, shown } = createDoc();
+    const access = { readOnly: false };
+    const { result, rerender, unmount } = render(doc, access);
+    const { finish } = holdCreations();
 
-      act(() => void result.current.ownedViews.selectWidgetDatabase(TASKS));
-      act(() => {
-        if (event === 'the widget is removed') writeRows([{ id: 'r1', height: 360, widgets: [widgets[1]] }]);
-        if (event === 'the widget shows another view') {
-          writeRows([{ id: 'r1', height: 360, widgets: [{ ...widgets[0], viewId: 'theirs' }, widgets[1]] }]);
-        }
+    act(() => void result.current.ownedViews.selectWidgetDatabase(TASKS));
+    act(() => {
+      if (event === 'the widget is removed') writeRows([{ id: 'r1', height: 360, widgets: [widgets[1]] }]);
+      if (event === 'the widget shows another view') {
+        writeRows([{ id: 'r1', height: 360, widgets: [{ ...widgets[0], viewId: 'theirs' }, widgets[1]] }]);
+      }
 
-        if (event === 'write access ends') access.readOnly = true;
-        if (event === 'the dashboard is closed') unmount();
-        else rerender();
-      });
-      const before = shown();
+      if (event === 'write access ends') access.readOnly = true;
+      if (event === 'the phone layout starts') resizeTo(390);
+      if (event === 'the dashboard is closed') unmount();
+      else rerender();
+    });
+    const before = shown();
 
-      expect(createMock.mock.calls[0][1].isWanted()).toBe(false);
-      await finish(0, 'tasks-view');
-      expect(shown()).toEqual(before);
-      expect(deleteMock).toHaveBeenCalledTimes(1);
-      expect(deleteMock).toHaveBeenCalledWith(expect.anything(), { viewId: 'tasks-view', databaseId: 'tasks-db' });
-      expect(toast.error).not.toHaveBeenCalled();
-    }
-  );
+    expect(createMock.mock.calls[0][1].isWanted()).toBe(false);
+    await finish(0, 'tasks-view');
+    expect(shown()).toEqual(before);
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+    expect(deleteMock).toHaveBeenCalledWith(expect.anything(), { viewId: 'tasks-view', databaseId: 'tasks-db' });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 
   it('creates another view for the copy of the dashboard, whose widgets have the same ids', async () => {
     const { doc, addView, widgets, shown } = createDoc();
@@ -413,21 +427,14 @@ describe('selectWidgetDatabase', () => {
   });
 
   it('does nothing for a reader, on a phone and for a widget that is gone', async () => {
-    const resize = (width: number) =>
-      act(() => {
-        Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-        window.dispatchEvent(new Event('resize'));
-      });
     const reader = render(createDoc().doc, { readOnly: true });
     const editor = render(createDoc().doc);
-    const desktopWidth = window.innerWidth;
 
     await act(() => reader.result.current.ownedViews.selectWidgetDatabase(TASKS));
     await act(() => editor.result.current.ownedViews.selectWidgetDatabase({ ...TASKS, widgetId: 'gone' }));
-    resize(390);
+    resizeTo(390);
     expect(editor.result.current.mobileContext).toBe(true);
     await act(() => editor.result.current.ownedViews.selectWidgetDatabase(TASKS));
-    resize(desktopWidth);
     expect(createMock).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });

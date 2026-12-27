@@ -176,6 +176,10 @@ describe('WidgetSourcePanel: the list', () => {
     rerender();
     expect(document.activeElement).toBe(row('tasks'));
     expect(screen.queryByTestId('dashboard-widget-picker-loading')).toBeNull();
+    mockCatalog = { databases: [], loading: false, error: 'refused' };
+    rerender();
+    expect(document.activeElement).toBe(row('tasks'));
+    expect(screen.queryByTestId('dashboard-widget-picker-load-failed')).toBeNull();
     mockCatalog = { databases: [databaseOf('tasks', 'My tasks', 'work')], loading: false, error: null };
     rerender();
     expect(names()).toEqual(['My tasks']);

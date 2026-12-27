@@ -20,13 +20,10 @@ export interface WorkspaceDatabasesState {
 }
 
 /**
- * The shared workspace database catalog (every database with its views).
- * Reuses the in-memory snapshot other pickers load, and reloads when the
- * catalog is invalidated. Disabled callers never hit the network.
+ * Read only while enabled: a disabled caller is not re-rendered by the
+ * catalog invalidations that follow every folder change.
  */
-export function useWorkspaceDatabases(workspaceId: string | undefined, enabled: boolean): WorkspaceDatabasesState {
-  // Read only while enabled: a disabled caller is not re-rendered by the
-  // catalog invalidations that follow every folder change.
+function useCatalogSnapshot(workspaceId: string | undefined, enabled: boolean) {
   const revision = useSyncExternalStore(
     subscribeWorkspaceDatabaseCatalog,
     () => (enabled && workspaceId ? getWorkspaceDatabaseCatalogRevision(workspaceId) : ''),
@@ -39,6 +36,17 @@ export function useWorkspaceDatabases(workspaceId: string | undefined, enabled: 
     () => (enabled && workspaceId ? getCachedWorkspaceDatabaseCatalog(workspaceId) ?? null : null),
     () => null
   );
+
+  return { revision, cached };
+}
+
+/**
+ * The shared workspace database catalog (every database with its views).
+ * Reuses the in-memory snapshot other pickers load, and reloads when the
+ * catalog is invalidated. Disabled callers never hit the network.
+ */
+export function useWorkspaceDatabases(workspaceId: string | undefined, enabled: boolean): WorkspaceDatabasesState {
+  const { revision, cached } = useCatalogSnapshot(workspaceId, enabled);
   const [status, setStatus] = useState(IDLE);
 
   useEffect(() => {
