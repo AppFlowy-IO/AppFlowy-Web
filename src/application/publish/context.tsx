@@ -162,11 +162,8 @@ export const PublishProvider = ({
     return snapshot ? publishedSnapshotToViewMeta(snapshot) : undefined;
   }, [snapshot]);
 
-  const cachedViewMeta = useLiveQuery(async () => {
-    const name = `${namespace}_${publishName}`;
-
-    return db.view_metas.get(name);
-  }, [namespace, publishName]);
+  const publishKey = `${namespace}_${publishName}`;
+  const cachedViewMeta = useLiveQuery(() => db.view_metas.get(publishKey), [publishKey]);
 
   const viewMeta = useMemo(() => {
     const view = snapshotViewMeta ?? cachedViewMeta;
@@ -274,8 +271,6 @@ export const PublishProvider = ({
     };
   }, []);
 
-  const prevViewMeta = useRef(viewMeta);
-
   useEffect(() => {
     const rowKeys = createdRowKeys.current;
 
@@ -336,6 +331,13 @@ export const PublishProvider = ({
   }, [loadPublishInfo, viewId]);
 
   const navigate = useNavigate();
+  const navigateToPage = useCallback(
+    (url: string) => {
+      // Keep each reader navigation in history, but don't add a second entry for the current URL.
+      if (new URL(url, window.location.href).href !== window.location.href) navigate(url);
+    },
+    [navigate]
+  );
 
   const loadViewMeta = useCallback(
     async (viewId: string, callback?: (meta: View | null) => void) => {
@@ -432,7 +434,6 @@ export const PublishProvider = ({
 
         const { namespace: viewNamespace, publishName } = res;
 
-        prevViewMeta.current = undefined;
         const searchParams = new URLSearchParams('');
 
         if (blockId) {
@@ -469,9 +470,7 @@ export const PublishProvider = ({
           url += `?${searchParams.toString()}`;
         }
 
-        navigate(url, {
-          replace: true,
-        });
+        navigateToPage(url);
         return;
       } catch (e) {
         // A database tab may not have its own published route. If the current
@@ -484,16 +483,14 @@ export const PublishProvider = ({
           const currentParams = new URLSearchParams(window.location.search);
 
           currentParams.set('v', viewId);
-          navigate(`${window.location.pathname}?${currentParams.toString()}`, {
-            replace: true,
-          });
+          navigateToPage(`${window.location.pathname}?${currentParams.toString()}`);
           return;
         }
 
         throw e;
       }
     },
-    [isTemplate, loadViewMeta, navigate, outline, viewMeta]
+    [isTemplate, loadViewMeta, navigateToPage, outline, viewMeta]
   );
 
   const loadOutline = useCallback(async () => {
@@ -590,14 +587,17 @@ export const PublishProvider = ({
     setRendered(true);
   }, []);
 
+  const prevViewMeta = useRef(viewMeta);
+
   useEffect(() => {
-    if (!viewMeta && prevViewMeta.current) {
+    // Back and Forward clear the previous snapshot while the new page loads.
+    // Only reload when metadata disappears from the page we're still on.
+    if (!viewMeta && prevViewMeta.current?.publish_name === publishKey) {
       window.location.reload();
-      return;
     }
 
     prevViewMeta.current = viewMeta;
-  }, [viewMeta]);
+  }, [publishKey, viewMeta]);
 
   const getViewIdFromDatabaseId = useCallback(
     async (databaseId: string) => {
