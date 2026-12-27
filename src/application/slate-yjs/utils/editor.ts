@@ -65,7 +65,7 @@ import {
   calculatePointFromParentOffset,
   slatePointToRelativePosition,
 } from './positions';
-import { crossesCells, mergedTextRanges, selectedTableContent, tableRange } from './simple-table-range';
+import { mergedTextRanges, selectedTableContent, tableRange } from './simple-table-range';
 
 export function ensureBlockText(editor: YjsEditor) {
   const { selection } = editor;
@@ -871,6 +871,7 @@ export function findSlateEntryByBlockId(editor: Editor, blockId: string): NodeEn
   return null;
 }
 
+/** Deletes the selected text or table cells, and leaves the caret where the new text goes. */
 export function beforePasted(editor: ReactEditor) {
   const { selection } = editor;
 
@@ -878,15 +879,18 @@ export function beforePasted(editor: ReactEditor) {
     return false;
   }
 
-  if (crossesCells(editor, selection)) {
-    // The table decides what to remove from the selected cells.
-    editor.delete();
-  } else if (Range.isExpanded(selection)) {
-    Transforms.collapse(editor, { edge: 'start' });
+  if (Range.isExpanded(selection)) {
+    // Slate tracks the end of a replacement range, but merging blocks deletes
+    // that endpoint. Stay before the appended suffix, or use the surviving
+    // paragraph selected by the whole-paragraph deletion handler.
+    const start = Editor.pointRef(editor, Range.start(selection), { affinity: 'backward' });
 
-    editor.delete({
-      at: selection,
-    });
+    try {
+      editor.delete();
+      if (start.current) Transforms.select(editor, start.current);
+    } finally {
+      start.unref();
+    }
   }
 
   return true;

@@ -7,6 +7,7 @@ import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
 import {
+  beforePasted,
   getBlockEntry,
   getSharedRoot,
   getParentSimpleTableCellBlockId,
@@ -213,18 +214,7 @@ function handlePlainTextPaste(editor: ReactEditor, text: string): boolean {
     const { anchor, focus } = editor.selection;
 
     if (!Path.equals(Path.parent(anchor.path), Path.parent(focus.path))) {
-      // Slate tracks the end of a replacement range, but merging blocks deletes
-      // that endpoint. Stay before the appended suffix, or use the surviving
-      // paragraph selected by the whole-paragraph deletion handler.
-      const start = Editor.pointRef(editor, Range.start(editor.selection), { affinity: 'backward' });
-
-      try {
-        Transforms.delete(editor);
-        if (start.current) Transforms.select(editor, start.current);
-      } finally {
-        start.unref();
-      }
-
+      beforePasted(editor);
       if (!editor.selection) return false;
     }
 
