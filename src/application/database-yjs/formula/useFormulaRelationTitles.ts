@@ -22,12 +22,13 @@ export function useFormulaRelationTitles(
   relations: FormulaFieldSchema[],
   { rows, rowIds, getCachedRowDocs, subscribeToCachedRowDocChanges }: FormulaRowSources
 ) {
-  const { dataSource, databaseDoc } = useDatabaseContext();
+  const { dataSource, databaseDoc, loadView, createRow, getViewIdFromDatabaseId } = useDatabaseContext();
   const history = dataSource?.type === 'history' || isDatabaseHistoryDocumentImmutable(databaseDoc);
 
   // Acquire retention before consumers evaluate, including timeline layout effects.
   useLayoutEffect(() => {
     if (history || relations.length === 0) return;
+    const loaders = { loadView, createRow, getViewIdFromDatabaseId };
     const selectedIds = rowIds ? new Set(rowIds) : undefined;
     const cached = new Map<string, YDoc>();
     const observed = new Map<YDoc, () => void>();
@@ -51,7 +52,7 @@ export function useFormulaRelationTitles(
         signature = nextSignature;
         // Retain replacements before releasing old keys to avoid evicting a
         // still-needed title while the active set exceeds the cache limit.
-        const nextRelease = retainRelationGroupLabels(keys);
+        const nextRelease = retainRelationGroupLabels(keys, loaders);
 
         release();
         release = nextRelease;
@@ -99,5 +100,15 @@ export function useFormulaRelationTitles(
       unsubscribeCached?.();
       observed.forEach((cleanup) => cleanup());
     };
-  }, [history, relations, rows, rowIds, getCachedRowDocs, subscribeToCachedRowDocChanges]);
+  }, [
+    history,
+    relations,
+    rows,
+    rowIds,
+    getCachedRowDocs,
+    subscribeToCachedRowDocChanges,
+    loadView,
+    createRow,
+    getViewIdFromDatabaseId,
+  ]);
 }

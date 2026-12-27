@@ -151,6 +151,8 @@ export interface FormulaCell extends Cell {
   missingPropertyRef?: string;
   /** True when the field has no expression yet. */
   isBlank?: boolean;
+  /** Set while something that the formula reads is still on its way, so that the value can change. */
+  isWaiting?: boolean;
   numberFormat?: NumberFormat;
   visualization?: RollupVisualizationOption;
 }

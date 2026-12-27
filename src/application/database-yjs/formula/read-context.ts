@@ -4,7 +4,7 @@
  * footers and type conversion all read them through a
  * `ReadFieldValueContext` built here.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs/context';
 import {
@@ -16,9 +16,11 @@ import { parseRelationTypeOption } from '@/application/database-yjs/fields/relat
 import { useFormulaClock } from '@/application/database-yjs/formula/clock';
 import { useRollupFieldObservers } from '@/application/database-yjs/hooks/useRollupFieldObservers';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { RelatedLoaders } from '@/application/database-yjs/related-databases';
 import {
   ensureRelationGroupLabel,
   readFormulaRelationTitle,
+  relationTitleEmptySince,
   retainRelationGroupLabels,
   subscribeRelationGroupLabel,
 } from '@/application/database-yjs/relation/cache';
@@ -26,13 +28,13 @@ import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/c
 import { readHistoricalRelationText } from '@/application/database-yjs/relation/history';
 import {
   invalidateRollupCell,
+  isRollupValueReady,
   readRollupCell,
   readRollupCellSync,
   RollupCellValue,
   subscribeRollupCell,
 } from '@/application/database-yjs/rollup/cache';
 import {
-  LoadViewOptions,
   MentionablePerson,
   YDatabase,
   YDatabaseField,
@@ -43,19 +45,9 @@ import {
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 
-type RelatedViewLoader = (
-  viewId: string,
-  isSubDocument?: boolean,
-  loadAwareness?: boolean,
-  options?: LoadViewOptions
-) => Promise<YDoc | null>;
-
-export interface RelatedRowLoaders {
+export interface RelatedRowLoaders extends RelatedLoaders {
   /** Computed rollup targets resolve people in the owning workspace. */
   workspaceId?: string;
-  loadView?: RelatedViewLoader;
-  createRow?: (rowKey: string) => Promise<YDoc>;
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
 }
 
 export interface MemberNames {
@@ -178,6 +170,9 @@ export function formulaRowContext(
 
 type RelatedRow = { relationField: YDatabaseField; relatedRowId: string };
 
+/** How long a formula waits for a title that it reads. */
+const TITLE_WAIT_MS = 25_000;
+
 const noopUnsubscribe = () => undefined;
 
 /**
@@ -197,7 +192,12 @@ export function useFormulaReadContext({
   rowId: string;
   /** Bumps when the row's cells change. */
   rowClock: number;
-}): { context: ReadFieldValueContext; revision: string } {
+}): {
+  context: ReadFieldValueContext;
+  revision: string;
+  /** Names or rollups that the formula reads are still on their way. */
+  isWaiting: boolean;
+} {
   const database = useDatabase();
   const { databaseDoc, dataSource, rowMap, loadView, createRow, getViewIdFromDatabaseId, workspaceId } = useDatabaseContext();
   const history = dataSource?.type === 'history' || isDatabaseHistoryDocumentImmutable(databaseDoc);
@@ -207,14 +207,13 @@ export function useFormulaReadContext({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const references = useMemo(() => nextReferences, [referencesKey]);
   const clock = useFormulaClock(!history && references.clock);
-  const loadersRef = useRef<RelatedRowLoaders>({ loadView, createRow, getViewIdFromDatabaseId, workspaceId });
-
-  useEffect(() => {
-    loadersRef.current = { loadView, createRow, getViewIdFromDatabaseId, workspaceId };
-  }, [loadView, createRow, getViewIdFromDatabaseId, workspaceId]);
+  const loaders = useMemo<RelatedRowLoaders>(
+    () => ({ loadView, createRow, getViewIdFromDatabaseId, workspaceId }),
+    [loadView, createRow, getViewIdFromDatabaseId, workspaceId]
+  );
 
   // Member names (Person, Created by, Last edited by).
-  const { users } = useMentionableUsersWithAutoFetch(!history && references.people);
+  const { users, loading } = useMentionableUsersWithAutoFetch(!history && references.people);
   const members = useMemo(() => memberNames(history ? [] : users), [history, users]);
 
   // Related row titles: re-render only when one of this row's titles changes.
@@ -235,26 +234,43 @@ export function useFormulaReadContext({
     );
   }, [references.relations, relatedRowIdsKey]);
   const titleStore = useMemo(() => {
-    if (history) return { getSnapshot: () => 0, subscribe: () => noopUnsubscribe };
-    const values = relatedRows.map((key) => readFormulaRelationTitle(key));
+    if (history) return { getSnapshot: () => 0, isLoading: () => false, subscribe: () => noopUnsubscribe };
+    const read = (key: RelatedRow) => ({
+      value: readFormulaRelationTitle(key),
+      emptySince: relationTitleEmptySince(key) ?? -Infinity,
+    });
+    const found = relatedRows.map(read);
     let revision = 0;
+    /** Until when a title may still come: without an end while it is being looked up, then for a while. */
+    const waitsUntil = () =>
+      Math.max(...found.map(({ value, emptySince }) => (value === undefined ? Infinity : emptySince + TITLE_WAIT_MS)));
 
     return {
       // Snapshot reads stay constant-time as individual titles arrive.
       getSnapshot: () => revision,
+      isLoading: () => Date.now() < waitsUntil(),
       subscribe: (notify: () => void) => {
         if (relatedRows.length === 0) return noopUnsubscribe;
-        const release = retainRelationGroupLabels(relatedRows);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const publish = () => {
+          const until = waitsUntil();
+
+          clearTimeout(timer);
+          if (Number.isFinite(until) && Date.now() < until) timer = setTimeout(publish, until - Date.now());
+          revision += 1;
+          notify();
+        };
+
+        const release = retainRelationGroupLabels(relatedRows, loaders);
         const unsubscribes = relatedRows.map((key, index) => {
           const refresh = () => {
             // Only a changed title needs another lookup after invalidation.
-            ensureRelationGroupLabel({ ...key, ...loadersRef.current });
-            const value = readFormulaRelationTitle(key);
+            ensureRelationGroupLabel({ ...key, ...loaders });
+            const title = read(key);
 
-            if (value === values[index]) return;
-            values[index] = value;
-            revision += 1;
-            notify();
+            if (title.value === found[index].value && title.emptySince === found[index].emptySince) return;
+            found[index] = title;
+            publish();
           };
 
           const unsubscribe = subscribeRelationGroupLabel(key, refresh);
@@ -265,33 +281,38 @@ export function useFormulaReadContext({
         });
 
         return () => {
+          clearTimeout(timer);
           unsubscribes.forEach((unsubscribe) => unsubscribe());
           release();
         };
       },
     };
-  }, [history, relatedRows]);
+  }, [history, relatedRows, loaders]);
   const titles = useSyncExternalStore(titleStore.subscribe, titleStore.getSnapshot, titleStore.getSnapshot);
 
   // Rollup results.
   const [rollupValues, setRollupValues] = useState<Record<string, RollupCellValue>>({});
   const rollupFieldIds = useMemo(() => history ? [] : references.rollups.map((entry) => entry.id), [history, references.rollups]);
   const observedRows = useMemo(() => (row?.doc ? { [rowId]: row.doc as YDoc } : {}), [row, rowId]);
+  const rollupContexts = useMemo(() => {
+    if (history || !database || !row) return [];
+    return references.rollups.map(({ id: fieldId, field: rollupField }) => ({
+      baseDoc: databaseDoc,
+      database,
+      rollupField,
+      row,
+      rowId,
+      fieldId,
+      ...loaders,
+    }));
+  }, [history, database, databaseDoc, row, rowId, references.rollups, loaders]);
   const refreshRollups = useCallback(() => {
-    if (history || !database || !row) return;
-    references.rollups.forEach((entry) => {
-      void readRollupCell({
-        baseDoc: databaseDoc,
-        database,
-        rollupField: entry.field,
-        row,
-        rowId,
-        fieldId: entry.id,
-        ...loadersRef.current,
-        workspaceId,
-      }).catch((error: unknown) => console.error('[Formula] Failed to refresh rollup', error));
+    rollupContexts.forEach((rollupContext) => {
+      void readRollupCell(rollupContext).catch((error: unknown) =>
+        console.error('[Formula] Failed to refresh rollup', error)
+      );
     });
-  }, [history, database, databaseDoc, row, rowId, references.rollups, workspaceId]);
+  }, [rollupContexts]);
 
   // The observer tracks relation membership; unrelated row edits need no reload.
   useRollupFieldObservers(refreshRollups, 0, {
@@ -301,20 +322,21 @@ export function useFormulaReadContext({
   });
 
   useEffect(() => {
-    if (history || !database || !row || references.rollups.length === 0) return;
+    if (rollupContexts.length === 0) return;
     let cancelled = false;
 
     setRollupValues({});
-    const unsubscribes = references.rollups.map((entry) => {
-      const cellId = `${rowId}:${entry.id}`;
+    const unsubscribes = rollupContexts.map((rollupContext) => {
+      const { fieldId } = rollupContext;
+      const cellId = `${rowId}:${fieldId}`;
       const apply = (value: RollupCellValue) => {
         if (cancelled) return;
-        setRollupValues((previous) => (previous[entry.id] === value ? previous : { ...previous, [entry.id]: value }));
+        setRollupValues((previous) => (previous[fieldId] === value ? previous : { ...previous, [fieldId]: value }));
       };
 
       // Both row contents and field options can change what this cell reads.
       invalidateRollupCell(cellId);
-      return subscribeRollupCell(cellId, apply);
+      return subscribeRollupCell(cellId, apply, rollupContext);
     });
 
     refreshRollups();
@@ -323,7 +345,7 @@ export function useFormulaReadContext({
       cancelled = true;
       unsubscribes.forEach((unsubscribe) => unsubscribe());
     };
-  }, [history, references.rollups, database, row, rowId, databaseDoc, refreshRollups]);
+  }, [rollupContexts, rowId, refreshRollups]);
 
   const hasRelations = references.relations.length > 0;
   const hasRollups = references.rollups.length > 0;
@@ -339,5 +361,11 @@ export function useFormulaReadContext({
     [history, rowId, row, database, databaseDoc, rowMap, members, hasRelations, hasRollups, rollupValues]
   );
 
-  return { context, revision: `${clock}:${titles}` };
+  const isWaiting =
+    !history &&
+    (loading ||
+      titleStore.isLoading() ||
+      references.rollups.some((entry) => !isRollupValueReady(rollupValues[entry.id])));
+
+  return { context, revision: `${clock}:${titles}`, isWaiting };
 }

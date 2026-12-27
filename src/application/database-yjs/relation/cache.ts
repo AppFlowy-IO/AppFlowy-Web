@@ -2,15 +2,28 @@ import { FieldType } from '@/application/database-yjs/database.type';
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import {
+  addReader,
+  computeWithRelatedDatabases,
+  forgetRelatedDatabases,
+  isViewClosed,
+  openRelatedDatabase,
+  peekRelatedDatabase,
+  RelatedDatabase,
+  RelatedLoaders,
+  stillCounts,
+  waitForRelatedDatabase,
+  watchReaders,
+} from '@/application/database-yjs/related-databases';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import { getLiveDatabaseRowIds } from '@/application/database-yjs/relation/row-orders';
 import { getRowKey } from '@/application/database-yjs/row_meta';
+import { Semaphore } from '@/application/database-yjs/semaphore';
+import { Reminders } from '@/application/database-yjs/try-again';
 import {
   RowId,
-  LoadViewOptions,
   YDatabase,
   YDatabaseField,
-  YDatabaseFields,
   YDatabaseRow,
   YDoc,
   YjsDatabaseKey,
@@ -20,32 +33,38 @@ import { Log } from '@/utils/log';
 
 import type { YEvent } from 'yjs';
 
-type RelationCellValue = {
+interface RelationCacheEntry {
   value: string;
-};
-
-type RelatedViewLoader = (
-  viewId: string,
-  isSubDocument?: boolean,
-  loadAwareness?: boolean,
-  options?: LoadViewOptions
-) => Promise<YDoc | null>;
-
-type RelationCacheEntry = RelationCellValue & {
+  /** The related database, if it was missing. */
+  missing: readonly string[];
   generation: number;
   updatedAt: number;
+}
+
+type RelationTextEntry = RelationCacheEntry & { lastAccessedAt: number };
+
+/** What a lookup found out about a title. */
+type RelationTitle = {
+  value: string;
+  /** The lookup failed, so the blank says nothing about the page. */
+  isFailed?: boolean;
+  /** Its database or its page has no content yet, or cannot be reached at the moment. */
+  isEmpty?: boolean;
 };
 
-export type RelationComputeContext = {
+type RelationTitleEntry = RelationCacheEntry & {
+  isFailed?: boolean;
+  /** Since when nothing is known about it because its database or its page has no content, or cannot be reached. */
+  emptySince?: number;
+};
+
+export type RelationComputeContext = RelatedLoaders & {
   baseDoc: YDoc;
   database: YDatabase;
   relationField: YDatabaseField;
   row: YDatabaseRow;
   rowId: RowId;
   fieldId: string;
-  loadView?: RelatedViewLoader;
-  createRow?: (rowKey: string) => Promise<YDoc>;
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
 };
 
 /** Identifies a group label. This is all a render-time read needs. */
@@ -55,52 +74,37 @@ export type RelationGroupLabelKey = {
 };
 
 /** Adds the loaders only a resolution needs, so reads cannot trigger one. */
-export type RelationGroupLabelContext = RelationGroupLabelKey & {
-  loadView?: RelatedViewLoader;
-  createRow?: (rowKey: string) => Promise<YDoc>;
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
-};
+export type RelationGroupLabelContext = RelationGroupLabelKey & RelatedLoaders;
 
-const RELATION_CACHE_TTL_MS = 5_000;
-const RELATION_CACHE_PRUNE_INTERVAL_MS = 2_000;
-const RELATION_MAX_CONCURRENCY = 8;
-const RELATION_RELATED_DOC_CACHE_MAX = 50;
-const RELATION_GROUP_LABEL_CACHE_MAX = 500;
-
-class Semaphore {
-  private count = 0;
-  private queue: Array<(release: () => void) => void> = [];
-
-  constructor(private readonly max: number) {}
-
-  async acquire(): Promise<() => void> {
-    if (this.count < this.max) {
-      this.count += 1;
-      return () => this.release();
-    }
-
-    return new Promise((resolve) => {
-      this.queue.push((release) => resolve(release));
-    });
-  }
-
-  private release() {
-    this.count = Math.max(0, this.count - 1);
-    const next = this.queue.shift();
-
-    if (!next) return;
-    this.count += 1;
-    next(() => this.release());
-  }
+/** Somebody who shows or evaluates titles. */
+interface TitleReader {
+  titles: Map<string, RelationGroupLabelKey>;
+  loaders?: RelatedLoaders;
+  /** Ends waiting for a related database. */
+  waits: Map<string, () => void>;
 }
 
+type DatabaseReader = (databaseId: string) => RelatedDatabase;
+
+const RELATION_CACHE_TTL_MS = 5_000;
+/** How long a failed lookup counts. Whoever still needs the title can look it up again after that. */
+const RELATION_FAILED_TTL_MS = 1_000;
+const RELATION_CACHE_PRUNE_INTERVAL_MS = 2_000;
+const RELATION_CACHE_MAX = 5_000;
+const RELATION_MAX_CONCURRENCY = 8;
+const RELATION_GROUP_LABEL_CACHE_MAX = 500;
+
+const FAILED_LOOKUP: RelationTitle = { value: '', isFailed: true, isEmpty: true };
+
 const semaphore = new Semaphore(RELATION_MAX_CONCURRENCY);
-const cache = new Map<string, RelationCacheEntry>();
-const inflight = new Map<string, Promise<RelationCellValue>>();
-const groupLabelCache = new Map<string, RelationCacheEntry>();
-const groupLabelInflight = new Map<string, Promise<RelationCellValue>>();
+const cache = new Map<string, RelationTextEntry>();
+const inflight = new Map<string, Promise<void>>();
+const groupLabelCache = new Map<string, RelationTitleEntry>();
+const groupLabelInflight = new Map<string, Promise<void>>();
 const groupLabelGenerations = new Map<string, number>();
-const retainedGroupLabels = new Map<string, number>();
+const retainedGroupLabels = new Map<string, Set<TitleReader>>();
+/** Titles whose page could not be read. */
+const failedGroupLabels = new Reminders((labelIds) => labelIds.forEach(lookUpForReader));
 const observedGroupLabelDocs = new WeakMap<YDoc, Set<string>>();
 const groupLabelMembership = new Map<string, boolean>();
 const observedGroupLabelDatabases = new WeakMap<
@@ -114,7 +118,6 @@ const listeners = new Set<() => void>();
 // every one of those resolutions invalidate every grouped view's memo.
 const groupLabelListeners = new Set<() => void>();
 const groupLabelKeyListeners = new Map<string, Set<() => void>>();
-const relatedDocCache = new Map<string, Promise<YDoc | null>>();
 let lastPruneAt = 0;
 let groupLabelRevision = 0;
 
@@ -126,14 +129,9 @@ function bumpGeneration(cellId: string) {
   const next = getGeneration(cellId) + 1;
 
   generations.set(cellId, next);
-  cache.delete(cellId);
+  // As for rollups, the last text stays for filters and sorts until the next one is there.
   inflight.delete(cellId);
   return next;
-}
-
-function isEntryFresh(entry: RelationCacheEntry, generation: number) {
-  if (entry.generation !== generation) return false;
-  return Date.now() - entry.updatedAt <= RELATION_CACHE_TTL_MS;
 }
 
 function emit() {
@@ -176,7 +174,7 @@ function pruneGroupLabelCacheToLimit() {
   }
 }
 
-function touchGroupLabelCache(labelId: string, entry: RelationCacheEntry) {
+function touchGroupLabelCache(labelId: string, entry: RelationTitleEntry) {
   groupLabelCache.delete(labelId);
   groupLabelCache.set(labelId, entry);
   pruneGroupLabelCacheToLimit();
@@ -307,13 +305,16 @@ function observeGroupLabelDatabase(doc: YDoc, labelId: string, rowId: string): b
 }
 
 function pruneCache(now = Date.now()) {
-  if (now - lastPruneAt < RELATION_CACHE_PRUNE_INTERVAL_MS) return;
+  if (cache.size <= RELATION_CACHE_MAX || now - lastPruneAt < RELATION_CACHE_PRUNE_INTERVAL_MS) return;
   lastPruneAt = now;
 
+  // A text that is due for revalidation is still shown until the next one is
+  // there. Only those that nobody has read for a while are dropped.
   for (const [cellId, entry] of cache) {
-    if (now - entry.updatedAt > RELATION_CACHE_TTL_MS) {
-      cache.delete(cellId);
-    }
+    if (inflight.has(cellId) || now - entry.lastAccessedAt <= RELATION_CACHE_TTL_MS) continue;
+
+    cache.delete(cellId);
+    if (cache.size <= RELATION_CACHE_MAX) return;
   }
 
   // Group labels are deliberately not evicted on TTL. A header that dropped
@@ -321,19 +322,6 @@ function pruneCache(now = Date.now()) {
   // as real data, so the stale title is served until a newer one resolves.
   // Live edits already invalidate through bumpGroupLabelGeneration, and size
   // is bounded by touchGroupLabelCache.
-}
-
-function touchRelatedDocCache(viewId: string, promise: Promise<YDoc | null>) {
-  relatedDocCache.delete(viewId);
-  relatedDocCache.set(viewId, promise);
-
-  if (relatedDocCache.size > RELATION_RELATED_DOC_CACHE_MAX) {
-    const oldestKey = relatedDocCache.keys().next().value;
-
-    if (oldestKey) {
-      relatedDocCache.delete(oldestKey);
-    }
-  }
 }
 
 function getPrimaryFieldId(database: YDatabase): string | undefined {
@@ -346,151 +334,174 @@ function getDatabaseFromDoc(doc: YDoc): YDatabase | undefined {
   return doc.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database) as YDatabase | undefined;
 }
 
-async function loadRelatedDoc(viewId: string, databaseId: string, loadView?: RelatedViewLoader) {
-  if (!loadView) return null;
-  const cacheKey = `${databaseId}:${viewId}`;
-  const cached = relatedDocCache.get(cacheKey);
+async function computeRelationCellValue(
+  { relationField, row, fieldId, createRow }: RelationComputeContext,
+  relatedDatabase: DatabaseReader
+): Promise<string> {
+  if (Number(relationField.get(YjsDatabaseKey.type)) !== FieldType.Relation) return '';
+  const databaseId = parseRelationTypeOption(relationField)?.database_id;
 
-  if (cached) {
-    touchRelatedDocCache(cacheKey, cached);
-    return cached.then((doc) => relatedDocCache.get(cacheKey) === cached ? doc : null);
+  if (!databaseId) return '';
+  const relatedRowIds = getRelationRowIdsFromCell(row.get(YjsDatabaseKey.cells)?.get(fieldId));
+
+  if (relatedRowIds.length === 0) return '';
+  const { doc: relatedDoc } = relatedDatabase(databaseId);
+  const database = relatedDoc ? getDatabaseFromDoc(relatedDoc) : undefined;
+  const primaryFieldId = database && getPrimaryFieldId(database);
+  const primaryField = primaryFieldId && database.get(YjsDatabaseKey.fields)?.get(primaryFieldId);
+
+  if (!relatedDoc || !primaryField || !createRow) return '';
+  const values: string[] = [];
+
+  for (const relatedRowId of relatedRowIds) {
+    const relatedRowDoc = await createRow(getRowKey(relatedDoc.guid, relatedRowId));
+    const relatedRow = relatedRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as
+      | YDatabaseRow
+      | undefined;
+    const cell = relatedRow?.get(YjsDatabaseKey.cells)?.get(primaryFieldId);
+    const text = cell ? decodeCellToText(cell, primaryField) : '';
+
+    if (text.trim() !== '') values.push(text);
   }
 
-  const promise: Promise<YDoc | null> = loadView(viewId, false, false, { databaseId, databaseMetadataOnly: true })
-    .then((doc) => relatedDocCache.get(cacheKey) === promise ? doc : null)
-    .catch(() => {
-      // A rejected pre-restore request must not evict a newer replacement request.
-      if (relatedDocCache.get(cacheKey) === promise) relatedDocCache.delete(cacheKey);
-      return null;
-    });
-
-  touchRelatedDocCache(cacheKey, promise);
-  return promise;
-}
-
-async function computeRelationCellValue(context: RelationComputeContext): Promise<RelationCellValue> {
-  try {
-    const { relationField, row, fieldId } = context;
-
-    if (Number(relationField.get(YjsDatabaseKey.type)) !== FieldType.Relation) {
-      return { value: '' };
-    }
-
-    const relationOption = parseRelationTypeOption(relationField);
-
-    if (!relationOption?.database_id) {
-      return { value: '' };
-    }
-
-    const relationCell = row?.get(YjsDatabaseKey.cells)?.get(fieldId);
-    const relatedRowIds = getRelationRowIdsFromCell(relationCell);
-
-    if (relatedRowIds.length === 0) return { value: '' };
-
-    const viewId = await context.getViewIdFromDatabaseId?.(relationOption.database_id);
-
-    if (!viewId) return { value: '' };
-
-    const relatedDoc = await loadRelatedDoc(viewId, relationOption.database_id, context.loadView);
-
-    if (!relatedDoc) return { value: '' };
-
-    const relatedRoot = relatedDoc.getMap(YjsEditorKey.data_section);
-    const relatedDatabase = relatedRoot?.get(YjsEditorKey.database) as YDatabase | undefined;
-
-    if (!relatedDatabase) return { value: '' };
-
-    const primaryFieldId = getPrimaryFieldId(relatedDatabase);
-
-    if (!primaryFieldId) return { value: '' };
-
-    const relatedFields = relatedDatabase.get(YjsDatabaseKey.fields) as YDatabaseFields | undefined;
-    const primaryField = relatedFields?.get(primaryFieldId);
-
-    if (!primaryField) return { value: '' };
-
-    const values: string[] = [];
-
-    for (const relatedRowId of relatedRowIds) {
-      if (!context.createRow) continue;
-      const rowKey = getRowKey(relatedDoc.guid, relatedRowId);
-      const relatedRowDoc = await context.createRow(rowKey);
-      const relatedRowRoot = relatedRowDoc.getMap(YjsEditorKey.data_section);
-      const relatedRow = relatedRowRoot?.get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
-
-      if (!relatedRow) continue;
-      const cell = relatedRow.get(YjsDatabaseKey.cells)?.get(primaryFieldId);
-
-      if (!cell) continue;
-      const text = decodeCellToText(cell, primaryField);
-
-      if (text.trim() !== '') {
-        values.push(text);
-      }
-    }
-
-    return { value: values.join(', ') };
-  } catch (error) {
-    Log.error('Failed to compute relation cell', error);
-    return { value: '' };
-  }
+  return values.join(', ');
 }
 
 async function computeRelationGroupLabel(
   context: RelationGroupLabelContext,
   labelId: string,
+  relatedDatabase: DatabaseReader,
   isCurrent: () => boolean
-): Promise<RelationCellValue> {
-  try {
-    if (Number(context.relationField.get(YjsDatabaseKey.type)) !== FieldType.Relation) {
-      return { value: '' };
+): Promise<RelationTitle> {
+  if (Number(context.relationField.get(YjsDatabaseKey.type)) !== FieldType.Relation) return { value: '' };
+  const relationOption = parseRelationTypeOption(context.relationField);
+
+  if (!relationOption.database_id || !context.relatedRowId || !context.createRow) return { value: '' };
+  const related = relatedDatabase(relationOption.database_id);
+
+  if (!related.doc) return { ...FAILED_LOOKUP, isEmpty: related.reason === 'connection' };
+  const { doc: relatedDoc } = related;
+
+  if (observeGroupLabelDatabase(relatedDoc, labelId, context.relatedRowId) === false) return { value: '' };
+  const database = getDatabaseFromDoc(relatedDoc);
+
+  if (!database) return { value: '', isEmpty: true };
+  const primaryFieldId = getPrimaryFieldId(database);
+  const primaryField = primaryFieldId ? database.get(YjsDatabaseKey.fields)?.get(primaryFieldId) : undefined;
+
+  if (!primaryFieldId || !primaryField) return { value: '' };
+  const relatedRowDoc = await context.createRow(getRowKey(relatedDoc.guid, context.relatedRowId));
+
+  if (!isCurrent()) return { value: '' };
+  // createRow can resolve with a sync-bound but still empty document. Install
+  // the observer before the first read so later hydration invalidates the
+  // empty result and schedules a fresh lookup through subscribers.
+  observeGroupLabelRow(relatedRowDoc, primaryFieldId, labelId);
+  const relatedRow = relatedRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as
+    | YDatabaseRow
+    | undefined;
+
+  if (!relatedRow) return { value: '', isEmpty: true };
+  const primaryCell = relatedRow.get(YjsDatabaseKey.cells)?.get(primaryFieldId);
+
+  return { value: primaryCell ? decodeCellToText(primaryCell, primaryField).trim() : '' };
+}
+
+/** Looks a title up for one of those who need it, with the loaders of its view. */
+function lookUpForReader(labelId: string) {
+  const readers = [...(retainedGroupLabels.get(labelId) ?? [])];
+  const reader = readers.find(({ loaders }) => loaders && !isViewClosed(loaders));
+  const key = reader?.titles.get(labelId);
+
+  if (key) ensureRelationGroupLabel({ ...key, ...reader?.loaders });
+}
+
+/** Has the titles that somebody lacks looked up again as soon as their database can be opened. */
+function waitForTitles({ titles, loaders, waits }: TitleReader, databaseId: string) {
+  if (!loaders || waits.has(databaseId)) return;
+  const onOpen = () => {
+    waits.delete(databaseId);
+    titles.forEach((key, labelId) => {
+      if (groupLabelCache.get(labelId)?.missing.includes(databaseId)) ensureRelationGroupLabel({ ...key, ...loaders });
+    });
+  };
+
+  waits.set(databaseId, waitForRelatedDatabase(databaseId, loaders, onOpen));
+}
+
+async function lookUpGroupLabel(context: RelationGroupLabelContext, labelId: string, generation: number) {
+  const { loadView, createRow, getViewIdFromDatabaseId } = context;
+  const loaders = { loadView, createRow, getViewIdFromDatabaseId };
+  const wasLive = groupLabelMembership.get(labelId);
+  const wasRetained = retainedGroupLabels.has(labelId);
+  const isCurrent = () => getGroupLabelGeneration(labelId) === generation;
+  const haveReadersLeft = watchReaders(loaders);
+  const lookup = await computeWithRelatedDatabases(
+    (relatedDatabase) => computeRelationGroupLabel(context, labelId, relatedDatabase, isCurrent),
+    {
+      peek: (databaseId) => peekRelatedDatabase(databaseId, loaders),
+      open: (databaseId) => openRelatedDatabase(databaseId, loaders),
+      slots: semaphore,
+      isNeeded: () => isCurrent() && !haveReadersLeft() && (!wasRetained || retainedGroupLabels.has(labelId)),
     }
-
-    const relationOption = parseRelationTypeOption(context.relationField);
-
-    if (!relationOption.database_id || !context.relatedRowId || !context.createRow) {
-      return { value: '' };
-    }
-
-    const viewId = await context.getViewIdFromDatabaseId?.(relationOption.database_id);
-
-    if (!viewId) return { value: '' };
-
-    const relatedDoc = await loadRelatedDoc(viewId, relationOption.database_id, context.loadView);
-
-    if (!relatedDoc) return { value: '' };
-
-    if (!isCurrent()) return { value: '' };
-    if (observeGroupLabelDatabase(relatedDoc, labelId, context.relatedRowId) === false) return { value: '' };
-    const relatedDatabase = getDatabaseFromDoc(relatedDoc);
-    const primaryFieldId = relatedDatabase ? getPrimaryFieldId(relatedDatabase) : undefined;
-    const primaryField = primaryFieldId ? relatedDatabase?.get(YjsDatabaseKey.fields)?.get(primaryFieldId) : undefined;
-
-    if (!primaryFieldId || !primaryField) return { value: '' };
-
-    const relatedRowDoc = await context.createRow(getRowKey(relatedDoc.guid, context.relatedRowId));
-
-    if (!isCurrent()) return { value: '' };
-    // createRow can resolve with a sync-bound but still empty document. Install
-    // the observer before the first read so later hydration invalidates the
-    // empty result and schedules a fresh lookup through subscribers.
-    observeGroupLabelRow(relatedRowDoc, primaryFieldId, labelId);
-    const relatedRow = relatedRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as
-      | YDatabaseRow
-      | undefined;
-    const relatedCells = relatedRow?.get(YjsDatabaseKey.cells);
-    const primaryCell = relatedCells?.get(primaryFieldId);
-
-    return { value: primaryCell ? decodeCellToText(primaryCell, primaryField).trim() : '' };
-  } catch (error) {
+  ).catch((error: unknown) => {
+    if (isViewClosed(loaders)) return undefined;
     Log.error('Failed to compute relation group label', error);
-    return { value: '' };
+    return { result: FAILED_LOOKUP, missing: [] };
+  });
+
+  if (!isCurrent()) return;
+  groupLabelInflight.delete(labelId);
+  if (!lookup) {
+    // Its view was closed. Others may still need the title.
+    lookUpForReader(labelId);
+    if (!groupLabelInflight.has(labelId)) emitGroupLabels([labelId]);
+    return;
+  }
+
+  const now = Date.now();
+  const { result, missing } = lookup;
+  const { isFailed, isEmpty } = result;
+  const before = groupLabelCache.get(labelId);
+  // A failed lookup says nothing about a title that is known.
+  const value = isFailed ? before?.value ?? '' : result.value;
+  const next: RelationTitleEntry = {
+    value,
+    isFailed,
+    emptySince: isEmpty && !value ? before?.emptySince ?? now : undefined,
+    missing,
+    generation,
+    updatedAt: now,
+  };
+  const readers = retainedGroupLabels.get(labelId);
+
+  touchGroupLabelCache(labelId, next);
+  readers?.forEach((reader) => {
+    reader.loaders ??= loaders;
+    missing.forEach((databaseId) => waitForTitles(reader, databaseId));
+  });
+  if (isFailed && missing.length === 0 && readers) failedGroupLabels.add(labelId);
+  else failedGroupLabels.delete(labelId);
+  // A TTL revalidation that confirms the same title must not wake
+  // subscribers; re-rendering every grouped view on an unchanged
+  // value is exactly the churn this cache exists to avoid.
+  if (
+    before?.value !== next.value ||
+    before.isFailed !== next.isFailed ||
+    before.emptySince !== next.emptySince ||
+    wasLive !== groupLabelMembership.get(labelId)
+  ) {
+    emitGroupLabels([labelId]);
   }
 }
 
-export function subscribeRelationCache(cb: () => void) {
+/** Tells when a text differs from the one before. `loaders` are those of the view that needs the texts. */
+export function subscribeRelationCache(cb: () => void, loaders: RelatedLoaders = {}) {
+  const removeReader = addReader(loaders);
+
   listeners.add(cb);
   return () => {
+    removeReader();
     listeners.delete(cb);
   };
 }
@@ -528,17 +539,25 @@ export function subscribeRelationGroupLabel(context: RelationGroupLabelKey, cb: 
 
 /** Related roots, titles and membership all belong to the discarded generation. */
 export function invalidateRelationCacheAfterRestore() {
-  relatedDocCache.clear();
+  forgetRelatedDatabases();
   new Set([...cache.keys(), ...inflight.keys()]).forEach(bumpGeneration);
+  cache.clear();
   const labels = new Set([
     ...groupLabelCache.keys(), ...groupLabelInflight.keys(), ...retainedGroupLabels.keys(),
     ...groupLabelKeyListeners.keys(),
   ]);
 
   labels.forEach(bumpGroupLabelGeneration);
+  retainedGroupLabels.forEach((readers) => readers.forEach(stopWaiting));
+  failedGroupLabels.clear();
   groupLabelMembership.clear();
   emit();
   emitGroupLabels(labels);
+}
+
+function stopWaiting({ waits }: TitleReader) {
+  waits.forEach((stop) => stop());
+  waits.clear();
 }
 
 export function invalidateRelationCell(cellId: string) {
@@ -557,17 +576,30 @@ function getGroupLabelId(context: RelationGroupLabelKey): string | undefined {
  * Pins labels used by a mounted grouping so the bounded LRU only evicts
  * inactive entries. The cache may exceed its soft limit when a single active
  * grouping contains more labels; it returns to the limit after release.
+ *
+ * With the loaders of its view, titles that are missing are looked up again
+ * when they can be had, also if somebody else had asked for them first.
  */
-export function retainRelationGroupLabels(contexts: readonly RelationGroupLabelKey[]): () => void {
-  const labelIds = new Set<string>();
+export function retainRelationGroupLabels(
+  contexts: readonly RelationGroupLabelKey[],
+  loaders?: RelatedLoaders
+): () => void {
+  const reader: TitleReader = { titles: new Map(), loaders, waits: new Map() };
+  const removeReader = addReader(loaders ?? {});
 
   contexts.forEach((context) => {
     const labelId = getGroupLabelId(context);
 
-    if (labelId) labelIds.add(labelId);
+    if (labelId) reader.titles.set(labelId, context);
   });
-  labelIds.forEach((labelId) => {
-    retainedGroupLabels.set(labelId, (retainedGroupLabels.get(labelId) ?? 0) + 1);
+  reader.titles.forEach((_key, labelId) => {
+    const readers = retainedGroupLabels.get(labelId) ?? new Set();
+    const cached = groupLabelCache.get(labelId);
+
+    readers.add(reader);
+    retainedGroupLabels.set(labelId, readers);
+    cached?.missing.forEach((databaseId) => waitForTitles(reader, databaseId));
+    if (cached?.isFailed && cached.missing.length === 0) failedGroupLabels.add(labelId);
   });
 
   let released = false;
@@ -575,14 +607,14 @@ export function retainRelationGroupLabels(contexts: readonly RelationGroupLabelK
   return () => {
     if (released) return;
     released = true;
-    labelIds.forEach((labelId) => {
-      const retainCount = retainedGroupLabels.get(labelId) ?? 0;
+    removeReader();
+    stopWaiting(reader);
+    reader.titles.forEach((_key, labelId) => {
+      const readers = retainedGroupLabels.get(labelId);
 
-      if (retainCount <= 1) {
-        retainedGroupLabels.delete(labelId);
-      } else {
-        retainedGroupLabels.set(labelId, retainCount - 1);
-      }
+      if (!readers?.delete(reader) || readers.size > 0) return;
+      retainedGroupLabels.delete(labelId);
+      failedGroupLabels.delete(labelId);
     });
     pruneGroupLabelCacheToLimit();
   };
@@ -605,16 +637,27 @@ export function readRelationGroupLabel(context: RelationGroupLabelKey): string {
   return groupLabelCache.get(labelId)?.value ?? '';
 }
 
-/** Unlike a blank title, a known deleted row is absent from a formula's list. */
-export function readFormulaRelationTitle(context: RelationGroupLabelKey): string | null {
+/**
+ * Unlike a blank title, a known deleted row is absent from a formula's list.
+ * Undefined until a lookup of the title has ended.
+ */
+export function readFormulaRelationTitle(context: RelationGroupLabelKey): string | null | undefined {
   if (context.relationField.doc && isDatabaseHistoryDocumentImmutable(context.relationField.doc as YDoc)) {
     return context.relatedRowId;
   }
 
   const labelId = getGroupLabelId(context);
 
-  if (labelId && groupLabelMembership.get(labelId) === false) return null;
-  return readRelationGroupLabel(context);
+  if (!labelId) return '';
+  if (groupLabelMembership.get(labelId) === false) return null;
+  return groupLabelCache.get(labelId)?.value;
+}
+
+/** Since when a title is not known although it was looked up, and may still come. Undefined otherwise. */
+export function relationTitleEmptySince(context: RelationGroupLabelKey): number | undefined {
+  const labelId = getGroupLabelId(context);
+
+  return labelId ? groupLabelCache.get(labelId)?.emptySince : undefined;
 }
 
 /**
@@ -625,51 +668,55 @@ export function readFormulaRelationTitle(context: RelationGroupLabelKey): string
 export function ensureRelationGroupLabel(context: RelationGroupLabelContext): void {
   if (context.relationField.doc && isDatabaseHistoryDocumentImmutable(context.relationField.doc as YDoc)) return;
 
-  pruneCache();
   const labelId = getGroupLabelId(context);
 
-  if (!labelId) return;
-
+  if (!labelId || groupLabelInflight.has(labelId)) return;
   const generation = getGroupLabelGeneration(labelId);
   const cached = groupLabelCache.get(labelId);
-  const wasLive = groupLabelMembership.get(labelId);
+  const maxAgeMs = cached?.isFailed ? RELATION_FAILED_TTL_MS : RELATION_CACHE_TTL_MS;
 
-  if (cached && isEntryFresh(cached, generation)) return;
-  if (groupLabelInflight.has(labelId)) return;
-
-  const promise = (async () => {
-    const release = await semaphore.acquire();
-
-    try {
-      const value = await computeRelationGroupLabel(context, labelId, () => getGroupLabelGeneration(labelId) === generation);
-
-      if (getGroupLabelGeneration(labelId) === generation) {
-        const changed = cached?.value !== value.value || wasLive !== groupLabelMembership.get(labelId);
-
-        touchGroupLabelCache(labelId, {
-          value: value.value,
-          generation,
-          updatedAt: Date.now(),
-        });
-        // A TTL revalidation that confirms the same title must not wake
-        // subscribers; re-rendering every grouped view on an unchanged
-        // value is exactly the churn this cache exists to avoid.
-        if (changed) emitGroupLabels([labelId]);
-      }
-
-      return value;
-    } finally {
-      release();
-      if (getGroupLabelGeneration(labelId) === generation) {
-        groupLabelInflight.delete(labelId);
-      }
-    }
-  })();
-
-  groupLabelInflight.set(labelId, promise);
+  if (cached?.generation === generation && stillCounts(cached, maxAgeMs, context)) return;
+  groupLabelInflight.set(labelId, lookUpGroupLabel(context, labelId, generation));
 }
 
-export function readRelationCellText(context: RelationComputeContext): string {
+async function readText(context: RelationComputeContext, cellId: string, generation: number) {
+  const isCurrent = () => getGeneration(cellId) === generation;
+  const haveReadersLeft = watchReaders(context);
+  const computed = await computeWithRelatedDatabases(
+    (relatedDatabase) => computeRelationCellValue(context, relatedDatabase),
+    {
+      peek: (databaseId) => peekRelatedDatabase(databaseId, context),
+      open: (databaseId) => openRelatedDatabase(databaseId, context),
+      slots: semaphore,
+      isNeeded: () => isCurrent() && !haveReadersLeft(),
+    }
+  ).catch((error: unknown) => {
+    if (isViewClosed(context)) return undefined;
+    Log.error('Failed to compute relation cell', error);
+    return { result: '', missing: [] };
+  });
+
+  if (!isCurrent()) return;
+  inflight.delete(cellId);
+  // If its view was closed, others have to read the text for themselves.
+  if (computed && !storeText(cellId, generation, computed.result, computed.missing)) return;
+  emit();
+}
+
+/** Whether the text differs from the one before. */
+function storeText(cellId: string, generation: number, value: string, missing: readonly string[]): boolean {
+  const now = Date.now();
+  const before = cache.get(cellId)?.value;
+
+  cache.set(cellId, { value, missing, generation, updatedAt: now, lastAccessedAt: now });
+  return before !== value;
+}
+
+/**
+ * The text of a cell as far as it is known. Another one is read in the background. `onMissing` is told if
+ * the text lacks its related database.
+ */
+export function readRelationCellText(context: RelationComputeContext, onMissing?: (databaseId: string) => void): string {
   if (isDatabaseHistoryDocumentImmutable(context.baseDoc)) {
     return getRelationRowIdsFromCell(context.row.get(YjsDatabaseKey.cells)?.get(context.fieldId)).join(', ');
   }
@@ -680,36 +727,14 @@ export function readRelationCellText(context: RelationComputeContext): string {
   const generation = getGeneration(cellId);
   const cached = cache.get(cellId);
 
-  if (cached && isEntryFresh(cached, generation)) {
-    return cached.value;
+  if (cached) cached.lastAccessedAt = Date.now();
+  if (
+    !(cached?.generation === generation && stillCounts(cached, RELATION_CACHE_TTL_MS, context)) &&
+    !inflight.has(cellId)
+  ) {
+    inflight.set(cellId, readText(context, cellId, generation));
   }
 
-  if (!inflight.has(cellId)) {
-    const promise = (async () => {
-      const release = await semaphore.acquire();
-
-      try {
-        const value = await computeRelationCellValue(context);
-        const currentGen = getGeneration(cellId);
-
-        if (currentGen === generation) {
-          cache.set(cellId, {
-            value: value.value,
-            generation: currentGen,
-            updatedAt: Date.now(),
-          });
-          emit();
-        }
-
-        return value;
-      } finally {
-        release();
-        if (getGeneration(cellId) === generation) inflight.delete(cellId);
-      }
-    })();
-
-    inflight.set(cellId, promise);
-  }
-
-  return cached ? cached.value : '';
+  cached?.missing.forEach((databaseId) => onMissing?.(databaseId));
+  return cached?.value ?? '';
 }

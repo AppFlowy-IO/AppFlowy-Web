@@ -268,17 +268,25 @@ const NO_AUTO_BUCKETS = { size: null, min: null, max: null };
 function useChartRelationTitles(xAxisField: YDatabaseField | null, enabled: boolean, relatedRowIds: readonly string[]) {
   const { loadView, createRow, getViewIdFromDatabaseId } = useDatabaseContext();
   const key = enabled && xAxisField ? relatedRowIds.join('\n') : '';
+  const titles = useMemo(
+    () =>
+      xAxisField && key ? key.split('\n').map((relatedRowId) => ({ relationField: xAxisField, relatedRowId })) : [],
+    [key, xAxisField]
+  );
+  const revision = useSyncExternalStore(
+    titles.length > 0 ? subscribeRelationGroupLabels : noSubscription,
+    titles.length > 0 ? getRelationGroupLabelRevision : () => 0
+  );
 
+  useEffect(
+    () => retainRelationGroupLabels(titles, { loadView, createRow, getViewIdFromDatabaseId }),
+    [titles, loadView, createRow, getViewIdFromDatabaseId]
+  );
   useEffect(() => {
-    if (!xAxisField || !key) return;
-    const ids = key.split('\n');
-    const release = retainRelationGroupLabels(ids.map((relatedRowId) => ({ relationField: xAxisField, relatedRowId })));
-
-    ids.forEach((relatedRowId) =>
-      ensureRelationGroupLabel({ relationField: xAxisField, relatedRowId, loadView, createRow, getViewIdFromDatabaseId })
-    );
-    return release;
-  }, [key, xAxisField, loadView, createRow, getViewIdFromDatabaseId]);
+    // A renamed page has no title until somebody asks for it again.
+    void revision;
+    titles.forEach((title) => ensureRelationGroupLabel({ ...title, loadView, createRow, getViewIdFromDatabaseId }));
+  }, [titles, revision, loadView, createRow, getViewIdFromDatabaseId]);
 }
 
 function isFieldId(value: string | null | undefined): value is string {
