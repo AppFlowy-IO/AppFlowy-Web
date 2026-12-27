@@ -181,6 +181,7 @@ export interface ViewExtra {
   // Database container support (aligned with Desktop/Flutter)
   is_database_container?: boolean;
   database_id?: string;
+  dashboard_owner?: string;
 }
 
 export interface ViewIcon {

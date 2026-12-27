@@ -168,6 +168,23 @@ describe('RelatedViews persistence', () => {
     expect(updateChatSettings).not.toHaveBeenCalled();
   });
 
+  it('does not offer the view of a dashboard widget, and keeps one that was chosen before', () => {
+    const parent = mockMessagesContext.ragScopeState.parentView;
+    const extra = { is_space: false, dashboard_owner: 'dashboard' };
+
+    parent.children = [
+      { ...parent, children: [], view_id: 'board', name: 'Board', layout: ViewLayout.Board },
+      { ...parent, children: [], view_id: 'widget', name: 'Widget view', layout: ViewLayout.Grid, extra },
+    ];
+    mockMessagesContext.chatSettings.source_mode = 'selected';
+    mockMessagesContext.chatSettings.rag_ids = ['widget'];
+    render(<RelatedViews />);
+    expect(screen.getByText('Board')).toBeTruthy();
+    expect(screen.queryByText('Widget view')).toBeNull();
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('1');
+    expect(updateChatSettings).not.toHaveBeenCalled();
+  });
+
   it.each(['selected', undefined] as const)('offers a database only on a server with source modes (%s)', (mode) => {
     const parent = mockMessagesContext.ragScopeState.parentView;
 
