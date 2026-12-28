@@ -67,8 +67,11 @@ Both caller and tools revisions appear in the uploaded
 
 For database automation releases, set `require_row_automations=true` with
 `interop_only=true`, the Server commit and its private image run ID. The job
-enables automation on Cloud and Worker, opens a row in Chromium, saves and runs
-a manual rule, and checks the resulting notification count and run history.
+enables automations on Cloud, which the Worker follows, opens a row in Chromium,
+saves and runs a manual rule, and checks the resulting notification count and run
+history. It also runs `database-automations.feature`, in which edits of rows start
+rules. `require_workspace_webhook_policy=true` starts the same tests and also
+requires the workspace setting that turns outgoing webhooks off.
 The same Playwright case runs in the regular database shards, where the row
 menu follows the published server's capabilities.
 

@@ -15,9 +15,11 @@ feature file, scenario, captions and SHA-256 checksum.
 ## Run on a disposable stack
 
 Use Linux with Docker Compose, OpenSSL, Python 3, the Web dependencies and Playwright
-Chromium installed. In the [paired Cloud checkout](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1622),
-build the hosted `appflowy_cloud`, `appflowy_worker` and `appflowy-migrate` binaries. The
-launcher looks under `target/debug` by default. Use `--bin-dir` for another output directory.
+Chromium installed. Check out Cloud `main`. Automations get there with the Cloud pull requests
+#1960, #1963, #1967, #1970, #1972, #1973, #1977 and #1978. Until the last one,
+[#1978](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1978), is merged, check it out
+instead. It contains the others. Build the hosted `appflowy_cloud` and `appflowy_worker` binaries.
+The launcher looks under `target/debug` by default. Use `--bin-dir` for another output directory.
 The launcher builds the server test executable with `automation-receipt-tests` or accepts
 an existing one through `--provider-test-bin`.
 
@@ -30,17 +32,19 @@ PLAYWRIGHT_VIDEO=on PLAYWRIGHT_SLOW_MO=50 \
 ```
 
 Omit the two environment variables for an ordinary test run. Omit `--walkthroughs` for just
-the delivery cases. The launcher starts Vite, Cloud, the automation engine and the required
-local services. It generates the BDD tests, runs them with one worker and zero retries, and
-cleans up the stack. The suite opts in through `RUN_AUTOMATION_WALKTHROUGHS=1`, which the
-launcher sets. Keep the temporary services isolated from development and production data.
+the delivery cases. The launcher starts Vite, Cloud, its Worker, the server test executable and
+the required local services. The Worker finds the changes of rows, and the automation engine in
+the test executable does every run. The launcher generates the BDD tests, runs them with one
+worker and zero retries, and cleans up the stack. The suite opts in through
+`RUN_AUTOMATION_WALKTHROUGHS=1`, which the launcher sets. Keep the temporary services isolated
+from development and production data.
 
 Tests use fresh accounts and workspaces. Some scenarios seed rows or a disabled draft by API
 before opening the grid. Member and group fixtures grant Pro access only to the new test
 workspace. The browser activates or edits the rule. Each test checks the resulting state,
 including expected denials and failures. The schedule scenarios wait for the real clock.
 Slack channel discovery and provider credentials use test data. A private TLS receiver
-captures Gmail, Slack and webhook requests from the Worker. Mailpit receives SMTP.
+captures Gmail, Slack and webhook requests from the automation engine. Mailpit receives SMTP.
 The delivery tests verify payloads and signatures where applicable. External provider
 acceptance is outside this suite.
 

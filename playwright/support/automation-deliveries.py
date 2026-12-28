@@ -2,8 +2,9 @@
 """Run the delivery BDD suite on a temporary local Cloud and provider test stack.
 
 Requires Linux, Docker Compose, OpenSSL, installed Web dependencies, the Playwright
-Chromium bundle, and the paired Cloud checkout. Build hosted appflowy_cloud,
-appflowy_worker and appflowy-migrate first. From the Web project root run
+Chromium bundle, and a Cloud checkout with automations (playwright/bdd/automation-walkthroughs.md
+says which one). Build hosted appflowy_cloud and appflowy_worker there first. From the Web
+project root run
 
   python3 playwright/support/automation-deliveries.py --server ../AppFlowy-Cloud-Premium
 
@@ -13,8 +14,9 @@ compiled libtest, pass --provider-test-bin PATH. Add --walkthroughs to run all
 Add --desktop ../AppFlowy-Premium to pair each scenario with Flutter on this Cloud
 instance. Prepare the checkout's Flutter dependencies and generated files first.
 Slack channel discovery is local fixture data. The Cloud API validates example.org
-during webhook registration. Only the test worker executes deliveries. It has a
-private CA and resolves its HTTPS destinations to loopback. Mailpit captures SMTP.
+during webhook registration. Cloud's Worker finds the changes of rows, but the engine in
+the libtest does every run. That engine has a private CA and resolves its HTTPS
+destinations to loopback. Mailpit captures SMTP.
 """
 import argparse
 import base64
@@ -43,8 +45,7 @@ def subject(workspace, uid, port):
     # Only the two native grants are provisioned here. The Web client registers
     # and rotates its own webhook signing keys through the public Cloud API.
     return dict(workspace=str(UUID(workspace)), uid=int(uid), port=port,
-                slack_token=secrets.token_urlsafe(), gmail_token=secrets.token_urlsafe(),
-                signing_key=base64.b64encode(secrets.token_bytes(32)).decode())
+                slack_token=secrets.token_urlsafe(), gmail_token=secrets.token_urlsafe())
 
 
 def messages(calls, account, hosts):
@@ -80,16 +81,9 @@ def provision(stack, directory, command, account):
 
 @contextmanager
 def start_receiver(fixture, stack, binary):
-    # Cloud performs public DNS validation at registration. The worker always
-    # resolves this name to the loopback socket and trusts only the test CA.
-    fixture.HOSTS = ("example.org", *fixture.HOSTS[1:])
     directory = stack.private / "receiver"
     directory.mkdir()
     with fixture.receiver(directory) as (port, calls):
-        # The server regression suite pauses responses while probing its work pool.
-        # Web tests exercise UI-driven delivery and can acknowledge immediately.
-        for provider in ("slack", "gmail", "webhook"):
-            (directory / f"{provider}.queried").touch()
         (directory / "subject.json").write_text(json.dumps(subject(str(UUID(int=0)), 1, port)))
         command = [str(binary), "--exact", BROWSER_TEST, "--ignored", "--color", "never"]
         stack.env["AF_OUTBOUND_RECEIPT_FIXTURE"] = str(directory)
@@ -256,7 +250,7 @@ def main():
     import ci
 
     binaries = (args.bin_dir or root / "target/debug").resolve(strict=True)
-    for name in ("appflowy_cloud", "appflowy_worker", "appflowy-migrate"):
+    for name in ("appflowy_cloud", "appflowy_worker"):
         (binaries / name).resolve(strict=True)
     binary = (args.provider_test_bin or fixture.build_provider_test()).resolve(strict=True)
     tests = subprocess.check_output([str(binary), "--list"], text=True)
