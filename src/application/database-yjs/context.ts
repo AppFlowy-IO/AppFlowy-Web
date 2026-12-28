@@ -6,6 +6,7 @@ import { AxiosInstance } from 'axios';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { DashboardExtraFilter } from '@/application/database-yjs/dashboard.type';
+import { useDetachedFilterStore } from '@/application/database-yjs/dispatch/detached-filter-store';
 import { retainDatabaseHistoryRow } from '@/application/database-yjs/history-row-store';
 import { getOverlayTarget } from '@/application/database-yjs/view-conditions-overlay';
 import type { RowOrdersSource, RowOrdersStore } from '@/application/database-yjs/row-orders-store';
@@ -582,13 +583,15 @@ export const useReadOnly = () => {
 /**
  * Read-only for the filter / sort controls. A view overlay makes them
  * editable for everyone: the changes stay with the viewer (Notion lets
- * view-only users use a dashboard widget's filters and sorts).
+ * view-only users use a dashboard widget's filters and sorts). Filters in a
+ * detached store never reach the document either.
  */
 export const useConditionsReadOnly = () => {
   const readOnly = useReadOnly();
   const overlay = useDatabaseViewOverlay();
+  const detachedStore = useDetachedFilterStore();
 
-  return readOnly && !overlay;
+  return readOnly && !overlay && !detachedStore;
 };
 
 export const useDatabaseView = () => {
