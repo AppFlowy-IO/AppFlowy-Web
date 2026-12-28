@@ -14,6 +14,7 @@ import { copyTextToClipboard } from '@/utils/copy';
 import { getAPIErrorCode, getErrorDiagnostic, getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 import { usePendingRuleField } from './pending-rule-fields';
+import type { WebhookPolicy } from './useAutomationCapabilities';
 
 // The header names and prefixes that the server refuses (webhooks.rs).
 const reservedHeader =
@@ -85,6 +86,22 @@ export function ConnectAccount({
         </p>
       )}
     </div>
+  );
+}
+
+/** Says why webhook actions cannot be used now. */
+export function WebhookPolicyNotice({ policy }: { policy: WebhookPolicy }) {
+  const { t } = useTranslation();
+
+  if (policy.state === 'off') return <p className='text-text-secondary'>{t('databaseAutomation.webhooksOff')}</p>;
+  if (policy.state !== 'failed') return null;
+  return (
+    <p role='alert' className='text-text-error'>
+      {t('databaseAutomation.webhookPolicyError')}{' '}
+      <Button variant='ghost' type='button' onClick={policy.retry}>
+        {t('databaseAutomation.retryWebhookPolicy')}
+      </Button>
+    </p>
   );
 }
 

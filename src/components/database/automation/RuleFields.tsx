@@ -14,6 +14,7 @@ import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
+import { WebhookPolicyNotice } from './DestinationSettings';
 import {
   Capabilities,
   includesDeletion,
@@ -32,6 +33,7 @@ import { Select } from './Select';
 import { TextFields } from './TextFields';
 import { SourceValue, WorkflowFields } from './WorkflowFields';
 
+import type { WebhookPolicy } from './useAutomationCapabilities';
 import type { ReactNode } from 'react';
 
 const selectClass =
@@ -463,7 +465,7 @@ export function ActionFields({
   expressionRow,
   scheduled,
   caps,
-  webhooksAllowed,
+  webhookPolicy,
   change,
 }: {
   action: RuleAction;
@@ -473,12 +475,13 @@ export function ActionFields({
   expressionRow: boolean;
   scheduled: boolean;
   caps: Capabilities;
-  webhooksAllowed: boolean;
+  webhookPolicy: WebhookPolicy;
   workspace: string;
   previous: RuleAction[];
   change: (a: RuleAction) => void;
 }) {
   const { t } = useTranslation();
+  const webhooksAllowed = webhookPolicy.state === 'allowed';
 
   const unavailable = (type: string) =>
     (deleted && type === 'set_property') || (!webhooksAllowed && isWebhookAction(type));
@@ -529,8 +532,10 @@ export function ActionFields({
           fields={expressionRow ? fields : []}
           extended={caps.actions.includes('define_variable')}
         />
+      ) : webhookPolicy.state === 'loading' ? (
+        <p className='text-text-secondary'>{t('databaseAutomation.loading')}</p>
       ) : (
-        <p className='text-text-secondary'>{t('databaseAutomation.workspaceWebhookPolicyDescription')}</p>
+        <WebhookPolicyNotice policy={webhookPolicy} />
       )}
     </RichActionContext.Provider>
   );

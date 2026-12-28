@@ -41,6 +41,7 @@ import { Switch } from '@/components/ui/switch';
 
 import { AutomationTooltip } from './AutomationTooltip';
 import { ConditionFields } from './ConditionFields';
+import { WebhookPolicyNotice } from './DestinationSettings';
 import { prepareCopy, saveCopy } from './duplicate';
 import { InvocationFields } from './InvocationFields';
 import {
@@ -65,7 +66,7 @@ import { reasonText } from './run-reason';
 import { RunHistory } from './RunHistory';
 import { selectAssignmentsFit } from './select-variable';
 import { TimezoneInput, validTimezone } from './TimezoneInput';
-import { useWebhookSetupAllowed } from './useAutomationCapabilities';
+import { useWebhookPolicy, type WebhookPolicy } from './useAutomationCapabilities';
 
 export function RuleManager({
   workspace,
@@ -87,7 +88,8 @@ export function RuleManager({
   const { t } = useTranslation();
   const listId = useId();
   const { properties } = usePropertiesSelector(false);
-  const webhooksAllowed = useWebhookSetupAllowed(workspace, !row && caps.workspaceWebhookPolicy);
+  const webhookPolicy = useWebhookPolicy(workspace, !row && caps.workspaceWebhookPolicy);
+  const webhooksAllowed = webhookPolicy.state === 'allowed';
   const view = useDatabaseView();
   const sourceFields = useDatabaseFields();
   const [query, setQuery] = useState('');
@@ -295,7 +297,7 @@ export function RuleManager({
         rowScope={rowScope}
         fields={properties}
         caps={caps}
-        workspaceWebhooksAllowed={webhooksAllowed}
+        workspaceWebhookPolicy={webhookPolicy}
         onSaving={onSaving}
         copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
         back={() => setSelected(undefined)}
@@ -353,6 +355,10 @@ export function RuleManager({
         </div>
       )}
       {copyError && <p role='alert'>{t('databaseAutomation.copyError')}</p>}
+      {!webhooksAllowed &&
+        results?.some(({ rule }) => !rule.enabled && rule.actions.some((a) => isWebhookAction(a.type))) && (
+          <WebhookPolicyNotice policy={webhookPolicy} />
+        )}
       {results?.map(({ rule, status, headline, details }) =>
         row ? (
           <AutomationTooltip key={rule.id} label={rule.name}>
@@ -542,7 +548,7 @@ export function RuleForm({
   activate,
   fields,
   caps,
-  workspaceWebhooksAllowed,
+  workspaceWebhookPolicy,
   copyFilters,
   buttonScope,
   onSaving,
@@ -557,7 +563,7 @@ export function RuleForm({
   activate?: boolean;
   fields: RuleField[];
   caps: Capabilities;
-  workspaceWebhooksAllowed?: boolean;
+  workspaceWebhookPolicy?: WebhookPolicy;
   copyFilters: () => unknown[];
   onSaving?: (busy: boolean) => void;
   buttonScope?: { row?: string; field: string };
@@ -567,11 +573,9 @@ export function RuleForm({
 }) {
   const { t } = useTranslation();
   const sourceFields = useDatabaseFields();
-  const standaloneWebhooksAllowed = useWebhookSetupAllowed(
-    workspace,
-    workspaceWebhooksAllowed === undefined && caps.workspaceWebhookPolicy
-  );
-  const webhooksAllowed = workspaceWebhooksAllowed ?? standaloneWebhooksAllowed;
+  const standaloneWebhookPolicy = useWebhookPolicy(workspace, !workspaceWebhookPolicy && caps.workspaceWebhookPolicy);
+  const webhookPolicy = workspaceWebhookPolicy ?? standaloneWebhookPolicy;
+  const webhooksAllowed = webhookPolicy.state === 'allowed';
   const actionChoices = caps.actions.filter((type) => webhooksAllowed || !isWebhookAction(type));
   const nameErrorId = useId();
   const [original, setOriginal] = useState(base);
@@ -743,10 +747,8 @@ export function RuleForm({
   const hasChanges = !original || changedKeys.length > 0;
   const metadataOnly = !!original && changedKeys.every((key) => key === 'name' || (key === 'enabled' && !draft.enabled));
   const boundRow = !!rowScope || calendarHasRow;
-  const needsWebhookSetup =
-    !webhooksAllowed &&
-    draft.actions.some((a) => isWebhookAction(a.type)) &&
-    (!original || (!original.enabled && draft.enabled));
+  const webhooksBlocked = !webhooksAllowed && !original?.enabled && draft.actions.some((a) => isWebhookAction(a.type));
+  const needsWebhookSetup = webhooksBlocked && (!original || draft.enabled);
   const missingCreateStep =
     supported && !metadataOnly ? missingButtonStep(draft, id, sourceFields, caps, rowScope) : undefined;
   const allRowSteps = draft.actions.flatMap((a, i) => (editsEveryRow(a) ? [i + 1] : []));
@@ -815,17 +817,12 @@ export function RuleForm({
             <input
               type='checkbox'
               checked={draft.enabled}
-              disabled={
-                (!supported && !original?.enabled) ||
-                (!webhooksAllowed &&
-                  original?.enabled === false &&
-                  !draft.enabled &&
-                  draft.actions.some((a) => isWebhookAction(a.type)))
-              }
+              disabled={(!supported && !original?.enabled) || (webhooksBlocked && !!original && !draft.enabled)}
               onChange={(e) => change({ enabled: e.target.checked })}
             />
             {t('databaseAutomation.enabled')}
           </label>
+          {webhooksBlocked && <WebhookPolicyNotice policy={webhookPolicy} />}
         </div>
         {issue === 'name' && (
           <p id={nameErrorId} className='text-xs text-text-error'>
@@ -938,7 +935,7 @@ export function RuleForm({
                           action={action}
                           fields={fields}
                           caps={caps}
-                          webhooksAllowed={webhooksAllowed}
+                          webhookPolicy={webhookPolicy}
                           expressionRow={hasSourceRow(draft.trigger, boundRow)}
                           scheduled={draft.trigger.type === 'scheduled'}
                           deleted={includesDeletion(draft.trigger)}

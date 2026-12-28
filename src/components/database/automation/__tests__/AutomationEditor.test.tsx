@@ -510,6 +510,75 @@ test('a failed workspace settings read keeps internal actions available', async 
   expect(choices).not.toContain('webhook');
   expect(choices).not.toContain('webhook_properties');
 });
+
+test('a paused webhook automation says that the workspace forbids webhooks', async () => {
+  const paused = { ...rule, enabled: false, actions: [{ type: 'webhook', endpoint_id: 'owned', message: 'Ready' }] };
+  const { webhooksOff, workspaceWebhookPolicyDescription } = strings.databaseAutomation;
+
+  api.workspaceWebhookPolicy.mockResolvedValue({ disable_automation_webhooks: true });
+  api.list.mockResolvedValue({ items: [paused] });
+  api.get.mockResolvedValue(paused);
+  render(<RuleManager workspace='w' database='d' caps={{ ...extended, workspaceWebhookPolicy: true }} />);
+  await screen.findByText(webhooksOff);
+  expect(screen.getByRole('switch').disabled).toBe(true);
+  fireEvent.click(screen.getByText('Existing'));
+  await screen.findByLabelText('Action');
+  expect(screen.getByLabelText('Enabled').disabled).toBe(true);
+  // Beside the grey box and in the action.
+  expect(screen.getAllByText(webhooksOff)).toHaveLength(2);
+  expect(screen.queryByText(workspaceWebhookPolicyDescription)).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('a webhook setting that could not be read can be read again in the list and in the form', async () => {
+  const paused = { ...rule, enabled: false, actions: [{ type: 'webhook', endpoint_id: 'owned', message: 'Ready' }] };
+  const { webhooksOff, webhookPolicyError } = strings.databaseAutomation;
+
+  api.workspaceWebhookPolicy.mockRejectedValue(new Error('offline'));
+  api.list.mockResolvedValue({ items: [paused] });
+  api.get.mockResolvedValue(paused);
+  api.webhooks.mockResolvedValue({ items: [{ id: 'owned', name: 'Mine', disabled: false }] });
+  render(<RuleManager workspace='w' database='d' caps={{ ...extended, workspaceWebhookPolicy: true }} />);
+  expect((await screen.findByRole('alert')).textContent).toContain(webhookPolicyError);
+  fireEvent.click(screen.getByText('Try again'));
+  await screen.findByRole('alert');
+  expect(api.workspaceWebhookPolicy).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText('Existing'));
+  await screen.findByLabelText('Action');
+  expect(screen.getAllByRole('alert')).toHaveLength(2);
+  expect(screen.queryByText(webhooksOff)).toBeNull();
+  api.workspaceWebhookPolicy.mockResolvedValue({ disable_automation_webhooks: false });
+  fireEvent.click(within(screen.getByRole('group', { name: 'Action 1' })).getByText('Try again'));
+  await screen.findByRole('option', { name: 'Mine' });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByLabelText('Enabled').disabled).toBe(false);
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(screen.getByRole('switch').disabled).toBe(false);
+});
+
+test('a form that is still reading the webhook setting does not call webhooks forbidden', () => {
+  const saved = { ...rule, actions: [{ type: 'webhook', endpoint_id: 'owned', message: 'Ready' }] };
+
+  api.workspaceWebhookPolicy.mockReturnValue(new Promise(() => undefined));
+  render(
+    <RuleForm
+      workspace='w'
+      database='d'
+      caps={{ ...extended, workspaceWebhookPolicy: true }}
+      id={rule.id}
+      fields={[]}
+      base={saved}
+      back={jest.fn()}
+      saved={jest.fn()}
+      copyFilters={() => []}
+    />
+  );
+  const step = within(screen.getByRole('group', { name: 'Action 1' }));
+
+  expect(step.getByText('Loading…')).toBeTruthy();
+  expect(step.queryByText(strings.databaseAutomation.webhooksOff)).toBeNull();
+});
+
 const row = 'e5e8c286-c7c7-4c44-8e15-12f6e4987004';
 const webhookAction = { type: 'webhook', endpoint_id: 'owned', message: 'Ready' };
 

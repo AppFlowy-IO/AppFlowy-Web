@@ -28,25 +28,35 @@ export function useEditorCapabilities() {
   return { caps: waiting && previous.current?.server === server ? previous.current.caps : current, waiting };
 }
 
+export interface WebhookPolicy {
+  state: 'allowed' | 'off' | 'failed' | 'loading';
+  retry: () => void;
+}
+
 /** Read once when an editor opens. An unavailable policy leaves ordinary actions editable. */
-export function useWebhookSetupAllowed(workspace: string, readPolicy: boolean) {
-  const [allowedWorkspace, setAllowedWorkspace] = useState<string>();
+export function useWebhookPolicy(workspace: string, readPolicy: boolean): WebhookPolicy {
+  const [read, setRead] = useState<{ workspace: string; state: 'allowed' | 'off' | 'failed' }>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!readPolicy) return;
     const controller = new AbortController();
 
-    setAllowedWorkspace(undefined);
+    setRead(undefined);
     void ruleApi.workspaceWebhookPolicy(workspace, controller.signal).then(
       (policy) => {
-        if (!controller.signal.aborted && policy.disable_automation_webhooks === false) setAllowedWorkspace(workspace);
+        if (!controller.signal.aborted)
+          setRead({ workspace, state: policy.disable_automation_webhooks === false ? 'allowed' : 'off' });
       },
       () => {
-        if (!controller.signal.aborted) setAllowedWorkspace(undefined);
+        if (!controller.signal.aborted) setRead({ workspace, state: 'failed' });
       }
     );
     return () => controller.abort();
-  }, [workspace, readPolicy]);
+  }, [workspace, readPolicy, attempt]);
 
-  return !readPolicy || allowedWorkspace === workspace;
+  return {
+    state: !readPolicy ? 'allowed' : read?.workspace === workspace ? read.state : 'loading',
+    retry: () => setAttempt((n) => n + 1),
+  };
 }
