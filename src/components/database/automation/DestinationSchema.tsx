@@ -23,6 +23,7 @@ export function useDestinationSchema(workspace: string, database?: string) {
   const [offset, setOffset] = useState(0);
   const [loaded, setLoaded] = useState<{ database: string; fields: TargetField[] }>();
   const [err, setErr] = useState(false);
+  const [fieldsErr, setFieldsErr] = useState(false);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -45,6 +46,7 @@ export function useDestinationSchema(workspace: string, database?: string) {
     const ac = new AbortController();
 
     setLoaded(undefined);
+    setFieldsErr(false);
     if (database)
       ruleApi
         .fields(workspace, database, ac.signal)
@@ -52,7 +54,7 @@ export function useDestinationSchema(workspace: string, database?: string) {
           if (!ac.signal.aborted) setLoaded({ database, fields: f });
         })
         .catch(() => {
-          if (!ac.signal.aborted) setErr(true);
+          if (!ac.signal.aborted) setFieldsErr(true);
         });
     return () => ac.abort();
   }, [workspace, database, retry]);
@@ -61,7 +63,7 @@ export function useDestinationSchema(workspace: string, database?: string) {
     dbs,
     fields: loaded?.database === database ? loaded?.fields ?? [] : [],
     more,
-    err,
+    err: err || fieldsErr,
     loadMore: () => setOffset(dbs.length),
     retry: () => {
       setErr(false);

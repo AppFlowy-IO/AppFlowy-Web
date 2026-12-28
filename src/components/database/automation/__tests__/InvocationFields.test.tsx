@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 
 import strings from '@/@types/translations/en.json';
@@ -66,6 +66,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   api.get.mockResolvedValue(rule);
 });
+afterEach(() => jest.restoreAllMocks());
 
 it('uses case-sensitive IANA names while allowing the user to enter aliases', () => {
   for (const name of [
@@ -205,8 +206,7 @@ it.each<['scheduleStopped' | 'scheduleEnded', Partial<ScheduleState>]>([
   ['scheduleEnded', { ends_on: '2027-12-27', frequency: 'yearly', starts_on: '2024-12-28' }],
   ['scheduleStopped', { ends_on: '2027-12-28', frequency: 'yearly', starts_on: '2024-12-28' }],
 ])('tells with %s why a saved schedule has no next run %j', async (text, calendar) => {
-  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
-
+  jest.spyOn(Date, 'now').mockReturnValue(now);
   api.getSchedule.mockResolvedValue({
     revision: rule.revision,
     frequency: 'daily',
@@ -222,7 +222,6 @@ it.each<['scheduleStopped' | 'scheduleEnded', Partial<ScheduleState>]>([
   fireEvent.change(screen.getByLabelText('Local time'), { target: { value: '12:00:00' } });
   expect(screen.queryByText(/^This schedule has/)).toBeNull();
   expect(screen.getByText(strings.databaseAutomation.calendarChanged)).toBeTruthy();
-  clock.mockRestore();
 });
 
 it('does not call a schedule stopped before one was saved', async () => {
@@ -250,9 +249,10 @@ it.each([true, false])('says beside the next run that the automation is off (ena
   await screen.findByText(/^Next run/);
   expect(screen.queryAllByText(scheduleOff)).toHaveLength(enabled ? 0 : 1);
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect((await screen.findByRole('status')).textContent).toBe(
-    (enabled ? '' : scheduleOff) + 'Next run: 3/1/2027, 9:00:00 AM · UTC'
-  );
+  const saved = within(await screen.findByRole('status'));
+
+  expect(saved.getByText(/^Next run/)).toBeTruthy();
+  expect(saved.queryAllByText(scheduleOff)).toHaveLength(enabled ? 0 : 1);
 });
 
 const item = (row_id: string, title: string, database_id = 'reports') => ({

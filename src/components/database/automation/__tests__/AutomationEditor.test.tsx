@@ -4402,6 +4402,28 @@ test('channels that could not be read are forgotten with another Slack account',
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+test('properties that could not be read are forgotten with another database', async () => {
+  const saved = { ...rule, actions: [{ type: 'create_row', database_id: 'one', view_id: 'v', properties: [] }] };
+
+  api.list.mockResolvedValue({ items: [saved] });
+  api.get.mockResolvedValue(saved);
+  api.databases.mockResolvedValue({
+    databases: ['one', 'two'].map((id) => ({ database_id: id, views: [{ view_id: 'v', name: id }] })),
+    has_more: false,
+  });
+  api.fields.mockImplementation(async (_, database) =>
+    database === 'one' ? Promise.reject(new Error('offline')) : [{ id: 'title', name: 'Title', field_type_id: 0 }]
+  );
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  expect((await screen.findByRole('alert')).textContent).toContain(strings.databaseAutomation.listError);
+  await screen.findByRole('option', { name: 'two' });
+  fireEvent.change(screen.getByLabelText('Target database'), { target: { value: 'two' } });
+  fireEvent.click(await screen.findByText('Add a property'));
+  await screen.findByRole('option', { name: 'Title' });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 test('a repeated destination cursor stops pagination and retries from the first page', async () => {
   api.webhooks
     .mockResolvedValueOnce({ items: [], next_cursor: 'first' })
