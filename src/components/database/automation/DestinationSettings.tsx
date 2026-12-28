@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
@@ -7,11 +7,17 @@ import { notifyConnectionsChanged } from '@/application/integrations/connection-
 import { authorizeIntegration, IntegrationOAuthError } from '@/application/integrations/oauth';
 import { ruleApi, type WebhookCreated } from '@/application/services/js-services/http/automation-api';
 import { confirmConnection } from '@/application/services/js-services/http/integration-api';
+import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { copyTextToClipboard } from '@/utils/copy';
 import { getAPIErrorCode, getErrorDiagnostic, getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 import { usePendingRuleField } from './pending-rule-fields';
+
+// The header names and prefixes that the server refuses (webhooks.rs).
+const reservedHeader =
+  /^(accept-encoding|connection|cookie|expect|forwarded|host|keep-alive|origin|referer|set-cookie|te|trailer|transfer-encoding|upgrade|user-agent|via|x-http-method-override|x-original-url|x-real-ip|x-rewrite-url|(content|proxy|sec|webhook|x-forwarded)-.*)$/i;
 
 export function ConnectAccount({
   workspace,
@@ -104,8 +110,6 @@ export function EndpointControls({
     { kind: 'new' } | { kind: 'rotate'; id: string; version?: number } | { kind: 'remove'; id: string }
   >();
   const operation = pending?.kind;
-
-  usePendingRuleField(!!pending);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [receipt, setReceipt] = useState<WebhookCreated>();
@@ -115,12 +119,16 @@ export function EndpointControls({
     selectedEndpoint.key_version !== undefined &&
     receipt.endpoint.key_version !== undefined &&
     selectedEndpoint.key_version > receipt.endpoint.key_version;
+  const secret = retired ? undefined : receipt;
+
+  // Nobody can read the secret again, so Save waits until it is hidden.
+  usePendingRuleField(!!pending || !!secret);
 
   // A refresh can report a newer rotation by another editor. Never show the superseded key.
   useEffect(() => {
     if (retired) setReceipt(undefined);
   }, [retired]);
-  const [error, setError] = useState<'saveError' | 'checkEndpointAfterError'>();
+  const [error, setError] = useState<'saveError' | 'checkEndpointAfterError' | 'endpointNotYours'>();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const mounted = useRef(false);
@@ -138,13 +146,25 @@ export function EndpointControls({
   }, []);
   const [headers, setHeaders] = useState<{ id: number; name: string; value: string }[]>([]);
   const nextHeaderId = useRef(0);
+  const fieldId = useId();
+  const longName = new Blob([name.trim()]).size > 160;
   const validHeaders =
     headers.every(
       ({ name, value }) =>
         /^[a-zA-Z0-9!#$%&'*+.^_|~`-]{1,128}$/.test(name) &&
+        !reservedHeader.test(name) &&
         Array.from(value).every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127) &&
         new Blob([value]).size <= 2048
     ) && new Set(headers.map((h) => h.name.toLowerCase())).size === headers.length;
+
+  async function copy(text: string) {
+    try {
+      await copyTextToClipboard(text);
+      notify.success(t('message.copy.success'));
+    } catch {
+      notify.error(t('message.copy.fail'));
+    }
+  }
 
   function clearRegistration() {
     createRequest.current = undefined;
@@ -198,14 +218,15 @@ export function EndpointControls({
       // The server cannot return the creation secret once the endpoint was rotated or removed.
       const retiredReceipt = operation === 'new' && (code === ERROR_CODE.RECORD_ALREADY_EXISTS || code === 409);
       const reviewEndpoints = retiredReceipt || (!receipts && (operation === 'new' || operation === 'rotate'));
+      const missing = operation === 'remove' && code === ERROR_CODE.RECORD_NOT_FOUND;
 
       if (retiredReceipt) clearRegistration();
-      if (operation === 'rotate' || reviewEndpoints) {
+      if (operation === 'rotate' || reviewEndpoints || missing) {
         refresh();
         setOperation(undefined);
       }
 
-      setError(reviewEndpoints ? 'checkEndpointAfterError' : 'saveError');
+      setError(missing ? 'endpointNotYours' : reviewEndpoints ? 'checkEndpointAfterError' : 'saveError');
     } finally {
       setBusy(false);
       running.current = false;
@@ -214,20 +235,28 @@ export function EndpointControls({
 
   return (
     <div className='flex flex-col gap-2'>
-      {receipt && !retired && (
-        <label>
-          {t('databaseAutomation.signingSecret')} · {receipt.endpoint.name} ({receipt.endpoint.id})
-          {receipt.endpoint.id === selected && <Input readOnly value={receipt.signing_secret} />}
+      {secret && (
+        <div>
+          {t('databaseAutomation.signingSecret')} · {secret.endpoint.name} ({secret.endpoint.id})
+          {secret.endpoint.id === selected && (
+            <>
+              <Input readOnly aria-label={t('databaseAutomation.signingSecret')} value={secret.signing_secret} />
+              <Button variant='ghost' type='button' onClick={() => void copy(secret.signing_secret)}>
+                {t('editor.copy')}
+              </Button>
+            </>
+          )}
           <Button variant='ghost' type='button' onClick={() => setReceipt(undefined)}>
             {t('databaseAutomation.dismissSecret')}
           </Button>
-        </label>
+        </div>
       )}
       {!operation ? (
         <div className='flex flex-wrap gap-2'>
           <Button
             type='button'
             variant='ghost'
+            disabled={!!secret}
             onClick={() => {
               setError(undefined);
               setOperation({ kind: 'new' });
@@ -240,7 +269,11 @@ export function EndpointControls({
               <Button
                 type='button'
                 variant='ghost'
-                disabled={!selectedEndpoint || (receipts && selectedEndpoint.key_version === undefined)}
+                disabled={
+                  !selectedEndpoint ||
+                  (receipts && selectedEndpoint.key_version === undefined) ||
+                  (!!secret && secret.endpoint.id !== selected)
+                }
                 onClick={() => {
                   setError(undefined);
                   if (selectedEndpoint)
@@ -272,43 +305,67 @@ export function EndpointControls({
             <fieldset className='flex flex-col gap-2' disabled={createRequest.current !== undefined}>
               <label>
                 {t('databaseAutomation.name')}
-                <Input value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
+                <Input
+                  value={name}
+                  maxLength={64}
+                  aria-invalid={longName}
+                  aria-describedby={longName ? fieldId + '-name' : undefined}
+                  variant={longName ? 'destructive' : 'default'}
+                  onChange={(e) => setName(e.target.value)}
+                />
               </label>
+              {longName && (
+                <p id={fieldId + '-name'} className='text-xs text-text-error'>
+                  {t('databaseAutomation.nameTooLong')}
+                </p>
+              )}
               <label>
                 {t('databaseAutomation.endpointUrl')}
                 <Input type='url' autoComplete='off' value={url} onChange={(e) => setUrl(e.target.value)} />
               </label>
               {allowHeaders && (
                 <>
-                  {headers.map(({ id, name: field, value }) => (
-                    <div key={id} className='flex flex-wrap gap-2'>
-                      <Input
-                        aria-label={t('databaseAutomation.headerName')}
-                        maxLength={128}
-                        value={field}
-                        onChange={(e) =>
-                          setHeaders((items) => items.map((h) => (h.id === id ? { ...h, name: e.target.value } : h)))
-                        }
-                      />
-                      <Input
-                        aria-label={t('databaseAutomation.headerValue')}
-                        type='password'
-                        autoComplete='new-password'
-                        maxLength={2048}
-                        value={value}
-                        onChange={(e) =>
-                          setHeaders((items) => items.map((h) => (h.id === id ? { ...h, value: e.target.value } : h)))
-                        }
-                      />
-                      <Button
-                        type='button'
-                        variant='ghost'
-                        onClick={() => setHeaders((items) => items.filter((h) => h.id !== id))}
-                      >
-                        {t('databaseAutomation.removeHeader')}
-                      </Button>
-                    </div>
-                  ))}
+                  {headers.map(({ id, name: field, value }) => {
+                    const reserved = reservedHeader.test(field);
+
+                    return (
+                      <div key={id} className='flex flex-wrap gap-2'>
+                        <Input
+                          aria-label={t('databaseAutomation.headerName')}
+                          aria-invalid={reserved}
+                          aria-describedby={reserved ? fieldId + id : undefined}
+                          variant={reserved ? 'destructive' : 'default'}
+                          maxLength={128}
+                          value={field}
+                          onChange={(e) =>
+                            setHeaders((items) => items.map((h) => (h.id === id ? { ...h, name: e.target.value } : h)))
+                          }
+                        />
+                        <Input
+                          aria-label={t('databaseAutomation.headerValue')}
+                          type='password'
+                          autoComplete='new-password'
+                          maxLength={2048}
+                          value={value}
+                          onChange={(e) =>
+                            setHeaders((items) => items.map((h) => (h.id === id ? { ...h, value: e.target.value } : h)))
+                          }
+                        />
+                        <Button
+                          type='button'
+                          variant='ghost'
+                          onClick={() => setHeaders((items) => items.filter((h) => h.id !== id))}
+                        >
+                          {t('databaseAutomation.removeHeader')}
+                        </Button>
+                        {reserved && (
+                          <p id={fieldId + id} className='w-full text-xs text-text-error'>
+                            {t('databaseAutomation.headerReserved')}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                   <Button
                     type='button'
                     variant='outline'
@@ -332,7 +389,7 @@ export function EndpointControls({
               type='button'
               disabled={
                 pending?.kind === 'new'
-                  ? !name.trim() || !url.startsWith('https://') || !validHeaders
+                  ? !name.trim() || longName || !url.startsWith('https://') || !validHeaders
                   : pending?.id !== selected
               }
               onClick={() => void submit()}

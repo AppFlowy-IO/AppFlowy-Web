@@ -23,10 +23,12 @@ import {
 import { confirmConnection, listConnections } from '@/application/services/js-services/http/integration-api';
 import { getWorkspaceGroups, searchMentions } from '@/application/services/js-services/http/workspace-api';
 import { Role, ViewLayout, type YDatabaseField } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { copyTextToClipboard } from '@/utils/copy';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import AutomationButton from '../AutomationButton';
@@ -161,6 +163,8 @@ jest.mock('@/application/integrations/oauth', () => ({
   ...jest.requireActual('@/application/integrations/oauth'),
   authorizeIntegration: jest.fn(),
 }));
+jest.mock('@/components/_shared/notify', () => ({ notify: { success: jest.fn(), error: jest.fn() } }));
+jest.mock('@/utils/copy', () => ({ copyTextToClipboard: jest.fn() }));
 jest.mock('@/application/services/js-services/http/integration-api', () => ({
   listConnections: jest.fn(),
   queryIntegration: jest.fn(),
@@ -1342,6 +1346,10 @@ test('webhook property actions store selected IDs and write-only headers stay wi
   property.options[0].selected = true;
   fireEvent.change(property);
   fireEvent.change(screen.getByLabelText('Notification message'), { target: { value: 'Status' } });
+  expect(screen.getByDisplayValue('signing-key')).toBeTruthy();
+  expect(screen.getByText('Save').disabled).toBe(true);
+  expect(screen.getByText('Finish or discard the pending changes in action 1.')).toBeTruthy();
+  fireEvent.click(screen.getByText('Hide secret'));
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(api.create.mock.calls[0][3].actions).toEqual([
@@ -3774,6 +3782,60 @@ test('endpoint creation recovers the same request and rotation uses the confirme
   expect(screen.queryByText(/Signing secret .*New/)).toBeNull();
 });
 
+test('a refused deletion says that the endpoint is gone or belongs to another member', async () => {
+  const existing = { ...rule, actions: [{ type: 'webhook', endpoint_id: 'theirs', message: 'Ready' }] };
+
+  api.list.mockResolvedValue({ items: [existing] });
+  api.get.mockResolvedValue(existing);
+  api.webhooks.mockResolvedValue({ items: [] });
+  api.removeWebhook.mockRejectedValue({ code: -2, message: 'Record not found:Automation webhook endpoint' });
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.click(await screen.findByText('Delete endpoint'));
+  fireEvent.click(screen.getByText('Confirm'));
+  expect((await screen.findByRole('alert')).textContent).toBe(strings.databaseAutomation.endpointNotYours);
+  expect(screen.queryByText('Confirm')).toBeNull();
+  // The saved endpoint stays until the person chooses another one.
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } });
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { name: 'Renamed' }));
+});
+
+test('an endpoint name in bytes and a reserved header are explained before the server refuses them', async () => {
+  api.webhooks.mockResolvedValue({ items: [] });
+  render(<RuleManager workspace='w' database='d' caps={{ ...extended, webhookHeaders: true }} />);
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'webhook' } });
+  fireEvent.click(screen.getByText('Register endpoint'));
+  fireEvent.change(screen.getByLabelText('HTTPS URL'), { target: { value: 'https://example.org' } });
+  const name = screen.getAllByLabelText('Name')[1];
+  const confirm = screen.getByText('Confirm');
+  const problem = (input: HTMLElement) =>
+    document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent;
+
+  fireEvent.change(name, { target: { value: '名'.repeat(54) } });
+  expect(problem(name)).toBe(strings.databaseAutomation.nameTooLong);
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(name, { target: { value: '名'.repeat(53) } });
+  expect(problem(name)).toBeUndefined();
+  expect(confirm.disabled).toBe(false);
+
+  fireEvent.click(screen.getByText('Add header'));
+  const header = screen.getByLabelText('Header name');
+
+  for (const reserved of ['Content-Type', 'User-Agent', 'cookie', 'TE', 'X-Forwarded-For', 'Webhook-Id']) {
+    fireEvent.change(header, { target: { value: reserved } });
+    expect(problem(header)).toBe(strings.databaseAutomation.headerReserved);
+    expect(confirm.disabled).toBe(true);
+  }
+
+  for (const allowed of ['Authorization', 'X-Team', 'Content', 'X-Cookie']) {
+    fireEvent.change(header, { target: { value: allowed } });
+    expect(problem(header)).toBeUndefined();
+    expect(confirm.disabled).toBe(false);
+  }
+});
+
 test('a capability outage suspends the open draft and restores the edited form', async () => {
   jest.mocked(useCurrentUserOptional).mockReturnValue({ uuid: 'author' } as ReturnType<typeof useCurrentUserOptional>);
   jest
@@ -4256,8 +4318,18 @@ test.each(['register', 'rotate'])(
     await waitFor(() => expect(api.webhooks).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByLabelText('Webhook endpoint').value).toBe('support'));
     expect(screen.queryByDisplayValue('sales-only-key')).toBeNull();
+    // The key cannot be read again, so nothing but Hide secret may remove it.
+    fireEvent.click(screen.getByText(/^Signing secret/));
+    expect(screen.getByText('Register endpoint').disabled).toBe(true);
+    expect(screen.getByText('Rotate signing secret').disabled).toBe(true);
     choose('sales');
-    expect(screen.getByDisplayValue('sales-only-key')).toBeTruthy();
+    expect(screen.getByLabelText(/^Signing secret/).value).toBe('sales-only-key');
+    fireEvent.click(screen.getByText('Copy'));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith(strings.message.copy.success));
+    expect(copyTextToClipboard).toHaveBeenCalledWith('sales-only-key');
+    jest.mocked(copyTextToClipboard).mockRejectedValueOnce(new Error('denied'));
+    fireEvent.click(screen.getByText('Copy'));
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith(strings.message.copy.fail));
     choose('support');
     expect(screen.queryByDisplayValue('sales-only-key')).toBeNull();
     choose('sales');
