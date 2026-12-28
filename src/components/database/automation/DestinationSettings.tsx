@@ -42,10 +42,11 @@ export function ConnectAccount({
       const { connectionId, oauthQuery } = await authorizeIntegration(workspace, provider, ac.signal);
       const result = await confirmConnection(workspace, provider, connectionId, oauthQuery, ac.signal);
 
-      if (!result.success) throw Error();
+      if (!result.success || !result.connection) throw Error();
       if (!ac.signal.aborted) {
         notifyConnectionsChanged(workspace);
-        onConnected.current(connectionId);
+        // `connectionId` names the authorization only; the account is stored under an id of its own.
+        onConnected.current(result.connection.id);
       }
     } catch {
       if (!ac.signal.aborted) setError(true);

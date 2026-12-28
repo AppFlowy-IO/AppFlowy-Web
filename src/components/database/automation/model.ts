@@ -854,6 +854,20 @@ export function reorderActions(original: RuleAction[], ordered: RuleAction[]): R
   }));
 }
 
+const filterNumbers = new Set(['filter_type', 'ty', 'condition']);
+
+/**
+ * A copy of a view's filters for a rule, which takes only plain numbers. Native clients store bigints, and
+ * regrouping such a filter in this app turned them into text.
+ */
+export function copyViewFilters(filters?: { toJSON: () => unknown }): unknown[] {
+  return JSON.parse(
+    JSON.stringify(filters?.toJSON() ?? [], (key, member: unknown) =>
+      typeof member === 'bigint' || (typeof member === 'string' && filterNumbers.has(key)) ? Number(member) : member
+    )
+  );
+}
+
 /** Preserve every untouched server field, including filters and values from newer clients. */
 export function ruleChanges(base: RuleDefinition, draft: RuleDefinition): Partial<RuleDefinition> {
   const changes: Partial<RuleDefinition> = {};

@@ -14,7 +14,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContext: () => ({ workspaceId: 'workspace' }),
   useDatabase: () => ({ get: () => database }),
-  useDatabaseView: () => undefined,
+  useDatabaseView: () => ({ get: () => ({ toJSON: () => [{ id: 'f', filter_type: 2n, ty: 3n, condition: 0n }] }) }),
   usePropertiesSelector: () => ({ properties: [] }),
 }));
 jest.mock('../useAutomationCapabilities', () => ({
@@ -22,10 +22,23 @@ jest.mock('../useAutomationCapabilities', () => ({
 }));
 jest.mock('@/application/services/js-services/http/automation-api', () => ({ ruleApi: { get: jest.fn() } }));
 jest.mock('../AutomationEditor', () => ({
-  RuleForm: ({ base, rowScope, back }: { base: { name: string }; rowScope?: string; back: () => void }) => (
-    <button onClick={back}>
-      {base.name} {rowScope}
-    </button>
+  RuleForm: ({
+    base,
+    rowScope,
+    back,
+    copyFilters,
+  }: {
+    base: { name: string };
+    rowScope?: string;
+    back: () => void;
+    copyFilters: () => unknown[];
+  }) => (
+    <>
+      <button onClick={back}>
+        {base.name} {rowScope}
+      </button>
+      <output>{JSON.stringify(copyFilters())}</output>
+    </>
   ),
 }));
 
@@ -50,7 +63,10 @@ beforeEach(() => jest.resetAllMocks());
 it('loads the current row-scoped definition and preserves other query parameters on close', async () => {
   (ruleApi.get as jest.Mock).mockResolvedValue({ name: 'Current rule' });
   dialog('keep=yes&' + failureRuleSearch({ database_id: database, automation_id: rule, scope_row_id: row }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Current rule ' + row }));
+  const back = await screen.findByRole('button', { name: 'Current rule ' + row });
+
+  expect(screen.getByText('[{"id":"f","filter_type":2,"ty":3,"condition":0}]')).toBeTruthy();
+  fireEvent.click(back);
   expect(ruleApi.get).toHaveBeenCalledWith('workspace', database, rule, expect.any(AbortSignal), row);
   await waitFor(() => expect(screen.getByText('?keep=yes')).toBeTruthy());
   expect(screen.queryByRole('dialog')).toBeNull();

@@ -13,6 +13,10 @@ import { Button } from '@/components/ui/button';
 import type { RuleField } from './model';
 import { Select } from './Select';
 
+/** A database is called like its page. Its views have names of their own. */
+export const databaseName = (database?: TargetDatabase) =>
+  (database?.views.find((view) => view.is_container) ?? database?.views[0])?.name;
+
 export function useDestinationSchema(workspace: string, database?: string) {
   const [dbs, setDbs] = useState<TargetDatabase[]>([]);
   const [more, setMore] = useState(false);
@@ -78,7 +82,7 @@ export function DatabasePicker({
   source?: string;
 }) {
   const { t } = useTranslation();
-  const options = schema.dbs.map((d) => ({ id: d.database_id, name: d.views[0]?.name || d.database_id }));
+  const options = schema.dbs.map((d) => ({ id: d.database_id, name: databaseName(d) || d.database_id }));
 
   if (source && !options.some((d) => d.id === source))
     options.unshift({ id: source, name: t('grid.relation.thisDatabase') });

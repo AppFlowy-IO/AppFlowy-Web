@@ -26,6 +26,7 @@ import {
 import { YjsDatabaseKey } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -45,6 +46,7 @@ import { InvocationFields } from './InvocationFields';
 import {
   canEditRule,
   Capabilities,
+  copyViewFilters,
   hasSourceRow,
   includesDeletion,
   isWebhookAction,
@@ -122,7 +124,7 @@ export function RuleManager({
           database,
           rule.id,
           uuid(),
-          (name) => t('databaseAutomation.copyOf', { name }),
+          (name) => t('databaseAutomation.copyOf', { name, ...RAW_INTERPOLATION }),
           caps,
           rowScope
         );
@@ -294,7 +296,7 @@ export function RuleManager({
         caps={caps}
         workspaceWebhooksAllowed={webhooksAllowed}
         onSaving={onSaving}
-        copyFilters={() => view?.get(YjsDatabaseKey.filters)?.toJSON() || []}
+        copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
         back={() => setSelected(undefined)}
         saved={() => {
           setSelected(undefined);
@@ -402,12 +404,12 @@ export function RuleManager({
                 </Button>
               )}
             <DropdownMenu>
-              <AutomationTooltip label={t('databaseAutomation.options', { name: rule.name })}>
+              <AutomationTooltip label={t('databaseAutomation.options', { name: rule.name, ...RAW_INTERPOLATION })}>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant='ghost'
                     size='icon-lg'
-                    aria-label={t('databaseAutomation.options', { name: rule.name })}
+                    aria-label={t('databaseAutomation.options', { name: rule.name, ...RAW_INTERPOLATION })}
                     disabled={loading}
                   >
                     <MoreIcon className='h-5 w-5' />
@@ -517,7 +519,7 @@ function DeleteConfirmation({
   return (
     <div className='flex min-w-0 flex-col gap-3'>
       <p role='alert' className='break-words'>
-        {t('databaseAutomation.confirmDelete', { name: rule.name })}
+        {t('databaseAutomation.confirmDelete', { name: rule.name, ...RAW_INTERPOLATION })}
       </p>
       <div className='flex flex-wrap justify-end gap-2'>
         <Button type='button' disabled={busy} variant='outline' onClick={cancel}>
@@ -847,6 +849,7 @@ export function RuleForm({
                   ? t('databaseAutomation.buttonRuleScope', {
                       field:
                         fields.find((f) => f.id === buttonScope.field)?.name || t('databaseAutomation.buttonProperty'),
+                      ...RAW_INTERPOLATION,
                     })
                   : summary.trigger(draft.trigger),
                 draft.timezone,
@@ -1076,6 +1079,7 @@ export function RuleForm({
                   [t('databaseAutomation.step', { n: step }), targets.get(draft.actions[step - 1])].join(' · ')
                 )
                 .join(', '),
+              ...RAW_INTERPOLATION,
             })}
           </label>
         )}

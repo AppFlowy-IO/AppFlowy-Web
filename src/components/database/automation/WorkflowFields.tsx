@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 
 import { ConditionFields } from './ConditionFields';
 import { activeWebhooks, collectDestinations } from './destinations';
-import { DatabasePicker, useDestinationSchema, VariableSelectOptions } from './DestinationSchema';
+import { databaseName, DatabasePicker, useDestinationSchema, VariableSelectOptions } from './DestinationSchema';
 import { EndpointControls, ConnectAccount } from './DestinationSettings';
 import { ExpressionFields } from './ExpressionFields';
 import { MemberEmailFields } from './MemberEmailFields';
@@ -188,7 +188,8 @@ export function SourceValue({
           <label>
             {t(value.kind === 'date_time' ? 'databaseAutomation.dateTime' : 'databaseAutomation.value')}
             <Input
-              value={String(value.value ?? '')}
+              // React compares a string with the typed text: "1" would replace "1.0" while 1.05 is typed.
+              value={value.kind === 'number' ? (value.value as number | undefined) ?? '' : String(value.value ?? '')}
               type={value.kind === 'number' ? 'number' : 'text'}
               step='any'
               onChange={(e) =>
@@ -435,7 +436,7 @@ function TargetFields({
 
   const report = useContext(BulkTargets);
   const everyRow = action.row?.type === 'matching' && !action.row.conditions.length;
-  const name = chosen?.views[0]?.name || (sourceDatabase === action.database_id ? t('grid.relation.thisDatabase') : '');
+  const name = databaseName(chosen) || (sourceDatabase === action.database_id ? t('grid.relation.thisDatabase') : '');
   const labels = everyRow ? props.map((prop) => target.find((f) => f.id === prop.field_id)?.name) : [];
   const impact = name && labels.length && labels.every(Boolean) ? [name, ...labels].join(' · ') : '';
 

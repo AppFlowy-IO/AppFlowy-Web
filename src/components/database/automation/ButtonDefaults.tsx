@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input, type InputProps } from '@/components/ui/input';
 import { parseAppFlowyPageLink } from '@/utils/url';
 
-import { useDestinationSchema } from './DestinationSchema';
+import { databaseName, useDestinationSchema } from './DestinationSchema';
 import { Select } from './Select';
 import { useAutomationCapabilities } from './useAutomationCapabilities';
 
@@ -308,8 +308,8 @@ function CreatedRowStep({
   const { dbs, more, loadMore } = useDestinationSchema(workspace);
   const options = steps.map((i) => {
     const action = rule.actions[i];
-    const views = dbs.find((db) => db.database_id === action.database_id)?.views;
-    const name = views?.find((v) => v.view_id === action.view_id)?.name || views?.[0]?.name;
+    const target = dbs.find((db) => db.database_id === action.database_id);
+    const name = target?.views.find((v) => v.view_id === action.view_id)?.name || databaseName(target);
     const label = t('databaseAutomation.step', { n: i + 1 });
 
     return { id: String(i), name: label + ' · ' + (name || t('databaseAutomation.kinds.create_row')) };

@@ -10,6 +10,7 @@ import {
 import type { PropertyValue, RuleAction, RuleTrigger } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
@@ -339,7 +340,10 @@ function NotifyFields({
         action.person_field_ids?.map((id) => (
           <div key={id}>
             <span role='alert'>
-              {t('databaseAutomation.recipientNeedsRow', { name: fields.find((field) => field.id === id)?.name ?? id })}
+              {t('databaseAutomation.recipientNeedsRow', {
+                name: fields.find((field) => field.id === id)?.name ?? id,
+                ...RAW_INTERPOLATION,
+              })}
             </span>
             <Button
               type='button'

@@ -37,6 +37,7 @@ import { useDestinationSchema } from '../DestinationSchema';
 import {
   actionTypes,
   canEditRule,
+  copyViewFilters,
   relationVariables,
   reorderActions,
   ruleCapabilities,
@@ -67,12 +68,18 @@ jest.mock('react-i18next', () => ({
         args.defaultValue ||
         key;
 
-      return String(translation).replace(/{{(\w+)}}/g, (_, name) => String(args[name]));
+      // i18next escapes values unless a call opts out.
+      const { escapeValue = true } = (args.interpolation ?? {}) as { escapeValue?: boolean };
+
+      return String(translation).replace(/{{(\w+)}}/g, (_, name) =>
+        escapeValue ? String(args[name]).replace(/[&<>"'/]/g, (c) => `&#${c.charCodeAt(0)};`) : String(args[name])
+      );
     },
     i18n: { language: 'en-US@posix' },
   }),
 }));
 let mockContext: { templateEditingRowId?: string } = {};
+let mockFilters: unknown[] = [];
 
 jest.mock('@/application/database-yjs', () => ({
   FieldType: {
@@ -108,7 +115,7 @@ jest.mock('@/application/database-yjs', () => ({
     ],
   }),
   useSelectFieldOptions: () => [{ id: 'done', name: 'Done' }],
-  useDatabaseView: () => ({ get: () => ({ toJSON: () => [] }) }),
+  useDatabaseView: () => ({ get: () => ({ toJSON: () => mockFilters }) }),
 }));
 jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateButtonTypeOption: jest.fn() }));
 jest.mock('@/application/database-yjs/row-orders-store', () => ({ usePublishedRowOrders: jest.fn() }));
@@ -189,6 +196,8 @@ const rule: DatabaseRule = {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockFilters = [];
+  mockContext = {};
   api.list.mockResolvedValue({ items: [rule] });
   api.get.mockResolvedValue(rule);
 });
@@ -2297,8 +2306,11 @@ test.each(['gmail', 'slack'] as const)(
       .mockResolvedValue([
         { id: 'my-new-grant', provider, status: 'active', connected_at: '2026-11-19', account_identifier: 'My account' },
       ]);
-    jest.mocked(authorizeIntegration).mockResolvedValue({ connectionId: 'my-new-grant', oauthQuery: 'completed' });
-    jest.mocked(confirmConnection).mockResolvedValue({ success: true });
+    jest.mocked(authorizeIntegration).mockResolvedValue({ connectionId: 'attempt', oauthQuery: 'completed' });
+    jest.mocked(confirmConnection).mockResolvedValue({
+      success: true,
+      connection: { id: 'my-new-grant', provider, status: 'active', connected_at: '2026-11-19' },
+    });
     render(<ButtonControl workspace='w' database='d' row='row' field='send' caps={extended} />);
 
     const link = await screen.findByRole('button', { name: provider === 'gmail' ? 'Connect Gmail' : 'Connect Slack' });
@@ -2307,7 +2319,7 @@ test.each(['gmail', 'slack'] as const)(
     fireEvent.click(link);
     await waitFor(() => expect(screen.getAllByRole('option', { name: 'My account' })).toHaveLength(2));
     expect(authorizeIntegration).toHaveBeenCalledWith('w', provider, expect.any(AbortSignal));
-    expect(confirmConnection).toHaveBeenCalledWith('w', provider, 'my-new-grant', 'completed', expect.any(AbortSignal));
+    expect(confirmConnection).toHaveBeenCalledWith('w', provider, 'attempt', 'completed', expect.any(AbortSignal));
     expect(api.invokeButton).not.toHaveBeenCalled();
     for (const step of [1, 2])
       fireEvent.change(screen.getByLabelText(`Step ${step} · ${provider} account`), {
@@ -3407,10 +3419,10 @@ test.each(['slack', 'connected_email'])(
     jest.mocked(authorizeIntegration).mockImplementation(
       () =>
         new Promise((resolve) => {
-          finish = () => resolve({ connectionId: account.id, oauthQuery: 'query' });
+          finish = () => resolve({ connectionId: 'authorization-id', oauthQuery: 'query' });
         })
     );
-    jest.mocked(confirmConnection).mockResolvedValue({ success: true });
+    jest.mocked(confirmConnection).mockResolvedValue({ success: true, connection: account });
     fullManager();
     fireEvent.click(await screen.findByText('New automation'));
     fireEvent.change(screen.getByLabelText('Action'), { target: { value: type } });
@@ -3510,9 +3522,9 @@ test('creating a row skips containers and dashboards and saves explicit empty va
       {
         database_id: 'archive',
         views: [
-          { view_id: 'root', name: 'Archive', is_container: true },
           { view_id: 'dashboard', name: 'Summary', layout: ViewLayout.Dashboard },
           { view_id: 'grid', name: 'Tasks', layout: ViewLayout.Grid },
+          { view_id: 'root', name: 'Archive', is_container: true },
         ],
       },
     ],
@@ -3788,8 +3800,8 @@ test.each(['relation', 'person'])('%s assignments accept up to 128 distinct non-
 });
 
 
-async function chooseRuleOption(name: string) {
-  const options = await screen.findByRole('button', { name: 'Options for Existing' });
+async function chooseRuleOption(name: string, ruleName = 'Existing') {
+  const options = await screen.findByRole('button', { name: `Options for ${ruleName}` });
 
   fireEvent.keyDown(options, { key: 'Enter' });
   const command = await screen.findByRole('menuitem', { name });
@@ -4225,4 +4237,67 @@ test('history resolves all 25 distinct readable rows within the Cloud search lim
   await chooseRuleOption('Run history');
   await waitFor(() => expect(screen.getAllByText(/^Row Task /)).toHaveLength(25));
   expect(jest.mocked(searchMentions).mock.calls.map(([, request]) => request.limit)).toEqual([20, 5]);
+});
+
+test.each([
+  ['1.0', '5', 1.05],
+  ['0.0', '5', 0.05],
+  ['100.00', '1', 100.001],
+  ['-0', '.5', -0.5],
+])('a number value keeps %s while the rest of the number is typed', (begun, rest, stored) => {
+  let current: PropertyValue = { kind: 'number' };
+
+  function Field() {
+    const [value, setValue] = useState(current);
+
+    current = value;
+    return <SourceValue value={value} fields={[]} previous={[]} literals={['number']} change={setValue} />;
+  }
+
+  render(<Field />);
+  const field = screen.getByRole('spinbutton');
+
+  fireEvent.change(field, { target: { value: begun } });
+  expect(field.value).toBe(begun);
+  fireEvent.change(field, { target: { value: field.value + rest } });
+  expect(current).toEqual({ kind: 'number', value: stored });
+  fireEvent.change(field, { target: { value: '' } });
+  expect(current).toEqual({ kind: 'number', value: undefined });
+});
+
+// The second one is a filter of a native client that was regrouped in this app, which made its numbers text.
+test.each([
+  { filter_type: 2n, ty: 3n, condition: 0n },
+  { filter_type: '2', ty: '3', condition: '0' },
+])('filters that a native client wrote are copied into a rule as plain numbers (%#)', async (stored) => {
+  const leaf = { id: 'f', field_id: 'state', content: '1' };
+  const plain = [{ id: 'group', filter_type: 0, children: [{ ...leaf, filter_type: 2, ty: 3, condition: 0 }] }];
+
+  mockFilters = [{ id: 'group', filter_type: 0n, children: [{ ...leaf, ...stored }] }];
+  // Jest cannot report a difference that holds a bigint.
+  expect(JSON.stringify(copyViewFilters({ toJSON: () => mockFilters }))).toBe(JSON.stringify(plain));
+  expect(copyViewFilters(undefined)).toEqual([]);
+
+  api.patch.mockResolvedValue({ ...rule, revision: 6 });
+  manager();
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.click(await screen.findByText('Use this view’s filters'));
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalled());
+  expect(JSON.stringify(api.patch.mock.calls[0][4])).toBe(JSON.stringify({ conditions: plain }));
+});
+
+test('names keep their characters in the texts of the editor and in a copy', async () => {
+  const name = 'R&D <plan>';
+
+  api.list.mockResolvedValue({ items: [{ ...rule, name }] });
+  api.get.mockResolvedValue({ ...rule, name });
+  api.create.mockImplementation(async (_w, _d, id, data) => ({ ...rule, ...data, id, revision: 1 }));
+  fullManager();
+  await chooseRuleOption('Delete', name);
+  expect(screen.getByText(`Delete “${name}”?`)).toBeTruthy();
+  fireEvent.click(screen.getByText('Cancel'));
+  await chooseRuleOption('Duplicate', name);
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  expect(api.create.mock.calls[0][3].name).toBe(`Copy of ${name}`);
 });

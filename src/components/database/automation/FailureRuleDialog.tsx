@@ -9,6 +9,7 @@ import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 import { AutomationDialogContent } from './AutomationDialogContent';
 import { failureRuleFromSearch, FailureRule } from './failure-link';
+import { copyViewFilters } from './model';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
 import type { Capabilities } from './model';
@@ -128,7 +129,7 @@ function EditableFailure({
                 base={rule}
                 fields={properties}
                 caps={caps}
-                copyFilters={() => view?.get(YjsDatabaseKey.filters)?.toJSON() || []}
+                copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
                 onSaving={(busy) => {
                   saving.current = busy;
                 }}

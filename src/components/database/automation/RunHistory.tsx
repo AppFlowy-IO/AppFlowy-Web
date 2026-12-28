@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { type DatabaseRule, ruleApi, type RuleRun } from '@/application/services/js-services/http/automation-api';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { toIntlLocale } from '@/i18n/intl-locale';
 
@@ -116,7 +117,7 @@ function RunPage({ workspace, database, runs }: { workspace: string; database: s
             {t(`databaseAutomation.status.${run.status}`, { defaultValue: run.status })}
           </span>
           {run.row_id && titles.get(run.row_id) && (
-            <p className='break-words'>{t('databaseAutomation.rowReference', { row: titles.get(run.row_id) })}</p>
+            <p className='break-words'>{t('databaseAutomation.rowReference', { row: titles.get(run.row_id), ...RAW_INTERPOLATION })}</p>
           )}
           <div className='text-sm text-text-secondary'>
             {t('databaseAutomation.runCounts', { attempts: run.attempts, count: run.notified_count })}
