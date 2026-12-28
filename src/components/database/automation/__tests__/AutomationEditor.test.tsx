@@ -409,17 +409,41 @@ test.each([
   expect(screen.queryByText('Existing')).toBeNull();
   expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
 });
-test('a successful save takes away the messages of earlier failures', async () => {
-  api.patch.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue({ ...rule, revision: 6 });
-  api.get.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue(rule);
-  manager();
-  fireEvent.click(await screen.findByRole('switch'));
-  await screen.findByText(/^Could not save this change/);
-  await chooseRuleOption('Duplicate');
-  await screen.findByText('Could not finish copying the rule. Retry Duplicate to continue.');
-  fireEvent.click(screen.getByText('Existing'));
-  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
-  fireEvent.click(screen.getByText('Save'));
+test.each([
+  ['switch', 'Save'],
+  ['switch', 'Duplicate'],
+  ['switch', 'Back'],
+  ['Duplicate', 'Save'],
+  ['Duplicate', 'switch'],
+  ['Duplicate', 'Back'],
+])('the message about a failed %s is gone after the next action (%s)', async (failed, next) => {
+  const scheduled = { ...rule, trigger: { type: 'scheduled' } };
+
+  api.list.mockResolvedValue({ items: [scheduled] });
+  api.get.mockResolvedValue(scheduled);
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  api.create.mockResolvedValue(scheduled);
+  api.patch.mockResolvedValue(scheduled);
+  (failed === 'switch' ? api.patch : api.create).mockRejectedValueOnce(new Error('Response lost'));
+  fullManager();
+  if (failed === 'switch') fireEvent.click(await screen.findByRole('switch'));
+  else await chooseRuleOption('Duplicate');
+  await screen.findByText(failed === 'switch' ? /^Could not save this change/ : /^Could not finish copying the rule/);
+  await waitFor(() => expect(screen.getByRole('switch').disabled).toBe(false));
+  const reads = api.list.mock.calls.length;
+
+  if (next === 'switch') fireEvent.click(screen.getByRole('switch'));
+  else if (next === 'Duplicate') await chooseRuleOption('Duplicate');
+  else if (next === 'Back') {
+    fireEvent.click(screen.getByText('Schedule'));
+    fireEvent.click(await screen.findByText('Back'));
+  } else {
+    fireEvent.click(screen.getByText('Existing'));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByText('Save'));
+  }
+
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(reads + 1));
   await screen.findByRole('switch');
   expect(screen.queryByRole('alert')).toBeNull();
 });

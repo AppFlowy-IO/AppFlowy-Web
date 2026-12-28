@@ -120,6 +120,12 @@ export function RuleManager({
   const copying = useRef(false);
   const [copyError, setCopyError] = useState<RuleFailure<'copyError'>>();
 
+  /** An old message must not look like the result of the next action. */
+  function clearFailures() {
+    setChangeError(undefined);
+    setCopyError(undefined);
+  }
+
   async function duplicate(rule: DatabaseRule) {
     if (copying.current) return;
     copying.current = true;
@@ -129,7 +135,7 @@ export function RuleManager({
     active.current = read;
     onSaving?.(true);
     setLoading(true);
-    setCopyError(undefined);
+    clearFailures();
     try {
       let copy = pendingCopies.current.get(rule.id);
 
@@ -237,7 +243,7 @@ export function RuleManager({
     const scope: [] | [string] = rowScope ? [rowScope] : [];
 
     focused.current = document.activeElement;
-    setChangeError(undefined);
+    clearFailures();
     setLoading(true);
     onSaving?.(true);
     try {
@@ -357,6 +363,7 @@ export function RuleManager({
         customRecurrence={caps.customRecurrence}
         back={() => {
           forgetCopy(invoke.id);
+          clearFailures();
           setInvoke(undefined);
           setRefresh((n) => n + 1);
         }}
@@ -399,8 +406,7 @@ export function RuleManager({
           forgetCopy(selected.id);
           setSelected(undefined);
           setQuery('');
-          setChangeError(undefined);
-          setCopyError(undefined);
+          clearFailures();
           setRules(undefined);
           setRefresh((n) => n + 1);
         }}
