@@ -95,8 +95,13 @@ describe('getLastingViewId', () => {
   });
 
   it('takes a tab of the catalog when the page of the database is not loaded', () => {
-    const views = { linked: {}, grid: {}, hidden: HIDDEN, 'other-hidden': HIDDEN };
-    const catalog = catalogWith(item('other-hidden'), item('linked', { parent_view_id: 'document' }), item('grid'));
+    const views = { linked: {}, embedded: {}, grid: {}, hidden: HIDDEN, 'other-hidden': HIDDEN };
+    const catalog = catalogWith(
+      item('other-hidden'),
+      item('linked', { parent_view_id: 'document' }),
+      item('embedded', { embedded: true }),
+      item('grid')
+    );
 
     expect(lastingViewId('hidden', views, { outline: [], catalog })).toBe('grid');
   });

@@ -89,10 +89,18 @@ describe('a view that is made from a view in a document', () => {
     expect(await setup()[how]()).toEqual(inPage);
   });
 
-  it('goes below that page too if an older app did not mark the view as linked', async () => {
-    const { add, copy } = setup();
+  it.each([false, true])('goes there too if an older app did not mark it (linked dashboard: %s)', async (isLinked) => {
+    const fixture = setup();
 
-    add('v:linked', 'doc:notes', tab);
+    fixture.add('v:linked', 'doc:notes', tab);
+    if (isLinked) linkDashboard(fixture);
+    expect(await fixture.copy()).toEqual(inPage);
+  });
+
+  it('does not go below the page of another database, where one of its views lies', async () => {
+    const { add, copy } = setup(['v:linked', 'v:misplaced', 'v:tasks']);
+
+    add('v:misplaced', 'page:projects', tab);
     expect(await copy()).toEqual(inPage);
   });
 
@@ -159,5 +167,16 @@ describe('a view that is made from a view in a document', () => {
 
     await copy();
     expect(loadViewMeta.mock.calls.length).toBeLessThan(10);
+  });
+});
+
+it('puts the next view of a linked dashboard into its document', async () => {
+  const fixture = setup(['v:dash', 'v:projects']);
+
+  linkDashboard(fixture);
+  fixture.add('v:projects', 'page:projects', { database_id: HOST_DB } as View['extra']);
+  expect(await fixture.create({ anchorViewId: 'v:dash', databaseId: HOST_DB })).toEqual({
+    parentViewId: 'doc:plan',
+    embedded: true,
   });
 });
