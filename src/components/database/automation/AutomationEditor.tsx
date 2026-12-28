@@ -44,7 +44,7 @@ import { isAPIErrorCode } from '@/utils/errors';
 import { AutomationTooltip } from './AutomationTooltip';
 import { ConditionFields } from './ConditionFields';
 import { WebhookPolicyNotice } from './DestinationSettings';
-import { prepareCopy, saveCopy } from './duplicate';
+import { type Copy, prepareCopy, saveCopy } from './duplicate';
 import { InvocationFields } from './InvocationFields';
 import {
   canEditRule,
@@ -109,9 +109,10 @@ export function RuleManager({
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const active = useRef<AbortController>();
-  const pendingCopies = useRef(new Map<string, Awaited<ReturnType<typeof prepareCopy>>>());
+  const pendingCopies = useRef(new Map<string, Copy>());
+  const [unscheduled, setUnscheduled] = useState<{ rule: DatabaseRule; copy: Copy }>();
   const copying = useRef(false);
-  const [copyError, setCopyError] = useState(false);
+  const [copyError, setCopyError] = useState<RuleFailure<'copyError'>>();
 
   async function duplicate(rule: DatabaseRule) {
     if (copying.current) return;
@@ -122,11 +123,11 @@ export function RuleManager({
     active.current = read;
     onSaving?.(true);
     setLoading(true);
-    setCopyError(false);
+    setCopyError(undefined);
     try {
       let copy = pendingCopies.current.get(rule.id);
 
-      if (!copy) {
+      if (!copy || copy.revision < rule.revision) {
         copy = await prepareCopy(
           workspace,
           database,
@@ -139,19 +140,34 @@ export function RuleManager({
         // Switching workspaces or unmounting the toolbar cancels the intent
         // to create a copy while its definition and calendar are being read.
         if (read.signal.aborted) return;
+        if (copy.ended) {
+          setUnscheduled({ rule, copy });
+          return;
+        }
+
         pendingCopies.current.set(rule.id, copy);
       }
 
       await saveCopy(workspace, database, copy, caps, rowScope);
       pendingCopies.current.delete(rule.id);
       setRefresh((n) => n + 1);
-    } catch {
-      setCopyError(true);
+    } catch (e) {
+      if (reportGone(e)) return;
+      setCopyError(ruleFailure(e, 'copyError'));
+      // An unfinished copy may be there already.
+      setRefresh((n) => n + 1);
     } finally {
       copying.current = false;
       onSaving?.(false);
       setLoading(false);
     }
+  }
+
+  /** The person has taken over an unfinished copy. The next Duplicate makes a new one. */
+  function forgetCopy(id: string) {
+    pendingCopies.current.forEach((copy, source) => {
+      if (copy.id === id) pendingCopies.current.delete(source);
+    });
   }
 
   useEffect(() => {
@@ -202,6 +218,7 @@ export function RuleManager({
     try {
       if (change === 'delete') await ruleApi.remove(workspace, database, rule.id, rule.revision, ...scope);
       else await ruleApi.patch(workspace, database, rule.id, rule.revision, { enabled: !rule.enabled }, ...scope);
+      forgetCopy(rule.id);
       setRules(undefined);
       setRefresh((n) => n + 1);
     } catch (e) {
@@ -270,6 +287,32 @@ export function RuleManager({
         confirm={() => void applyListChange(removing, 'delete')}
       />
     );
+  if (unscheduled)
+    return (
+      <div className='flex min-w-0 flex-col gap-3 text-sm'>
+        <div role='alert'>
+          <p className='font-medium'>{t('databaseAutomation.copyWithoutSchedule')}</p>
+          <p>{t('databaseAutomation.copyWithoutScheduleHelp')}</p>
+        </div>
+        <div className='flex flex-wrap justify-end gap-2'>
+          <Button type='button' variant='outline' onClick={() => setUnscheduled(undefined)}>
+            {t('databaseAutomation.cancel')}
+          </Button>
+          <Button
+            type='button'
+            onClick={() => {
+              const { rule, copy } = unscheduled;
+
+              pendingCopies.current.set(rule.id, { ...copy, calendar: undefined });
+              setUnscheduled(undefined);
+              void duplicate(rule);
+            }}
+          >
+            {t('databaseAutomation.duplicate')}
+          </Button>
+        </div>
+      </div>
+    );
   if (invoke)
     return (
       <InvocationFields
@@ -282,6 +325,7 @@ export function RuleManager({
         rowScope={rowScope}
         customRecurrence={caps.customRecurrence}
         back={() => {
+          forgetCopy(invoke.id);
           setInvoke(undefined);
           setRefresh((n) => n + 1);
         }}
@@ -320,10 +364,11 @@ export function RuleManager({
           setRefresh((n) => n + 1);
         }}
         saved={() => {
+          forgetCopy(selected.id);
           setSelected(undefined);
           setQuery('');
           setChangeError(undefined);
-          setCopyError(false);
+          setCopyError(undefined);
           setRules(undefined);
           setRefresh((n) => n + 1);
         }}
@@ -378,7 +423,7 @@ export function RuleManager({
       )}
       {copyError && (
         <p role='alert' className='text-text-error'>
-          {t('databaseAutomation.copyError')}
+          {t(`databaseAutomation.${copyError.text}`)} {copyError.reason}
         </p>
       )}
       {!webhooksAllowed &&

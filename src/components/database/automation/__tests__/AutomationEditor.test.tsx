@@ -1366,6 +1366,96 @@ test('a new automation starts in the time zone of the browser', async () => {
   expect(api.create.mock.calls[0][3].timezone).toBe('Asia/Tokyo');
 });
 
+test('a Duplicate that is repeated after an edit of the original copies the new content', async () => {
+  const edited = { ...rule, name: 'Edited', revision: 6 };
+
+  api.list.mockResolvedValueOnce({ items: [rule] }).mockResolvedValue({ items: [edited] });
+  api.get.mockResolvedValueOnce(rule).mockResolvedValue(edited);
+  api.create.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue(rule);
+  manager();
+  await chooseRuleOption('Duplicate');
+  await chooseRuleOption('Duplicate', 'Edited');
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+  expect(api.create.mock.calls.map((call) => call[3].name)).toEqual(['Copy of Existing', 'Copy of Edited']);
+  expect(new Set(api.create.mock.calls.map((call) => call[2])).size).toBe(2);
+});
+test.each(['deleted', 'edited', 'given a schedule'])(
+  'an unfinished copy is shown, and once it is %s Duplicate makes a new one',
+  async (change) => {
+    const original = { ...rule, trigger: { type: 'scheduled' } };
+    const calendar = { frequency: 'daily' as const, starts_on: '2026-11-18', local_time: '09:00:00', timezone: 'UTC' };
+    let items: DatabaseRule[] = [original];
+
+    api.list.mockImplementation(async () => ({ items }));
+    api.get.mockImplementation(async (_w, _d, id) => items.find((item) => item.id === id)!);
+    api.getSchedule.mockImplementation(async (_w, _d, id) =>
+      id === original.id ? { ...calendar, revision: 5 } : Promise.reject({ code: -2 })
+    );
+    api.create.mockImplementation(async (_w, _d, id, data) => {
+      const copy = { ...original, ...data, id, revision: 1 };
+
+      items = [...items, copy];
+      return copy;
+    });
+    api.putSchedule.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue({ ...calendar, revision: 2 });
+    api.remove.mockImplementation(async (_w, _d, id) => {
+      items = items.filter((item) => item.id !== id);
+    });
+    fullManager();
+    await chooseRuleOption('Duplicate');
+    await screen.findByText('Copy of Existing');
+    if (change === 'deleted') {
+      await chooseRuleOption('Delete', 'Copy of Existing');
+      fireEvent.click(screen.getByText('Delete'));
+    } else if (change === 'edited') {
+      fireEvent.click(screen.getByText('Copy of Existing'));
+      fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'My copy' } });
+      fireEvent.click(screen.getByText('Save'));
+    } else {
+      fireEvent.click(screen.getAllByText('Schedule')[1]);
+      fireEvent.click(await screen.findByText('Back'));
+    }
+
+    await chooseRuleOption('Duplicate');
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+    expect(new Set(api.create.mock.calls.map((call) => call[2])).size).toBe(2);
+  }
+);
+test.each(['Cancel', 'Duplicate'])('a schedule that is over is left out only after a question (%s)', async (answer) => {
+  const original = { ...rule, trigger: { type: 'scheduled' } };
+
+  api.list.mockResolvedValue({ items: [original] });
+  api.get.mockResolvedValue(original);
+  api.getSchedule.mockResolvedValueOnce({
+    revision: 5,
+    frequency: 'daily',
+    starts_on: '2026-01-01',
+    ends_on: '2026-03-31',
+    local_time: '09:00:00',
+    timezone: 'UTC',
+    next_due_at: null,
+  });
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  api.create.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue({ ...original, id: 'copy' });
+  fullManager();
+  await chooseRuleOption('Duplicate');
+  expect((await screen.findByRole('alert')).textContent).toContain('Duplicate without a schedule?');
+  expect(api.create).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(answer));
+  await screen.findByRole('switch');
+  if (answer === 'Cancel') {
+    expect(api.create).not.toHaveBeenCalled();
+    return;
+  }
+
+  // The answer holds for the retry too.
+  await screen.findByText(/^Could not finish copying the rule/);
+  await chooseRuleOption('Duplicate');
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+  expect(api.create).toHaveBeenCalledTimes(2);
+  expect(api.create.mock.calls[1]).toEqual(api.create.mock.calls[0]);
+  expect(api.putSchedule).not.toHaveBeenCalled();
+});
 test('the first calendar can be saved after the API returns record not found', async () => {
   const scheduled = { ...rule, actions: [{ type: 'notify', user_ids: [row] }], trigger: { type: 'scheduled' } };
 
@@ -5703,7 +5793,10 @@ test.each([
 
   api.patch.mockRejectedValue(refused);
   api.remove.mockRejectedValue(refused);
+  api.create.mockRejectedValue(refused);
   manager();
+  await chooseRuleOption('Duplicate');
+  await screen.findByText('Could not finish copying the rule. Retry Duplicate to continue.' + reason);
   fireEvent.click(await screen.findByRole('switch'));
   await screen.findByText('Could not save this change.' + reason);
   await chooseRuleOption('Delete');
@@ -5721,7 +5814,7 @@ test.each([
   await screen.findByText('Could not save this change.' + reason);
 });
 
-test.each(['switch', 'delete', 'open'])('an automation that is already deleted leaves the list (%s)', async (step) => {
+test.each(['switch', 'delete', 'open', 'duplicate'])('a deleted automation leaves the list (%s)', async (step) => {
   const call = step === 'switch' ? api.patch : step === 'delete' ? api.remove : api.get;
 
   call.mockRejectedValueOnce({ code: -2, message: 'Record not found' });
@@ -5730,7 +5823,8 @@ test.each(['switch', 'delete', 'open'])('an automation that is already deleted l
   if (step === 'delete') {
     await chooseRuleOption('Delete');
     fireEvent.click(screen.getByText('Delete'));
-  } else fireEvent.click(await (step === 'switch' ? screen.findByRole('switch') : screen.findByText('Existing')));
+  } else if (step === 'duplicate') await chooseRuleOption('Duplicate');
+  else fireEvent.click(await (step === 'switch' ? screen.findByRole('switch') : screen.findByText('Existing')));
 
   await screen.findByText('This database has no automations yet.');
   expect(screen.getByRole('alert').textContent).toContain('This automation no longer exists.');

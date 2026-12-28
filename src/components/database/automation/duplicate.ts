@@ -9,7 +9,15 @@ import {
 
 import { canEditRule, Capabilities, maxRuleNameLength } from './model';
 
-type Copy = { source: string; id: string; definition: RuleDefinition; calendar?: RuleSchedule };
+export type Copy = {
+  source: string;
+  revision: number;
+  id: string;
+  definition: RuleDefinition;
+  calendar?: RuleSchedule;
+  /** The server refuses the calendar because it has no future run. */
+  ended: boolean;
+};
 
 function calendarDefinition(state: ScheduleState, caps: Capabilities): RuleSchedule {
   const {
@@ -59,6 +67,7 @@ export async function prepareCopy(
 
   if (!canEditRule(rule, caps)) throw Error('Unsupported rule');
   let calendar: RuleSchedule | undefined;
+  let ended = false;
 
   if (rule.trigger.type === 'scheduled') {
     try {
@@ -69,6 +78,7 @@ export async function prepareCopy(
       if (state.revision !== rule.revision) throw Error('Source rule changed');
       if (row && state.row_id !== row) throw Error('Source row changed');
       calendar = calendarDefinition(state, caps);
+      ended = !!state.ends_on && !state.next_due_at;
     } catch (e) {
       if (typeof e !== 'object' || !e || !('code' in e) || e.code !== -2) throw e;
     }
@@ -77,7 +87,9 @@ export async function prepareCopy(
   return {
     id,
     source,
+    revision: rule.revision,
     calendar,
+    ended,
     definition: {
       name: [...nameFor(rule.name)].slice(0, maxRuleNameLength).join(''),
       enabled: false,

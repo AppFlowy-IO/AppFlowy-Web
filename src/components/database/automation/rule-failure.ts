@@ -1,6 +1,6 @@
 import { ERROR_CODE } from '@/application/constants';
 import { isRuleConflict } from '@/application/services/js-services/http/automation-api';
-import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
+import { getAPIErrorCode, getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 /** `text` is a key of the editor's texts, `reason` the app's public text for the error. */
 export type RuleFailure<T extends string> = { text: T | 'conflict' | 'ruleGone'; reason?: string };
@@ -14,7 +14,9 @@ export function isRuleGone(error: unknown): boolean {
 export function ruleFailure<T extends string>(error: unknown, text: T): RuleFailure<T> {
   if (isRuleConflict(error)) return { text: 'conflict' };
   if (isRuleGone(error)) return { text: 'ruleGone' };
+  const code = getAPIErrorCode(error);
+
   // The server uses this code for whatever is wrong with an automation, so its public text explains nothing.
-  if (isAPIErrorCode(error, ERROR_CODE.INVALID_REQUEST)) return { text };
+  if (code === undefined || code === ERROR_CODE.INVALID_REQUEST) return { text };
   return { text, reason: getErrorMessage(error) };
 }
