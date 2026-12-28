@@ -10,8 +10,9 @@ const percentCalculationTypes = new Set<CalculationType>([
 
 export const MAX_ROLLUP_VISUALIZATION_DIVISOR = 2_147_483_647;
 
-export function isRollupPercentCalculation(calculationType: CalculationType) {
-  return percentCalculationTypes.has(calculationType);
+/** These calculations count to 100, but the numbers of a Percent property are fractions. */
+export function isRollupPercentCalculation(calculationType?: CalculationType) {
+  return calculationType !== undefined && percentCalculationTypes.has(calculationType);
 }
 
 export function getRollupVisualizationRatio(

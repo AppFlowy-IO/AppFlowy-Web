@@ -9,7 +9,6 @@ import { decodeCellToText } from '@/application/database-yjs/decode';
 import { getDateCellStr, getRowTimeString } from '@/application/database-yjs/fields/date/utils';
 import { EnhancedBigStats } from '@/application/database-yjs/fields/number/EnhancedBigStats';
 import { withoutNoise } from '@/application/database-yjs/fields/number/format';
-import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { parseNumberTypeOptions, stringifyDesktopNumberValue } from '@/application/database-yjs/fields/number/parse';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { readRollupCondition } from '@/application/database-yjs/fields/rollup/condition';
@@ -66,7 +65,7 @@ import type { RollupSourceSync } from './source-sync';
 
 export type RollupFilterCell = {
   data: unknown;
-  /** What a formula returned, if that is a number. `data` has percent units if the page shows it in percent. */
+  /** What a formula returned, if that is a number. */
   rawNumeric?: number;
   text: string;
   date?: DateTimeCell;
@@ -863,9 +862,9 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
 
       // A formula has already written its number.
       if (storedTargetType !== FieldType.Formula) text = stringifyDesktopNumberValue(String(parsedData), format);
-      // Native number list predicates use displayed percent units, once.
+      // A filter compares the stored number, like a filter of the property itself: 0.5 is 50%.
       try {
-        filterData = new Big(String(parsedData)).times(format === NumberFormat.Percent ? 100 : 1).toFixed();
+        filterData = new Big(String(parsedData)).toFixed();
       } catch {
         filterData = '';
       }

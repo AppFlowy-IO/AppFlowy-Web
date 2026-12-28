@@ -111,3 +111,12 @@ Feature: Number formats
     And I switch the filters to advanced mode
     And I type "2500 " in the advanced filter
     Then "2500" is the only number in the grid, also after a reload
+
+  Scenario: A filter for 50% finds the percentages that show 50%
+    When I choose the number format "Percent"
+    And I enter "0.25" in the number cell of row 1
+    And I enter "0.5" in the number cell of row 2
+    And I enter "0.75" in the number cell of row 3
+    And I type "50%" in a new number filter
+    Then "50%" is the only number in the grid, also after a reload
+    And the number filter holds "0.5"
