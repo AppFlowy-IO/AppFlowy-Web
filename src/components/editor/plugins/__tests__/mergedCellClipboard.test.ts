@@ -319,6 +319,26 @@ describe('something else is pasted over all text of a merged cell', () => {
   });
 });
 
+it.each<[string, string, Range, Record<string, string>, string, number]>([
+  ['all lines of a merged cell', '0,0', whole, {
+    [APPFLOWY_FRAGMENT_MIME]: encode([paragraph('x'), block(BlockType.ImageBlock, ''), paragraph('y')]),
+    'text/plain': 'x\ny',
+  }, 'x; ; y |  | c /  |  | f / g | h | i / j | k | l', 4],
+  ['a merged cell by values', '0,0', whole, { 'text/plain': '1\t2\n3\t4' },
+    '1 | 2 | c / 3 | 4 | f / g | h | i / j | k | l', 0],
+  ['other cells by values', '2,0', { anchor: at(2, 0, 0), focus: at(3, 1, 1) }, { 'text/plain': '1\t2\n3\t4' },
+    'a | b | c / d | e | f / 1 | 2 | i / 3 | 4 | l', 4],
+  // Only the code itself takes everything as text.
+  ['no cell while its code is edited', '2,0', caret(at(2, 0, 4)), { 'text/plain': '1\t2' },
+    'a | b | c / d | e | f / code1\t2 | h | i / j | k | l', 4],
+])('what is pasted replaces %s, also when they start with code', (_, cell, selection, values, expected, merged) => {
+  const { editor, check } = open({ [cell]: [block(BlockType.CodeBlock, 'code')] });
+
+  editor.select(selection);
+  editor.insertData(clipboard(values));
+  check(expected, merged);
+});
+
 it.each<[string, unknown[], string]>([
   ['no empty line below text', [paragraph('x'), paragraph('y')], 'x; y'],
   ['a line to type in below an image', [paragraph('x'), block(BlockType.ImageBlock, '')], 'x; ; '],

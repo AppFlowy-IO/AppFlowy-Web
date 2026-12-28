@@ -14,6 +14,7 @@ import {
   FORM_DEEP_DUPLICATE_CHECK_FAILED_MESSAGE,
   FORM_DEEP_DUPLICATE_UNAVAILABLE_MESSAGE,
 } from '@/components/app/view-actions/formDuplicateSafety';
+import { setupSimpleTable } from '@/components/editor/components/blocks/simple-table/__tests__/setupSimpleTable';
 import { EditorContextState } from '@/components/editor/EditorContext';
 
 import { withInsertData } from '../withInsertData';
@@ -29,12 +30,13 @@ function block(type: BlockType, text = '', data = {}): Element {
   return { type, data, children: [{ type: YjsEditorKey.text, children: [{ text }] }] } as Element;
 }
 
-function clipboardData(nodes: Element[]): DataTransfer {
-  return {
-    files: [],
-    getData: (type: string) =>
-      type === 'application/x-appflowy-fragment' ? window.btoa(encodeURIComponent(JSON.stringify(nodes))) : '',
-  } as unknown as DataTransfer;
+function clipboardData(nodes: Element[], text = ''): DataTransfer {
+  const values: Record<string, string> = {
+    'application/x-appflowy-fragment': window.btoa(encodeURIComponent(JSON.stringify(nodes))),
+    'text/plain': text,
+  };
+
+  return { files: [], getData: (type: string) => values[type] ?? '' } as unknown as DataTransfer;
 }
 
 function setup() {
@@ -151,6 +153,27 @@ it('preserves a leading code block when a mixed fragment includes a subpage', as
   } finally {
     f.dispose();
   }
+});
+
+it('puts no subpage into selected table cells, also when they start with code', () => {
+  const { editor: tableEditor, ids, doc } = setupSimpleTable();
+  const duplicatePage = jest.fn();
+  const editor = withSubpages(withInsertData(withReact(tableEditor)), () => ({ duplicatePage } as never));
+
+  doc.transact(() => slateContentInsertToYData(ids()[0][0], 0, [block(BlockType.CodeBlock, 'X')], doc));
+  expect(Node.get(editor, [0, 0, 0, 0])).toMatchObject({ type: BlockType.CodeBlock });
+  const before = JSON.stringify(editor.children);
+
+  editor.select({
+    anchor: { path: [0, 0, 0, 0, 0, 0], offset: 0 },
+    focus: { path: [0, 1, 1, 0, 0, 0], offset: 0 },
+  });
+  editor.insertData(
+    clipboardData([block(BlockType.Paragraph, 'Y'), block(BlockType.SubpageBlock, '', { view_id: 'child' })], 'Y')
+  );
+  expect(notify.error).toHaveBeenCalledTimes(1);
+  expect(duplicatePage).not.toHaveBeenCalled();
+  expect(JSON.stringify(editor.children)).toBe(before);
 });
 
 it.each(['known Form', 'fresh Form', 'failed preflight', 'empty container'] as const)(

@@ -871,6 +871,11 @@ export function findSlateEntryByBlockId(editor: Editor, blockId: string): NodeEn
   return null;
 }
 
+/** Whether pasted text goes into code, which takes it as it is. Selected table cells are replaced instead. */
+export function pastesIntoCode(editor: YjsEditor) {
+  return SOFT_BREAK_TYPES.includes(getBlockEntry(editor)?.[0].type as BlockType) && !tableRange(editor);
+}
+
 /** Deletes the selected text or table cells, and leaves the caret where the new text goes. */
 export function beforePasted(editor: ReactEditor) {
   const { selection } = editor;
