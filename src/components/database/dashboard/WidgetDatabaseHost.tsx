@@ -89,7 +89,7 @@ function NestedDatabase({
   onLoadStateChange,
 }: NestedDatabaseProps) {
   const host = useDashboardHost();
-  const { viewId, name, layout, editing } = useWidgetContext();
+  const { viewId, name, layout, editing, onRowOpenChange } = useWidgetContext();
   const { navigateToView } = host;
   const isPublish = host.variant === UIVariant.Publish;
 
@@ -159,6 +159,7 @@ function NestedDatabase({
         onChangeView={noop}
         onLoadStateChange={onLoadStateChange}
         onOpenRowPage={handleOpenRowPage}
+        onRowOpenChange={onRowOpenChange}
         openPageModal={host.openPageModal}
         paddingEnd={WIDGET_INLINE_PADDING}
         paddingStart={paddingStart}

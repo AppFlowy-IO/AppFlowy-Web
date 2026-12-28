@@ -89,6 +89,8 @@ export interface WidgetContextValue {
   rowsLoadFailed?: boolean;
   /** Loads the rows again after a failure (mounts the nested database again). */
   retryRowsLoad?: () => void;
+  /** A row of the widget is opened or closed: the widget keeps its view as long as one is open. */
+  onRowOpenChange?: (isOpen: boolean) => void;
 }
 
 /**

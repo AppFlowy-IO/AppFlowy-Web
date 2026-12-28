@@ -543,6 +543,8 @@ export interface Database2Props {
   scheduleDeferredCleanup?: (objectId: string, delayMs?: number) => void;
   /** Reports the load of this database's rows and of its active view; see `DatabaseLoadState`. */
   onLoadStateChange?: (state: DatabaseLoadState) => void;
+  /** Reports when a row is opened on top of this database, and when it is closed. */
+  onRowOpenChange?: (isOpen: boolean) => void;
 }
 
 function Database(props: Database2Props) {
@@ -588,6 +590,7 @@ function Database(props: Database2Props) {
     generateAISummaryForRow,
     generateAITranslateForRow,
     onLoadStateChange,
+    onRowOpenChange,
   } = props;
   const shouldUseFixedViewport = shouldUseFixedDatabaseViewport({
     embeddedHeight,
@@ -2294,6 +2297,14 @@ function Database(props: Database2Props) {
       mode: 'center_peek',
     });
   }, []);
+
+  const isRowOpen = modalState.rowId !== null;
+
+  useEffect(() => {
+    if (!isRowOpen) return;
+    onRowOpenChange?.(true);
+    return () => onRowOpenChange?.(false);
+  }, [isRowOpen, onRowOpenChange]);
 
   // Desktop #1531: switching tabs closes the peek opened from the previous
   // tab, once its pending edits pass the save barrier the close button uses.

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { prefetchDatabaseBlobDiff } from '@/application/database-blob';
@@ -35,12 +35,27 @@ jest.mock('@/components/database/DatabaseRowModal', () => {
 
   const { useState } = jest.requireActual<typeof import('react')>('react');
 
-  return ({ rowId, initialMode }: { rowId: string; initialMode?: string }) => {
+  return ({
+    rowId,
+    initialMode,
+    onOpenChange,
+  }: {
+    rowId: string;
+    initialMode?: string;
+    onOpenChange: (open: boolean) => void;
+  }) => {
     const [selectedMode, setMode] = useState<string>();
     const mode = selectedMode ?? initialMode;
 
     mockRowDetailContext = useDatabaseContext();
-    return <button data-row-id={rowId} data-testid={mode === 'side' ? 'side-peek' : 'center-peek'} onClick={() => setMode('center')} />;
+    return (
+      <button
+        data-row-id={rowId}
+        data-testid={mode === 'side' ? 'side-peek' : 'center-peek'}
+        onClick={() => setMode('center')}
+        onDoubleClick={() => onOpenChange(false)}
+      />
+    );
   };
 });
 
@@ -162,6 +177,21 @@ describe('Database record openers (open_pages_in, WP13 §3.8)', () => {
     expect(onOpenRowPage).toHaveBeenCalledWith('r1');
     expect(screen.queryByTestId('side-peek')).toBeNull();
     expect(screen.queryByTestId('center-peek')).toBeNull();
+  });
+
+  it('reports when a row is opened, and when it is closed or goes away with the database', async () => {
+    const onRowOpenChange = jest.fn();
+
+    renderDatabase({ isDashboardWidget: true, isDocumentBlock: true, onRowOpenChange });
+    expect(onRowOpenChange).not.toHaveBeenCalled();
+    await openRow('r1');
+    await openRow('r2');
+    expect(onRowOpenChange.mock.calls).toEqual([[true]]);
+    fireEvent.doubleClick(screen.getByTestId('side-peek'));
+    expect(onRowOpenChange.mock.calls).toEqual([[true], [false]]);
+    await openRow('r1');
+    cleanup();
+    expect(onRowOpenChange.mock.calls).toEqual([[true], [false], [true], [false]]);
   });
 
   it('opens a standalone Grid record in a side peek when nothing is stored', async () => {
