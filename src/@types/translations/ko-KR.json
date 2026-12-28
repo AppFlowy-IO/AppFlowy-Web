@@ -872,8 +872,8 @@
       "connectionFailed": "이 계정을 연결할 수 없습니다. 다시 시도하세요.",
       "popupBlocked": "AppFlowy의 팝업을 허용한 후 다시 연결하세요.",
       "timedOut": "연결 시간이 초과되었습니다. 다시 시도하세요.",
-      "invalidResponse": "인증을 완료할 수 없습니다. 다시 연결하세요.",
-      "authorizationDenied": "인증이 거부되었습니다. 다시 시도하고 액세스를 허용하세요."
+      "invalidResponse": "권한 부여를 완료할 수 없습니다. 다시 연결하세요.",
+      "authorizationDenied": "권한 부여가 거부되었습니다. 다시 시도하고 액세스를 허용하세요."
     },
     "title": "설정",
     "popupMenuItem": {

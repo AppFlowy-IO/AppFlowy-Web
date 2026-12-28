@@ -181,7 +181,7 @@
     "disconnectAutomations": "Les automatisations qui utilisent ce compte n’enverront plus rien tant qu’un autre compte n’y aura pas été choisi.",
     "signingSecret": "Secret de signature (affiché une fois)",
     "dismissSecret": "Masquer le secret",
-    "secretHint": "Copiez le secret maintenant. Vous pourrez enregistrer l’automatisation après l’avoir masqué.",
+    "secretHint": "Copiez le secret maintenant. Vous pourrez enregistrer l’automatisation une fois le secret masqué.",
     "newEndpoint": "Enregistrer un point de terminaison",
     "rotateEndpoint": "Renouveler le secret",
     "removeEndpoint": "Supprimer le point de terminaison",
@@ -840,7 +840,7 @@
     "connections": {
       "connectionFailed": "Impossible de connecter ce compte. Veuillez réessayer.",
       "popupBlocked": "Autorisez les fenêtres contextuelles pour AppFlowy, puis réessayez de connecter le compte.",
-      "timedOut": "La connexion a expiré. Veuillez réessayer.",
+      "timedOut": "Le délai de connexion a expiré. Veuillez réessayer.",
       "invalidResponse": "Impossible de finaliser l’autorisation. Veuillez réessayer de connecter le compte.",
       "authorizationDenied": "L’autorisation a été refusée. Veuillez réessayer et autoriser l’accès."
     },
