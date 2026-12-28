@@ -317,6 +317,23 @@ test('Back closes the dialog of a Button, which belongs to the row or view that 
   expect(dialog()).toBeNull();
 });
 
+test('Back does not drop the changed automation of a Button without a question', async () => {
+  const back = () => act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+
+  render(<Page {...createDatabase()}>{view}</Page>);
+  fireEvent.click(await screen.findByTestId('grid-field-header-send'));
+  fireEvent.click(await screen.findByTestId('grid-field-edit-property'));
+  fireEvent.click(await screen.findByText(texts.createButtonRule));
+  fireEvent.change(await screen.findByLabelText(texts.name), { target: { value: 'Tell the team' } });
+  back();
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByText(en.button.cancel));
+  expect(screen.getByDisplayValue('Tell the team')).toBeTruthy();
+  back();
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByText(en.button.discard));
+  await waitFor(() => expect(screen.queryByDisplayValue('Tell the team')).toBeNull());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 test('the automation of a Button that somebody edits stays while the page is read-only', async () => {
   const database = createDatabase();
   const page = (context?: Partial<DatabaseContextState>) => (

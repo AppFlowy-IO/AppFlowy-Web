@@ -24,6 +24,8 @@ type Props = Pick<
   'aria-describedby' | 'style' | 'onPointerDownOutside' | 'onCloseAutoFocus'
 > & {
   children: [header: ReactElement, body: ReactNode];
+  /** Back and Forward show another page behind the dialog. It then closes, too, but asks before it drops a draft. */
+  onBack?: () => void;
 };
 
 const UnsavedDraft = createContext<MutableRefObject<boolean> | undefined>(undefined);
@@ -48,11 +50,23 @@ function HoldWidgetView() {
 }
 
 /** Keep the dialog title and Close button reachable while the editor scrolls. */
-export function AutomationDialogContent({ children: [header, body], ...props }: Props) {
+export function AutomationDialogContent({ children: [header, body], onBack, ...props }: Props) {
   const { t } = useTranslation();
   const unsaved = useRef(false);
   const focused = useRef<Element | null>(null);
   const [asking, setAsking] = useState(false);
+
+  useEffect(() => {
+    if (!onBack) return;
+    const leave = () => {
+      if (!unsaved.current) return onBack();
+      focused.current = document.activeElement;
+      setAsking(true);
+    };
+
+    window.addEventListener('popstate', leave);
+    return () => window.removeEventListener('popstate', leave);
+  }, [onBack]);
 
   /** Radix closes the dialog after this event, unless something prevents it. */
   function askFirst(event: Pick<Event, 'defaultPrevented' | 'preventDefault'>) {

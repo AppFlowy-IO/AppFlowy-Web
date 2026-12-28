@@ -103,9 +103,13 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
     close();
   }
 
+  function dismiss() {
+    if (!saving.current) close();
+  }
+
   return (
-    <Dialog open onOpenChange={(open) => !open && !saving.current && close()}>
-      <AutomationDialogContent>
+    <Dialog open onOpenChange={(open) => !open && dismiss()}>
+      <AutomationDialogContent onBack={dismiss}>
         <DialogHeader>
           <DialogTitle>
             {t(create ? 'databaseAutomation.createButtonRule' : 'databaseAutomation.editButtonRule')}

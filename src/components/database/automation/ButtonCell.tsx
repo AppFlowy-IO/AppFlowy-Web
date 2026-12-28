@@ -129,12 +129,6 @@ export function ButtonDialogHost({ children }: { children: ReactNode }) {
   const show = useCallback<ShowDialog>((render) => setDialog((current) => current ?? { render }), []);
   const close = useCallback(() => setDialog(undefined), []);
 
-  useEffect(() => {
-    // Back and Forward can lead to another row or view of the same database.
-    window.addEventListener('popstate', close);
-    return () => window.removeEventListener('popstate', close);
-  }, [close]);
-
   return (
     <DialogHostContext.Provider value={show}>
       {children}
@@ -178,6 +172,7 @@ function ButtonDialog({ press, close }: { press: Press; close: () => void }) {
           if (!clickable) event.preventDefault();
         }}
         onCloseAutoFocus={() => press.button.focus()}
+        onBack={close}
       >
         <DialogHeader>
           <ButtonDialogTitle label={label} />
