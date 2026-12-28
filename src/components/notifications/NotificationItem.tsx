@@ -190,8 +190,15 @@ function GenericContent({ notification, openPage }: { notification: Notification
         <div className={'truncate text-xs leading-[18px] text-text-secondary'}>{secondary}</div>
       )}
       {message && <AutomationMessage message={message} workspace={notification.workspaceId} openPage={openPage} />}
-      {failure && <div className='text-sm text-text-secondary'>{reasonText(failure, t)}</div>}
-      {detail && (
+      {failure && (
+        <div className='text-sm text-text-secondary'>
+          {failure !== 'rate_limited' && <span>{t('databaseAutomation.status.failed')} · </span>}
+          <span>{reasonText(failure, t)}</span>
+          {notification.metadata.automation_disabled === 'true' && <div>{t('databaseAutomation.turnedOff')}</div>}
+        </div>
+      )}
+      {/* The notice of a failed run has no sender, so its second line already is the name of the database. */}
+      {detail && !failure && (
         <div className={'mt-0.5 line-clamp-2 text-sm leading-5 text-text-primary'}>{detail}</div>
       )}
     </div>

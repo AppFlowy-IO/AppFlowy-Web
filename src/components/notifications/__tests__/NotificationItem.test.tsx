@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createInstance } from 'i18next';
 
+import english from '@/@types/translations/en.json';
 import french from '@/@types/translations/fr-FR.json';
 
 import NotificationItem from '../NotificationItem';
@@ -9,7 +10,11 @@ import { NotificationTabType } from '../types';
 const mockLanguage = createInstance();
 
 beforeAll(async () => {
-  await mockLanguage.init({ lng: 'fr', resources: { fr: { translation: french } } });
+  await mockLanguage.init({
+    lng: 'fr',
+    fallbackLng: 'en',
+    resources: { fr: { translation: french }, en: { translation: english } },
+  });
 });
 
 const mockToView = jest.fn(async () => undefined);
@@ -91,5 +96,25 @@ it.each([
       automationDatabase: db, automationId: id, ...(row && { automationRow: row }),
     }));
     expect(read).toHaveBeenCalledWith(['notice']);
+  }
+);
+
+it.each([
+  ['gmail_grant_unavailable', 'false', true],
+  ['repeated_failures', 'true', true],
+  ['rate_limited', 'false', false],
+])(
+  'names the database once and says what happened to the runs (%s) and whether the automation is off now (%s)',
+  (failure, disabled, failed) => {
+    const text = (key: string) => mockLanguage.t('databaseAutomation.' + key);
+
+    render(<NotificationItem notification={{ id: 'notice', workspaceId: 'workspace', viewId: 'view',
+      type: 'automation_run_failed', metadata: { automation_name: 'Alert', database_name: 'Bugs', page_name: 'Bugs',
+        failure_code: failure, automation_disabled: disabled }, isRead: false, isArchived: false, createdAt: '' }}
+      tab={NotificationTabType.Archived} onArchive={jest.fn()} onMarkRead={jest.fn()} onClose={jest.fn()} />);
+    expect(screen.getByRole('button').textContent?.split('Bugs').slice(1)).toEqual([
+      (failed ? text('status.failed') + ' · ' : '') + text('reasons.' + failure)
+        + (disabled === 'true' ? text('turnedOff') : ''),
+    ]);
   }
 );

@@ -136,6 +136,7 @@
     "checkAgain": "Check again",
     "runSucceeded": "Automation completed.",
     "runStopped": "The automation did not complete.",
+    "turnedOff": "The automation was turned off.",
     "targetUnavailable": "The destination is unavailable.",
     "openLink": "Open link",
     "rowRules": "Automations for this row",
