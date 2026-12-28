@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toIntlLocale } from '@/i18n/intl-locale';
 
+import { useUnsavedDraft } from './AutomationDialogContent';
 import { runManual } from './manualRun';
 import { changesOwner, scheduleRequiresSourceRow, validRowId } from './model';
 import { InvocationRow } from './RowPicker';
@@ -96,6 +97,8 @@ export function InvocationFields({
   const [done, setDone] = useState(false);
   const [next, setNext] = useState<string | null>();
   const [edited, setEdited] = useState(false);
+
+  useUnsavedDraft(scheduled && edited && !busy);
 
   useEffect(() => {
     const ac = new AbortController();

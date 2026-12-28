@@ -41,6 +41,7 @@ import { SearchInput } from '@/components/ui/search-input';
 import { Switch } from '@/components/ui/switch';
 import { isAPIErrorCode } from '@/utils/errors';
 
+import { useUnsavedDraft } from './AutomationDialogContent';
 import { AutomationTooltip } from './AutomationTooltip';
 import { ConditionFields } from './ConditionFields';
 import { WebhookPolicyNotice } from './DestinationSettings';
@@ -712,6 +713,8 @@ export function RuleForm({
       ? { ...base, enabled: activate ?? base.enabled }
       : { ...newRule(caps), ...(buttonScope && { trigger: { type: 'button', field_id: buttonScope.field } }) }
   );
+  // Until it is changed, a new automation is no draft to lose.
+  const [blank] = useState(input);
   const summary = useRuleSummary(fields);
   const suggestedName = [
     summary.kind(input.trigger.type),
@@ -904,7 +907,9 @@ export function RuleForm({
     }
   }
 
-  const changedKeys = original ? Object.keys(ruleChanges(original, draft)) : [];
+  const changedKeys = Object.keys(ruleChanges(original ?? blank, input));
+
+  useUnsavedDraft(!busy && (pendingIndex >= 0 || changedKeys.length > 0));
   const hasChanges = !original || changedKeys.length > 0;
   const metadataOnly = !!original && changedKeys.every((key) => key === 'name' || (key === 'enabled' && !draft.enabled));
   // As long as the calendar is not known, the server decides whether the row is missing.

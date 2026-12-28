@@ -76,6 +76,7 @@ function DialogContent({
   showCloseButton = true,
   closeLabel = 'Close',
   closeButtonClassName,
+  onCloseClick,
   overlayClassName,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
@@ -84,6 +85,8 @@ function DialogContent({
   showCloseButton?: boolean;
   closeLabel?: string;
   closeButtonClassName?: string;
+  /** The dialog stays open when this prevents the default. */
+  onCloseClick?: React.MouseEventHandler<HTMLButtonElement>;
   overlayClassName?: string;
 }) {
   return (
@@ -93,6 +96,7 @@ function DialogContent({
         {children}
         <DialogPrimitive.Close
           aria-label={closeLabel}
+          onClick={onCloseClick}
           className={cn(
             buttonVariants({ size: 'icon-lg', variant: 'ghost' }),
             // Positioning

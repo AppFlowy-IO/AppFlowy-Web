@@ -494,6 +494,8 @@ When('I delete the intake endpoint used by the task rule', async ({ page }) => {
   expect((await response.json()).code).toBe(0);
   await expect(field(page, 'Webhook endpoint')).toHaveValue('');
   await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toBeHidden();
   await expect(dialog(page)).toBeHidden();
 });
 

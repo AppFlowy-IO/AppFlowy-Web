@@ -46,6 +46,7 @@ import { ButtonCell } from '../ButtonCell';
 import { ButtonControl } from '../ButtonControl';
 import { ButtonDefaults } from '../ButtonDefaults';
 import { ButtonResult } from '../ButtonResult';
+import ButtonRuleDialog from '../ButtonRuleDialog';
 import { ConditionFields } from '../ConditionFields';
 import { useDestinationSchema, VariableSelectOptions } from '../DestinationSchema';
 import {
@@ -4698,6 +4699,151 @@ test.each([
   } as ReturnType<typeof getServerInfoSnapshot>);
   render(<AutomationButton />);
   expect(!!screen.queryByRole('button', { name: strings.databaseAutomation.title })).toBe(offered);
+});
+
+function openDialog() {
+  jest
+    .mocked(useCurrentUserOptional)
+    .mockReturnValue({ uuid: 'author', attributionUid: '52' } as ReturnType<typeof useCurrentUserOptional>);
+  jest
+    .mocked(useUserWorkspaceInfoOptional)
+    .mockReturnValue({ workspaces: [{ id: 'w', role: Role.Member }] } as ReturnType<
+      typeof useUserWorkspaceInfoOptional
+    >);
+  jest.mocked(getServerInfoSnapshot).mockReturnValue({
+    status: 'available',
+    info: {
+      enable_database_automations: true,
+      database_automation_actions: ['notify', 'set_property', 'define_variable'],
+      database_automation_triggers: ['row_created', 'scheduled'],
+    },
+  } as ReturnType<typeof getServerInfoSnapshot>);
+  render(<AutomationButton />);
+  fireEvent.click(screen.getByRole('button', { name: 'Automations' }));
+}
+
+const question = () => within(screen.getByRole('alertdialog', { name: 'Unsaved changes' }));
+const dismissals: [string, () => unknown][] = [
+  ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],
+  ['the X', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+  ['a press beside the dialog', () => fireEvent.pointerDown(document.querySelector('[data-slot=dialog-overlay]')!)],
+];
+
+test.each(dismissals)('%s asks before it drops a changed automation', async (_, dismiss) => {
+  api.list.mockResolvedValue({ items: [rule] });
+  api.get.mockResolvedValue(rule);
+  openDialog();
+  fireEvent.click(await screen.findByText('Existing'));
+  await screen.findByLabelText('Name');
+  dismiss();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Automations' }));
+  fireEvent.click(await screen.findByText('Existing'));
+  const name = await screen.findByLabelText('Name');
+
+  name.focus();
+  fireEvent.change(name, { target: { value: 'Changed' } });
+  for (const keep of [() => fireEvent.click(question().getByText('Cancel')), dismissals[0][1]]) {
+    dismiss();
+    expect(question()).toBeTruthy();
+    keep();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    expect(screen.getByDisplayValue('Changed')).toBe(name);
+  }
+
+  dismiss();
+  fireEvent.click(question().getByText('Discard'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(api.patch).not.toHaveBeenCalled();
+});
+
+test('only a draft that would be lost needs an answer', async () => {
+  const escape = dismissals[0][1];
+  const reopen = () => fireEvent.click(screen.getByRole('button', { name: 'Automations' }));
+  let finish!: (saved: DatabaseRule) => void;
+
+  api.list.mockResolvedValue({ items: [rule] });
+  api.get.mockResolvedValue({
+    ...rule,
+    actions: [{ type: 'set_property', field_id: 'subtasks', value: { kind: 'relation', value: [] } }],
+  });
+  api.patch.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+  openDialog();
+  fireEvent.click(await screen.findByText('New automation'));
+  escape();
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  reopen();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New' } });
+  escape();
+  fireEvent.click(question().getByText('Discard'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  // What was typed and not added yet is not part of the automation.
+  reopen();
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.change(await screen.findByLabelText('Row ID'), { target: { value: 'unfinished' } });
+  escape();
+  fireEvent.click(question().getByText('Cancel'));
+  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: '' } });
+
+  // "Cancel" of the form drops it at once, and then there is no draft any more.
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Changed' } });
+  fireEvent.click(screen.getByText('Cancel'));
+  await screen.findByText('Existing');
+  escape();
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  // Nothing closes the dialog while it saves.
+  reopen();
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Changed' } });
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+  escape();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByDisplayValue('Changed')).toBeTruthy();
+  await act(async () => finish(rule));
+  await screen.findByText('Existing');
+  escape();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('the automation in the settings of a Button needs an answer, too', async () => {
+  const close = jest.fn();
+  const scope = { workspace: 'w', database: 'd', user: 'clicker', fieldId: 'send' };
+
+  interactiveButtonField();
+  render(<ButtonRuleDialog request={{ ...scope, ruleId: 'new', create: true, previousId: '' }} close={close} />);
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Ask for a review' } });
+  dismissals[0][1]();
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(question().getByText('Discard'));
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('a changed schedule needs an answer, too', async () => {
+  api.list.mockResolvedValue({ items: [{ ...rule, trigger: { type: 'scheduled' } }] });
+  api.get.mockResolvedValue({ ...rule, trigger: { type: 'scheduled' } });
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  openDialog();
+  fireEvent.click(await screen.findByText('Schedule'));
+  await waitFor(() => expect(screen.getByLabelText('Start date').matches(':disabled')).toBe(false));
+  dismissals[0][1]();
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Automations' }));
+  fireEvent.click(await screen.findByText('Schedule'));
+  await waitFor(() => expect(screen.getByLabelText('Start date').matches(':disabled')).toBe(false));
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2030-01-02' } });
+  dismissals[0][1]();
+  fireEvent.click(question().getByText('Cancel'));
+  expect(screen.getByDisplayValue('2030-01-02')).toBeTruthy();
 });
 
 test('a draft that only the browser holds has no automations', () => {

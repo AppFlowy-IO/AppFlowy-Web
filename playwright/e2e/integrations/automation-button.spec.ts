@@ -982,6 +982,8 @@ test('search and keyboard actions remain reachable with a long rule name and a n
 
   await fits();
   await close.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
 });
 

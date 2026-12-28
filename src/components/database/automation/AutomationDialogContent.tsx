@@ -1,15 +1,57 @@
-import { DialogContent } from '@/components/ui/dialog';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { buttonVariants } from '@/components/ui/button';
+import { DialogClose, DialogContent } from '@/components/ui/dialog';
 
 import './automation.css';
 
-import type { ComponentProps, ReactElement, ReactNode } from 'react';
+import type { ComponentProps, MutableRefObject, ReactElement, ReactNode } from 'react';
 
 type Props = Pick<ComponentProps<typeof DialogContent>, 'aria-describedby' | 'onClick'> & {
   children: [header: ReactElement, body: ReactNode];
 };
 
+const UnsavedDraft = createContext<MutableRefObject<boolean> | undefined>(undefined);
+
+/** While `changed`, the dialog around the caller asks before it closes. */
+export function useUnsavedDraft(changed: boolean) {
+  const unsaved = useContext(UnsavedDraft);
+
+  useEffect(() => {
+    if (!unsaved) return;
+    unsaved.current = changed;
+    return () => {
+      unsaved.current = false;
+    };
+  }, [unsaved, changed]);
+}
+
 /** Keep the dialog title and Close button reachable while the editor scrolls. */
 export function AutomationDialogContent({ children: [header, body], ...props }: Props) {
+  const { t } = useTranslation();
+  const unsaved = useRef(false);
+  const focused = useRef<Element | null>(null);
+  const [asking, setAsking] = useState(false);
+
+  /** Radix closes the dialog after this event, unless something prevents it. */
+  function askFirst(event: Pick<Event, 'defaultPrevented' | 'preventDefault'>) {
+    if (event.defaultPrevented || !unsaved.current) return;
+    event.preventDefault();
+    focused.current = document.activeElement;
+    setAsking(true);
+  }
+
   return (
     <DialogContent
       {...props}
@@ -17,10 +59,38 @@ export function AutomationDialogContent({ children: [header, body], ...props }: 
       onEscapeKeyDown={(event) => {
         // Radix handles Escape on document capture, before the row picker can consume it.
         if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault();
+        askFirst(event);
       }}
+      onInteractOutside={askFirst}
+      onCloseClick={askFirst}
     >
       {header}
-      <div className='-mx-5 -mb-4 min-h-0 overflow-y-auto px-5 pb-4 pt-1'>{body}</div>
+      <div className='-mx-5 -mb-4 min-h-0 overflow-y-auto px-5 pb-4 pt-1'>
+        <UnsavedDraft.Provider value={unsaved}>{body}</UnsavedDraft.Provider>
+      </div>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent
+          className='sm:max-w-[400px]'
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (focused.current instanceof HTMLElement) focused.current.focus();
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('dashboard.private.unsaved')}</AlertDialogTitle>
+            <AlertDialogDescription className='sr-only'>{t('databaseAutomation.title')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('button.cancel')}</AlertDialogCancel>
+            {/* The action closes the question, DialogClose the dialog below it. */}
+            <DialogClose asChild>
+              <AlertDialogAction className={buttonVariants({ variant: 'destructive' })}>
+                {t('button.discard')}
+              </AlertDialogAction>
+            </DialogClose>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DialogContent>
   );
 }

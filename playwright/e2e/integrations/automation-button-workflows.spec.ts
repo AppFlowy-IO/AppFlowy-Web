@@ -67,7 +67,14 @@ test('row setup keeps one editor and its draft until the rule save settles', asy
   release();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await expect(name).toHaveValue('Request peer review');
+  const question = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+
   await close.click();
+  await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(name).toHaveValue('Request peer review');
+  await close.click();
+  await question.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(question).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   expect(creates).toHaveLength(1);
 });

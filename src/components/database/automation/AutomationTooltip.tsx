@@ -30,7 +30,7 @@ export function AutomationTooltip({
 
   useEffect(() => {
     // Radix dialogs and tooltips can have separate dismissal layers. Consume
-    // the first Escape before the document listener can discard a draft.
+    // the first Escape before the document listener can close the dialog.
     // The row combobox owns Escape when its option list is open.
     if (!open || active || !label) return;
     const dismiss = (event: KeyboardEvent) => {
