@@ -27,6 +27,11 @@ jest.mock('@/application/publish-snapshot/database-yjs-render-bridge', () => ({
 jest.mock('@/components/database', () => {
   const { useState } = jest.requireActual<typeof import('react')>('react');
   const { useHoldWidgetView } = jest.requireActual<typeof import('../WidgetContext')>('../WidgetContext');
+  const { Dialog, DialogTitle, DialogTrigger } =
+    jest.requireActual<typeof import('@/components/ui/dialog')>('@/components/ui/dialog');
+  const { AutomationDialogContent } = jest.requireActual<
+    typeof import('@/components/database/automation/AutomationDialogContent')
+  >('@/components/database/automation/AutomationDialogContent');
 
   return {
     Database: ({ activeViewId }: { activeViewId: string }) => {
@@ -39,6 +44,13 @@ jest.mock('@/components/database', () => {
         <div data-testid='widget-surface' data-view-id={activeViewId}>
           <button onClick={() => setRowOpen(!isRowOpen)}>{isRowOpen ? 'close' : 'open'}</button>
           <input aria-label='comment' onChange={(event) => setComment(event.target.value)} value={comment} />
+          <Dialog>
+            <DialogTrigger>automations</DialogTrigger>
+            <AutomationDialogContent aria-describedby={undefined}>
+              <DialogTitle>Automations</DialogTitle>
+              <input />
+            </AutomationDialogContent>
+          </Dialog>
         </div>
       );
     },
@@ -96,6 +108,17 @@ it('keeps an open row and an unsent comment, and shows another view of the widge
   expect(shownViewId()).toBe('v1');
   expect(comment().value).toBe('half a comment');
   write('');
+  expect(shownViewId()).toBe('v2');
+});
+
+it('keeps an open dialog of the automations, and shows another view of the widget when it is closed', () => {
+  const { store } = renderWidget();
+
+  fireEvent.click(screen.getByText('automations'));
+  store('v2');
+  expect(screen.queryByRole('dialog', { name: 'Automations' })).not.toBeNull();
+  expect(shownViewId()).toBe('v1');
+  fireEvent.keyDown(document.body, { key: 'Escape' });
   expect(shownViewId()).toBe('v2');
 });
 

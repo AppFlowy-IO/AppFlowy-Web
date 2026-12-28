@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useHoldWidgetView } from '@/components/database/dashboard/WidgetContext';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +41,12 @@ export function useUnsavedDraft(changed: boolean) {
   }, [unsaved, changed]);
 }
 
+/** Mounted only while the dialog is open. */
+function HoldWidgetView() {
+  useHoldWidgetView(true);
+  return null;
+}
+
 /** Keep the dialog title and Close button reachable while the editor scrolls. */
 export function AutomationDialogContent({ children: [header, body], ...props }: Props) {
   const { t } = useTranslation();
@@ -67,6 +74,7 @@ export function AutomationDialogContent({ children: [header, body], ...props }: 
       onInteractOutside={askFirst}
       onCloseClick={askFirst}
     >
+      <HoldWidgetView />
       {header}
       <div className='-mx-5 -mb-4 min-h-0 overflow-y-auto px-5 pb-4 pt-1'>
         <UnsavedDraft.Provider value={unsaved}>{body}</UnsavedDraft.Provider>
