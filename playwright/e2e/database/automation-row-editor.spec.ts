@@ -29,7 +29,7 @@ test('row automation availability and a manual notification follow server capabi
   if (process.env.APPFLOWY_TEST_REQUIRE_ROW_AUTOMATIONS === 'true') expect(enabled).toBe(true);
   if (!enabled) {
     await expect(setup).toHaveCount(0);
-    return;
+    test.skip(true, 'automations for a row are off on this server');
   }
 
   await setup.click();
@@ -150,7 +150,7 @@ test('workspace owners can turn outgoing webhooks off and restore them after reo
   await openSettings();
   if (!supported) {
     await expect(control).toHaveCount(0);
-    return;
+    test.skip(true, 'this server has no workspace setting for automation webhooks');
   }
 
   const change = async (disabled: boolean) => {
