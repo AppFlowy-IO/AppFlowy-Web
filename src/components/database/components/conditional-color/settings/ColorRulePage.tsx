@@ -36,11 +36,6 @@ interface EditableProps extends RuleProps {
   onOpen: (page: string) => void;
 }
 
-/** A sign or a point alone is no number yet. The field takes nothing else that is none. */
-function isFinishedNumber(text: string): boolean {
-  return text === '' || /\d/.test(text);
-}
-
 function TypedValueField({ rule, rules, value }: RuleProps & { value: TypedValue }) {
   const { t } = useTranslation();
   const { id, about, field_id: fieldId } = rule;
@@ -58,7 +53,7 @@ function TypedValueField({ rule, rules, value }: RuleProps & { value: TypedValue
         filterId={id}
         numeric={isNumber}
         onChange={(content) => {
-          if (content === value.content || (isNumber && !isFinishedNumber(content))) return;
+          if (content === value.content) return;
           void rules.edit({ type: 'set_value', id, about, control, content });
         }}
       />

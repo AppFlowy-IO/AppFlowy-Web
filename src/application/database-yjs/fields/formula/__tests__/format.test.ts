@@ -7,13 +7,13 @@ import { date, list, num, text } from '../values';
 
 describe('formula number formatting', () => {
   it.each([
-    [1e21, '$1,000,000,000,000,000,000,000'],
-    [-1e21, '-$1,000,000,000,000,000,000,000'],
-    [1.23e21, '$1,230,000,000,000,000,000,000'],
-    [1e-7, '$0'],
-    [-1e-7, '-$0'],
-    [1.23e-7, '$0'],
-    [0, '$0'],
+    [1e21, '$1,000,000,000,000,000,000,000.00'],
+    [-1e21, '-$1,000,000,000,000,000,000,000.00'],
+    [1.23e21, '$1,230,000,000,000,000,000,000.00'],
+    [1e-7, '$0.00'],
+    [-1e-7, '-$0.00'],
+    [1.23e-7, '$0.00'],
+    [0, '$0.00'],
     [1234.56, '$1,234.56'],
     [-1234.56, '-$1,234.56'],
   ])('formats the decimal amount of %s as currency', (value, expected) => {
@@ -24,6 +24,7 @@ describe('formula number formatting', () => {
     [1e21, '100,000,000,000,000,000,000,000%'],
     [1e-7, '0%'],
     [0.125, '12.5%'],
+    [1 / 3, '33.33%'],
   ])('formats the decimal amount of %s as a percentage', (value, expected) => {
     expect(formatFormulaNumber(value, NumberFormat.Percent)).toBe(expected);
   });

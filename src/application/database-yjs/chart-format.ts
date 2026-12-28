@@ -11,6 +11,7 @@
 import { toIntlLocale } from '../../i18n/intl-locale';
 
 import { CHART_MAX_DECIMAL_PLACES, ChartAggregationType } from './chart-enums';
+import { CURRENCIES } from './fields/number/currencies';
 
 export type ChartValueMode = 'axis' | 'label' | 'tooltip' | 'center' | 'card';
 
@@ -41,8 +42,7 @@ export interface ChartFormatContext {
   labels?: { days: (count: number) => string };
 }
 
-// Shared `NumberFormat` ids (web `fields/number/number.type.ts`, desktop `NumberFormatPB`).
-const NUMBER_FORMAT_NUM = 0;
+// Shared `NumberFormat` id (web `fields/number/number.type.ts`, desktop `NumberFormatPB`).
 const NUMBER_FORMAT_PERCENT = 36;
 
 // The branches for 7–15 are WP11's aggregations, which charts compute through
@@ -71,96 +71,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Whether `aggregation` charts whole numbers (a count of rows or of values). */
 export function isCountAggregation(aggregation: number): boolean {
   return COUNT_AGGREGATIONS.has(aggregation);
-}
-
-/**
- * Currency affixes for the compact path, by `NumberFormat` id (the cells'
- * own formatter prints the non-compact path). `\u00a0` is a no-break space.
- */
-export const CHART_CURRENCY_AFFIXES: Readonly<Record<number, { prefix?: string; suffix?: string }>> = {
-  1: { prefix: '$' },
-  2: { prefix: 'CA$' },
-  4: { prefix: '€' },
-  5: { prefix: '£' },
-  6: { prefix: '￥' },
-  7: { suffix: '\u00a0RUB' },
-  8: { prefix: '₹' },
-  9: { prefix: '₩' },
-  10: { prefix: 'CN¥' },
-  11: { prefix: 'R$\u00a0' },
-  12: { prefix: 'TRY\u00a0' },
-  13: { prefix: 'IDR\u00a0' },
-  14: { prefix: 'CHF\u00a0' },
-  15: { prefix: 'HK$' },
-  16: { prefix: 'NZ$' },
-  17: { suffix: '\u00a0SEK' },
-  18: { suffix: '\u00a0NOK' },
-  19: { prefix: 'MX$' },
-  20: { prefix: 'ZAR\u00a0' },
-  21: { prefix: 'NT$' },
-  22: { suffix: '\u00a0DKK' },
-  23: { prefix: 'THB\u00a0' },
-  24: { suffix: '\u00a0HUF' },
-  25: { suffix: '\u00a0CZK' },
-  26: { suffix: '\u00a0₪' },
-  27: { prefix: 'CLP\u00a0' },
-  28: { prefix: '₱' },
-  29: { suffix: '\u00a0AED' },
-  30: { prefix: 'COP\u00a0' },
-  31: { prefix: 'SAR\u00a0' },
-  32: { prefix: 'RM\u00a0' },
-  33: { suffix: '\u00a0RON' },
-  34: { prefix: 'ARS\u00a0' },
-  35: { prefix: 'UYU\u00a0' },
-};
-
-/**
- * How a Number field's cells print each currency: the locale, ISO code and
- * post-processing of `fields/number/format.ts` `currencyFormaterMap`, which
- * this mirrors with variable fraction digits (`chart-format.test.ts` checks
- * that both print the same at 0–2 digits).
- */
-const CURRENCY_CELL_FORMATS: Readonly<
-  Record<number, { locale: string; currency: string; code?: boolean; post?: (text: string) => string }>
-> = {
-  1: { locale: 'en-US', currency: 'USD' },
-  2: { locale: 'en-CA', currency: 'CAD', post: (text) => text.replace('$', 'CA$') },
-  4: { locale: 'de-DE', currency: 'EUR', post: (text) => `€${text.replace('€', '').trim()}` },
-  5: { locale: 'en-GB', currency: 'GBP' },
-  6: { locale: 'ja-JP', currency: 'JPY' },
-  7: { locale: 'ru-RU', currency: 'RUB', code: true, post: replaceNoBreakSpaces },
-  8: { locale: 'hi-IN', currency: 'INR' },
-  9: { locale: 'ko-KR', currency: 'KRW' },
-  10: { locale: 'zh-CN', currency: 'CNY', post: (text) => text.replace('¥', 'CN¥') },
-  11: { locale: 'pt-BR', currency: 'BRL', post: replaceNoBreakSpaces },
-  12: { locale: 'tr-TR', currency: 'TRY', code: true, post: replaceNoBreakSpaces },
-  13: { locale: 'id-ID', currency: 'IDR', code: true, post: replaceNoBreakSpaces },
-  14: { locale: 'de-CH', currency: 'CHF', post: replaceNoBreakSpaces },
-  15: { locale: 'zh-HK', currency: 'HKD' },
-  16: { locale: 'en-NZ', currency: 'NZD', post: (text) => text.replace('$', 'NZ$') },
-  17: { locale: 'sv-SE', currency: 'SEK', code: true },
-  18: { locale: 'nb-NO', currency: 'NOK', code: true },
-  19: { locale: 'es-MX', currency: 'MXN', post: (text) => text.replace('$', 'MX$') },
-  20: { locale: 'en-ZA', currency: 'ZAR', code: true },
-  21: { locale: 'zh-TW', currency: 'TWD', post: (text) => text.replace('$', 'NT$') },
-  22: { locale: 'da-DK', currency: 'DKK', code: true },
-  23: { locale: 'th-TH', currency: 'THB', code: true },
-  24: { locale: 'hu-HU', currency: 'HUF', code: true },
-  25: { locale: 'cs-CZ', currency: 'CZK', code: true },
-  26: { locale: 'he-IL', currency: 'ILS' },
-  27: { locale: 'es-CL', currency: 'CLP', code: true },
-  28: { locale: 'fil-PH', currency: 'PHP' },
-  29: { locale: 'ar-AE', currency: 'AED', code: true },
-  30: { locale: 'es-CO', currency: 'COP', code: true },
-  31: { locale: 'en-US', currency: 'SAR', code: true },
-  32: { locale: 'ms-MY', currency: 'MYR' },
-  33: { locale: 'ro-RO', currency: 'RON' },
-  34: { locale: 'es-AR', currency: 'ARS', code: true },
-  35: { locale: 'es-UY', currency: 'UYU', code: true },
-};
-
-function replaceNoBreakSpaces(text: string) {
-  return text.replaceAll('\u00a0', ' ');
 }
 
 // Constructing an Intl formatter is the expensive part, so each one is built
@@ -197,21 +107,6 @@ function compactFormatter(locale: string, maxDigits: number) {
     minimumFractionDigits: 0,
     maximumFractionDigits: maxDigits,
   }));
-}
-
-function currencyFormatter(locale: string, currency: string, code: boolean, minDigits: number, maxDigits: number) {
-  return cachedNumberFormatter(
-    `currency|${locale}|${currency}|${code ? 'code' : 'symbol'}|${minDigits}|${maxDigits}`,
-    locale,
-    () => ({
-      minimumFractionDigits: minDigits,
-      maximumFractionDigits: maxDigits,
-      style: 'currency',
-      currencyDisplay: code ? 'code' : 'symbol',
-      useGrouping: true,
-      currency,
-    })
-  );
 }
 
 /** The numeric year, month and day parts of a date, read in `timeZone` (local when absent). */
@@ -306,9 +201,9 @@ export function formatShare(value: number, total: number): string {
   return `${Number.isInteger(share) ? share.toFixed(0) : share.toFixed(1)}%`;
 }
 
-function isCurrencyFormat(format: number | null | undefined): format is number {
-  return typeof format === 'number' && format !== NUMBER_FORMAT_NUM && format !== NUMBER_FORMAT_PERCENT &&
-    CURRENCY_CELL_FORMATS[format] !== undefined;
+/** An amount with the sign before the currency, the way the cells of a Number field print it. */
+function formatAmount(value: number, format: number, print: (magnitude: number) => string): string {
+  return `${value < 0 ? '-' : ''}${CURRENCIES[format]?.sign ?? ''}${print(Math.abs(value))}`;
 }
 
 /**
@@ -317,15 +212,9 @@ function isCurrencyFormat(format: number | null | undefined): format is number {
  * formatter never rounds again.
  */
 export function formatFieldCurrency(value: number, format: number, minDigits: number, maxDigits: number): string {
-  const spec = CURRENCY_CELL_FORMATS[format];
-  const rounded = roundHalfAwayFromZero(value, maxDigits);
-
-  if (!spec) return formatPlain(rounded, minDigits, maxDigits, 'en-US');
-  const text = currencyFormatter(spec.locale, spec.currency, Boolean(spec.code), minDigits, maxDigits).format(
-    rounded === 0 ? 0 : rounded
+  return formatAmount(roundHalfAwayFromZero(value, maxDigits), format, (magnitude) =>
+    formatPlain(magnitude, minDigits, maxDigits, 'en-US')
   );
-
-  return spec.post ? spec.post(text) : text;
 }
 
 function normalizeDecimalPlaces(value: number | null | undefined): number | null {
@@ -354,12 +243,19 @@ function formatCompact(x: number, locale: string, decimalPlaces: number | null):
   return compactFormatter(locale, decimalPlaces === 0 ? 0 : 1).format(x);
 }
 
+/** Whether the short form of `x` has a unit. German, for example, has none for thousands. */
+function hasCompactUnit(x: number, locale: string, decimalPlaces: number | null): boolean {
+  const parts = compactFormatter(locale, decimalPlaces === 0 ? 0 : 1).formatToParts(x);
+
+  return parts.some(({ type }) => type === 'compact');
+}
+
 /** Fraction digits of the non-compact path (§1.2 step 8). */
-function fractionDigits(x: number, mode: ChartValueMode, decimalPlaces: number | null, currency: boolean) {
+function fractionDigits(x: number, mode: ChartValueMode, decimalPlaces: number | null, currencyDecimals?: number) {
   if (decimalPlaces !== null) return { min: decimalPlaces, max: decimalPlaces };
   if (mode === 'axis') return { min: 0, max: 2 };
   if (Math.abs(x) >= 1000) return { min: 0, max: 0 };
-  return currency ? { min: 2, max: 2 } : { min: 0, max: 2 };
+  return { min: currencyDecimals ?? 0, max: currencyDecimals ?? 2 };
 }
 
 function formatPlain(x: number, minDigits: number, maxDigits: number, locale: string): string {
@@ -369,7 +265,7 @@ function formatPlain(x: number, minDigits: number, maxDigits: number, locale: st
 }
 
 function formatPlainValue(x: number, ctx: ChartFormatContext, decimalPlaces: number | null): string {
-  const digits = fractionDigits(x, ctx.mode, decimalPlaces, false);
+  const digits = fractionDigits(x, ctx.mode, decimalPlaces);
 
   return formatPlain(x, digits.min, digits.max, ctx.locale);
 }
@@ -455,17 +351,17 @@ export function formatChartValue(value: number, ctx: ChartFormatContext): string
     return `${formatPlainValue(percent, ctx, decimalPlaces)}%`;
   }
 
-  if (yField?.type === 'number' && isCurrencyFormat(yField.numberFormat)) {
-    const format = yField.numberFormat;
+  const currency = yField?.type === 'number' ? CURRENCIES[yField.numberFormat ?? 0] : undefined;
 
-    if (isCompactEligible(value, ctx)) {
-      const affix = CHART_CURRENCY_AFFIXES[format] ?? {};
-      const sign = value < 0 ? '-' : '';
+  if (yField && currency) {
+    const format = Number(yField.numberFormat);
 
-      return `${sign}${affix.prefix ?? ''}${formatCompact(Math.abs(value), locale, decimalPlaces)}${affix.suffix ?? ''}`;
+    // Without a unit, €48.500 would be the short form in German, but €48,500 the amount.
+    if (isCompactEligible(value, ctx) && hasCompactUnit(value, locale, decimalPlaces)) {
+      return formatAmount(value, format, (magnitude) => formatCompact(magnitude, locale, decimalPlaces));
     }
 
-    const digits = fractionDigits(value, ctx.mode, decimalPlaces, true);
+    const digits = fractionDigits(value, ctx.mode, decimalPlaces, currency.decimals);
 
     return formatFieldCurrency(value, format, digits.min, digits.max);
   }

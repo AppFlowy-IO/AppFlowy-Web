@@ -25,13 +25,14 @@ Feature: Formula property settings
       | Canadian dollar      |
       | Hong Kong dollar     |
       | New Zealand dollar   |
+      | New Taiwan dollar    |
     When I set the number format of "Total" to "US dollar"
     Then the number format of "Total" is "US dollar"
     And the formula "Total" shows these values
-      | $1,320 |
-      | $38.5  |
+      | $1,320.00 |
+      | $38.50    |
     When I open the formula editor of "Total" by clicking its cell in row 2
-    Then the formula preview shows "$38.5"
+    Then the formula preview shows "$38.50"
     When I close the formula editor with "the Cancel button"
     # Like Notion, Percent shows the result multiplied by 100.
     When I set the number format of "Total" to "Percent"

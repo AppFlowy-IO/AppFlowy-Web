@@ -19,10 +19,10 @@ export function formatFormulaNumber(value: number, numberFormat: NumberFormat = 
   const plain = formatNumberPlain(value);
 
   if (numberFormat === NumberFormat.Num || !plain) return plain;
-  // Currency input parsing accepts decimal text; exponent digits would become
-  // part of the amount (for example, "1e+21" would be parsed as "121").
-  const decimal = /e/i.test(plain) ? new Big(plain).toFixed() : plain;
-  const formatted = stringifyDesktopNumberValue(decimal, numberFormat);
+  const decimal = new Big(plain);
+  // A calculated percentage has at most two decimals: 33.33%.
+  const rounded = numberFormat === NumberFormat.Percent ? decimal.round(4) : decimal;
+  const formatted = stringifyDesktopNumberValue(rounded.toFixed(), numberFormat);
 
   return formatted || plain;
 }

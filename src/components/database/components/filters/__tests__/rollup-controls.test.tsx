@@ -289,6 +289,17 @@ test.each<[boolean, FieldType]>([
   expect(screen.getByTestId('rollup-filter-mode').textContent).toBe('Every');
 });
 
+test.each([false, true])('a number filter stores the plain number of an amount (advanced=%s)', (advanced) => {
+  setup(FieldType.Number);
+  const mounted = render(<Harness advanced={advanced} />);
+  const input = screen.getByTestId('advanced-filter-number-input');
+
+  fireEvent.change(input, { target: { value: '$2,500.00 ' } });
+  expect(input.value).toBe('$2,500.00 ');
+  mounted.unmount();
+  expect(mockFilters.get(0).get(K.content)).toBe('2500');
+});
+
 test('compact editor inlines the mode, endpoint and condition in its header above the value', async () => {
   setup(FieldType.DateTime);
   const mounted = render(<Harness />);

@@ -23,6 +23,7 @@ import {
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { getLiveDatabaseRowIds } from '@/components/database/components/cell/relation/relationRowOrders';
 import { subscribeCollabDocReset } from '@/components/ws/sync/subscribeCollabDocReset';
+import { withOrdinarySpaces } from '@/utils/normalize-text';
 
 type Cleanup = () => void;
 type RowEntry = { doc?: YDoc; cleanup?: Cleanup };
@@ -366,7 +367,7 @@ export function createFeedSearchIndex() {
         .join(' ')
         .toLocaleLowerCase();
 
-      next.set(rowId, text);
+      next.set(rowId, withOrdinarySpaces(text));
     }
 
     related.forEach((entry, id) => {

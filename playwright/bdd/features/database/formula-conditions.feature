@@ -198,9 +198,9 @@ Feature: Filtering, sorting and calculating formula results
       | Count not empty | 3     |
     When I set the calculation of "Double" to "Sum"
     And I set the number format of "Double" to "US dollar"
-    Then the calculation of "Double" shows "$150"
+    Then the calculation of "Double" shows "$150.00"
     When I type "35" into row 1 of "Price"
-    Then the calculation of "Double" shows "$210"
+    Then the calculation of "Double" shows "$210.00"
 
   Scenario: Text results offer count calculations
     Given a formula property "Label" with the expression "if(prop("Done"), lower(prop("Name")), "")"

@@ -8,13 +8,6 @@ import dayjs from 'dayjs';
  */
 
 /**
- * What a number filter input accepts while typing: an optional minus, digits
- * and at most one decimal point (desktop `_NumberFilterTextFormatter`). An edit
- * that does not match is rejected and the previous text stays.
- */
-export const NUMBER_INPUT_PATTERN = /^-?\d*\.?\d*$/;
-
-/**
  * Select content after toggling `optionId`: the selected option ids joined by
  * commas, in field option order (desktop parity). Without `options` (the
  * field is not resolved) the selection keeps its own order.

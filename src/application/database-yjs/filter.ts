@@ -1,3 +1,4 @@
+import Big from 'big.js';
 import dayjs from 'dayjs';
 import { every, filter, some } from 'lodash-es';
 
@@ -42,7 +43,7 @@ import {
   TextFilterCondition,
 } from '@/application/database-yjs/fields';
 import { FormulaFieldSchema, ReadFieldValueContext, readFormulaSchema } from '@/application/database-yjs/fields/formula';
-import { EnhancedBigStats } from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupFilterMetadata, RollupFilterMode } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { parseCheckboxValue } from '@/application/database-yjs/fields/text/utils';
@@ -73,6 +74,7 @@ import {
   YjsDatabaseKey,
 } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
+import { withOrdinarySpaces } from '@/utils/normalize-text';
 import { compareTimestampDays, isTimestampInDayRange, isTimestampInSameDay } from '@/utils/time';
 
 export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter, fields?: YDatabaseFields) {
@@ -1204,28 +1206,38 @@ export function filterBy(
 }
 
 export function textFilterCheck(data: string, content: string, condition: TextFilterCondition) {
+  const comparable = (text: string) => withOrdinarySpaces(text).toLocaleLowerCase();
+
   switch (condition) {
     case TextFilterCondition.TextContains:
-      return data.toLocaleLowerCase().includes(content.toLocaleLowerCase());
+      return comparable(data).includes(comparable(content));
     case TextFilterCondition.TextDoesNotContain:
-      return !data.toLocaleLowerCase().includes(content.toLocaleLowerCase());
+      return !comparable(data).includes(comparable(content));
     // Case-insensitive like desktop (`cell_filter.rs`), so a text drill-down
     // matches the same rows on both clients (WP13 decision 12).
     case TextFilterCondition.TextIs:
-      return data.toLocaleLowerCase() === content.toLocaleLowerCase();
+      return comparable(data) === comparable(content);
     case TextFilterCondition.TextIsNot:
-      return data.toLocaleLowerCase() !== content.toLocaleLowerCase();
+      return comparable(data) !== comparable(content);
     case TextFilterCondition.TextIsEmpty:
       return data === '';
     case TextFilterCondition.TextIsNotEmpty:
       return data !== '';
     case TextFilterCondition.TextEndsWith:
-      return data.toLocaleLowerCase().endsWith(content.toLocaleLowerCase());
+      return comparable(data).endsWith(comparable(content));
     case TextFilterCondition.TextStartsWith:
-      return data.toLocaleLowerCase().startsWith(content.toLocaleLowerCase());
+      return comparable(data).startsWith(comparable(content));
     default:
       return false;
   }
+}
+
+/** What `new Big` accepts. A caught exception for every row would be slow. */
+const DECIMAL = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/** Reads the results of formulas, too, which can be larger than the number of a cell. */
+function toBig(text: string | null): Big | null {
+  return text && DECIMAL.test(text) ? new Big(text) : null;
 }
 
 export function numberFilterCheck(data: string, content: string, condition: number) {
@@ -1236,11 +1248,15 @@ export function numberFilterCheck(data: string, content: string, condition: numb
     return true;
   }
 
-  if (isNaN(Number(data)) || isNaN(Number(content)) || data === '' || content === '') {
+  const number = toBig(data);
+  // Other apps and older versions could store a text such as "5 " or "2,500".
+  const expected = number && (toBig(content) ?? toBig(parseNumberInput(content)));
+
+  if (!number || !expected) {
     return false;
   }
 
-  const res = EnhancedBigStats.compare(data, content);
+  const res = number.cmp(expected);
 
   switch (condition) {
     case NumberFilterCondition.Equal:
@@ -1470,11 +1486,11 @@ export function numberFilterFillData(content: string, condition: number) {
     case NumberFilterCondition.NotEqual:
       return '';
     case NumberFilterCondition.GreaterThan:
-      return Number(content) + 1;
+      return new Big(parseNumberInput(content) ?? 0).plus(1).toFixed();
     case NumberFilterCondition.GreaterThanOrEqualTo:
       return content;
     case NumberFilterCondition.LessThan:
-      return Number(content) - 1;
+      return new Big(parseNumberInput(content) ?? 0).minus(1).toFixed();
     case NumberFilterCondition.LessThanOrEqualTo:
       return content;
     default:

@@ -8,6 +8,7 @@ import { CalculationType, FieldType, RollupDisplayMode } from '@/application/dat
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import { getDateCellStr, getRowTimeString } from '@/application/database-yjs/fields/date/utils';
 import { EnhancedBigStats } from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { withoutNoise } from '@/application/database-yjs/fields/number/format';
 import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { parseNumberTypeOptions, stringifyDesktopNumberValue } from '@/application/database-yjs/fields/number/parse';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
@@ -461,9 +462,7 @@ function formatNumericResult(field: YDatabaseField, value: number): string {
   const fieldType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
 
   if (fieldType === FieldType.Number || fieldType === FieldType.Formula) {
-    const format = parseNumberTypeOptions(field).format;
-
-    return EnhancedBigStats.formatValue(value.toFixed(2), format);
+    return EnhancedBigStats.formatCalculation(String(value), parseNumberTypeOptions(field).format);
   }
 
   return value.toFixed(2);
@@ -860,12 +859,13 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
     }
 
     if (targetFieldType === FieldType.Number && parsedData !== undefined && parsedData !== '') {
-      text = stringifyDesktopNumberValue(String(parsedData), parseNumberTypeOptions(targetField).format);
+      const { format } = parseNumberTypeOptions(targetField);
+
+      // A formula has already written its number.
+      if (storedTargetType !== FieldType.Formula) text = stringifyDesktopNumberValue(String(parsedData), format);
       // Native number list predicates use displayed percent units, once.
       try {
-        filterData = new Big(String(parsedData))
-          .times(parseNumberTypeOptions(targetField).format === NumberFormat.Percent ? 100 : 1)
-          .toFixed();
+        filterData = new Big(String(parsedData)).times(format === NumberFormat.Percent ? 100 : 1).toFixed();
       } catch {
         filterData = '';
       }
@@ -991,22 +991,17 @@ async function computeRollupCellValue(context: RollupComputeContext, session: Ru
 
       case CalculationType.NumberMode: {
         if (numericValues.length === 0) return { value: '' };
-        const frequency = new Map<number, number>();
+        const groups = new Map<string, { value: number; count: number }>();
 
         numericValues.forEach((value) => {
-          const key = Math.round(value * 100) / 100;
+          const key = withoutNoise(new Big(value)).toString();
+          const group = groups.get(key) ?? { value: Number(key), count: 0 };
 
-          frequency.set(key, (frequency.get(key) ?? 0) + 1);
+          group.count += 1;
+          groups.set(key, group);
         });
-        let mode = numericValues[0];
-        let maxCount = 0;
+        const mode = [...groups.values()].reduce((most, group) => (group.count > most.count ? group : most)).value;
 
-        frequency.forEach((count, key) => {
-          if (count > maxCount) {
-            maxCount = count;
-            mode = key;
-          }
-        });
         return { value: formatNumericResult(targetField, mode), rawNumeric: mode };
       }
 

@@ -1,4 +1,5 @@
-import { CHART_CURRENCY_AFFIXES, ChartFormatContext, formatChartValue } from '../chart-format';
+import { ChartFormatContext, formatChartValue } from '../chart-format';
+import { CURRENCIES } from '../fields/number/currencies';
 
 import { loadParityFixture } from './dashboard-parity-helpers';
 
@@ -10,7 +11,7 @@ interface FormatCase {
 
 interface FormatVectors {
   dayLabels: { one: string; other: string };
-  currencyAffixes: Record<string, { prefix?: string; suffix?: string }>;
+  currencyAffixes: Record<string, { prefix: string }>;
   cases: FormatCase[];
 }
 
@@ -31,7 +32,7 @@ function describeCase({ value, ctx }: FormatCase) {
 
 describe('formatChartValue (dashboard-parity/format-vectors.json)', () => {
   it('has a case for every row of WP10 §1.2', () => {
-    expect(fixture.cases.length).toBe(70);
+    expect(fixture.cases.length).toBe(79);
   });
 
   it.each(fixture.cases.map((entry) => [describeCase(entry), entry] as const))('%s', (_name, entry) => {
@@ -41,7 +42,7 @@ describe('formatChartValue (dashboard-parity/format-vectors.json)', () => {
   });
 
   it('prints the compact currency affixes of the shared table', () => {
-    const table = Object.fromEntries(Object.entries(CHART_CURRENCY_AFFIXES).map(([id, affix]) => [String(id), affix]));
+    const table = Object.fromEntries(Object.entries(CURRENCIES).map(([id, currency]) => [id, { prefix: currency?.sign }]));
 
     expect(table).toEqual(fixture.currencyAffixes);
   });

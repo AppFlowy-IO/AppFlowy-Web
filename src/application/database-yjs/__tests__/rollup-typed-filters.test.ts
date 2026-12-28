@@ -471,7 +471,7 @@ describe('final desktop numeric compatibility (#1360)', () => {
     const value = await readRollupCell(f);
     const node = legacyFilter(f, NumberFilterCondition.GreaterThan, '5');
 
-    expect(value.value).toBe('$10');
+    expect(value.value).toBe('$10.00');
     expect(rollupFilterCheck(value, node, f.field)).toBe(true);
     expect(rollupFilterCheck({ ...value, rawNumeric: 1 }, node, f.field)).toBe(false);
     expect(rollupFilterCheck({ ...value, value: '1' }, node, f.field)).toBe(false);
@@ -515,7 +515,7 @@ describe('final desktop numeric compatibility (#1360)', () => {
     const list = fixture(FieldType.Number, values, RollupDisplayMode.UniqueList);
 
     list.targetOption.set('format', NumberFormat.USD);
-    expect((await readRollupCell(list)).list).toEqual(['$1']);
+    expect((await readRollupCell(list)).list).toEqual(['$1.00']);
     expect(await visibility(list, NumberFilterCondition.Equal, '1.004')).toEqual([true, false, false]);
     const aggregate = fixture(FieldType.Number, values, RollupDisplayMode.Calculated, CalculationType.CountUnique);
 
@@ -528,6 +528,57 @@ describe('final desktop numeric compatibility (#1360)', () => {
     expect(rollupFilterCheck(result, aggregate.makeFilter(NumberFilterCondition.Equal, '1'), aggregate.field)).toBe(
       true
     );
+  });
+
+  test('a list of calculated numbers has the texts of the formula cells', async () => {
+    const list = fixture(FieldType.Formula, [undefined]);
+
+    list.targetOption.set('expression', '1 / 3');
+    list.targetOption.set('format', NumberFormat.Percent);
+    const value = await readRollupCell(list);
+
+    expect(value.list).toEqual(['33.33%']);
+    // Filters compare the number itself.
+    expect(Number(value.filterCells?.[0].data)).toBeCloseTo(100 / 3, 10);
+  });
+
+  test.each([
+    [NumberFormat.Percent, ['0.25', '0.25', '0.5'], '33.33%'],
+    [NumberFormat.USD, ['286.26', '280.57'], '$283.42'],
+    [NumberFormat.Num, ['1', '2', '2'], '1.66666666666667'],
+    [NumberFormat.Num, ['0.004', '0.003', '0.002'], '0.003'],
+  ])('writes the average in format %i of %j', async (format, values, expected) => {
+    const average = fixture(FieldType.Number, values, RollupDisplayMode.Calculated, CalculationType.Average);
+
+    average.targetOption.set('format', format);
+    expect((await readRollupCell(average)).value).toBe(expected);
+  });
+
+  test.each([
+    [NumberFormat.Percent, ['0.333', '0.125', '0.125'], '12.5%'],
+    [NumberFormat.Num, ['0.3', '0.30', '0.1'], '0.3'],
+    [NumberFormat.Num, ['1.001', '1.002', '1.003', '7', '7'], '7'],
+    [NumberFormat.Num, ['2', '1', '1', '2'], '2'],
+    [NumberFormat.Num, ['5', '0.30000000000000004', '0.3'], '0.3'],
+    [NumberFormat.Num, ['1234567890123456', '1234567890123457', '1234567890123457'], '1234567890123457'],
+  ])('finds the most frequent number in format %i of %j', async (format, values, expected) => {
+    const mode = fixture(FieldType.Number, values, RollupDisplayMode.Calculated, CalculationType.NumberMode);
+
+    mode.targetOption.set('format', format);
+    expect((await readRollupCell(mode)).value).toBe(expected);
+  });
+
+  test('a filter finds the most frequent number that the rollup shows', async () => {
+    const mode = fixture(
+      FieldType.Number,
+      ['0.30000000000000004', '0.3', '5'],
+      RollupDisplayMode.Calculated,
+      CalculationType.NumberMode
+    );
+    const value = await readRollupCell(mode);
+
+    expect(value).toMatchObject({ value: '0.3', rawNumeric: 0.3 });
+    expect(rollupFilterCheck(value, mode.makeFilter(NumberFilterCondition.Equal, '0.3'), mode.field)).toBe(true);
   });
 
   test('persisted NumberMode calculation filters the mode rather than a matching source item', async () => {

@@ -8,6 +8,7 @@ import {
   viewIn,
 } from '@/application/database-yjs/__tests__/database-documents';
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
+import { NumberFormat } from '@/application/database-yjs/fields';
 import type { RollupCellValue } from '@/application/database-yjs/rollup/cache';
 import { rememberRollupTarget } from '@/application/database-yjs/rollup/filter';
 import { ComputedColorValue, stringifyStored } from '@/application/services/js-services/http/conditional-color-api';
@@ -70,6 +71,20 @@ describe('a cell in a question to the server', () => {
     expect(stringifyStored(storedRow('row', rowIn(doc), properties.entries()).cells)).toBe(
       stringifyStored(Object.fromEntries(Object.keys(cells).map((id) => [id, stored[id]])))
     );
+  });
+
+  it.each([
+    ['€1.234', NumberFormat.EUR, '1234'],
+    ['50%', NumberFormat.Percent, '0.5'],
+    ['2500.00', NumberFormat.EUR, '2500.00'],
+  ])('has the number that the app reads from %s', (data, format, expected) => {
+    const doc = rowDoc({ id: 'row', cells: { amount: { field_type: FieldType.Number, data } } });
+    const properties = propertiesOf({ amount: { type: FieldType.Number, option: { format } } });
+
+    expect(storedRow('row', rowIn(doc), properties.entries()).cells.amount).toEqual({
+      field_type: FieldType.Number,
+      data: expected,
+    });
   });
 
   it('has all tags that were chosen at the same time, also in the related rows of a rollup', () => {
