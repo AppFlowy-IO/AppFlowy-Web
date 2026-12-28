@@ -342,6 +342,84 @@ test('retries a create with the same id and authors a status rule with a date ac
     actions: [{ type: 'set_property', field_id: 'stamp', value: { kind: 'event_time' } }],
   });
 });
+test.each(['Save', 'Cancel'])('a new automation whose answer was lost is not created twice (%s)', async (step) => {
+  let stored: DatabaseRule | undefined;
+
+  api.list.mockImplementation(async () => ({ items: stored ? [stored] : [] }));
+  api.create.mockImplementation(async (_workspace, _database, id, definition) => {
+    if (stored) return Promise.reject({ code: 1008, message: 'automation id is already in use' });
+    stored = { ...rule, ...definition, id, revision: 1 };
+    return Promise.reject(new Error('Response lost'));
+  });
+  api.get.mockImplementation(async () => stored!);
+  api.patch.mockImplementation(async (_workspace, _database, _id, _revision, changes) => {
+    stored = { ...stored!, ...changes, revision: 2 };
+    return stored;
+  });
+  manager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Welcome' } });
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByRole('alert');
+  if (step === 'Save') fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Welcome back' } });
+  fireEvent.click(screen.getByText(step));
+  await screen.findByText(step === 'Save' ? 'Welcome back' : 'Welcome');
+  expect(screen.getAllByRole('switch')).toHaveLength(1);
+  expect(api.patch.mock.calls).toEqual(step === 'Save' ? [['w', 'd', stored!.id, 1, { name: 'Welcome back' }]] : []);
+});
+test('a new automation that the server refuses stays a draft', async () => {
+  api.create.mockRejectedValue({ code: 1008, message: 'at most 20 automations' });
+  api.get.mockRejectedValue({ code: -2, message: 'Record not found' });
+  manager();
+  fireEvent.click(await screen.findByText('New automation'));
+  for (const name of ['Welcome', 'Welcome back']) {
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(screen.getByText('Save').disabled).toBe(false));
+    expect(screen.getByRole('alert').textContent).toContain('Could not save your change. Your edits are still here.');
+  }
+
+  expect(api.create).toHaveBeenCalledTimes(2);
+  expect(api.patch).not.toHaveBeenCalled();
+});
+test.each([
+  ['a lost answer', new Error('Response lost')],
+  ['a conflict and a reload', { code: 1008, message: 'Invalid request:automation_revision_conflict:rule:6' }],
+])('after %s, Cancel shows what the server has', async (_, failure) => {
+  const latest = { ...rule, name: 'New name', enabled: false, revision: 6 };
+
+  api.list.mockResolvedValueOnce({ items: [rule] }).mockResolvedValue({ items: [latest] });
+  api.get.mockResolvedValueOnce(rule).mockResolvedValue(latest);
+  api.patch.mockRejectedValue(failure);
+  manager();
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'New name' } });
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByRole('alert');
+  if ('code' in failure) {
+    fireEvent.click(screen.getByText('Reload saved version'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  }
+
+  fireEvent.click(screen.getByText('Cancel'));
+  await screen.findByText('New name');
+  expect(screen.queryByText('Existing')).toBeNull();
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
+});
+test('a successful save takes away the messages of earlier failures', async () => {
+  api.patch.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue({ ...rule, revision: 6 });
+  api.get.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue(rule);
+  manager();
+  fireEvent.click(await screen.findByRole('switch'));
+  await screen.findByText(/^Could not save this change/);
+  await chooseRuleOption('Duplicate');
+  await screen.findByText('Could not finish copying the rule. Retry Duplicate to continue.');
+  fireEvent.click(screen.getByText('Existing'));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByRole('switch');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 test('conflicts retain unsaved edits until explicit reload and preserve unknown fields on patch', async () => {
   const future = { ...rule, actions: [{ type: 'future' }] };
 
@@ -3001,6 +3079,21 @@ test('a row editor can create the first override without changing the shared def
     'row-1'
   );
   expect(api.patch).not.toHaveBeenCalled();
+});
+test('the row of a Button finds its own automation again after a lost answer', async () => {
+  const stored = { ...rule, trigger: { type: 'button', field_id: 'send' } };
+
+  api.list.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [stored] });
+  api.resolveButton.mockRejectedValue({ code: -2 });
+  api.create.mockRejectedValue(new Error('Response lost'));
+  api.get.mockResolvedValue(stored);
+  render(<ButtonControl workspace='w' database='d' row='row-1' field='send' caps={extended} />);
+  fireEvent.click(await screen.findByText('Set up for this row'));
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByText('Cancel'));
+  fireEvent.click(await screen.findByText('Set up for this row'));
+  expect(await screen.findByDisplayValue('Existing')).toBeTruthy();
 });
 test('the Button trigger requires both discovery signals and an actual Button property', () => {
   const info = {

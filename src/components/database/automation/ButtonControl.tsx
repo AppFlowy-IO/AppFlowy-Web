@@ -235,7 +235,10 @@ export function ButtonControl({
         buttonScope={{ row, field }}
         copyFilters={() => []}
         onSaving={onSaving}
-        back={() => setEditor(undefined)}
+        back={(unsure) => {
+          setEditor(undefined);
+          if (unsure) setReload((n) => n + 1);
+        }}
         saved={() => {
           setEditor(undefined);
           setConnectionRejected(false);

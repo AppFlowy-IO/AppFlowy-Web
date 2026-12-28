@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
 import { readButtonOpenTarget } from '@/application/automation/button';
+import { ERROR_CODE } from '@/application/constants';
 import { FieldType, useDatabaseFields, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
@@ -38,6 +39,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { SearchInput } from '@/components/ui/search-input';
 import { Switch } from '@/components/ui/switch';
+import { isAPIErrorCode } from '@/utils/errors';
 
 import { AutomationTooltip } from './AutomationTooltip';
 import { ConditionFields } from './ConditionFields';
@@ -311,10 +313,17 @@ export function RuleManager({
         workspaceWebhookPolicy={webhookPolicy}
         onSaving={onSaving}
         copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
-        back={() => setSelected(undefined)}
+        back={(unsure) => {
+          setSelected(undefined);
+          if (!unsure) return;
+          setRules(undefined);
+          setRefresh((n) => n + 1);
+        }}
         saved={() => {
           setSelected(undefined);
           setQuery('');
+          setChangeError(undefined);
+          setCopyError(false);
           setRules(undefined);
           setRefresh((n) => n + 1);
         }}
@@ -591,7 +600,8 @@ export function RuleForm({
   onSaving?: (busy: boolean) => void;
   buttonScope?: { row?: string; field: string };
   rowScope?: string;
-  back: () => void;
+  /** `unsure`: a save failed, but the server may have it. */
+  back: (unsure: boolean) => void;
   saved: (removed: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -674,6 +684,7 @@ export function RuleForm({
   }, [workspace, database, scheduledRule, original?.revision]);
 
   const running = useRef(false);
+  const unsure = useRef(false);
   const verification = useRef<AbortController>();
 
   useEffect(() => () => verification.current?.abort(), [workspace, database, id, rowScope]);
@@ -690,6 +701,21 @@ export function RuleForm({
   };
 
   const scope: [] | [string] = rowScope ? [rowScope] : [];
+
+  /** When the answer to an earlier attempt was lost, the server may have that draft. Then this one is a change of it. */
+  async function create(signal: AbortSignal) {
+    try {
+      await ruleApi.create(workspace, database, id, draft, ...scope);
+    } catch (e) {
+      if (!unsure.current || !isAPIErrorCode(e, ERROR_CODE.INVALID_REQUEST)) throw e;
+      const stored = await ruleApi.get(workspace, database, id, signal, rowScope).catch(() => undefined);
+
+      if (!stored || signal.aborted) throw e;
+      const changes = ruleChanges(stored, draft);
+
+      if (Object.keys(changes).length) await ruleApi.patch(workspace, database, id, stored.revision, changes, ...scope);
+    }
+  }
 
   async function submit(remove: boolean) {
     if (running.current || stale || (!remove && !canSave)) return;
@@ -739,9 +765,10 @@ export function RuleForm({
       if (remove && original) await ruleApi.remove(workspace, database, id, original.revision, ...scope);
       else if (original)
         await ruleApi.patch(workspace, database, id, original.revision, ruleChanges(original, draft), ...scope);
-      else await ruleApi.create(workspace, database, id, draft, ...scope);
+      else await create(controller.signal);
       if (!controller.signal.aborted) saved(remove);
     } catch (e) {
+      unsure.current = true;
       if (!controller.signal.aborted) {
         const failure = ruleFailure(e, remove ? 'changeError' : 'saveError');
 
@@ -1191,7 +1218,7 @@ export function RuleForm({
                 {t('databaseAutomation.delete')}
               </Button>
             )}
-            <Button variant='outline' type='button' disabled={busy} onClick={back}>
+            <Button variant='outline' type='button' disabled={busy} onClick={() => back(unsure.current)}>
               {t('databaseAutomation.cancel')}
             </Button>
             <Button type='submit' loading={busy} disabled={!canSave}>
