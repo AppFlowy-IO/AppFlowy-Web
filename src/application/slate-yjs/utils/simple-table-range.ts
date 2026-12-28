@@ -1,4 +1,4 @@
-import { Editor, Element, Node, Path, Range } from 'slate';
+import { Editor, Element, Node, NodeEntry, Path, Range } from 'slate';
 
 import { BlockType } from '@/application/types';
 import {
@@ -24,6 +24,14 @@ function cellAt(editor: Editor, at: Range['anchor']) {
   return Editor.above<Element>(editor, {
     at,
     match: (node) => Element.isElement(node) && node.type === BlockType.SimpleTableCellBlock,
+  });
+}
+
+/** The part of a cell that is in a range, without the table around it. */
+export function fragmentOfCell([cell, path]: NodeEntry<Element>, { anchor, focus }: Range) {
+  return Node.fragment(cell, {
+    anchor: { ...anchor, path: Path.relative(anchor.path, path) },
+    focus: { ...focus, path: Path.relative(focus.path, path) },
   });
 }
 

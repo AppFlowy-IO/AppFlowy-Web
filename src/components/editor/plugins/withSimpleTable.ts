@@ -1,4 +1,4 @@
-import { Editor, Element, Location, Node, NodeEntry, Path, Range, Text, Transforms } from 'slate';
+import { Editor, Element, Location, Node, NodeEntry, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
@@ -7,6 +7,7 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { removeMergedText, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import {
   crossesCells,
+  fragmentOfCell,
   mergedCellLines,
   mergedTextRanges,
   selectedTableContent,
@@ -76,13 +77,10 @@ function selectedBlocks(nodes: Node[]): Node[] {
 }
 
 function copyMergedText(editor: Editor, lines: Range[], data: DataTransfer) {
-  const blocks = lines.flatMap(({ anchor, focus }) => {
-    const [cell, path] = Editor.above(editor, { at: anchor, match: isSimpleTableCellNode }) as NodeEntry<Element>;
+  const blocks = lines.flatMap((line) => {
+    const cell = Editor.above(editor, { at: line, match: isSimpleTableCellNode }) as NodeEntry<Element>;
 
-    return selectedBlocks(Node.fragment(cell, {
-      anchor: { ...anchor, path: Path.relative(anchor.path, path) },
-      focus: { ...focus, path: Path.relative(focus.path, path) },
-    }));
+    return selectedBlocks(fragmentOfCell(cell, line));
   });
   const html = document.createElement('div');
   const text = Array.from(Node.elements({ children: blocks } as Element))
