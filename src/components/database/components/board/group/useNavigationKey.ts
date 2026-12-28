@@ -5,6 +5,9 @@ import { useBoardContext } from '@/components/database/board/BoardProvider';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
 
+/** What opens in front of the page and handles its own keys. */
+const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
 export function useNavigationKey(
   element: HTMLElement | null,
   {
@@ -69,6 +72,11 @@ export function useNavigationKey(
       if (stableEditingCardId.current || stableCreatingColumnId.current) {
         return;
       }
+
+      const layer = event.target instanceof Element ? event.target.closest(LAYERS) : null;
+
+      // The board can be shown in a dialog itself.
+      if (layer && !layer.contains(element)) return;
 
       const cards = Array.from(element.querySelectorAll('[data-card-id]'));
 
