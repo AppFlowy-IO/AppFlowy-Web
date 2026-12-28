@@ -1,10 +1,17 @@
 import { NIL, validate as isUuid } from 'uuid';
 
 import { FieldType } from '@/application/database-yjs/database.type';
+import {
+  asYDatabaseFilters,
+  type DetachedFilter,
+  isDetachedFilterCurrent,
+} from '@/application/database-yjs/dispatch/detached-filters';
 import { formulaReadsSourceRow } from '@/application/database-yjs/fields/formula/ast';
 import { parseFormula } from '@/application/database-yjs/fields/formula/parser';
 import { findFormulaPropCalls } from '@/application/database-yjs/fields/formula/prop-calls';
+import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
+import { hasEffectiveFilters } from '@/application/database-yjs/filter';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import { isMemberRecipient } from '@/application/services/js-services/http/automation-api';
 import type {
@@ -20,7 +27,7 @@ import type {
 } from '@/application/services/js-services/http/automation-api';
 import type { YDatabaseFields } from '@/application/types';
 
-import { propertyOperand, validPropertyEvent } from './property-trigger';
+import { propertyOperand, supportsPropertyEvent, validPropertyEvent } from './property-trigger';
 import { literalOptionsFit, selectVariableConstants, optionIdsFit } from './select-variable';
 
 export const triggerTypes = [
@@ -459,8 +466,8 @@ export const isRecipientField = (field: RuleField) =>
   [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(field.type);
 
 /** The app computes a rollup and a formula when it shows them, and a Button has no value. */
-export const hasStoredValue = (field: RuleField) =>
-  ![FieldType.Rollup, FieldType.Formula, FieldType.Button].includes(field.type);
+export const hasStoredValue = ({ type }: { type: FieldType }) =>
+  ![FieldType.Rollup, FieldType.Formula, FieldType.Button].includes(type);
 
 /** Only an edit of a cell starts an automation, not a time or a person that the app records itself. */
 export const canBeWatched = (field: RuleField) =>
@@ -573,6 +580,26 @@ export function repeatedEvent(events: RuleTrigger[]) {
   return new Set(identities).size !== events.length;
 }
 
+/** Whether the server accepts a condition on the row: it has its value, and a group is not empty. */
+export function completeCondition(node: unknown, schema: YDatabaseFields): boolean {
+  if (!node || typeof node !== 'object') return false;
+  const filter = node as DetachedFilter;
+  const type = Number(filter.ty) as FieldType;
+
+  if (filter.filter_type === 0 || filter.filter_type === 1)
+    return (
+      Array.isArray(filter.children) &&
+      filter.children.length > 0 &&
+      filter.children.every((child) => completeCondition(child, schema))
+    );
+  return (
+    isDetachedFilterCurrent(filter, schema) &&
+    hasStoredValue({ type }) &&
+    // The server reads a duration without a value as 0.
+    (type === FieldType.Time || hasEffectiveFilters(asYDatabaseFilters([filter]), schema))
+  );
+}
+
 type TargetProperty = RuleField & { options?: { id: string }[] };
 
 /** An empty top-level selection is explicit only after confirmation. A blank clause or group
@@ -589,7 +616,7 @@ function completeTargetCondition(node: unknown, properties?: TargetProperty[]): 
       children.every((child) => completeTargetCondition(child, properties))
     );
   if (
-    filter_type !== 2 ||
+    (filter_type ?? 2) !== 2 ||
     !field_id ||
     typeof field_id !== 'string' ||
     typeof ty !== 'number' ||
@@ -600,6 +627,8 @@ function completeTargetCondition(node: unknown, properties?: TargetProperty[]): 
 
   if (properties && property?.type !== ty) return false;
   if (ty === FieldType.Checklist) return condition === 0 || condition === 1;
+  // This editor has no fields for other types. Such a condition came through the API, and the server checked it.
+  if (!supportsPropertyEvent(ty)) return true;
 
   const operand = propertyOperand(ty, condition);
 
@@ -908,6 +937,7 @@ export function firstRuleIssue(
     }
   };
 
+  if (schema && !rule.conditions.every((node) => completeCondition(node, schema))) return 'conditions';
   const invalid = rule.actions.findIndex((action, index) => !validAction(action, index));
 
   return invalid < 0 ? undefined : invalid;
@@ -1027,9 +1057,15 @@ const filterNumbers = new Set(['filter_type', 'ty', 'condition']);
  */
 export function copyViewFilters(filters?: { toJSON: () => unknown }): unknown[] {
   return JSON.parse(
-    JSON.stringify(filters?.toJSON() ?? [], (key, member: unknown) =>
-      typeof member === 'bigint' || (typeof member === 'string' && filterNumbers.has(key)) ? Number(member) : member
-    )
+    JSON.stringify(filters?.toJSON() ?? [], (key, member: unknown) => {
+      if (typeof member === 'bigint' || (typeof member === 'string' && filterNumbers.has(key))) return Number(member);
+      const { ty, content } = Object(member) as DetachedFilter;
+
+      // Older versions could store a text such as 2,500, which only this app reads as a number.
+      return Number(ty) === FieldType.Number && typeof content === 'string'
+        ? { ...Object(member), content: parseNumberInput(content) ?? content }
+        : member;
+    })
   );
 }
 

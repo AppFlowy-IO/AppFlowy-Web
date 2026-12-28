@@ -24,8 +24,9 @@ import { useNumberFilterDraft } from '@/components/database/components/filters/h
 import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 
-import { hasStoredValue, RuleField } from './model';
+import { completeCondition, hasStoredValue, RuleField } from './model';
 import { RuleZone, shownDays, storedDays } from './rule-zone';
 import { Item, Select } from './Select';
 
@@ -172,13 +173,21 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
       {conditions.map((node, i) => {
         const remove = () => change(conditions.filter((_, n) => n !== i));
         const group = object(node) && Array.isArray(node.children) && [0, 1].includes(Number(node.filter_type));
+        const filled = group && object(node) && (node.children as unknown[]).length > 0;
+        // A group with conditions is not marked itself: the mark is at the condition in it.
+        const unfinished = source && !!schema && !filled && !completeCondition(node, schema);
         const field = object(node) && fields.find((f) => f.id === node.field_id);
         const stale = object(node) && field && field.type !== Number(node.ty);
 
         return (
           <fieldset
             key={object(node) && typeof node.id === 'string' ? node.id : i}
-            className='flex flex-col gap-2 rounded-300 border border-border-primary p-2'
+            tabIndex={unfinished ? -1 : undefined}
+            aria-invalid={unfinished || undefined}
+            className={cn(
+              'flex flex-col gap-2 rounded-300 border border-border-primary p-2',
+              unfinished && 'border-border-error-thick'
+            )}
           >
             {stale && (
               <p tabIndex={-1} aria-invalid className='text-xs text-text-error'>

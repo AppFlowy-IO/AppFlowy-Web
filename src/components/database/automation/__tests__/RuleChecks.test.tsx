@@ -1,5 +1,5 @@
 /** What the form of an automation checks before it saves, with a real document of the database. */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { DatabaseContext, type DatabaseContextState, FieldType } from '@/application/database-yjs';
 import { databaseDoc, databaseIn } from '@/application/database-yjs/__tests__/database-documents';
@@ -17,7 +17,7 @@ import { YjsDatabaseKey } from '@/application/types';
 import { AFConfigContext } from '@/components/main/app.hooks';
 
 import { RuleForm } from '../AutomationEditor';
-import { actionTypes, firstRuleIssue, ruleCapabilities, triggerTypes } from '../model';
+import { actionTypes, copyViewFilters, firstRuleIssue, ruleCapabilities, triggerTypes } from '../model';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -67,6 +67,11 @@ const properties: Record<string, { type: FieldType; option?: Record<string, unkn
   author: { type: FieldType.CreatedBy },
   editor: { type: FieldType.LastEditedBy },
   spent: { type: FieldType.Time },
+  link: { type: FieldType.URL },
+  summary: { type: FieldType.Summary },
+  done: { type: FieldType.Checkbox },
+  steps: { type: FieldType.Checklist },
+  files: { type: FieldType.Media },
   total: { type: FieldType.Rollup },
   score: { type: FieldType.Formula },
   send: { type: FieldType.Button },
@@ -177,7 +182,8 @@ test('the lists offer only the properties that the server accepts', async () => 
   const computed = ['total', 'score', 'send'];
 
   expect(choices('watchFields')).toEqual(without('created', 'edited', 'author', 'editor', ...computed));
-  expect(choices('conditionField')).toEqual(without(...computed));
+  // Views have no filters for the last two.
+  expect(choices('conditionField')).toEqual(without(...computed, 'summary', 'files'));
   expect(choices('webhookProperties')).toEqual(without(...computed));
 });
 
@@ -402,4 +408,134 @@ test.each<[PropertyValue, boolean]>([
   );
   expect(button('save').disabled).toBe(!fits);
   if (!fits) expect(await follow('checkAction 3')).toBe(offered);
+});
+
+const person = 'e5e8c286-c7c7-4c44-8e15-12f6e4987004';
+const leaf = (field_id: string, condition: number, content: string, ty = properties[field_id].type) => ({
+  id: `${field_id} ${condition}`,
+  filter_type: 2,
+  field_id,
+  ty,
+  condition,
+  content,
+});
+const group = (...children: unknown[]) => ({ id: 'group', filter_type: 1, children });
+
+test.each([
+  ['title', 2, 'x'],
+  ['link', 0, 'https://appflowy.com'],
+  ['summary', 3, 'x'],
+  ['points', 2, '5'],
+  ['status', 0, 'open'],
+  ['labels', 2, 'open,done'],
+  ['assignee', 0, JSON.stringify([person])],
+  ['author', 1, '["52"]'],
+  ['editor', 0, '["52"]'],
+  ['subtasks', 2, JSON.stringify([person])],
+  ['due', 0, '{"timestamp":1764547200}'],
+  ['due', 5, '{"start":1764547200,"end":1764633600}'],
+  ['created', 1, '{"relative_date":"Today"}'],
+])('a condition on "%s" (%s) needs its value', (field_id, condition, content) => {
+  expect(issue({ conditions: [leaf(field_id, condition, '')] })).toBe('conditions');
+  expect(issue({ conditions: [leaf(field_id, condition, content)] })).toBeUndefined();
+  // Without the document of the database, nobody can tell.
+  expect(firstRuleIssue({ ...rule, conditions: [leaf(field_id, condition, '')] }, fields)).toBeUndefined();
+});
+
+test('a condition that the server takes without a value does not stop the save', () => {
+  const conditions = [
+    ...['title', 'link', 'summary', 'points', 'spent'].flatMap((id) => [leaf(id, 6, ''), leaf(id, 7, '')]),
+    ...['status', 'labels'].flatMap((id) => [leaf(id, 4, ''), leaf(id, 5, '')]),
+    ...['assignee', 'author', 'editor'].flatMap((id) => [leaf(id, 2, ''), leaf(id, 3, '')]),
+    ...['subtasks', 'done', 'steps', 'files'].flatMap((id) => [leaf(id, 0, ''), leaf(id, 1, '')]),
+    ...[6, 7, 14, 15, 16, 21, 28, 29].map((condition) => leaf('due', condition, '')),
+    // It reads this as "is 0".
+    leaf('spent', 0, ''),
+  ];
+
+  expect(issue({ conditions })).toBeUndefined();
+  expect(issue({ conditions: [group(...conditions)] })).toBeUndefined();
+});
+
+test('an empty group and a condition that the server cannot check stop the save, in a group, too', () => {
+  const finished = leaf('title', 2, 'x');
+
+  expect(issue({ conditions: [finished, group(finished, group(finished))] })).toBeUndefined();
+  for (const node of [
+    group(),
+    leaf('score', 2, 'x'),
+    leaf('total', 2, 'x'),
+    leaf('gone', 2, 'x', FieldType.RichText),
+    // Status was a text when the condition was made.
+    leaf('status', 2, 'x', FieldType.RichText),
+  ]) {
+    expect(issue({ conditions: [finished, node] })).toBe('conditions');
+    expect(issue({ conditions: [group(finished, group(finished, node))] })).toBe('conditions');
+  }
+});
+
+test('the line below the form leads to the condition that is not finished', async () => {
+  await form({ conditions: [leaf('title', 2, 'x')] });
+  open('conditions');
+  choose(label('conditionField'), 'points');
+  fireEvent.click(button('addCondition'));
+  open('conditions');
+  const added = await follow('checkTrigger');
+
+  expect(added?.textContent).toContain('points');
+  expect(added?.classList).toContain('border-border-error-thick');
+  expect(added?.closest('section')?.classList).toContain('border-border-error-thick');
+  fireEvent.click(within(added as HTMLElement).getByText(text('removeCondition')));
+  expect(screen.queryByText(text('checkTrigger'))).toBeNull();
+
+  // A group shows its frame in red only when it is empty.
+  choose(label('conditionField'), 'points');
+  fireEvent.click(button('addGroup'));
+  const [, frame, inner] = Array.from(document.querySelectorAll('fieldset[class*=border]'));
+
+  expect(frame.contains(inner)).toBe(true);
+  expect(await follow('checkTrigger')).toBe(inner);
+  expect(frame.classList).not.toContain('border-border-error-thick');
+  fireEvent.click(within(inner as HTMLElement).getByText(text('removeCondition')));
+  expect(await follow('checkTrigger')).toBe(frame);
+});
+
+test('an automation of the API that finds rows in ways that this editor does not offer can be changed', async () => {
+  const conditions = [
+    ...['due', 'created', 'edited', 'author', 'editor', 'spent', 'files', 'summary'].map((id) => leaf(id, 6, '')),
+    { ...leaf('title', 2, 'x'), filter_type: undefined },
+  ];
+
+  api.fields.mockResolvedValue(fields.map(({ type, ...field }) => ({ ...field, field_type_id: type })));
+  await form({
+    actions: [
+      {
+        type: 'edit_row',
+        database_id: 'd',
+        row: { type: 'matching', conditions: [...conditions, group(...conditions)] },
+        properties: [{ field_id: 'title', value: { kind: 'text', value: 'x' } }],
+      },
+    ],
+  });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(button('save').disabled).toBe(false);
+});
+
+test('a filter of a view is copied with the number that the view reads', () => {
+  const copied = (...filters: unknown[]) => copyViewFilters({ toJSON: () => filters });
+
+  for (const [content, number] of [
+    ['2,500', '2500'],
+    ['5 ', '5'],
+    ['$1.50', '1.5'],
+    ['', ''],
+    ['many', 'many'],
+  ]) {
+    const [stored, plain] = [leaf('points', 0, content), leaf('points', 0, number)];
+
+    expect(copied(stored, group(stored, { ...stored, ty: '1' }))).toEqual([plain, group(plain, plain)]);
+  }
+
+  // Only a number has thousands.
+  expect(copied(leaf('title', 0, '2,500'))).toEqual([leaf('title', 0, '2,500')]);
 });
