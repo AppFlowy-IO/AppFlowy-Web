@@ -1253,6 +1253,13 @@ function aroundMergedText(root: YjsEditor['sharedRoot'], table: YBlock, edited: 
   return { top: anchor.row, left: anchor.column, grid };
 }
 
+function insertValueAtCaret(editor: YjsEditor, value: TableValue) {
+  if (typeof value === 'string') return editor.insertText(value);
+  // Slate finds no place for the value when it removes selected text that goes over several lines of the cell.
+  if (editor.selection && Range.isExpanded(editor.selection)) Transforms.delete(editor);
+  if (value.length) Transforms.insertNodes(editor, value, { select: true });
+}
+
 export function pasteTableCells(
   editor: YjsEditor,
   cellId: string,
@@ -1331,10 +1338,7 @@ export function pasteTableCells(
 
   // A normal paste into an editing cell inserts at its caret.
   if (!replaceFirst) {
-    const first = values[0][0];
-
-    if (typeof first === 'string') editor.insertText(first);
-    else if (first.length) Transforms.insertNodes(editor, first, { select: true });
+    insertValueAtCaret(editor, values[0][0]);
     editor.flushLocalChanges();
   }
 

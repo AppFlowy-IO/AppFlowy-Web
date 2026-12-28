@@ -317,6 +317,24 @@ it.each<[string, unknown[], string]>([
   check('a | b | c / d | e | f / g |  | i / j | k | l');
 });
 
+it.each([
+  ['bold text', '<b>1</b>', '1', ['1']],
+  ['nothing', '', '', []],
+])('a value with %s takes the place of all lines of a cell', (_, html, expected, bold) => {
+  const { editor, check } = open({ '2,1': [paragraph('h1'), paragraph('h2')] });
+
+  editor.select({ anchor: at(2, 1, 0), focus: { path: [0, 2, 1, 1, 0, 0], offset: 2 } });
+  editor.insertData(clipboard({
+    'text/html': `<table><tr><td>${html}</td><td>2</td></tr></table>`,
+    'text/plain': `${expected}\t2`,
+  }));
+  check(`a | b | c / d | e | f / g | ${expected} | 2 / j | k | l`);
+  expect(boldText(editor)).toEqual(bold);
+  editor.undo();
+  check('a | b | c / d | e | f / g | h1; h2 | i / j | k | l');
+  expect(editor.undoManager.undoStack).toHaveLength(0);
+});
+
 describe('several values are pasted while a merged cell is edited', () => {
   const sheet = (html: string, text: string) => clipboard({ 'text/html': `<table>${html}</table>`, 'text/plain': text });
   const team = () => sheet(
