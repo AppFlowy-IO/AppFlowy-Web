@@ -166,7 +166,7 @@ export function VariableSelectOptions({
           value={value.operation || 'replace'}
           options={(['replace', 'add', 'remove'] as const).map((id) => ({
             id,
-            name: t(`databaseAutomation.kinds.${id}`),
+            name: t(id === 'add' ? 'databaseAutomation.addToList' : `databaseAutomation.kinds.${id}`),
           }))}
           change={([operation]) =>
             change(

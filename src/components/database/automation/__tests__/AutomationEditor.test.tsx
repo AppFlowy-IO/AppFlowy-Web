@@ -234,6 +234,8 @@ beforeEach(() => {
   api.buttonResult.mockResolvedValue({ status: 'queued' });
 });
 const manager = () => render(<RuleManager workspace='w' database='d' caps={caps} />);
+const accountLabel = (step: number, provider: string) =>
+  strings.databaseAutomation.buttonConnection.replace('{{step}}', String(step)).replace('{{provider}}', provider);
 
 test('hides unsupported capabilities and protects future definitions; all supported field types have editors', () => {
   expect(ruleCapabilities().enabled).toBe(false);
@@ -1418,7 +1420,7 @@ test('webhook property actions store selected IDs and write-only headers stay wi
 
   property.options[0].selected = true;
   fireEvent.change(property);
-  fireEvent.change(screen.getByLabelText('Notification message'), { target: { value: 'Status' } });
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Status' } });
   expect(screen.getByDisplayValue('signing-key')).toBeTruthy();
   expect(screen.getByText('Save').disabled).toBe(true);
   expect(screen.getByText('Finish or discard the pending changes in action 1.')).toBeTruthy();
@@ -1444,7 +1446,7 @@ test('webhook selector follows the authorized pages, excludes disabled endpoints
   await within(dropdown).findByText('Inventory');
   expect(within(dropdown).queryByText('Old endpoint')).toBeNull();
   fireEvent.change(dropdown, { target: { value: 'approved' } });
-  fireEvent.change(screen.getByLabelText('Notification message'), { target: { value: 'Done' } });
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Done' } });
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() =>
     expect(api.create.mock.calls[0][3].actions).toEqual([{ type: 'webhook', endpoint_id: 'approved', message: 'Done' }])
@@ -2236,7 +2238,7 @@ test('the Gmail action stores a selected sender and templated or literal externa
   fireEvent.change(screen.getByLabelText('Gmail account'), { target: { value: 'mail' } });
   fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'reviewer@example.test' } });
   fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Update' } });
-  fireEvent.change(screen.getByLabelText('Notification message'), { target: { value: 'Ready' } });
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Ready' } });
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(api.create.mock.calls[0][3].actions).toEqual([
@@ -2277,7 +2279,7 @@ test('addressed Gmail saves visible and private recipients on the selected grant
   fireEvent.change(screen.getByLabelText('Reply-To'), { target: { value: 'reply@example.test' } });
   fireEvent.change(screen.getByLabelText('Sender name'), { target: { value: 'Review team' } });
   fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Update' } });
-  fireEvent.change(screen.getByLabelText('Notification message'), { target: { value: 'Ready' } });
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Ready' } });
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(api.create.mock.calls[0][3].actions).toEqual([
@@ -2320,7 +2322,7 @@ test('Gmail member addressing persists four typed sources without exposing membe
   choose('Reply-To', 'updates@example.test');
   choose('Sender name', 'Reviews');
   choose('Subject', 'Status');
-  choose('Notification message', 'Approved');
+  choose('Message', 'Approved');
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(api.create.mock.calls[0][3].actions).toEqual([
@@ -2365,7 +2367,7 @@ test.each([false, true])(
     const chooser = await screen.findByLabelText('To recipient source');
 
     await waitFor(() => expect(api.getSchedule).toHaveBeenCalledTimes(1));
-    expect(within(chooser).queryByText('Person who triggered the rule')).toBeNull();
+    expect(within(chooser).queryByText(strings.databaseAutomation.recipientKinds.actor)).toBeNull();
     if (rowBound) {
       expect(await within(chooser).findByText('People from a property')).toBeTruthy();
       fireEvent.change(chooser, { target: { value: 'person_field' } });
@@ -2663,8 +2665,8 @@ test('native Button resolution uses the clicked field and row, offers caller-own
   expect(screen.queryByText('Set up for this row')).toBeNull();
   expect(screen.queryByText('Old Gmail')).toBeNull();
   expect(screen.queryByText('disabled')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Step 2 · gmail account'), { target: { value: 'mine' } });
-  fireEvent.change(screen.getByLabelText('Step 3 · webhook account'), { target: { value: 'my-hook' } });
+  fireEvent.change(screen.getByLabelText(accountLabel(2, 'Gmail')), { target: { value: 'mine' } });
+  fireEvent.change(screen.getByLabelText('Action 3 · Webhook endpoint'), { target: { value: 'my-hook' } });
   fireEvent.click(send);
   fireEvent.click(await screen.findByText('Retry'));
   await screen.findByText('Run queued.');
@@ -2730,7 +2732,7 @@ test.each(['gmail', 'slack'] as const)(
     expect(confirmConnection).toHaveBeenCalledWith('w', provider, 'attempt', 'completed', expect.any(AbortSignal));
     expect(api.invokeButton).not.toHaveBeenCalled();
     for (const step of [1, 2])
-      fireEvent.change(screen.getByLabelText(`Step ${step} · ${provider} account`), {
+      fireEvent.change(screen.getByLabelText(accountLabel(step, provider === 'gmail' ? 'Gmail' : 'Slack')), {
         target: { value: 'my-new-grant' },
       });
     fireEvent.click(screen.getByText('Run now'));
@@ -3786,7 +3788,7 @@ test.each(['reorder', 'remove'])('a pending webhook targets only its original st
   fireEvent.change(screen.getByLabelText('HTTPS URL'), { target: { value: 'https://example.org' } });
   fireEvent.click(screen.getByText('Confirm'));
   fireEvent.click(screen.getByText('Add action'));
-  fireEvent.change(screen.getAllByLabelText('Notification message')[0], { target: { value: 'current draft' } });
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'current draft' } });
   fireEvent.click(operation === 'reorder' ? screen.getByText('Move down') : screen.getAllByText('Remove action')[0]);
   await act(async () => finish());
   expect(screen.getAllByLabelText('Action').map((el) => (el as HTMLSelectElement).value)).toEqual(
@@ -4053,7 +4055,7 @@ test.each(['slack', 'connected_email'])(
     fireEvent.change(screen.getByLabelText('Action'), { target: { value: type } });
     fireEvent.click(screen.getByText(type === 'slack' ? 'Connect Slack' : 'Connect Gmail'));
     fireEvent.click(screen.getByText('Add action'));
-    fireEvent.change(screen.getAllByLabelText('Notification message')[0], { target: { value: 'Still here' } });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Still here' } });
     fireEvent.click(screen.getByText('Move down'));
     await act(async () => finish());
     expect(screen.getAllByLabelText('Action').map((el) => (el as HTMLSelectElement).value)).toEqual(['notify', type]);
@@ -4288,6 +4290,40 @@ test('editing a Person property preserves members outside the current roster unt
   ui.rerender(field([missing, '8c313732-df09-445c-b6d1-21fff973252b']));
   fireEvent.click(within(screen.getByText(missing)).getByRole('button'));
   expect(change).toHaveBeenLastCalledWith({ kind: 'person', value: ['8c313732-df09-445c-b6d1-21fff973252b'] });
+});
+
+test.each<[string, PropertyValue, 'Add' | 'Sum']>([
+  ['options', { kind: 'multi_select', value: [] }, 'Add'],
+  ['options of a variable', { kind: 'multi_select_delta', operation: 'remove', value: [] }, 'Add'],
+  ['people', { kind: 'person', value: [] }, 'Add'],
+  [
+    'numbers',
+    { kind: 'formula', value: { operator: 'add', left: { kind: 'number' }, right: { kind: 'number' } } },
+    'Sum',
+  ],
+])('adding %s has a word of its own', (_, value, word) => {
+  const sum = jest.replaceProperty(strings.databaseAutomation.kinds, 'add', 'Sum');
+  const definition = value.kind === 'multi_select_delta';
+
+  api.databases.mockReturnValue(new Promise(() => undefined));
+  try {
+    render(
+      <SourceValue
+        value={value}
+        fields={[]}
+        previous={[]}
+        literals={[value.kind === 'formula' ? 'number' : value.kind]}
+        definition={definition}
+        optionContext={definition ? { workspace: 'w', source: 'd', fields: [] } : undefined}
+        change={jest.fn()}
+      />
+    );
+    const words = Array.from(screen.getByLabelText('Operation').options, (option) => option.text);
+
+    expect(words.filter((name) => name === 'Add' || name === 'Sum')).toEqual([word]);
+  } finally {
+    sum.restore();
+  }
 });
 
 test('clearing a step reference never retargets a template to the first action', () => {

@@ -103,7 +103,7 @@ test('an interrupted confirmed Button retains the chosen account until an explic
     connectors: [{ action_index: 2, kind: 'gmail' }],
   };
   const { cell, dialog, submitted } = await openGrid(page, integrationsURL, rule, Promise.resolve());
-  const account = dialog.getByLabel('Step 3 · gmail account');
+  const account = dialog.getByLabel(/3 · Gmail account$/);
 
   await account.selectOption('work');
   await dialog.getByRole('button', { name: 'Run now' }).click();

@@ -152,9 +152,9 @@ export function SourceValue({
             <Select
               label={t('databaseAutomation.operator')}
               value={value.operation || 'replace'}
-              options={['replace', 'add', 'remove'].map((id) => ({
+              options={(['replace', 'add', 'remove'] as const).map((id) => ({
                 id,
-                name: t(`databaseAutomation.kinds.${id}`, { defaultValue: id }),
+                name: t(id === 'add' ? 'databaseAutomation.addToList' : `databaseAutomation.kinds.${id}`),
               }))}
               change={([operation]) => {
                 const ids = Array.isArray(value.value) ? value.value : [];
@@ -247,9 +247,9 @@ export function IdentityValue({
         <Select
           label={t('databaseAutomation.operator')}
           value={value.operation || 'replace'}
-          options={['replace', 'add', 'remove'].map((id) => ({
+          options={(['replace', 'add', 'remove'] as const).map((id) => ({
             id,
-            name: t(`databaseAutomation.kinds.${id}`, { defaultValue: id }),
+            name: t(id === 'add' ? 'databaseAutomation.addToList' : `databaseAutomation.kinds.${id}`),
           }))}
           change={([op]) => change({ ...value, operation: op as PropertyValue['operation'] })}
         />
@@ -886,7 +886,7 @@ export function WorkflowFields({
       <TextFields
         multiline
         allowRich={action.type.endsWith('email')}
-        label={t('databaseAutomation.message')}
+        label={t('databaseAutomation.outboundMessage')}
         value={action.message}
         fields={fields}
         previous={previous}

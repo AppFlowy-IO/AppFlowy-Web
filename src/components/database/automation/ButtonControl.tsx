@@ -281,7 +281,14 @@ export function ButtonControl({
               disabled={busy || !!pending.current || !options[c.kind]?.length}
             >
               <Select
-                label={t('databaseAutomation.buttonConnection', { step: c.action_index + 1, provider: c.kind })}
+                label={
+                  c.kind === 'webhook'
+                    ? t('databaseAutomation.step', { n: c.action_index + 1 }) + ' · ' + t('databaseAutomation.endpoint')
+                    : t('databaseAutomation.buttonConnection', {
+                        step: c.action_index + 1,
+                        provider: c.kind === 'slack' ? 'Slack' : 'Gmail',
+                      })
+                }
                 options={options[c.kind] || []}
                 value={selected[c.action_index] || ''}
                 change={([id]) => {

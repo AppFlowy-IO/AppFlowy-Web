@@ -74,9 +74,7 @@ test('the Button property creates, binds and edits its default after the menu cl
   });
   await property.click();
   await expect(field('Default automation')).toHaveValue(saved!.id);
-  await expect(
-    field('After this automation succeeds').getByRole('option', { name: 'Row created by a step' })
-  ).toHaveCount(0);
+  await expect(field('After this automation succeeds').getByRole('option', { name: /^Row created by/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit automation' }).click();
   await expect(field('Name')).toHaveValue('Request review');
   await field('Name').fill('Send final review');

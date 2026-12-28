@@ -190,7 +190,7 @@ async function save(page: Page) {
 
 async function send(page: Page, body: string, caption: string, subject?: string) {
   if (subject) await field(page, 'Subject').fill(subject);
-  await field(page, 'Notification message').fill(body);
+  await field(page, 'Message').fill(body);
   await cue(page, caption);
   await save(page);
 }
@@ -688,7 +688,7 @@ async function addAction(page: Page, type: string) {
 async function postRowName(page: Page, prefix: string) {
   await addAction(page, 'slack');
   await pickSlack(page);
-  await field(page, 'Notification message').fill(prefix);
+  await field(page, 'Message').fill(prefix);
   await button(page, 'Use a template').last().click();
   await button(page, 'Add a part').last().click();
   await field(page, 'Value source').selectOption('field');
@@ -719,7 +719,7 @@ When('I set up a closing date, publication webhook and internal Slack message', 
   await addAction(page, 'webhook_properties');
   await selectEndpoint(page);
   await field(page, 'Webhook properties').selectOption(columns['Final copy']);
-  await field(page, 'Notification message').fill('Publish');
+  await field(page, 'Message').fill('Publish');
   await cue(page, 'Publish only the approved Final copy through the webhook.');
   await postRowName(page, 'Closed: ');
   await cue(page, 'Include the private deal name in the internal Slack message.');
@@ -839,7 +839,7 @@ When('I configure an urgent intake rule to assign, email and post to Slack', asy
   await button(page, 'Use a template').nth(1).click();
   await field(page, 'Value source').selectOption('field');
   await field(page, 'Value').selectOption(state.title);
-  await field(page, 'Notification message').fill('Assigned through the public form');
+  await field(page, 'Message').fill('Assigned through the public form');
   await cue(page, 'Assign Avery, then email the new assignee with the request as the subject.');
   await postRowName(page, 'New request: ');
   await cue(page, 'Post the request name to the triage channel as the final action.');

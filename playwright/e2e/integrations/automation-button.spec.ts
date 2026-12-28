@@ -60,7 +60,7 @@ test('run a real Button cell using the clicker’s account and replay an interru
 
   await expect(connect).toBeEnabled();
   await expect(dialog.getByRole('button', { name: 'Connect Slack' })).toHaveCount(0);
-  await dialog.getByLabel('Step 3 · gmail account').selectOption('my-account');
+  await dialog.getByLabel(/3 · Gmail account$/).selectOption('my-account');
   await expect(dialog.getByRole('button', { name: 'Set up for this row' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Run now' }).click();
   await expect(connect).toBeDisabled();
@@ -612,7 +612,7 @@ for (const scenario of ['phone prefix', 'blog contributor', 'review assignment',
       await field('Action').selectOption('slack');
       await field('Slack connection').selectOption('team');
       await field('Slack channel').selectOption({ label: 'new-tasks' });
-      await field('Notification message').fill('A new task is ready for triage.');
+      await field('Message').fill('A new task is ready for triage.');
       effect = { type: 'slack', connection_id: 'team', channel_id: 'C42', message: 'A new task is ready for triage.' };
     } else {
       await field('Action').selectOption('set_property');
@@ -807,7 +807,7 @@ test('pending relation and webhook edits cannot submit an empty or previous valu
   await field('Name').fill('Change destination');
   await field('Action').selectOption('webhook');
   await field('Webhook endpoint').selectOption('a');
-  await field('Notification message').fill('New task');
+  await field('Message').fill('New task');
   await expect(save).toBeEnabled();
   await click('Register endpoint');
   await field('Name').nth(1).fill(replacement.name);
