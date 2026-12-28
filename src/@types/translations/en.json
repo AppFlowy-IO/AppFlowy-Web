@@ -243,6 +243,7 @@
     "property": "Property",
     "chooseProperty": "Choose a property",
     "chooseOption": "Choose an option",
+    "propertyTypeChanged": "The type of “{{name}}” has changed. Choose again.",
     "option": "Option",
     "watchFields": "Watched properties (leave empty for all)",
     "notifyActor": "Notify the person who made the change",

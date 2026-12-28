@@ -6,6 +6,7 @@ import { FieldType, useDatabaseFields } from '@/application/database-yjs';
 import {
   createDetachedFilter,
   DetachedFilterStoreContext,
+  isDetachedFilterCurrent,
   parseDetachedFilter,
   updateDetachedFilters,
 } from '@/application/database-yjs/dispatch/detached-filters';
@@ -19,6 +20,7 @@ import {
   singleSelectFilterConditions,
   textFilterConditions,
 } from '@/components/database/components/filters/filter-conditions';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -52,19 +54,20 @@ function targetOperators(type: FieldType) {
 
 function TargetCondition({ node, field, change }: { node: Condition; field: Field; change: (c: Condition) => void }) {
   const { t } = useTranslation();
+  const stale = Number(node.ty) !== field.type;
   const op = Number(node.condition);
   const options = targetOperators(field.type)?.(t) || [];
   const select = field.type === FieldType.SingleSelect || field.type === FieldType.MultiSelect;
   const noValue =
-    field.type === FieldType.Checkbox || field.type === FieldType.Checklist || (select ? op >= 4 : op >= 6);
+    stale || field.type === FieldType.Checkbox || field.type === FieldType.Checklist || (select ? op >= 4 : op >= 6);
 
   return (
     <>
       <Select
         label={field.name}
-        value={String(op)}
+        value={stale ? '' : String(op)}
         options={options.map((o) => ({ id: String(o.value), name: o.text }))}
-        change={([selected]) => change({ ...node, condition: Number(selected), content: '' })}
+        change={([selected]) => change({ ...node, ty: field.type, condition: Number(selected), content: '' })}
       />
       {!noValue &&
         (select ? (
@@ -104,14 +107,17 @@ function SourceCondition({
   const schema = useDatabaseFields();
   const [open, setOpen] = useState<string>();
   const { t } = useTranslation();
-  const parsed = schema && parseDetachedFilter(node, schema);
+  const stale = !!schema && !isDetachedFilterCurrent(node, schema);
+  // The operator and the value of the old type mean nothing for the new one.
+  const shown = stale ? createDetachedFilter(String(node.field_id), schema, String(node.id)) : node;
+  const parsed = schema && shown && parseDetachedFilter(shown, schema);
 
-  if (!schema || !parsed) return <span>{t('databaseAutomation.unavailableCondition')}</span>;
+  if (!schema || !shown || !parsed) return <span>{t('databaseAutomation.unavailableCondition')}</span>;
   return (
     <DetachedFilterStoreContext.Provider
       value={{
         addFilter: () => undefined,
-        updateFilter: (params) => change(updateDetachedFilters([node], schema, params)[0]),
+        updateFilter: (params) => change(updateDetachedFilters([shown], schema, params)[0]),
         removeFilter: remove,
       }}
     >
@@ -161,12 +167,18 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
         const remove = () => change(conditions.filter((_, n) => n !== i));
         const group = object(node) && Array.isArray(node.children) && [0, 1].includes(Number(node.filter_type));
         const field = object(node) && fields.find((f) => f.id === node.field_id);
+        const stale = object(node) && field && field.type !== Number(node.ty);
 
         return (
           <fieldset
             key={object(node) && typeof node.id === 'string' ? node.id : i}
             className='flex flex-col gap-2 rounded-300 border border-border-primary p-2'
           >
+            {stale && (
+              <p tabIndex={-1} aria-invalid className='text-xs text-text-error'>
+                {t('databaseAutomation.propertyTypeChanged', { name: field.name, ...RAW_INTERPOLATION })}
+              </p>
+            )}
             {group && object(node) ? (
               <>
                 <Select

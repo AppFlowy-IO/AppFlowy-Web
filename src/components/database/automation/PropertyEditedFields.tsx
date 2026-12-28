@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { RuleTrigger } from '@/application/services/js-services/http/automation-api';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Input } from '@/components/ui/input';
 
 import { RuleField } from './model';
@@ -20,15 +21,22 @@ export function PropertyEditedFields({
   change: (trigger: RuleTrigger) => void;
 }) {
   const { t } = useTranslation();
-  const operators = propertyOperators(trigger.ty, t);
-  const operand = propertyOperand(trigger.ty, trigger.condition);
+  const property = fields.find((f) => f.id === trigger.field_id);
+  // The comparison of an old type means nothing for the new one. Choosing the property again starts a new comparison.
+  const stale = !!property && property.type !== trigger.ty;
+  const ty = stale ? undefined : trigger.ty;
+  const operators = propertyOperators(ty, t);
+  const operand = propertyOperand(ty, trigger.condition);
   const content = trigger.content ?? '';
 
   return (
     <>
       <Select
         label={t('databaseAutomation.property')}
-        value={trigger.field_id || ''}
+        value={(!stale && trigger.field_id) || ''}
+        error={
+          stale ? t('databaseAutomation.propertyTypeChanged', { name: property.name, ...RAW_INTERPOLATION }) : undefined
+        }
         options={fields.filter((f) => supportsPropertyEvent(f.type))}
         change={([id]) => {
           const field = fields.find((f) => f.id === id);

@@ -4,7 +4,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DatabaseContext, type DatabaseContextState, FieldType } from '@/application/database-yjs';
 import { databaseDoc } from '@/application/database-yjs/__tests__/database-documents';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
-import { type DatabaseRule, ruleApi } from '@/application/services/js-services/http/automation-api';
+import {
+  type DatabaseRule,
+  type RuleAction,
+  ruleApi,
+  type RuleTrigger,
+} from '@/application/services/js-services/http/automation-api';
 import { AFConfigContext } from '@/components/main/app.hooks';
 
 import { RuleForm } from '../AutomationEditor';
@@ -15,7 +20,7 @@ jest.mock('react-i18next', () => ({
 }));
 jest.mock('@/application/services/js-services/http/automation-api', () => ({
   ...jest.requireActual('@/application/services/js-services/http/automation-api'),
-  ruleApi: { patch: jest.fn() },
+  ruleApi: { patch: jest.fn(), databases: jest.fn(), fields: jest.fn() },
 }));
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => {
   const people = { users: [], fetchUsers: async () => undefined };
@@ -57,6 +62,20 @@ const rule: DatabaseRule = {
   conditions: [],
   timezone: 'UTC',
 };
+const condition = (field_id: string, ty: FieldType, condition: number, content: string) => ({
+  id: 'condition',
+  filter_type: 2,
+  field_id,
+  ty,
+  condition,
+  content,
+});
+const editRows = (...conditions: unknown[]): RuleAction => ({
+  type: 'edit_row',
+  database_id: 'd',
+  row: { type: 'matching', conditions },
+  properties: [{ field_id: 'notes', value: { kind: 'text', value: 'Checked' } }],
+});
 
 function form(base: Partial<DatabaseRule> = {}, context: Partial<DatabaseContextState> = {}) {
   return render(
@@ -94,6 +113,7 @@ const button = (key: string) => screen.getByRole<HTMLButtonElement>('button', { 
 const open = (section: string) =>
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^databaseAutomation\\.${section}`) }));
 const choose = (element: HTMLElement, value: string) => fireEvent.change(element, { target: { value } });
+const typeChanged = () => screen.queryByText('databaseAutomation.propertyTypeChanged');
 
 /** Presses Save, and returns what the server is asked to change. */
 async function save() {
@@ -103,8 +123,29 @@ async function save() {
   return api.patch.mock.calls[0][4];
 }
 
+/** Follows the link that says why Save is off, which must lead to the field. */
+async function follow(link: string, field: () => Element | null) {
+  expect(button('save').disabled).toBe(true);
+  button(link).focus();
+  fireEvent.click(button(link));
+  await waitFor(() => expect(document.activeElement).toBe(field()));
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  api.databases.mockResolvedValue({
+    databases: [{ database_id: 'd', views: [{ view_id: 'view', name: 'Tasks', layout: 1 }] }],
+    has_more: false,
+  });
+  // The server lists every property of the database.
+  api.fields.mockResolvedValue(
+    Object.values(properties).map(({ id, name, ty }) => ({
+      id,
+      name,
+      field_type_id: ty,
+      ...(id === 'status' && { type_option: { content: options } }),
+    }))
+  );
 });
 
 test('the value of a condition can be chosen where the database itself is read-only', async () => {
@@ -117,4 +158,70 @@ test('the value of a condition can be chosen where the database itself is read-o
   expect((await save()).conditions).toEqual([
     expect.objectContaining({ field_id: 'status', ty: FieldType.SingleSelect, content: 'done' }),
   ]);
+});
+
+test('a condition made for an earlier type of its property says so, stops the save and is set again', async () => {
+  const outdated = condition('status', FieldType.RichText, 0, 'Done');
+
+  form({ enabled: false, disabled_reason: 'definition_invalid', conditions: [outdated] });
+  // Somebody who changes nothing, or only the name, is asked nothing.
+  choose(label('name'), 'Renamed');
+  expect(button('save').disabled).toBe(false);
+  fireEvent.click(label('enabled'));
+  // The focus is on the text or on the condition around it.
+  await follow('checkTrigger', () => typeChanged()?.closest(':focus') ?? null);
+  fireEvent.click(screen.getByTestId('database-filter-condition'));
+  fireEvent.click(await screen.findByText('Done'));
+  expect(typeChanged()).toBeNull();
+  expect(await save()).toEqual({
+    name: 'Renamed',
+    enabled: true,
+    conditions: [{ ...outdated, ty: FieldType.SingleSelect, condition: 0, content: 'done' }],
+  });
+});
+
+test('a condition of matching rows that was made for an earlier type is set again', async () => {
+  const outdated = condition('status', FieldType.RichText, 0, 'Done');
+
+  form({ enabled: false, actions: [editRows(outdated)] });
+  const operator = await screen.findByLabelText<HTMLSelectElement>('Status');
+
+  expect(operator.value).toBe('');
+  fireEvent.click(label('enabled'));
+  await follow('checkAction', typeChanged);
+  choose(operator, '4');
+  expect(typeChanged()).toBeNull();
+  expect(await save()).toEqual({
+    enabled: true,
+    actions: [editRows({ ...outdated, ty: FieldType.SingleSelect, condition: 4, content: '' })],
+  });
+});
+
+const trigger = (...triggers: RuleTrigger[]): RuleTrigger => ({ type: 'row_events', match: 'any', triggers });
+
+test('a property whose type has changed counts as not chosen in "Property edited"', async () => {
+  const edited = { type: 'property_edited', field_id: 'status', ty: FieldType.RichText, condition: 0, content: 'Done' };
+
+  form({ trigger: trigger(edited) });
+  open('trigger');
+  expect(label('property').value).toBe('');
+  expect(typeChanged()).not.toBeNull();
+  expect(screen.queryByLabelText('databaseAutomation.operator')).toBeNull();
+  expect(screen.queryByLabelText('databaseAutomation.value')).toBeNull();
+  choose(label('property'), 'status');
+  expect(label('property').value).toBe('status');
+  expect(typeChanged()).toBeNull();
+  choose(label('operator'), '4');
+  expect(await save()).toEqual({
+    trigger: trigger({ ...edited, ty: FieldType.SingleSelect, condition: 4, content: '' }),
+  });
+});
+
+test('a property that was deleted keeps its saved comparison in "Property edited"', () => {
+  form({
+    trigger: trigger({ type: 'property_edited', field_id: 'gone', ty: FieldType.RichText, condition: 0, content: 'x' }),
+  });
+  open('trigger');
+  expect(label('operator').value).toBe('0');
+  expect(label('value').value).toBe('x');
 });

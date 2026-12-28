@@ -882,7 +882,7 @@ export function RuleForm({
                 summary={String(draft.conditions.length)}
                 open={editingConditions}
                 toggle={() => setEditingConditions((open) => !open)}
-                invalid={includesDeletion(draft.trigger) && !!draft.conditions.length}
+                invalid={issue === 'conditions' || (includesDeletion(draft.trigger) && !!draft.conditions.length)}
               >
                 <div className='flex flex-wrap items-center gap-2'>
                   {!buttonScope && !includesDeletion(draft.trigger) && (
@@ -1013,12 +1013,13 @@ export function RuleForm({
               const form = event.currentTarget.form;
 
               if (typeof issue === 'number') setExpanded(stepKeys[issue]);
+              else if (issue === 'conditions') setEditingConditions(true);
               else setShowTrigger(true);
               requestAnimationFrame(() => {
                 const panel =
                   typeof issue === 'number'
                     ? form?.querySelectorAll('[data-action-key]')[issue]
-                    : form?.querySelector('section');
+                    : form?.querySelectorAll('section')[issue === 'conditions' ? 1 : 0];
 
                 const control =
                   panel?.querySelector<HTMLElement>(
@@ -1032,7 +1033,7 @@ export function RuleForm({
           >
             {issue === 'timezone'
               ? t('databaseAutomation.invalidTimezone')
-              : triggerIssue
+              : triggerIssue || issue === 'conditions'
               ? t('databaseAutomation.checkTrigger')
               : t(
                   pendingIndex >= 0

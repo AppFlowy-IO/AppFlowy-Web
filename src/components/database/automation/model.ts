@@ -621,6 +621,16 @@ export function firstRuleIssue(
     (rule.trigger.view_id || rule.conditions.length || rule.actions.some((a) => a.type === 'set_property'))
   )
     return 'trigger';
+  // The server refuses a condition that was made for an earlier type of its property.
+  const outdated = (node: unknown): boolean => {
+    const { children, field_id, ty } = (node ?? {}) as Record<string, unknown>;
+
+    return Array.isArray(children)
+      ? children.some(outdated)
+      : fields.some((f) => f.id === field_id && f.type !== Number(ty));
+  };
+
+  if (rule.conditions.some(outdated)) return 'conditions';
 
   const validAction = (a: RuleAction, index: number) => {
     const previous = rule.actions.slice(0, index);
@@ -675,6 +685,7 @@ export function firstRuleIssue(
       return false;
     if (a.row?.type === 'trigger' && (!hasSourceRow(rule.trigger, calendarHasRow) || a.database_id !== sourceDatabase))
       return false;
+    if (a.row?.type === 'matching' && a.database_id === sourceDatabase && a.row.conditions.some(outdated)) return false;
     const text = (v?: AutomationText, rich = true) =>
       knownText(v, rich) && (typeof v === 'string' ? !!v.trim() : !!v?.parts.length && parts(v.parts));
 
