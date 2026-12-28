@@ -120,6 +120,19 @@ it('keeps active results fresh after a row edit and an in-place option rename', 
   await waitFor(() => expect(result.current).toHaveLength(1));
 });
 
+it('finds an amount that is typed with an ordinary space', async () => {
+  const { result, rerender, docs } = fixture();
+  const row = docs['0'].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row)!;
+
+  act(() => {
+    row.get(YjsDatabaseKey.cells).get('title')!.set(YjsDatabaseKey.data, 'NOK\u00a02,500.00');
+  });
+  rerender({ query: 'nok 2,5' });
+  await waitFor(() => expect(result.current).toHaveLength(1));
+  rerender({ query: 'nok 3' });
+  expect(result.current).toHaveLength(0);
+});
+
 it('refreshes member labels when the shared member snapshot changes', () => {
   const { result, rerender, fields, docs } = fixture();
 

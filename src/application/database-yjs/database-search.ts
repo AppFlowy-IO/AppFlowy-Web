@@ -19,6 +19,7 @@ import {
   YjsDatabaseKey,
 } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
+import { withOrdinarySpaces } from '@/utils/normalize-text';
 
 /**
  * Row search of a database view (WP09 §1.2, WAVES §4.1 item 10). Desktop keeps
@@ -37,11 +38,13 @@ export const SEARCH_RULES = {
 } as const;
 
 /**
- * The query as it is compared: trimmed and lower-cased with `toLocaleLowerCase`
- * (no diacritic folding). `''` means no search.
+ * The query as it is compared: with ordinary spaces, trimmed and lower-cased with
+ * `toLocaleLowerCase` (no diacritic folding). `''` means no search.
  */
 export function normalizeSearchQuery(query?: string | null): string {
-  return (query ?? '').trim().toLocaleLowerCase();
+  return withOrdinarySpaces(query ?? '')
+    .trim()
+    .toLocaleLowerCase();
 }
 
 /**
@@ -234,7 +237,9 @@ export function rowMatchesSearch(
   if (!snapshot) return false;
 
   return searchableFields.some((searchable) =>
-    getSearchCellText(rowId, snapshot, searchable, options).toLocaleLowerCase().includes(normalizedQuery)
+    withOrdinarySpaces(getSearchCellText(rowId, snapshot, searchable, options))
+      .toLocaleLowerCase()
+      .includes(normalizedQuery)
   );
 }
 

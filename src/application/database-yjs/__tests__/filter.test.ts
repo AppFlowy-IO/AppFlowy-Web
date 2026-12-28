@@ -275,6 +275,17 @@ describe('number filter tests', () => {
     expect(numberFilterCheck('', '   ', condition)).toBe(true);
   });
 
+  it.each([
+    ['5', '5 ', true],
+    ['5', '+5', true],
+    ['2500', '2,500', true],
+    ['5', '0x5', false],
+    ['$5', '5', false],
+    ['1e+300', '1e300', true],
+  ])('compares the number %j with the filter value %j', (data, content, expected) => {
+    expect(numberFilterCheck(data, content, NumberFilterCondition.Equal)).toBe(expected);
+  });
+
   it('handles NaN values', () => {
     expect(numberFilterCheck('NaN', '5', NumberFilterCondition.Equal)).toBe(false);
     expect(numberFilterCheck('NaN', '5', NumberFilterCondition.NumberIsNotEmpty)).toBe(true);

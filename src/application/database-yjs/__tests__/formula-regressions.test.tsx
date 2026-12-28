@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 
 import { APP_EVENTS } from '@/application/constants';
 import { calculateFieldValue } from '@/application/database-yjs/calculation';
+import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import type { FormulaCell } from '@/application/database-yjs/cell.type';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import {
@@ -22,6 +23,8 @@ import {
   CheckboxFilterCondition,
   DateFilterCondition,
   NumberFilterCondition,
+  NumberFormat,
+  parseSelectOptionTypeOptions,
   TextFilterCondition,
 } from '@/application/database-yjs/fields';
 import { parseFormulaTypeOption } from '@/application/database-yjs/fields/formula';
@@ -305,6 +308,36 @@ describe('formula conversion preserves viewer date formats', () => {
     });
     expect(f.row.get(YjsDatabaseKey.cells).get('formula').get(YjsDatabaseKey.data)).toBe(expected);
     if (loadRow) expect(f.context.ensureRow).toHaveBeenCalledWith(f.rowId);
+  });
+
+  it.each([
+    ['1234.5', ['$1,234.50']],
+    ['"Red, Blue"', ['Red', 'Blue']],
+  ])('makes the options of %s: %j', async (expression, expected) => {
+    const f = fixture(expression);
+    const typeOptions = f.fields.get('formula').get(YjsDatabaseKey.type_option);
+
+    typeOptions.get(String(FieldType.Formula)).set(YjsDatabaseKey.format, NumberFormat.USD);
+    const { result } = renderHook(useSwitchPropertyType, { wrapper: f.wrapper });
+
+    await act(async () => result.current('formula', FieldType.MultiSelect));
+    const { options } = parseSelectOptionTypeOptions(f.fields.get('formula'));
+    const cell = parseYDatabaseCellToCell(f.row.get(YjsDatabaseKey.cells).get('formula'), f.fields.get('formula'));
+
+    expect(options.map(({ name }) => name)).toEqual(expected);
+    expect(cell.data).toBe(options.map(({ id }) => id).join(','));
+
+    await act(async () => result.current('formula', FieldType.RichText));
+    await act(async () => result.current('formula', FieldType.MultiSelect));
+    expect(parseSelectOptionTypeOptions(f.fields.get('formula')).options).toEqual(options);
+  });
+
+  it('keeps the number of a formula without its rounding noise', async () => {
+    const f = fixture('0.1 + 0.2');
+    const { result } = renderHook(useSwitchPropertyType, { wrapper: f.wrapper });
+
+    await act(async () => result.current('formula', FieldType.Number));
+    expect(f.row.get(YjsDatabaseKey.cells).get('formula').get(YjsDatabaseKey.data)).toBe('0.3');
   });
 
   it('uses the display defaults when no viewer is available', async () => {

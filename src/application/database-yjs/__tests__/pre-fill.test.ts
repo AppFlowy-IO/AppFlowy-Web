@@ -42,6 +42,14 @@ describe('pre-fill cell tests', () => {
     expect(numberFilterFillData('10', NumberFilterCondition.Equal)).toBe('10');
   });
 
+  it.each([
+    [NumberFilterCondition.GreaterThan, '0.57', '1.57'],
+    [NumberFilterCondition.GreaterThan, '5 ', '6'],
+    [NumberFilterCondition.LessThan, '0.07', '-0.93'],
+  ])('pre-fills number field based on condition %i with %j', (condition, content, expected) => {
+    expect(numberFilterFillData(content, condition)).toBe(expected);
+  });
+
   it('pre-fills checkbox based on IsChecked filter', () => {
     expect(checkboxFilterFillData(CheckboxFilterCondition.IsChecked)).toBe('Yes');
   });
@@ -74,7 +82,7 @@ describe('pre-fill cell tests', () => {
     const numberField = createField('number-field', FieldType.Number);
 
     expect(filterFillData(textFilter, textField)).toBe('Alpha');
-    expect(filterFillData(numberFilter, numberField)).toBe(6);
+    expect(filterFillData(numberFilter, numberField)).toBe('6');
   });
 
   it('handles no active filter', () => {

@@ -5,6 +5,7 @@ import {
   normalizeSearchQuery,
   rowMatchesSearch,
   SEARCH_RULES,
+  type SearchableField,
   searchRows,
 } from '@/application/database-yjs/database-search';
 import { FieldType, FieldVisibility } from '@/application/database-yjs/database.type';
@@ -157,6 +158,23 @@ describe('database search (layouts/search.json)', () => {
     expect(normalizeSearchQuery('  ACME  ')).toBe('acme');
     expect(normalizeSearchQuery(undefined)).toBe('');
     expect(normalizeSearchQuery('   ')).toBe('');
+  });
+
+  it('finds an amount in a rollup that is typed with an ordinary space', () => {
+    const total: SearchableField = {
+      id: 'total',
+      type: FieldType.Rollup,
+      field: createField('total', FieldType.Rollup),
+      primary: false,
+    };
+    const matches = (query: string) =>
+      rowMatchesSearch('r1', db.rowDocs.r1, [total], normalizeSearchQuery(query), {
+        getRollupCellValue: () => ({ value: 'NOK\u00a048,500.00' }),
+      });
+
+    expect(matches('nok 48,500')).toBe(true);
+    expect(matches('NOK\u00a048,500')).toBe(true);
+    expect(matches('nok 49')).toBe(false);
   });
 
   it('does not match a row whose data is not read yet, and matches everything without a query', () => {

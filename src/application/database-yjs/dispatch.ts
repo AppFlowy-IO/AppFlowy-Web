@@ -13,7 +13,7 @@ import {
 } from '@/application/database-yjs/board-initialization';
 import { CalendarLayoutUpdate, canEditCalendarEvents, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
-import { normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
+import { getStoredCellFieldType, normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import type { ChartExtendedSettingsUpdate } from '@/application/database-yjs/chart-extended-settings';
 import { applyChartLayoutUpdate, CHART_LAYOUT_SETTINGS_KEY, type ChartLayoutSetting } from '@/application/database-yjs/chart.type';
@@ -76,6 +76,7 @@ import {
   readFormulaSchema,
   ReadFieldValueContext,
 } from '@/application/database-yjs/fields';
+import { formatNumberPlain } from '@/application/database-yjs/fields/formula';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
@@ -3256,9 +3257,12 @@ function getFieldSwitchDatabaseRow(rowDoc?: YDoc): YDatabaseRow | undefined {
   return rowDoc?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 }
 
+function getFieldSwitchCell(rowDoc: YDoc, fieldId: FieldId): YDatabaseCell | undefined {
+  return getFieldSwitchDatabaseRow(rowDoc)?.get(YjsDatabaseKey.cells)?.get(fieldId);
+}
+
 function getFieldSwitchCellData(rowDoc: YDoc, fieldId: FieldId, field: YDatabaseField): unknown {
-  const row = getFieldSwitchDatabaseRow(rowDoc);
-  const cell = row?.get(YjsDatabaseKey.cells)?.get(fieldId);
+  const cell = getFieldSwitchCell(rowDoc, fieldId);
 
   return cell ? parseYDatabaseCellToCell(cell, field).data : undefined;
 }
@@ -3315,7 +3319,7 @@ function materializeFormulaResult(
 
   if (targetType === FieldType.Number && result.rawNumeric !== undefined) {
     cell.set(YjsDatabaseKey.field_type, FieldType.Number);
-    cell.set(YjsDatabaseKey.data, String(result.rawNumeric));
+    cell.set(YjsDatabaseKey.data, formatNumberPlain(result.rawNumeric));
     return;
   }
 
@@ -3604,13 +3608,21 @@ export function useSwitchPropertyType() {
                           const rowDoc = resolvedRowMap[rowId];
 
                           if (!rowDoc) return;
-                          const data =
+                          const result = formulaResults.get(rowId);
+                          const cell = getFieldSwitchCell(rowDoc, fieldId);
+                          const [data, isAmount] =
                             oldFieldType === FieldType.Formula
-                              ? formulaResults.get(rowId)?.text
-                              : getFieldSwitchCellData(rowDoc, fieldId, field);
+                              ? [result?.text, result?.rawNumeric !== undefined]
+                              : [
+                                  getFieldSwitchCellData(rowDoc, fieldId, field),
+                                  cell && getStoredCellFieldType(cell) === FieldType.Number,
+                                ];
 
                           if (typeof data !== 'string') return;
-                          data.split(',').forEach((item) => {
+                          // The comma of $1,234.50 does not separate two options.
+                          const items = isAmount || names.has(data.trim()) ? [data] : data.split(',');
+
+                          items.forEach((item) => {
                             const name = item.trim();
 
                             if (!name || names.has(name)) return;

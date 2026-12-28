@@ -36,6 +36,7 @@ import { CommittedRowActivationError, createCloudRow } from '@/application/datab
 import { FieldType, isAttributionFieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { useEffectiveViewFilters } from '@/application/database-yjs/effective-conditions';
 import { createCheckboxCell } from '@/application/database-yjs/fields/checkbox/utils';
+import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
 import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { createSelectOptionCell } from '@/application/database-yjs/fields/select-option/utils';
 import { CellWriteIntent, checkExistingCellWrite } from '@/application/database-yjs/fields/text/rich-text-guard';
@@ -289,7 +290,8 @@ export function useMoveCardDispatch() {
                     ?.toArray()
                     .find((candidate) => candidate.get(YjsDatabaseKey.field_id) === fieldId);
                   const policy = createNumberGroupingPolicy(group?.get(YjsDatabaseKey.content));
-                  const currentGroupId = policy.groupIdForCell(getNumberGroupingCellData(cell)) ?? fieldId;
+                  const { format } = parseNumberTypeOptions(field);
+                  const currentGroupId = policy.groupIdForCell(getNumberGroupingCellData(cell, format)) ?? fieldId;
 
                   // Reordering within a numeric bucket must preserve its actual
                   // value, including values away from the bucket's lower bound.

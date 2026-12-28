@@ -33,6 +33,7 @@ import { TemplateRelationFilter } from '@/components/database/components/templat
 import { FilterSearchInput } from '@/components/database/components/filters/filter-menu/FilterSearchInput';
 import { SelectOptionList } from '@/components/database/components/filters/filter-menu/SelectOptionList';
 import { useDebouncedFilterInput } from '@/components/database/components/filters/hooks/useDebouncedFilterInput';
+import { NUMBER_INPUT_PATTERN } from '@/components/database/components/filters/value-controls/filter-value';
 import { PersonFilterMoreHint } from '@/components/database/components/filters/value-controls/PersonFilterList';
 import { usePersonFilterOptions } from '@/components/database/components/filters/value-controls/usePersonFilterOptions';
 import { useRelativeDateFilterWrites } from '@/components/database/components/filters/hooks/useRelativeDateFilterWrites';
@@ -495,9 +496,12 @@ function NumberValueInput({ filter, disabled }: { filter: NumberFilter; disabled
 
   const handleChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
-      updateValue(e.target.value);
+      const typed = e.target.value;
+
+      // An older version could save any text. It can be edited until it is a number.
+      if (NUMBER_INPUT_PATTERN.test(typed) || !NUMBER_INPUT_PATTERN.test(value)) updateValue(typed);
     },
-    [updateValue]
+    [updateValue, value]
   );
 
   if (!showInput) return <EmptyValueSlot />;

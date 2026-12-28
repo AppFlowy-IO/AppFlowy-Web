@@ -11,7 +11,9 @@ const mockIconClick = jest.fn();
 const mockCheckboxClick = jest.fn();
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { percent?: number }) => [key, options?.percent].join(' ').trim(),
+  }),
 }));
 
 jest.mock('@/components/database/fullcalendar/event/components/EventIconButton', () => ({
@@ -39,8 +41,17 @@ jest.mock('@/components/ui/tooltip', () => ({
     </div>
   ),
   TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  TooltipContent: ({ collisionPadding }: { collisionPadding: { left: number } }) => (
-    <output data-testid='tooltip-left-padding'>{collisionPadding.left}</output>
+  TooltipContent: ({
+    collisionPadding,
+    children,
+  }: {
+    collisionPadding: { left: number };
+    children: React.ReactNode;
+  }) => (
+    <>
+      <output data-testid='tooltip-left-padding'>{collisionPadding.left}</output>
+      {children}
+    </>
   ),
 }));
 
@@ -141,6 +152,12 @@ test('a hover card reads the resized table boundary only when opened', () => {
   rerender(bar);
   expect(screen.getByTestId('tooltip-left-padding').textContent).toBe('676');
   bounds.mockRestore();
+});
+
+test('the hover card has the progress in whole percent', () => {
+  setup({ progress: 0.07 * 100 });
+  fireEvent.mouseEnter(screen.getByTestId('tooltip'));
+  expect(screen.getByTestId('timeline-bar-hover-card').lastChild?.textContent).toBe('timeline.popup.progress 7');
 });
 
 test('property chips use the desktop list card cell style map', () => {

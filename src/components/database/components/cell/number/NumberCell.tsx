@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { NumberFormat } from '@/application/database-yjs';
 import { CellProps, NumberCell as NumberCellType } from '@/application/database-yjs/cell.type';
 import EnhancedBigStats from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import { YjsDatabaseKey } from '@/application/types';
 import { useCameBackOpen, useFieldTypeOption } from '@/components/database/components/cell/Cell.hooks';
 import NumberCellEditing from '@/components/database/components/cell/number/NumberCellEditing';
@@ -58,7 +59,8 @@ export function NumberCell({
           ref={focusToEnd}
           fieldId={fieldId}
           rowId={rowId}
-          defaultValue={cell?.data ?? ''}
+          format={format}
+          defaultValue={cell ? parseNumberInput(cell.data, format) ?? cell.data : ''}
           onExit={() => {
             setEditing?.(false);
           }}

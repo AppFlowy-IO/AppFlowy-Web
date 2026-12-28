@@ -114,7 +114,10 @@ function storedCell(cell: YDatabaseCell, field: YDatabaseField): unknown {
   }
 
   const stored = toJson(cell) as Record<string, unknown>;
-  const { data } = parseYDatabaseCommonCellToCell(cell, targetType);
+  const { data } =
+    targetType === FieldType.Number
+      ? parseYDatabaseCellToCell(cell, field)
+      : parseYDatabaseCommonCellToCell(cell, targetType);
 
   // Notes of the app about the tags in `data`.
   delete stored._ms_base;
