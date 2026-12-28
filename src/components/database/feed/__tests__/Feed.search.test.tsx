@@ -25,6 +25,7 @@ import {
   DatabaseSearchProvider,
   useDatabaseSearch,
 } from '@/components/database/components/conditions/DatabaseSearchContext';
+import { WidgetContext, WidgetContextValue } from '@/components/database/dashboard/WidgetContext';
 import { getImageUrl } from '@/utils/authenticated-image';
 
 import { Feed } from '../Feed';
@@ -79,7 +80,7 @@ function Search() {
   );
 }
 
-function fixture(count: number, showCreatedBy = false) {
+function fixture(count: number, showCreatedBy = false, holdView?: WidgetContextValue['holdView']) {
   const databaseDoc = new Y.Doc() as YDoc;
   const database = new Y.Map() as YDatabase;
   const fields = new Y.Map() as YDatabaseFields;
@@ -152,7 +153,9 @@ function fixture(count: number, showCreatedBy = false) {
     <DatabaseContext.Provider value={context}>
       <DatabaseSearchProvider activeViewId='feed'>
         <Search />
-        <Feed />
+        <WidgetContext.Provider value={holdView ? ({ holdView } as WidgetContextValue) : null}>
+          <Feed />
+        </WidgetContext.Provider>
       </DatabaseSearchProvider>
     </DatabaseContext.Provider>
   );
@@ -275,4 +278,28 @@ describe('new posts arrive while somebody writes a comment in the last card', ()
     await waitFor(() => expect(shown()).toContain('row-19'));
     expect(field('row-19').value).toBe('Unsent');
   });
+});
+
+it('holds the view of its widget from the first unsent comment to the last one', async () => {
+  const release = jest.fn();
+  const holdView = jest.fn(() => release);
+  const type = (id: string) => {
+    fireEvent.click(screen.getByTestId(`feed-add-comment-collapsed-${id}`));
+    fireEvent.change(screen.getByTestId(`feed-add-comment-input-${id}`), { target: { value: 'Unsent' } });
+  };
+
+  const send = (id: string) =>
+    act(async () => {
+      fireEvent.click(screen.getByTestId(`feed-add-comment-submit-${id}`));
+    });
+
+  fixture(3, false, holdView);
+  expect(holdView).not.toHaveBeenCalled();
+  type('row-0');
+  type('row-1');
+  await send('row-0');
+  expect(holdView).toHaveBeenCalledTimes(1);
+  expect(release).not.toHaveBeenCalled();
+  await send('row-1');
+  expect(release).toHaveBeenCalledTimes(1);
 });

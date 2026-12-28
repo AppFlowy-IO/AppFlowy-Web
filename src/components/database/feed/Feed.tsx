@@ -4,6 +4,7 @@ import { useDatabaseContext, useFieldsSelector, usePrimaryFieldId, useReadOnly }
 import type { Row } from '@/application/database-yjs';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import { useDatabaseSearch } from '@/components/database/components/conditions/DatabaseSearchContext';
+import { useHoldWidgetView } from '@/components/database/dashboard/WidgetContext';
 import { cn } from '@/lib/utils';
 
 import { FEED_DESKTOP_INLINE_PADDING, FEED_INITIAL_ROW_LIMIT, FEED_LOAD_MORE_INCREMENT } from './feed.constants';
@@ -127,6 +128,7 @@ function FeedCards({ fields, limit, matchingRows, onLoadMore, primaryFieldId, ro
   const mountedRows = rows.filter(({ id }) => visibleIds.has(id) || draftIds.has(id));
   const remainingCount = matchingRows.length - visibleRows.length;
 
+  useHoldWidgetView(draftIds.size > 0);
   return (
     <>
       {mountedRows.map(({ id }) => (

@@ -56,7 +56,7 @@ interface WidgetSourceProps extends WidgetChromeProps {
   setMenuOpen: (open: boolean) => void;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
-  onRowOpenChange: (isOpen: boolean) => void;
+  holdView: () => () => void;
 }
 
 /**
@@ -87,7 +87,7 @@ const WidgetSource = memo(function WidgetSource({
   setMenuOpen,
   settingsOpen,
   setSettingsOpen,
-  onRowOpenChange,
+  holdView,
   isDragging,
   isEditing,
   canEdit,
@@ -142,7 +142,7 @@ const WidgetSource = memo(function WidgetSource({
       optionsRef,
       settingsToolRef,
       actions,
-      onRowOpenChange,
+      holdView,
     }),
     [
       actions,
@@ -151,6 +151,7 @@ const WidgetSource = memo(function WidgetSource({
       editing,
       getBoxElement,
       headerHeight,
+      holdView,
       isDragging,
       isEditing,
       menuOpen,
@@ -158,7 +159,6 @@ const WidgetSource = memo(function WidgetSource({
       meta.layout,
       meta.name,
       mobileContext,
-      onRowOpenChange,
       searchActive,
       setMenuOpen,
       setSettingsOpen,
@@ -332,7 +332,7 @@ export const DashboardWidget = memo(function DashboardWidget({
   const editing = isEditing && canEdit;
   const selected = useDashboardSelectedWidgetId() === widget.id && editing;
   const { menuOpen, settingsOpen, setMenuOpen, setSettingsOpen } = useWidgetLayers(widget.id, editing);
-  const { shown, setRowOpen } = useShownWidgetView(widget, editing);
+  const { shown, holdView } = useShownWidgetView(widget, editing);
   const { dockAnchors, settingsRequest } = addWidget;
   const widgetId = widget.id;
   // The docked panels (picker, New view panel, Source) open beside this corner.
@@ -434,12 +434,12 @@ export const DashboardWidget = memo(function DashboardWidget({
             canEdit={canEdit}
             cardRef={cardRef}
             databaseId={shown.databaseId}
+            holdView={holdView}
             isDragging={isDragging}
             isEditing={isEditing}
             key={`${shown.databaseId}:${shown.viewId}`}
             menuOpen={menuOpen}
             mobileContext={mobileContext}
-            onRowOpenChange={setRowOpen}
             rowHeight={contentHeight}
             setMenuOpen={setMenuOpen}
             setSettingsOpen={setSettingsOpen}

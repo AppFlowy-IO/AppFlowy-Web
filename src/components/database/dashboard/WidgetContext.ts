@@ -1,4 +1,4 @@
-import { createContext, RefObject, useContext } from 'react';
+import { createContext, RefObject, useContext, useEffect } from 'react';
 
 import { ViewIcon, ViewLayout } from '@/application/types';
 
@@ -89,8 +89,8 @@ export interface WidgetContextValue {
   rowsLoadFailed?: boolean;
   /** Loads the rows again after a failure (mounts the nested database again). */
   retryRowsLoad?: () => void;
-  /** A row of the widget is opened or closed: the widget keeps its view as long as one is open. */
-  onRowOpenChange?: (isOpen: boolean) => void;
+  /** The widget keeps its view until the returned function is called; see `useHoldWidgetView`. */
+  holdView?: () => () => void;
 }
 
 /**
@@ -120,4 +120,14 @@ export function useWidgetContext(): WidgetContextValue {
 
 export function useWidgetContextOptional(): WidgetContextValue | null {
   return useContext(WidgetContext);
+}
+
+/**
+ * As long as `isInUse`, the widget around the caller keeps its view when the app puts another one into it: that would
+ * mount the content again. For everything that must not go away without a warning, like an open row or an unsent comment.
+ */
+export function useHoldWidgetView(isInUse: boolean) {
+  const holdView = useWidgetContextOptional()?.holdView;
+
+  useEffect(() => (isInUse ? holdView?.() : undefined), [holdView, isInUse]);
 }

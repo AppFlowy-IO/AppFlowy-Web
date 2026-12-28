@@ -483,18 +483,6 @@ describe('workspace database catalog', () => {
     await expect(getViewIdFromWorkspaceCatalog('workspace-1', 'database-1', 'gone')).resolves.toBe('grid-1');
   });
 
-  it('leaves out a view that is gone while the list of the server still names it, and later in memory, too', async () => {
-    const [container, grid] = database.views;
-
-    jest
-      .mocked(listWorkspaceDatabases)
-      .mockResolvedValue([{ ...database, views: [container, { ...grid, view_id: 'gone' }, grid] }]);
-    await expect(getViewIdFromWorkspaceCatalog('workspace-1', 'database-1', 'gone')).resolves.toBe('grid-1');
-    await expect(getViewIdFromWorkspaceCatalog('workspace-1', 'database-1', 'gone')).resolves.toBe('grid-1');
-    await expect(getViewIdFromWorkspaceCatalog('workspace-1', 'database-1')).resolves.toBe('gone');
-    expect(listWorkspaceDatabases).toHaveBeenCalledTimes(1);
-  });
-
   it('clears cached rows when the authoritative server catalog is empty', async () => {
     jest.mocked(listWorkspaceDatabases).mockResolvedValue([]);
 

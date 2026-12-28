@@ -133,4 +133,17 @@ describe('workspace database catalog: the view that stands for a database', () =
 
     expect(await getViewIdFromWorkspaceCatalog(workspaceId, 'tasks')).toBe(expected);
   });
+
+  it('is no view that is gone, also while the list of the server and the one in memory still name it', async () => {
+    const getViewId = (goneViewId?: string) => getViewIdFromWorkspaceCatalog('catalog-gone', 'tasks', goneViewId);
+
+    jest
+      .mocked(listWorkspaceDatabases)
+      .mockClear()
+      .mockResolvedValue([tasks({ ...board, view_id: 'gone' }, board)]);
+    expect(await getViewId('gone')).toBe('board');
+    expect(await getViewId('gone')).toBe('board');
+    expect(await getViewId()).toBe('gone');
+    expect(listWorkspaceDatabases).toHaveBeenCalledTimes(1);
+  });
 });

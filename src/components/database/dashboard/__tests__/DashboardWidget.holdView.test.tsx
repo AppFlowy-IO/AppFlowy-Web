@@ -23,16 +23,27 @@ jest.mock('@atlaskit/pragmatic-drag-and-drop-react-drop-indicator/box', () => ({
 jest.mock('@/application/publish-snapshot/database-yjs-render-bridge', () => ({
   getPublishedDatabaseRenderRowMap: () => undefined,
 }));
-// The database holds the open row, with a comment that is not sent yet.
-jest.mock('@/components/database', () => ({
-  Database: ({ activeViewId, onRowOpenChange }: { activeViewId: string; onRowOpenChange: (open: boolean) => void }) => (
-    <div data-testid='widget-surface' data-view-id={activeViewId}>
-      <button onClick={() => onRowOpenChange(true)}>open</button>
-      <button onClick={() => onRowOpenChange(false)}>close</button>
-      <input aria-label='comment' />
-    </div>
-  ),
-}));
+// What people have open in the content of a widget, and what they wrote there, goes away when it is mounted again.
+jest.mock('@/components/database', () => {
+  const { useState } = jest.requireActual<typeof import('react')>('react');
+  const { useHoldWidgetView } = jest.requireActual<typeof import('../WidgetContext')>('../WidgetContext');
+
+  return {
+    Database: ({ activeViewId }: { activeViewId: string }) => {
+      const [comment, setComment] = useState('');
+      const [isRowOpen, setRowOpen] = useState(false);
+
+      useHoldWidgetView(isRowOpen);
+      useHoldWidgetView(comment !== '');
+      return (
+        <div data-testid='widget-surface' data-view-id={activeViewId}>
+          <button onClick={() => setRowOpen(!isRowOpen)}>{isRowOpen ? 'close' : 'open'}</button>
+          <input aria-label='comment' onChange={(event) => setComment(event.target.value)} value={comment} />
+        </div>
+      );
+    },
+  };
+});
 jest.mock('@/components/editor/components/blocks/database/hooks/useViewMeta', () => ({
   useViewMeta: () => ({ viewMeta: null }),
 }));
@@ -72,26 +83,29 @@ function renderWidget(isEditing = false) {
 
 const shownViewId = () => screen.getByTestId('widget-surface').getAttribute('data-view-id');
 const comment = () => screen.getByLabelText<HTMLInputElement>('comment');
+const write = (value: string) => fireEvent.change(comment(), { target: { value } });
 
-it('keeps an open row with its unsent comment, and shows another view of the widget when the row is closed', () => {
+it('keeps an open row and an unsent comment, and shows another view of the widget when both are gone', () => {
   const { store } = renderWidget();
 
   fireEvent.click(screen.getByText('open'));
-  fireEvent.change(comment(), { target: { value: 'half a comment' } });
+  write('half a comment');
   store('v2');
   expect(shownViewId()).toBe('v1');
-  expect(comment().value).toBe('half a comment');
   fireEvent.click(screen.getByText('close'));
+  expect(shownViewId()).toBe('v1');
+  expect(comment().value).toBe('half a comment');
+  write('');
   expect(shownViewId()).toBe('v2');
 });
 
 it.each([
-  ['no row is open', false],
+  ['nothing is open', false],
   ['it is chosen in Edit mode', true],
 ])('shows another view of the widget at once when %s', (_, isEditing) => {
   const { store } = renderWidget(isEditing);
 
-  fireEvent.click(screen.getByText(isEditing ? 'open' : 'close'));
+  if (isEditing) fireEvent.click(screen.getByText('open'));
   store('v2');
   expect(shownViewId()).toBe('v2');
 });
