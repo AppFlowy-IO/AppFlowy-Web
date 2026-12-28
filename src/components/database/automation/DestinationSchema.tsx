@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { FieldType, useSelectFieldOptions } from '@/application/database-yjs';
+import { FieldType, useDatabaseFields, useSelectFieldOptions } from '@/application/database-yjs';
+import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import {
   ruleApi,
   type PropertyValue,
@@ -132,6 +133,17 @@ export function VariableSelectOptions({
     : typeof value.value === 'string' && value.value
     ? [value.value]
     : [];
+  // The property of the saved options is not stored. Those of this database are found without it.
+  const own = useDatabaseFields();
+  const named = [
+    ...options,
+    ...fields.flatMap(({ id }) => {
+      const field = own?.get(id);
+
+      return (field && parseSelectOptionTypeOptions(field).options) || [];
+    }),
+  ];
+  const names = saved.map((id) => named.find((o) => o.id === id)?.name || t('databaseAutomation.savedChoice'));
 
   return (
     <>
@@ -170,7 +182,9 @@ export function VariableSelectOptions({
           }
         />
       )}
-      {saved.length > 0 && <output aria-label={t('databaseAutomation.value')}>{saved.join(', ')}</output>}
+      {saved.length > 0 && (
+        <output aria-label={t('databaseAutomation.value')}>{Array.from(new Set(names)).join(', ')}</output>
+      )}
       {selected && (
         <Select
           label={t('databaseAutomation.option')}

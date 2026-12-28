@@ -9,6 +9,7 @@ import {
   useDatabaseViewsSelector,
 } from '@/application/database-yjs';
 import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
+import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import type { PropertyValue, RuleAction, RuleTrigger } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
@@ -450,6 +451,7 @@ function PropertyFields({
           previous={previous}
           literals={kinds}
           options={options}
+          linked={stored && parseRelationTypeOption(stored).database_id}
           format={stored && parseNumberTypeOptions(stored).format}
           value={current}
           change={set}

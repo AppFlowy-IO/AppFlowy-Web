@@ -37,6 +37,7 @@ import {
   workflowVariableChoices,
 } from './model';
 import { BulkTargets, usePendingRuleField } from './pending-rule-fields';
+import { RichActionContext } from './RichActionText';
 import { RowPicker } from './RowPicker';
 import { Item, ListError, Select } from './Select';
 import { TextFields } from './TextFields';
@@ -97,6 +98,7 @@ export function SourceValue({
   previous,
   literals,
   options = [],
+  linked,
   format,
   extended = true,
   definition = false,
@@ -110,6 +112,8 @@ export function SourceValue({
   previous: RuleAction[];
   literals: string[];
   options?: Item[];
+  /** The database whose rows the property links to. */
+  linked?: string;
   /** The format of the property that the number is written to. */
   format?: NumberFormat;
   extended?: boolean;
@@ -205,7 +209,7 @@ export function SourceValue({
           }
         />
       ) : ['person', 'relation'].includes(value.kind) ? (
-        <IdentityValue key={value.kind} value={value} change={change} definition={definition} />
+        <IdentityValue key={value.kind} value={value} change={change} definition={definition} linked={linked} />
       ) : definition && optionContext && (value.kind === 'single_select' || multiSelect) ? (
         <VariableSelectOptions key={value.kind} {...optionContext} value={value} change={change} />
       ) : value.kind === 'single_select' || multiSelect ? (
@@ -275,12 +279,15 @@ export function IdentityValue({
   value,
   change,
   definition,
+  linked,
 }: {
   value: PropertyValue;
   change: (v: PropertyValue) => void;
   definition: boolean;
+  linked?: string;
 }) {
   const { t } = useTranslation();
+  const { workspace } = useContext(RichActionContext);
   const { users, fetchUsers } = useMentionableUsers();
   const [entry, setEntry] = useState('');
   const ids = Array.isArray(value.value) ? value.value : [];
@@ -335,6 +342,32 @@ export function IdentityValue({
             change={(valueIds) => change({ ...value, value: [...missing, ...valueIds] })}
           />
         </>
+      ) : linked ? (
+        // The empty field at the end adds a row.
+        (ids.length < 128 ? [...ids, ''] : ids).map((id, i) => (
+          <div key={i}>
+            <RowPicker
+              workspace={workspace}
+              database={linked}
+              required={!!id}
+              value={id}
+              change={(row) => {
+                const rows = [...ids.slice(0, i), row, ...ids.slice(i + 1)];
+
+                if (validIdentityIds(rows)) change({ ...value, value: rows });
+              }}
+            />
+            {id && (
+              <Button
+                variant='ghost'
+                type='button'
+                onClick={() => change({ ...value, value: ids.filter((v) => v !== id) })}
+              >
+                {t('databaseAutomation.removeRelation')}
+              </Button>
+            )}
+          </div>
+        ))
       ) : (
         <>
           <ul>
@@ -652,6 +685,7 @@ function TargetFields({
                 value={p.value}
                 literals={valueKinds(f.field_type_id as FieldType)}
                 options={f.type_option?.content?.options}
+                linked={f.type_option?.database_id}
                 format={Number(f.type_option?.format)}
                 change={(v) => write(p.field_id, v)}
               />

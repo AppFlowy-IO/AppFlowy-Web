@@ -11,7 +11,7 @@ import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { ExpressionFields } from './ExpressionFields';
 import { type RuleField, valueKinds } from './model';
 import { usePendingRuleField } from './pending-rule-fields';
-import { RichActionContext, MentionChoice } from './RichActionText';
+import { RichActionContext, MentionChoice, MentionName } from './RichActionText';
 import { Select } from './Select';
 
 export function TextFields({
@@ -157,17 +157,19 @@ export function TextFields({
             if (part.type === 'text') return part.value;
             const kind = t(`databaseAutomation.kinds.${part.type}`);
             const token =
-              part.type === 'expression'
-                ? '∑ ' + (part.expression || kind)
-                : part.type === 'variable'
-                ? part.name
-                : part.type === 'field'
-                ? readable.find((f) => f.id === part.field_id)?.name
-                : part.type === 'step_row_id'
-                ? t('databaseAutomation.step', { n: part.action_index + 1 })
-                : part.type === 'date'
-                ? part.value
-                : '@' + kind;
+              part.type === 'expression' ? (
+                '∑ ' + (part.expression || kind)
+              ) : part.type === 'variable' ? (
+                part.name
+              ) : part.type === 'field' ? (
+                readable.find((f) => f.id === part.field_id)?.name
+              ) : part.type === 'step_row_id' ? (
+                t('databaseAutomation.step', { n: part.action_index + 1 })
+              ) : part.type === 'date' ? (
+                part.value
+              ) : (
+                <MentionName workspace={options.workspace} part={part} kind={kind} />
+              );
 
             return (
               <span key={i} className='rounded-200 bg-fill-theme-select px-1 text-text-action'>

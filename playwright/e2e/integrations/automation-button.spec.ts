@@ -420,7 +420,7 @@ test('a select variable is authored from destination property options and preser
   await expect(page.getByRole('alert')).toContainText('Choose options that belong to the property');
   expect(posted).toBeUndefined();
   await variable.getByLabel('Property', { exact: true }).selectOption('stage');
-  await expect(variable.getByLabel('Value', { exact: true })).toHaveText('other-ready');
+  await expect(variable.getByLabel('Value', { exact: true })).toHaveText('Saved choice');
   await variable.getByLabel('Option', { exact: true }).selectOption('stage-ready');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect

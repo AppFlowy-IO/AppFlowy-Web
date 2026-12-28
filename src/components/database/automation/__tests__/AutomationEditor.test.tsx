@@ -33,6 +33,7 @@ import { Role, Types, type View, ViewLayout, type YDatabaseField, YjsDatabaseKey
 import { notify } from '@/components/_shared/notify';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
+import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
 import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -1940,8 +1941,9 @@ test.each(['single_select', 'multi_select'])(
       fireEvent.change(options, { target: { value: id + '-ready' } });
     }
 
+    expect(screen.getByLabelText('Value').textContent).toBe(multi ? 'Ready, Done' : 'Ready');
     fireEvent.change(property, { target: { value: 'another' } });
-    expect(screen.getByLabelText('Value').textContent).toContain(id + '-ready');
+    expect(screen.getByLabelText('Value').textContent).toBe('Saved choice');
     expect(within(screen.getByLabelText('Option')).getByText('Ready').value).toBe('another-ready');
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() =>
@@ -2002,17 +2004,25 @@ test('a saved Person variable preserves an unavailable member while choosing an 
 });
 
 test('legacy select constants retain saved IDs when the destination catalog is unavailable', async () => {
-  const constant = { kind: 'multi_select_delta', operation: 'remove' as const, value: ['old-option'] };
+  const constant = { kind: 'multi_select_delta', operation: 'remove' as const, value: ['old-option', 'late'] };
   const definition = { type: 'define_variable', name: 'tags', value: constant };
   const saved = { ...rule, actions: [definition] };
+  const content = JSON.stringify({ options: [{ id: 'late', name: 'Late' }] });
+  const labels = new Map<string, unknown>([
+    [YjsDatabaseKey.type, FieldType.MultiSelect],
+    [YjsDatabaseKey.type_option, new Map([['4', new Map([[YjsDatabaseKey.content, content]])]])],
+  ]);
 
+  jest
+    .mocked(useDatabaseFields)
+    .mockReturnValue(new Map([['labels', labels]]) as unknown as ReturnType<typeof useDatabaseFields>);
   api.list.mockResolvedValue({ items: [saved] });
   api.get.mockResolvedValue(saved);
   api.databases.mockRejectedValue({ code: 1012 });
   api.patch.mockResolvedValue(saved);
   fullManager();
   fireEvent.click(await screen.findByText('Existing'));
-  expect(await screen.findByText('old-option')).toBeTruthy();
+  expect((await screen.findByLabelText('Value')).textContent).toBe('Saved choice, Late');
   expect(screen.getByLabelText('Operation').value).toBe('remove');
   expect(await screen.findByText('Retry')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Variable name'), { target: { value: 'archived_tags' } });
@@ -3699,6 +3709,139 @@ test('a mention search uses the current workspace and type, and ignores an older
     expect.anything()
   );
 });
+
+describe('names of mentions', () => {
+  type Answer = Awaited<ReturnType<typeof searchMentions>>;
+  const answer = (...items: { title: string; mention: object }[]) => ({ sections: [{ items }] } as unknown as Answer);
+  const views = [
+    { view_id: 'roadmap', name: 'Roadmap', layout: ViewLayout.Document },
+    { view_id: 'plans', name: 'Plans', layout: ViewLayout.Document },
+    { view_id: 'tasks', name: 'Tasks', layout: ViewLayout.Grid, extra: { is_database_container: true } },
+    { view_id: 'board', name: 'By status', layout: ViewLayout.Board, parent_view_id: 'tasks' },
+  ] as View[];
+
+  const show = (saved: TextPart[]) => {
+    const changed = jest.fn();
+
+    function Editor() {
+      const [value, update] = useState<AutomationText>({ parts: saved });
+
+      return (
+        <RichActionContext.Provider value={{ workspace: 'w', rich: true, related: false }}>
+          <TextFields
+            label='Message'
+            value={value}
+            fields={[]}
+            previous={[]}
+            change={(next) => {
+              changed(next);
+              update(next);
+            }}
+          />
+        </RichActionContext.Provider>
+      );
+    }
+
+    render(<Editor />);
+    return changed;
+  };
+
+  const chosen = () =>
+    screen.getAllByRole('combobox', { name: 'Value' }).map((list) => list.selectedOptions[0].textContent);
+
+  beforeEach(() => {
+    const loadViewMeta = async (id: string) => {
+      const view = views.find((view) => view.view_id === id);
+
+      if (!view) throw new Error('not found');
+      return view;
+    };
+
+    jest
+      .mocked(useDatabaseContextOptional)
+      .mockReturnValue({ loadViewMeta } as unknown as ReturnType<typeof useDatabaseContextOptional>);
+  });
+
+  test('a mention that no search lists has its name in the list and in the preview', async () => {
+    jest.mocked(searchMentions).mockResolvedValue(answer());
+    const changed = show([
+      { type: 'person', user_id: '8c313732-df09-445c-b6d1-21fff973252b' },
+      { type: 'page', view_id: 'roadmap' },
+      { type: 'page', view_id: 'board' },
+      { type: 'page', view_id: 'deleted' },
+      { type: 'person', user_id: 'left' },
+    ]);
+
+    expect(chosen()).toEqual(['Avery', 'Loading…', 'Loading…', 'Loading…', 'Saved choice']);
+    expect(renderHook(() => useMentionableUsers()).result.current.fetchUsers).toHaveBeenCalled();
+    await waitFor(() => expect(chosen()).toEqual(['Avery', 'Roadmap', 'Tasks', 'Saved choice', 'Saved choice']));
+    expect(screen.getByLabelText('Template preview').textContent).toBe('@Avery@Roadmap@Tasks@Page@People');
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  test('a chosen page keeps its name while another one is searched', async () => {
+    jest.useFakeTimers();
+    try {
+      jest
+        .mocked(searchMentions)
+        .mockImplementation(async (_, { query }) =>
+          query ? answer() : answer({ title: 'Plans', mention: { type: 'page', page_id: 'plans' } })
+        );
+      const changed = show([{ type: 'page', view_id: '' }]);
+
+      await act(async () => undefined);
+      expect(chosen()).toEqual(['—']);
+      await act(async () =>
+        fireEvent.change(screen.getByRole('combobox', { name: 'Value' }), { target: { value: 'plans' } })
+      );
+      fireEvent.change(screen.getByLabelText('Find a mention'), { target: { value: 'road' } });
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(searchMentions).toHaveBeenLastCalledWith(
+        'w',
+        expect.objectContaining({ query: 'road' }),
+        expect.anything()
+      );
+      expect(chosen()).toEqual(['Plans']);
+      expect(changed.mock.calls).toEqual([[{ parts: [{ type: 'page', view_id: 'plans' }] }]]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+test('a page can be mentioned by a tab of a database, not by the hidden view of a dashboard widget', async () => {
+  const view = (view_id: string, extra: object, children: View[] = []) =>
+    ({ view_id, name: 'Tasks', layout: ViewLayout.Grid, extra, children } as unknown as View);
+  const outline = [
+    view('page', { is_database_container: true }, [view('widget', { dashboard_owner: 'summary' }), view('grid', {})]),
+  ];
+  const mention = (database_view_id: string) => ({
+    title: 'Tasks',
+    mention: { type: 'database', database_id: 'd', database_view_id },
+  });
+
+  jest.mocked(searchMentions).mockResolvedValue({
+    sections: [{ items: [mention('widget'), mention('grid')] }],
+  } as unknown as Awaited<ReturnType<typeof searchMentions>>);
+  render(
+    <AppOutlineReaderContext.Provider value={() => outline}>
+      <RichActionContext.Provider value={{ workspace: 'w', rich: true, related: false }}>
+        <TextFields
+          label='Message'
+          value={{ parts: [{ type: 'page', view_id: '' }] }}
+          fields={[]}
+          previous={[]}
+          change={jest.fn()}
+        />
+      </RichActionContext.Provider>
+    </AppOutlineReaderContext.Provider>
+  );
+  await screen.findByRole('option', { name: 'Tasks' });
+  expect(Array.from(screen.getByLabelText('Value').options, (option) => option.value)).toEqual(['', 'grid']);
+});
+
 test('capabilities protect older clients and validate rich text dates, IDs, schedules and action-specific fields', () => {
   const rich = ruleCapabilities({
     enable_database_automations: true,
@@ -5456,6 +5599,7 @@ describe('values of properties', () => {
         fields={[
           { id: 'share', name: 'Share', type: FieldType.Number },
           { id: 'title', name: 'Title', type: FieldType.RichText },
+          { id: 'tasks', name: 'Tasks', type: FieldType.Relation },
         ]}
         base={{ ...rule, actions }}
         back={jest.fn()}
@@ -5511,6 +5655,56 @@ describe('values of properties', () => {
     expect((await save())?.map((action) => action.value)).toEqual([
       { kind: 'text', value: 'First\nsecond!' },
       { kind: 'template', parts: [{ type: 'text', value: 'Third\nfourth!' }, parts[1]] },
+    ]);
+  });
+
+  test('linked rows are chosen and shown by their titles, here and in another database', async () => {
+    const other = '5f0c3b1e-7f38-4d3c-9a55-0d3f1b1c2a77';
+    const type_option = { database_id: 'projects' };
+    const field = {
+      get: (key: string) =>
+        key === YjsDatabaseKey.type ? FieldType.Relation : { get: () => ({ toJSON: () => type_option }) },
+    } as unknown as YDatabaseField;
+    const linked = (...value: string[]) => ({
+      field_id: 'tasks',
+      value: { kind: 'relation', operation: 'replace' as const, value },
+    });
+
+    jest.mocked(useFieldSelector).mockReturnValue({ field, clock: 0 });
+    jest.mocked(searchMentions).mockImplementation(async (_, { filter }) => {
+      const items = Object.entries({ [row]: 'Launch', [other]: 'Review' })
+        .filter(([id]) => filter?.database_row_ids?.includes(id) ?? true)
+        .map(([row_id, title]) => ({
+          title,
+          mention: { type: 'database_row', database_id: filter?.database_ids?.[0], row_id },
+        }));
+
+      return { sections: [{ items }] } as unknown as Awaited<ReturnType<typeof searchMentions>>;
+    });
+    await edit(
+      [
+        { type: 'set_property', ...linked(row) },
+        { type: 'create_row', database_id: 'other', view_id: 'grid', properties: [linked(row)] },
+      ],
+      [{ id: 'tasks', name: 'Tasks', field_type_id: FieldType.Relation, type_option }]
+    );
+    const pick = async (index: number, title: string) => {
+      fireEvent.focus(screen.getAllByLabelText('Row (optional)')[index]);
+      fireEvent.click(await screen.findByText(title));
+    };
+
+    const titles = () => screen.getAllByLabelText('Row').map((input) => input.value);
+
+    await waitFor(() => expect(titles()).toEqual(['Launch', 'Launch']));
+    await pick(0, 'Review');
+    await pick(1, 'Review');
+    expect(titles()).toEqual(['Launch', 'Review', 'Launch', 'Review']);
+    // A row that is linked already is not added again.
+    await pick(0, 'Launch');
+    expect(titles()).toHaveLength(4);
+    expect(await save()).toEqual([
+      { type: 'set_property', ...linked(row, other) },
+      { type: 'create_row', database_id: 'other', view_id: 'grid', properties: [linked(row, other)] },
     ]);
   });
 
