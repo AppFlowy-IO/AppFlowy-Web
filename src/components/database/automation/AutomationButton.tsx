@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs';
 import { resolveUserAttributionUid } from '@/application/database-yjs/attribution';
+import { isLocalDraft } from '@/application/database-yjs/template/draft-database';
 import { ruleApi } from '@/application/services/js-services/http/automation-api';
 import { Role, YjsDatabaseKey } from '@/application/types';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
@@ -43,7 +44,8 @@ function AvailableAutomationButton({
   standaloneRow,
 }: Props & { caps: Capabilities; waiting: boolean; scoped?: boolean }) {
   const { t } = useTranslation();
-  const { workspaceId, readOnly, canWrite, dataSource } = useDatabaseContext();
+  const context = useDatabaseContext();
+  const { workspaceId, readOnly, canWrite, dataSource } = context;
   const account = useUserWorkspaceInfoOptional();
   const user = useCurrentUserOptional();
   const owner = resolveUserAttributionUid(user);
@@ -53,7 +55,8 @@ function AvailableAutomationButton({
   const [open, setOpen] = useState(false);
   const saving = useRef(false);
   const [accessKey, setAccessKey] = useState<string>();
-  const eligible = !!(user && workspaceId && databaseId && rowId && dataSource?.type !== 'history');
+  const hasRules = dataSource?.type !== 'history' && !isLocalDraft(context);
+  const eligible = !!(user && workspaceId && databaseId && rowId && hasRules);
   const key = JSON.stringify([workspaceId, databaseId, rowId, user?.uuid || owner]);
 
   useEffect(() => {
@@ -81,7 +84,7 @@ function AvailableAutomationButton({
     !workspaceId ||
     !databaseId ||
     (!scoped && (readOnly || canWrite === false)) ||
-    dataSource?.type === 'history'
+    !hasRules
   )
     return null;
   const row = !scoped && rowId && owner ? { id: rowId, owner } : undefined;

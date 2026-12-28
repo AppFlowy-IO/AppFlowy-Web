@@ -30,6 +30,14 @@ const previews = new WeakMap<Y.Doc, DraftDatabase>();
 
 export const templatePreview = (doc: Y.Doc) => previews.get(doc);
 
+/** Whether the row or the database of this context exists only in the browser, so the server does not know it. */
+export function isLocalDraft({
+  databaseDoc,
+  templateEditingRowId,
+}: Pick<DatabaseContextState, 'databaseDoc' | 'templateEditingRowId'>) {
+  return templateEditingRowId !== undefined || templatePreview(databaseDoc)?.linked === false;
+}
+
 export function linkedRowSource(doc: Y.Doc, viewId: string) {
   const preview = templatePreview(doc);
 

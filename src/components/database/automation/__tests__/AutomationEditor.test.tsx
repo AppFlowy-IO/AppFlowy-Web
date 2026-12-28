@@ -72,6 +72,8 @@ jest.mock('react-i18next', () => ({
     i18n: { language: 'en-US@posix' },
   }),
 }));
+let mockContext: { templateEditingRowId?: string } = {};
+
 jest.mock('@/application/database-yjs', () => ({
   FieldType: {
     RichText: 0,
@@ -92,7 +94,7 @@ jest.mock('@/application/database-yjs', () => ({
   useDatabaseFields: jest.fn(),
   useDatabaseContextOptional: jest.fn(),
   useDatabase: () => ({ get: () => 'd' }),
-  useDatabaseContext: () => ({ workspaceId: 'w', databasePageId: 'page' }),
+  useDatabaseContext: () => ({ workspaceId: 'w', databasePageId: 'page', ...mockContext }),
   useDatabaseViewsSelector: () => ({ viewIds: ['board'], childViews: [{ get: () => 'Work board' }] }),
   usePropertiesSelector: () => ({
     properties: [
@@ -2404,7 +2406,16 @@ test('renders 128 Button cells without resolving bindings or fetching the clicki
   jest
     .mocked(useDatabaseContextOptional)
     .mockReturnValue({ ...view, dataSource: { type: 'history' } } as ReturnType<typeof useDatabaseContextOptional>);
+  const history = render(<ButtonCell field={field} rowId='one' fieldId='send' />);
+
+  expect(screen.queryByRole('button')).toBeNull();
+  history.unmount();
+  // The server does not know the row of a template or of an unsaved calendar event.
+  jest
+    .mocked(useDatabaseContextOptional)
+    .mockReturnValue({ ...view, templateEditingRowId: 'one' } as ReturnType<typeof useDatabaseContextOptional>);
   render(<ButtonCell field={field} rowId='one' fieldId='send' />);
+  expect(screen.getByText('Request review').tagName).toBe('SPAN');
   expect(screen.queryByRole('button')).toBeNull();
   expect(api.resolveButton).toHaveBeenCalledTimes(1);
 });
@@ -3348,6 +3359,34 @@ test('a capability outage suspends the open draft and restores the edited form',
   expect(screen.getByText('Save').matches(':disabled')).toBe(false);
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create.mock.calls[0][3].name).toBe('Keep this draft'));
+});
+
+test('a draft that only the browser holds has no automations', () => {
+  jest.mocked(useCurrentUserOptional).mockReturnValue({ uuid: 'author' } as ReturnType<typeof useCurrentUserOptional>);
+  jest
+    .mocked(useUserWorkspaceInfoOptional)
+    .mockReturnValue({ workspaces: [{ id: 'w', role: Role.Member }] } as ReturnType<
+      typeof useUserWorkspaceInfoOptional
+    >);
+  jest.mocked(getServerInfoSnapshot).mockReturnValue({
+    status: 'available',
+    info: {
+      enable_database_automations: true,
+      database_automation_actions: ['notify'],
+      database_automation_triggers: ['row_created'],
+    },
+  } as ReturnType<typeof getServerInfoSnapshot>);
+  const saved = render(<AutomationButton />);
+
+  expect(screen.getByRole('button', { name: 'Automations' })).toBeTruthy();
+  saved.unmount();
+  mockContext = { templateEditingRowId: 'draft' };
+  try {
+    render(<AutomationButton />);
+    expect(screen.queryByRole('button', { name: 'Automations' })).toBeNull();
+  } finally {
+    mockContext = {};
+  }
 });
 
 test.each(['slack', 'connected_email'])(

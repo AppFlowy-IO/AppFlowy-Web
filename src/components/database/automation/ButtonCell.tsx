@@ -5,6 +5,7 @@ import { v4 as uuid } from 'uuid';
 import { useDatabase, useDatabaseContextOptional } from '@/application/database-yjs';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
+import { isLocalDraft } from '@/application/database-yjs/template/draft-database';
 import { type YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
@@ -39,7 +40,8 @@ export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: 
     !user?.uuid ||
     !workspace ||
     !database ||
-    context?.dataSource?.type === 'history'
+    context?.dataSource?.type === 'history' ||
+    (context && isLocalDraft(context))
   )
     return <span className='truncate'>{label}</span>;
   const scope = JSON.stringify([configuredServerUrl(), user.uuid, workspace, database, rowId, fieldId]);
