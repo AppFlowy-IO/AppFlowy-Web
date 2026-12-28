@@ -11,7 +11,7 @@ Inspected through Figma MCP on 2026-12-04, including the empty/filled blocks, up
 - A 400px upload/link picker matching the latest Flutter screenshot: no Cancel/Upload footer, “Drag & drop a file or click to Upload” inside the clickable drop zone, automatic upload after native selection or drop, ordered multiple uploads, replacement, retry and persistent terminal quota classifications. Upload results are scoped to the original block/source and current write permission.
 - File identity and actions: filename mentions, copy-to-clipboard success feedback, duplicate, delete, Page conversion, separate Download and Open in browser, and original-link copying for externally sourced audio. Non-audio web URLs become bookmarks; pasted audio URLs support Paste as → Embed.
 - Page conversion follows Flutter’s `BlockActionOptionCubit.turnIntoPage`: retain the parent document and selection instead of automatically opening the child. Restore DOM editor focus so the next keyboard Undo reaches the conversion history. The regression exercises both action-menu triggers, original audio/caption restoration, Redo and reload.
-- Captions reuse the synchronous controlled draft in `DriveCaption`, including external changes, undo, native IME composition, selection replacement and removal.
+- Captions reuse the synchronous controlled draft in `BlockCaption`, including external changes, undo, native IME composition, selection replacement and removal.
 - No AI actions (2026-12-07). The block offers no Ask AI, Summarize audio, Transcript or Translate transcript, and requests neither a transcription nor the AI writer. See [Released without AI](#released-without-ai-2026-12-07).
 
 ## Direct Flutter audio tests

@@ -52,22 +52,8 @@
 .image-toolbar-open {
   opacity: 1;
 }
-.image-caption {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  padding: 0;
-  resize: none;
-  background: transparent;
-  outline: none;
-  font-size: 12px;
-  line-height: 18px;
+.image-render > .block-caption {
   letter-spacing: 0.1px;
-  color: var(--text-secondary);
-  text-align: left;
-}
-.image-caption::placeholder {
-  color: var(--text-tertiary);
 }
 .image-link-badge {
   position: absolute;

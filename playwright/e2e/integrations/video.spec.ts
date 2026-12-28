@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { Page } from '@playwright/test';
 
+import { checkCaptionExit } from '../../support/block-caption';
 import { asset, block, embed, expect, fixturePath, insert, more, snapshot, test } from '../../support/video';
 
 async function seed(page: Page, data: Record<string, unknown>, options: Record<string, string> = {}) {
@@ -326,9 +327,9 @@ test('caption edits keep the caret, persist, reflect external edits, and do not 
   await caption.pressSequentially('XYZ');
   await expect(caption).toHaveValue('hXYZello world');
   await caption.press('End');
-  await caption.press('Enter');
+  await caption.press('Shift+Enter');
   await caption.pressSequentially('second line');
-  await expect(caption).toHaveValue('hXYZello world\nsecond line');
+  await checkCaptionExit(caption, 'hXYZello world\nsecond line');
   await page.screenshot();
   await page.evaluate(() => {
     window.dispatchEvent(new Event('blur'));
@@ -879,7 +880,7 @@ test('captions preserve native IME composition, selection replacement and remova
   await input.send('Input.imeSetComposition', { text: '你好', selectionStart: 2, selectionEnd: 2 });
   await input.send('Input.insertText', { text: '你好' });
   await input.detach();
-  await caption.press('Enter');
+  await caption.press('Shift+Enter');
   await caption.pressSequentially('second line ');
   await expect(caption).toHaveValue('My 你好\nsecond line caption');
   await page.reload();

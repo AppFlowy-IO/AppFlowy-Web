@@ -19,9 +19,10 @@ import { useBlockSelected, useEditorContext } from '@/components/editor/EditorCo
 import { Button } from '@/components/ui/button';
 import { openUrl } from '@/utils/url';
 
+import { BlockCaption } from '../BlockCaption';
+
 import { DRIVE_ACTION_EVENT, DriveAction, writableDrive } from './drive-actions';
 import { driveDetails, driveName, driveSize, driveType, validDriveSource } from './drive-data';
-import { DriveCaption } from './DriveCaption';
 import { DriveAlignItems, DriveIcon, driveMenuPaper } from './DriveMenuItems';
 import { DriveResizeHandles } from './DriveResizeHandles';
 import { buildGoogleDriveEmbeddedUrl, getGoogleDriveFileId, resolveGoogleDriveName } from './google-drive-utils';
@@ -386,7 +387,8 @@ export const GoogleDriveBlock = memo(
                   )}
                 </div>
                 {typeof node.data.caption === 'string' && (
-                  <DriveCaption
+                  <BlockCaption
+                    blockId={node.blockId}
                     ref={caption}
                     readOnly={readOnly}
                     label={t('document.plugins.googleDrive.caption')}

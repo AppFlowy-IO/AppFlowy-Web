@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { Download, expect, Locator, Page, TestInfo } from '@playwright/test';
 
+import { checkCaptionExit } from '../../support/block-caption';
 import { fixtureHTML, test } from '../../support/integrations-server';
 
 const fixturePath = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
@@ -9,6 +10,8 @@ const block = (page: Page) => page.locator('.code-block[data-language]');
 const editor = (page: Page) => page.getByTestId('editor-content');
 const source = (page: Page) => block(page).locator('pre.code-block-source');
 const snapshot = (page: Page) => page.getByTestId('code-document-snapshot');
+const expectDocumentReady = (page: Page) =>
+  expect(snapshot(page)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function textBeforeCaret(element: Locator) {
@@ -72,7 +75,7 @@ test.beforeEach(async ({ page, integrationsURL }) => {
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('code-block') })
   );
   await page.goto(new URL(fixturePath, integrationsURL).href);
-  await expect(snapshot(page)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+  await expectDocumentReady(page);
 });
 
 test('code renders with Figma spacing, syntax colors, hover toolbar and no internal vertical scrollbar', async ({
@@ -112,6 +115,8 @@ for (const sixDot of [false, true]) {
     const root = await menu(page, sixDot);
 
     await expect(block(page)).toHaveAttribute('data-selected', 'true');
+    // Wait for the menu to finish opening before the repeated clicks and Escape.
+    await expect(page.locator('.MuiPopover-paper').filter({ has: root })).toHaveCSS('opacity', '1');
     await root.getByRole('menuitem', { name: 'Ask AI', exact: true }).click();
     await root.getByRole('menuitem', { name: 'Ask AI', exact: true }).click();
     await expect(page.getByTestId('code-block-submenu').getByRole('menuitem', { name: 'Explain code' })).toBeVisible();
@@ -332,11 +337,12 @@ test('caption grows with newlines and wrapping without a resize handle, includin
 
   await expect(caption).toHaveCSS('resize', 'none');
   await caption.fill('First line');
-  await caption.press('Enter');
+  await caption.press('Shift+Enter');
   await page.keyboard.insertText('Second line');
   await expect(caption).toHaveValue('First line\nSecond line');
   await expect(caption).toBeFocused();
   await expect(caption).toHaveCSS('height', '36px');
+  await checkCaptionExit(caption, 'First line\nSecond line');
   const longCaption = 'A caption that wraps across multiple lines. '.repeat(20);
 
   await caption.fill(longCaption);
@@ -780,11 +786,13 @@ async function askAI(page: Page, action: string, sixDot = false) {
   await page.getByTestId('code-block-submenu').getByRole('menuitem', { name: action, exact: true }).click();
   return page.getByTestId('code-block-ai');
 }
+
 async function seed(page: Page, value: object) {
   await page.evaluate(() => localStorage.removeItem('code-block-fixture'));
   await page.goto(`${page.url().split('?')[0]}?seed=${encodeURIComponent(JSON.stringify(value))}`);
-  await expect(snapshot(page)).toHaveAttribute('data-ready', 'true');
+  await expectDocumentReady(page);
 }
+
 const codeSeed = (text: string, language = 'plaintext') => ({
   type: 'code',
   data: { language },
@@ -1333,4 +1341,149 @@ test.describe('touch accessibility', () => {
     await page.getByRole('option', { name: 'Rust', exact: true }).tap();
     await expect(block(page)).toHaveAttribute('data-language', 'rust');
   });
+});
+
+for (const sixDot of [false, true]) {
+  test(`Add caption from the ${sixDot ? 'six-dot' : 'three-dot'} menu keeps typing out of existing code`, async ({ page }) => {
+    // A freshly opened document has no selection in the code block. Closing
+    // the menu used to queue a focus retry that ran after the caption mounted.
+    await seed(page, [codeSeed('Original')]);
+    await expect(snapshot(page)).toHaveAttribute('data-selection-in-code', 'false');
+    const caption = page.getByRole('textbox', { name: 'Caption', exact: true });
+    const add = async () => {
+      await (await menu(page, sixDot)).getByRole('menuitem', { name: 'Add caption' }).click();
+      await expect(caption).toBeVisible();
+      await page.clock.runFor(100);
+      await expect(caption).toBeFocused();
+    };
+
+    await page.clock.install();
+    await add();
+    await page.keyboard.type('Notes');
+    await expect(caption).toHaveValue('Notes');
+    await expect(source(page)).toHaveText('Original');
+    await add();
+    await expect(caption).toHaveValue('Notes');
+  });
+}
+
+test('an untouched Code caption survives Enter, undo, redo and reload', async ({ page }) => {
+  await seed(page, [codeSeed('Original')]);
+  await (await menu(page)).getByRole('menuitem', { name: 'Add caption' }).click();
+  const caption = page.getByRole('textbox', { name: 'Caption', exact: true });
+
+  // The menu action itself must persist the field without waiting for input or blur.
+  await expect(snapshot(page)).toContainText('"caption":""');
+  await expect(caption).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await expect(caption).toHaveValue('');
+
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press(`${mod}+z`);
+    await expect(caption).toHaveCount(0);
+    await page.keyboard.press(`${mod}+Shift+z`);
+    await expect(caption).toHaveValue('');
+  }
+
+  await page.reload();
+  await expectDocumentReady(page);
+  await expect(caption).toHaveValue('');
+  await expect(source(page)).toHaveText('Original');
+});
+
+test('caption Enter inserts before a row mention without a stored title or database ID', async ({ page }) => {
+  const code = codeSeed('Original');
+  const mention = { type: 'page', page_id: 'view-id', row_id: 'row-id' };
+
+  await seed(page, [
+    { ...code, data: { ...code.data, caption: 'Plan' } },
+    { type: 'paragraph', data: {}, children: [{ type: 'text', children: [{ text: '@', mention }] }] },
+  ]);
+  const original = JSON.parse((await snapshot(page).textContent())!)[1];
+  const paragraphs = editor(page).locator('[data-block-type="paragraph"]');
+
+  await expect(paragraphs.first()).toContainText('row-id');
+  await page.getByRole('textbox', { name: 'Caption', exact: true }).press('Enter');
+  await page.keyboard.type('Next');
+  await expect(paragraphs.first()).toHaveText('Next');
+  await expect(paragraphs.nth(1)).toContainText('row-id');
+  await page.reload();
+  await expectDocumentReady(page);
+  await expect(paragraphs.first()).toHaveText('Next');
+  expect(JSON.parse((await snapshot(page).textContent())!)[2]).toEqual(original);
+});
+
+for (const nextText of ['', 'Keep me']) {
+  const target = nextText ? 'a new paragraph' : 'the existing empty paragraph';
+
+  test(`caption Enter keeps the first keystroke in ${target}`, async ({ page }) => {
+    const code = codeSeed('Original');
+
+    await seed(page, [
+      { ...code, data: { ...code.data, caption: 'Plan' } },
+      { type: 'paragraph', data: {}, children: [{ type: 'text', children: [{ text: nextText }] }] },
+    ]);
+    const caption = page.getByRole('textbox', { name: 'Caption', exact: true });
+    const paragraphs = editor(page).locator('[data-block-type="paragraph"]');
+    const before = await paragraphs.count();
+
+    await caption.press('End');
+    await page.keyboard.type(' A');
+    // Keep Slate's delayed focus retry from running between the two real key presses.
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1000);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('x');
+    await page.clock.resume();
+
+    await expect(paragraphs.first()).toHaveText('x');
+    await expect(paragraphs).toHaveCount(nextText ? before + 1 : before);
+    await expect(caption).toHaveValue('Plan A');
+    await expect(source(page)).toHaveText('Original');
+    if (nextText) await expect(paragraphs.nth(1)).toHaveText(nextText);
+  });
+}
+
+test('caption Enter creates a typing line before existing content and reuses it when empty', async ({ page }) => {
+  const code = codeSeed('Original');
+
+  await seed(page, [
+    { ...code, data: { ...code.data, caption: 'Plan' } },
+    {
+      type: 'paragraph',
+      data: {},
+      children: [{ type: 'text', children: [{ text: 'Keep me', bold: true, href: 'https://example.org/' }] }],
+    },
+  ]);
+  const caption = page.getByRole('textbox', { name: 'Caption', exact: true });
+  const paragraphs = editor(page).locator('[data-block-type="paragraph"]');
+  const before = await paragraphs.count();
+  const original = JSON.parse((await snapshot(page).textContent())!)[1];
+
+  await caption.press('End');
+  await page.keyboard.type(' A');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Next');
+  await expect(paragraphs).toHaveCount(before + 1);
+  await expect(paragraphs.first()).toHaveText('Next');
+  await expect(paragraphs.nth(1)).toHaveText('Keep me');
+  await page.keyboard.press(`${mod}+z`);
+  await expect(paragraphs.first()).not.toContainText('Next');
+  await expect(paragraphs).toHaveCount(before + 1);
+  await page.keyboard.press(`${mod}+z`);
+  await expect(paragraphs).toHaveCount(before);
+  await expect(caption).toHaveValue('Plan A');
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await expect(paragraphs).toHaveCount(before + 1);
+  await caption.press('Enter');
+  await page.keyboard.type('Ready');
+  await expect(paragraphs).toHaveCount(before + 1);
+  await expect(paragraphs.first()).toHaveText('Ready');
+  await page.reload();
+  await expectDocumentReady(page);
+  await expect(caption).toHaveValue('Plan A');
+  await expect(paragraphs.first()).toHaveText('Ready');
+  await expect(paragraphs.nth(1)).toHaveText('Keep me');
+  expect(JSON.parse((await snapshot(page).textContent())!)[2]).toEqual(original);
 });

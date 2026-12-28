@@ -24,6 +24,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     ...devices['Desktop Chrome'],
+    // Slate resolves Redo from the user agent. Match Playwright's native keyboard.
+    userAgent: undefined,
     launchOptions: { executablePath: process.env.CI ? undefined : executable },
     actionTimeout: 15_000,
     trace: 'retain-on-failure',
