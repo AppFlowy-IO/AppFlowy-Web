@@ -240,7 +240,7 @@ When('I save a stale deadline while a second session changes the reminder', asyn
   const { result } = await tasks.submit('PATCH', rule.path, 'Save');
 
   expect(result.code).toBe(1008);
-  await expect(tasks.dialog.getByRole('alert')).toContainText('Someone changed this rule');
+  await expect(tasks.dialog.getByRole('alert')).toContainText('Someone changed this automation');
   await expect(tasks.field('Name')).toHaveValue('Review by noon');
   await expect(tasks.button('Save')).toBeDisabled();
   saved.set(page, { ...newer, path: rule.path });

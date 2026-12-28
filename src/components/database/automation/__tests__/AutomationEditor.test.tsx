@@ -429,7 +429,7 @@ test.each([
   fullManager();
   if (failed === 'switch') fireEvent.click(await screen.findByRole('switch'));
   else await chooseRuleOption('Duplicate');
-  await screen.findByText(failed === 'switch' ? /^Could not save this change/ : /^Could not finish copying the rule/);
+  await screen.findByText(failed === 'switch' ? /^Could not save this change/ : /^Could not finish copying the automation/);
   await waitFor(() => expect(screen.getByRole('switch').disabled).toBe(false));
   const reads = api.list.mock.calls.length;
 
@@ -1477,7 +1477,7 @@ test.each(['Cancel', 'Duplicate'])('a schedule that is over is left out only aft
   }
 
   // The answer holds for the retry too.
-  await screen.findByText(/^Could not finish copying the rule/);
+  await screen.findByText(/^Could not finish copying the automation/);
   await chooseRuleOption('Duplicate');
   await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
   expect(api.create).toHaveBeenCalledTimes(2);
@@ -4650,7 +4650,7 @@ test('endpoint creation recovers the same request and rotation uses the confirme
   expect(api.rotateWebhook).toHaveBeenLastCalledWith('w', 'new', 8);
   fireEvent.click(screen.getByText('Delete endpoint'));
   expect(screen.getByText(strings.databaseAutomation.confirmRemoveEndpoint).textContent).toContain(
-    'All saved automations'
+    'Automations that use it'
   );
   expect(api.removeWebhook).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Confirm'));
@@ -6184,7 +6184,7 @@ test.each([
   api.create.mockRejectedValue(refused);
   manager();
   await chooseRuleOption('Duplicate');
-  await screen.findByText('Could not finish copying the rule. Retry Duplicate to continue.' + reason);
+  await screen.findByText(strings.databaseAutomation.copyError + reason);
   fireEvent.click(await screen.findByRole('switch'));
   await screen.findByText('Could not save this change.' + reason);
   await chooseRuleOption('Delete');

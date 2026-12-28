@@ -54,7 +54,7 @@ export async function bindButton(page: Page, example: ButtonExample, kind?: 'cre
   if (kind === 'created_row') await input('Confirmation message').fill(archivePrompt);
   if (kind) await input('After this automation succeeds').selectOption(kind);
   if (kind === 'created_row') {
-    await input('Create row step').selectOption('0');
+    await input('Action that creates the row').selectOption('0');
     await scene(page, id, 'Ask before archiving, then open the row created by Action 1.');
   } else if (kind === 'page') {
     await input('Page link or ID').fill(example.targetPage);
