@@ -98,6 +98,12 @@ Feature: Number formats
       | 1234.56 |
     And the sum of the numbers reads "4968.56"
 
+  Scenario: A filter reads an amount like a cell
+    When I enter "2.5" in the number cell of row 1
+    And I enter "25" in the number cell of row 2
+    And I type "2,5" in a new number filter
+    Then "2.5" is the only number in the grid, also after a reload
+
   Scenario: A space in an advanced filter does not break the page
     When I enter "2500" in the number cell of row 1
     And I enter "100" in the number cell of row 2

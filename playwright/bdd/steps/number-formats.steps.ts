@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { createBdd, type DataTable } from 'playwright-bdd';
 
 import { CalculationType } from '../../../src/application/database-yjs/database.type';
@@ -143,14 +143,21 @@ When('I filter the numbers for {string}', async ({ page }, text: string) => {
   await enterFilterText(page, text);
 });
 
-When('I type {string} in the advanced filter', async ({ page }, text: string) => {
-  await DatabaseFilterSelectors.advancedFiltersBadge(page).click();
-  const value = page.getByTestId('advanced-filter-number-input');
-
+async function typeInFilter(value: Locator, text: string) {
   await value.clear();
   await value.pressSequentially(text);
   // The field saves the value a moment after the last key.
-  await page.waitForTimeout(1500);
+  await value.page().waitForTimeout(1500);
+}
+
+When('I type {string} in a new number filter', async ({ page }, text: string) => {
+  await addFilterByFieldName(page, 'Number');
+  await typeInFilter(DatabaseFilterSelectors.filterInput(page), text);
+});
+
+When('I type {string} in the advanced filter', async ({ page }, text: string) => {
+  await DatabaseFilterSelectors.advancedFiltersBadge(page).click();
+  await typeInFilter(page.getByTestId('advanced-filter-number-input'), text);
 });
 
 Then('{string} is the only number in the grid, also after a reload', async ({ page }, text: string) => {

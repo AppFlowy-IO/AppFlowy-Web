@@ -3602,7 +3602,7 @@ export function useSwitchPropertyType() {
                     case FieldType.RichText:
                     case FieldType.Formula:
                       {
-                        const names = new Set(options.map((option) => option.name));
+                        const names = new Set(options.map((option) => option.name.trim()));
 
                         Object.keys(resolvedRowMap).forEach((rowId) => {
                           const rowDoc = resolvedRowMap[rowId];

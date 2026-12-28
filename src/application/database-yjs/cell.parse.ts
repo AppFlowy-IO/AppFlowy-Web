@@ -256,7 +256,7 @@ function transformCellData(
         if (exactMatch) return exactMatch.id;
         const names = data.split(',').map((s) => s.trim());
 
-        return names.map((name) => options.find((o) => o.name === name)?.id).filter(Boolean).join(',');
+        return names.map((name) => options.find((o) => o.name.trim() === name)?.id).filter(Boolean).join(',');
       }
 
       // Checkbox → SingleSelect/MultiSelect: map "Yes"/"No" to option IDs

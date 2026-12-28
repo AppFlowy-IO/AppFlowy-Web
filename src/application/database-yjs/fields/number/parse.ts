@@ -47,6 +47,7 @@ const NUMBER = new RegExp(
 const IS_COMMA_CURRENCY = new RegExp(`^(?:${COMMA_CURRENCIES})$`, 'u');
 const PLAIN = /^(?:\d+\.?\d*|\.\d+)$/;
 const STORED = /^-?\d+(?:\.\d+)?$/;
+const UNFINISHED = /^[+-]?\s*(?:\p{Sc}\s*)?[+-]?(?:[\d.,' ]*|[\d.,' ]*\d\.?e[+-]?\d*)$/iu;
 // Separators count only if they form complete groups.
 const POINT_GROUPS = /^(?!0+\.)\d{1,3}(?:\.\d{3})+$/;
 const INDIAN_GROUPS = /^(?!0+,\d+$)\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d*)?$/;
@@ -70,6 +71,11 @@ function normalizeTyped(input: string): string {
     .replace(/\u2212/g, '-')
     .replace(/\u2019/g, "'")
     .trim();
+}
+
+/** A text that can become a number while somebody types it, such as "-", "$" or "2,5". */
+export function isUnfinishedNumber(text: string): boolean {
+  return UNFINISHED.test(normalizeTyped(text));
 }
 
 /** The character between the thousands of `mantissa`. `unit` is the currency or percent sign next to it. */

@@ -415,6 +415,29 @@ describe('Bug B (fixed) — field-type conversion preserves select values', () =
     expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['€2,500.00']);
   });
 
+  it('takes an option whose name ends with a space for the text without it', () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const cell = getCell(rowDoc);
+    const red = { id: 'red', name: 'Red ', color: SelectOptionColor.OptionColor1 };
+
+    act(() => {
+      field
+        .get(YjsDatabaseKey.type_option)
+        .get(String(FieldType.MultiSelect))
+        .set(YjsDatabaseKey.content, JSON.stringify({ disable_color: false, options: [red] }));
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.data, 'Red, Blue');
+    });
+    act(() => {
+      void switchType(fieldId, FieldType.MultiSelect);
+    });
+
+    expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['Red ', 'Blue']);
+    expect(getCellDataText(cell, field)).toBe('Red ,Blue');
+  });
+
   it('merges Checklist values without duplicating preserved select options', () => {
     const { databaseDoc, rowDoc, switchType } = setup();
     const field = getField(databaseDoc);

@@ -33,7 +33,7 @@ import { TemplateRelationFilter } from '@/components/database/components/templat
 import { FilterSearchInput } from '@/components/database/components/filters/filter-menu/FilterSearchInput';
 import { SelectOptionList } from '@/components/database/components/filters/filter-menu/SelectOptionList';
 import { useDebouncedFilterInput } from '@/components/database/components/filters/hooks/useDebouncedFilterInput';
-import { NUMBER_INPUT_PATTERN } from '@/components/database/components/filters/value-controls/filter-value';
+import { useNumberFilterDraft } from '@/components/database/components/filters/hooks/useNumberFilterDraft';
 import { PersonFilterMoreHint } from '@/components/database/components/filters/value-controls/PersonFilterList';
 import { usePersonFilterOptions } from '@/components/database/components/filters/value-controls/usePersonFilterOptions';
 import { useRelativeDateFilterWrites } from '@/components/database/components/filters/hooks/useRelativeDateFilterWrites';
@@ -482,27 +482,19 @@ function RelationValueInput({ filter, disabled }: { filter: Filter; disabled?: b
 function NumberValueInput({ filter, disabled }: { filter: NumberFilter; disabled?: boolean }) {
   const { t } = useTranslation();
   const updateFilter = useFilterValueUpdater();
-  const { value, updateValue } = useDebouncedFilterInput({
-    content: filter.content || '',
-    filterId: filter.id,
-    fieldId: filter.fieldId,
-    updateFilter,
-  });
+  const input = useNumberFilterDraft(
+    useDebouncedFilterInput({
+      content: filter.content || '',
+      filterId: filter.id,
+      fieldId: filter.fieldId,
+      updateFilter,
+    })
+  );
 
   // Don't show input for isEmpty/isNotEmpty conditions
   const showInput = useMemo(() => {
     return ![NumberFilterCondition.NumberIsEmpty, NumberFilterCondition.NumberIsNotEmpty].includes(filter.condition);
   }, [filter.condition]);
-
-  const handleChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      const typed = e.target.value;
-
-      // An older version could save any text. It can be edited until it is a number.
-      if (NUMBER_INPUT_PATTERN.test(typed) || !NUMBER_INPUT_PATTERN.test(value)) updateValue(typed);
-    },
-    [updateValue, value]
-  );
 
   if (!showInput) return <EmptyValueSlot />;
 
@@ -511,8 +503,7 @@ function NumberValueInput({ filter, disabled }: { filter: NumberFilter; disabled
       <input
         className='h-8 w-full rounded-md border border-border-primary bg-transparent px-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-border-theme-thick focus:outline-none disabled:opacity-50'
         placeholder={t('grid.settings.typeAValue')}
-        value={value}
-        onChange={handleChange}
+        {...input}
         disabled={disabled}
         inputMode='numeric'
         data-testid='advanced-filter-number-input'
