@@ -418,6 +418,21 @@ export async function getDatabaseIdFromWorkspaceCatalog(workspaceId: string, vie
   return databases.find((database) => database.views.some((view) => view.view_id === viewId))?.database_id ?? null;
 }
 
+/** The list can be older than the deletion of `goneViewId`, so this view is left out. */
+function findDefaultViewId(
+  databases: WorkspaceDatabaseWithViews[],
+  workspaceId: string,
+  databaseId: string,
+  goneViewId?: string
+): string | null {
+  const database = databases.find((entry) => entry.database_id === databaseId);
+
+  if (!database) return null;
+  const views = database.views.filter((view) => view.view_id !== goneViewId);
+
+  return getDatabaseDefaultView({ ...database, views }, workspaceId)?.view_id ?? null;
+}
+
 /**
  * Resolve the primary, non-container view used to open a database. The disk cache is outdated when
  * it still names `goneViewId`, a view that the server does not know any more.
@@ -433,11 +448,7 @@ export async function getViewIdFromWorkspaceCatalog(
   const requestCatalogGeneration = catalogGenerations.get(key) ?? 0;
   const catalogSnapshot = getSuccessfulRefresh(userId, workspaceId);
 
-  if (catalogSnapshot) {
-    const database = catalogSnapshot.find((entry) => entry.database_id === databaseId);
-
-    return database ? getDatabaseDefaultView(database, workspaceId)?.view_id ?? null : null;
-  }
+  if (catalogSnapshot) return findDefaultViewId(catalogSnapshot, workspaceId, databaseId, goneViewId);
 
   const cached = invalidatedCatalogs.has(key) ? [] : await cachedDatabaseRecords(userId, workspaceId, databaseId);
 
@@ -461,7 +472,5 @@ export async function getViewIdFromWorkspaceCatalog(
   const databases = await getWorkspaceDatabaseCatalog(workspaceId);
 
   if (!isSameSession(requestSessionGeneration, userId)) throw sessionChangedError();
-  const database = databases.find((entry) => entry.database_id === databaseId);
-
-  return database ? getDatabaseDefaultView(database, workspaceId)?.view_id ?? null : null;
+  return findDefaultViewId(databases, workspaceId, databaseId, goneViewId);
 }
