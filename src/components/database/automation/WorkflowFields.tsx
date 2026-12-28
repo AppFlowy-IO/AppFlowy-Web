@@ -933,8 +933,12 @@ export function WorkflowFields({
         <ConnectAccount
           workspace={workspace}
           connected={(connection_id) => {
-            change({ ...action, connection_id, channel_id: '' });
+            const again = connection_id === connection;
+
+            change({ ...action, connection_id, channel_id: again ? action.channel_id : '' });
             connections.reload();
+            // The same account can see its channels again.
+            if (again) channels.reload();
           }}
         />
       )}

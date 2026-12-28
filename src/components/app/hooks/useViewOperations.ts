@@ -440,7 +440,8 @@ export function useViewOperations({
       if (!view && currentWorkspaceId) {
         const loadFromServer = (id: string) => ViewService.get(currentWorkspaceId, id);
         // The notice of a failed automation opens it on any view of its database.
-        const databaseId = keepSearch instanceof URLSearchParams ? failureRuleFromSearch(keepSearch)?.database : undefined;
+        const databaseId =
+          keepSearch instanceof URLSearchParams ? failureRuleFromSearch(keepSearch)?.database : undefined;
 
         try {
           // `blockId` is a row if the view shows a database, and the row can outlive that view.

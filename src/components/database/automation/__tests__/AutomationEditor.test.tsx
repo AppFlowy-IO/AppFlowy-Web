@@ -5440,6 +5440,30 @@ test('channels that could not be read are forgotten with another Slack account',
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+test('signing in again with the same Slack account reads its channels again and keeps the chosen one', async () => {
+  const saved = {
+    ...rule,
+    actions: [{ type: 'slack', connection_id: 'one', channel_id: 'c', message: 'Ready' }],
+  };
+  const account = { id: 'one', provider: 'slack', status: 'active', connected_at: 'now' };
+
+  api.list.mockResolvedValue({ items: [saved] });
+  api.get.mockResolvedValue(saved);
+  jest.mocked(listConnections).mockResolvedValue([account]);
+  jest
+    .mocked(queryIntegration)
+    .mockRejectedValueOnce(new Error('token_revoked'))
+    .mockResolvedValue({ channels: [{ id: 'c', name: 'general' }] });
+  jest.mocked(authorizeIntegration).mockResolvedValue({ connectionId: 'attempt', oauthQuery: 'query' });
+  jest.mocked(confirmConnection).mockResolvedValue({ success: true, connection: account });
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  expect((await screen.findByRole('alert')).textContent).toContain(strings.databaseAutomation.listError);
+  await act(async () => fireEvent.click(screen.getByText('Connect Slack')));
+  await waitFor(() => expect(shown('Slack channel')).toEqual(['general']));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 test('properties that could not be read are forgotten with another database', async () => {
   const saved = { ...rule, actions: [{ type: 'create_row', database_id: 'one', view_id: 'v', properties: [] }] };
 
