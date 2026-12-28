@@ -5629,7 +5629,8 @@ export const useSelectFieldOptions = (fieldId: string, searchValue?: string) => 
 
     if (!typeOption) return [] as SelectOption[];
 
-    const normalizedOptions = typeOption.options.filter((option) => {
+    // Every type keeps its settings in `content`, and a Person or Files property has no options there.
+    const normalizedOptions = (typeOption.options ?? []).filter((option) => {
       return Boolean(option && option.id);
     });
 

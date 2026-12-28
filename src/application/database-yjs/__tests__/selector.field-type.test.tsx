@@ -10,6 +10,7 @@ import {
   useCellSelector,
   useFieldCellsSelector,
   useRowPrimaryContentSelector,
+  useSelectFieldOptions,
 } from '@/application/database-yjs';
 import {
   YDatabase,
@@ -197,6 +198,21 @@ describe('field-schema-aware selectors', () => {
       expect(result.current.cells?.get(rowId)).toBe('option-b');
     });
     expect(cell.get(YjsDatabaseKey.data)).toBe('option-a,option-b');
+  });
+
+  it('gives a Person property no options, although its settings are stored under the same key', () => {
+    const { field, wrapper } = createFixture();
+    const { result } = renderHook(() => useSelectFieldOptions(fieldId), { wrapper });
+
+    expect(result.current.map(({ name }) => name)).toEqual(['Alpha', 'Beta']);
+    act(() => {
+      const person = new Y.Map();
+
+      person.set(YjsDatabaseKey.content, '{"is_single_select":false,"persons":[]}');
+      field.get(YjsDatabaseKey.type_option)?.set(String(FieldType.Person), person as never);
+      field.set(YjsDatabaseKey.type, FieldType.Person);
+    });
+    expect(result.current).toEqual([]);
   });
 
   it('recomputes aggregate and primary content without rewriting the stored cell', async () => {
