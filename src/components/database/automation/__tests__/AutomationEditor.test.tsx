@@ -23,8 +23,9 @@ import { confirmConnection, listConnections } from '@/application/services/js-se
 import { getWorkspaceGroups, searchMentions } from '@/application/services/js-services/http/workspace-api';
 import { Role, ViewLayout, type YDatabaseField } from '@/application/types';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
+import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import AutomationButton from '../AutomationButton';
@@ -78,7 +79,7 @@ jest.mock('react-i18next', () => ({
     i18n: { language: 'en-US@posix' },
   }),
 }));
-let mockContext: { templateEditingRowId?: string } = {};
+let mockContext: { templateEditingRowId?: string; readOnly?: boolean; canWrite?: boolean } = {};
 let mockFilters: unknown[] = [];
 
 jest.mock('@/application/database-yjs', () => ({
@@ -498,7 +499,7 @@ test('a row menu runs only enabled manual rules owned by the current member and 
   expect(api.run.mock.calls[1]).toEqual(api.run.mock.calls[0]);
 });
 
-test.each([true, false])('a guest opens only the exact row where the server grants setup (%p)', async (allowed) => {
+function signInGuest() {
   jest
     .mocked(useCurrentUserOptional)
     .mockReturnValue({ uuid: 'guest', attributionUid: '5' } as ReturnType<typeof useCurrentUserOptional>);
@@ -514,23 +515,32 @@ test.each([true, false])('a guest opens only the exact row where the server gran
       database_automation_scope_features: ['row_scoped_v1'],
     },
   } as ReturnType<typeof getServerInfoSnapshot>);
+}
+
+test('whoever may only read a row gets no automations entry and sends no request for it', () => {
+  signInGuest();
+  mockContext = { readOnly: true, canWrite: false };
+  render(<AutomationButton rowId={row} standaloneRow />);
+  expect(screen.queryByText('Automations for this row')).toBeNull();
+  expect(api.list).not.toHaveBeenCalled();
+});
+
+test('a guest who may edit a row opens its automations at once, also on a locked page', async () => {
+  signInGuest();
+  mockContext = { readOnly: true, canWrite: true };
   const mine = { ...rule, trigger: { type: 'manual' }, owner_uid: '5' };
   const shared = { ...mine, id: 'other', name: 'Other owner', owner_uid: '6' };
 
   api.list.mockImplementation(async (_workspace, _database, _signal, target) => {
-    if (target === row && allowed) return { items: [mine, shared] };
+    if (target === row) return { items: [mine, shared] };
     throw Error('Row access denied');
   });
   api.get.mockResolvedValue(mine);
   render(<AutomationButton rowId={row} standaloneRow />);
-  await waitFor(() => expect(api.list).toHaveBeenCalledWith('w', 'd', expect.anything(), row));
-  if (!allowed) {
-    expect(screen.queryByText('Automations for this row')).toBeNull();
-    expect(screen.queryByText('New automation')).toBeNull();
-    return;
-  }
+  const entry = screen.getByRole('button', { name: 'Automations for this row' });
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Automations for this row' }));
+  expect(api.list).not.toHaveBeenCalled();
+  fireEvent.click(entry);
   await screen.findByText('Other owner');
   expect(screen.getAllByRole('button', { name: 'Run now' })).toHaveLength(1);
   fireEvent.click(screen.getByText('Existing'));
@@ -557,6 +567,35 @@ test.each([true, false])('a guest opens only the exact row where the server gran
   await waitFor(() => expect(api.remove).toHaveBeenCalledWith('w', 'd', 'rule', 5, row));
   expect(api.list.mock.calls.every((args) => args[3] === row)).toBe(true);
 });
+
+test.each(['Escape', 'Close'])(
+  'the entries of a row menu never move, and %s closes the menu together with the dialog',
+  async (way) => {
+    signInGuest();
+    render(
+      <RowActionsMenu rowId={row}>
+        <AutomationButton rowId={row} />
+        <DropdownMenuItem>Duplicate</DropdownMenuItem>
+      </RowActionsMenu>
+    );
+    const trigger = screen.getByRole('button', { name: 'More row actions' });
+
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Automations for this row',
+      'Duplicate',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Automations for this row' }));
+    await screen.findByText('Existing');
+    const dialog = screen.getByRole('dialog', { name: 'Automations for this row' });
+
+    if (way === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+    else fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  }
+);
 
 test('scheduled notifications require explicit recipients on switching triggers and adding steps', async () => {
   api.create.mockResolvedValue(rule);

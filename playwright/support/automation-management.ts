@@ -82,10 +82,7 @@ export class Management {
     await this.page.keyboard.press('Escape');
     await expect(this.dialog).toBeHidden();
     if (row) {
-      const menu = this.page.getByRole('menu', { name: 'More row actions' });
-
-      if (await menu.isVisible()) await this.page.keyboard.press('Escape');
-      await expect(menu).toBeHidden();
+      await expect(this.page.getByRole('menu', { name: 'More row actions' })).toBeHidden();
       await closeRowDetail(this.page);
     }
   }

@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
@@ -12,13 +12,20 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
+const CloseMenuContext = createContext<(() => void) | null>(null);
+
+/** For an entry that shows its dialog in front of the open menu, and closes both together. */
+export const useCloseRowActionsMenu = () => useContext(CloseMenuContext);
+
 export function RowActionsMenu({ rowId, children }: { rowId: string; children: ReactNode }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   const template = useRowTemplateMenu(rowId);
   const label = t('grid.rowPage.moreRowActions');
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild ref={template.triggerRef}>
@@ -42,7 +49,7 @@ export function RowActionsMenu({ rowId, children }: { rowId: string; children: R
       >
         <DropdownMenuGroup>
           {template.item}
-          {children}
+          <CloseMenuContext.Provider value={close}>{children}</CloseMenuContext.Provider>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

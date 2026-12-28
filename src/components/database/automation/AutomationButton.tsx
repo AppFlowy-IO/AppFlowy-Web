@@ -1,12 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs';
 import { resolveUserAttributionUid } from '@/application/database-yjs/attribution';
 import { isLocalDraft } from '@/application/database-yjs/template/draft-database';
-import { ruleApi } from '@/application/services/js-services/http/automation-api';
 import { Role, YjsDatabaseKey } from '@/application/types';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
+import { useCloseRowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -54,36 +54,19 @@ function AvailableAutomationButton({
   const databaseId = db?.get(YjsDatabaseKey.id);
   const [open, setOpen] = useState(false);
   const saving = useRef(false);
-  const [accessKey, setAccessKey] = useState<string>();
+  const closeMenu = useCloseRowActionsMenu();
   const hasRules = dataSource?.type !== 'history' && !isLocalDraft(context);
-  const eligible = !!(user && workspaceId && databaseId && rowId && hasRules);
-  const key = JSON.stringify([workspaceId, databaseId, rowId, user?.uuid || owner]);
-
-  useEffect(() => {
-    if (!scoped || !eligible || !workspaceId || !databaseId || !rowId) return;
-    const controller = new AbortController();
-
-    setAccessKey(undefined);
-    // A writable shared row can be inside a database the guest cannot manage.
-    void ruleApi
-      .list(workspaceId, databaseId, controller.signal, rowId)
-      .then(() => {
-        if (!controller.signal.aborted) setAccessKey(key);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setAccessKey(undefined);
-      });
-    return () => controller.abort();
-  }, [scoped, eligible, workspaceId, databaseId, rowId, key]);
 
   if (
     (waiting && !open) ||
     (rowId !== undefined && (!rowId || (!scoped && !owner))) ||
-    (scoped ? accessKey !== key : !account) ||
+    (scoped ? !user : !account) ||
     (!scoped && role !== Role.Member && role !== Role.Owner) ||
     !workspaceId ||
     !databaseId ||
-    (!scoped && (readOnly || canWrite === false)) ||
+    // A locked page or a phone is read-only, but its rows can still get automations.
+    (!scoped && readOnly) ||
+    (canWrite === false && !open) ||
     !hasRules
   )
     return null;
@@ -94,7 +77,9 @@ function AvailableAutomationButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!saving.current) setOpen(next);
+        if (saving.current) return;
+        setOpen(next);
+        if (!next) closeMenu?.();
       }}
     >
       {rowId !== undefined && !standaloneRow ? (

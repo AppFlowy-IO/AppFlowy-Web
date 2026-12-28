@@ -126,7 +126,7 @@ const context: DatabaseContextState = {
   workspaceId: 'team',
   rowMap: {},
   readOnly: rowSetup,
-  canWrite: toolbar || property,
+  canWrite: true,
 };
 
 function ButtonProperty() {
