@@ -39,10 +39,11 @@ class InteropWorkflowTest(unittest.TestCase):
                 startup = next(step for step in steps if step.get("name") == "Start Docker services")
                 self.assertIn("$APPFLOWY_BASE_URL/api/health", startup["run"])
 
-    def test_paired_interop_defaults_to_verified_artifact_selection(self):
+    def test_interop_uses_the_published_cloud_by_default(self):
         code, output = self.selection()
         self.assertEqual(code, 0)
-        self.assertIn("needs-tools=true", output)
+        self.assertNotIn("needs-tools=true", output)
+        self.assertEqual(WORKFLOW["env"]["CLOUD_IMAGE_TAG"], "${{ inputs.cloud_version || 'latest-amd64' }}")
         inputs = WORKFLOW[True]["workflow_dispatch"]["inputs"]
         self.assertEqual(inputs["cloud_version"]["default"], "")
         self.assertIn("cloud_source_sha", inputs)
@@ -64,9 +65,56 @@ class InteropWorkflowTest(unittest.TestCase):
         for values in ({"CLOUD_SOURCE_SHA": "b" * 40}, {"IMAGE_RUN_ID": "123"},
                        {**pair, "PUBLISHED_VERSION": "latest"},
                        {"CLOUD_SOURCE_SHA": "main", "IMAGE_RUN_ID": "123"},
-                       {"CI_TOOLS_REF": "main"}):
+                       {**pair, "CI_TOOLS_REF": "main"}):
             with self.subTest(values=values):
                 self.assertNotEqual(self.selection(**values)[0], 0)
+
+    def desktop_sdk(self, name, lock, toolchain="1.98.0"):
+        """Run a step in a folder that looks like the SDK. Return its output and the packages it cleans."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Cargo.lock").write_text(lock)
+            (root / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{toolchain}"\n')
+            (root / "cargo").write_text('#!/bin/sh\nprintf "%s\\n" "$@" > cleaned\n')
+            (root / "cargo").chmod(0o755)
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(root / "output")}
+            subprocess.run(["bash", "-e", "-c", self.step(name)["run"]], cwd=root, env=env, check=True)
+            read = lambda file: (root / file).read_text() if (root / file).exists() else ""
+            return read("output"), [line for line in read("cleaned").split() if line.startswith("--package")]
+
+    def test_the_public_cache_holds_only_packages_from_crates_io(self):
+        crates_io = "registry+https://github.com/rust-lang/crates.io-index"
+
+        def lock(serde="aa", client="1111"):
+            return (f'[[package]]\nname = "serde"\nversion = "1.0.0"\nsource = "{crates_io}"\nchecksum = "{serde}"\n'
+                    '[[package]]\nname = "desktop-core"\nversion = "0.1.0"\n'
+                    f'[[package]]\nname = "client"\nversion = "0.2.0"\nsource = "git+https://example.com/c#{client}"\n')
+
+        remove = "Remove everything that is not from crates.io"
+        self.assertEqual(self.desktop_sdk(remove, lock())[1],
+                         ["--package=desktop-core", "--package=client"])
+        restore, save = (self.step(f"{verb} the compiled crates.io packages") for verb in ("Restore", "Save"))
+        self.assertEqual(save["with"]["path"], restore["with"]["path"])
+        self.assertNotIn(".cargo/git", save["with"]["path"])
+        self.assertEqual(save["if"], self.step(remove)["if"])
+        steps = WORKFLOW["jobs"]["test"]["steps"]
+        self.assertLess(steps.index(self.step(remove)), steps.index(save))
+
+        def key(**changes):
+            toolchain = {"toolchain": changes.pop("toolchain")} if "toolchain" in changes else {}
+            return self.desktop_sdk("Identify the crates.io packages of the Desktop SDK", lock(**changes), **toolchain)[0]
+
+        self.assertRegex(key(), r"^hash=[0-9a-f]{16}\n$")
+        self.assertEqual(key(client="2222"), key())
+        self.assertNotEqual(key(serde="bb"), key())
+        self.assertNotEqual(key(toolchain="1.99.0"), key())
+
+    def test_interop_skips_the_web_build_and_every_step_that_needs_it(self):
+        build = {step.get("name"): step for step in WORKFLOW["jobs"]["build"]["steps"]}
+        for name in ("Build project", "Upload build artifact"):
+            self.assertEqual(build[name]["if"], "${{ !inputs.interop_only }}")
+        for name in ("Download build artifact", "Setup Bun", "Install Bun SSR dependencies", "Start SSR server"):
+            self.assertEqual(self.step(name)["if"], "matrix.test-group.name != 'template-interop'")
 
     def test_centralized_verification_runs_after_each_source_checkout(self):
         steps = WORKFLOW["jobs"]["test"]["steps"]

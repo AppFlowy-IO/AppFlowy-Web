@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       cloud_version:
-        description: Optional published Cloud tag; paired interop otherwise selects verified prebuilt artifacts
+        description: Optional published Cloud tag (latest-amd64 by default)
         default: ''
       cloud_source_sha:
         description: Optional immutable Cloud source; must accompany cloud_image_run_id
@@ -427,10 +427,13 @@ jobs:
       - name: Setup environment
         run: cp deploy.env .env
 
+      # The compatibility suite starts its own Vite server and doesn't need the build.
       - name: Build project
+        if: ${{ !inputs.interop_only }}
         run: pnpm run build
 
       - name: Upload build artifact
+        if: ${{ !inputs.interop_only }}
         uses: actions/upload-artifact@v4
         with:
           name: build-dist
@@ -560,8 +563,6 @@ jobs:
           if [[ -n "$CLOUD_SOURCE_SHA$IMAGE_RUN_ID" ]]; then
             [[ "$CLOUD_SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$IMAGE_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
             [[ -z "$PUBLISHED_VERSION" ]] || exit 1
-          fi
-          if [[ -z "$PUBLISHED_VERSION" ]]; then
             [[ "$CI_TOOLS_REF" =~ ^[a-f0-9]{40}$ ]] || exit 1
             echo 'needs-tools=true' >> "$GITHUB_OUTPUT"
           fi
@@ -774,6 +775,7 @@ jobs:
         run: cp deploy.env .env
 
       - name: Download build artifact
+        if: matrix.test-group.name != 'template-interop'
         uses: actions/download-artifact@v4
         with:
           name: build-dist
@@ -817,6 +819,7 @@ jobs:
           echo "APPFLOWY_TEST_POSTGRES_CONTAINER=$test_postgres_container" >> "$GITHUB_ENV"
 
       - name: Setup Bun
+        if: matrix.test-group.name != 'template-interop'
         uses: oven-sh/setup-bun@v2
         with:
           # Bun 1.4.0 corrupts this pnpm-managed package.json during the
@@ -825,9 +828,11 @@ jobs:
           bun-version: '1.3.14'
 
       - name: Install Bun SSR dependencies
+        if: matrix.test-group.name != 'template-interop'
         run: bun install cheerio pino pino-pretty
 
       - name: Start SSR server
+        if: matrix.test-group.name != 'template-interop'
         run: |
           pnpm run dev:server &
           echo $! > ssr-server.pid
@@ -857,12 +862,26 @@ jobs:
         if: matrix.test-group.name == 'template-interop'
         run: dart pub global activate protoc_plugin 21.1.2
 
-      - name: Cache Desktop SDK build
+      # Cache only the packages from crates.io. They take most of the build time and change only
+      # now and then. The caches of a public repository are public, too.
+      - name: Identify the crates.io packages of the Desktop SDK
+        id: sdk-packages
         if: matrix.test-group.name == 'template-interop'
-        uses: Swatinem/rust-cache@v2
+        working-directory: AppFlowy-Premium/frontend/rust-lib
+        run: |
+          hash=$(grep '^checksum' Cargo.lock | cat rust-toolchain.toml - | sha256sum)
+          echo "hash=${hash:0:16}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the compiled crates.io packages
+        id: sdk-cache
+        if: matrix.test-group.name == 'template-interop'
+        uses: actions/cache/restore@v4
         with:
-          workspaces: AppFlowy-Premium/frontend/rust-lib
-          cache-on-failure: true
+          path: &sdk-cache-paths |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            AppFlowy-Premium/frontend/rust-lib/target
+          key: desktop-sdk-crates-${{ steps.sdk-packages.outputs.hash }}
 
       - name: Build the actual Desktop SDK driver
         if: matrix.test-group.name == 'template-interop'
@@ -870,14 +889,33 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN }}
           CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
-          CARGO_BUILD_JOBS: '2'
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_DEV_INCREMENTAL: 'false'
         run: |
           gh auth setup-git
           cargo build --locked -p event-integration-test --example row_template_interop --features dart
-          echo "APPFLOWY_DESKTOP_INTEROP_BIN=$PWD/target/debug/examples/row_template_interop" >> "$GITHUB_ENV"
+          mv target/debug/examples/row_template_interop "$RUNNER_TEMP/"
+          echo "APPFLOWY_DESKTOP_INTEROP_BIN=$RUNNER_TEMP/row_template_interop" >> "$GITHUB_ENV"
           echo "Desktop under test: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove everything that is not from crates.io
+        if: matrix.test-group.name == 'template-interop' && steps.sdk-cache.outputs.cache-hit != 'true'
+        working-directory: AppFlowy-Premium/frontend/rust-lib
+        run: |
+          set -o pipefail
+          python3 - <<'PY' | xargs cargo clean --locked --offline
+          import tomllib
+          for package in tomllib.load(open("Cargo.lock", "rb"))["package"]:
+              if package.get("source") != "registry+https://github.com/rust-lang/crates.io-index":
+                  print("--package=" + package["name"])
+          PY
+
+      - name: Save the compiled crates.io packages
+        if: matrix.test-group.name == 'template-interop' && steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: *sdk-cache-paths
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
 
       - name: Generate BDD tests
         if: ${{ matrix.test-group.bdd == 'true' }}
