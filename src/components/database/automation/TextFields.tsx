@@ -234,7 +234,13 @@ export function TextFields({
             ) : (
               <Select
                 label={t('databaseAutomation.value')}
-                value={p.type === 'field' ? p.field_id : p.type === 'variable' ? p.name : String(p.action_index)}
+                value={
+                  p.type === 'field'
+                    ? p.field_id
+                    : p.type === 'variable'
+                    ? p.name
+                    : steps.find((step) => step.id === String(p.action_index))?.id ?? ''
+                }
                 allowClear={p.type !== 'step_row_id'}
                 options={p.type === 'field' ? readable : p.type === 'variable' ? variables : steps}
                 change={([v]) =>

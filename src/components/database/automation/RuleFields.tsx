@@ -416,12 +416,15 @@ function PropertyFields({
   const kinds = valueKinds(field?.type);
   const current = action.value;
   const set = (value: PropertyValue) => change({ ...action, value });
+  const choices = fields.filter(
+    (f) => valueKinds(f.type).length && (extended || ![FieldType.Person, FieldType.Relation].includes(f.type))
+  );
 
   return (
     <>
       <Choice
         label={t('databaseAutomation.property')}
-        value={field?.id || ''}
+        value={action.field_id || ''}
         onChange={([id]) => {
           const kind = valueKinds(fields.find((f) => f.id === id)?.type)[0];
 
@@ -429,15 +432,14 @@ function PropertyFields({
         }}
       >
         <option value=''>{t('databaseAutomation.chooseProperty')}</option>
-        {fields
-          .filter(
-            (f) => valueKinds(f.type).length && (extended || ![FieldType.Person, FieldType.Relation].includes(f.type))
-          )
-          .map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
+        {action.field_id && !choices.some((f) => f.id === action.field_id) && (
+          <option value={action.field_id}>{t('databaseAutomation.savedChoice')}</option>
+        )}
+        {choices.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
       </Choice>
       {field && current && (
         <SourceValue

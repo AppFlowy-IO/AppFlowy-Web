@@ -25,7 +25,7 @@ export function MemberEmailFields({
   scheduled: boolean;
 }) {
   const { t } = useTranslation();
-  const { users, fetchUsers } = useMentionableUsers();
+  const { users, loading, fetchUsers } = useMentionableUsers();
   const groups = ['to', 'cc', 'bcc'] as const;
   const members = groups.flatMap((g) => action[g] || []);
   const needsUsers = [...members, action.reply_to].some((v) => v && isMemberRecipient(v) && v.type === 'workspace_user');
@@ -74,6 +74,7 @@ export function MemberEmailFields({
             label={t('databaseAutomation.people')}
             value={v.user_id}
             options={users.map((u) => ({ id: u.person_id, name: u.name || u.email }))}
+            loading={loading}
             change={([user_id]) => set({ ...v, user_id })}
           />
         )}

@@ -197,6 +197,7 @@
     "all": "All",
     "any": "Any",
     "unavailableCondition": "Saved condition",
+    "savedChoice": "Saved choice",
     "entireDatabase": "Entire database",
     "missingCreateStep": "This button opens a row created by action {{step}}. Choose Create a row for that action or change the destination in the button settings.",
     "removePerson": "Remove person",

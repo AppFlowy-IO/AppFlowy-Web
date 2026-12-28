@@ -271,7 +271,7 @@ export function IdentityValue({
           <Select
             label={t('databaseAutomation.people')}
             multiple
-            value={ids}
+            value={ids.filter((id) => !missing.includes(id))}
             options={users.map((u) => ({ id: u.person_id, name: u.name || u.email }))}
             change={(valueIds) => change({ ...value, value: [...missing, ...valueIds] })}
           />
@@ -461,13 +461,14 @@ function TargetFields({
           label={t('databaseAutomation.view')}
           value={action.view_id || ''}
           options={(chosen?.views || []).filter(isQueryableDatabaseView).map((v) => ({ id: v.view_id, name: v.name }))}
+          loading={schema.loading}
           change={([view_id]) => change({ ...action, view_id })}
         />
       ) : (
         <>
           <Select
             label={t('databaseAutomation.targetRow')}
-            value={action.row?.type || ''}
+            value={(action.database_id && action.row?.type) || ''}
             options={[
               ...(hasRow && action.database_id === sourceDatabase ? ['trigger'] : []),
               'id',
@@ -534,7 +535,7 @@ function TargetFields({
             <Select
               label={t('databaseAutomation.stepResult')}
               allowClear={false}
-              value={String(action.row.action_index)}
+              value={steps.includes(action.row.action_index) ? String(action.row.action_index) : ''}
               options={steps.map((i) => ({ id: String(i), name: t('databaseAutomation.step', { n: i + 1 }) }))}
               change={([i]) => change({ ...action, row: { type: 'step', action_index: Number(i) } })}
             />
@@ -552,6 +553,7 @@ function TargetFields({
               label={t('databaseAutomation.property')}
               value={p.field_id}
               options={writable.filter((field) => field.id === p.field_id || !assigned.has(field.id))}
+              loading={schema.loading}
               change={([id]) =>
                 write(id, initialValue(valueKinds(target.find((f) => f.id === id)?.field_type_id)[0] || 'text'))
               }
@@ -622,18 +624,18 @@ export function WorkflowFields({
   expressionFields?: RuleField[];
 }) {
   const { t } = useTranslation();
-  const { users, fetchUsers } = useMentionableUsers();
-  const [targets, setTargets] = useState<(Item & { key_version?: number })[]>([]);
-  const [channels, setChannels] = useState<Item[]>([]);
+  const { users, loading, fetchUsers } = useMentionableUsers();
+  // Undefined until the list was read.
+  const [targets, setTargets] = useState<(Item & { key_version?: number })[]>();
+  const [channels, setChannels] = useState<Item[]>();
   const [error, setError] = useState(false);
   const [channelError, setChannelError] = useState(false);
   const [retry, setRetry] = useState(0);
-  const reload = () => setRetry((n) => n + 1);
 
   useEffect(() => {
     const ac = new AbortController();
 
-    setTargets([]);
+    setTargets(undefined);
     setError(false);
     async function read() {
       if (['webhook', 'webhook_properties'].includes(action.type)) return activeWebhooks(workspace, ac.signal);
@@ -658,7 +660,7 @@ export function WorkflowFields({
   useEffect(() => {
     const ac = new AbortController();
 
-    setChannels([]);
+    setChannels(undefined);
     setChannelError(false);
     async function read() {
       if (action.type !== 'slack' || !action.connection_id) return [];
@@ -721,29 +723,34 @@ export function WorkflowFields({
         />
       </>
     );
+  const accounts = { options: targets ?? [], loading: !targets && !error };
+  const reload = () => setRetry((n) => n + 1);
+
   return (
     <>
-      {error && <ListError retry={reload} />}
       {['webhook', 'webhook_properties'].includes(action.type) && (
-        <Select
-          label={t('databaseAutomation.endpoint')}
-          value={action.endpoint_id || ''}
-          options={targets}
-          change={([endpoint_id]) => change({ ...action, endpoint_id })}
-        />
+        <>
+          <Select
+            {...accounts}
+            label={t('databaseAutomation.endpoint')}
+            value={action.endpoint_id || ''}
+            change={([endpoint_id]) => change({ ...action, endpoint_id })}
+          />
+          {error && <ListError retry={reload} />}
+        </>
       )}
       {['webhook', 'webhook_properties'].includes(action.type) && (
         <EndpointControls
           key={action.type}
           allowHeaders={webhookHeaders}
           receipts={webhookReceipts}
-          selectedEndpoint={targets.find((item) => item.id === action.endpoint_id)}
-          refresh={() => setRetry((n) => n + 1)}
+          selectedEndpoint={targets?.find((item) => item.id === action.endpoint_id)}
+          refresh={reload}
           workspace={workspace}
           selected={action.endpoint_id}
           onChange={(endpoint_id) => {
             change({ ...action, endpoint_id });
-            setRetry((n) => n + 1);
+            reload();
           }}
         />
       )}
@@ -763,22 +770,24 @@ export function WorkflowFields({
           workspace={workspace}
           connected={(connection_id) => {
             change({ ...action, connection_id, channel_id: '' });
-            setRetry((n) => n + 1);
+            reload();
           }}
         />
       )}
       {action.type === 'slack' && (
         <>
           <Select
+            {...accounts}
             label={t('databaseAutomation.connection')}
             value={action.connection_id || ''}
-            options={targets}
             change={([connection_id]) => change({ ...action, connection_id, channel_id: '' })}
           />
+          {error && <ListError retry={reload} />}
           <Select
             label={t('databaseAutomation.channel')}
             value={action.channel_id || ''}
-            options={channels}
+            options={channels ?? []}
+            loading={!channels && !channelError}
             change={([channel_id]) => change({ ...action, channel_id })}
           />
           {channelError && <ListError retry={reload} />}
@@ -787,18 +796,19 @@ export function WorkflowFields({
       {['connected_email', 'addressed_email', 'member_addressed_email'].includes(action.type) && (
         <>
           <Select
+            {...accounts}
             label={t('databaseAutomation.gmail')}
             value={action.connection_id || ''}
-            options={targets}
             change={([connection_id]) => change({ ...action, connection_id })}
           />
+          {error && <ListError retry={reload} />}
           <ConnectAccount
             key={action.type}
             provider='gmail'
             workspace={workspace}
             connected={(connection_id) => {
               change({ ...action, connection_id });
-              setRetry((n) => n + 1);
+              reload();
             }}
           />
           {action.type === 'member_addressed_email' && (
@@ -872,6 +882,7 @@ export function WorkflowFields({
             label={t('databaseAutomation.people')}
             value={action.recipient_id || ''}
             options={users.map((u) => ({ id: u.person_id, name: u.name || u.email }))}
+            loading={loading}
             change={([recipient_id]) => change({ ...action, recipient_id })}
           />
           <TextFields

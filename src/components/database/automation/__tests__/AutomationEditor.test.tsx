@@ -1453,6 +1453,79 @@ test('webhook selector follows the authorized pages, excludes disabled endpoints
   );
 });
 
+test('a choice that the lists do not know stays visible and is saved as it was', async () => {
+  const slack = { type: 'slack', connection_id: 'colleague', channel_id: 'general', message: 'Ready' };
+  const write = { type: 'set_property', field_id: 'deleted', value: { kind: 'text', value: 'Done' } };
+  const saved: DatabaseRule = {
+    ...rule,
+    trigger: { type: 'row_updated', field_ids: ['deleted', 'title'] },
+    actions: [slack, { type: 'define_variable', name: 'total', value: { kind: 'variable', name: 'gone' } }, write],
+  };
+
+  jest.mocked(listConnections).mockResolvedValue([]);
+  jest.mocked(queryIntegration).mockRejectedValue(new Error('not your connection'));
+  api.get.mockResolvedValue(saved);
+  api.patch.mockResolvedValue(saved);
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  await waitFor(() => expect(shown('Slack channel')).toEqual(['Saved choice']));
+  expect(shown('Slack connection')).toEqual(['Saved choice']);
+  expect(shown('Property')).toEqual(['Saved choice']);
+  const watched = screen.getByLabelText('Watched properties (leave empty for all)');
+
+  expect(shown('Watched properties (leave empty for all)')).toEqual(['Saved choice', 'Task title']);
+  fireEvent.click(within(watched).getByText('Status'));
+  // The variable is gone for certain, so the footer leads to it.
+  fireEvent.click(screen.getByText('Complete action 2 before saving.'));
+  const second = within(screen.getByRole('group', { name: 'Action 2' }));
+
+  await waitFor(() => expect(document.activeElement).toBe(second.getByLabelText('Value source')));
+  expect(shown('Value source', second)).toEqual(['Saved choice']);
+  expect(shown('Value', second)).toEqual(['Saved choice']);
+  fireEvent.click(second.getByText('Remove action'));
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalled());
+  expect(api.patch.mock.calls[0][4]).toEqual({
+    trigger: { type: 'row_updated', field_ids: ['deleted', 'state', 'title'] },
+    actions: [slack, write],
+  });
+});
+
+test('a Slack page that cannot be read says so, keeps the saved channel and can be read again', async () => {
+  const saved: DatabaseRule = {
+    ...rule,
+    actions: [{ type: 'slack', connection_id: 'team', channel_id: 'C2', message: 'Ready' }],
+  };
+  const team = { id: 'team', provider: 'slack', account_identifier: 'Our team', status: 'active', connected_at: 'now' };
+  const page = (id: string, name: string, next_cursor = '') => ({
+    channels: [{ id, name }],
+    response_metadata: { next_cursor },
+  });
+  let refuse!: () => void;
+
+  jest.mocked(listConnections).mockResolvedValue([team]);
+  jest
+    .mocked(queryIntegration)
+    .mockResolvedValueOnce(page('C1', 'general', 'next'))
+    .mockImplementationOnce(() => new Promise((_, reject) => (refuse = () => reject(new Error('rate limited')))))
+    .mockResolvedValueOnce(page('C1', 'general', 'next'))
+    .mockResolvedValueOnce(page('C2', 'releases'));
+  api.get.mockResolvedValue(saved);
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  await waitFor(() => expect(queryIntegration).toHaveBeenCalledTimes(2));
+  expect(shown('Slack connection')).toEqual(['Our team']);
+  expect(shown('Slack channel')).toEqual(['Loading…']);
+  await act(async () => refuse());
+  expect(shown('Slack channel')).toEqual(['Saved choice']);
+  const alert = screen.getByRole('alert');
+
+  expect(alert.textContent).toContain('Could not load this list.');
+  fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(shown('Slack channel')).toEqual(['releases']));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 test('authoring a grouped property edit keeps the stable field ID, type, operator, and value when saved', async () => {
   const caps = { ...extended, propertyEdited: true };
   const trigger = {
@@ -4422,6 +4495,47 @@ test('properties that could not be read are forgotten with another database', as
   fireEvent.click(await screen.findByText('Add a property'));
   await screen.findByRole('option', { name: 'Title' });
   expect(screen.queryByRole('alert')).toBeNull();
+
+const shown = (label: string, area: Pick<typeof screen, 'getByLabelText'> = screen) =>
+  Array.from(area.getByLabelText(label).selectedOptions, (option) => option.textContent);
+
+test.each([
+  ['Action 2', 'Remove action'],
+  ['Action 3', 'Move up'],
+])('a step that lost its row after %s: %s names no other step, and the footer leads to it', async (step, button) => {
+  const saved: DatabaseRule = {
+    ...rule,
+    actions: [
+      { type: 'create_row', database_id: 'tasks', view_id: 'inbox', properties: [] },
+      { type: 'create_row', database_id: 'tasks', view_id: 'inbox', properties: [] },
+      {
+        type: 'edit_row',
+        database_id: 'tasks',
+        row: { type: 'step', action_index: 1 },
+        properties: [
+          { field_id: 'note', value: { kind: 'template', parts: [{ type: 'step_row_id', action_index: 1 }] } },
+        ],
+      },
+    ],
+  };
+
+  api.get.mockResolvedValue(saved);
+  api.databases.mockResolvedValue({
+    databases: [{ database_id: 'tasks', views: [{ view_id: 'inbox', name: 'Task inbox' }] }],
+    has_more: false,
+  });
+  api.fields.mockResolvedValue([{ id: 'note', name: 'Note', field_type_id: 0 }]);
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  expect(await screen.findAllByRole('option', { name: 'Note', hidden: true })).toBeTruthy();
+  expect(shown('Row from action')).toEqual(['Action 2']);
+  fireEvent.click(within(screen.getByLabelText(step)).getByText(button));
+  const later = within(screen.getByLabelText('Action 2'));
+
+  expect(shown('Row from action', later)).toEqual(['—']);
+  expect(shown('Value', later)).toEqual(['—']);
+  fireEvent.click(screen.getByText('Complete action 2 before saving.'));
+  await waitFor(() => expect(document.activeElement).toBe(later.getByLabelText('Row from action')));
 });
 
 test('a repeated destination cursor stops pagination and retries from the first page', async () => {

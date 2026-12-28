@@ -25,10 +25,11 @@ export function ListError({ retry }: { retry: () => void }) {
 export function Select({
   label,
   value,
-  options,
+  options: known,
   change,
   multiple = false,
   allowClear = true,
+  loading = false,
   size,
   error,
 }: {
@@ -38,10 +39,18 @@ export function Select({
   change: (ids: string[]) => void;
   multiple?: boolean;
   allowClear?: boolean;
+  loading?: boolean;
   size?: number;
   error?: string;
 }) {
+  const { t } = useTranslation();
   const id = useId();
+  // Without an entry of its own, the browser would show another one in place of what is saved.
+  const saved = Array.from(new Set([value].flat())).filter((id) => id && !known.some((option) => option.id === id));
+  const options = [
+    ...saved.map((id) => ({ id, name: t(loading ? 'databaseAutomation.loading' : 'databaseAutomation.savedChoice') })),
+    ...known,
+  ];
   const [cursor, setCursor] = useState<string>();
   const search = useRef({ text: '', time: 0 });
   const index = cursor === undefined ? -1 : options.findIndex((option) => option.id === cursor);
@@ -109,6 +118,7 @@ export function Select({
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? id : undefined}
       aria-activedescendant={index < 0 ? undefined : id + index}
+      data-saved-choice={saved.length > 0 || undefined}
       multiple={multiple}
       size={size}
       className={cn(

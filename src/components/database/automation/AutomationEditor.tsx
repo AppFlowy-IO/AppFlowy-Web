@@ -1022,7 +1022,7 @@ export function RuleForm({
 
                 const control =
                   panel?.querySelector<HTMLElement>(
-                    '[aria-invalid=true], :invalid:not(fieldset), select:has(option:checked[value=""]), input[required]:placeholder-shown'
+                    '[aria-invalid=true], :invalid:not(fieldset), select:has(option:checked[value=""]), select[data-saved-choice], input[required]:placeholder-shown'
                   ) ?? panel?.querySelector<HTMLElement>('select, input, textarea');
 
                 control?.focus();

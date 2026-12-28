@@ -64,6 +64,7 @@ export function useDestinationSchema(workspace: string, database?: string) {
     fields: loaded?.database === database ? loaded?.fields ?? [] : [],
     more,
     err: err || fieldsErr,
+    loading: !err && !fieldsErr && (!dbs.length || (!!database && loaded?.database !== database)),
     loadMore: () => setOffset(dbs.length),
     retry: () => {
       setErr(false);
@@ -94,6 +95,7 @@ export function DatabasePicker({
         label={t('databaseAutomation.targetDatabase')}
         value={value}
         options={options}
+        loading={schema.loading}
         change={([id]) => change(id)}
       />
       {schema.more && (
