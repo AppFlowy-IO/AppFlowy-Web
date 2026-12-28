@@ -5,7 +5,7 @@ import * as Y from 'yjs';
 import { DatabaseContext, DatabaseContextState, DatabaseViewOverlayContext } from '@/application/database-yjs/context';
 import { FieldType, FilterType, SortCondition } from '@/application/database-yjs/database.type';
 import { useReorderSorts } from '@/application/database-yjs/dispatch';
-import { useEnterAdvancedMode, useMoveFilter } from '@/application/database-yjs/dispatch/sort-filter';
+import { useEnterAdvancedMode, useExitAdvancedMode, useMoveFilter } from '@/application/database-yjs/dispatch/sort-filter';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { createViewConditionsOverlay } from '@/application/database-yjs/view-conditions-overlay';
 import { setYMapBigInt } from '@/application/database-yjs/yjs-bigint';
@@ -162,6 +162,24 @@ describe('copies of what the desktop app stored', () => {
     expect(ids(children)).toEqual(['a', 'b', 'c']);
     children.forEach((child) => {
       expect(stored(child, ...enums)).toEqual([FilterType.Data, FieldType.SingleSelect, 2]);
+    });
+  });
+
+  it('keeps the numbers of filters that leave an advanced filter', () => {
+    const { doc, filters } = createDatabase();
+    const { result } = renderHook(() => ({ enter: useEnterAdvancedMode(), exit: useExitAdvancedMode() }), {
+      wrapper: wrapper(doc),
+    });
+
+    act(() => result.current.enter(FilterType.And));
+    const children = (filters.get(0) as Y.Map<unknown>).get(YjsDatabaseKey.children) as Y.Array<Y.Map<unknown>>;
+
+    act(() => children.forEach((child) => storeAsDesktop(child)));
+    act(() => result.current.exit());
+
+    expect(ids(filters)).toEqual(['a', 'b', 'c']);
+    filters.forEach((filter) => {
+      expect(stored(filter as Y.Map<unknown>, ...enums)).toEqual([FilterType.Data, FieldType.SingleSelect, 2]);
     });
   });
 
