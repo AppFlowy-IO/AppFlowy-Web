@@ -65,7 +65,7 @@ export function AutomationDialogContent({ children: [header, body], ...props }: 
   return (
     <DialogContent
       {...props}
-      className='automation-dialog flex min-w-0 flex-col overflow-hidden sm:max-w-[560px]'
+      className='automation-dialog flex min-w-0 flex-col overflow-hidden sm:max-w-[560px] [[data-dark-mode=true]_&]:[color-scheme:dark]'
       onEscapeKeyDown={(event) => {
         // Radix handles Escape on document capture, before the row picker can consume it.
         if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault();
