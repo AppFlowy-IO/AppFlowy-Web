@@ -60,6 +60,7 @@ import {
   validRuleName,
 } from './model';
 import { BulkTargets, PendingRuleFields } from './pending-rule-fields';
+import { moveDays, RuleZone, storedDays } from './rule-zone';
 import { ActionFields, TriggerFields } from './RuleFields';
 import { RuleSection, useRuleSummary } from './RuleSummary';
 import { reasonText } from './run-reason';
@@ -756,6 +757,10 @@ export function RuleForm({
   const unverified = needsConfirmation ? allRowSteps.find((step) => !targets.has(draft.actions[step - 1])) : undefined;
   const consent = confirmedAllRows?.draft === draft && confirmedAllRows.targets === targets;
   const invalidZone = useMemo(() => !validTimezone(draft.timezone), [draft.timezone]);
+  // The name of a zone is invalid while it is typed. Until it is complete, days and times keep the zone before.
+  const [zone, setZone] = useState('UTC');
+
+  if (!invalidZone && zone !== draft.timezone) setZone(draft.timezone);
   const issue = !validRuleName(draft.name)
     ? 'name'
     : pendingIndex >= 0
@@ -782,7 +787,7 @@ export function RuleForm({
     hasChanges &&
     issue === undefined;
 
-  return (
+  const editor = (
     <form
       className='flex min-w-0 flex-col gap-3 text-sm [&_fieldset]:min-w-0 [&_select]:min-w-0 [&_select]:max-w-full [&_select]:text-text-primary'
       onInvalidCapture={(event) => {
@@ -874,7 +879,15 @@ export function RuleForm({
               {draft.trigger.type === 'scheduled' && (
                 <p className='text-xs text-text-secondary'>{t('databaseAutomation.scheduleHelp')}</p>
               )}
-              <TimezoneInput value={draft.timezone} change={(timezone) => change({ timezone })} />
+              <TimezoneInput
+                value={draft.timezone}
+                change={(timezone) =>
+                  change({
+                    timezone,
+                    ...(timezone !== zone && validTimezone(timezone) && moveDays(draft, zone, timezone)),
+                  })
+                }
+              />
             </RuleSection>
             {(!includesDeletion(draft.trigger) || !!draft.conditions.length) && (
               <RuleSection
@@ -890,7 +903,9 @@ export function RuleForm({
                       type='button'
                       variant='ghost'
                       size='sm'
-                      onClick={() => change({ conditions: copyFilters() })}
+                      onClick={() =>
+                        change({ conditions: copyFilters().map((condition) => storedDays(condition, zone)) })
+                      }
                     >
                       {t('databaseAutomation.useFilters')}
                     </Button>
@@ -1110,4 +1125,6 @@ export function RuleForm({
       </div>
     </form>
   );
+
+  return <RuleZone.Provider value={zone}>{editor}</RuleZone.Provider>;
 }

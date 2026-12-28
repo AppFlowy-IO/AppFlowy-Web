@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 import { RuleField } from './model';
+import { RuleZone, shownDays, storedDays } from './rule-zone';
 import { Item, Select } from './Select';
 
 type Condition = Record<string, unknown>;
@@ -108,11 +109,12 @@ function SourceCondition({
   remove: () => void;
 }) {
   const schema = useDatabaseFields();
+  const zone = useContext(RuleZone);
   const [open, setOpen] = useState<string>();
   const { t } = useTranslation();
   const stale = !!schema && !isDetachedFilterCurrent(node, schema);
   // The operator and the value of the old type mean nothing for the new one.
-  const shown = stale ? createDetachedFilter(String(node.field_id), schema, String(node.id)) : node;
+  const shown = stale ? createDetachedFilter(String(node.field_id), schema, String(node.id)) : shownDays(node, zone);
   const parsed = schema && shown && parseDetachedFilter(shown, schema);
 
   if (!schema || !shown || !parsed) return <span>{t('databaseAutomation.unavailableCondition')}</span>;
@@ -120,7 +122,7 @@ function SourceCondition({
     <DetachedFilterStoreContext.Provider
       value={{
         addFilter: () => undefined,
-        updateFilter: (params) => change(updateDetachedFilters([shown], schema, params)[0]),
+        updateFilter: (params) => change(storedDays(updateDetachedFilters([shown], schema, params)[0], zone)),
         removeFilter: remove,
       }}
     >
@@ -144,6 +146,7 @@ function SourceCondition({
 export function ConditionFields({ conditions, fields, source, change }: Props) {
   const { t } = useTranslation();
   const schema = useDatabaseFields();
+  const zone = useContext(RuleZone);
   const [choice, setChoice] = useState('');
   const offered = fields.filter((f) =>
     source ? schema && createDetachedFilter(f.id, schema, 'candidate') : targetOperators(f.type)
@@ -152,7 +155,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
   const create = () =>
     selected
       ? source && schema
-        ? createDetachedFilter(selected.id, schema)
+        ? storedDays(createDetachedFilter(selected.id, schema), zone)
         : {
             id: uuid(),
             filter_type: 2,

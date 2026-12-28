@@ -1,7 +1,9 @@
 /** The form of an automation with a real document of its database, and with the filter editors of its views. */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import dayjs from 'dayjs';
 
-import { DatabaseContext, type DatabaseContextState, FieldType } from '@/application/database-yjs';
+import { DatabaseContext, type DatabaseContextState, DateFilterCondition, FieldType } from '@/application/database-yjs';
 import { databaseDoc, databaseWithViews } from '@/application/database-yjs/__tests__/database-documents';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import {
@@ -15,6 +17,7 @@ import { AFConfigContext } from '@/components/main/app.hooks';
 
 import { RuleForm } from '../AutomationEditor';
 import { actionTypes, ruleCapabilities, triggerTypes } from '../model';
+import { moveDays } from '../rule-zone';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
@@ -51,6 +54,7 @@ const properties = {
     type_option: { [FieldType.SingleSelect]: { content: JSON.stringify(options) } },
   },
   price: { id: 'price', name: 'Price', ty: FieldType.Number },
+  due: { id: 'due', name: 'Due', ty: FieldType.DateTime },
 };
 const rule: DatabaseRule = {
   id: 'rule',
@@ -65,7 +69,7 @@ const rule: DatabaseRule = {
   timezone: 'UTC',
 };
 const condition = (field_id: string, ty: FieldType, condition: number, content: string) => ({
-  id: 'condition',
+  id: field_id,
   filter_type: 2,
   field_id,
   ty,
@@ -79,7 +83,11 @@ const editRows = (...conditions: unknown[]): RuleAction => ({
   properties: [{ field_id: 'notes', value: { kind: 'text', value: 'Checked' } }],
 });
 
-function form(base: Partial<DatabaseRule> = {}, context: Partial<DatabaseContextState> = {}) {
+function form(
+  base: Partial<DatabaseRule> = {},
+  context: Partial<DatabaseContextState> = {},
+  copyFilters: () => unknown[] = () => []
+) {
   return render(
     <AFConfigContext.Provider value={{ isAuthenticated: true, openLoginModal: jest.fn() } as never}>
       <DatabaseContext.Provider
@@ -101,7 +109,7 @@ function form(base: Partial<DatabaseRule> = {}, context: Partial<DatabaseContext
           base={{ ...rule, ...base }}
           fields={Object.values(properties).map(({ id, name, ty }) => ({ id, name, type: ty }))}
           caps={caps}
-          copyFilters={() => []}
+          copyFilters={copyFilters}
           back={jest.fn()}
           saved={jest.fn()}
         />
@@ -307,5 +315,103 @@ describe('the views of a trigger', () => {
     ]);
     choose(label('view'), 'board');
     expect(await save()).toEqual({ trigger: { ...trigger({ type: 'row_created' }), view_id: 'board' } });
+  });
+});
+
+describe('the days in conditions are days in the time zone of the automation', () => {
+  // The first two are on both sides of every computer. The third one has no midnight on 6 September 2026.
+  const zones = ['Etc/GMT+12', 'Pacific/Kiritimati', 'America/Santiago'];
+  const chip = () => screen.getByTestId('database-filter-condition');
+  const due = (content: Record<string, unknown>, operator = DateFilterCondition.DateStartsOn) =>
+    condition('due', FieldType.DateTime, operator, JSON.stringify(content));
+  const at = (time: string, zone: string) => fromZonedTime(time, zone).getTime() / 1000;
+  const days = (saved: unknown, zone: string) =>
+    Object.values<number>(JSON.parse((saved as { content: string }).content)).map((seconds) =>
+      formatInTimeZone(seconds * 1000, zone, 'MM/dd/yyyy')
+    );
+
+  test.each(zones)('when a saved day is shown and another one is chosen, in %s', async (timezone) => {
+    const saved = { start: at('2026-12-28T00:00:00', timezone), end: at('2026-12-31T23:59:59', timezone) };
+
+    form({ timezone, conditions: [due(saved, DateFilterCondition.DateStartsBetween)] });
+    open('conditions');
+    expect(chip().textContent).toContain('12/28/2026 - 12/31/2026');
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByTestId('date-filter-date-picker'));
+    choose(screen.getAllByTestId('datetime-date-input')[0], '09/06/2026');
+    expect(chip().textContent).toContain('09/06/2026 - 12/31/2026');
+    expect(days((await save()).conditions?.[0], timezone)).toEqual(['09/06/2026', '12/31/2026']);
+  });
+
+  test.each(zones)('when a new condition starts with today, in %s', async (timezone) => {
+    jest.useFakeTimers({ now: Date.parse('2026-12-28T12:00:00Z') });
+    const today = dayjs().format('MM/DD/YYYY');
+
+    form({ timezone });
+    open('conditions');
+    choose(label('conditionField'), 'due');
+    fireEvent.click(button('addCondition'));
+    jest.useRealTimers();
+    expect(chip().textContent).toContain(today);
+    expect(days((await save()).conditions?.[0], timezone)).toEqual([today]);
+  });
+
+  test.each(zones)('when the filters of a view are copied, in %s', async (timezone) => {
+    // The days of a view belong to the zone of the browser.
+    const day = due({ timestamp: dayjs('2026-09-06').unix() });
+    const notes = condition('notes', FieldType.RichText, 0, '{"timestamp":1}');
+    const group = { id: 'group', filter_type: 1, children: [day, notes] };
+
+    form({ timezone }, {}, () => [group, notes]);
+    open('conditions');
+    fireEvent.click(button('useFilters'));
+    const [copied, text] = (await save()).conditions as [typeof group, typeof notes];
+
+    expect(days(copied.children[0], timezone)).toEqual(['09/06/2026']);
+    expect(copied).toEqual({ ...group, children: [expect.objectContaining({ field_id: 'due' }), notes] });
+    expect(text).toEqual(notes);
+  });
+
+  test.each([
+    // Names that are not complete, and other zones on the way to the last one.
+    ['Pacific/Kiritimati', '00:00', ['Etc/', 'Etc/GMT', 'Etc/GMT+', 'Etc/GMT+1', 'Etc/GMT+12']],
+    ['Etc/GMT+12', '23:59', ['Pacific/', 'Pacific/Kiritimati']],
+  ])('when the automation gets another time zone than %s', async (timezone, time, names) => {
+    form({ timezone, conditions: [due({ timestamp: at(`2026-12-28T${time}`, timezone) })] });
+    open('trigger');
+    open('conditions');
+    for (const name of names) {
+      choose(label('timezone'), name);
+      expect(chip().textContent).toContain('12/28/2026');
+    }
+
+    const changes = await save();
+
+    expect(Object.keys(changes)).toEqual(['timezone', 'conditions']);
+    expect(days(changes.conditions?.[0], names[names.length - 1])).toEqual(['12/28/2026']);
+  });
+
+  test('when the zone changes for an automation without days, only the zone is saved', async () => {
+    form({
+      conditions: [condition('notes', FieldType.RichText, 0, 'x'), due({ relative_date: 'Today' })],
+      actions: [editRows(condition('notes', FieldType.RichText, 0, 'x'))],
+    });
+    open('trigger');
+    choose(label('timezone'), 'Etc/GMT+12');
+    expect(await save()).toEqual({ timezone: 'Etc/GMT+12' });
+  });
+
+  test('when the zone changes, also in the conditions of matching rows', () => {
+    const edit = editRows({
+      id: 'group',
+      filter_type: 0,
+      children: [due({ timestamp: at('2026-12-28T00:00', 'UTC') })],
+    });
+    const [notify] = rule.actions;
+    const { actions } = moveDays({ ...rule, actions: [edit, notify] }, 'UTC', 'Etc/GMT+12');
+    const [group] = actions[0].row?.type === 'matching' ? (actions[0].row.conditions as { children: unknown[] }[]) : [];
+
+    expect(days(group.children[0], 'Etc/GMT+12')).toEqual(['12/28/2026']);
+    expect(actions[1]).toBe(notify);
   });
 });
