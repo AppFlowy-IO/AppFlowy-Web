@@ -5747,10 +5747,11 @@ async function chooseRuleOption(name: string, ruleName = 'Existing') {
 }
 
 test.each([
-  ['closes another automation', 'Other', 'Cancel'],
-  ['closes a new automation', 'New automation', 'Cancel'],
-  ['leaves the run history', undefined, 'Back'],
-])('a message about an automation is gone once somebody %s', async (_way, form, back) => {
+  ['closes another automation', 'Other', undefined, 'Cancel'],
+  ['closes a new automation', 'New automation', undefined, 'Cancel'],
+  ['leaves the run history', undefined, 'Run history', 'Back'],
+  ['keeps an automation after all', undefined, 'Delete', 'Cancel'],
+])('a message about an automation is gone once somebody %s', async (_way, form, command, back) => {
   const other = { ...rule, id: 'other', name: 'Other' };
 
   api.list.mockResolvedValue({ items: [rule, other] });
@@ -5762,10 +5763,29 @@ test.each([
   await screen.findByText(strings.databaseAutomation.ruleGone, { exact: false });
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Other' }).disabled).toBe(false));
   if (form) fireEvent.click(screen.getByRole('button', { name: form }));
-  else await chooseRuleOption('Run history', 'Other');
+  if (command) await chooseRuleOption(command, 'Other');
   fireEvent.click(await screen.findByRole('button', { name: back }));
   await screen.findByRole('button', { name: 'Other' });
   expect(screen.queryByText(strings.databaseAutomation.ruleGone, { exact: false })).toBeNull();
+});
+
+test('a switch whose answer was lost shows its saved state when the message about it goes', async () => {
+  const other = { ...rule, id: 'other', name: 'Other' };
+  const existing = () => screen.findByRole('switch', { name: 'Enabled · Existing' });
+
+  api.list.mockResolvedValueOnce({ items: [rule, other] });
+  api.list.mockResolvedValue({ items: [{ ...rule, enabled: false, revision: 6 }, other] });
+  api.patch.mockRejectedValue(new Error('Response lost'));
+  api.get.mockResolvedValue(other);
+  fullManager();
+  fireEvent.click(await existing());
+  await screen.findByRole('button', { name: 'Reload saved version' });
+  expect((await existing()).getAttribute('aria-checked')).toBe('true');
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Other' }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(async () => expect((await existing()).getAttribute('aria-checked')).toBe('false'));
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a new rule can use its suggested name while adding a second event preserves the first', async () => {

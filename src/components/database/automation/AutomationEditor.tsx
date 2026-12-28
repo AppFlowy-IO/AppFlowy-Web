@@ -126,6 +126,16 @@ export function RuleManager({
     setCopyError(undefined);
   }
 
+  /** A failed change may have arrived nevertheless, so its message goes only together with the old list. */
+  function showList() {
+    setRemoving(undefined);
+    setHistory(undefined);
+    setSelected(undefined);
+    if (!changeError && !copyError) return;
+    clearFailures();
+    setRefresh((n) => n + 1);
+  }
+
   async function duplicate(rule: DatabaseRule) {
     if (copying.current) return;
     copying.current = true;
@@ -320,7 +330,7 @@ export function RuleManager({
       <DeleteConfirmation
         rule={removing}
         busy={loading}
-        cancel={() => setRemoving(undefined)}
+        cancel={showList}
         confirm={() => void applyListChange(removing, 'delete')}
       />
     );
@@ -377,10 +387,7 @@ export function RuleManager({
         workspace={workspace}
         database={database}
         rule={history}
-        back={() => {
-          clearFailures();
-          setHistory(undefined);
-        }}
+        back={showList}
       />
     );
   if (selected)
@@ -400,8 +407,7 @@ export function RuleManager({
         onSaving={onSaving}
         copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
         back={(unsure) => {
-          clearFailures();
-          setSelected(undefined);
+          showList();
           if (!unsure) return;
           setRules(undefined);
           setRefresh((n) => n + 1);
