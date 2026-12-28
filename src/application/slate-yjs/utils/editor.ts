@@ -879,7 +879,10 @@ export function beforePasted(editor: ReactEditor) {
     return false;
   }
 
-  if (Range.isExpanded(selection)) {
+  if (tableRange(editor)) {
+    // A table puts the caret into the first of the cells that it empties.
+    editor.delete();
+  } else if (Range.isExpanded(selection)) {
     // Slate tracks the end of a replacement range, but merging blocks deletes
     // that endpoint. Stay before the appended suffix, or use the surviving
     // paragraph selected by the whole-paragraph deletion handler.

@@ -2,6 +2,7 @@ import { Editor, type Element, Node, type Point, type Range } from 'slate';
 import { type ReactEditor, withReact } from 'slate-react';
 
 import { getTestingDocData } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
+import { CustomEditor } from '@/application/slate-yjs/command';
 import type { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { INLINE_COMMENT_IDS_KEY } from '@/application/slate-yjs/types';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
@@ -237,6 +238,18 @@ describe('something else is pasted over all text of a merged cell', () => {
     editor.undo();
     check(start);
     expect(editor.undoManager.undoStack).toHaveLength(0);
+  });
+
+  it.each<[string, (editor: TestEditor) => void, string]>([
+    ['a word', (editor) => editor.insertData(clipboard({ 'text/plain': 'x' })), 'x'],
+    ['several lines', (editor) => editor.insertData(clipboard({ 'text/plain': 'x\ny' })), 'x; y'],
+    ['plain text by shortcut', (editor) => CustomEditor.pastedText(editor, 'x'), 'x'],
+  ])('the first cell gets %s, also when it was empty', (_, paste, expected) => {
+    const { editor, check } = open({ '0,0': [paragraph('')] });
+
+    editor.select({ anchor: at(0, 1, 0), focus: at(1, 1, 1) });
+    paste(editor);
+    check(`${expected} |  | c /  |  | f / g | h | i / j | k | l`);
   });
 
   it('a copied image takes its place', () => {
