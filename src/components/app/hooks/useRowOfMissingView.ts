@@ -22,7 +22,7 @@ export function useRowOfMissingView({
   viewId?: string;
   viewNotFound: boolean;
   trashList?: View[];
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
+  getViewIdFromDatabaseId?: (databaseId: string, goneViewId?: string) => Promise<string | null>;
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

@@ -51,6 +51,15 @@ describe('the view that was stored with a row', () => {
     expect(await loadStoredRowView(STORED, workspace([grid], 'grid', error))).toBe(grid);
   });
 
+  it('is named as gone, so that an older list does not answer with it', async () => {
+    const lookup = workspace([grid]);
+
+    lookup.getViewIdFromDatabaseId.mockImplementation(async (_databaseId: string, goneViewId?: string) =>
+      goneViewId === 'widget' ? 'grid' : 'widget'
+    );
+    expect(await loadStoredRowView(STORED, lookup)).toBe(grid);
+  });
+
   it('finds the database through the page of the row when only the row was stored', async () => {
     expect(await loadStoredRowView(STORED_WITHOUT_DATABASE, workspace([grid, rowPage]))).toBe(grid);
   });

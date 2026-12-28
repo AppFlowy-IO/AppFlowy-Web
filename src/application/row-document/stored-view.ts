@@ -14,7 +14,8 @@ interface StoredRow {
 
 export interface RowViewLookup {
   loadView: (viewId: string) => Promise<View | null>;
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
+  /** `goneViewId` tells that this view was deleted, so what still names it is outdated. */
+  getViewIdFromDatabaseId?: (databaseId: string, goneViewId?: string) => Promise<string | null>;
 }
 
 /** Another view of the database of the row, or null if the database is unknown or cannot be opened. */
@@ -27,7 +28,7 @@ export async function loadOtherRowView(
   try {
     const rowDatabaseId =
       databaseId ?? getRowDocumentSourceFromView(await loadView(rowDocumentIdFromRowId(rowId)))?.database_id;
-    const otherViewId = rowDatabaseId && (await getViewIdFromDatabaseId(rowDatabaseId));
+    const otherViewId = rowDatabaseId && (await getViewIdFromDatabaseId(rowDatabaseId, viewId));
 
     return otherViewId && otherViewId !== viewId ? await loadView(otherViewId) : null;
   } catch {

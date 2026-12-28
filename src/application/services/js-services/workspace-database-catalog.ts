@@ -418,8 +418,15 @@ export async function getDatabaseIdFromWorkspaceCatalog(workspaceId: string, vie
   return databases.find((database) => database.views.some((view) => view.view_id === viewId))?.database_id ?? null;
 }
 
-/** Resolve the primary, non-container view used to open a database. */
-export async function getViewIdFromWorkspaceCatalog(workspaceId: string, databaseId: string): Promise<string | null> {
+/**
+ * Resolve the primary, non-container view used to open a database. The disk cache is outdated when
+ * it still names `goneViewId`, a view that the server does not know any more.
+ */
+export async function getViewIdFromWorkspaceCatalog(
+  workspaceId: string,
+  databaseId: string,
+  goneViewId?: string
+): Promise<string | null> {
   const userId = currentUserId();
   const key = requestKey(userId, workspaceId);
   const requestSessionGeneration = sessionGeneration;
@@ -437,7 +444,9 @@ export async function getViewIdFromWorkspaceCatalog(workspaceId: string, databas
   if (!isSameSession(requestSessionGeneration, userId)) throw sessionChangedError();
 
   const cachedMappingIsCurrent =
-    !invalidatedCatalogs.has(key) && (catalogGenerations.get(key) ?? 0) === requestCatalogGeneration;
+    !invalidatedCatalogs.has(key) &&
+    (catalogGenerations.get(key) ?? 0) === requestCatalogGeneration &&
+    !cached.some(({ view }) => view.view_id === goneViewId);
 
   if (cached.length > 0 && cachedMappingIsCurrent) {
     const cachedDatabase: WorkspaceDatabaseWithViews = {

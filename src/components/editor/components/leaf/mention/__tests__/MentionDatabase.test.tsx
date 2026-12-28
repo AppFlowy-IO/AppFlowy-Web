@@ -54,7 +54,7 @@ describe('the mention of a row', () => {
   ])('opens the row through another view of the database when the view of the mention %s', async (_state, error) => {
     widgetFailsWith(error);
     await clickMention();
-    expect(getViewIdFromDatabaseId.mock.calls).toEqual([['tasks']]);
+    expect(getViewIdFromDatabaseId.mock.calls).toEqual([['tasks', 'widget']]);
     expect(navigateToView.mock.calls).toEqual([['grid', 'row']]);
   });
 

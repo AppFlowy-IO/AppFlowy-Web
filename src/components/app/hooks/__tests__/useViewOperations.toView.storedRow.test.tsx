@@ -87,7 +87,7 @@ describe('useViewOperations.toView with a row', () => {
   it('opens the row through another view of its database when the stored view is gone', async () => {
     serverHas([view('grid'), rowPage]);
     await openRow();
-    expect(ViewService.getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith('workspace', 'tasks');
+    expect(ViewService.getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith('workspace', 'tasks', 'widget');
     expect(mockNavigate.mock.calls).toEqual([[`/app/workspace/grid?r=${ROW_ID}`]]);
   });
 

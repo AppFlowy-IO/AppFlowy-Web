@@ -156,7 +156,7 @@ describe('MobileFavorite row navigation', () => {
           '/app/workspace-1/database-container-id?v=other-view-id&r=row-id'
         );
       });
-      expect(getViewIdFromDatabaseId).toHaveBeenCalledWith('database-id');
+      expect(getViewIdFromDatabaseId).toHaveBeenCalledWith('database-id', 'database-view-id');
       expect(mockToView).not.toHaveBeenCalled();
     });
 

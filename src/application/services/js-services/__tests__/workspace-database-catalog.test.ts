@@ -477,6 +477,12 @@ describe('workspace database catalog', () => {
     expect(listWorkspaceDatabases).not.toHaveBeenCalled();
   });
 
+  it('asks the server when the cached list still names a view that is gone', async () => {
+    readDatabaseRecords.mockResolvedValue([{ view_order: 0, view: { ...database.views[1], view_id: 'gone' } }]);
+    await expect(getViewIdFromWorkspaceCatalog('workspace-1', 'database-1', 'other')).resolves.toBe('gone');
+    await expect(getViewIdFromWorkspaceCatalog('workspace-1', 'database-1', 'gone')).resolves.toBe('grid-1');
+  });
+
   it('clears cached rows when the authoritative server catalog is empty', async () => {
     jest.mocked(listWorkspaceDatabases).mockResolvedValue([]);
 

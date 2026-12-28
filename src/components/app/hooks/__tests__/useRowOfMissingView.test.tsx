@@ -86,7 +86,7 @@ describe('a link to a row whose view is gone', () => {
   ])('opens the row through another view and replaces the link in the history when %s', async (_state, linkedView) => {
     render(app(linkedView));
     await waitFor(() => expect(location()).toBe(`/app/workspace/grid?r=${ROW_ID}&theme=dark`));
-    expect(getViewIdFromDatabaseId).toHaveBeenCalledWith('tasks');
+    expect(getViewIdFromDatabaseId).toHaveBeenCalledWith('tasks', 'widget');
 
     fireEvent.click(screen.getByText('back'));
     expect(location()).toBe('/app/workspace/start');
