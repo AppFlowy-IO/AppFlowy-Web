@@ -26,6 +26,7 @@ import { EndpointControls, ConnectAccount } from './DestinationSettings';
 import { ExpressionFields } from './ExpressionFields';
 import { MemberEmailFields } from './MemberEmailFields';
 import {
+  addsWholeDays,
   arithmetic,
   compatibleCreateSteps,
   fitsTarget,
@@ -462,7 +463,11 @@ function FormulaFields({
         }}
       />
       {(['left', 'right'] as const).map((side) => (
-        <fieldset key={side}>
+        <fieldset
+          key={side}
+          className='aria-invalid:ring-1 aria-invalid:ring-border-error-thick rounded-300'
+          {...(side === 'right' && !addsWholeDays(value) && { 'aria-invalid': true, tabIndex: -1 })}
+        >
           <legend>{t(side === 'left' ? 'databaseAutomation.firstOperand' : 'databaseAutomation.secondOperand')}</legend>
           <SourceValue
             expressionFields={expressionFields}

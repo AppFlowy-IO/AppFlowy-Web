@@ -54,6 +54,7 @@ import {
   isWebhookAction,
   newAction,
   newRule,
+  readsSourceRow,
   reorderActions,
   ruleChanges,
   RuleField,
@@ -621,10 +622,13 @@ export function RuleForm({
   const [expanded, setExpanded] = useState<string | undefined>(stepKeys[0]);
   const [editingConditions, setEditingConditions] = useState(false);
   const [calendarHasRow, setCalendarHasRow] = useState(false);
+  // A schedule was saved without a row. Before one is saved, the server accepts what reads a row.
+  const [calendarLacksRow, setCalendarLacksRow] = useState(false);
   const scheduledRule = !rowScope && original?.trigger.type === 'scheduled' ? original.id : undefined;
 
   useEffect(() => {
     setCalendarHasRow(false);
+    setCalendarLacksRow(false);
     if (!scheduledRule) return;
     const controller = new AbortController();
 
@@ -632,7 +636,9 @@ export function RuleForm({
       try {
         const calendar = await ruleApi.getSchedule(workspace, database, ruleId, controller.signal);
 
-        if (!controller.signal.aborted) setCalendarHasRow(!!calendar.row_id);
+        if (controller.signal.aborted) return;
+        setCalendarHasRow(!!calendar.row_id);
+        setCalendarLacksRow(!calendar.row_id);
       } catch {
         if (!controller.signal.aborted) setCalendarHasRow(false);
       }
@@ -760,6 +766,8 @@ export function RuleForm({
   const boundRow = !!rowScope || calendarHasRow;
   const webhooksBlocked = !webhooksAllowed && !original?.enabled && draft.actions.some((a) => isWebhookAction(a.type));
   const needsWebhookSetup = webhooksBlocked && (!original || draft.enabled);
+  const scheduleNeedsRow =
+    calendarLacksRow && supported && !metadataOnly && draft.trigger.type === 'scheduled' && readsSourceRow(draft);
   const missingCreateStep =
     supported && !metadataOnly ? missingButtonStep(draft, id, sourceFields, caps, rowScope) : undefined;
   const allRowSteps = draft.actions.flatMap((a, i) => (editsEveryRow(a) ? [i + 1] : []));
@@ -794,6 +802,7 @@ export function RuleForm({
     !stale &&
     (!needsConfirmation || consent) &&
     !needsWebhookSetup &&
+    !scheduleNeedsRow &&
     !missingCreateStep &&
     hasChanges &&
     issue === undefined;
@@ -1085,6 +1094,11 @@ export function RuleForm({
         )}
         {missingCreateStep && (
           <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: missingCreateStep })}</p>
+        )}
+        {scheduleNeedsRow && (
+          <p role='alert' className='text-text-error'>
+            {t('databaseAutomation.scheduleNeedsRow')}
+          </p>
         )}
         {needsConfirmation && !unverified && !deleting && (
           <label className='flex items-start gap-2 rounded-300 bg-fill-warning-light p-2'>

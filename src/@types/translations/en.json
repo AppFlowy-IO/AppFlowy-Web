@@ -41,6 +41,7 @@
     "invalidName": "Enter a name of up to 200 characters without control characters.",
     "pausedReason": "Paused · {{reason}} Enable the automation to resume after repairing it.",
     "scheduleHelp": "After saving the rule, open Schedule to set the repeat pattern and next run.",
+    "scheduleNeedsRow": "Choose a row in Schedule first. Without a row, this automation can’t use conditions or properties.",
     "checkTrigger": "Review the trigger and its conditions.",
     "checkAction": "Complete action {{n}} before saving.",
     "pendingAction": "Finish or discard the pending changes in action {{n}}.",

@@ -350,6 +350,11 @@ export function formula(v?: PropertyValue): Formula | undefined {
   return v?.kind === 'formula' && v.value && typeof v.value === 'object' && 'operator' in v.value ? v.value : undefined;
 }
 
+/** The server saves a fixed number like 1.5, but then every run fails. */
+export function addsWholeDays({ operator, right }: Formula) {
+  return operator !== 'add_days' || right.kind !== 'number' || Number.isInteger(right.value);
+}
+
 function knownValue(v: PropertyValue | undefined, expressions: boolean, rich = false): boolean {
   if (!v) return false;
   if (v.kind === 'expression')
@@ -479,6 +484,12 @@ const isReadable = (field: RuleField) => valueKinds(field.type).length > 0;
 /** Older servers omit the scheduled rule's authoritative row requirement. */
 export function scheduleRequiresSourceRow(rule: DatabaseRule) {
   if (rule.requires_source_row !== undefined) return rule.requires_source_row;
+  return readsSourceRow(rule, true);
+}
+
+/** Whether conditions or actions read the row that started a run. In `doubt`, a formula that cannot be parsed here
+ * does, too, and so does a notice to the person who started the run. */
+export function readsSourceRow(rule: Pick<RuleDefinition, 'conditions' | 'actions'>, doubt = false) {
   if (rule.conditions.length) return true;
 
   const partReadsRow = (part: TextPart) =>
@@ -500,14 +511,14 @@ export function scheduleRequiresSourceRow(rule: DatabaseRule) {
       case 'formula': {
         const arithmetic = formula(value);
 
-        return !arithmetic || property(arithmetic.left) || property(arithmetic.right);
+        return arithmetic ? property(arithmetic.left) || property(arithmetic.right) : doubt;
       }
 
       case 'expression':
         try {
           return formulaReadsSourceRow(parseFormula(value.expression || ''));
         } catch {
-          return true;
+          return doubt;
         }
 
       default:
@@ -521,7 +532,7 @@ export function scheduleRequiresSourceRow(rule: DatabaseRule) {
       case 'webhook_properties':
         return true;
       case 'notify':
-        return action.notify_actor || !!action.person_field_ids?.length || text(action.message_template);
+        return (doubt && action.notify_actor) || !!action.person_field_ids?.length || text(action.message_template);
       case 'define_variable':
         return property(action.value);
       case 'edit_row':
@@ -542,7 +553,7 @@ export function scheduleRequiresSourceRow(rule: DatabaseRule) {
       case 'webhook':
         return text(action.message);
       default:
-        return true;
+        return doubt;
     }
   });
 }
@@ -853,7 +864,7 @@ export function firstRuleIssue(
       if (v?.kind === 'formula') {
         const f = formula(v);
 
-        return !!f && arithmetic.includes(f.operator) && resolved(f.left) && resolved(f.right);
+        return !!f && arithmetic.includes(f.operator) && addsWholeDays(f) && resolved(f.left) && resolved(f.right);
       }
 
       return (
@@ -866,6 +877,8 @@ export function firstRuleIssue(
       );
     };
 
+    // A deleted row has no values.
+    if (deletesRow && readsSourceRow({ conditions: [], actions: [a] })) return false;
     if (a.row?.type === 'matching' && !a.row.conditions.every((node) => completeTargetCondition(node))) return false;
     if (a.row?.type === 'variable' && !relationVariables(previous, fields, a.database_id).includes(a.row.name))
       return false;

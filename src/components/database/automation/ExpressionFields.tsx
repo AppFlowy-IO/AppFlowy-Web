@@ -1,7 +1,9 @@
 import { useContext, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDatabaseFields } from '@/application/database-yjs';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { findFormulaPropCalls } from '@/application/database-yjs/fields/formula/prop-calls';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { RichActionContext } from './RichActionText';
@@ -23,6 +25,9 @@ export function ExpressionFields({
   const { t } = useTranslation();
   const input = useRef<HTMLTextAreaElement>(null);
   const { related } = useContext(RichActionContext);
+  const schema = useDatabaseFields();
+  // The property was deleted, or there is no row to read it from.
+  const missing = findFormulaPropCalls(source).some(({ ref }) => !fields.length || (schema && !schema.get(ref)));
   const properties = fields.filter(
     (field) =>
       readable.has(field.type) ||
@@ -39,6 +44,8 @@ export function ExpressionFields({
           minRows={2}
           maxRows={6}
           spellCheck={false}
+          aria-invalid={missing}
+          variant={missing ? 'destructive' : 'default'}
           value={source}
           onChange={(event) => change(event.target.value)}
         />

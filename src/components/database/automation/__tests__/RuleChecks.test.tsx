@@ -1,6 +1,7 @@
 /** What the form of an automation checks before it saves, with a real document of the database. */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
+import { ERROR_CODE } from '@/application/constants';
 import { DatabaseContext, type DatabaseContextState, FieldType } from '@/application/database-yjs';
 import { databaseDoc, databaseIn } from '@/application/database-yjs/__tests__/database-documents';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
@@ -12,6 +13,7 @@ import {
   type RuleAction,
   ruleApi,
   type RuleTrigger,
+  type ScheduleState,
   type TargetField,
   type TextPart,
 } from '@/application/services/js-services/http/automation-api';
@@ -47,6 +49,7 @@ const caps = ruleCapabilities({
   database_automation_actions: actionTypes,
   database_automation_trigger_features: ['property_edited_v1'],
   database_automation_webhook_features: ['selected_properties_v1'],
+  database_automation_value_features: ['formula_expression_v1'],
 } as ServerInfo);
 const options = {
   content: JSON.stringify({
@@ -654,4 +657,144 @@ test('the line below the form leads to the person who gets a mail twice', async 
   choose(cc, 'address');
   choose(label('cc'), 'eve@example.com');
   expect(button('save').disabled).toBe(false);
+});
+
+const field = (field_id: string): PropertyValue => ({ kind: 'field', field_id });
+const calculated = (operator: string, left: PropertyValue, right: PropertyValue) =>
+  variable({ kind: 'formula', value: { operator, left, right } as PropertyValue['value'] });
+const number = (value: number): PropertyValue => ({ kind: 'number', value });
+const fromRow: AutomationText = { parts: [{ type: 'field', field_id: 'title' }] };
+
+test.each<[string, RuleAction]>([
+  ['a text', template({ type: 'field', field_id: 'title' })],
+  ['a formula in a text', template({ type: 'expression', expression: 'prop("title")' })],
+  ['a variable', variable(field('title'))],
+  ['a calculation', calculated('add', field('points'), number(1))],
+  ['a formula', formula('prop("points") + 1')],
+  ['the ID in a formula', formula('id()')],
+  ['a Slack message', { type: 'slack', connection_id: 'account', channel_id: 'channel', message: fromRow }],
+  ['an address', mail('addressed_email', { to: [fromRow as EmailRecipient] })],
+  ['a value of a new row', create('client', field('title'))],
+])('%s cannot come from a row that was deleted', (_, action) => {
+  const gone: RuleTrigger = { type: 'row_deleted' };
+
+  expect(issue({ actions: [action] })).toBeUndefined();
+  expect(issue({ actions: [action], trigger: gone })).toBe(0);
+  expect(issue({ actions: [action], trigger: { type: 'row_events', triggers: [{ type: 'row_created' }, gone] } })).toBe(
+    0
+  );
+});
+
+test('what does not need the deleted row can be saved, and the server judges a formula that Web cannot read', () => {
+  for (const action of [
+    template({ type: 'text', value: 'A row is gone' }),
+    formula('now()'),
+    formula('1 +'),
+    calculated('add_days', { kind: 'event_time' }, number(7)),
+    create('client'),
+  ]) {
+    expect(issue({ actions: [action], trigger: { type: 'row_deleted' } })).toBeUndefined();
+  }
+});
+
+test.each<[string, RuleAction, string, string]>([
+  [
+    'a property in a text',
+    template({ type: 'text', value: 'New: ' }, { type: 'field', field_id: 'title' }),
+    'combobox',
+    'value',
+  ],
+  ['a formula', formula('prop("points") + 1'), 'textbox', 'kinds.expression'],
+])('the line below the form leads to %s that reads the deleted row', async (_, action, role, name) => {
+  await form({ actions: [action] });
+  open('trigger');
+  choose(label('trigger'), 'row_deleted');
+  expect(await follow('checkAction 1')).toBe(screen.getByRole(role, { name: text(name) }));
+});
+
+test('the line below the form leads to the formula that names a deleted property', async () => {
+  await form({ actions: [formula('prop("gone") + 1')] });
+  choose(label('timezone'), 'Europe/Paris');
+  const source = screen.getByRole('textbox', { name: text('kinds.expression') });
+
+  expect(await follow('checkAction 1')).toBe(source);
+  choose(source, 'prop("points") + 1');
+  expect(source.getAttribute('aria-invalid')).toBe('false');
+  expect(button('save').disabled).toBe(false);
+});
+
+test('only whole days are added to a date', async () => {
+  const later = (days: PropertyValue) => issue({ actions: [calculated('add_days', field('due'), days)] });
+
+  expect([later(number(2)), later(number(-3)), later(field('points'))]).toEqual([undefined, undefined, undefined]);
+  expect(later(number(1.5))).toBe(0);
+  expect(issue({ actions: [calculated('multiply', number(0.5), number(1.5))] })).toBeUndefined();
+
+  await form({ actions: [calculated('add_days', { kind: 'event_time' }, number(1))] });
+  choose(label('value'), '1.5');
+  const place = await follow('checkAction 1');
+
+  expect(place?.getAttribute('aria-invalid')).toBe('true');
+  expect(place?.contains(label('value'))).toBe(true);
+  expect(place?.contains(label('operator'))).toBe(false);
+  choose(label('value'), '2');
+  expect(document.querySelector('[aria-invalid=true]')).toBeNull();
+  expect(button('save').disabled).toBe(false);
+});
+
+const scheduled: Partial<DatabaseRule> = {
+  trigger: { type: 'scheduled' },
+  actions: [{ type: 'notify', user_ids: [person] }],
+};
+
+function addCondition(id: string) {
+  open('conditions');
+  choose(label('conditionField'), id);
+  fireEvent.click(button('addCondition'));
+}
+
+test('an automation whose schedule has no row says so before it uses conditions or properties', async () => {
+  const missing = () => screen.queryByText(text('scheduleNeedsRow'));
+
+  api.getSchedule.mockResolvedValue({ revision: 1 } as ScheduleState);
+  await form({ ...scheduled, requires_source_row: false });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(missing()).toBeNull();
+  expect(button('save').disabled).toBe(false);
+  addCondition('done');
+  expect(missing()).not.toBeNull();
+  expect(button('save').disabled).toBe(true);
+  fireEvent.click(button('clearFilters'));
+  expect(missing()).toBeNull();
+  expect(button('save').disabled).toBe(false);
+  choose(label('action'), 'set_property');
+  expect(missing()).not.toBeNull();
+  // Another trigger does not need the schedule.
+  open('trigger');
+  choose(label('trigger'), 'row_created');
+  expect(missing()).toBeNull();
+});
+
+test.each<[string, () => Promise<ScheduleState>]>([
+  ['is loading', () => new Promise(() => undefined)],
+  ['was not saved yet', () => Promise.reject({ code: ERROR_CODE.RECORD_NOT_FOUND })],
+  ['cannot be read', () => Promise.reject({ code: -1 })],
+  ['has a row', async () => ({ revision: 1, row_id: 'row' } as ScheduleState)],
+])('a schedule that %s does not stop an automation with conditions', async (_, load) => {
+  api.getSchedule.mockImplementation(load);
+  await form(scheduled);
+  addCondition('done');
+  expect(api.getSchedule).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(text('scheduleNeedsRow'))).toBeNull();
+  expect(button('save').disabled).toBe(false);
+});
+
+test('an automation whose schedule lost its row can still get another name', async () => {
+  api.getSchedule.mockResolvedValue({ revision: 1 } as ScheduleState);
+  await form({ ...scheduled, conditions: [leaf('done', 0, '')] });
+  choose(label('name'), 'Renamed');
+  expect(screen.queryByText(text('scheduleNeedsRow'))).toBeNull();
+  expect(button('save').disabled).toBe(false);
+  choose(label('timezone'), 'Europe/Paris');
+  expect(screen.queryByText(text('scheduleNeedsRow'))).not.toBeNull();
 });
