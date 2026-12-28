@@ -1,3 +1,4 @@
+import { formatInTimeZone } from 'date-fns-tz';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +19,34 @@ import { scheduleRequiresSourceRow, validRowId } from './model';
 import { InvocationRow } from './RowPicker';
 import { Select } from './Select';
 import { TimezoneInput, validTimezone } from './TimezoneInput';
+
+// The server refuses to save a schedule that has no run left before its end. Like the server, count
+// the periods from the start date, begin a week on Monday and leave out a month without that day.
+function hasEnded({ frequency, interval = 1, weekdays, starts_on, ends_on, local_time, timezone }: RuleSchedule) {
+  if (!ends_on) return false;
+  const now = formatInTimeZone(Date.now(), timezone, 'yyyy-MM-dd HH:mm:ss');
+  const start = new Date(starts_on);
+  const weekday = (day: Date) => day.getUTCDay() || 7;
+  const chosen = weekdays?.length ? weekdays : [weekday(start)];
+
+  for (const day = new Date(ends_on); day >= start; day.setUTCDate(day.getUTCDate() - 1)) {
+    if (day.toISOString().slice(0, 10) + ' ' + local_time <= now) return true;
+    const days = (day.getTime() - start.getTime()) / 86_400_000;
+    const weeks = Math.floor((days + weekday(start) - 1) / 7);
+    const months = (day.getUTCFullYear() - start.getUTCFullYear()) * 12 + day.getUTCMonth() - start.getUTCMonth();
+    const sameDay = day.getUTCDate() === start.getUTCDate();
+    const runs = {
+      daily: days % interval === 0,
+      weekly: weeks % interval === 0 && chosen.includes(weekday(day)),
+      monthly: sameDay && months % interval === 0,
+      yearly: sameDay && months % (12 * interval) === 0,
+    };
+
+    if (runs[frequency]) return false;
+  }
+
+  return true;
+}
 
 export function InvocationFields({
   workspace,
@@ -112,7 +141,7 @@ export function InvocationFields({
               timezone,
               ...(customRecurrence && { interval: interval ?? 1, weekdays: weekdays ?? [] }),
             });
-            setNext(state.next_due_at);
+            setNext(state.next_due_at ?? null);
             setRevision(state.revision);
           } catch (e) {
             if (!e || typeof e !== 'object' || !('code' in e) || e.code !== -2) throw e;
@@ -210,12 +239,17 @@ export function InvocationFields({
       ? new Date(next).toLocaleString(toIntlLocale(i18n.language), { timeZone: schedule.timezone })
       : undefined;
 
-  const nextLabel =
-    nextRun &&
-    t('databaseAutomation.nextRun', {
-      date: nextRun + ' · ' + schedule.timezone,
-      interpolation: { escapeValue: false },
-    });
+  const nextLabel = nextRun
+    ? t('databaseAutomation.nextRun', {
+        date: nextRun + ' · ' + schedule.timezone,
+        interpolation: { escapeValue: false },
+      })
+    : !edited &&
+      validZone &&
+      next === null &&
+      t(hasEnded(schedule) ? 'databaseAutomation.scheduleEnded' : 'databaseAutomation.scheduleStopped');
+  // The server names the next run of an automation that is off as well.
+  const offLabel = nextRun && !currentRule.enabled && <p>{t('databaseAutomation.scheduleOff')}</p>;
 
   const backButton = (
     <Button type='button' disabled={busy} variant='outline' onClick={back}>
@@ -227,9 +261,10 @@ export function InvocationFields({
     return (
       <div className='flex flex-col gap-3 text-sm'>
         <h3 className='break-words font-medium'>{currentRule.name}</h3>
-        <p role='status' className='break-words'>
-          {scheduled ? nextLabel : t('databaseAutomation.queued')}
-        </p>
+        <div role='status' className='break-words'>
+          {offLabel}
+          <p>{scheduled ? nextLabel : t('databaseAutomation.queued')}</p>
+        </div>
         <div className='flex justify-end'>{backButton}</div>
       </div>
     );
@@ -350,10 +385,11 @@ export function InvocationFields({
               />
             </label>
             <TimezoneInput value={schedule.timezone} change={(timezone) => set({ timezone })} />
-            {(edited || nextRun) && (
-              <p className='break-words rounded-300 bg-surface-container-layer-00 px-3 py-2 text-text-secondary sm:col-span-2'>
-                {edited ? t('databaseAutomation.calendarChanged') : nextLabel}
-              </p>
+            {(edited || nextLabel) && (
+              <div className='break-words rounded-300 bg-surface-container-layer-00 px-3 py-2 text-text-secondary sm:col-span-2'>
+                {offLabel}
+                <p>{edited ? t('databaseAutomation.calendarChanged') : nextLabel}</p>
+              </div>
             )}
           </div>
         )}

@@ -188,6 +188,73 @@ it.each(['scheduled', 'manual'])(
   }
 );
 
+// Monday, December 28, 2026.
+const now = Date.parse('2026-12-28T10:00:00Z');
+
+it.each<['scheduleStopped' | 'scheduleEnded', Partial<ScheduleState>]>([
+  ['scheduleStopped', {}],
+  ['scheduleStopped', { ends_on: '2026-12-29' }],
+  ['scheduleEnded', { ends_on: '2026-12-28' }],
+  ['scheduleStopped', { ends_on: '2026-12-28', timezone: 'America/New_York' }],
+  ['scheduleEnded', { ends_on: '2026-12-30', interval: 3 }],
+  ['scheduleStopped', { ends_on: '2026-12-31', interval: 3 }],
+  ['scheduleEnded', { ends_on: '2027-01-10', frequency: 'weekly', interval: 2, starts_on: '2026-12-16', weekdays: [1] }],
+  ['scheduleStopped', { ends_on: '2027-01-10', frequency: 'weekly', interval: 2, starts_on: '2026-12-16' }],
+  ['scheduleEnded', { ends_on: '2027-03-30', frequency: 'monthly', interval: 4, starts_on: '2026-10-31' }],
+  ['scheduleStopped', { ends_on: '2027-01-30', frequency: 'monthly', starts_on: '2026-10-31' }],
+  ['scheduleEnded', { ends_on: '2027-12-27', frequency: 'yearly', starts_on: '2024-12-28' }],
+  ['scheduleStopped', { ends_on: '2027-12-28', frequency: 'yearly', starts_on: '2024-12-28' }],
+])('tells with %s why a saved schedule has no next run %j', async (text, calendar) => {
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+
+  api.getSchedule.mockResolvedValue({
+    revision: rule.revision,
+    frequency: 'daily',
+    local_time: '09:00:00',
+    starts_on: '2026-12-01',
+    timezone: 'UTC',
+    next_due_at: null,
+    ...calendar,
+  });
+  render(<InvocationFields {...props} />);
+  await screen.findByText(strings.databaseAutomation[text]);
+  expect(screen.queryAllByText(/^This schedule has/)).toHaveLength(1);
+  fireEvent.change(screen.getByLabelText('Local time'), { target: { value: '12:00:00' } });
+  expect(screen.queryByText(/^This schedule has/)).toBeNull();
+  expect(screen.getByText(strings.databaseAutomation.calendarChanged)).toBeTruthy();
+  clock.mockRestore();
+});
+
+it('does not call a schedule stopped before one was saved', async () => {
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  render(<InvocationFields {...props} />);
+  await waitFor(() => expect(screen.getByLabelText('Start date').matches(':disabled')).toBe(false));
+  expect(screen.queryByText(/^This schedule has/)).toBeNull();
+});
+
+it.each([true, false])('says beside the next run that the automation is off (enabled: %s)', async (enabled) => {
+  const calendar: ScheduleState = {
+    revision: rule.revision,
+    frequency: 'daily',
+    local_time: '09:00:00',
+    starts_on: '2027-03-01',
+    timezone: 'UTC',
+    next_due_at: '2027-03-01T09:00:00Z',
+  };
+  const { scheduleOff } = strings.databaseAutomation;
+
+  api.get.mockResolvedValue({ ...rule, enabled });
+  api.getSchedule.mockResolvedValue(calendar);
+  api.putSchedule.mockResolvedValue(calendar);
+  render(<InvocationFields {...props} />);
+  await screen.findByText(/^Next run/);
+  expect(screen.queryAllByText(scheduleOff)).toHaveLength(enabled ? 0 : 1);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect((await screen.findByRole('status')).textContent).toBe(
+    (enabled ? '' : scheduleOff) + 'Next run: 3/1/2027, 9:00:00 AM · UTC'
+  );
+});
+
 const item = (row_id: string, title: string, database_id = 'reports') => ({
   title,
   mention: { type: MentionTargetKind.DatabaseRow, database_id, row_id },
