@@ -94,6 +94,8 @@ export const DASHBOARD_LAYOUT_ORIGIN = {
   copy: 'copyDashboardLayout',
   /** A failed conversion taking its seed back. */
   rollback: 'rollbackDashboardLayout',
+  /** A copied dashboard getting views of its own (`dashboard-view-copies.ts`). */
+  ownViews: 'showOwnDashboardViews',
 } as const;
 
 export function generateDashboardId(prefix: 'w' | 'r' | 'gf') {
@@ -163,7 +165,7 @@ function storedRowId(row: { id?: unknown }, rowIndex: number) {
 }
 
 /** The effective id of the stored widget at `index` of the row at `rowIndex`. */
-function storedWidgetId(widget: { id?: unknown }, rowIndex: number, index: number) {
+export function storedWidgetId(widget: { id?: unknown }, rowIndex: number, index: number) {
   return nonEmptyString(widget.id) ?? `w:${rowIndex}:${index}`;
 }
 
@@ -180,7 +182,7 @@ export function isStoredWidget(
  * re-read (and re-parsed) on every snapshot read, and random ids would make
  * every read look like a layout change.
  */
-function parseStoredRows(raw: unknown[]): DashboardRow[] {
+export function parseStoredRows(raw: unknown[]): DashboardRow[] {
   const rows: DashboardRow[] = [];
 
   raw.forEach((item, rowIndex) => {
@@ -467,7 +469,7 @@ export function shareDashboardRows(previous: DashboardRow[], next: DashboardRow[
  * insert or replace the view, `layout_settings` or the dashboard map instead
  * of changing an existing key.
  */
-function touchesDashboardSetting(
+export function touchesDashboardSetting(
   events: readonly { path: (string | number)[]; changes: { keys: Map<string, unknown> } }[],
   viewId: string
 ) {
@@ -488,8 +490,9 @@ function touchesDashboardSetting(
 
 /**
  * Report the dashboard's rows changes made by this client: its own writes,
- * undo and redo (all local transactions). Remote updates and a local cache
- * catching up (applied updates) only move the baseline. `listener` gets every
+ * undo and redo (all local transactions). Remote updates, a local cache
+ * catching up (applied updates) and what the app stores by itself for a copied
+ * dashboard (`ownViews`) only move the baseline. `listener` gets every
  * stored widget before and after the change, hidden ones included (they still
  * reference their views). Feeds the owned-view deletion queue (WP05 §1.5).
  */
@@ -506,7 +509,7 @@ export function observeLocalDashboardRowsChanges(
     const before = previous;
 
     previous = read();
-    if (transaction.local) listener(before, previous);
+    if (transaction.local && transaction.origin !== DASHBOARD_LAYOUT_ORIGIN.ownViews) listener(before, previous);
   };
 
   root.observeDeep(observer);

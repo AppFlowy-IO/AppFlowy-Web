@@ -965,13 +965,14 @@ Then(
 Then(
   "the sidebar copy's {string} widget shows a view of {string}",
   async ({ page, request }, name: string, database: string) => {
-    const { original, widget } = await copiedDatabaseWidget(page, request, databaseCopy(page), name);
+    // The other database is not copied. Some seconds after the copy was opened, the widget gets another view of it.
+    await expect(async () => {
+      const { original, widget } = await copiedDatabaseWidget(page, request, databaseCopy(page), name);
 
-    // The other database is not copied. Whether the view is the copy's own depends on the Cloud
-    // version: see the scenario with @cloud-copied-dashboard-views.
-    expect(original.database_id).toBe(fixtureDatabase(page, database).databaseId);
-    expect(widget.database_id).toBe(original.database_id);
-    await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible(WIDGET_TIMEOUT);
+      expect(original.database_id).toBe(fixtureDatabase(page, database).databaseId);
+      expect(widget.database_id).toBe(original.database_id);
+      await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible({ timeout: 5_000 });
+    }).toPass(WIDGET_TIMEOUT);
   }
 );
 
@@ -979,10 +980,18 @@ Then(
   "the sidebar copy's {string} widget shows its own view of {string}",
   async ({ page, request }, name: string, database: string) => {
     const copy = databaseCopy(page);
-    const { original, widget } = await copiedDatabaseWidget(page, request, copy, name);
+
+    // The app makes this view some seconds after the copy was opened, unless the server did it already.
+    await expect
+      .poll(async () => {
+        const { original, widget } = await copiedDatabaseWidget(page, request, copy, name);
+
+        return widget.view_id === original.view_id;
+      }, WIDGET_TIMEOUT)
+      .toBe(false);
+    const { widget } = await copiedDatabaseWidget(page, request, copy, name);
 
     expect(widget.database_id).toBe(fixtureDatabase(page, database).databaseId);
-    expect(widget.view_id).not.toBe(original.view_id);
     await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible(WIDGET_TIMEOUT);
     await expect
       .poll(async () => {

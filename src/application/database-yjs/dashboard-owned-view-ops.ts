@@ -38,6 +38,7 @@ import {
   readDashboardOwner,
   remapDashboardLayout,
 } from './dashboard-owned-views';
+import { forgetDashboardViewCopy } from './dashboard-view-copies';
 import { DASHBOARD_LAYOUT_KEY, DashboardRow, DashboardWidget } from './dashboard.type';
 import {
   cloneDatabaseViewConfigurationValue,
@@ -435,6 +436,7 @@ async function deleteOwnedViewOnce(
 }
 
 async function deleteViewAndPage(deps: DashboardOwnedViewDeps, opened: OpenedDatabaseDoc | null, viewId: string) {
+  forgetDashboardViewCopy(deps.databaseDoc, viewId);
   if (!opened || !opened.database?.get(YjsDatabaseKey.views)?.get(viewId)) {
     // The collab view is already gone (or out of reach): the folder page still goes.
     await deps.deletePage?.(viewId);
@@ -657,11 +659,11 @@ function keepsReference(error: unknown): boolean {
 const LATE_COPY_DELAY_MS = 30_000;
 
 /**
- * Delete what the server made of a copy that failed here. Its dashboard goes away, so nobody asks for it
- * again, and nothing in the database tells whose it is. Looks again later, for a copy that comes late.
+ * Delete what the server made of a copy that failed here. Its dashboard or widget goes away, so nobody asks
+ * for it again, and nothing in the database tells whose it is. Looks again later, for a copy that comes late.
  * The database is opened with the source, because the copy may not exist. Never throws.
  */
-async function deleteAbandonedCopy(
+export async function deleteAbandonedCopy(
   deps: DashboardOwnedViewDeps,
   source: Pick<DashboardWidget, 'viewId' | 'databaseId'>,
   error: unknown

@@ -23,6 +23,7 @@ import {
   resolveDashboardViewOwner,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { readDashboardOwner } from '@/application/database-yjs/dashboard-owned-views';
+import { forgetDashboardViewCopy } from '@/application/database-yjs/dashboard-view-copies';
 import { seedNumberWidgetChart } from '@/application/database-yjs/dashboard-widget-seed';
 import { DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { getDatabaseFromDoc } from '@/application/database-yjs/database-view-doc-ops';
@@ -39,6 +40,7 @@ import { OwnedViewDeletionQueue } from '../owned-views/OwnedViewDeletionQueue';
 import { WidgetViewChoices } from '../owned-views/WidgetViewChoices';
 import { canDuplicateWidget } from '../widget-moves';
 
+import { useForeignViewCopies } from './useForeignViewCopies';
 import { useSelectWidgetDatabase, WidgetDatabaseChoice } from './useSelectWidgetDatabase';
 import { dashboardViewMetaLoader } from './viewMetaBatch';
 
@@ -173,6 +175,7 @@ export interface UseOwnedWidgetViewsOptions {
   canEdit: boolean;
   /** Edit-only actions are refused in a mobile context. */
   mobileContext: boolean;
+  isEditing?: boolean;
   /** Persist a row transformation; resolves to whether it wrote. */
   updateRows: (updater: (rows: DashboardRow[]) => DashboardRow[]) => boolean;
   /** Latest persisted rows. */
@@ -209,6 +212,7 @@ export function useOwnedWidgetViews({
   hostDatabaseId,
   canEdit,
   mobileContext,
+  isEditing = false,
   updateRows,
   getRows,
   ownerOfNow,
@@ -224,19 +228,22 @@ export function useOwnedWidgetViews({
   // An async creation can finish after this hook starts serving another
   // dashboard. Its immediate cleanup keeps the originating services, while
   // still following service refreshes within that same scope.
-  const cleanupScopeRef = useRef({ context, workspaceId: context.workspaceId, dashboardViewId, hostDoc, isOpen: false });
+  const canWrite = canEdit && !mobileContext;
+  const scope = { context, workspaceId: context.workspaceId, dashboardViewId, hostDoc, isOpen: false, canWrite };
+  const cleanupScopeRef = useRef(scope);
 
   if (
     cleanupScopeRef.current.workspaceId !== context.workspaceId ||
     cleanupScopeRef.current.dashboardViewId !== dashboardViewId ||
     cleanupScopeRef.current.hostDoc !== hostDoc
   ) {
-    cleanupScopeRef.current = { context, workspaceId: context.workspaceId, dashboardViewId, hostDoc, isOpen: false };
+    cleanupScopeRef.current = scope;
   }
 
   const cleanupScope = cleanupScopeRef.current;
 
   cleanupScope.context = context;
+  cleanupScope.canWrite = canWrite;
 
   // The deps of every operation, read when it runs: the app rebuilds its
   // services, and a queue flush can run after the dashboard unmounted.
@@ -276,8 +283,14 @@ export function useOwnedWidgetViews({
         dashboardViewId,
         isReferenced: (viewId) => isShownByDashboard(getDatabaseFromDoc(latest.current.context.databaseDoc), viewId),
         ownerOfNow: (viewId, databaseId) => latest.current.ownerOfNow(viewId, databaseId),
-        resolveOwner: (viewId, databaseId) =>
-          resolveDashboardViewOwner(getDeps(), viewId, latest.current.getSourceDoc(databaseId)),
+        resolveOwner: async (viewId, databaseId) => {
+          const deps = getDeps();
+          const owner = await resolveDashboardViewOwner(deps, viewId, latest.current.getSourceDoc(databaseId));
+
+          // Somebody else deleted it already.
+          if (!owner) forgetDashboardViewCopy(deps.databaseDoc, viewId);
+          return owner;
+        },
         deleteView: (viewId, databaseId) => deleteOwnedDatabaseView(getDeps(), { viewId, databaseId }),
       }),
     [dashboardViewId, getDeps]
@@ -443,7 +456,7 @@ export function useOwnedWidgetViews({
     [choiceIdOf, cleanupScope, dashboardViewId, deleteOwnedViewNow, getDeps]
   );
 
-  const selectWidgetDatabase = useSelectWidgetDatabase({
+  const chooseDatabase = useSelectWidgetDatabase({
     dashboardViewId,
     latest,
     scope: cleanupScope,
@@ -451,6 +464,13 @@ export function useOwnedWidgetViews({
     noteWidgetChoice,
     deleteOwnedViewNow,
   });
+  const selectWidgetDatabase = useCallback(
+    (choice: WidgetDatabaseChoice) => choices.track(choiceIdOf(choice.widgetId), chooseDatabase(choice)),
+    [choiceIdOf, chooseDatabase]
+  );
+  const isChoosing = useCallback((widgetId: string) => choices.isRunning(choiceIdOf(widgetId)), [choiceIdOf]);
+
+  useForeignViewCopies({ scope: cleanupScope, isEditing, latest, queue, isChoosing, getDeps, deleteOwnedViewNow });
 
   const duplicateWidget = useCallback(
     async (widgetId: string) => {
