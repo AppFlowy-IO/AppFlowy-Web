@@ -84,9 +84,9 @@ async function openManager(page: Page, integrationsURL: string) {
     await expect(button(manual.name)).toBeVisible();
   };
 
-  const verifyPending = async () => {
+  const verifyPending = async (leave: 'Back' | 'Cancel') => {
     await expect.poll(() => writes.length).toBe(1);
-    await expect(button('Back')).toBeDisabled();
+    await expect(button(leave)).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeVisible();
     await button('Close').click();
@@ -128,7 +128,7 @@ test('keyboard selection reveals the full row name and a lost manual reply survi
   await input.hover();
   await expect(page.getByRole('tooltip')).toHaveText(title);
   await button('Run now').click();
-  await verifyPending();
+  await verifyPending('Back');
   await expect(dialog.getByRole('alert')).toBeVisible();
   await button('Back').click();
   await pickRow();
@@ -170,7 +170,7 @@ test('calendar validation rejects incorrect casing and the acknowledgement displ
   await zone.fill('US/Eastern');
   await expect(zone).toHaveAttribute('aria-invalid', 'false');
   await button('Save').click();
-  await verifyPending();
+  await verifyPending('Cancel');
   await expect(dialog.getByRole('status')).toHaveText('Next run: 12/18/2026, 9:00:00 AM · America/New_York');
   await expect(button('Save')).toHaveCount(0);
   expect(writes).toEqual([expect.objectContaining({ expected_revision: 1, timezone: 'US/Eastern' })]);
