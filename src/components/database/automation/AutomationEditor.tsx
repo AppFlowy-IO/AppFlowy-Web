@@ -108,6 +108,10 @@ export function RuleManager({
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  // While the list is read again, the old one stays on the screen. Its revisions are out of date.
+  const [shown, setShown] = useState(refresh);
+  const locked = loading || shown !== refresh;
+  const focused = useRef<Element | null>(null);
   const active = useRef<AbortController>();
   const pendingCopies = useRef(new Map<string, Copy>());
   const [unscheduled, setUnscheduled] = useState<{ rule: DatabaseRule; copy: Copy }>();
@@ -170,24 +174,40 @@ export function RuleManager({
     });
   }
 
+  // The list of another database or row must not stay.
+  useEffect(() => setRules(undefined), [workspace, database, rowScope]);
+
   useEffect(() => {
     const ac = new AbortController();
 
     setError(false);
-    setRules(undefined);
     ruleApi
       .list(workspace, database, ac.signal, rowScope)
       .then((r) => {
-        if (!ac.signal.aborted) setRules(r.items);
+        if (ac.signal.aborted) return;
+        setRules(r.items);
+        setShown(refresh);
       })
       .catch(() => {
-        if (!ac.signal.aborted) setError(true);
+        if (ac.signal.aborted) return;
+        setRules(undefined);
+        setShown(refresh);
+        setError(true);
       });
     return () => {
       ac.abort();
       active.current?.abort();
     };
   }, [workspace, database, rowScope, refresh]);
+
+  // A browser takes the focus away from a switch that is locked. Give it back unless the person has moved on.
+  useEffect(() => {
+    const control = focused.current;
+
+    if (locked) return;
+    focused.current = null;
+    if (control instanceof HTMLElement && document.activeElement?.contains(control)) control.focus();
+  }, [locked]);
 
   /** Somebody else deleted the automation. The list is read again and shows what is left. */
   function reportGone(e: unknown) {
@@ -198,7 +218,7 @@ export function RuleManager({
   }
 
   async function applyListChange(rule: DatabaseRule, change: 'delete' | 'toggle') {
-    if (loading) return;
+    if (locked) return;
     // A list switch must never bypass the editor's destination review
     // and explicit consent before enabling a whole-database edit.
     if (
@@ -212,6 +232,7 @@ export function RuleManager({
 
     const scope: [] | [string] = rowScope ? [rowScope] : [];
 
+    focused.current = document.activeElement;
     setChangeError(undefined);
     setLoading(true);
     onSaving?.(true);
@@ -219,7 +240,11 @@ export function RuleManager({
       if (change === 'delete') await ruleApi.remove(workspace, database, rule.id, rule.revision, ...scope);
       else await ruleApi.patch(workspace, database, rule.id, rule.revision, { enabled: !rule.enabled }, ...scope);
       forgetCopy(rule.id);
-      setRules(undefined);
+      setRules((items) =>
+        change === 'delete'
+          ? items?.filter((item) => item.id !== rule.id)
+          : items?.map((item) => (item.id === rule.id ? { ...item, enabled: !rule.enabled } : item))
+      );
       setRefresh((n) => n + 1);
     } catch (e) {
       if (!reportGone(e)) setChangeError(ruleFailure(e, 'changeError'));
@@ -395,7 +420,15 @@ export function RuleManager({
       ) : !rules ? (
         <p role='status'>{t('databaseAutomation.loading')}</p>
       ) : !visibleRules?.length ? (
-        <p>{t('databaseAutomation.empty')}</p>
+        <p>
+          {t(
+            row
+              ? 'databaseAutomation.noManualRules'
+              : rowScope
+              ? 'databaseAutomation.noRowRules'
+              : 'databaseAutomation.empty'
+          )}
+        </p>
       ) : !results?.length ? (
         <p role='status'>{t('databaseAutomation.noResults')}</p>
       ) : null}
@@ -433,7 +466,7 @@ export function RuleManager({
       {results?.map(({ rule, status, headline, details }) =>
         row ? (
           <AutomationTooltip key={rule.id} label={rule.name}>
-            <Button variant='ghost' onClick={() => setInvoke(rule)}>
+            <Button variant='ghost' disabled={locked} onClick={() => setInvoke(rule)}>
               <span className='truncate'>{rule.name}</span>
             </Button>
           </AutomationTooltip>
@@ -443,7 +476,7 @@ export function RuleManager({
               aria-label={t('databaseAutomation.enabled') + ' · ' + rule.name}
               checked={rule.enabled}
               disabled={
-                loading ||
+                locked ||
                 (!rule.enabled &&
                   (!canEditRule(rule, caps) || (!webhooksAllowed && rule.actions.some((a) => isWebhookAction(a.type)))))
               }
@@ -454,7 +487,7 @@ export function RuleManager({
                 className='automation-list-item min-w-0 flex-1 rounded-300 px-1 py-1 text-left text-text-primary hover:bg-fill-content-hover'
                 aria-label={rule.name}
                 aria-describedby={listId + rule.id}
-                disabled={loading}
+                disabled={locked}
                 onClick={() => void edit(rule)}
               >
                 <span id={listId + rule.id + '-name'} className='block truncate font-medium'>
@@ -475,7 +508,7 @@ export function RuleManager({
                   variant='ghost'
                   size='sm'
                   aria-describedby={listId + rule.id + '-name'}
-                  disabled={loading || (rule.trigger.type === 'manual' && !rule.enabled)}
+                  disabled={locked || (rule.trigger.type === 'manual' && !rule.enabled)}
                   onClick={() => setInvoke(rule)}
                 >
                   {t(rule.trigger.type === 'manual' ? 'databaseAutomation.run' : 'databaseAutomation.schedule')}
@@ -488,28 +521,28 @@ export function RuleManager({
                     variant='ghost'
                     size='icon-lg'
                     aria-label={t('databaseAutomation.options', { name: rule.name, ...RAW_INTERPOLATION })}
-                    disabled={loading}
+                    disabled={locked}
                   >
                     <MoreIcon className='h-5 w-5' />
                   </Button>
                 </DropdownMenuTrigger>
               </AutomationTooltip>
               <DropdownMenuContent align='end' className='automation-rule-menu'>
-                <DropdownMenuItem disabled={loading} onSelect={() => void edit(rule)}>
+                <DropdownMenuItem disabled={locked} onSelect={() => void edit(rule)}>
                   {t('databaseAutomation.editButtonRule')}
                 </DropdownMenuItem>
                 {canEditRule(rule, caps) &&
                   !(rowScope && rule.trigger.type === 'button') &&
                   (webhooksAllowed || !rule.actions.some((a) => isWebhookAction(a.type))) && (
-                    <DropdownMenuItem disabled={loading} onSelect={() => void duplicate(rule)}>
+                    <DropdownMenuItem disabled={locked} onSelect={() => void duplicate(rule)}>
                       {t('databaseAutomation.duplicate')}
                     </DropdownMenuItem>
                   )}
-                <DropdownMenuItem disabled={loading} onSelect={() => setHistory(rule)}>
+                <DropdownMenuItem disabled={locked} onSelect={() => setHistory(rule)}>
                   {t('databaseAutomation.history')}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant='destructive' disabled={loading} onSelect={() => setRemoving(rule)}>
+                <DropdownMenuItem variant='destructive' disabled={locked} onSelect={() => setRemoving(rule)}>
                   {t('databaseAutomation.delete')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -1095,7 +1128,22 @@ export function RuleForm({
                         />
                       </ActionDrafts>
                       {draft.actions.length > 1 && (
-                        <div className='flex flex-wrap gap-2'>
+                        <div
+                          className='flex flex-wrap gap-2'
+                          onClick={({ currentTarget, target }) => {
+                            const form = currentTarget.closest('form');
+
+                            // Without the button that was pressed, go on at the header of the action that is open now.
+                            requestAnimationFrame(() => {
+                              if (!(target as Element).isConnected)
+                                form
+                                  ?.querySelector<HTMLElement>(
+                                    '[data-action-key] > section > button[aria-expanded=true]'
+                                  )
+                                  ?.focus();
+                            });
+                          }}
+                        >
                           {index > 0 && (
                             <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, -1)}>
                               {t('databaseAutomation.up')}

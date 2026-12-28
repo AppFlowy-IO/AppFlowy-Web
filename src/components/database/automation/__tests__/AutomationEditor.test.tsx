@@ -5654,6 +5654,105 @@ test('the immediate rule switch waits for persistence, and reloading after a con
   await waitFor(() => expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false'));
 });
 
+test('a switch leaves the list in place, locked until it is read again, and keeps the focus', async () => {
+  const other = { ...rule, id: 'other', name: 'Other' };
+  const answers: ((rules: DatabaseRule[]) => void)[] = [];
+
+  api.list.mockImplementation(() => new Promise((resolve) => answers.push((items) => resolve({ items }))));
+  manager();
+  await act(async () => answers[0]([other, rule]));
+  const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: 'Enabled · Existing' });
+  const controls = screen.getAllByRole<HTMLButtonElement>('button', { name: /Existing|Other/ });
+  const create = screen.getByText('New automation');
+
+  toggle.focus();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  // Browsers take the focus away from a disabled control, jsdom does not.
+  create.focus();
+  create.blur();
+  expect(document.activeElement).toBe(document.body);
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect([toggle, ...controls].every((control) => control.isConnected && control.disabled)).toBe(true);
+  await act(async () => answers[1]([other, { ...rule, enabled: false, revision: 6 }]));
+  expect([toggle, ...controls].some((control) => control.disabled)).toBe(false);
+  expect(document.activeElement).toBe(toggle);
+
+  fireEvent.click(toggle);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+  expect(api.patch).toHaveBeenLastCalledWith('w', 'd', 'rule', 6, { enabled: true });
+  create.focus();
+  await act(async () => answers[2]([other, { ...rule, revision: 7 }]));
+  expect(toggle.disabled).toBe(false);
+  expect(document.activeElement).toBe(create);
+});
+
+test('while the list is read again a deleted automation is gone, and no list of another row stays', async () => {
+  const never = new Promise<{ items: DatabaseRule[] }>(() => undefined);
+  const other = { ...rule, id: 'other', name: 'Other' };
+
+  api.list.mockResolvedValueOnce({ items: [rule, other] }).mockReturnValue(never);
+  const ui = manager();
+
+  await chooseRuleOption('Delete');
+  fireEvent.click(screen.getByText('Delete'));
+  await screen.findByText('Other');
+  expect(screen.queryByText('Existing')).toBeNull();
+  ui.rerender(<RuleManager workspace='w' database='d' caps={caps} rowScope={row} />);
+  expect(screen.queryByText('Other')).toBeNull();
+  expect(screen.getByText('Loading…')).toBeTruthy();
+});
+
+test.each([
+  ['of a database', {}, 'This database has no automations yet.'],
+  ['of a row', { rowScope: row }, 'No automations for this row yet.'],
+  ['to run for a row', { row: { id: row, owner: '77' } }, 'You have no manual automations that are turned on.'],
+])('an empty list %s says what is missing', async (_, scope, text) => {
+  api.list.mockResolvedValue({ items: 'row' in scope ? [{ ...rule, trigger: { type: 'manual' } }] : [] });
+  render(<RuleManager workspace='w' database='d' caps={caps} {...scope} />);
+  expect(await screen.findByText(text)).toBeTruthy();
+});
+
+test.each([
+  ['Move up', 2, 'Action 1'],
+  ['Move down', 1, 'Action 2'],
+  ['Remove action', 2, 'Action 1'],
+])('%s, once its button is gone, leaves the focus at the open action', async (name, step, header) => {
+  const actions = ['First', 'Second'].map((message) => ({ type: 'notify', notify_actor: true, message }));
+
+  api.get.mockResolvedValue({ ...rule, actions });
+  manager();
+  fireEvent.click(await screen.findByText('Existing'));
+  await screen.findByLabelText('Name');
+  const action = screen.getByRole('group', { name: 'Action ' + step });
+
+  if (step === 2) fireEvent.click(within(action).getByRole('button', { name: /^Action 2/ }));
+  const button = within(action).getByText(name);
+
+  button.focus();
+  fireEvent.click(button);
+  expect(button.isConnected).toBe(false);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: new RegExp('^' + header), expanded: true }))
+  );
+});
+
+test('an action that can be moved further keeps the focus on its button', async () => {
+  const actions = ['First', 'Second', 'Third'].map((message) => ({ type: 'notify', notify_actor: true, message }));
+
+  api.get.mockResolvedValue({ ...rule, actions });
+  manager();
+  fireEvent.click(await screen.findByText('Existing'));
+  await screen.findByLabelText('Name');
+  const down = within(screen.getByRole('group', { name: 'Action 1' })).getByText('Move down');
+
+  down.focus();
+  fireEvent.click(down);
+  await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  expect(document.activeElement).toBe(down);
+  expect(within(screen.getByRole('group', { name: 'Action 2' })).getByText('Move down')).toBe(down);
+});
+
 test('the list switch requests consent for enabling an edit that affects every row', async () => {
   const inactive: DatabaseRule = {
     ...rule,

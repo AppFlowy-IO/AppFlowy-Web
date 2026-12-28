@@ -283,6 +283,8 @@
     "changeError": "Could not save this change.",
     "runError": "Could not start the run.",
     "ruleGone": "This automation no longer exists.",
+    "noManualRules": "You have no manual automations that are turned on.",
+    "noRowRules": "No automations for this row yet.",
     "copyWithoutSchedule": "Duplicate without a schedule?",
     "copyWithoutScheduleHelp": "This calendar has no confirmed future occurrence. You can create a disabled copy and set a new schedule later.",
     "conflict": "Someone changed this rule. Reload to review the latest version before editing again.",
