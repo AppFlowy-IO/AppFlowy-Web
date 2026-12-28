@@ -3,10 +3,12 @@ import { createElement, ReactNode } from 'react';
 import * as Y from 'yjs';
 
 import { DatabaseContext, DatabaseContextState, DatabaseViewOverlayContext } from '@/application/database-yjs/context';
-import { FieldType, FilterType } from '@/application/database-yjs/database.type';
-import { useMoveFilter } from '@/application/database-yjs/dispatch/sort-filter';
+import { FieldType, FilterType, SortCondition } from '@/application/database-yjs/database.type';
+import { useReorderSorts } from '@/application/database-yjs/dispatch';
+import { useEnterAdvancedMode, useMoveFilter } from '@/application/database-yjs/dispatch/sort-filter';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { createViewConditionsOverlay } from '@/application/database-yjs/view-conditions-overlay';
+import { setYMapBigInt } from '@/application/database-yjs/yjs-bigint';
 import { YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
 jest.mock('@/utils/runtime-config', () => ({
@@ -102,5 +104,84 @@ describe('useMoveFilter (WP07 R7)', () => {
     expect(updates).not.toHaveBeenCalled();
     act(() => result.current('a', 99));
     expect(ids(filters)).toEqual(['b', 'c', 'a']);
+  });
+});
+
+/**
+ * The desktop app stores enums as 64-bit integers and reads only integers back.
+ * For a text such as '1' it takes the default: a filter then no longer does what
+ * somebody chose, and a descending sort turns ascending.
+ */
+describe('copies of what the desktop app stored', () => {
+  const stored = (map: Y.Map<unknown>, ...keys: YjsDatabaseKey[]) => keys.map((key) => map.get(key));
+  const enums = [YjsDatabaseKey.filter_type, YjsDatabaseKey.type, YjsDatabaseKey.condition] as const;
+
+  function storeAsDesktop(filter: Y.Map<unknown>) {
+    setYMapBigInt(filter, YjsDatabaseKey.filter_type, BigInt(FilterType.Data));
+    setYMapBigInt(filter, YjsDatabaseKey.type, BigInt(FieldType.SingleSelect));
+    setYMapBigInt(filter, YjsDatabaseKey.condition, 2n);
+  }
+
+  it('keeps the numbers of filters that are wrapped in an advanced filter', () => {
+    const { doc, filters } = createDatabase();
+
+    filters.forEach((filter) => storeAsDesktop(filter as Y.Map<unknown>));
+    const { result } = renderHook(() => useEnterAdvancedMode(), { wrapper: wrapper(doc) });
+
+    act(() => result.current(FilterType.And));
+
+    const root = filters.get(0) as Y.Map<unknown>;
+    const children = root.get(YjsDatabaseKey.children) as Y.Array<Y.Map<unknown>>;
+
+    expect(filters.length).toBe(1);
+    expect(ids(children)).toEqual(['a', 'b', 'c']);
+    children.forEach((child) => {
+      expect(stored(child, ...enums)).toEqual([FilterType.Data, FieldType.SingleSelect, 2]);
+    });
+    expect(children.map((child) => child.get(YjsDatabaseKey.content))).toEqual(['one', 'two', 'three']);
+  });
+
+  it('keeps the numbers of filters that join an existing advanced filter', () => {
+    const { doc, filters } = createDatabase();
+    const root = new Y.Map<unknown>();
+
+    root.set(YjsDatabaseKey.id, 'root');
+    root.set(YjsDatabaseKey.filter_type, FilterType.Or);
+    filters.insert(0, [root]);
+    filters
+      .toArray()
+      .slice(1)
+      .forEach((filter) => storeAsDesktop(filter as Y.Map<unknown>));
+    const { result } = renderHook(() => useEnterAdvancedMode(), { wrapper: wrapper(doc) });
+
+    act(() => result.current(FilterType.And));
+
+    const children = root.get(YjsDatabaseKey.children) as Y.Array<Y.Map<unknown>>;
+
+    expect(ids(filters)).toEqual(['root']);
+    expect(ids(children)).toEqual(['a', 'b', 'c']);
+    children.forEach((child) => {
+      expect(stored(child, ...enums)).toEqual([FilterType.Data, FieldType.SingleSelect, 2]);
+    });
+  });
+
+  it('keeps a descending sort descending when it is dragged', () => {
+    const { doc, view } = createDatabase();
+    const sorts = view.get(YjsDatabaseKey.sorts) as unknown as Y.Array<Y.Map<unknown>>;
+
+    ['first', 'second'].forEach((id) => {
+      const sort = new Y.Map<unknown>();
+
+      sort.set(YjsDatabaseKey.id, id);
+      sort.set(YjsDatabaseKey.field_id, 'stage');
+      sorts.push([sort]);
+      setYMapBigInt(sort, YjsDatabaseKey.condition, BigInt(SortCondition.Descending));
+    });
+    const { result } = renderHook(() => useReorderSorts(), { wrapper: wrapper(doc) });
+
+    act(() => result.current('second'));
+
+    expect(ids(sorts)).toEqual(['second', 'first']);
+    expect(sorts.get(0).get(YjsDatabaseKey.condition)).toBe(SortCondition.Descending);
   });
 });

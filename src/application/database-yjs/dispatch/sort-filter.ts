@@ -205,19 +205,8 @@ export function useReorderSorts() {
 
             const sort = sorts.get(sourceIndex);
 
-            const newSort = new Y.Map() as YDatabaseSort;
-
-            sort.forEach((value, key) => {
-              let newValue = value;
-
-              // Because rust uses bigint for enum or some other values, so we need to convert it to string
-              // Yjs cannot set bigint value directly
-              if (typeof value === 'bigint') {
-                newValue = value.toString();
-              }
-
-              newSort.set(key, newValue);
-            });
+            // A copy Yjs can insert (native clients store enums as bigints).
+            const newSort = cloneYValue(sort) as YDatabaseSort;
 
             sorts.delete(sourceIndex);
 
@@ -471,20 +460,7 @@ export function useEnterAdvancedMode() {
                       // Move sibling filters (index 1 onwards) into children
                       const siblingFilters = filters.toArray().slice(1);
 
-                      siblingFilters.forEach((f) => {
-                        const clone = new Y.Map() as YDatabaseFilter;
-
-                        f.forEach((val, key) => {
-                          let newValue = val;
-
-                          if (typeof val === 'bigint') {
-                            newValue = val.toString();
-                          }
-
-                          clone.set(key, newValue);
-                        });
-                        children.push([clone]);
-                      });
+                      siblingFilters.forEach((filter) => children.push([cloneYValue(filter) as YDatabaseFilter]));
 
                       // Delete the sibling filters (keep only the root)
                       filters.delete(1, filters.length - 1);
@@ -507,20 +483,8 @@ export function useEnterAdvancedMode() {
                 const children = new Y.Array() as YDatabaseFilters;
                 const existingFilters = filters.toArray();
 
-                existingFilters.forEach((f) => {
-                  const clone = new Y.Map() as YDatabaseFilter;
-
-                  f.forEach((val, key) => {
-                    let newValue = val;
-
-                    if (typeof val === 'bigint') {
-                      newValue = val.toString();
-                    }
-
-                    clone.set(key, newValue);
-                  });
-                  children.push([clone]);
-                });
+                // Copies Yjs can insert (native clients store enums as bigints).
+                existingFilters.forEach((filter) => children.push([cloneYValue(filter) as YDatabaseFilter]));
                 rootFilter.set(YjsDatabaseKey.children, children);
 
                 // Replace with root filter
@@ -822,20 +786,7 @@ export function useExitAdvancedMode() {
           const childArray = children.toArray();
           const clonedFilters: YDatabaseFilter[] = [];
 
-          childArray.forEach((f) => {
-            const clone = new Y.Map() as YDatabaseFilter;
-
-            f.forEach((val, key) => {
-              let newValue = val;
-
-              if (typeof val === 'bigint') {
-                newValue = val.toString();
-              }
-
-              clone.set(key, newValue);
-            });
-            clonedFilters.push(clone);
-          });
+          childArray.forEach((filter) => clonedFilters.push(cloneYValue(filter) as YDatabaseFilter));
 
           filters.delete(0, filters.length);
           if (clonedFilters.length > 0) {

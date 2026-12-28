@@ -117,6 +117,7 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import type { DatabaseHistoryAction, DatabaseHistoryPolicy } from '@/application/database-yjs/history';
+import { cloneYValue } from '@/application/database-yjs/layout-codec';
 import {
   initializeListLayoutSetting,
 } from '@/application/database-yjs/list-layout';
@@ -4816,19 +4817,8 @@ export function useReorderSorts() {
 
             const sort = sorts.get(sourceIndex);
 
-            const newSort = new Y.Map() as YDatabaseSort;
-
-            sort.forEach((value, key) => {
-              let newValue = value;
-
-              // Because rust uses bigint for enum or some other values, so we need to convert it to string
-              // Yjs cannot set bigint value directly
-              if (typeof value === 'bigint') {
-                newValue = value.toString();
-              }
-
-              newSort.set(key, newValue);
-            });
+            // A copy Yjs can insert (native clients store enums as bigints).
+            const newSort = cloneYValue(sort) as YDatabaseSort;
 
             sorts.delete(sourceIndex);
 
