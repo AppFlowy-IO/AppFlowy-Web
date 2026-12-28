@@ -20,6 +20,7 @@ import {
   singleSelectFilterConditions,
   textFilterConditions,
 } from '@/components/database/components/filters/filter-conditions';
+import { useNumberFilterDraft } from '@/components/database/components/filters/hooks/useNumberFilterDraft';
 import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -60,6 +61,9 @@ function TargetCondition({ node, field, change }: { node: Condition; field: Fiel
   const select = field.type === FieldType.SingleSelect || field.type === FieldType.MultiSelect;
   const noValue =
     stale || field.type === FieldType.Checkbox || field.type === FieldType.Checklist || (select ? op >= 4 : op >= 6);
+  const content = String(node.content ?? '');
+  const write = (content: string) => change({ ...node, content });
+  const number = useNumberFilterDraft({ value: content, updateValue: write });
 
   return (
     <>
@@ -83,12 +87,11 @@ function TargetCondition({ node, field, change }: { node: Condition; field: Fiel
         ) : (
           <label>
             {t('databaseAutomation.value')}
-            <Input
-              step='any'
-              type={field.type === FieldType.Number ? 'number' : 'text'}
-              value={String(node.content ?? '')}
-              onChange={(e) => change({ ...node, content: e.target.value })}
-            />
+            {field.type === FieldType.Number ? (
+              <Input inputMode='decimal' {...number} />
+            ) : (
+              <Input value={content} onChange={(e) => write(e.target.value)} />
+            )}
           </label>
         ))}
     </>

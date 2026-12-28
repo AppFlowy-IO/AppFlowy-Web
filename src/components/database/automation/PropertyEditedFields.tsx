@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { RuleTrigger } from '@/application/services/js-services/http/automation-api';
+import { useNumberFilterDraft } from '@/components/database/components/filters/hooks/useNumberFilterDraft';
 import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Input } from '@/components/ui/input';
 
@@ -28,6 +29,8 @@ export function PropertyEditedFields({
   const operators = propertyOperators(ty, t);
   const operand = propertyOperand(ty, trigger.condition);
   const content = trigger.content ?? '';
+  const write = (content: string) => change({ ...trigger, content });
+  const number = useNumberFilterDraft({ value: content, updateValue: write });
 
   return (
     <>
@@ -64,12 +67,11 @@ export function PropertyEditedFields({
       {(operand === 'text' || operand === 'number') && (
         <label>
           {t('databaseAutomation.value')}
-          <Input
-            step='any'
-            type={operand === 'number' ? 'number' : 'text'}
-            value={content}
-            onChange={(e) => change({ ...trigger, content: e.target.value })}
-          />
+          {operand === 'number' ? (
+            <Input inputMode='decimal' {...number} />
+          ) : (
+            <Input value={content} onChange={(e) => write(e.target.value)} />
+          )}
         </label>
       )}
       {operand === 'options' && (

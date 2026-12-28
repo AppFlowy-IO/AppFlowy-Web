@@ -49,6 +49,7 @@ const properties = {
     ty: FieldType.SingleSelect,
     type_option: { [FieldType.SingleSelect]: { content: JSON.stringify(options) } },
   },
+  price: { id: 'price', name: 'Price', ty: FieldType.Number },
 };
 const rule: DatabaseRule = {
   id: 'rule',
@@ -224,4 +225,25 @@ test('a property that was deleted keeps its saved comparison in "Property edited
   open('trigger');
   expect(label('operator').value).toBe('0');
   expect(label('value').value).toBe('x');
+});
+
+test('a decimal comma is read in "Property edited" and in the conditions of matching rows', async () => {
+  form({
+    trigger: trigger({ type: 'property_edited', field_id: 'price', ty: FieldType.Number, condition: 0, content: '' }),
+    actions: [editRows(condition('price', FieldType.Number, 0, ''))],
+  });
+  open('trigger');
+  await screen.findByLabelText('Price');
+  const values = screen.getAllByLabelText<HTMLInputElement>('databaseAutomation.value');
+
+  for (const [i, typed] of ['2,5', '10,75'].entries()) {
+    choose(values[i], typed);
+    // The typed text stays until the field loses the focus.
+    expect(values[i].value).toBe(typed);
+  }
+
+  const changes = await save();
+
+  expect(changes.trigger?.triggers?.[0].content).toBe('2.5');
+  expect(changes.actions).toEqual([editRows(condition('price', FieldType.Number, 0, '10.75'))]);
 });
