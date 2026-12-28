@@ -17,6 +17,7 @@ import { parseAppFlowyPageLink } from '@/utils/url';
 import { databaseName, useDestinationSchema } from './DestinationSchema';
 import { ListError, Select } from './Select';
 import { useAutomationCapabilities } from './useAutomationCapabilities';
+import { useGuest } from './useGuest';
 
 import type { ButtonRuleRequest } from './ButtonRuleDialog';
 
@@ -62,6 +63,7 @@ export function ButtonDefaults({
   const { field } = useFieldSelector(fieldId);
   const update = useUpdateButtonTypeOption(fieldId);
   const workspace = context?.workspaceId;
+  const guest = useGuest(workspace);
   const database = db?.get(YjsDatabaseKey.id);
   const available =
     caps.enabled &&
@@ -93,7 +95,7 @@ export function ButtonDefaults({
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    if (!available || !workspace || !database) return;
+    if (!available || !workspace || !database || guest) return;
     const ac = new AbortController();
 
     setRules(undefined);
@@ -108,14 +110,14 @@ export function ButtonDefaults({
         if (!ac.signal.aborted) setFailed(true);
       });
     return () => ac.abort();
-  }, [available, workspace, database, fieldId, retry, user]);
+  }, [available, workspace, database, fieldId, retry, user, guest]);
   const selectedRule = rules?.find((rule) => rule.id === id);
   const steps = selectedRule
     ? selectedRule.actions.flatMap((action, i) => (action.type === 'create_row' ? [i] : []))
     : [];
   const edited = [draftLabel, draftId, draftConfirmation, draftTarget].some((value) => value !== undefined);
   const canOpenCreated = steps.length > 0 || target?.type === 'created_row';
-  // Guests never get the list. Without it, a saved destination that nobody changed counts as valid.
+  // Without the list, a saved destination that nobody changed counts as valid.
   const uncheckedTarget = !rules && draftTarget === undefined;
   const validTarget =
     !target ||
@@ -127,7 +129,7 @@ export function ButtonDefaults({
     validButtonText(value, max) ? undefined : t('databaseAutomation.invalidButtonText', { max });
   const labelError = textError(label, 128);
   const confirmationError = textError(confirmation, 256);
-  const unlisted = rules ? 'buttonMissingRule' : failed ? 'loadError' : 'loading';
+  const unlisted = rules ? 'buttonMissingRule' : guest ? 'savedChoice' : failed ? 'loadError' : 'loading';
 
   return (
     <div
@@ -183,6 +185,7 @@ export function ButtonDefaults({
           )}
         </>
       )}
+      {guest && <p className='text-xs text-text-secondary'>{t('databaseAutomation.buttonSettingsGuest')}</p>}
       {failed && <ListError retry={() => setRetry((n) => n + 1)} />}
       {caps.buttonInteractions && (
         <>
@@ -267,7 +270,9 @@ export function ButtonDefaults({
       <Button
         className='automation-focus'
         disabled={
-          (!rules && !failed) || !!labelError || (caps.buttonInteractions && (!!confirmationError || !validTarget))
+          (!rules && !failed && !guest) ||
+          !!labelError ||
+          (caps.buttonInteractions && (!!confirmationError || !validTarget))
         }
         onClick={() => {
           const updates = {

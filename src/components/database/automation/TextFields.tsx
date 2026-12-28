@@ -2,8 +2,6 @@ import { useCallback, useContext, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AutomationText, RuleAction, TextPart } from '@/application/services/js-services/http/automation-api';
-import { Role } from '@/application/types';
-import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
@@ -13,6 +11,7 @@ import { type RuleField, valueKinds } from './model';
 import { usePendingRuleField } from './pending-rule-fields';
 import { RichActionContext, MentionChoice, MentionName } from './RichActionText';
 import { Select } from './Select';
+import { useGuest } from './useGuest';
 
 export function TextFields({
   label,
@@ -39,8 +38,7 @@ export function TextFields({
   const { t } = useTranslation();
   const options = useContext(RichActionContext);
   const rich = allowRich && options.rich;
-  // The server never gives the list of groups to guests.
-  const guest = useUserWorkspaceInfoOptional()?.workspaces.find((w) => w.id === options.workspace)?.role === Role.Guest;
+  const guest = useGuest(options.workspace);
 
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const setInput = useCallback((node: HTMLInputElement | HTMLTextAreaElement | null) => {

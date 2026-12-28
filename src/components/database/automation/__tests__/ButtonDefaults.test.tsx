@@ -42,6 +42,9 @@ jest.mock('../useAutomationCapabilities', () => ({
   useEditorCapabilities: () => ({ caps: { enabled: true, triggers: ['button'] }, waiting: false }),
   useAutomationCapabilities: () => ({ enabled: true, triggers: ['button'], buttonInteractions: true }),
 }));
+const mockGuest = jest.fn();
+
+jest.mock('../useGuest', () => ({ useGuest: (workspace: string) => mockGuest(workspace) }));
 // The Playwright property test covers the real form. Here we control the
 // completion boundary to interleave a second editor's field updates.
 jest.mock('../AutomationEditor', () => ({
@@ -161,6 +164,24 @@ it('saves the other settings and keeps the chosen automation and row when the se
   await screen.findByText('databaseAutomation.targetUnavailable');
   expect(automation.matches(':disabled')).toBe(false);
   expect(save.matches(':disabled')).toBe(true);
+});
+
+it('lets a guest change everything except the automation, and does not ask for a list that guests never get', async () => {
+  mockGuest.mockReturnValue(true);
+  mockOptions.set('automation_id', rule.id);
+  mockOptions.set('open_target', previousTarget);
+  render(<ButtonDefaults fieldId='review' onRequestEditor={jest.fn()} />);
+  const automation = screen.getByLabelText('databaseAutomation.buttonDefault');
+
+  expect(mockGuest).toHaveBeenCalledWith('team');
+  expect(api.list).not.toHaveBeenCalled();
+  expect(within(automation).getByText('databaseAutomation.savedChoice')).toBeTruthy();
+  expect(automation.matches(':disabled')).toBe(true);
+  expect(screen.getByText('databaseAutomation.buttonSettingsGuest')).toBeTruthy();
+  expect(screen.queryByText('databaseAutomation.editButtonRule')).toBeNull();
+  fireEvent.change(screen.getByLabelText('databaseAutomation.confirmation'), { target: { value: 'Archive it?' } });
+  fireEvent.click(screen.getByText('databaseAutomation.save'));
+  expect(mockUpdate.mock.calls).toEqual([[{ confirmation: 'Archive it?' }]]);
 });
 
 it.each([

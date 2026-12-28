@@ -28,6 +28,7 @@
     "editButtonRule": "Edit automation",
     "createButtonRule": "Create automation",
     "buttonDefaultHint": "Applies to every row unless the row has its own automation.",
+    "buttonSettingsGuest": "Guests can’t choose the automation of a button.",
     "buttonMissingRule": "Unavailable automation",
     "buttonSaveFirst": "Save your changes before editing the automation.",
     "buttonTargetReset": "Creating a new default will clear the previous row destination.",
