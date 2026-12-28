@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
@@ -163,6 +163,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
   const schema = useDatabaseFields();
   const zone = useContext(RuleZone);
   const [choice, setChoice] = useState('');
+  const errorId = useId();
   const offered = fields.filter((f) =>
     source ? schema && hasStoredValue(f) && createDetachedFilter(f.id, schema, 'candidate') : targetOperators(f.type)
   );
@@ -193,7 +194,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
         const filled = group && object(node) && (node.children as unknown[]).length > 0;
         // A group with conditions is not marked itself: the mark is at the condition in it.
         const unfinished = source && !!schema && !filled && !completeCondition(node, schema);
-        const field = object(node) && fields.find((f) => f.id === node.field_id);
+        const field = object(node) ? fields.find((f) => f.id === node.field_id) : undefined;
         const stale = object(node) && field && field.type !== Number(node.ty);
 
         return (
@@ -201,15 +202,23 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
             key={id ?? i}
             tabIndex={unfinished ? -1 : undefined}
             aria-invalid={unfinished || undefined}
+            aria-label={unfinished ? field?.name : undefined}
+            aria-describedby={unfinished || stale ? errorId + i : undefined}
             className={cn(
               'flex flex-col gap-2 rounded-300 border border-border-primary p-2',
               unfinished && 'border-border-error-thick'
             )}
           >
-            {stale && (
-              <p tabIndex={-1} aria-invalid className='text-xs text-text-error'>
+            {stale ? (
+              <p id={errorId + i} tabIndex={-1} aria-invalid className='text-xs text-text-error'>
                 {t('databaseAutomation.propertyTypeChanged', { name: field.name, ...RAW_INTERPOLATION })}
               </p>
+            ) : (
+              unfinished && (
+                <p id={errorId + i} className='text-xs text-text-error'>
+                  {t('databaseAutomation.unfinishedCondition')}
+                </p>
+              )
             )}
             {group && object(node) ? (
               <>

@@ -10,7 +10,10 @@ export const BulkTargets = createContext<Dispatch<SetStateAction<Map<RuleAction,
 
 export const PendingRuleFields = createContext<Dispatch<SetStateAction<number>> | undefined>(undefined);
 
-/** A local draft must be applied or discarded before its enclosing rule can be saved. */
+/**
+ * A local draft must be applied or discarded before its enclosing rule can be saved. The footer leads to the element
+ * of the draft that has the attribute `data-unfinished`.
+ */
 export function usePendingRuleField(pending: boolean) {
   const update = useContext(PendingRuleFields);
 

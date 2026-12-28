@@ -26,7 +26,6 @@ import { EndpointControls, ConnectAccount } from './DestinationSettings';
 import { ExpressionFields } from './ExpressionFields';
 import { MemberEmailFields } from './MemberEmailFields';
 import {
-  addsWholeDays,
   arithmetic,
   compatibleCreateSteps,
   fitsTarget,
@@ -55,17 +54,19 @@ import { useSharedList } from './useSharedList';
 function NumberValue({
   value,
   format,
+  whole,
   change,
 }: {
   value: PropertyValue;
   format?: NumberFormat;
+  whole?: boolean;
   change: (v: PropertyValue) => void;
 }) {
   const { t } = useTranslation();
   // What is typed. The stored number cannot hold it: "1." would become "1" while 1.05 is typed.
   const [draft, setDraft] = useState<{ text: string; value: PropertyValue }>();
   const typed = draft?.value === value ? draft.text : undefined;
-  const invalid = !!typed?.trim() && value.value === undefined;
+  const invalid = value.value === undefined ? !!typed?.trim() : !!whole && !Number.isInteger(value.value);
   const errorId = useId();
 
   return (
@@ -92,7 +93,7 @@ function NumberValue({
       </label>
       {invalid && (
         <p className='text-xs text-text-error' id={errorId}>
-          {t('board.numberGrouping.invalidNumber')}
+          {t(whole ? 'databaseAutomation.wholeNumber' : 'board.numberGrouping.invalidNumber')}
         </p>
       )}
     </>
@@ -108,6 +109,7 @@ export function SourceValue({
   options = [],
   linked,
   format,
+  whole,
   extended = true,
   definition = false,
   optionContext,
@@ -124,6 +126,8 @@ export function SourceValue({
   linked?: string;
   /** The format of the property that the number is written to. */
   format?: NumberFormat;
+  /** Whether a typed number may have no decimals. */
+  whole?: boolean;
   extended?: boolean;
   definition?: boolean;
   optionContext?: { workspace: string; source: string; fields: RuleField[] };
@@ -263,7 +267,7 @@ export function SourceValue({
           {t('databaseAutomation.checked')}
         </label>
       ) : value.kind === 'number' ? (
-        <NumberValue value={value} format={format} change={change} />
+        <NumberValue value={value} format={format} whole={whole} change={change} />
       ) : value.kind === 'text' ? (
         <label>
           {t('databaseAutomation.value')}
@@ -400,6 +404,7 @@ export function IdentityValue({
             {t('databaseAutomation.rowId')}
             <Input
               value={entry}
+              data-unfinished={!!entry || undefined}
               aria-invalid={invalidEntry}
               aria-describedby={invalidEntry ? entryErrorId : undefined}
               variant={invalidEntry ? 'destructive' : 'default'}
@@ -463,16 +468,13 @@ function FormulaFields({
         }}
       />
       {(['left', 'right'] as const).map((side) => (
-        <fieldset
-          key={side}
-          className='aria-invalid:ring-1 aria-invalid:ring-border-error-thick rounded-300'
-          {...(side === 'right' && !addsWholeDays(value) && { 'aria-invalid': true, tabIndex: -1 })}
-        >
+        <fieldset key={side}>
           <legend>{t(side === 'left' ? 'databaseAutomation.firstOperand' : 'databaseAutomation.secondOperand')}</legend>
           <SourceValue
             expressionFields={expressionFields}
             value={value[side]}
             literals={side === 'left' && value.operator === 'add_days' ? ['date_time', 'event_time'] : ['number']}
+            whole={side === 'right' && value.operator === 'add_days'}
             fields={fields}
             previous={previous}
             change={(v) => change({ ...value, [side]: v })}

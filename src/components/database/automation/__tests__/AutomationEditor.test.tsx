@@ -1663,8 +1663,12 @@ test('webhook property actions store selected IDs and write-only headers stay wi
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Status' } });
   expect(screen.getByDisplayValue('signing-key')).toBeTruthy();
   expect(screen.getByText('Save').disabled).toBe(true);
-  expect(screen.getByText('Finish or discard the pending changes in action 1.')).toBeTruthy();
-  fireEvent.click(screen.getByText('Hide secret'));
+  fireEvent.click(screen.getByText('Finish or discard the pending changes in action 1.'));
+  const secret = screen.getByRole('group', { name: /^Signing secret \(shown once\) · / });
+
+  await waitFor(() => expect(document.activeElement).toBe(secret));
+  within(secret).getByText('Copy the secret now. You can save the automation after you hide it.');
+  fireEvent.click(within(secret).getByText('Hide secret'));
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(api.create.mock.calls[0][3].actions).toEqual([
@@ -4068,8 +4072,9 @@ test.each([
   const [text, group] = screen.getAllByLabelText('Value source');
 
   expect(within(text).queryByRole('option', { name: 'Group' }) !== null).toBe(offered);
-  // What the text already has stays as it is.
+  // What the text already has stays as it is, under its name.
   expect(group.value).toBe('group');
+  within(group).getByRole('option', { name: 'Group' });
 });
 test('a mention search uses the current workspace and type, and ignores an older outstanding lookup', async () => {
   const build = (name: string, id: string) =>
@@ -5665,6 +5670,10 @@ test.each(['register', 'rotate'])(
       fireEvent.change(screen.getByLabelText('HTTPS URL'), { target: { value: 'https://example.org/sales' } });
     }
 
+    const pendingLine = 'Finish or discard the pending changes in action 1.';
+
+    fireEvent.click(screen.getByText(pendingLine));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText('Confirm').closest('fieldset')));
     fireEvent.click(screen.getByText('Confirm'));
     choose('support');
     api.webhooks.mockResolvedValue({ items: [other, issued] });
@@ -5677,7 +5686,7 @@ test.each(['register', 'rotate'])(
     expect(screen.getByText('Register endpoint').disabled).toBe(true);
     expect(screen.getByText('Rotate signing secret').disabled).toBe(true);
     choose('sales');
-    expect(screen.getByLabelText(/^Signing secret/).value).toBe('sales-only-key');
+    expect(screen.getByLabelText('Signing secret (shown once)').value).toBe('sales-only-key');
     fireEvent.click(screen.getByText('Copy'));
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith(strings.message.copy.success));
     expect(copyTextToClipboard).toHaveBeenCalledWith('sales-only-key');
@@ -5882,12 +5891,15 @@ test.each([undefined, row])(
   }
 );
 
-test('a half-entered relation can be located after collapsing and reordering its action', async () => {
+test.each([
+  ['half-entered', 'unfinished'],
+  ['entered but not added', '6f9619ff-8b86-4d01-b42d-00cf4fc964ff'],
+])('a relation that is %s can be located after collapsing and reordering its action', async (_, id) => {
   fullManager();
   fireEvent.click(await screen.findByText('New automation'));
   fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'set_property' } });
   fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'subtasks' } });
-  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: 'unfinished' } });
+  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: id } });
   fireEvent.click(screen.getByText('Add action'));
   fireEvent.click(screen.getByText('Move up'));
   const issue = screen.getByText('Finish or discard the pending changes in action 2.');
@@ -5896,7 +5908,11 @@ test('a half-entered relation can be located after collapsing and reordering its
   fireEvent.click(issue);
   const second = screen.getByRole('group', { name: 'Action 2' });
 
-  expect(within(second).getByRole('textbox', { name: 'Row ID' }).value).toBe('unfinished');
+  const entry = within(second).getByRole('textbox', { name: 'Row ID' });
+
+  expect(entry.value).toBe(id);
+  expect(entry.getAttribute('aria-invalid')).toBe(String(id === 'unfinished'));
+  await waitFor(() => expect(document.activeElement).toBe(entry));
   fireEvent.click(within(second).getByText('Remove action'));
   expect(screen.getByText('Save').disabled).toBe(false);
   expect(api.create).not.toHaveBeenCalled();

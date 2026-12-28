@@ -355,7 +355,7 @@ export function formula(v?: PropertyValue): Formula | undefined {
 }
 
 /** The server saves a fixed number like 1.5, but then every run fails. */
-export function addsWholeDays({ operator, right }: Formula) {
+function addsWholeDays({ operator, right }: Formula) {
   return operator !== 'add_days' || right.kind !== 'number' || Number.isInteger(right.value);
 }
 

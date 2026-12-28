@@ -201,6 +201,8 @@ it.each<['scheduleStopped' | 'scheduleEnded', Partial<ScheduleState>]>([
   ['scheduleStopped', { ends_on: '2026-12-31', interval: 3 }],
   ['scheduleEnded', { ends_on: '2027-01-10', frequency: 'weekly', interval: 2, starts_on: '2026-12-16', weekdays: [1] }],
   ['scheduleStopped', { ends_on: '2027-01-10', frequency: 'weekly', interval: 2, starts_on: '2026-12-16' }],
+  // Its first day is a Sunday, the last one of an ISO week.
+  ['scheduleStopped', { ends_on: '2027-01-03', frequency: 'weekly', interval: 2, starts_on: '2026-12-20' }],
   ['scheduleEnded', { ends_on: '2027-03-30', frequency: 'monthly', interval: 4, starts_on: '2026-10-31' }],
   ['scheduleStopped', { ends_on: '2027-01-30', frequency: 'monthly', starts_on: '2026-10-31' }],
   ['scheduleEnded', { ends_on: '2027-12-27', frequency: 'yearly', starts_on: '2024-12-28' }],

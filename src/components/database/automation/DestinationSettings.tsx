@@ -253,8 +253,19 @@ export function EndpointControls({
   return (
     <div className='flex flex-col gap-2'>
       {secret && (
-        <div>
-          {t('databaseAutomation.signingSecret')} · {secret.endpoint.name} ({secret.endpoint.id})
+        <div
+          data-unfinished
+          tabIndex={-1}
+          role='group'
+          aria-labelledby={fieldId + '-secret'}
+          aria-describedby={fieldId + '-hint'}
+        >
+          <p id={fieldId + '-secret'}>
+            {t('databaseAutomation.signingSecret')} · {secret.endpoint.name} ({secret.endpoint.id})
+          </p>
+          <p id={fieldId + '-hint'} className='text-xs text-text-secondary'>
+            {t('databaseAutomation.secretHint')}
+          </p>
           {secret.endpoint.id === selected && (
             <>
               <Input readOnly aria-label={t('databaseAutomation.signingSecret')} value={secret.signing_secret} />
@@ -317,7 +328,7 @@ export function EndpointControls({
           )}
         </div>
       ) : (
-        <fieldset disabled={busy} className='flex flex-col gap-2'>
+        <fieldset data-unfinished tabIndex={-1} disabled={busy} className='flex flex-col gap-2'>
           {operation === 'new' ? (
             <fieldset className='flex flex-col gap-2' disabled={createRequest.current !== undefined}>
               <label>

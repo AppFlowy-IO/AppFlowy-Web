@@ -1,5 +1,5 @@
 /** The form of an automation with a real document of its database, and with the filter editors of its views. */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import dayjs from 'dayjs';
 import { debounce } from 'lodash-es';
@@ -569,4 +569,27 @@ describe('a message that the server would refuse is marked and says why', () => 
     expect(button('save').disabled).toBe(true);
     await check(() => label('value'));
   });
+});
+
+test('a template becomes a plain text only after a question, and can be restored', async () => {
+  const parts = [
+    { type: 'text', value: 'Due: ' },
+    { type: 'field', field_id: 'due' },
+  ];
+  const question = () => screen.queryByText('databaseAutomation.plainTextWarning');
+
+  form({ actions: [{ type: 'notify', notify_actor: true, message_template: { parts } as never }] });
+  choose(label('name'), 'Renamed');
+  fireEvent.click(button('literal'));
+  await follow('pendingAction', () => question()!.parentElement);
+  fireEvent.click(within(question()!.parentElement!).getByText('databaseAutomation.cancel'));
+  expect(question()).toBeNull();
+  expect(button('save').disabled).toBe(false);
+  fireEvent.click(button('literal'));
+  fireEvent.click(button('plainTextConfirm'));
+  expect(question()).toBeNull();
+  expect(label('message').value).toBe('Due: ');
+  fireEvent.click(button('undoConversion'));
+  // Nothing of the action has changed, so only the name is sent.
+  expect(await save()).toEqual({ name: 'Renamed' });
 });

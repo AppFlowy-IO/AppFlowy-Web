@@ -175,6 +175,10 @@ const chosen = (key: string) => Array.from(label(key).selectedOptions, (option) 
 const toggle = (key: string, value: string) => fireEvent.click(label(key).querySelector(`option[value=${value}]`)!);
 
 /** Follows the line below the form that names the problem, and returns what has the focus then. */
+/** The sentence that a screen reader adds to the place. */
+const explained = (place: Element | null) =>
+  document.getElementById(place?.getAttribute('aria-describedby') ?? '')?.textContent;
+
 async function follow(line: string) {
   expect(button('save').disabled).toBe(true);
   fireEvent.click(button(line));
@@ -513,6 +517,9 @@ test('the line below the form leads to the condition that is not finished', asyn
   const added = await follow('checkTrigger');
 
   expect(added?.textContent).toContain('points');
+  expect(added?.getAttribute('aria-label')).toBe('points');
+  expect(explained(added)).toBe(text('unfinishedCondition'));
+  expect(screen.getAllByText(text('unfinishedCondition'))).toHaveLength(1);
   expect(added?.classList).toContain('border-border-error-thick');
   expect(added?.closest('section')?.classList).toContain('border-border-error-thick');
   fireEvent.click(within(added as HTMLElement).getByText(text('removeCondition')));
@@ -753,15 +760,25 @@ test('only whole days are added to a date', async () => {
   expect(issue({ actions: [calculated('multiply', number(0.5), number(1.5))] })).toBeUndefined();
 
   await form({ actions: [calculated('add_days', { kind: 'event_time' }, number(1))] });
-  choose(label('value'), '1.5');
-  const place = await follow('checkAction 1');
+  for (const days of ['1.5', 'half']) {
+    choose(label('value'), days);
+    const place = await follow('checkAction 1');
 
-  expect(place?.getAttribute('aria-invalid')).toBe('true');
-  expect(place?.contains(label('value'))).toBe(true);
-  expect(place?.contains(label('operator'))).toBe(false);
+    expect(place).toBe(label('value'));
+    expect(explained(place)).toBe(text('wholeNumber'));
+    expect(document.querySelectorAll('[aria-invalid=true]')).toHaveLength(1);
+  }
+
   choose(label('value'), '2');
   expect(document.querySelector('[aria-invalid=true]')).toBeNull();
+  expect(screen.queryByText(text('wholeNumber'))).toBeNull();
   expect(button('save').disabled).toBe(false);
+});
+
+test('the numbers of any other calculation may have decimals', async () => {
+  await form({ actions: [calculated('multiply', number(0.5), number(1.5))] });
+  expect(screen.getAllByLabelText<HTMLInputElement>(text('value')).map((field) => field.value)).toEqual(['0.5', '1.5']);
+  expect(document.querySelector('[aria-invalid=true]')).toBeNull();
 });
 
 const scheduled: Partial<DatabaseRule> = {

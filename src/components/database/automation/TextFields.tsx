@@ -292,7 +292,7 @@ export function TextFields({
         </div>
       </fieldset>
       {confirming && (
-        <div className='flex flex-col gap-2 rounded-300 bg-fill-warning-light p-3'>
+        <div data-unfinished tabIndex={-1} className='flex flex-col gap-2 rounded-300 bg-fill-warning-light p-3'>
           <p role='alert' className='text-text-warning-on-fill'>
             {t('databaseAutomation.plainTextWarning')}
           </p>

@@ -1253,10 +1253,13 @@ export function RuleForm({
                     ? form?.querySelectorAll('[data-action-key]')[issue]
                     : form?.querySelectorAll('section')[issue === 'conditions' ? 1 : 0];
 
+                const find = (selector: string) => panel?.querySelector<HTMLElement>(selector);
                 const control =
-                  panel?.querySelector<HTMLElement>(
+                  (issue === pendingIndex && find('[data-unfinished]')) ||
+                  find(
                     '[aria-invalid=true], :invalid:not(fieldset), select:has(option:checked[value=""]), select[data-saved-choice], input[required]:placeholder-shown'
-                  ) ?? panel?.querySelector<HTMLElement>('select, input, textarea');
+                  ) ||
+                  find('select, input, textarea');
 
                 control?.focus();
                 control?.scrollIntoView?.({ block: 'center' });
