@@ -196,6 +196,16 @@ function wrapPlainObjectAsFilter(obj: Record<string, unknown>): YDatabaseFilter 
   } as unknown as YDatabaseFilter;
 }
 
+/** Filters that are no part of a view, for example those that a dashboard adds. */
+const extraFilters = new WeakSet<YDatabaseFilter>();
+
+function wrapExtraFilter(node: object) {
+  const filter = wrapPlainObjectAsFilter(node as Record<string, unknown>);
+
+  extraFilters.add(filter);
+  return filter;
+}
+
 type FilterObserver = Parameters<YDatabaseFilters['observeDeep']>[0];
 
 /**
@@ -222,7 +232,7 @@ export interface FilterList {
  * global filters). It never changes, so observing it is a no-op.
  */
 export function createVirtualFilters(nodes: readonly object[]): FilterList {
-  const wrapped = nodes.map((node) => wrapPlainObjectAsFilter(node as Record<string, unknown>));
+  const wrapped = nodes.map(wrapExtraFilter);
 
   return {
     length: wrapped.length,
@@ -270,10 +280,7 @@ export function combineFilters(
   fields?: YDatabaseFields
 ): FilterList | undefined {
   if (!extraNodes || extraNodes.length === 0) return viewFilters;
-  const wrapped = extraNodes.map((node) => ({
-    node,
-    filter: wrapPlainObjectAsFilter(node as Record<string, unknown>),
-  }));
+  const wrapped = extraNodes.map((node) => ({ node, filter: wrapExtraFilter(node) }));
   const applicable = () => wrapped.filter(({ node }) => injectedNodeMatchesField(node, fields));
   const extra = () => applicable().map(({ filter }) => filter);
   const viewLength = () => viewFilters?.length ?? 0;
@@ -375,6 +382,16 @@ const MATCHES_ALL = 'matches-all';
 
 type MatchesAll = typeof MATCHES_ALL;
 
+/** The options in the value of a select filter, without deleted ones. Desktop leaves those out, too. */
+export function withoutDeletedOptions(field: YDatabaseField, content: string | undefined) {
+  const options = parseSelectOptionTypeOptions(field)?.options ?? [];
+
+  return (content ?? '')
+    .split(',')
+    .filter((id) => options.some((option) => option.id === id.trim()))
+    .join(',');
+}
+
 /** What a rule does when it narrows no rows (undefined when it does). Null leaves it out of its group. */
 function getIneffectiveRule(filter: YDatabaseFilter, field?: YDatabaseField, fields?: YDatabaseFields) {
   const isEffective = field ? isDataFilterEffective(filter, field, fields) : null;
@@ -443,7 +460,11 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
       return (
         condition === SelectOptionFilterCondition.OptionIsEmpty ||
         condition === SelectOptionFilterCondition.OptionIsNotEmpty ||
-        hasListFilterContent(content)
+        // A rollup compares with the options of another property, and a dashboard can filter by an
+        // option that only another of its databases has.
+        hasListFilterContent(
+          actualType === FieldType.Rollup || extraFilters.has(filter) ? content : withoutDeletedOptions(field, content)
+        )
       );
     case FieldType.Person:
     case FieldType.CreatedBy:
@@ -1717,7 +1738,7 @@ export function filterFillData(filter: YDatabaseFilter, field: YDatabaseField) {
       return checkboxFilterFillData(condition);
     case FieldType.SingleSelect:
     case FieldType.MultiSelect:
-      return selectOptionFilterFillData(content, condition);
+      return selectOptionFilterFillData(withoutDeletedOptions(field, content), condition);
     case FieldType.Checklist:
       return checklistFilterFillData(content, condition);
     case FieldType.Person:

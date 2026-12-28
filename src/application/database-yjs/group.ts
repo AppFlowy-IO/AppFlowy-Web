@@ -16,7 +16,11 @@ import {
   parseNumberTypeOptions,
 } from '@/application/database-yjs/fields/number/parse';
 import { parseCheckboxValue } from '@/application/database-yjs/fields/text/utils';
-import { checkboxFilterCheck, selectOptionFilterCheck } from '@/application/database-yjs/filter';
+import {
+  checkboxFilterCheck,
+  selectOptionFilterCheck,
+  withoutDeletedOptions,
+} from '@/application/database-yjs/filter';
 import { createNumberGroupingPolicy, getNumberGroupLabel } from '@/application/database-yjs/number-grouping';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import type { Row } from '@/application/database-yjs/selector';
@@ -655,7 +659,7 @@ export function groupBySelectOption(
   const filterCondition = filter
     ? (Number(filter?.get(YjsDatabaseKey.condition)) as SelectOptionFilterCondition)
     : undefined;
-  const filterContent = filter?.get(YjsDatabaseKey.content) ?? '';
+  const filterContent = withoutDeletedOptions(field, filter?.get(YjsDatabaseKey.content));
 
   const shouldIncludeEmptyGroup = filter
     ? selectOptionFilterCheck(field, '', filterContent, filterCondition as SelectOptionFilterCondition)

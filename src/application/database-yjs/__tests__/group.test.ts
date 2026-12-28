@@ -126,6 +126,13 @@ describe('select option group tests', () => {
     }),
   };
 
+  it('shows all groups when the filter names only a deleted option', () => {
+    const filter = createFilter(fieldId, SelectOptionFilterCondition.OptionIs, 'deleted');
+    const result = groupBySelectOption(rows, rowMetas, field, filter);
+
+    expect(Array.from(result.keys())).toEqual([fieldId, 'opt-a', 'opt-b']);
+  });
+
   it('groups rows by single select option', () => {
     const result = groupBySelectOption(rows, rowMetas, field);
     expect(result?.get('opt-a')?.map((row) => row.id)).toEqual(['row-a', 'row-d']);
