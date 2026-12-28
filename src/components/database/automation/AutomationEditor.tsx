@@ -782,6 +782,8 @@ export function RuleForm({
   if (!invalidZone && zone !== draft.timezone) setZone(draft.timezone);
   const issue = !validRuleName(draft.name)
     ? 'name'
+    : pendingFields.trigger
+    ? 'trigger'
     : pendingIndex >= 0
     ? pendingIndex
     : !supported || metadataOnly
@@ -880,21 +882,23 @@ export function RuleForm({
               invalid={triggerIssue}
             >
               {!buttonScope && (
-                <TriggerFields
-                  trigger={draft.trigger}
-                  fields={fields}
-                  caps={caps}
-                  onChange={(trigger) =>
-                    change({
-                      trigger,
-                      ...(trigger.type === 'scheduled' && {
-                        actions: draft.actions.map((action) =>
-                          action.type === 'notify' && action.notify_actor ? { ...action, notify_actor: false } : action
-                        ),
-                      }),
-                    })
-                  }
-                />
+                <ActionDrafts step='trigger' update={setPendingFields}>
+                  <TriggerFields
+                    trigger={draft.trigger}
+                    fields={fields}
+                    caps={caps}
+                    onChange={(trigger) =>
+                      change({
+                        trigger,
+                        ...(trigger.type === 'scheduled' && {
+                          actions: draft.actions.map((action) =>
+                            action.type === 'notify' && action.notify_actor ? { ...action, notify_actor: false } : action
+                          ),
+                        }),
+                      })
+                    }
+                  />
+                </ActionDrafts>
               )}
               {draft.trigger.type === 'scheduled' && (
                 <p className='text-xs text-text-secondary'>{t('databaseAutomation.scheduleHelp')}</p>

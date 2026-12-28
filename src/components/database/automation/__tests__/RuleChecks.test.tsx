@@ -798,3 +798,39 @@ test('an automation whose schedule lost its row can still get another name', asy
   choose(label('timezone'), 'Europe/Paris');
   expect(screen.queryByText(text('scheduleNeedsRow'))).not.toBeNull();
 });
+
+test('a row that was typed in the trigger but not added is not dropped on save', async () => {
+  const [saved, added, typed] = [1, 2, 3].map((n) => '53468847-d2e3-42f7-8581-8e66fa66fe0' + n);
+  const contains = (...rows: string[]): RuleTrigger => ({
+    type: 'row_events',
+    triggers: [
+      {
+        type: 'property_edited',
+        field_id: 'subtasks',
+        ty: FieldType.Relation,
+        condition: 2,
+        content: JSON.stringify(rows),
+      },
+    ],
+  });
+
+  await form({ trigger: contains(saved) });
+  open('trigger');
+  choose(label('name'), 'Renamed');
+  expect(button('save').disabled).toBe(false);
+  choose(label('rowId'), added);
+  // Closing the section does not discard it.
+  open('trigger');
+  const section = screen.getByRole('button', { name: new RegExp(`^${text('trigger')}`) }).closest('section');
+
+  expect(section?.contains(await follow('checkTrigger'))).toBe(true);
+  expect(section?.className).toContain('border-border-error-thick');
+  fireEvent.click(button('addRelation'));
+  expect(button('save').disabled).toBe(false);
+  choose(label('rowId'), typed);
+  expect(button('save').disabled).toBe(true);
+  choose(label('rowId'), '');
+  fireEvent.click(button('save'));
+  await settle();
+  expect(api.patch.mock.calls[0][4]).toEqual({ name: 'Renamed', trigger: contains(saved, added) });
+});
