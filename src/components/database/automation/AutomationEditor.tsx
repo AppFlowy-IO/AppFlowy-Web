@@ -487,9 +487,8 @@ function ActionDrafts({
   return <PendingRuleFields.Provider value={count}>{children}</PendingRuleFields.Provider>;
 }
 
-// The default rule and every row override must produce the row that
-// the Button opens, even when activated directly from the list.
-function missingButtonStep(
+/** The number of the action whose new row the Button opens. */
+function openedButtonStep(
   draft: RuleDefinition,
   id: string,
   sourceFields: ReturnType<typeof useDatabaseFields>,
@@ -502,8 +501,15 @@ function missingButtonStep(
   if (!rowScope && button?.automation_id !== id) return;
   const target = readButtonOpenTarget(button?.open_target);
 
-  if (target?.type === 'created_row' && draft.actions[target.action_index]?.type !== 'create_row')
-    return target.action_index + 1;
+  if (target?.type === 'created_row') return target.action_index + 1;
+}
+
+// The default rule and every row override must produce the row that
+// the Button opens, even when activated directly from the list.
+function missingButtonStep(...args: Parameters<typeof openedButtonStep>) {
+  const step = openedButtonStep(...args);
+
+  if (step && args[0].actions[step - 1]?.type !== 'create_row') return step;
 }
 
 function editsEveryRow(action: RuleAction) {
@@ -609,6 +615,7 @@ export function RuleForm({
     [input, original, suggestedName]
   );
   const [stepKeys, setStepKeys] = useState(() => draft.actions.map(() => uuid()));
+  const [savedKeys, setSavedKeys] = useState(stepKeys);
   const [error, setError] = useState<'saveError' | 'conflict' | 'incompatibleOptions' | 'buttonMissingRule'>();
   const [busy, setBusy] = useState(false);
   // A new destination, removed filter or conflict reload must require fresh consent.
@@ -746,6 +753,7 @@ export function RuleForm({
       const keys = latest.actions.map(() => uuid());
 
       setStepKeys(keys);
+      setSavedKeys(keys);
       setExpanded(keys[0]);
       setShowTrigger(false);
       setEditingConditions(false);
@@ -770,6 +778,13 @@ export function RuleForm({
     calendarLacksRow && supported && !metadataOnly && draft.trigger.type === 'scheduled' && readsSourceRow(draft);
   const missingCreateStep =
     supported && !metadataOnly ? missingButtonStep(draft, id, sourceFields, caps, rowScope) : undefined;
+  // The Button finds the action by its number. Another action that creates a row can take that place.
+  const openedStep = openedButtonStep(draft, id, sourceFields, caps, rowScope);
+  const createdRowMoved =
+    openedStep !== undefined &&
+    !missingCreateStep &&
+    original?.actions[openedStep - 1]?.type === 'create_row' &&
+    stepKeys[openedStep - 1] !== savedKeys[openedStep - 1];
   const allRowSteps = draft.actions.flatMap((a, i) => (editsEveryRow(a) ? [i + 1] : []));
   const needsConfirmation = supported && !metadataOnly && allRowSteps.length > 0;
   const unverified = needsConfirmation ? allRowSteps.find((step) => !targets.get(draft.actions[step - 1])) : undefined;
@@ -1098,6 +1113,11 @@ export function RuleForm({
         )}
         {missingCreateStep && (
           <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: missingCreateStep })}</p>
+        )}
+        {createdRowMoved && (
+          <p role='status' className='rounded-300 bg-fill-warning-light p-2'>
+            {t('databaseAutomation.createdRowMoved', { n: openedStep })}
+          </p>
         )}
         {scheduleNeedsRow && (
           <p role='alert' className='text-text-error'>

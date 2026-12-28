@@ -31,7 +31,14 @@ jest.mock('react-i18next', () => ({
 }));
 jest.mock('@/application/services/js-services/http/automation-api', () => ({
   ...jest.requireActual('@/application/services/js-services/http/automation-api'),
-  ruleApi: { patch: jest.fn(), getSchedule: jest.fn(), databases: jest.fn(), fields: jest.fn(), webhooks: jest.fn() },
+  ruleApi: {
+    get: jest.fn(),
+    patch: jest.fn(),
+    getSchedule: jest.fn(),
+    databases: jest.fn(),
+    fields: jest.fn(),
+    webhooks: jest.fn(),
+  },
 }));
 jest.mock('@/application/services/js-services/http/integration-api', () => ({
   listConnections: jest.fn(async () => [{ id: 'account', provider: 'gmail', status: 'active' }]),
@@ -48,6 +55,7 @@ const caps = ruleCapabilities({
   database_automation_triggers: triggerTypes,
   database_automation_actions: actionTypes,
   database_automation_trigger_features: ['property_edited_v1'],
+  database_automation_scope_features: ['row_scoped_v1', 'button_interactions_v1'],
   database_automation_webhook_features: ['selected_properties_v1'],
   database_automation_value_features: ['formula_expression_v1'],
 } as ServerInfo);
@@ -82,7 +90,10 @@ const properties: Record<string, { type: FieldType; option?: Record<string, unkn
   files: { type: FieldType.Media },
   total: { type: FieldType.Rollup },
   score: { type: FieldType.Formula },
-  send: { type: FieldType.Button },
+  send: {
+    type: FieldType.Button,
+    option: { automation_id: 'rule', open_target: { type: 'created_row', action_index: 0 } },
+  },
 };
 const doc = databaseDoc({
   fields: Object.fromEntries(
@@ -833,4 +844,49 @@ test('a row that was typed in the trigger but not added is not dropped on save',
   fireEvent.click(button('save'));
   await settle();
   expect(api.patch.mock.calls[0][4]).toEqual({ name: 'Renamed', trigger: contains(saved, added) });
+});
+
+test('the form says when a Button opens the new row of another action', async () => {
+  const [client, project] = [create('client'), create('projects')];
+  const trigger = { type: 'button', field_id: 'send' };
+  const moved = () => screen.queryByText(text('createdRowMoved') + ' 1');
+  const press = (key: string, place: number) => fireEvent.click(screen.getAllByText(text(key))[place]);
+
+  await form({ trigger, actions: [client, project] });
+  fireEvent.click(button('addAction'));
+  press('up', 1);
+  expect(moved()).toBeNull();
+  // The new action creates no row, which the form says already.
+  press('up', 0);
+  expect(screen.queryByText(text('missingCreateStep'))).not.toBeNull();
+  expect(moved()).toBeNull();
+  press('remove', 0);
+  press('down', 0);
+  expect(moved()).not.toBeNull();
+  expect(button('save').disabled).toBe(false);
+  press('up', 0);
+  expect(moved()).toBeNull();
+  // The next action takes its place.
+  press('remove', 0);
+  expect(moved()).not.toBeNull();
+
+  api.patch.mockRejectedValue({ code: 1008, message: 'Invalid request:automation_revision_conflict:rule:6' });
+  api.get.mockResolvedValue({ ...rule, trigger, actions: [project, client], revision: 6 });
+  fireEvent.click(button('save'));
+  await settle();
+  fireEvent.click(button('reload'));
+  await settle();
+  choose(label('timezone'), 'Europe/Paris');
+  expect(button('save').disabled).toBe(false);
+  expect(moved()).toBeNull();
+});
+
+test('a new action where a Button opens nothing yet has not taken the place of another', async () => {
+  await form({ trigger: { type: 'button', field_id: 'send' }, actions: [variable(number(1)), create('client')] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(screen.queryByText(text('missingCreateStep'))).not.toBeNull();
+  fireEvent.click(screen.getAllByText(text('down'))[0]);
+  expect(screen.queryByText(text('missingCreateStep'))).toBeNull();
+  expect(screen.queryByText(text('createdRowMoved') + ' 1')).toBeNull();
+  expect(button('save').disabled).toBe(false);
 });
