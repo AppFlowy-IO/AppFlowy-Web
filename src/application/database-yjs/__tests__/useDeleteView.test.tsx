@@ -199,26 +199,47 @@ describe('deleting a dashboard tab', () => {
     jest.restoreAllMocks();
   });
 
-  it('deletes the views that belong to it in every database, with the answers of its Forms', async () => {
+  it('deletes the views that belong to it, with the answers of its Forms', async () => {
     const { deleteTab, deletePage, viewsLeft, pagesLeft } = setup({
       table: { layout: Grid },
-      dashboard: { layout: Dashboard, widgets: [['table', 'projects'], ['board', 'projects'], ['form', 'projects'], ['task-form', 'tasks']] },
+      dashboard: { layout: Dashboard, widgets: [['table', 'projects'], ['board', 'projects'], ['form', 'projects']] },
       board: { layout: Board, owner: 'dashboard' },
       answers: { layout: Grid, owner: 'dashboard' },
       form: { layout: Form, owner: 'dashboard', responses: 'answers' },
       // Its widget was removed a moment ago.
       removed: { layout: Grid, owner: 'dashboard' },
-    }, {
-      tasks: { layout: Grid },
-      'task-answers': { layout: Grid, owner: 'dashboard' },
-      'task-form': { layout: Form, owner: 'dashboard', responses: 'task-answers' },
     });
 
     await deleteTab('dashboard');
 
     expect(deletePage.mock.calls[0]).toEqual(['dashboard']);
-    await waitFor(() => expect(viewsLeft()).toEqual(['table', 'tasks']));
-    await waitFor(() => expect(pagesLeft()).toEqual(['table', 'tasks']));
+    await waitFor(() => expect(viewsLeft()).toEqual(['table']));
+    await waitFor(() => expect(pagesLeft()).toEqual(['table']));
+  });
+
+  it('keeps its views in other databases, because the dashboard of a copied page may show them', async () => {
+    const { deleteTab, deletePage, viewsLeft, pagesLeft, contextValue } = setup({
+      dashboard: { layout: Dashboard, widgets: [['task-board', 'tasks'], ['task-form', 'tasks'], ['own', 'projects']] },
+      own: { layout: Board, owner: 'dashboard' },
+    }, {
+      tasks: { layout: Grid },
+      'task-board': { layout: Board, owner: 'dashboard' },
+      'task-answers': { layout: Grid, owner: 'dashboard' },
+      'task-form': { layout: Form, owner: 'dashboard', responses: 'task-answers' },
+      'task-dashboard': { layout: Dashboard, widgets: [['task-board', 'tasks']] },
+    });
+
+    await deleteTab('dashboard');
+    await waitFor(() => expect(viewsLeft()).not.toContain('own'));
+    // Other databases came after its own one.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(viewsLeft()).toEqual(['task-answers', 'task-board', 'task-dashboard', 'task-form', 'tasks']);
+    expect(pagesLeft()).toEqual(viewsLeft());
+    expect(deletePage.mock.calls).toEqual([['dashboard'], ['own']]);
+    // Nobody else becomes their owner either: they would be deleted with that dashboard.
+    expect(contextValue.updatePage).not.toHaveBeenCalled();
+    expect(contextValue.loadView).not.toHaveBeenCalled();
   });
 
   it('keeps ordinary tabs, the views of another dashboard, and a view that another dashboard shows too', async () => {
@@ -238,24 +259,8 @@ describe('deleting a dashboard tab', () => {
     expect(pagesLeft()).toEqual(['both', 'other', 'other-board', 'table', 'tasks']);
   });
 
-  it('keeps a view of another database that a dashboard of that database shows', async () => {
-    const { deleteTab, viewsLeft, pagesLeft } = setup({
-      dashboard: { layout: Dashboard, widgets: [['task-board', 'tasks'], ['task-own', 'tasks']] },
-    }, {
-      'task-dashboard': { layout: Dashboard, widgets: [['task-board', 'tasks']] },
-      'task-board': { layout: Board, owner: 'dashboard' },
-      'task-own': { layout: Board, owner: 'dashboard' },
-    });
-
-    await deleteTab('dashboard');
-
-    await waitFor(() => expect(viewsLeft()).not.toContain('task-own'));
-    expect(viewsLeft()).toEqual(['task-board', 'task-dashboard']);
-    expect(pagesLeft()).toEqual(['task-board', 'task-dashboard']);
-  });
-
   it('deletes the views that two dashboards showed with the second one', async () => {
-    const shared: [string, string][] = [['both', 'projects'], ['form', 'projects'], ['task-form', 'tasks']];
+    const shared: [string, string][] = [['both', 'projects'], ['form', 'projects']];
     const { deleteTab, viewsLeft, pagesLeft } = setup({
       table: { layout: Grid },
       dashboard: { layout: Dashboard, widgets: [...shared, ['own', 'projects']] },
@@ -264,20 +269,14 @@ describe('deleting a dashboard tab', () => {
       answers: { layout: Grid, owner: 'dashboard' },
       form: { layout: Form, owner: 'dashboard', responses: 'answers' },
       own: { layout: Grid, owner: 'dashboard' },
-    }, {
-      tasks: { layout: Grid },
-      'task-answers': { layout: Grid, owner: 'dashboard' },
-      'task-form': { layout: Form, owner: 'dashboard', responses: 'task-answers' },
-      'task-own': { layout: Grid, owner: 'dashboard' },
     });
-    const kept = ['answers', 'both', 'form', 'second', 'table', 'task-answers', 'task-form', 'tasks'];
 
     await deleteTab('dashboard');
-    await waitFor(() => expect(viewsLeft()).toEqual(kept));
+    await waitFor(() => expect(viewsLeft()).toEqual(['answers', 'both', 'form', 'second', 'table']));
 
     await deleteTab('second');
-    await waitFor(() => expect(viewsLeft()).toEqual(['table', 'tasks']));
-    expect(pagesLeft()).toEqual(['table', 'tasks']);
+    await waitFor(() => expect(viewsLeft()).toEqual(['table']));
+    expect(pagesLeft()).toEqual(['table']);
   });
 
   it('keeps the answers of a Form that another dashboard shows too, also when the folder cannot be read', async () => {
@@ -302,33 +301,30 @@ describe('deleting a dashboard tab', () => {
     await waitFor(() => expect(viewsLeft()).toEqual(['answers', 'form', 'second']));
   });
 
-  it('does not wait for the views, and goes away even when one of them cannot be deleted', async () => {
-    const { deleteTab, deletePage, viewsLeft, contextValue } = setup({
+  it('does not wait for the views, and deletes the others when the server refuses one', async () => {
+    const { deleteTab, deletePage, viewsLeft } = setup({
       table: { layout: Grid },
-      dashboard: { layout: Dashboard, widgets: [['task-board', 'tasks'], ['board', 'projects']] },
+      dashboard: { layout: Dashboard, widgets: [['board', 'projects'], ['second-board', 'projects']] },
       board: { layout: Board, owner: 'dashboard' },
-    }, { 'task-board': { layout: Board, owner: 'dashboard' } });
+      'second-board': { layout: Board, owner: 'dashboard' },
+    });
     let answer: () => void = () => undefined;
 
-    // The other database cannot be opened, and the server takes its time for the first view.
-    jest.mocked(contextValue.loadView!).mockRejectedValue(refusal(1012));
+    // The server takes its time, and refuses the first view.
     deletePage.mockImplementation(async (viewId) => {
       if (viewId === 'dashboard') return;
       await new Promise<void>((resolve) => { answer = resolve; });
-      if (viewId === 'task-board') throw refusal(1012);
+      if (viewId === 'board') throw refusal(1012);
     });
 
     await deleteTab('dashboard');
-    expect(viewsLeft()).toEqual(['board', 'table', 'task-board']);
+    expect(viewsLeft()).toEqual(['board', 'second-board', 'table']);
 
     await waitFor(() => {
       answer();
-      expect(viewsLeft()).toEqual(['table', 'task-board']);
+      expect(viewsLeft()).toEqual(['table']);
     });
-    await waitFor(() => {
-      answer();
-      expect(deletePage).toHaveBeenCalledWith('task-board');
-    });
+    expect(deletePage.mock.calls).toEqual([['dashboard'], ['board'], ['second-board']]);
   });
 });
 

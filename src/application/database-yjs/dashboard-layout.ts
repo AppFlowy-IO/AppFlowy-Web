@@ -492,6 +492,8 @@ function touchesDashboardSetting(
  * catching up (applied updates) only move the baseline. `listener` gets every
  * stored widget before and after the change, hidden ones included (they still
  * reference their views). Feeds the owned-view deletion queue (WP05 §1.5).
+ * The deletion of the dashboard itself is no rows change: its views are up to
+ * `deleteDashboardOwnedViews`, which keeps the ones in other databases.
  */
 export function observeLocalDashboardRowsChanges(
   databaseDoc: Y.Doc,
@@ -499,14 +501,15 @@ export function observeLocalDashboardRowsChanges(
   listener: (before: DashboardWidget[], after: DashboardWidget[]) => void
 ): () => void {
   const root = databaseDoc.getMap(YjsEditorKey.data_section);
-  const read = () => readStoredDashboardWidgets(root.get(YjsEditorKey.database) as YDatabase | undefined, viewId);
-  let previous = read();
+  const readDatabase = () => root.get(YjsEditorKey.database) as YDatabase | undefined;
+  let previous = readStoredDashboardWidgets(readDatabase(), viewId);
   const observer: Parameters<typeof root.observeDeep>[0] = (events, transaction) => {
     if (!touchesDashboardSetting(events, viewId)) return;
+    const database = readDatabase();
     const before = previous;
 
-    previous = read();
-    if (transaction.local) listener(before, previous);
+    previous = readStoredDashboardWidgets(database, viewId);
+    if (transaction.local && database?.get(YjsDatabaseKey.views)?.has(viewId)) listener(before, previous);
   };
 
   root.observeDeep(observer);

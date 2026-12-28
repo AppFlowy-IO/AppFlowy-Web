@@ -158,18 +158,30 @@ Feature: Dashboard-owned widget views
     And the view that widget 1 showed no longer exists in "Projects"
 
   # They are no tabs, so nobody could delete them later.
-  Scenario: Deleting a dashboard tab deletes the views it owned in every database
+  Scenario: Deleting a dashboard tab deletes the views it owned in its database
     Given a "Projects" database with a "Form" view and an empty dashboard in Edit mode
-    And a "Tasks" database with a "Grid" view
     And the user creates a new "Board" view of "Projects" from the widget picker
     And the user adds the "Form" view of "Projects" from the widget picker
-    And the user adds the "Grid" view of "Tasks" from the widget picker
     And the user clicks Done
     When I delete the dashboard view tab
     Then the dashboard view tab is gone
     And no view of "Projects" belongs to the deleted dashboard
-    And no view of "Tasks" belongs to the deleted dashboard
     And the source Form and its original Responses grid remain ordinary tabs
+
+  # A copied page can show the very same view, and the deleted dashboard cannot know that.
+  Scenario: Deleting a dashboard tab leaves the widgets of a copied page alone
+    Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
+    And a "Tasks" database with a "Grid" view
+    And the user creates a new "Board" view of "Projects" from the widget picker
+    And the user adds the "Grid" view of "Tasks" from the widget picker
+    When the user duplicates the "Projects" database page from the sidebar
+    And the user reopens the "Projects" database on the dashboard tab
+    And I delete the dashboard view tab
+    Then the dashboard view tab is gone
+    And no view of "Projects" belongs to the deleted dashboard
+    When the user opens the copy of the "Projects" page from the sidebar
+    Then the sidebar copy's "Grid" widget shows the rows "Write launch plan, Review, Ship"
+    And the "Tasks" tab bar shows only its "Grid" view
 
   Scenario: Renaming a widget renames its view
     Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
