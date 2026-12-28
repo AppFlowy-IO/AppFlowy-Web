@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -26,10 +26,12 @@ import {
   includesDeletion,
   initialValue,
   isWebhookAction,
+  maxMessageLength,
   maxRowTriggers,
   maxWatchedFields,
   repeatedEvent,
   RuleField,
+  validMessage,
   valueKinds,
 } from './model';
 import { PropertyEditedFields } from './PropertyEditedFields';
@@ -327,6 +329,10 @@ function NotifyFields({
   change: (a: RuleAction) => void;
 }) {
   const { t } = useTranslation();
+  const errorId = useId();
+  const error = validMessage(action.message_template ?? action.message)
+    ? undefined
+    : t('databaseAutomation.invalidButtonText', { max: maxMessageLength });
   const { users, fetchUsers, loading } = useMentionableUsers();
 
   useEffect(() => {
@@ -399,6 +405,7 @@ function NotifyFields({
           label={t('databaseAutomation.message')}
           fields={hasRow ? fields : []}
           previous={previous}
+          error={error}
           value={action.message_template ?? action.message}
           change={(value) => {
             const next = { ...action };
@@ -421,11 +428,19 @@ function NotifyFields({
             minRows={4}
             maxRows={12}
             aria-label={t('databaseAutomation.message')}
+            aria-invalid={!!error}
+            aria-describedby={error ? errorId : undefined}
+            variant={error ? 'destructive' : 'default'}
             className='w-full py-2'
             value={typeof action.message === 'string' ? action.message : ''}
             onChange={(e) => change({ ...action, message: e.target.value })}
           />
         </label>
+      )}
+      {!extended && error && (
+        <p id={errorId} className='text-xs text-text-error'>
+          {error}
+        </p>
       )}
     </>
   );

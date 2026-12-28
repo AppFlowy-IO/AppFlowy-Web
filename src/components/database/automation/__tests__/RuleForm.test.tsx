@@ -20,7 +20,12 @@ import { actionTypes, ruleCapabilities, triggerTypes } from '../model';
 import { moveDays } from '../rule-zone';
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
+  useTranslation: () => ({
+    // The values that these tests look for stand behind the key.
+    t: (key: string, { zone, value, max }: Record<string, unknown> = {}) =>
+      [key, zone, value, max].filter((part) => part !== undefined).join(' '),
+    i18n: { language: 'en' },
+  }),
 }));
 jest.mock('@/application/services/js-services/http/automation-api', () => ({
   ...jest.requireActual('@/application/services/js-services/http/automation-api'),
@@ -86,7 +91,8 @@ const editRows = (...conditions: unknown[]): RuleAction => ({
 function form(
   base: Partial<DatabaseRule> = {},
   context: Partial<DatabaseContextState> = {},
-  copyFilters: () => unknown[] = () => []
+  copyFilters: () => unknown[] = () => [],
+  capabilities = caps
 ) {
   return render(
     <AFConfigContext.Provider value={{ isAuthenticated: true, openLoginModal: jest.fn() } as never}>
@@ -108,7 +114,7 @@ function form(
           id='rule'
           base={{ ...rule, ...base }}
           fields={Object.values(properties).map(({ id, name, ty }) => ({ id, name, type: ty }))}
-          caps={caps}
+          caps={capabilities}
           copyFilters={copyFilters}
           back={jest.fn()}
           saved={jest.fn()}
@@ -413,5 +419,131 @@ describe('the days in conditions are days in the time zone of the automation', (
 
     expect(days(group.children[0], 'Etc/GMT+12')).toEqual(['12/28/2026']);
     expect(actions[1]).toBe(notify);
+  });
+});
+
+describe('a fixed date and time', () => {
+  const setDue = (value: string): RuleAction => ({
+    type: 'set_property',
+    field_id: 'due',
+    value: { kind: 'date_time', value },
+  });
+  const field = (zone: string) => label(`dateTime ${zone}`);
+
+  test.each([
+    ['Etc/GMT+12', '2026-12-28T08:00:00Z', '2026-12-27T20:00'],
+    ['Pacific/Kiritimati', '2026-12-28T09:00:00+01:00', '2026-12-28T22:00'],
+    ['Asia/Kathmandu', '2026-12-28T03:00:30.5-05:00', '2026-12-28T13:45:30'],
+  ])('is shown in the time zone of the automation and stays as it was saved, in %s', async (timezone, saved, shown) => {
+    form({ timezone, actions: [setDue(saved)] });
+    expect(field(timezone).value).toContain(shown);
+    open('trigger');
+    choose(label('timezone'), 'UTC');
+    expect(field('UTC').value).toContain('2026-12-28T08:00');
+    expect(await save()).toEqual({ timezone: 'UTC' });
+  });
+
+  test.each([
+    ['Etc/GMT+12', '2026-12-28T21:00:00Z'],
+    ['Pacific/Kiritimati', '2026-12-27T19:00:00Z'],
+    ['America/Santiago', '2026-12-28T12:00:00Z'],
+  ])('is chosen in the time zone of the automation, in %s', async (timezone, saved) => {
+    form({ timezone, actions: [{ ...setDue(''), value: { kind: 'event_time' } }] });
+    choose(label('source'), 'date_time');
+    await follow('checkAction', () => field(timezone));
+    for (const typed of ['0002-12-28T09:00', '0202-12-28T09:00', '2026-12-28T09:00']) {
+      choose(field(timezone), typed);
+      expect(field(timezone).value).toBe(typed);
+    }
+
+    expect(await save()).toEqual({ actions: [setDue(saved)] });
+  });
+
+  test('that cannot be read stays visible until another one is chosen', async () => {
+    const saved = '+12026-12-28T08:00:00Z';
+    const unreadable = () => screen.queryByText(`databaseAutomation.unreadableDate ${saved}`);
+
+    form({ enabled: false, actions: [setDue(saved)] });
+    expect(field('UTC').value).toBe('');
+    expect(unreadable()).not.toBeNull();
+    // The browser does not ask for a date when only the name changes.
+    choose(label('name'), 'Renamed');
+    expect(button('save').disabled).toBe(false);
+    expect(button('save').form?.checkValidity()).toBe(true);
+    fireEvent.click(label('enabled'));
+    await follow('checkAction', () => field('UTC'));
+    choose(field('UTC'), '2026-12-28T09:00');
+    expect(unreadable()).toBeNull();
+    // An emptied field is not taken for a date.
+    choose(field('UTC'), '');
+    expect(button('save').disabled).toBe(true);
+    choose(field('UTC'), '2026-12-28T09:30:15');
+    expect(await save()).toEqual({ name: 'Renamed', enabled: true, actions: [setDue('2026-12-28T09:30:15Z')] });
+  });
+});
+
+test('the name of a variable is marked and says why the server would refuse it', async () => {
+  const variable = (name: string): RuleAction => ({ type: 'define_variable', name, value: { kind: 'text', value: '' } });
+  const names = () => screen.getAllByLabelText<HTMLInputElement>('databaseAutomation.variableName');
+  const refused = (reason: string) => screen.queryByText(`databaseAutomation.${reason}VariableName`);
+
+  form({ actions: [variable('owner'), variable('due_date')] });
+  await act(async () => undefined);
+  for (const typed of ['due date', 'a'.repeat(65), 'größe']) {
+    choose(names()[0], typed);
+    expect(refused('invalid')).not.toBeNull();
+    await follow('checkAction', () => names()[0]);
+  }
+
+  choose(names()[0], '');
+  expect(refused('invalid')).toBeNull();
+  await follow('checkAction', () => names()[0]);
+  choose(names()[0], 'due_date');
+  expect(refused('repeated')?.id).toBe(names()[1].getAttribute('aria-describedby'));
+  await follow('checkAction', () => names()[1]);
+  choose(names()[1], 'Due_Date_2');
+  expect(refused('repeated')).toBeNull();
+  expect(await save()).toEqual({ actions: [variable('due_date'), variable('Due_Date_2')] });
+});
+
+describe('a message that the server would refuse is marked and says why', () => {
+  const refused = () => screen.queryByText('databaseAutomation.invalidButtonText 500');
+  const texts = {
+    accepted: ['\n' + '😀'.repeat(500) + ' ', 'One\n\tTwo'],
+    refused: ['a'.repeat(501), 'One\u0007Two', 'One\u202eTwo'],
+  };
+
+  async function check(field: () => HTMLElement) {
+    for (const text of texts.accepted) {
+      choose(field(), text);
+      expect(refused()).toBeNull();
+      expect(button('save').disabled).toBe(false);
+    }
+
+    for (const text of texts.refused) {
+      choose(field(), text);
+      expect(refused()).not.toBeNull();
+      expect(button('save').disabled).toBe(true);
+    }
+
+    await follow('checkAction', field);
+  }
+
+  test('as a plain text', async () => {
+    form();
+    await check(() => label('message'));
+  });
+
+  test('where the server knows no templates', async () => {
+    form({}, {}, undefined, { ...caps, actions: ['notify'] });
+    await check(() => label('message'));
+  });
+
+  test('as a template', async () => {
+    form();
+    fireEvent.click(button('template'));
+    // Nothing but empty text says nothing.
+    expect(button('save').disabled).toBe(true);
+    await check(() => label('value'));
   });
 });

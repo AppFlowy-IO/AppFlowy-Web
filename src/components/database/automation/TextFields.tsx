@@ -1,4 +1,4 @@
-import { useCallback, useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AutomationText, RuleAction, TextPart } from '@/application/services/js-services/http/automation-api';
@@ -22,12 +22,15 @@ export function TextFields({
   allowRich = true,
   multiline = false,
   minRows = 4,
+  error,
   change,
 }: {
   label: string;
   allowRich?: boolean;
   multiline?: boolean;
   minRows?: number;
+  /** What is wrong with the fixed text. */
+  error?: string;
   value?: AutomationText;
   fields: RuleField[];
   previous: RuleAction[];
@@ -44,7 +47,16 @@ export function TextFields({
     input.current = node;
   }, []);
   const Field = multiline ? TextareaAutosize : Input;
-  const bodyProps = multiline ? { minRows, maxRows: 12, className: 'w-full py-2' } : {};
+  const errorId = useId();
+  const bodyProps = {
+    ...(multiline && { minRows, maxRows: 12, className: 'w-full py-2' }),
+    ...(error && { 'aria-invalid': true, 'aria-describedby': errorId, variant: 'destructive' as const }),
+  };
+  const errorText = error && (
+    <p id={errorId} className='text-xs text-text-error'>
+      {error}
+    </p>
+  );
   const [pending, setPending] = useState<TextPart[]>();
   const [undo, setUndo] = useState<{ parts: TextPart[]; text: string }>();
   const confirming = typeof value === 'object' && pending === value.parts;
@@ -94,6 +106,7 @@ export function TextFields({
             }}
           />
         </label>
+        {errorText}
         <div className='flex flex-wrap gap-1'>
           <Button
             size='sm'
@@ -269,6 +282,7 @@ export function TextFields({
             </Button>
           </div>
         ))}
+        {errorText}
         <div className='flex flex-wrap gap-1'>
           <Button variant='outline' type='button' onClick={() => insert({ type: 'text', value: '' })}>
             {t('databaseAutomation.addPart')}

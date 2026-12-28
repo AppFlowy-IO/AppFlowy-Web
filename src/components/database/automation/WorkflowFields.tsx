@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { ConditionFields } from './ConditionFields';
+import { DateTimeField } from './DateTimeField';
 import { activeWebhooks, collectDestinations } from './destinations';
 import { databaseName, DatabasePicker, useDestinationSchema, VariableSelectOptions } from './DestinationSchema';
 import { EndpointControls, ConnectAccount } from './DestinationSettings';
@@ -33,6 +34,7 @@ import {
   relationVariables,
   RuleField,
   validIdentityIds,
+  validVariableName,
   valueKinds,
   workflowVariableChoices,
 } from './model';
@@ -241,6 +243,8 @@ export function SourceValue({
             change={(ids) => change({ ...value, value: multiSelect ? ids : ids[0] })}
           />
         </>
+      ) : value.kind === 'date_time' ? (
+        <DateTimeField value={value} change={change} />
       ) : value.kind === 'checkbox' ? (
         <label>
           <input
@@ -266,7 +270,7 @@ export function SourceValue({
       ) : (
         value.kind !== 'event_time' && (
           <label>
-            {t(value.kind === 'date_time' ? 'databaseAutomation.dateTime' : 'databaseAutomation.value')}
+            {t('databaseAutomation.value')}
             <Input value={String(value.value ?? '')} onChange={(e) => change({ ...value, value: e.target.value })} />
           </label>
         )
@@ -717,6 +721,47 @@ function TargetFields({
   );
 }
 
+function VariableName({
+  name,
+  previous,
+  change,
+}: {
+  name: string;
+  previous: RuleAction[];
+  change: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const errorId = useId();
+  const error = !name
+    ? undefined
+    : !validVariableName(name)
+    ? t('databaseAutomation.invalidVariableName')
+    : previous.some((a) => a.type === 'define_variable' && a.name === name)
+    ? t('databaseAutomation.repeatedVariableName')
+    : undefined;
+
+  return (
+    <>
+      <label>
+        {t('databaseAutomation.variableName')}
+        <Input
+          required
+          aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined}
+          variant={error ? 'destructive' : 'default'}
+          value={name}
+          onChange={(e) => change(e.target.value)}
+        />
+      </label>
+      {error && (
+        <p id={errorId} className='text-xs text-text-error'>
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function WorkflowFields({
   schemaFields,
   sourceDatabase,
@@ -795,10 +840,7 @@ export function WorkflowFields({
   if (action.type === 'define_variable')
     return (
       <>
-        <label>
-          {t('databaseAutomation.variableName')}
-          <Input value={action.name || ''} onChange={(e) => change({ ...action, name: e.target.value })} />
-        </label>
+        <VariableName name={action.name || ''} previous={previous} change={(name) => change({ ...action, name })} />
         <SourceValue
           value={action.value || { kind: 'text', value: '' }}
           fields={fields}

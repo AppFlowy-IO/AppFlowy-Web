@@ -528,6 +528,7 @@ export const maxRowTriggers = 8;
 export const maxWatchedFields = 32;
 export const maxAssignments = 64;
 export const maxRuleNameLength = 200;
+export const maxMessageLength = 500;
 
 /** Mirror the server's group identity. The order of watched properties does not distinguish events. */
 export function repeatedEvent(events: RuleTrigger[]) {
@@ -571,6 +572,22 @@ export function validRuleName(name: string) {
   return (
     !!trimmed && Array.from(trimmed).length <= maxRuleNameLength && !/[\p{Cc}\u2028-\u202e\u2066-\u2069]/u.test(trimmed)
   );
+}
+
+/** The server's rules for the fixed text of a notification. What a row adds to it is checked when it is sent. */
+export function validMessage(message: AutomationText = '') {
+  const parts = typeof message === 'string' ? [message] : message.parts.map((p) => (p.type === 'text' ? p.value : ''));
+  const trimmed = parts.join('').trim();
+
+  return (
+    Array.from(trimmed).length <= maxMessageLength &&
+    !/[\p{Cc}\u2028-\u202e\u2066-\u2069]/u.test(trimmed.replace(/[\n\t]/g, ''))
+  );
+}
+
+/** Mirror the server's rule for the name of a variable. */
+export function validVariableName(name: string) {
+  return /^[a-zA-Z0-9_]{1,64}$/.test(name);
 }
 
 export function validRule(
@@ -687,7 +704,10 @@ export function firstRuleIssue(
       return false;
     if (a.row?.type === 'matching' && a.database_id === sourceDatabase && a.row.conditions.some(outdated)) return false;
     const text = (v?: AutomationText, rich = true) =>
-      knownText(v, rich) && (typeof v === 'string' ? !!v.trim() : !!v?.parts.length && parts(v.parts));
+      knownText(v, rich) &&
+      (typeof v === 'string'
+        ? !!v.trim()
+        : !!v?.parts.some((p) => p.type !== 'text' || p.value.trim()) && parts(v.parts));
 
     switch (a.type) {
       case 'notify':
@@ -699,7 +719,7 @@ export function firstRuleIssue(
           new Set(a.person_field_ids).size <= 5 &&
           (!a.person_field_ids?.length || hasSourceRow(rule.trigger, calendarHasRow)) &&
           (a.message_template === undefined || text(a.message_template)) &&
-          (typeof a.message !== 'string' || Array.from(a.message.trim()).length <= 500)
+          validMessage(a.message_template ?? a.message)
         );
       case 'member_addressed_email':
       case 'addressed_email': {
@@ -764,7 +784,7 @@ export function firstRuleIssue(
       case 'slack':
         return !!a.connection_id && !!a.channel_id && text(a.message, false);
       case 'define_variable':
-        return !!a.name && /^[a-zA-Z0-9_]{1,64}$/.test(a.name) && !named(a.name) && resolved(a.value);
+        return !!a.name && validVariableName(a.name) && !named(a.name) && resolved(a.value);
       case 'create_row':
       case 'edit_row':
         return (
