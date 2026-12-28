@@ -1,4 +1,4 @@
-import type { WorkspaceDatabaseViewItem } from '@/application/services/services.type';
+import type { WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 
 import { APIResponse, executeAPIRequest, executeAPIVoidRequest, getAxios } from './core';
 
@@ -86,11 +86,7 @@ export interface WebhookCreated {
   endpoint: WebhookMetadata;
   signing_secret: string;
 }
-export interface TargetDatabase {
-  database_id: string;
-  views: (Pick<WorkspaceDatabaseViewItem, 'view_id' | 'name'> &
-    Partial<Pick<WorkspaceDatabaseViewItem, 'is_container' | 'layout'>>)[];
-}
+export type TargetDatabase = WorkspaceDatabaseWithViews;
 export interface TargetField {
   id: string;
   name: string;

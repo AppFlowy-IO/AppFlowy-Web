@@ -8,6 +8,7 @@ import { FieldType, useDatabaseContextOptional, useDatabaseFields, useFieldSelec
 import { useUpdateButtonTypeOption } from '@/application/database-yjs/dispatch';
 import { usePublishedRowOrders } from '@/application/database-yjs/row-orders-store';
 import { authorizeIntegration, IntegrationOAuthError } from '@/application/integrations/oauth';
+import { getObjectPermission } from '@/application/services/js-services/http/access-api';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import {
   type DatabaseRule,
@@ -26,9 +27,10 @@ import {
   queryIntegration,
 } from '@/application/services/js-services/http/integration-api';
 import { getWorkspaceGroups, searchMentions } from '@/application/services/js-services/http/workspace-api';
-import { Role, ViewLayout, type YDatabaseField } from '@/application/types';
+import { Role, Types, type View, ViewLayout, type YDatabaseField } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
+import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -162,6 +164,10 @@ jest.mock('@/application/services/js-services/http/workspace-api', () => ({
   ...jest.requireActual('@/application/services/js-services/http/workspace-api'),
   getWorkspaceGroups: jest.fn(),
   searchMentions: jest.fn(),
+}));
+jest.mock('@/application/services/js-services/http/access-api', () => ({
+  ...jest.requireActual('@/application/services/js-services/http/access-api'),
+  getObjectPermission: jest.fn(),
 }));
 jest.mock('@/application/integrations/oauth', () => ({
   ...jest.requireActual('@/application/integrations/oauth'),
@@ -3797,6 +3803,7 @@ describe('lists of other databases', () => {
     fireEvent.click(await screen.findByText('Existing'));
     await screen.findByLabelText('Name');
   };
+
   const offsets = () => api.databases.mock.calls.map(([, offset]) => offset);
 
   test('a saved target on a later page is found without a click, and its rows can be confirmed', async () => {
@@ -3916,6 +3923,36 @@ describe('lists of other databases', () => {
     expect(api.fields).toHaveBeenCalledTimes(3);
     expect(screen.getAllByRole('option', { name: 'Archived', hidden: true })).toHaveLength(2);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('a database and a property without a name can be confirmed as untitled', async () => {
+    api.databases.mockResolvedValue({ databases: [{ database_id: 'Clients', views: [] }], has_more: false });
+    api.fields.mockResolvedValue([{ ...state('Done')[0], name: '' }]);
+    await open([everyRow('Clients')], false);
+    fireEvent.click(screen.getByLabelText('Enabled'));
+    expect(await screen.findByLabelText(/edit every row.*Action 1 · Untitled · Untitled/)).toBeTruthy();
+    expect(shown('Target database')).toEqual(['Untitled']);
+    expect(shown('Property')).toEqual(['Untitled']);
+  });
+
+  test('says that a target may only be viewed until the person may edit it, and nothing when that is unknown', async () => {
+    const access = (can_write: boolean) => ({ can_write } as Awaited<ReturnType<typeof getObjectPermission>>);
+    const warning = 'You can only view this database. Choose one that you can edit.';
+
+    api.databases.mockResolvedValue(page(0, false, 'Clients', 'Orders'));
+    api.fields.mockResolvedValue(state('Done'));
+    jest.mocked(getObjectPermission).mockImplementation(async (_, database) => {
+      if (database === 'Orders') throw new Error('offline');
+      return access(jest.mocked(getObjectPermission).mock.calls.length > 2);
+    });
+    await open([everyRow('Clients'), everyRow('Clients')]);
+    await waitFor(() => expect(screen.getAllByText(warning)).toHaveLength(2));
+    expect(getObjectPermission).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getAllByLabelText('Target database')[1], { target: { value: 'Orders' } });
+    await waitFor(() => expect(getObjectPermission).toHaveBeenLastCalledWith('w', 'Orders', Types.Database));
+    expect(screen.getAllByText(warning)).toHaveLength(1);
+    await act(async () => fireEvent.focus(window));
+    expect(screen.queryByText(warning)).toBeNull();
   });
 });
 
@@ -4467,6 +4504,34 @@ test('creating a row skips containers and dashboards and saves explicit empty va
       { field_id: 'title', value: { kind: 'text', value: '' } },
     ],
   });
+});
+
+test('a new row goes to no hidden view of a dashboard widget, unless a saved automation names it', async () => {
+  const view = (view_id: string, name: string) => ({ view_id, name, layout: ViewLayout.Board });
+  const widget = { ...view('widget', 'Tasks'), extra: { dashboard_owner: 'summary' }, children: [] } as unknown as View;
+  const saved = { ...rule, actions: [{ type: 'create_row', database_id: 'd', view_id: 'widget', properties: [] }] };
+  const names = () => Array.from(screen.getByLabelText('View').options, (option) => option.textContent);
+
+  api.get.mockResolvedValue(saved);
+  api.databases.mockResolvedValue({
+    has_more: false,
+    databases: ['d', 'other'].map((database_id) => ({
+      database_id,
+      views: [view('widget', 'Tasks'), view('grid', 'Tasks'), view('board', 'Board')],
+    })),
+  });
+  api.fields.mockResolvedValue([]);
+  render(
+    <AppOutlineReaderContext.Provider value={() => [widget]}>
+      <RuleManager workspace='w' database='d' caps={extended} />
+    </AppOutlineReaderContext.Provider>
+  );
+  fireEvent.click(await screen.findByText('Existing'));
+  await waitFor(() => expect(names()).toEqual(['—', 'Tasks', 'Tasks', 'Board']));
+  expect(screen.getByLabelText('View').value).toBe('widget');
+  await act(async () => fireEvent.change(screen.getByLabelText('Target database'), { target: { value: 'other' } }));
+  expect(screen.getByLabelText('View').value).toBe('grid');
+  expect(names()).toEqual(['—', 'Tasks', 'Board']);
 });
 
 test.each(['create_row', 'edit_row'])('%s accepts at most 64 distinct destination fields', (type) => {

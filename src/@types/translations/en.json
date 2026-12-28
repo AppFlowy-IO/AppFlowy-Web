@@ -217,6 +217,7 @@
     "addPart": "Add a part",
     "removePart": "Remove part",
     "targetDatabase": "Target database",
+    "targetReadOnly": "You can only view this database. Choose one that you can edit.",
     "targetRow": "Target row",
     "rowId": "Row ID",
     "stepResult": "Row from action",

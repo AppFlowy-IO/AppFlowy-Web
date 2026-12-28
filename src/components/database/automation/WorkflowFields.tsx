@@ -3,9 +3,14 @@ import { useTranslation } from 'react-i18next';
 
 import { FieldType } from '@/application/database-yjs';
 import { connectionName } from '@/application/integrations/types';
+import { getDatabasePrimaryView } from '@/application/services/domains/view';
+import { getObjectPermission } from '@/application/services/js-services/http/access-api';
 import { PropertyValue, RuleAction, recipientText } from '@/application/services/js-services/http/automation-api';
 import { listConnections, queryIntegration } from '@/application/services/js-services/http/integration-api';
+import { Types } from '@/application/types';
 import { isQueryableDatabaseView } from '@/application/view-utils';
+import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
+import { isWidgetViewInOutline } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -402,14 +407,23 @@ function TargetFields({
   const schema = useDestinationSchema(workspace, action.database_id);
   const { dbs, fields: target } = schema;
   const steps = compatibleCreateSteps(previous, action.database_id);
+  const access = useSharedList(
+    action.database_id ? ['access', workspace, action.database_id] : undefined,
+    async () => ({ items: [await getObjectPermission(workspace, action.database_id!, Types.Database)] }),
+    true
+  );
+  const readOutline = useContext(AppOutlineReaderContext);
+  const isWidgetView = (id: string) => isWidgetViewInOutline(readOutline?.(), id);
 
   function selectDatabase(id: string) {
     if (id === action.database_id) return;
     if (action.type === 'create_row') {
+      const database = dbs.find((db) => db.database_id === id);
+
       change({
         ...action,
         database_id: id,
-        view_id: dbs.find((db) => db.database_id === id)?.views.find(isQueryableDatabaseView)?.view_id || '',
+        view_id: (database && getDatabasePrimaryView(database, isWidgetView)?.view_id) || '',
         properties: [],
       });
       return;
@@ -432,13 +446,22 @@ function TargetFields({
   }
 
   const chosen = dbs.find((d) => d.database_id === action.database_id);
+  // The view of a dashboard widget goes away with the widget.
+  const views = (chosen?.views ?? []).filter(
+    (v) =>
+      isQueryableDatabaseView(v) && (v.view_id === action.view_id || !(v.dashboard_owner || isWidgetView(v.view_id)))
+  );
   const props = action.properties || [];
   const assigned = new Set(props.map((p) => p.field_id));
   const writable = target.filter((field) => valueKinds(field.field_type_id).length);
 
   const report = useContext(BulkTargets);
   const everyRow = action.row?.type === 'matching' && !action.row.conditions.length;
-  const name = databaseName(chosen) || (sourceDatabase === action.database_id ? t('grid.relation.thisDatabase') : '');
+  const name = chosen
+    ? databaseName(chosen) || t('untitled')
+    : sourceDatabase === action.database_id
+    ? t('grid.relation.thisDatabase')
+    : '';
   const labels = everyRow ? props.map((prop) => target.find((f) => f.id === prop.field_id)?.name) : [];
   const impact = name && labels.length && labels.every(Boolean) ? [name, ...labels].join(' · ') : '';
 
@@ -456,12 +479,17 @@ function TargetFields({
 
   return (
     <>
-      <DatabasePicker schema={schema} value={action.database_id || ''} change={selectDatabase} />
+      <DatabasePicker
+        schema={schema}
+        value={action.database_id || ''}
+        change={selectDatabase}
+        error={access.items?.[0]?.can_write === false ? t('databaseAutomation.targetReadOnly') : undefined}
+      />
       {action.type === 'create_row' ? (
         <Select
           label={t('databaseAutomation.view')}
           value={action.view_id || ''}
-          options={(chosen?.views || []).filter(isQueryableDatabaseView).map((v) => ({ id: v.view_id, name: v.name }))}
+          options={views.map((v) => ({ id: v.view_id, name: v.name || t('untitled') }))}
           loading={schema.loading}
           change={([view_id]) => change({ ...action, view_id })}
         />

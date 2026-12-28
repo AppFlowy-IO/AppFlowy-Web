@@ -18,6 +18,7 @@ export const databaseName = (database?: TargetDatabase) =>
   (database?.views.find((view) => view.is_container) ?? database?.views[0])?.name;
 
 export function useDestinationSchema(workspace: string, database?: string) {
+  const { t } = useTranslation();
   const {
     items: dbs = [],
     more = false,
@@ -43,7 +44,7 @@ export function useDestinationSchema(workspace: string, database?: string) {
 
   return {
     dbs,
-    fields: fields.items ?? [],
+    fields: (fields.items ?? []).map((field) => ({ ...field, name: field.name || t('untitled') })),
     more,
     loading: pending || searching,
     fieldsLoading: fields.loading,
@@ -62,14 +63,16 @@ export function DatabasePicker({
   value,
   change,
   source,
+  error,
 }: {
   schema: ReturnType<typeof useDestinationSchema>;
   value: string;
   change: (id: string) => void;
   source?: string;
+  error?: string;
 }) {
   const { t } = useTranslation();
-  const options = schema.dbs.map((d) => ({ id: d.database_id, name: databaseName(d) || d.database_id }));
+  const options = schema.dbs.map((d) => ({ id: d.database_id, name: databaseName(d) || t('untitled') }));
 
   if (source && !options.some((d) => d.id === source))
     options.unshift({ id: source, name: t('grid.relation.thisDatabase') });
@@ -80,6 +83,7 @@ export function DatabasePicker({
         value={value}
         options={options}
         loading={schema.loading}
+        error={error}
         change={([id]) => change(id)}
       />
       {schema.more && (
