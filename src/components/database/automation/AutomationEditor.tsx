@@ -61,6 +61,7 @@ import {
 import { BulkTargets, PendingRuleFields } from './pending-rule-fields';
 import { ActionFields, TriggerFields } from './RuleFields';
 import { RuleSection, useRuleSummary } from './RuleSummary';
+import { reasonText } from './run-reason';
 import { RunHistory } from './RunHistory';
 import { selectAssignmentsFit } from './select-variable';
 import { TimezoneInput, validTimezone } from './TimezoneInput';
@@ -833,11 +834,7 @@ export function RuleForm({
         )}
         {original?.disabled_reason && original.disabled_reason !== 'user' && !original.enabled && (
           <p className='rounded-300 bg-fill-warning-light p-2 text-sm'>
-            {t('databaseAutomation.pausedReason', {
-              reason: t(`databaseAutomation.reasons.${original.disabled_reason}`, {
-                defaultValue: original.disabled_reason.replaceAll('_', ' '),
-              }),
-            })}
+            {t('databaseAutomation.pausedReason', { reason: reasonText(original.disabled_reason, t) })}
           </p>
         )}
         {supported ? (

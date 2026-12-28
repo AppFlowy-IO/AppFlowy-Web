@@ -8,6 +8,7 @@ import { toIntlLocale } from '@/i18n/intl-locale';
 
 import { validRowId } from './model';
 import { searchRowTitles } from './row-titles';
+import { reasonText } from './run-reason';
 
 export function RunHistory({
   includeDatabase,
@@ -121,8 +122,7 @@ function RunPage({ workspace, database, runs }: { workspace: string; database: s
           )}
           <div className='text-sm text-text-secondary'>
             {t('databaseAutomation.runCounts', { attempts: run.attempts, count: run.notified_count })}
-            {run.reason &&
-              ` · ${t(`databaseAutomation.reasons.${run.reason}`, { defaultValue: run.reason.replaceAll('_', ' ') })}`}
+            {run.reason && ` · ${reasonText(run.reason, t)}`}
           </div>
         </div>
       ))}

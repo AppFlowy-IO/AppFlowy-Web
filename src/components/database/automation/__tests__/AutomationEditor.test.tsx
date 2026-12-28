@@ -305,6 +305,25 @@ test('pages run history under a POSIX locale using its cursor and deletes with t
   await waitFor(() => expect(api.remove).toHaveBeenCalledWith('w', 'd', 'rule', 5));
 });
 
+test('run history gives the reason of a run in words, also when a newer server sends one that is unknown here', async () => {
+  const run = { status: 'failed', attempts: 1, notified_count: 0, event_observed_at: '2026-01-15T08:00:00Z' };
+
+  api.runs.mockResolvedValue({
+    items: [
+      { ...run, id: 'known', reason: 'slack_rejected' },
+      { ...run, id: 'unknown', reason: 'reason_of_a_newer_server' },
+    ],
+  });
+  manager();
+  await chooseRuleOption('Run history');
+  const lines = await screen.findAllByText(/^Attempts: 1 · /);
+
+  expect(lines.map((line) => line.textContent?.split(' · ').pop())).toEqual([
+    strings.databaseAutomation.reasons.outbound_rejected,
+    strings.databaseAutomation.runStopped,
+  ]);
+});
+
 const extended = {
   rowScoped: false,
   buttonInteractions: false,

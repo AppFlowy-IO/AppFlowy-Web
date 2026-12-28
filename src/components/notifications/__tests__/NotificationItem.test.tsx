@@ -72,7 +72,7 @@ it('shows the automation message and opens only links in this workspace without 
 
 it.each([
   [undefined, 'definition_invalid', french.databaseAutomation.reasons.definition_invalid],
-  ['bec03fe2-a539-43cf-b70b-44167e356507', 'unknown_reason', 'Unknown Reason'],
+  ['bec03fe2-a539-43cf-b70b-44167e356507', 'unknown_reason', french.databaseAutomation.runStopped],
 ])(
   'opens the failed automation under its original scope (%s) and marks it read',
   async (row, failure, explanation) => {

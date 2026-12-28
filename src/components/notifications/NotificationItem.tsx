@@ -12,6 +12,7 @@ import { ReactComponent as BadgeReminderIcon } from '@/assets/icons/notification
 import { ReactComponent as ReminderClockIcon } from '@/assets/icons/reminder_clock.svg';
 import { useToView } from '@/components/app/app.hooks';
 import { failureRuleSearch } from '@/components/database/automation/failure-link';
+import { reasonText } from '@/components/database/automation/run-reason';
 import { useCurrentUser } from '@/components/main/app.hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
@@ -189,11 +190,7 @@ function GenericContent({ notification, openPage }: { notification: Notification
         <div className={'truncate text-xs leading-[18px] text-text-secondary'}>{secondary}</div>
       )}
       {message && <AutomationMessage message={message} workspace={notification.workspaceId} openPage={openPage} />}
-      {failure && (
-        <div className='text-sm text-text-secondary'>
-          {t(`databaseAutomation.reasons.${failure}`, { defaultValue: humanizeType(failure) })}
-        </div>
-      )}
+      {failure && <div className='text-sm text-text-secondary'>{reasonText(failure, t)}</div>}
       {detail && (
         <div className={'mt-0.5 line-clamp-2 text-sm leading-5 text-text-primary'}>{detail}</div>
       )}
