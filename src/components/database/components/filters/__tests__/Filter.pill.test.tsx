@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import * as Y from 'yjs';
 
+import { FieldType } from '@/application/database-yjs/database.type';
 import { YjsDatabaseKey } from '@/application/types';
 import {
   contextOf,
@@ -10,6 +11,7 @@ import {
   toYFilter,
 } from '@/components/database/chart/drill/__tests__/drillTestFixture';
 
+import { DatabaseConditionsContext } from '../../conditions/context';
 import Filter from '../Filter';
 
 jest.mock('@/utils/runtime-config', () => ({
@@ -61,4 +63,34 @@ describe('Filter variant="pill" (the drill-down chip, WP13 §3.4)', () => {
     expect(chip.className).toContain('border');
     expect(chip.getAttribute('data-parity-id')).toBeNull();
   });
+});
+
+it.each([
+  ['Button', FieldType.Button],
+  ['Files & media', FieldType.Media],
+])('a filter can still be deleted after its property became a %s', async (_name, type) => {
+  const fixture = createDrillFixture();
+  const filters = fixture.view.get(YjsDatabaseKey.filters) as unknown as Y.Array<unknown>;
+
+  filters.push([toYFilter(selectFilterPlain('f1', 'status', 'o_new'))]);
+  fixture.fields.get('status')?.set(YjsDatabaseKey.type, type);
+  render(
+    <DatabaseWrapper value={contextOf(fixture)}>
+      <DatabaseConditionsContext.Provider
+        value={{
+          expanded: true,
+          toggleExpanded: jest.fn(),
+          setExpanded: jest.fn(),
+          openFilterId: 'f1',
+          isAdvancedMode: false,
+          setAdvancedMode: jest.fn(),
+        }}
+      >
+        <Filter filterId='f1' />
+      </DatabaseConditionsContext.Provider>
+    </DatabaseWrapper>
+  );
+  fireEvent.keyDown(await screen.findByTestId('filter-more-options-button'), { key: 'Enter' });
+  fireEvent.click(await screen.findByTestId('delete-filter-button'));
+  expect(filters.length).toBe(0);
 });
