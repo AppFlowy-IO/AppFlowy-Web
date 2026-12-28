@@ -429,7 +429,9 @@ test.each([
   fullManager();
   if (failed === 'switch') fireEvent.click(await screen.findByRole('switch'));
   else await chooseRuleOption('Duplicate');
-  await screen.findByText(failed === 'switch' ? /^Could not save this change/ : /^Could not finish copying the automation/);
+  await screen.findByText(
+    failed === 'switch' ? /^Could not save this change/ : /^Could not finish copying the automation/
+  );
   await waitFor(() => expect(screen.getByRole('switch').disabled).toBe(false));
   const reads = api.list.mock.calls.length;
 
@@ -767,7 +769,12 @@ test.each([undefined, { ...rule, enabled: false, actions: [webhookAction] }])(
 test('only owners can invoke manual rules and manage database calendars, but row editors can schedule', async () => {
   const mine = { ...rule, trigger: { type: 'manual' }, owner_uid: '52' };
   const shared = { ...mine, id: 'other', name: 'Team rule', owner_uid: '53' };
-  const calendars = [mine, shared].map((r) => ({ ...r, id: r.id + '-weekly', name: r.name + ' weekly', trigger: { type: 'scheduled' } }));
+  const calendars = [mine, shared].map((r) => ({
+    ...r,
+    id: r.id + '-weekly',
+    name: r.name + ' weekly',
+    trigger: { type: 'scheduled' },
+  }));
 
   api.list.mockResolvedValue({ items: [mine, shared, ...calendars] });
   const ui = fullManager();
@@ -1683,6 +1690,31 @@ test('webhook selector follows the authorized pages, excludes disabled endpoints
   await waitFor(() =>
     expect(api.create.mock.calls[0][3].actions).toEqual([{ type: 'webhook', endpoint_id: 'approved', message: 'Done' }])
   );
+});
+
+test('an endpoint that the server turned off is named where it is used and can only be deleted or replaced', async () => {
+  const saved = { ...rule, actions: [{ type: 'webhook', endpoint_id: 'gone', message: 'Ready' }] };
+
+  api.get.mockResolvedValue(saved);
+  api.list.mockResolvedValue({ items: [saved] });
+  api.webhooks.mockResolvedValue({
+    items: [
+      { id: 'gone', name: 'Old endpoint', disabled: true, key_version: 1 },
+      { id: 'approved', name: 'Inventory', disabled: false, key_version: 1 },
+    ],
+  });
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  const dropdown = await screen.findByLabelText<HTMLSelectElement>('Webhook endpoint');
+
+  expect((await screen.findByRole('alert')).textContent).toBe(strings.databaseAutomation.endpointOff);
+  expect(dropdown.selectedOptions[0].text).toBe('Old endpoint');
+  expect(screen.getByText<HTMLButtonElement>('Rotate signing secret').disabled).toBe(true);
+  expect(screen.getByText<HTMLButtonElement>('Delete endpoint').disabled).toBe(false);
+  fireEvent.change(dropdown, { target: { value: 'approved' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(within(dropdown).queryByText('Old endpoint')).toBeNull();
+  expect(screen.getByText<HTMLButtonElement>('Rotate signing secret').disabled).toBe(false);
 });
 
 test('a choice that the lists do not know stays visible and is saved as it was', async () => {
@@ -2878,7 +2910,11 @@ test('a person assignment uses a member UUID and explicitly adds to the existing
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(api.create.mock.calls[0][3].actions).toEqual([
-    { type: 'set_property', field_id: 'assignee', value: { kind: 'person', operation: 'add', value: ['8c313732-df09-445c-b6d1-21fff973252b'] } },
+    {
+      type: 'set_property',
+      field_id: 'assignee',
+      value: { kind: 'person', operation: 'add', value: ['8c313732-df09-445c-b6d1-21fff973252b'] },
+    },
   ]);
 });
 
@@ -3526,34 +3562,47 @@ test('only Cloud itself can tell a click that its automation was deleted', async
   expect(api.invokeButton).toHaveBeenCalledTimes(2);
 });
 
-test.each(['default', 'override', 'unbound'])('a Button preserves its created-row destination when editing a %s rule', async (scope) => {
-  const selected = {
-    ...rule,
-    trigger: { type: 'button', field_id: 'send' },
-    actions: [
-      { type: 'create_row', database_id: 'dest', view_id: 'grid', properties: [] },
-      { type: 'notify', notify_actor: true },
-    ],
-  };
-  const options = { automation_id: scope === 'default' ? selected.id : 'another', open_target: { type: 'created_row', action_index: 0 } };
+test.each(['default', 'override', 'unbound'])(
+  'a Button preserves its created-row destination when editing a %s rule',
+  async (scope) => {
+    const selected = {
+      ...rule,
+      trigger: { type: 'button', field_id: 'send' },
+      actions: [
+        { type: 'create_row', database_id: 'dest', view_id: 'grid', properties: [] },
+        { type: 'notify', notify_actor: true },
+      ],
+    };
+    const options = {
+      automation_id: scope === 'default' ? selected.id : 'another',
+      open_target: { type: 'created_row', action_index: 0 },
+    };
 
-  jest.mocked(useDatabaseFields).mockReturnValue({
-    get: () => ({get: () => ({get: () => ({toJSON: () => options})})}),
-  } as unknown as ReturnType<typeof useDatabaseFields>);
-  api.list.mockResolvedValue({ items: [selected] });
-  api.get.mockResolvedValue(selected);
-  api.databases.mockResolvedValue({ databases: [], has_more: false });
-  api.fields.mockResolvedValue([]);
-  render(<RuleManager workspace='w' database='d' rowScope={scope === 'override' ? row : undefined} caps={{ ...extended, buttonInteractions: true }} />);
-  fireEvent.click(await screen.findByText('Existing'));
-  fireEvent.click(await screen.findByText('Move down'));
-  expect(screen.getByText('Save').disabled).toBe(scope !== 'unbound');
-  if (scope !== 'unbound') expect(screen.getByRole('alert').textContent).toContain('created by action 1');
-  fireEvent.click(screen.getByText('Move up'));
-  expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.click(screen.getAllByText('Remove action')[0]);
-  expect(screen.getByText('Save').disabled).toBe(scope !== 'unbound');
-});
+    jest.mocked(useDatabaseFields).mockReturnValue({
+      get: () => ({ get: () => ({ get: () => ({ toJSON: () => options }) }) }),
+    } as unknown as ReturnType<typeof useDatabaseFields>);
+    api.list.mockResolvedValue({ items: [selected] });
+    api.get.mockResolvedValue(selected);
+    api.databases.mockResolvedValue({ databases: [], has_more: false });
+    api.fields.mockResolvedValue([]);
+    render(
+      <RuleManager
+        workspace='w'
+        database='d'
+        rowScope={scope === 'override' ? row : undefined}
+        caps={{ ...extended, buttonInteractions: true }}
+      />
+    );
+    fireEvent.click(await screen.findByText('Existing'));
+    fireEvent.click(await screen.findByText('Move down'));
+    expect(screen.getByText('Save').disabled).toBe(scope !== 'unbound');
+    if (scope !== 'unbound') expect(screen.getByRole('alert').textContent).toContain('created by action 1');
+    fireEvent.click(screen.getByText('Move up'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getAllByText('Remove action')[0]);
+    expect(screen.getByText('Save').disabled).toBe(scope !== 'unbound');
+  }
+);
 
 test('navigation accepts bounded HTTP(S) destinations and non-nil stable typed targets', () => {
   expect(validButtonUrl('https://example.org/a?b=2')).toBe(true);
@@ -3809,40 +3858,37 @@ test.each(['declined capability', 'requires confirmation', 'requires connection'
   }
 );
 
-test.each(['close', 'member'])(
-  'changing %s during resolution discards the original cell click',
-  async (change) => {
-    const field = interactiveButtonField();
-    const binding = { automation_id: 'bound', revision: 1, enabled: true, connectors: [] };
-    let resolve!: (value: typeof binding) => void;
+test.each(['close', 'member'])('changing %s during resolution discards the original cell click', async (change) => {
+  const field = interactiveButtonField();
+  const binding = { automation_id: 'bound', revision: 1, enabled: true, connectors: [] };
+  let resolve!: (value: typeof binding) => void;
 
-    api.list.mockResolvedValue({ items: [] });
-    api.resolveButton.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        })
-    );
-    const view = (row: string) => <ButtonCell field={field} fieldId='send' rowId={row} />;
-    const { rerender } = render(view('one'), { wrapper: ButtonDialogHost });
+  api.list.mockResolvedValue({ items: [] });
+  api.resolveButton.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      })
+  );
+  const view = (row: string) => <ButtonCell field={field} fieldId='send' rowId={row} />;
+  const { rerender } = render(view('one'), { wrapper: ButtonDialogHost });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(api.resolveButton).toHaveBeenCalledTimes(1));
-    if (change === 'member') {
-      jest
-        .mocked(useCurrentUserOptional)
-        .mockReturnValue({ uuid: 'new member' } as ReturnType<typeof useCurrentUserOptional>);
-      rerender(view('one'));
-    } else {
-      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    }
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await act(async () => resolve(binding));
-    expect(api.invokeButton).not.toHaveBeenCalled();
-    expect(api.resolveButton).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await waitFor(() => expect(api.resolveButton).toHaveBeenCalledTimes(1));
+  if (change === 'member') {
+    jest
+      .mocked(useCurrentUserOptional)
+      .mockReturnValue({ uuid: 'new member' } as ReturnType<typeof useCurrentUserOptional>);
+    rerender(view('one'));
+  } else {
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   }
-);
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await act(async () => resolve(binding));
+  expect(api.invokeButton).not.toHaveBeenCalled();
+  expect(api.resolveButton).toHaveBeenCalledTimes(1);
+});
 
 test('a press goes on for its own row when the cell shows another row meanwhile', async () => {
   const field = interactiveButtonField();
@@ -4460,7 +4506,8 @@ describe('lists of other databases', () => {
 
 test('grouped events use the server limits and canonical watched properties', () => {
   const update = (...field_ids: string[]) => ({ type: 'row_updated', field_ids });
-  const group = (triggers: ReturnType<typeof update>[]) => validRule({ ...rule, trigger: { type: 'row_events', triggers } });
+  const group = (triggers: ReturnType<typeof update>[]) =>
+    validRule({ ...rule, trigger: { type: 'row_events', triggers } });
   const unique = Array.from({ length: 9 }, (_, i) => update(String(i)));
 
   expect(group(unique.slice(0, 8))).toBe(true);
@@ -4921,7 +4968,14 @@ test('a changed schedule needs an answer, too', async () => {
 });
 
 test('the settings of a Button say when its automation is gone, and otherwise offer to read it again', async () => {
-  const request = { workspace: 'w', database: 'd', user: 'clicker', fieldId: 'send', ruleId: 'rule', previousId: 'rule' };
+  const request = {
+    workspace: 'w',
+    database: 'd',
+    user: 'clicker',
+    fieldId: 'send',
+    ruleId: 'rule',
+    previousId: 'rule',
+  };
 
   interactiveButtonField();
   api.get.mockRejectedValueOnce(new Error('offline')).mockRejectedValue({ code: -2 });
@@ -5599,18 +5653,20 @@ test('rule names can use 200 Unicode characters, including when only renaming an
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { name }));
 });
 
-test.each(['relation', 'person'])('%s assignments accept up to 128 distinct non-nil UUIDs or an explicit clear', (kind) => {
-  const valid = (value: string[]) => validValue({ kind, value });
-  const ids = Array.from({ length: 128 }, (_, index) => row.slice(0, -3) + String(index).padStart(3, '0'));
+test.each(['relation', 'person'])(
+  '%s assignments accept up to 128 distinct non-nil UUIDs or an explicit clear',
+  (kind) => {
+    const valid = (value: string[]) => validValue({ kind, value });
+    const ids = Array.from({ length: 128 }, (_, index) => row.slice(0, -3) + String(index).padStart(3, '0'));
 
-  expect(valid([])).toBe(true);
-  expect(valid(ids)).toBe(true);
-  expect(valid([...ids, row])).toBe(false);
-  expect(valid([row, row.toUpperCase()])).toBe(false);
-  expect(valid(['bad'])).toBe(false);
-  expect(valid(['00000000-0000-0000-0000-000000000000'])).toBe(false);
-});
-
+    expect(valid([])).toBe(true);
+    expect(valid(ids)).toBe(true);
+    expect(valid([...ids, row])).toBe(false);
+    expect(valid([row, row.toUpperCase()])).toBe(false);
+    expect(valid(['bad'])).toBe(false);
+    expect(valid(['00000000-0000-0000-0000-000000000000'])).toBe(false);
+  }
+);
 
 async function chooseRuleOption(name: string, ruleName = 'Existing') {
   const options = await screen.findByRole('button', { name: `Options for ${ruleName}` });
@@ -5671,12 +5727,14 @@ test('editing a whole-database step or its activation invalidates prior confirma
   const draft: DatabaseRule = {
     ...rule,
     enabled: false,
-    actions: [{
-      type: 'edit_row',
-      database_id: 'tasks',
-      row: { type: 'matching', conditions: [] },
-      properties: [{ field_id: 'title', value: { kind: 'text', value: 'Reviewed' } }],
-    }],
+    actions: [
+      {
+        type: 'edit_row',
+        database_id: 'tasks',
+        row: { type: 'matching', conditions: [] },
+        properties: [{ field_id: 'title', value: { kind: 'text', value: 'Reviewed' } }],
+      },
+    ],
   };
 
   api.list.mockResolvedValue({ items: [draft] });
@@ -5707,37 +5765,42 @@ test('editing a whole-database step or its activation invalidates prior confirma
   expect(api.patch).not.toHaveBeenCalled();
 });
 
+test.each([undefined, row])(
+  'a conflict reload cannot rebind the fixed Button editor to another field (%s)',
+  async (scope) => {
+    const base = { ...rule, trigger: { type: 'button', field_id: 'send' } };
 
-test.each([undefined, row])('a conflict reload cannot rebind the fixed Button editor to another field (%s)', async (scope) => {
-  const base = { ...rule, trigger: { type: 'button', field_id: 'send' } };
-
-  api.get.mockResolvedValue({ ...base, trigger: { type: 'button', field_id: 'another' }, revision: 6 });
-  api.patch.mockRejectedValue({ code: 1008, diagnosticMessage: 'Invalid request:automation_revision_conflict:rule:6' });
-  render(
-    <RuleForm
-      workspace='w'
-      database='d'
-      caps={extended}
-      id={rule.id}
-      fields={[{ id: 'send', name: 'Send', type: FieldType.Button }]}
-      base={base}
-      buttonScope={{ row: scope, field: 'send' }}
-      back={jest.fn()}
-      saved={jest.fn()}
-      copyFilters={() => []}
-    />
-  );
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My original Button' } });
-  fireEvent.click(screen.getByText('Save'));
-  fireEvent.click(await screen.findByText('Reload saved version'));
-  expect((await screen.findByText('Unavailable automation')).getAttribute('role')).toBe('alert');
-  expect(screen.getByLabelText('Name').value).toBe('My original Button');
-  expect(screen.getByText('Delete').disabled).toBe(true);
-  expect(screen.getByText('Save').disabled).toBe(true);
-  fireEvent.submit(screen.getByText('Save').closest('form')!);
-  expect(api.patch).toHaveBeenCalledTimes(1);
-  expect(api.remove).not.toHaveBeenCalled();
-});
+    api.get.mockResolvedValue({ ...base, trigger: { type: 'button', field_id: 'another' }, revision: 6 });
+    api.patch.mockRejectedValue({
+      code: 1008,
+      diagnosticMessage: 'Invalid request:automation_revision_conflict:rule:6',
+    });
+    render(
+      <RuleForm
+        workspace='w'
+        database='d'
+        caps={extended}
+        id={rule.id}
+        fields={[{ id: 'send', name: 'Send', type: FieldType.Button }]}
+        base={base}
+        buttonScope={{ row: scope, field: 'send' }}
+        back={jest.fn()}
+        saved={jest.fn()}
+        copyFilters={() => []}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My original Button' } });
+    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(await screen.findByText('Reload saved version'));
+    expect((await screen.findByText('Unavailable automation')).getAttribute('role')).toBe('alert');
+    expect(screen.getByLabelText('Name').value).toBe('My original Button');
+    expect(screen.getByText('Delete').disabled).toBe(true);
+    expect(screen.getByText('Save').disabled).toBe(true);
+    fireEvent.submit(screen.getByText('Save').closest('form')!);
+    expect(api.patch).toHaveBeenCalledTimes(1);
+    expect(api.remove).not.toHaveBeenCalled();
+  }
+);
 
 test('a half-entered relation can be located after collapsing and reordering its action', async () => {
   fullManager();
@@ -5820,6 +5883,35 @@ test('a pending Button follows its row and account across grid remounts and resu
     id,
     expect.any(AbortSignal)
   );
+});
+
+test.each(['first', 'second'])('too many runs are named when they refuse the %s request of a press', async (request) => {
+  const press = () => {
+    const view = render(<ButtonCell field={interactiveButtonField()} fieldId='send' rowId='limited' />, {
+      wrapper: ButtonDialogHost,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    return view;
+  };
+
+  api.resolveButton.mockResolvedValue({ automation_id: 'bound', revision: 7, enabled: true, connectors: [] });
+  if (request === 'second') api.invokeButton.mockRejectedValueOnce(new Error('response lost'));
+  api.invokeButton.mockRejectedValueOnce({ code: 1079, message: 'too many' }).mockResolvedValue('ok');
+  const refused = press();
+
+  if (request === 'second') fireEvent.click(await screen.findByText('Retry'));
+  await screen.findByText('Too many runs. Try again later.');
+  refused.unmount();
+  api.buttonResult.mockResolvedValue({ status: 'succeeded' });
+  press();
+  // A run that may exist is asked for again. Otherwise the next press is a new one.
+  if (request === 'second') fireEvent.click(await screen.findByText('Retry'));
+  await screen.findByText('Automation completed.');
+  const ids = api.invokeButton.mock.calls.map((call) => call[4].request_id);
+
+  expect(ids).toHaveLength(request === 'second' ? 3 : 2);
+  expect(new Set(ids).size).toBe(request === 'second' ? 1 : 2);
 });
 
 test('unmounting the rule list during the Duplicate lookup prevents a later write', async () => {

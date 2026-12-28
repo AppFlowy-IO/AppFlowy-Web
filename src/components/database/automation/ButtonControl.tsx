@@ -77,7 +77,7 @@ export function ButtonControl({
   const [editor, setEditor] = useState<{ id: string; base?: DatabaseRule }>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [connectionRejected, setConnectionRejected] = useState(false);
-  const [sendError, setSendError] = useState<'conflict' | 'saveError'>();
+  const [sendError, setSendError] = useState<'conflict' | 'limited' | 'unconfirmed'>();
   const [done, setDone] = useState<ButtonSubmission>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -100,7 +100,7 @@ export function ButtonControl({
       setConnectionRejected(true);
       setReload((n) => n + 1);
     } else if (result === 'queued') setDone(attempt);
-    else setSendError(result === 'conflict' ? 'conflict' : 'saveError');
+    else setSendError(result === 'conflict' ? 'conflict' : attempt.limited ? 'limited' : 'unconfirmed');
     return result;
   }, []);
 
@@ -322,7 +322,11 @@ export function ButtonControl({
           {submitting && <p role='status'>{t('databaseAutomation.buttonSending')}</p>}
           {sendError && (
             <p role='alert' className='text-text-error'>
-              {t('databaseAutomation.buttonUnconfirmed')}
+              {t(
+                sendError === 'limited'
+                  ? 'databaseAutomation.reasons.rate_limited'
+                  : 'databaseAutomation.buttonUnconfirmed'
+              )}
             </p>
           )}
           <Button

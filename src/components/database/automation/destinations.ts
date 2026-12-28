@@ -22,8 +22,11 @@ export async function collectDestinations<T>(
   return items;
 }
 
-export async function activeWebhooks(workspace: string, signal: AbortSignal) {
-  const endpoints = await collectDestinations(signal, (cursor) => ruleApi.webhooks(workspace, cursor, signal));
+/** The person's own endpoints. The server turns one off for good when its address no longer exists. */
+export function ownWebhooks(workspace: string, signal: AbortSignal) {
+  return collectDestinations(signal, (cursor) => ruleApi.webhooks(workspace, cursor, signal));
+}
 
-  return endpoints.filter((endpoint) => !endpoint.disabled);
+export async function activeWebhooks(workspace: string, signal: AbortSignal) {
+  return (await ownWebhooks(workspace, signal)).filter((endpoint) => !endpoint.disabled);
 }

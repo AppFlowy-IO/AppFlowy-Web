@@ -20,7 +20,7 @@ import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { ConditionFields } from './ConditionFields';
 import { DateTimeField } from './DateTimeField';
-import { activeWebhooks, collectDestinations } from './destinations';
+import { collectDestinations, ownWebhooks } from './destinations';
 import { databaseName, DatabasePicker, useDestinationSchema, VariableSelectOptions } from './DestinationSchema';
 import { EndpointControls, ConnectAccount } from './DestinationSettings';
 import { ExpressionFields } from './ExpressionFields';
@@ -815,8 +815,9 @@ export function WorkflowFields({
     : action.type;
   const endpoints = useSharedList(
     ['webhook', 'webhook_properties'].includes(action.type) ? ['webhooks', workspace] : undefined,
-    async (signal) => ({ items: await activeWebhooks(workspace, signal) })
+    async (signal) => ({ items: await ownWebhooks(workspace, signal) })
   );
+  const endpoint = endpoints.items?.find((e) => e.id === action.endpoint_id);
   const connections = useSharedList(
     ['slack', 'gmail'].includes(provider) ? ['connections', workspace] : undefined,
     async (signal) => ({ items: await listConnections(workspace, signal) })
@@ -886,8 +887,9 @@ export function WorkflowFields({
           <Select
             label={t('databaseAutomation.endpoint')}
             value={action.endpoint_id || ''}
-            options={endpoints.items ?? []}
+            options={(endpoints.items ?? []).filter((e) => !e.disabled || e === endpoint)}
             loading={endpoints.loading}
+            error={endpoint?.disabled ? t('databaseAutomation.endpointOff') : undefined}
             change={([endpoint_id]) => change({ ...action, endpoint_id })}
           />
           {endpoints.failed && <ListError retry={endpoints.reload} />}
@@ -898,7 +900,7 @@ export function WorkflowFields({
           key={action.type}
           allowHeaders={webhookHeaders}
           receipts={webhookReceipts}
-          selectedEndpoint={endpoints.loading ? undefined : endpoints.items?.find((e) => e.id === action.endpoint_id)}
+          selectedEndpoint={endpoints.loading || endpoint?.disabled ? undefined : endpoint}
           refresh={endpoints.reload}
           workspace={workspace}
           selected={action.endpoint_id}

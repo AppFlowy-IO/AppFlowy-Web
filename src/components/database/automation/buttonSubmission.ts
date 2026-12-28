@@ -19,6 +19,8 @@ export type ButtonSubmission = {
   hasOpenTarget: boolean;
   outcome: Promise<Outcome>;
   failedAt?: number;
+  /** The last answer was that there are too many runs. The same request can be sent again later. */
+  limited?: boolean;
 };
 
 // The dialog and even the grid cell can unmount before Cloud acknowledges the POST.
@@ -73,6 +75,9 @@ export function submitButton(
           }
 
           submission.failedAt = Date.now();
+          submission.limited = isAPIErrorCode(error, ERROR_CODE.TOO_MANY_REQUESTS);
+          // Cloud can say this before it looks for an earlier run, so only the first answer proves that nothing ran.
+          if (submission.limited && !previous) releaseButtonSubmission(cell, submission);
           return 'retry';
         }
       ),

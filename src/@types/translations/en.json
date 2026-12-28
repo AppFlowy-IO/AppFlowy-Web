@@ -186,6 +186,7 @@
     "endpointUrl": "HTTPS URL",
     "nameTooLong": "This name is too long.",
     "endpointNotYours": "This endpoint no longer exists or belongs to another member.",
+    "endpointOff": "This endpoint was turned off because its address no longer exists. Choose another one.",
     "confirmRotate": "Replace the signing secret for this endpoint?",
     "checkEndpointAfterError": "The server did not confirm the change. Check the endpoint list before registering an endpoint or rotating its secret again.",
     "confirmRemoveEndpoint": "Delete this workspace endpoint now? Automations that use it can no longer send webhooks, even if you cancel your draft.",
