@@ -112,9 +112,11 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
           <DialogDescription>{t('databaseAutomation.buttonDefaultHint')}</DialogDescription>
         </DialogHeader>
         {conflict ? (
-          <p role='alert'>{t('databaseAutomation.buttonConflict')}</p>
+          <p role='alert' className='text-text-error'>
+            {t('databaseAutomation.buttonConflict')}
+          </p>
         ) : !available || base === null ? (
-          <div role='alert'>
+          <div role='alert' className='text-text-error'>
             {t('databaseAutomation.loadError')}
             {available && (
               <Button variant='ghost' onClick={() => setRetry((n) => n + 1)}>

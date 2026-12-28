@@ -323,6 +323,46 @@ it('ignores retained orders from an unmounted view and runs a row found by remot
   expect(api.run).toHaveBeenCalledWith('team', 'reports', rule.id, 9, second, expect.any(String));
 });
 
+it.each([
+  ['Run now', 1079, 'Could not start the run. Too many requests were made. Please wait before trying again.', false],
+  ['Run now', 1008, 'Could not start the run.', false],
+  ['Run now', -2, 'This automation no longer exists.', true],
+  ['Save', 1012, "Could not save your change. Your edits are still here. You don't have permission to do this.", false],
+  ['Save', -2, 'This automation no longer exists.', true],
+] as const)('says why %s was refused with %i', async (name, code, sentence, over) => {
+  const refused = { code, message: 'internal detail' };
+
+  api.run.mockRejectedValue(refused);
+  api.putSchedule.mockRejectedValue(refused);
+  api.getSchedule.mockResolvedValue({
+    revision: rule.revision,
+    row_id: first,
+    frequency: 'daily',
+    local_time: '09:00:00',
+    starts_on: '2027-03-01',
+    timezone: 'UTC',
+  });
+  mentions.mockResolvedValue(results(item(first, 'My report')));
+  render(<InvocationFields {...props} rule={name === 'Save' ? rule : manual} fixedRow={first} />);
+  await screen.findByDisplayValue('My report');
+  const submit = screen.getByRole('button', { name });
+
+  await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(submit);
+  expect(submit.getAttribute('aria-busy')).toBe('true');
+  await screen.findByText(sentence);
+  expect(submit.hasAttribute('disabled')).toBe(over);
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+});
+
+it('opens the schedule of a deleted automation with a sentence and without a retry', async () => {
+  api.get.mockRejectedValue({ code: -2, message: 'Record not found' });
+  render(<InvocationFields {...props} />);
+  await screen.findByText('This automation no longer exists.');
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+});
+
 it('requests only the fixed row title and cannot switch the row-scoped invocation', async () => {
   mentions.mockResolvedValue(results(item(first, 'My report'), item(second, 'Hidden report')));
   api.run.mockResolvedValue('accepted');

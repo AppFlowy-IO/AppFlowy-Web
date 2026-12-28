@@ -134,7 +134,9 @@ export function TriggerFields({
         </Choice>
       )}
       {new Set(trigger.field_ids).size > maxWatchedFields && (
-        <p role='alert'>{t('databaseAutomation.tooManyWatched')}</p>
+        <p role='alert' className='text-text-error'>
+          {t('databaseAutomation.tooManyWatched')}
+        </p>
       )}
       {caps.triggers.includes('row_events') &&
         !['row_events', 'manual', 'scheduled', 'button'].includes(trigger.type) && (
@@ -300,7 +302,11 @@ function EventGroup({
           </Button>
         </div>
       ))}
-      {repeatedEvent(children) && <p role='alert'>{t('databaseAutomation.repeatedTrigger')}</p>}
+      {repeatedEvent(children) && (
+        <p role='alert' className='text-text-error'>
+          {t('databaseAutomation.repeatedTrigger')}
+        </p>
+      )}
       <Button
         variant='outline'
         type='button'
@@ -385,7 +391,7 @@ function NotifyFields({
       ) : (
         action.person_field_ids?.map((id) => (
           <div key={id}>
-            <span role='alert'>
+            <span role='alert' className='text-text-error'>
               {t('databaseAutomation.recipientNeedsRow', {
                 name: fields.find((field) => field.id === id)?.name ?? id,
                 ...RAW_INTERPOLATION,

@@ -246,7 +246,7 @@ export function ButtonControl({
   return (
     <div className='flex flex-col gap-2'>
       {loadFailed || sendError === 'conflict' ? (
-        <p role='alert'>
+        <p role='alert' className='text-text-error'>
           {t(loadFailed ? 'databaseAutomation.loadError' : 'databaseAutomation.conflict')}{' '}
           <Button onClick={() => setReload((n) => n + 1)}>{t('databaseAutomation.reload')}</Button>
         </p>
@@ -317,7 +317,11 @@ export function ButtonControl({
             ) : null
           )}
           {submitting && <p role='status'>{t('databaseAutomation.buttonSending')}</p>}
-          {sendError && <p role='alert'>{t('databaseAutomation.buttonUnconfirmed')}</p>}
+          {sendError && (
+            <p role='alert' className='text-text-error'>
+              {t('databaseAutomation.buttonUnconfirmed')}
+            </p>
+          )}
           <Button
             type='button'
             loading={submitting}

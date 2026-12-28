@@ -67,7 +67,11 @@ export function RunHistory({
       ))}
       {!busy && !error && !pages[0]?.length && <p>{t('databaseAutomation.noRuns')}</p>}
       {busy && <p role='status'>{t('databaseAutomation.loading')}</p>}
-      {error && <p role='alert'>{t('databaseAutomation.loadError')}</p>}
+      {error && (
+        <p role='alert' className='text-text-error'>
+          {t('databaseAutomation.loadError')}
+        </p>
+      )}
       {(error || cursor !== undefined) && (
         <Button disabled={busy} variant='outline' onClick={() => void load(cursor)}>
           {t(error ? 'databaseAutomation.retry' : 'databaseAutomation.more')}

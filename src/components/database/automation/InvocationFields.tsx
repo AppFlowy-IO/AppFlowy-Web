@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 
 import {
   DatabaseRule,
-  isRuleConflict,
   isCustomSchedule,
   ruleApi,
   RuleSchedule,
@@ -17,6 +16,7 @@ import { toIntlLocale } from '@/i18n/intl-locale';
 import { runManual } from './manualRun';
 import { scheduleRequiresSourceRow, validRowId } from './model';
 import { InvocationRow } from './RowPicker';
+import { isRuleGone, ruleFailure } from './rule-failure';
 import { Select } from './Select';
 import { TimezoneInput, validTimezone } from './TimezoneInput';
 
@@ -88,7 +88,9 @@ export function InvocationFields({
   const [loadedCustom, setLoadedCustom] = useState(false);
   const [loading, setLoading] = useState(scheduled);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'loadError' | 'saveError' | 'conflict'>();
+  const [error, setError] = useState<'loadError' | 'saveError' | 'runError' | 'conflict' | 'ruleGone'>();
+  const [reason, setReason] = useState<string>();
+  const blocked = error === 'conflict' || error === 'loadError' || error === 'ruleGone';
   const [refresh, setRefresh] = useState(0);
   const sending = useRef(false);
   const [done, setDone] = useState(false);
@@ -157,8 +159,8 @@ export function InvocationFields({
             });
           }
         }
-      } catch {
-        if (!ac.signal.aborted) setError('loadError');
+      } catch (e) {
+        if (!ac.signal.aborted) setError(isRuleGone(e) ? 'ruleGone' : 'loadError');
       } finally {
         if (!ac.signal.aborted) setLoading(false);
       }
@@ -169,13 +171,13 @@ export function InvocationFields({
   }, [workspace, database, rule.id, scheduled, refresh, customRecurrence, rowScope, rule.trigger.type, fixedRow]);
   const set = (updates: Partial<RuleSchedule>) => {
     if (busy || done) return;
-    if (error === 'saveError') setError(undefined);
+    if (!blocked) setError(undefined);
     setEdited(true);
     setSchedule((s) => ({ ...s, ...updates }));
   };
 
   async function submit() {
-    if (sending.current || done || loading || !valid || error === 'conflict' || error === 'loadError') return;
+    if (sending.current || done || loading || !valid || blocked) return;
     sending.current = true;
     onSaving?.(true);
     setBusy(true);
@@ -217,7 +219,10 @@ export function InvocationFields({
 
       setDone(true);
     } catch (e) {
-      setError(isRuleConflict(e) ? 'conflict' : 'saveError');
+      const failure = ruleFailure(e, scheduled ? 'saveError' : 'runError');
+
+      setError(failure.text);
+      setReason(failure.reason);
     } finally {
       sending.current = false;
       onSaving?.(false);
@@ -395,9 +400,9 @@ export function InvocationFields({
         )}
       </fieldset>
       {error && (
-        <div role='alert'>
-          {t(`databaseAutomation.${error}`)}
-          {error !== 'saveError' && (
+        <div role='alert' className='text-text-error'>
+          {t(`databaseAutomation.${error}`)} {!blocked && reason}
+          {(error === 'conflict' || error === 'loadError') && (
             <Button type='button' variant='ghost' onClick={() => setRefresh((n) => n + 1)}>
               {t(error === 'conflict' ? 'databaseAutomation.reload' : 'databaseAutomation.retry')}
             </Button>
@@ -406,7 +411,7 @@ export function InvocationFields({
       )}
       <div className='flex flex-wrap items-center justify-end gap-2'>
         {backButton}
-        <Button type='submit' disabled={busy || loading || !valid || error === 'conflict' || error === 'loadError'}>
+        <Button type='submit' loading={busy} disabled={loading || !valid || blocked}>
           {t(scheduled ? 'databaseAutomation.save' : 'databaseAutomation.run')}
         </Button>
       </div>

@@ -4679,6 +4679,28 @@ test.each(['scheduled', 'row_deleted', 'row_events'])(
   }
 );
 
+test.each([
+  ['while it is read', undefined, false],
+  ['after a failed request', new Error('Response lost'), false],
+  ['without a saved schedule', { code: -2 }, true],
+])('a schedule misses its row only when the server says so (%s)', async (_, failure, missing) => {
+  const saved = {
+    ...rule,
+    trigger: { type: 'scheduled' },
+    actions: [{ type: 'notify', person_field_ids: ['assignee'] }],
+  };
+
+  api.list.mockResolvedValue({ items: [saved] });
+  api.get.mockResolvedValue(saved);
+  if (failure) api.getSchedule.mockRejectedValue(failure);
+  else api.getSchedule.mockReturnValue(new Promise(() => undefined));
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.change(await screen.findByLabelText('Notification message'), { target: { value: 'Ready' } });
+  expect(screen.queryAllByText(/has no row to read Assignee from/)).toHaveLength(missing ? 1 : 0);
+  expect(screen.getByText('Save').disabled).toBe(missing);
+});
+
 test('scheduled notifications with a bound row keep Person recipients and enforce distinct limits', () => {
   const users = Array.from({ length: 50 }, (_, i) => String(i));
   const fields = users.slice(0, 5);
@@ -5577,6 +5599,74 @@ test('a rejected list toggle cannot abort a pending edit through Reload', async 
   finish(rule);
   await screen.findByDisplayValue('Existing');
   expect(api.list).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  [1012, " You don't have permission to do this."],
+  [1079, ' Too many requests were made. Please wait before trying again.'],
+  [1008, ''],
+])('the list and the form say why the server refused a change (%i)', async (code, reason) => {
+  const refused = { code, message: 'internal detail' };
+
+  api.patch.mockRejectedValue(refused);
+  api.remove.mockRejectedValue(refused);
+  manager();
+  fireEvent.click(await screen.findByRole('switch'));
+  await screen.findByText('Could not save this change.' + reason);
+  await chooseRuleOption('Delete');
+  fireEvent.click(screen.getByText('Delete'));
+  await screen.findByText('Could not save this change.' + reason);
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+
+  fireEvent.click(screen.getByText('Existing'));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'My draft' } });
+  fireEvent.click(screen.getByText('Save'));
+  expect(screen.getByText('Save').getAttribute('aria-busy')).toBe('true');
+  await screen.findByText('Could not save your change. Your edits are still here.' + reason);
+  fireEvent.click(screen.getByText('Delete'));
+  fireEvent.click(screen.getByText('Delete'));
+  await screen.findByText('Could not save this change.' + reason);
+});
+
+test.each(['switch', 'delete', 'open'])('an automation that is already deleted leaves the list (%s)', async (step) => {
+  const call = step === 'switch' ? api.patch : step === 'delete' ? api.remove : api.get;
+
+  call.mockRejectedValueOnce({ code: -2, message: 'Record not found' });
+  api.list.mockResolvedValueOnce({ items: [rule] }).mockResolvedValue({ items: [] });
+  manager();
+  if (step === 'delete') {
+    await chooseRuleOption('Delete');
+    fireEvent.click(screen.getByText('Delete'));
+  } else fireEvent.click(await (step === 'switch' ? screen.findByRole('switch') : screen.findByText('Existing')));
+
+  await screen.findByText('This database has no automations yet.');
+  expect(screen.getByRole('alert').textContent).toContain('This automation no longer exists.');
+  expect(screen.queryByText('Reload saved version')).toBeNull();
+  expect(api.list).toHaveBeenCalledTimes(2);
+});
+
+test.each(['Save', 'Delete', 'Reload'])('the form of a deleted automation says so and stops (%s)', async (step) => {
+  const gone = { code: -2, message: 'Record not found' };
+
+  api.remove.mockRejectedValue(gone);
+  api.patch.mockRejectedValue(
+    step === 'Reload' ? { code: 1008, message: 'Invalid request:automation_revision_conflict:rule:6' } : gone
+  );
+  api.get.mockResolvedValueOnce(rule).mockRejectedValue(gone);
+  manager();
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'My draft' } });
+  if (step === 'Delete') {
+    fireEvent.click(screen.getByText('Delete'));
+    fireEvent.click(screen.getByText('Delete'));
+  } else fireEvent.click(screen.getByText('Save'));
+
+  if (step === 'Reload') fireEvent.click(await screen.findByText('Reload saved version'));
+  await screen.findByText('This automation no longer exists.');
+  expect(screen.queryByText('Reload saved version')).toBeNull();
+  expect(screen.getByText('Save').disabled).toBe(true);
+  expect(screen.getByText('Delete').disabled).toBe(true);
+  expect(screen.getByLabelText('Name').value).toBe('My draft');
 });
 
 test.each([undefined, row])('enabling a Button requires the field’s created-row action (%s)', async (scope) => {

@@ -114,7 +114,9 @@ function EditableFailure({
           <DialogTitle>{t('databaseAutomation.title')}</DialogTitle>
         </DialogHeader>
         {rule === null ? (
-          <p role='alert'>{t('databaseAutomation.loadError')}</p>
+          <p role='alert' className='text-text-error'>
+            {t('databaseAutomation.loadError')}
+          </p>
         ) : !rule ? (
           loading
         ) : (

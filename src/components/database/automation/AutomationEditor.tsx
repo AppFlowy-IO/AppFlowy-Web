@@ -19,7 +19,6 @@ import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import {
   DatabaseRule,
-  isRuleConflict,
   ruleApi,
   type RuleAction,
   RuleDefinition,
@@ -62,6 +61,7 @@ import {
   validRuleName,
 } from './model';
 import { BulkTargets, PendingRuleFields } from './pending-rule-fields';
+import { isRuleGone, RuleFailure, ruleFailure } from './rule-failure';
 import { moveDays, RuleZone, storedDays } from './rule-zone';
 import { ActionFields, TriggerFields } from './RuleFields';
 import { RuleSection, useRuleSummary } from './RuleSummary';
@@ -100,7 +100,7 @@ export function RuleManager({
   const [rules, setRules] = useState<DatabaseRule[]>();
   const [selected, setSelected] = useState<{ id: string; base?: DatabaseRule; activate?: boolean }>();
   const [removing, setRemoving] = useState<DatabaseRule>();
-  const [changeError, setChangeError] = useState<'conflict' | 'saveError'>();
+  const [changeError, setChangeError] = useState<RuleFailure<'changeError'>>();
   const [history, setHistory] = useState<DatabaseRule>();
   const [invoke, setInvoke] = useState<DatabaseRule>();
   const [error, setError] = useState(false);
@@ -171,6 +171,14 @@ export function RuleManager({
     };
   }, [workspace, database, rowScope, refresh]);
 
+  /** Somebody else deleted the automation. The list is read again and shows what is left. */
+  function reportGone(e: unknown) {
+    if (!isRuleGone(e)) return false;
+    setChangeError({ text: 'ruleGone' });
+    setRefresh((n) => n + 1);
+    return true;
+  }
+
   async function applyListChange(rule: DatabaseRule, change: 'delete' | 'toggle') {
     if (loading) return;
     // A list switch must never bypass the editor's destination review
@@ -195,7 +203,7 @@ export function RuleManager({
       setRules(undefined);
       setRefresh((n) => n + 1);
     } catch (e) {
-      setChangeError(isRuleConflict(e) ? 'conflict' : 'saveError');
+      if (!reportGone(e)) setChangeError(ruleFailure(e, 'changeError'));
     } finally {
       setRemoving(undefined);
       setLoading(false);
@@ -214,8 +222,8 @@ export function RuleManager({
       const base = await ruleApi.get(workspace, database, rule.id, ac.signal, rowScope);
 
       if (!ac.signal.aborted) setSelected({ id: base.id, base, activate: activate && rule.revision === base.revision });
-    } catch {
-      if (!ac.signal.aborted) setError(true);
+    } catch (e) {
+      if (!ac.signal.aborted && !reportGone(e)) setError(true);
     } finally {
       if (!ac.signal.aborted) setLoading(false);
     }
@@ -324,7 +332,7 @@ export function RuleManager({
         />
       )}
       {error ? (
-        <p role='alert'>
+        <p role='alert' className='text-text-error'>
           {t('databaseAutomation.loadError')}{' '}
           <Button variant='ghost' disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
             {t('databaseAutomation.retry')}
@@ -344,20 +352,26 @@ export function RuleManager({
       )}
       {changeError && (
         <div role='alert' className='text-text-error'>
-          {t(`databaseAutomation.${changeError}`)}
-          <Button
-            variant='ghost'
-            disabled={loading}
-            onClick={() => {
-              setChangeError(undefined);
-              setRefresh((n) => n + 1);
-            }}
-          >
-            {t('databaseAutomation.reload')}
-          </Button>
+          {t(`databaseAutomation.${changeError.text}`)} {changeError.reason}
+          {changeError.text !== 'ruleGone' && (
+            <Button
+              variant='ghost'
+              disabled={loading}
+              onClick={() => {
+                setChangeError(undefined);
+                setRefresh((n) => n + 1);
+              }}
+            >
+              {t('databaseAutomation.reload')}
+            </Button>
+          )}
         </div>
       )}
-      {copyError && <p role='alert'>{t('databaseAutomation.copyError')}</p>}
+      {copyError && (
+        <p role='alert' className='text-text-error'>
+          {t('databaseAutomation.copyError')}
+        </p>
+      )}
       {!webhooksAllowed &&
         results?.some(({ rule }) => !rule.enabled && rule.actions.some((a) => isWebhookAction(a.type))) && (
           <WebhookPolicyNotice policy={webhookPolicy} />
@@ -616,25 +630,28 @@ export function RuleForm({
   );
   const [stepKeys, setStepKeys] = useState(() => draft.actions.map(() => uuid()));
   const [savedKeys, setSavedKeys] = useState(stepKeys);
-  const [error, setError] = useState<'saveError' | 'conflict' | 'incompatibleOptions' | 'buttonMissingRule'>();
+  const [error, setError] = useState<
+    'saveError' | 'changeError' | 'conflict' | 'ruleGone' | 'incompatibleOptions' | 'buttonMissingRule'
+  >();
+  const [reason, setReason] = useState<string>();
   const [busy, setBusy] = useState(false);
   // A new destination, removed filter or conflict reload must require fresh consent.
   const [targets, setTargets] = useState(() => new Map<RuleAction, string>());
   const [confirmedAllRows, confirmAllRows] = useState<{ draft: RuleDefinition; targets: Map<RuleAction, string> }>();
   const [pendingFields, setPendingFields] = useState<PendingCounts>({});
   const pendingIndex = stepKeys.findIndex((key) => pendingFields[key] > 0);
-  const stale = error === 'conflict' || error === 'buttonMissingRule';
+  const stale = error === 'conflict' || error === 'ruleGone' || error === 'buttonMissingRule';
   const [deleting, setDeleting] = useState(false);
   const [showTrigger, setShowTrigger] = useState(!base);
   const [expanded, setExpanded] = useState<string | undefined>(stepKeys[0]);
   const [editingConditions, setEditingConditions] = useState(false);
-  const [calendarHasRow, setCalendarHasRow] = useState(false);
+  const [calendarHasRow, setCalendarHasRow] = useState<boolean>();
   // A schedule was saved without a row. Before one is saved, the server accepts what reads a row.
   const [calendarLacksRow, setCalendarLacksRow] = useState(false);
   const scheduledRule = !rowScope && original?.trigger.type === 'scheduled' ? original.id : undefined;
 
   useEffect(() => {
-    setCalendarHasRow(false);
+    setCalendarHasRow(undefined);
     setCalendarLacksRow(false);
     if (!scheduledRule) return;
     const controller = new AbortController();
@@ -646,8 +663,9 @@ export function RuleForm({
         if (controller.signal.aborted) return;
         setCalendarHasRow(!!calendar.row_id);
         setCalendarLacksRow(!calendar.row_id);
-      } catch {
-        if (!controller.signal.aborted) setCalendarHasRow(false);
+      } catch (e) {
+        // No schedule was saved yet. After any other failure the row stays unknown.
+        if (!controller.signal.aborted && isRuleGone(e)) setCalendarHasRow(false);
       }
     }
 
@@ -682,6 +700,7 @@ export function RuleForm({
     verification.current = controller;
     setBusy(true);
     setError(undefined);
+    setReason(undefined);
     try {
       if (!remove && supported && !metadataOnly) {
         const valid = await selectAssignmentsFit(database, draft.actions, async (destination, fieldIds) => {
@@ -723,7 +742,13 @@ export function RuleForm({
       else await ruleApi.create(workspace, database, id, draft, ...scope);
       if (!controller.signal.aborted) saved(remove);
     } catch (e) {
-      if (!controller.signal.aborted) setError(isRuleConflict(e) ? 'conflict' : 'saveError');
+      if (!controller.signal.aborted) {
+        const failure = ruleFailure(e, remove ? 'changeError' : 'saveError');
+
+        setError(failure.text);
+        setReason(failure.reason);
+        if (failure.text === 'ruleGone') setDeleting(false);
+      }
     } finally {
       running.current = false;
       onSaving?.(false);
@@ -760,9 +785,9 @@ export function RuleForm({
       confirmAllRows(undefined);
       setError(undefined);
       setDeleting(false);
-    } catch {
+    } catch (e) {
       // Keep the stale revision blocked until a successful reload.
-      setError('conflict');
+      setError(isRuleGone(e) ? 'ruleGone' : 'conflict');
     } finally {
       setBusy(false);
     }
@@ -771,7 +796,8 @@ export function RuleForm({
   const changedKeys = original ? Object.keys(ruleChanges(original, draft)) : [];
   const hasChanges = !original || changedKeys.length > 0;
   const metadataOnly = !!original && changedKeys.every((key) => key === 'name' || (key === 'enabled' && !draft.enabled));
-  const boundRow = !!rowScope || calendarHasRow;
+  // As long as the calendar is not known, the server decides whether the row is missing.
+  const boundRow = !!rowScope || (calendarHasRow ?? !!scheduledRule);
   const webhooksBlocked = !webhooksAllowed && !original?.enabled && draft.actions.some((a) => isWebhookAction(a.type));
   const needsWebhookSetup = webhooksBlocked && (!original || draft.enabled);
   const scheduleNeedsRow =
@@ -1103,7 +1129,7 @@ export function RuleForm({
         )}
         {error && (
           <div role='alert' className='text-text-error'>
-            {t(`databaseAutomation.${error}`)}
+            {t(`databaseAutomation.${error}`)} {reason}
             {error === 'conflict' && (
               <Button type='button' disabled={busy} variant='ghost' onClick={() => void reload()}>
                 {t('databaseAutomation.reload')}
@@ -1112,7 +1138,9 @@ export function RuleForm({
           </div>
         )}
         {missingCreateStep && (
-          <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: missingCreateStep })}</p>
+          <p role='alert' className='text-text-error'>
+            {t('databaseAutomation.missingCreateStep', { step: missingCreateStep })}
+          </p>
         )}
         {createdRowMoved && (
           <p role='status' className='rounded-300 bg-fill-warning-light p-2'>
@@ -1166,7 +1194,7 @@ export function RuleForm({
             <Button variant='outline' type='button' disabled={busy} onClick={back}>
               {t('databaseAutomation.cancel')}
             </Button>
-            <Button type='submit' disabled={busy || !canSave}>
+            <Button type='submit' loading={busy} disabled={!canSave}>
               {t('databaseAutomation.save')}
             </Button>
           </div>

@@ -427,7 +427,11 @@ export function EndpointControls({
           </div>
         </fieldset>
       )}
-      {error && <p role='alert'>{t(`databaseAutomation.${error}`)}</p>}
+      {error && (
+        <p role='alert' className='text-text-error'>
+          {t(`databaseAutomation.${error}`)}
+        </p>
+      )}
     </div>
   );
 }
