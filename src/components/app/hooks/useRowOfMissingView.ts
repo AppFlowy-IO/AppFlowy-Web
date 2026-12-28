@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { readDashboardOwner } from '@/application/database-yjs/dashboard-owned-views';
 import { loadOtherRowView } from '@/application/row-document/stored-view';
 import { ViewService } from '@/application/services/domains';
 import { View } from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 
 /**
@@ -29,7 +29,7 @@ export function useRowOfMissingView({
   const rowId = searchParams.get('r');
   const trashedView = trashList?.find((view) => view.view_id === viewId);
   // Any other page in the trash stays: it offers to restore itself.
-  const isMissing = viewNotFound || Boolean(readDashboardOwner(trashedView));
+  const isMissing = viewNotFound || isDashboardOwnedView(trashedView);
 
   useEffect(() => {
     if (!isMissing || !workspaceId || !viewId || !rowId) return;
