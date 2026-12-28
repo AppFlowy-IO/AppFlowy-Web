@@ -202,13 +202,16 @@ describe('all text of a merged cell is copied', () => {
     check('a |  | c / d | e | f / g | h | i / j | k | l');
   });
 
-  it('is still part of a table when the cells next to it are copied too', () => {
+  it.each([
+    ['next to', at(1, 2, 1), 'a\nb\nd\ne\t\tc\n\t\tf', ['c', 'f']],
+    ['below', at(2, 1, 1), 'a\nb\nd\ne\t\n\t\ng\th', ['g', 'h']],
+  ])('is still part of a table when the cells %s it are copied too', (_, focus, text, others) => {
     const { editor } = open();
-    const data = copy(editor, { anchor: at(0, 0, 0), focus: at(1, 2, 1) });
+    const data = copy(editor, { anchor: at(0, 0, 0), focus });
 
-    expect(data.getData('text/plain')).toBe('a\nb\nd\ne\t\tc\n\t\tf');
+    expect(data.getData('text/plain')).toBe(text);
     expect(Array.from(htmlOf(data).querySelectorAll('td'), (cell) => [cell.innerHTML, cell.colSpan, cell.rowSpan])).toEqual(
-      [['a<br>b<br>d<br>e', 2, 2], ['c', 1, 1], ['f', 1, 1]]
+      [['a<br>b<br>d<br>e', 2, 2], ...others.map((other) => [other, 1, 1])]
     );
   });
 
@@ -328,6 +331,15 @@ it.each<[string, unknown[], string]>([
   check(`a | b | c / d | e | f / g | ${expected} | i / j | k | l`);
   editor.undo();
   check('a | b | c / d | e | f / g |  | i / j | k | l');
+});
+
+it('lines that are pasted into an empty line outside of a table leave a line to type in', () => {
+  const { editor } = open();
+
+  editor.select({ path: [1, 0, 0], offset: 5 });
+  editor.insertBreak();
+  editor.insertData(clipboard({ [APPFLOWY_FRAGMENT_MIME]: encode([paragraph('x'), paragraph('y')]) }));
+  expect(editor.children.slice(1).map(Node.string)).toEqual(['Below', 'x', 'y', '']);
 });
 
 describe('a tab in text that was copied in this app does not divide it', () => {
