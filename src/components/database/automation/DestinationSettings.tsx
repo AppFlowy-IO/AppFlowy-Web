@@ -4,12 +4,12 @@ import { v4 as uuid } from 'uuid';
 
 import { ERROR_CODE } from '@/application/constants';
 import { notifyConnectionsChanged } from '@/application/integrations/connection-events';
-import { authorizeIntegration } from '@/application/integrations/oauth';
+import { authorizeIntegration, IntegrationOAuthError } from '@/application/integrations/oauth';
 import { ruleApi, type WebhookCreated } from '@/application/services/js-services/http/automation-api';
 import { confirmConnection } from '@/application/services/js-services/http/integration-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { getAPIErrorCode } from '@/utils/errors';
+import { getAPIErrorCode, getErrorDiagnostic, getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 import { usePendingRuleField } from './pending-rule-fields';
 
@@ -28,16 +28,28 @@ export function ConnectAccount({
   onConnected.current = connected;
   const active = useRef<AbortController>();
   const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string>();
 
   useEffect(() => () => active.current?.abort(), [workspace, provider]);
+
+  function errorText(cause: unknown) {
+    if (cause instanceof IntegrationOAuthError)
+      return cause.code === 'cancelled' ? undefined : t(`settings.connections.${cause.code}`);
+    if (
+      isAPIErrorCode(cause, ERROR_CODE.INVALID_REQUEST) &&
+      getErrorDiagnostic(cause).endsWith(`provider ${provider} is not configured`)
+    )
+      return t('databaseAutomation.providerMissing', { provider: provider === 'slack' ? 'Slack' : 'Gmail' });
+    return getErrorMessage(cause, t('settings.connections.connectionFailed'));
+  }
+
   async function connect() {
     if (active.current) return;
     const ac = new AbortController();
 
     active.current = ac;
     setConnecting(true);
-    setError(false);
+    setError(undefined);
     try {
       const { connectionId, oauthQuery } = await authorizeIntegration(workspace, provider, ac.signal);
       const result = await confirmConnection(workspace, provider, connectionId, oauthQuery, ac.signal);
@@ -48,8 +60,8 @@ export function ConnectAccount({
         // `connectionId` names the authorization only; the account is stored under an id of its own.
         onConnected.current(result.connection.id);
       }
-    } catch {
-      if (!ac.signal.aborted) setError(true);
+    } catch (cause) {
+      if (!ac.signal.aborted) setError(errorText(cause));
     } finally {
       if (!ac.signal.aborted) setConnecting(false);
       active.current = undefined;
@@ -61,7 +73,11 @@ export function ConnectAccount({
       <Button variant='ghost' type='button' disabled={connecting} onClick={() => void connect()}>
         {t(provider === 'slack' ? 'databaseAutomation.connectSlack' : 'databaseAutomation.connectGmail')}
       </Button>
-      {error && <p role='alert'>{t('databaseAutomation.loadError')}</p>}
+      {error && (
+        <p role='alert' className='text-text-error'>
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -132,7 +132,11 @@
     "buttonConnection": "Step {{step}} · {{provider}} account",
     "confirmation": "Confirmation message",
     "afterSuccess": "After this automation succeeds",
-    "openKind": {"url": "Web address", "page": "Workspace page", "created_row": "Row created by a step"},
+    "openKind": {
+      "url": "Web address",
+      "page": "Workspace page",
+      "created_row": "Row created by a step"
+    },
     "pageId": "Page link or ID",
     "createdStep": "Create row step",
     "statusUnknown": "The status of this run could not be read.",
@@ -169,6 +173,7 @@
     "addRelation": "Add row",
     "removeRelation": "Remove row",
     "connectSlack": "Connect Slack",
+    "providerMissing": "{{provider}} is not set up on this server. Ask your administrator.",
     "disconnectAutomations": "Automations that use this account stop sending until another account is chosen in them.",
     "signingSecret": "Signing secret (shown once)",
     "dismissSecret": "Hide secret",

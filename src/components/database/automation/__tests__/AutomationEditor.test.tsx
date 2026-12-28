@@ -7,7 +7,7 @@ import { readButtonOpenTarget, readButtonResultTarget, validButtonUrl } from '@/
 import { FieldType, useDatabaseContextOptional, useDatabaseFields, useFieldSelector } from '@/application/database-yjs';
 import { useUpdateButtonTypeOption } from '@/application/database-yjs/dispatch';
 import { usePublishedRowOrders } from '@/application/database-yjs/row-orders-store';
-import { authorizeIntegration } from '@/application/integrations/oauth';
+import { authorizeIntegration, IntegrationOAuthError } from '@/application/integrations/oauth';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import {
   type DatabaseRule,
@@ -157,7 +157,10 @@ jest.mock('@/application/services/js-services/http/workspace-api', () => ({
   getWorkspaceGroups: jest.fn(),
   searchMentions: jest.fn(),
 }));
-jest.mock('@/application/integrations/oauth', () => ({ authorizeIntegration: jest.fn() }));
+jest.mock('@/application/integrations/oauth', () => ({
+  ...jest.requireActual('@/application/integrations/oauth'),
+  authorizeIntegration: jest.fn(),
+}));
 jest.mock('@/application/services/js-services/http/integration-api', () => ({
   listConnections: jest.fn(),
   queryIntegration: jest.fn(),
@@ -3893,6 +3896,45 @@ test.each(['slack', 'connected_email'])(
     ).toEqual(account.id);
   }
 );
+
+test.each([
+  ['slack', 'blocked', new IntegrationOAuthError('popupBlocked'), strings.settings.connections.popupBlocked],
+  ['slack', 'timed out', new IntegrationOAuthError('timedOut'), strings.settings.connections.timedOut],
+  [
+    'connected_email',
+    'declined',
+    new IntegrationOAuthError('authorizationDenied'),
+    strings.settings.connections.authorizationDenied,
+  ],
+  [
+    'slack',
+    'without an app',
+    { code: 1008, message: 'Invalid request:provider slack is not configured' },
+    'Slack is not set up on this server. Ask your administrator.',
+  ],
+  [
+    'connected_email',
+    'without an app',
+    { code: 1008, message: 'Invalid request:provider gmail is not configured' },
+    'Gmail is not set up on this server. Ask your administrator.',
+  ],
+  ['connected_email', 'failed', new Error('unexpected'), strings.settings.connections.connectionFailed],
+  ['slack', 'closed by the person', new IntegrationOAuthError('cancelled'), undefined],
+])('a %s sign-in that is %s tells the person what happened', async (type, _, failure, text) => {
+  jest.mocked(listConnections).mockResolvedValue([]);
+  jest.mocked(authorizeIntegration).mockRejectedValue(failure);
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: type } });
+  const connect = screen.getByText(type === 'slack' ? 'Connect Slack' : 'Connect Gmail');
+
+  await act(async () => {
+    fireEvent.click(connect);
+  });
+  expect(authorizeIntegration).toHaveBeenCalledTimes(1);
+  expect(connect.disabled).toBe(false);
+  expect(screen.queryByRole('alert')?.textContent).toBe(text);
+});
 
 test('legacy endpoint failures refresh the catalog before another registration or rotation', async () => {
   const endpoint = { id: 'legacy', name: 'Registered', disabled: false, key_version: 4 };
