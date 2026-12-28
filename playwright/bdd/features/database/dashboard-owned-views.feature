@@ -183,6 +183,22 @@ Feature: Dashboard-owned widget views
     Then the sidebar copy's "Grid" widget shows the rows "Write launch plan, Review, Ship"
     And the "Tasks" tab bar shows only its "Grid" view
 
+  # The Form stays for the same reason, but nobody would notice that it still takes answers.
+  Scenario: Deleting a dashboard tab closes the link of its Form in another database
+    Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
+    And a "Tasks" database with a "Form" view
+    And the user adds the "Form" view of "Tasks" from the widget picker
+    And the user clicks Done
+    And I open the share popover
+    And I switch the share tier to "public"
+    And I copy the share URL from the popover
+    And I open the share URL in a fresh anonymous tab
+    And the public form body is visible
+    When the user reopens the "Projects" database on the dashboard tab
+    And I delete the dashboard view tab
+    Then the dashboard view tab is gone
+    And the public form is closed when somebody opens its link again
+
   Scenario: Renaming a widget renames its view
     Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
     And the user creates a new "Board" view of "Projects" from the widget picker

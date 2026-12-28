@@ -3,10 +3,12 @@ import * as Y from 'yjs';
 import { abandonViewCreation, creationFailureReason, isSourceOutOfReach } from '@/application/atomic-creation/refusal';
 import { ERROR_CODE } from '@/application/constants';
 import { readDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
+import { patchFormShare } from '@/application/services/js-services/http/form-share-api';
 import {
   DatabaseViewLayout,
   UpdatePagePayload,
   View,
+  ViewLayout,
   YDatabase,
   YDatabaseDashboardLayoutSetting,
   YDatabaseLayoutSettings,
@@ -491,15 +493,43 @@ async function handOverOwnedView(
 }
 
 /**
+ * Close the links of the Forms that a deleted dashboard leaves in other
+ * databases. No tab shows these Forms, so nobody would notice that they still
+ * take answers. A copied page that shows one can open its link again.
+ */
+async function closeLinksOfFormsLeftBehind(
+  deps: DashboardOwnedViewDeps,
+  dashboardViewId: string,
+  widgets: Pick<DashboardWidget, 'viewId' | 'databaseId'>[]
+) {
+  const host = getDatabaseFromDoc(deps.databaseDoc);
+
+  await Promise.all(
+    widgets.map(async ({ viewId, databaseId }) => {
+      const page = await safeLoadViewMeta(deps, viewId);
+
+      if (!deps.workspaceId || page?.layout !== ViewLayout.Form) return;
+      if (readDashboardOwner(page) !== dashboardViewId || isShownByDashboard(host, viewId, dashboardViewId)) return;
+      try {
+        await patchFormShare(deps.workspaceId, databaseId, viewId, { tier: 'closed' });
+      } catch (error) {
+        Log.warn('[Dashboard] could not close the link of a Form that a dashboard owned', { viewId, error });
+      }
+    })
+  );
+}
+
+/**
  * Delete the views that a dashboard owned, once it is deleted. They are no
  * tabs, so nobody could delete them later. `widgets` are the ones it had. An
  * ordinary tab stays, and so does a view that belongs to another dashboard. A
  * view that another dashboard shows too is handed over to that one.
  *
- * The views in other databases stay. They are no tabs either, but a copy of
- * the page may show the very same ones, and dashboards of a third database
- * cannot be seen from here. `inEveryDatabase` is for a dashboard that could
- * not be copied: nothing else shows the views that were just made for it.
+ * The views in other databases stay, and only the links of Forms are closed.
+ * They are no tabs either, but a copy of the page may show the very same ones,
+ * and dashboards of a third database cannot be seen from here.
+ * `inEveryDatabase` is for a dashboard that could not be copied: nothing else
+ * shows the views that were just made for it.
  *
  * Never throws: a view that cannot be deleted stays hidden.
  */
@@ -513,6 +543,12 @@ export async function deleteDashboardOwnedViews(
   const host = getDatabaseFromDoc(deps.databaseDoc);
   const hostDatabaseId = host?.get(YjsDatabaseKey.id) ?? '';
   const otherDatabaseIds = inEveryDatabase ? widgets.map((widget) => widget.databaseId) : [];
+
+  if (!inEveryDatabase) {
+    const elsewhere = widgets.filter((widget) => widget.databaseId !== hostDatabaseId);
+
+    await closeLinksOfFormsLeftBehind(deps, dashboardViewId, elsewhere);
+  }
 
   try {
     for (const databaseId of new Set([hostDatabaseId, ...otherDatabaseIds])) {

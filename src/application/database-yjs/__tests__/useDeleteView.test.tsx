@@ -4,13 +4,16 @@ import * as Y from 'yjs';
 
 import { DatabaseContext, DatabaseContextState, useDeleteView, useUpdateDatabaseView } from '@/application/database-yjs';
 import { DASHBOARD_LAYOUT_KEY } from '@/application/database-yjs/dashboard.type';
+import { DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT } from '@/application/database-yjs/database-view-doc-ops';
 import { getOrCreateDatabaseHistoryManager, runDatabaseAction } from '@/application/database-yjs/history';
+import { patchFormShare } from '@/application/services/js-services/http/form-share-api';
 import { DatabaseViewLayout, UpdatePagePayload, View, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
 
 jest.mock('@/utils/runtime-config', () => ({
   getConfigValue: (_key: string, fallback: string) => fallback,
 }));
+jest.mock('@/application/services/js-services/http/form-share-api', () => ({ patchFormShare: jest.fn() }));
 
 function createDatabaseDoc(viewId: string): YDoc {
   const doc = new Y.Doc() as unknown as YDoc;
@@ -153,6 +156,7 @@ describe('deleting a dashboard tab', () => {
         views.set(viewId, view);
         folder.set(viewId, {
           view_id: viewId, name: viewId, parent_view_id: `${databaseId}-page`,
+          layout: DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT[layout],
           extra: { database_id: databaseId, dashboard_owner: owner, form_responses_view_id: responses },
         } as unknown as View);
       });
@@ -193,6 +197,7 @@ describe('deleting a dashboard tab', () => {
 
   beforeEach(() => {
     jest.spyOn(Log, 'warn').mockImplementation(() => undefined);
+    jest.mocked(patchFormShare).mockReset().mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -215,6 +220,8 @@ describe('deleting a dashboard tab', () => {
     expect(deletePage.mock.calls[0]).toEqual(['dashboard']);
     await waitFor(() => expect(viewsLeft()).toEqual(['table']));
     await waitFor(() => expect(pagesLeft()).toEqual(['table']));
+    // The link of the Form ends with the Form.
+    expect(patchFormShare).not.toHaveBeenCalled();
   });
 
   it('keeps its views in other databases, because the dashboard of a copied page may show them', async () => {
@@ -240,6 +247,8 @@ describe('deleting a dashboard tab', () => {
     // Nobody else becomes their owner either: they would be deleted with that dashboard.
     expect(contextValue.updatePage).not.toHaveBeenCalled();
     expect(contextValue.loadView).not.toHaveBeenCalled();
+    // The Form stays, but no longer takes answers.
+    expect(jest.mocked(patchFormShare).mock.calls).toEqual([['workspace-id', 'tasks', 'task-form', { tier: 'closed' }]]);
   });
 
   it('keeps ordinary tabs, the views of another dashboard, and a view that another dashboard shows too', async () => {

@@ -40,6 +40,7 @@ import { toPlainValue } from '@/application/database-yjs/layout-codec';
 import { db } from '@/application/db';
 import { publishDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
 import { readErrorIdentity } from '@/application/errors/error-message';
+import { patchFormShare } from '@/application/services/js-services/http/form-share-api';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import {
   CreateDatabaseViewPayload,
@@ -65,6 +66,7 @@ jest.mock('@/utils/runtime-config', () => ({
   getConfigValue: (_key: string, fallback: string) => fallback,
 }));
 jest.mock('@/application/database-yjs/creation/create-default-view', () => ({ createDefaultDatabaseView: jest.fn() }));
+jest.mock('@/application/services/js-services/http/form-share-api', () => ({ patchFormShare: jest.fn() }));
 
 const workspaces = new WeakMap<YDoc, FakeWorkspace>();
 
@@ -1666,6 +1668,70 @@ describe('deleteDashboardOwnedViews', () => {
     expect(getView(foreignDoc, 'v:tasks').get(YjsDatabaseKey.dashboard_owner)).toBe('v:dash');
     expect(workspace.loadView).not.toHaveBeenCalled();
     expect(workspace.updatePage).not.toHaveBeenCalled();
+  });
+
+  describe('and a Form that it leaves in another database', () => {
+    const link = jest.mocked(patchFormShare);
+
+    /** `v:tasks` is a Form that the deleted dashboard showed. */
+    function setupForm({ layout = ViewLayout.Form, owner = 'v:dash' } = {}) {
+      const { workspace, hostDoc } = setupDeleted();
+
+      workspace.addFolderView({ view_id: 'v:tasks', parent_view_id: FOREIGN_CONTAINER, layout, extra: { dashboard_owner: owner, database_id: FOREIGN_DB } });
+      return { workspace, hostDoc, deps: workspace.deps(hostDoc) };
+    }
+
+    beforeEach(() => {
+      link.mockReset().mockResolvedValue(null);
+    });
+
+    it('closes its link', async () => {
+      const { workspace, deps } = setupForm();
+
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:board'), shown('v:tasks', FOREIGN_DB)]);
+
+      expect(link.mock.calls).toEqual([[deps.workspaceId, FOREIGN_DB, 'v:tasks', { tier: 'closed' }]]);
+      expect(workspace.deletePage.mock.calls).toEqual([['v:board']]);
+    });
+
+    it('goes on when the link cannot be closed', async () => {
+      const { workspace, deps } = setupForm();
+
+      link.mockRejectedValue({ code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'Refused' });
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB), shown('v:board')]);
+
+      expect(link).toHaveBeenCalledTimes(1);
+      expect(workspace.deletePage.mock.calls).toEqual([['v:board']]);
+    });
+
+    it.each([
+      ['is no Form', { layout: ViewLayout.Grid }],
+      ['belongs to another dashboard', { owner: 'v:other' }],
+    ])('asks for nothing when the view %s', async (_, page) => {
+      const { deps } = setupForm(page);
+
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB)]);
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('keeps the link open while another dashboard here shows the Form', async () => {
+      const { hostDoc, deps } = setupForm();
+
+      addDashboard(hostDoc, 'v:second', 'v:grid');
+      setDashboardRows(hostDoc, 'v:second', [{ id: 'r', height: 360, widgets: [widget('w:1', 'v:tasks', FOREIGN_DB)] }]);
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB)]);
+
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('deletes the Form of a dashboard that could not be copied, instead of closing its link', async () => {
+      const { workspace, deps } = setupForm();
+
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB)], { inEveryDatabase: true });
+
+      expect(link).not.toHaveBeenCalled();
+      expect(workspace.deletePage.mock.calls).toEqual([['v:board'], ['v:tasks']]);
+    });
   });
 
   /** The deleted dashboard showed `v:nested`, a dashboard with a view of each database. */
