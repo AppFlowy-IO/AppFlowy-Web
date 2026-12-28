@@ -370,17 +370,20 @@ describe('nested text clipboard selections (AppFlowy #9016)', () => {
     }
 
     const lines = (nodes: Node[]) =>
-      nodes.map((node) => [
-        (node as Element).type,
-        Array.from(Node.texts(node), ([leaf]) => [leaf.text, !!leaf.bold]),
-      ]);
+      nodes.map((node) => [(node as Element).type, Array.from(Node.texts(node), ([leaf]) => [leaf.text, !!leaf.bold])]);
 
     it.each([false, true])('all text of a merged cell is pasted below it as text (HTML-only=%s)', async (htmlOnly) => {
       const { editor, copied } = await paste(title, below, htmlOnly);
 
       expect(copied.getData('text/plain')).toMatch(/^Team\s+Europe/);
       expect(lines(editor.children.slice(1))).toEqual([
-        [BlockType.Paragraph, [['Below', false], ['Team', true]]],
+        [
+          BlockType.Paragraph,
+          [
+            ['Below', false],
+            ['Team', true],
+          ],
+        ],
         [BlockType.Paragraph, [['Europe', false]]],
       ]);
     });
@@ -389,7 +392,13 @@ describe('nested text clipboard selections (AppFlowy #9016)', () => {
       const { editor } = await paste(title, name);
 
       expect(lines((Node.get(editor, [0, 1, 0]) as Element).children)).toEqual([
-        [BlockType.Paragraph, [['Name', false], ['Team', true]]],
+        [
+          BlockType.Paragraph,
+          [
+            ['Name', false],
+            ['Team', true],
+          ],
+        ],
         [BlockType.Paragraph, [['Europe', false]]],
       ]);
     });

@@ -73,10 +73,7 @@ export const withInsertData = (editor: ReactEditor) => {
       const plainText = data.getData('text/plain');
       const singleURLText = getSingleURLTextFromClipboard(data);
 
-      if (
-        hasTabSeparatedCells(plainText, richFragment?.fragment) ||
-        /<(table|tr)\b/i.test(data.getData('text/html'))
-      ) {
+      if (hasTabSeparatedCells(plainText, richFragment?.fragment) || /<(table|tr)\b/i.test(data.getData('text/html'))) {
         // Delegate to insertTextData which has our TSV handler
         const handled = editor.insertTextData(data);
 
