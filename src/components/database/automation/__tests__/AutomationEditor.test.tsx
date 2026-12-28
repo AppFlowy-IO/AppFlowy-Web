@@ -568,6 +568,18 @@ test('a guest who may edit a row opens its automations at once, also on a locked
   expect(api.list.mock.calls.every((args) => args[3] === row)).toBe(true);
 });
 
+test('a draft for a row stays when its author may no longer edit the row', async () => {
+  signInGuest();
+  const ui = render(<AutomationButton rowId={row} standaloneRow />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Automations for this row' }));
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My draft' } });
+  mockContext = { readOnly: true, canWrite: false };
+  ui.rerender(<AutomationButton rowId={row} standaloneRow />);
+  expect(screen.getByDisplayValue('My draft')).toBeTruthy();
+});
+
 test.each(['Escape', 'Close'])(
   'the entries of a row menu never move, and %s closes the menu together with the dialog',
   async (way) => {
@@ -594,6 +606,7 @@ test.each(['Escape', 'Close'])(
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByRole('menu')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(document.body.style.pointerEvents).toBe('');
   }
 );
 
