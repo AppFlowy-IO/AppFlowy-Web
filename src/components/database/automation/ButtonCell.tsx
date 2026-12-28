@@ -74,7 +74,15 @@ export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: 
     field.get(YjsDatabaseKey.name) ||
     t('databaseAutomation.run');
 
-  if (!openDialog || !target || waiting || context?.dataSource?.type === 'history' || (context && isLocalDraft(context)))
+  if (
+    !openDialog ||
+    !target ||
+    waiting ||
+    // Not `readOnly`: a click also works on a locked page and on a phone.
+    context?.canWrite === false ||
+    context?.dataSource?.type === 'history' ||
+    (context && isLocalDraft(context))
+  )
     return <span className='truncate'>{label}</span>;
 
   return (

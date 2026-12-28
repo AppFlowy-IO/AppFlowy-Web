@@ -230,6 +230,22 @@ test.each([
   expect(navigateToRow).not.toHaveBeenCalled();
 });
 
+test('a reader sees only the label of a Button, and on a locked page the Button works', async () => {
+  const database = createDatabase();
+  const page = (canWrite: boolean) => (
+    <Page {...database} readOnly canWrite={canWrite}>
+      {cell}
+    </Page>
+  );
+  const { rerender } = render(page(false));
+
+  expect(screen.getByText('Approve')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  rerender(page(true));
+  await run();
+  expect(ruleApi.invokeButton).toHaveBeenCalledTimes(1);
+});
+
 test('the second click of a double click on a Button does not close its dialog', async () => {
   jest.useFakeTimers({ now }); // The clock moves only by hand.
   render(<Page {...createDatabase()}>{cell}</Page>);
