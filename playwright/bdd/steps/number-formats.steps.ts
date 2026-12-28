@@ -138,8 +138,15 @@ Then('the number cell of row {int} reads these texts', async ({ page }, row: num
   }
 });
 
+async function addNumberFilter(page: Page) {
+  // The property is named after its format, until a person names it.
+  const header = page.getByTestId(`grid-field-header-${numberFieldId(page)}`).last();
+
+  await addFilterByFieldName(page, (await header.innerText()).trim());
+}
+
 When('I filter the numbers for {string}', async ({ page }, text: string) => {
-  await addFilterByFieldName(page, 'Number');
+  await addNumberFilter(page);
   await enterFilterText(page, text);
 });
 
@@ -151,7 +158,7 @@ async function typeInFilter(value: Locator, text: string) {
 }
 
 When('I type {string} in a new number filter', async ({ page }, text: string) => {
-  await addFilterByFieldName(page, 'Number');
+  await addNumberFilter(page);
   await typeInFilter(DatabaseFilterSelectors.filterInput(page), text);
 });
 
@@ -166,4 +173,9 @@ Then('{string} is the only number in the grid, also after a reload', async ({ pa
   await expect(numbers).toHaveText([text]);
   await page.reload();
   await expect(numbers).toHaveText([text], { timeout: 30_000 });
+});
+
+Then('the number filter holds {string}', async ({ page }, text: string) => {
+  await DatabaseFilterSelectors.filterCondition(page).click();
+  await expect(DatabaseFilterSelectors.filterInput(page)).toHaveValue(text);
 });

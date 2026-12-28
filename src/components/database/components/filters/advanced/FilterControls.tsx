@@ -15,6 +15,7 @@ import {
 import { NumberFilter, NumberFilterCondition } from '@/application/database-yjs/fields/number/number.type';
 import { PersonFilter, PersonFilterCondition } from '@/application/database-yjs/fields/person/person.type';
 import { RelationFilterCondition } from '@/application/database-yjs/fields/relation/relation.type';
+import { isRollupPercentCalculation } from '@/application/database-yjs/fields/rollup/visualization';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import {
   SelectOptionFilter,
@@ -482,14 +483,16 @@ function RelationValueInput({ filter, disabled }: { filter: Filter; disabled?: b
 function NumberValueInput({ filter, disabled }: { filter: NumberFilter; disabled?: boolean }) {
   const { t } = useTranslation();
   const updateFilter = useFilterValueUpdater();
-  const input = useNumberFilterDraft(
-    useDebouncedFilterInput({
-      content: filter.content || '',
-      filterId: filter.id,
-      fieldId: filter.fieldId,
-      updateFilter,
-    })
-  );
+  const text = useDebouncedFilterInput({
+    content: filter.content || '',
+    filterId: filter.id,
+    fieldId: filter.fieldId,
+    updateFilter,
+  });
+  const input = useNumberFilterDraft({
+    ...text,
+    percentAsFraction: !isRollupPercentCalculation(filter.rollupMetadata?.rollup_calculation_type),
+  });
 
   // Don't show input for isEmpty/isNotEmpty conditions
   const showInput = useMemo(() => {

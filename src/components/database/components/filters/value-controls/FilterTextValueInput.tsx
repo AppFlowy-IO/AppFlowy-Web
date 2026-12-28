@@ -12,6 +12,8 @@ export interface FilterTextValueInputProps {
   content: string;
   /** A number filter: a text is read like in a Number cell, and other edits are rejected. */
   numeric?: boolean;
+  /** 50% is 0.5, as in a Percent property. Otherwise a number filter rejects the sign. */
+  percentAsFraction?: boolean;
   /** The debounced value; also flushed when the input unmounts. */
   onChange: (content: string) => void;
   /** How long the input waits after the last key; a saved filter's 500 ms by default. */
@@ -31,6 +33,7 @@ export function FilterTextValueInput({
   fieldId,
   content,
   numeric = false,
+  percentAsFraction,
   onChange,
   debounceMs,
   disabled,
@@ -46,7 +49,7 @@ export function FilterTextValueInput({
     [onChange]
   );
   const text = useDebouncedFilterInput({ content, filterId, fieldId, updateFilter, debounceMs });
-  const number = useNumberFilterDraft(text);
+  const number = useNumberFilterDraft({ ...text, percentAsFraction });
   const input = numeric
     ? number
     : { value: text.value, onChange: (event: ChangeEvent<HTMLInputElement>) => text.updateValue(event.target.value) };

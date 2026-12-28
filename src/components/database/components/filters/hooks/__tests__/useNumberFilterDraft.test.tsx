@@ -1,21 +1,23 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 
+import { loadParityFixture } from '@/application/database-yjs/__tests__/dashboard-parity-helpers';
+
 import { useNumberFilterDraft } from '../useNumberFilterDraft';
 
 let number: string;
 let setNumber: (value: string) => void;
 
-function Harness({ content }: { content: string }) {
+function Harness({ content, percentAsFraction }: { content: string; percentAsFraction: boolean }) {
   const [value, updateValue] = useState(content);
 
   number = value;
   setNumber = updateValue;
-  return <input {...useNumberFilterDraft({ value, updateValue })} />;
+  return <input {...useNumberFilterDraft({ value, updateValue, percentAsFraction })} />;
 }
 
-function renderInput(content = ''): HTMLInputElement {
-  render(<Harness content={content} />);
+function renderInput(content = '', percentAsFraction = true): HTMLInputElement {
+  render(<Harness content={content} percentAsFraction={percentAsFraction} />);
   return screen.getByRole('textbox');
 }
 
@@ -36,8 +38,8 @@ describe('useNumberFilterDraft', () => {
     ['-.5', '-.5', '-.5'],
     ['-', '-', ''],
     ['5 kg', '5 ', '5'],
-    // Filters do not all count percents in the same unit, so they take no sign.
-    ['50%', '50', '50'],
+    ['50%', '50%', '0.5'],
+    ['%', '', ''],
     ['abc', '', ''],
   ])('reads %p while it is typed', (typed, shown, expected) => {
     const input = renderInput();
@@ -48,13 +50,33 @@ describe('useNumberFilterDraft', () => {
     expect(input.value).toBe(expected);
   });
 
+  it('saves the numbers of the shared file', () => {
+    const { filtered } = loadParityFixture<{ filtered: { typed: Record<string, string> } }>('number-formats.json');
+    const input = renderInput();
+
+    for (const [typed, saved] of Object.entries(filtered.typed)) {
+      change(input, '');
+      [...typed].forEach((key) => change(input, input.value + key));
+      expect([typed, input.value, number]).toEqual([typed, typed, saved]);
+    }
+  });
+
+  // "Percent checked" and the like count to 100.
+  it('takes no percent sign if it would not mean a fraction', () => {
+    const input = renderInput('', false);
+
+    [...'50%'].forEach((key) => change(input, input.value + key));
+    expect([input.value, number]).toEqual(['50', '50']);
+  });
+
   it.each([
     ['$2,500.00', '2500'],
     ['NOK\u00a02,500.00', '2500'],
     ['(5)', '-5'],
     ['５', '5'],
     ['12 pieces', '7'],
-    ['50%', '7'],
+    ['12,5 %', '0.125'],
+    ['50% off', '7'],
     ['', ''],
   ])('reads %p when it is pasted', (pasted, expected) => {
     change(renderInput('7'), pasted);

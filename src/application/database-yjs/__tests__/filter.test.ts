@@ -26,6 +26,7 @@ import {
   ChecklistFilterCondition,
   DateFilterCondition,
   NumberFilterCondition,
+  NumberFormat,
   PersonFilterCondition,
   RelationFilterCondition,
   SelectOptionFilterCondition,
@@ -46,11 +47,12 @@ import {
   YjsEditorKey,
 } from '@/application/types';
 
-import { loadParityFixture } from './dashboard-parity-helpers';
+import { loadParityFixture, parseParityNumberFilter } from './dashboard-parity-helpers';
 import {
   createCell,
   createDesktopFilterGridFixture,
   createField,
+  createFieldWithTypeOption,
   createRelationRollupFixtureFromV069,
   createRowDoc,
   loadV069DatabaseFixture,
@@ -658,6 +660,33 @@ describe('advanced filter tests', () => {
     const result = filterBy(rows, filters, fields, rowMetas).map((row) => row.id);
 
     expect(result).toEqual(['row-a', 'row-b', 'row-c']);
+  });
+});
+
+describe('number filters (dashboard-parity/number-formats.json)', () => {
+  const { shown, filtered } = loadParityFixture<{
+    shown: Record<string, unknown>;
+    filtered: { numbers: string[]; kept: Record<string, string[]> };
+  }>('number-formats.json');
+  const rows: Row[] = filtered.numbers.map((id) => ({ id, height: 0 }));
+  const rowMetas: Record<RowId, YDoc> = Object.fromEntries(
+    filtered.numbers.map((number) => [
+      number,
+      createRowDoc(number, 'db-number', { number: createCell(FieldType.Number, number) }),
+    ])
+  );
+
+  // 0.5 is the 50% of a Percent field and the $0.50 of a US dollar field.
+  it.each(Object.keys(shown) as (keyof typeof NumberFormat)[])('compare the stored numbers in %s', (name) => {
+    const field = createFieldWithTypeOption('number', FieldType.Number, { format: NumberFormat[name] });
+    const fields = new Map([['number', field]]) as unknown as YDatabaseFields;
+
+    for (const [text, kept] of Object.entries(filtered.kept)) {
+      const filter = { fieldId: 'number', fieldType: FieldType.Number, ...parseParityNumberFilter(text) };
+      const visible = filterBy(rows, createFilters([filter]), fields, rowMetas).map(({ id }) => id);
+
+      expect([text, visible]).toEqual([text, kept]);
+    }
   });
 });
 

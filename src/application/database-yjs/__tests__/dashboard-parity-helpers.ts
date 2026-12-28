@@ -9,6 +9,8 @@ import { join, relative, sep } from 'path';
 
 import * as Y from 'yjs';
 
+import { NumberFilterCondition } from '@/application/database-yjs/fields/number/number.type';
+
 export const PARITY_DIR = join(__dirname, '..', '__fixtures__', 'dashboard-parity');
 export const MANIFEST_FILE = 'FIXTURES.sha256';
 export const MANIFEST_HEADER =
@@ -41,6 +43,22 @@ export function loadParityFixture<T = unknown>(name: string): T {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const NUMBER_CONDITIONS: Record<string, NumberFilterCondition> = {
+  '=': NumberFilterCondition.Equal,
+  '≠': NumberFilterCondition.NotEqual,
+  '>': NumberFilterCondition.GreaterThan,
+  '<': NumberFilterCondition.LessThan,
+  '≥': NumberFilterCondition.GreaterThanOrEqualTo,
+  '≤': NumberFilterCondition.LessThanOrEqualTo,
+};
+
+/** The condition and the content of a number filter that `number-formats.json` writes as `> 0.5`. */
+export function parseParityNumberFilter(text: string) {
+  const [sign, content] = text.split(' ');
+
+  return { condition: NUMBER_CONDITIONS[sign], content };
 }
 
 /** `{"$bigint": "N"}` → `BigInt(N)` (a native client's integer), recursively; everything else unchanged. */
