@@ -12,6 +12,8 @@ import { formulaReadsSourceRow } from '@/application/database-yjs/fields/formula
 import { parseFormula } from '@/application/database-yjs/fields/formula/parser';
 import { findFormulaPropCalls } from '@/application/database-yjs/fields/formula/prop-calls';
 import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
+import type { PersonTypeOption } from '@/application/database-yjs/fields/person/person.type';
+import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import { hasEffectiveFilters } from '@/application/database-yjs/filter';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
@@ -97,7 +99,25 @@ export function ruleCapabilities(info?: ServerInfo) {
 
 export type Capabilities = ReturnType<typeof ruleCapabilities>;
 /** `database_id` is the database whose rows a Relation links to, as far as it is known. */
-export type RuleField = { id: string; name: string; type: FieldType; database_id?: string };
+export type RuleField = {
+  id: string;
+  name: string;
+  type: FieldType;
+  database_id?: string;
+  /** Whether a cell takes one person or linked row at most. */
+  single?: boolean;
+};
+
+/** Reads `RuleField.single` from the settings of a property as the server does. */
+export function takesOne(type?: FieldType, option?: { content?: unknown; source_limit?: unknown }) {
+  if (type === FieldType.Relation) return Number(option?.source_limit) === RelationLimit.OneOnly;
+  if (type !== FieldType.Person) return false;
+  try {
+    return (JSON.parse(String(option?.content)) as PersonTypeOption | null)?.is_single_select === true;
+  } catch {
+    return false;
+  }
+}
 
 export function valueKinds(type?: FieldType): string[] {
   switch (type) {
@@ -122,7 +142,38 @@ export function valueKinds(type?: FieldType): string[] {
   }
 }
 
-/** A shared expression's exact scalar result is checked against the live schema on the server. */
+/** The kinds that a value can have, or undefined if the form cannot tell. The server checks the exact
+ * result of a shared expression against the live schema. */
+export function resultKinds(value: PropertyValue, previous: RuleAction[], fields: RuleField[]): string[] | undefined {
+  switch (value.kind) {
+    case 'field': {
+      const field = fields.find((f) => f.id === value.field_id);
+
+      return field && valueKinds(field.type);
+    }
+
+    case 'variable': {
+      const step = previous.findIndex((a) => a.type === 'define_variable' && a.name === value.name);
+      const defined = previous[step]?.value;
+
+      return defined && resultKinds(defined, previous.slice(0, step), fields);
+    }
+
+    case 'expression':
+      return ['text', 'number', 'checkbox', 'date_time'];
+    case 'formula':
+      return [formula(value)?.operator === 'add_days' ? 'date_time' : 'number'];
+    case 'event_time':
+      return ['date_time'];
+    case 'template':
+      return ['text'];
+    case 'multi_select_delta':
+      return ['multi_select'];
+    default:
+      return [value.kind];
+  }
+}
+
 export function workflowVariableChoices(
   actions: RuleAction[],
   fields: RuleField[],
@@ -132,38 +183,10 @@ export function workflowVariableChoices(
   const outputs = new Map<string, string[]>();
   const selectConstants = selectVariableConstants(actions);
 
-  for (const { type, name, value } of actions) {
-    if (type !== 'define_variable' || !name || !value) continue;
-    let kinds: string[];
-
-    switch (value.kind) {
-      case 'field':
-        kinds = valueKinds(fields.find((f) => f.id === value.field_id)?.type);
-        break;
-      case 'variable':
-        kinds = outputs.get(value.name || '') || [];
-        break;
-      case 'expression':
-        kinds = ['text', 'number', 'checkbox', 'date_time'];
-        break;
-      case 'formula':
-        kinds = [formula(value)?.operator === 'add_days' ? 'date_time' : 'number'];
-        break;
-      case 'event_time':
-        kinds = ['date_time'];
-        break;
-      case 'template':
-        kinds = ['text'];
-        break;
-      case 'multi_select_delta':
-        kinds = ['multi_select'];
-        break;
-      default:
-        kinds = [value.kind];
-    }
-
-    outputs.set(name, kinds);
-  }
+  actions.forEach(({ type, name, value }, step) => {
+    if (type === 'define_variable' && name && value)
+      outputs.set(name, resultKinds(value, actions.slice(0, step), fields) ?? []);
+  });
 
   return [...outputs]
     .filter(
@@ -647,14 +670,9 @@ function isMailAddress(text: string) {
 function recipientKey(value: EmailRecipient) {
   if (isMemberRecipient(value) && value.type !== 'address') return JSON.stringify(value);
   const text = isMemberRecipient(value) ? value.value : value;
-  const parts: TextPart[] = typeof text === 'string' ? [{ type: 'text', value: text }] : text.parts;
 
-  if (parts.some((part) => part.type !== 'text')) return undefined;
-  return parts
-    .map((part) => (part.type === 'text' ? part.value : ''))
-    .join('')
-    .trim()
-    .toLowerCase();
+  if (typeof text !== 'string' && text.parts.some((part) => part.type !== 'text')) return undefined;
+  return fixedText(text).trim().toLowerCase();
 }
 
 const mailGroups = ['to', 'cc', 'bcc'] as const;
@@ -702,6 +720,22 @@ export function completeCondition(node: unknown, schema: YDatabaseFields): boole
 }
 
 type TargetProperty = RuleField & { options?: { id: string }[] };
+
+/** Whether a value has the type of the property that it is written to, as far as the form can tell. */
+function fitsType(value: PropertyValue, type: FieldType, previous: RuleAction[], fields: RuleField[]) {
+  const kinds = resultKinds(value, previous, fields);
+
+  return !kinds || kinds.some((kind) => valueKinds(type).includes(kind));
+}
+
+/** Whether a property takes a value: its type, the number of its entries and the database of its rows. */
+function fitsProperty(value: PropertyValue, property: RuleField, previous: RuleAction[], fields: RuleField[]) {
+  return (
+    fitsType(value, property.type, previous, fields) &&
+    !(property.single && value.operation !== 'remove' && Array.isArray(value.value) && value.value.length > 1) &&
+    sameDatabase(property.database_id, linkedDatabase(value, previous, fields))
+  );
+}
 
 /** An empty top-level selection is explicit only after confirmation. A blank clause or group
  * must never collapse a partial selection into a bulk update. With `properties`, those of the target
@@ -757,7 +791,7 @@ export function fitsTarget(
         !!property &&
         isReadable(property) &&
         literalOptionsFit(value, property.options ?? []) &&
-        sameDatabase(property.database_id, linkedDatabase(value, previous, fields))
+        fitsProperty(value, property, previous, fields)
       );
     }) &&
     (action.row?.type !== 'matching' || action.row.conditions.every((node) => completeTargetCondition(node, properties)))
@@ -773,10 +807,23 @@ export function validRuleName(name: string) {
   );
 }
 
+export const fixedText = (text: AutomationText) =>
+  typeof text === 'string' ? text : text.parts.map((p) => (p.type === 'text' ? p.value : '')).join('');
+
+/** Texts of an action for which the server has a limit of their own. */
+export type LimitedText = 'subject' | 'sender_name' | 'slack';
+
+/** Whether the server takes this much fixed text. It counts bytes, and characters in a message to Slack. */
+export function fitsLength(text: AutomationText, kind?: LimitedText) {
+  const fixed = fixedText(text);
+  const bytes = kind === 'subject' ? 256 : kind === 'sender_name' ? 128 : 8192;
+
+  return new Blob([fixed]).size <= bytes && (kind !== 'slack' || Array.from(fixed).length <= 3000);
+}
+
 /** The server's rules for the fixed text of a notification. What a row adds to it is checked when it is sent. */
 export function validMessage(message: AutomationText = '') {
-  const parts = typeof message === 'string' ? [message] : message.parts.map((p) => (p.type === 'text' ? p.value : ''));
-  const trimmed = parts.join('').trim();
+  const trimmed = fixedText(message).trim();
 
   return (
     Array.from(trimmed).length <= maxMessageLength &&
@@ -908,7 +955,15 @@ export function firstRuleIssue(
       if (v?.kind === 'formula') {
         const f = formula(v);
 
-        return !!f && arithmetic.includes(f.operator) && addsWholeDays(f) && resolved(f.left) && resolved(f.right);
+        return (
+          !!f &&
+          arithmetic.includes(f.operator) &&
+          addsWholeDays(f) &&
+          resolved(f.left) &&
+          resolved(f.right) &&
+          fitsType(f.left, f.operator === 'add_days' ? FieldType.DateTime : FieldType.Number, previous, fields) &&
+          fitsType(f.right, FieldType.Number, previous, fields)
+        );
       }
 
       return (
@@ -916,7 +971,8 @@ export function firstRuleIssue(
         validValue(v) &&
         (v.kind !== 'variable' || named(v.name)) &&
         (v.kind !== 'field' || usable(v.field_id, isReadable)) &&
-        (v.kind !== 'expression' || findFormulaPropCalls(v.expression ?? '').every(({ ref }) => usable(ref))) &&
+        (v.kind !== 'expression' ||
+          findFormulaPropCalls(v.expression ?? '').every(({ ref }) => usable(ref, hasStoredValue))) &&
         (v.kind !== 'template' || parts(v.parts))
       );
     };
@@ -931,8 +987,9 @@ export function firstRuleIssue(
     if (a.row?.type === 'trigger' && (!hasSourceRow(rule.trigger, calendarHasRow) || a.database_id !== sourceDatabase))
       return false;
     if (a.row?.type === 'matching' && a.database_id === sourceDatabase && a.row.conditions.some(outdated)) return false;
-    const text = (v?: AutomationText, rich = true) =>
+    const text = (v?: AutomationText, rich = true, kind?: LimitedText) =>
       knownText(v, rich) &&
+      fitsLength(v ?? '', kind) &&
       (typeof v === 'string'
         ? !!v.trim()
         : !!v?.parts.some((p) => p.type !== 'text' || p.value.trim()) && parts(v.parts));
@@ -981,9 +1038,9 @@ export function firstRuleIssue(
           addresses.length <= 10 &&
           addresses.every(recipient) &&
           mailGroups.every((group) => (a[group] ?? []).every((v) => recipientFits(a, group, v))) &&
-          (a.sender_name === undefined || text(a.sender_name)) &&
+          (a.sender_name === undefined || text(a.sender_name, true, 'sender_name')) &&
           (a.reply_to === undefined || (recipient(a.reply_to) && recipientFits(a, 'reply_to', a.reply_to))) &&
-          text(a.subject) &&
+          text(a.subject, true, 'subject') &&
           text(a.message)
         );
       }
@@ -994,11 +1051,11 @@ export function firstRuleIssue(
           !!a.to?.length &&
           a.to.length <= 10 &&
           a.to.every((v) => !isMemberRecipient(v) && text(v, false) && recipientFits(a, 'to', v)) &&
-          text(a.subject) &&
+          text(a.subject, true, 'subject') &&
           text(a.message)
         );
       case 'email':
-        return !!a.recipient_id && text(a.subject) && text(a.message);
+        return !!a.recipient_id && text(a.subject, true, 'subject') && text(a.message);
       case 'webhook_properties':
         return (
           !deletesRow &&
@@ -1012,7 +1069,7 @@ export function firstRuleIssue(
       case 'webhook':
         return !!a.endpoint_id && text(a.message, false);
       case 'slack':
-        return !!a.connection_id && !!a.channel_id && text(a.message, false);
+        return !!a.connection_id && !!a.channel_id && text(a.message, false, 'slack');
       case 'define_variable':
         return !!a.name && validVariableName(a.name) && !named(a.name) && resolved(a.value);
       case 'create_row':
@@ -1027,14 +1084,14 @@ export function firstRuleIssue(
           (a.type !== 'edit_row' || a.properties.length > 0)
         );
       default: {
-        const linked = fields.find((f) => f.id === a.field_id)?.database_id;
+        const property = fields.find((f) => f.id === a.field_id);
 
         return (
           !!a.value &&
           usable(a.field_id, isReadable) &&
           resolved(a.value) &&
           hasOptions(a.field_id, a.value) &&
-          sameDatabase(linked, linkedDatabase(a.value, previous, fields))
+          (!property || fitsProperty(a.value, property, previous, fields))
         );
       }
     }
@@ -1104,11 +1161,11 @@ export function validValue(v?: PropertyValue): boolean {
     case 'variable':
       return !!v.name;
     case 'template':
-      return !!v.parts?.length;
+      return !!v.parts?.length && fitsLength({ parts: v.parts });
     case 'checkbox':
       return typeof v.value === 'boolean';
     case 'text':
-      return typeof v.value === 'string';
+      return typeof v.value === 'string' && fitsLength(v.value);
     case 'multi_select':
       return Array.isArray(v.value);
     default:

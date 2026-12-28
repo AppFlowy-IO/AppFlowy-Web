@@ -50,11 +50,14 @@ const selected = (element: HTMLSelectElement) => Array.from(element.selectedOpti
 function Choice({
   label,
   value,
+  saved,
   onChange,
   children,
 }: {
   label: string;
   value: string;
+  /** Whether the value is a saved choice that is not offered any more. */
+  saved?: boolean;
   onChange: (values: string[]) => void;
   children: ReactNode;
 }) {
@@ -64,6 +67,7 @@ function Choice({
       <select
         aria-label={label}
         className={selectClass}
+        data-saved-choice={saved || undefined}
         value={value}
         onChange={(e) => onChange(selected(e.currentTarget))}
       >
@@ -479,12 +483,14 @@ function PropertyFields({
   const choices = fields.filter(
     (f) => valueKinds(f.type).length && (extended || ![FieldType.Person, FieldType.Relation].includes(f.type))
   );
+  const saved = !!action.field_id && !choices.some((f) => f.id === action.field_id);
 
   return (
     <>
       <Choice
         label={t('databaseAutomation.property')}
         value={action.field_id || ''}
+        saved={saved}
         onChange={([id]) => {
           const kind = valueKinds(fields.find((f) => f.id === id)?.type)[0];
 
@@ -492,9 +498,7 @@ function PropertyFields({
         }}
       >
         <option value=''>{t('databaseAutomation.chooseProperty')}</option>
-        {action.field_id && !choices.some((f) => f.id === action.field_id) && (
-          <option value={action.field_id}>{t('databaseAutomation.savedChoice')}</option>
-        )}
+        {saved && <option value={action.field_id}>{t('databaseAutomation.savedChoice')}</option>}
         {choices.map((f) => (
           <option key={f.id} value={f.id}>
             {f.name}
@@ -503,11 +507,14 @@ function PropertyFields({
       </Choice>
       {field && current && (
         <SourceValue
+          key={field.id}
           fields={fields}
           previous={previous}
           literals={kinds}
           options={options}
+          name={field.name}
           linked={field.database_id}
+          single={field.single}
           format={stored && parseNumberTypeOptions(stored).format}
           value={current}
           change={set}

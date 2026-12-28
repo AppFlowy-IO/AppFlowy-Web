@@ -62,6 +62,7 @@ import {
   ruleChanges,
   RuleField,
   firstRuleIssue,
+  takesOne,
   validRuleName,
 } from './model';
 import { BulkTargets, PendingRuleFields } from './pending-rule-fields';
@@ -712,9 +713,14 @@ export function RuleForm({
   const fields = useMemo(
     () =>
       listed.map((field) => {
-        const relation = field.type === FieldType.Relation && sourceFields?.get(field.id);
+        const stored = [FieldType.Person, FieldType.Relation].includes(field.type) && sourceFields?.get(field.id);
 
-        return relation ? { ...field, database_id: parseRelationTypeOption(relation).database_id } : field;
+        if (!stored) return field;
+        return {
+          ...field,
+          single: takesOne(field.type, getTypeOptions(stored)?.toJSON()),
+          ...(field.type === FieldType.Relation && { database_id: parseRelationTypeOption(stored).database_id }),
+        };
       }),
     [listed, sourceFields]
   );
@@ -1260,10 +1266,13 @@ export function RuleForm({
                     : form?.querySelectorAll('section')[issue === 'conditions' ? 1 : 0];
 
                 const find = (selector: string) => panel?.querySelector<HTMLElement>(selector);
+                // What is marked comes first: a saved choice can be all right, and an empty list optional.
                 const control =
                   (issue === pendingIndex && find('[data-unfinished]')) ||
+                  find('[aria-invalid=true]') ||
+                  find('select[data-saved-choice]') ||
                   find(
-                    '[aria-invalid=true], :invalid:not(fieldset), select:has(option:checked[value=""]), select[data-saved-choice], input[required]:placeholder-shown'
+                    ':invalid:not(fieldset), select:has(option:checked[value=""]), input[required]:placeholder-shown'
                   ) ||
                   find('select, input, textarea');
 

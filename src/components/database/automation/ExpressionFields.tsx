@@ -7,9 +7,8 @@ import { findFormulaPropCalls } from '@/application/database-yjs/fields/formula/
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { RichActionContext } from './RichActionText';
+import { hasStoredValue, type RuleField } from './model';
 import { Select } from './Select';
-
-import type { RuleField } from './model';
 
 const readable = new Set([FieldType.RichText, FieldType.Number, FieldType.Checkbox, FieldType.DateTime]);
 
@@ -26,8 +25,12 @@ export function ExpressionFields({
   const input = useRef<HTMLTextAreaElement>(null);
   const { related, deleted } = useContext(RichActionContext);
   const schema = useDatabaseFields();
-  // The property or the row was deleted. A row that is only not known yet can still come from the schedule.
-  const missing = findFormulaPropCalls(source).some(({ ref }) => deleted || (schema && !schema.get(ref)));
+  // The property or the row was deleted, or the property is only computed now. A row that is only not known yet can
+  // still come from the schedule.
+  const unreadable = findFormulaPropCalls(source).some(
+    ({ ref }) =>
+      deleted || (schema && !schema.get(ref)) || fields.some((field) => field.id === ref && !hasStoredValue(field))
+  );
   const properties = fields.filter(
     (field) =>
       readable.has(field.type) ||
@@ -44,8 +47,8 @@ export function ExpressionFields({
           minRows={2}
           maxRows={6}
           spellCheck={false}
-          aria-invalid={missing}
-          variant={missing ? 'destructive' : 'default'}
+          aria-invalid={unreadable}
+          variant={unreadable ? 'destructive' : 'default'}
           value={source}
           onChange={(event) => change(event.target.value)}
         />

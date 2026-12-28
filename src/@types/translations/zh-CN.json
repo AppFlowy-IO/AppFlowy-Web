@@ -251,6 +251,7 @@
     "property": "属性",
     "chooseProperty": "选择属性",
     "chooseOption": "选择选项",
+    "takesOne": "此属性只能包含一项。请移除其他项。",
     "propertyTypeChanged": "“{{name}}”的类型已更改。请重新选择。",
     "unfinishedCondition": "请填写完整或移除此条件。",
     "option": "选项",
@@ -3327,7 +3328,8 @@
   "userError": {
     "CONTENT_UNAVAILABLE": "无法找到该内容。",
     "SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。",
-    "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。"
+    "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。",
+    "TEXT_TOO_LONG": "文本过长，请缩短它。"
   },
   "presentation": {
     "present": "演示",

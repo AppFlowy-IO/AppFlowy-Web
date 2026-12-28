@@ -134,6 +134,7 @@ export function MemberEmailFields({
         (reply_to) => change({ ...action, reply_to })
       )}
       <TextFields
+        kind='sender_name'
         label={t('databaseAutomation.sender_name')}
         value={action.sender_name}
         {...{ fields, previous }}

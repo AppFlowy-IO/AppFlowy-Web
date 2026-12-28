@@ -251,6 +251,7 @@
     "property": "屬性",
     "chooseProperty": "選擇屬性",
     "chooseOption": "選擇選項",
+    "takesOne": "此屬性只能包含一項。請移除其他項目。",
     "propertyTypeChanged": "「{{name}}」的類型已變更。請重新選擇。",
     "unfinishedCondition": "請填寫完整或移除此條件。",
     "option": "選項",
@@ -2892,7 +2893,8 @@
   "userError": {
     "CONTENT_UNAVAILABLE": "無法找到該內容。",
     "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。",
-    "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。"
+    "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。",
+    "TEXT_TOO_LONG": "文字過長，請縮短它。"
   },
   "presentation": {
     "present": "簡報",

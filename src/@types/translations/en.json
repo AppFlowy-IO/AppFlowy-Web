@@ -251,6 +251,7 @@
     "property": "Property",
     "chooseProperty": "Choose a property",
     "chooseOption": "Choose an option",
+    "takesOne": "This property takes only one entry. Remove the others.",
     "propertyTypeChanged": "The type of “{{name}}” has changed. Choose again.",
     "unfinishedCondition": "Complete or remove this condition.",
     "option": "Option",

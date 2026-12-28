@@ -251,6 +251,7 @@
     "property": "プロパティ",
     "chooseProperty": "プロパティを選択",
     "chooseOption": "オプションを選択",
+    "takesOne": "このプロパティに設定できるのは 1 件だけです。ほかを外してください。",
     "propertyTypeChanged": "「{{name}}」の種類が変更されました。もう一度選択してください。",
     "unfinishedCondition": "この条件の設定を完了するか、条件を削除してください。",
     "option": "オプション",

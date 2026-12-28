@@ -251,6 +251,7 @@
     "property": "Propriété",
     "chooseProperty": "Choisir une propriété",
     "chooseOption": "Choisir une option",
+    "takesOne": "Cette propriété n’accepte qu’une seule entrée. Retirez les autres.",
     "propertyTypeChanged": "Le type de « {{name}} » a changé. Refaites votre choix.",
     "unfinishedCondition": "Complétez ou retirez cette condition.",
     "option": "Option",
@@ -3824,6 +3825,9 @@
   },
   "presentationErrors": {
     "general": "Une erreur s'est produite. Actualisez la page et réessayez."
+  },
+  "userError": {
+    "TEXT_TOO_LONG": "Ce texte est trop long. Raccourcissez-le."
   },
   "databaseSearch": {
     "clearSearch": "Effacer la recherche",

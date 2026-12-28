@@ -24,7 +24,7 @@ import { Dialog, DialogTitle } from '@/components/ui/dialog';
 
 import { AutomationDialogContent } from '../AutomationDialogContent';
 import { RuleForm } from '../AutomationEditor';
-import { actionTypes, copyViewFilters, firstRuleIssue, ruleCapabilities, triggerTypes } from '../model';
+import { actionTypes, copyViewFilters, firstRuleIssue, ruleCapabilities, takesOne, triggerTypes } from '../model';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -47,7 +47,13 @@ jest.mock('@/application/services/js-services/http/integration-api', () => ({
   listConnections: jest.fn(async () => [{ id: 'account', provider: 'gmail', status: 'active' }]),
 }));
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => {
-  const people = { users: [], fetchUsers: async () => undefined };
+  const people = {
+    users: [
+      { person_id: 'a1313732-df09-445c-b6d1-21fff973252b', name: 'Avery' },
+      { person_id: 'b2119c1c-c9e1-4bcd-b54c-b31ba43ee9de', name: 'Morgan' },
+    ],
+    fetchUsers: async () => undefined,
+  };
 
   return { useMentionableUsers: () => people };
 });
@@ -77,10 +83,12 @@ const properties: Record<string, { type: FieldType; option?: Record<string, unkn
   status: { type: FieldType.SingleSelect, option: options },
   labels: { type: FieldType.MultiSelect, option: options },
   assignee: { type: FieldType.Person },
+  reviewer: { type: FieldType.Person, option: { content: JSON.stringify({ is_single_select: true }) } },
+  parent: { type: FieldType.Relation, option: { database_id: 'parents', source_limit: 1 } },
   subtasks: { type: FieldType.Relation, option: { database_id: 'tasks' } },
   blockers: { type: FieldType.Relation, option: { database_id: 'tasks' } },
   customer: { type: FieldType.Relation, option: { database_id: 'clients' } },
-  legacy: { type: FieldType.Relation },
+  legacy: { type: FieldType.Relation, option: { source_limit: 1 } },
   created: { type: FieldType.CreatedTime },
   edited: { type: FieldType.LastEditedTime },
   author: { type: FieldType.CreatedBy },
@@ -174,11 +182,13 @@ const offers = (list: HTMLSelectElement) =>
 const chosen = (key: string) => Array.from(label(key).selectedOptions, (option) => option.value);
 const toggle = (key: string, value: string) => fireEvent.click(label(key).querySelector(`option[value=${value}]`)!);
 
-/** Follows the line below the form that names the problem, and returns what has the focus then. */
+/** The label of a place, or the sentence if that has the focus itself. */
+const named = (place: Element | null) => place?.getAttribute('aria-label') ?? place?.textContent;
 /** The sentence that a screen reader adds to the place. */
 const explained = (place: Element | null) =>
   document.getElementById(place?.getAttribute('aria-describedby') ?? '')?.textContent;
 
+/** Follows the line below the form that names the problem, and returns what has the focus then. */
 async function follow(line: string) {
   expect(button('save').disabled).toBe(true);
   fireEvent.click(button(line));
@@ -319,8 +329,20 @@ const clients = [
     type_option: { content: { options: [{ id: 'won', name: 'Won' }] } },
   },
   { id: 'projects', name: 'Projects', field_type_id: FieldType.Relation, type_option: { database_id: 'projects' } },
+  {
+    id: 'main',
+    name: 'Main project',
+    field_type_id: FieldType.Relation,
+    type_option: { database_id: 'projects', source_limit: 1 },
+  },
+  {
+    id: 'owner',
+    name: 'Owner',
+    field_type_id: FieldType.Person,
+    type_option: { content: JSON.stringify({ is_single_select: true }) },
+  },
   { id: 'score', name: 'Score', field_type_id: FieldType.Formula },
-];
+] as TargetField[];
 const create = (field_id: string, value: PropertyValue = { kind: 'text', value: 'x' }): RuleAction => ({
   type: 'create_row',
   database_id: 'clients',
@@ -339,11 +361,17 @@ const editWhere = (field_id: string, ty: FieldType, content: string): RuleAction
   properties: [{ field_id: 'client', value: { kind: 'text', value: 'x' } }],
 });
 const stage = (value: string): PropertyValue => ({ kind: 'single_select', value });
+const [avery, morgan] = ['a1313732-df09-445c-b6d1-21fff973252b', 'b2119c1c-c9e1-4bcd-b54c-b31ba43ee9de'];
+const people = (...value: string[]): PropertyValue => ({ kind: 'person', value });
+const rows = (...value: string[]): PropertyValue => ({ kind: 'relation', value });
 
 test.each<[string, RuleAction, RuleAction, string]>([
   ['property', create('client'), create('gone'), 'property'],
   ['value in a property', create('client'), create('score'), 'property'],
   ['option', create('stage', stage('won')), create('stage', stage('gone')), 'option'],
+  ['type', create('client'), create('client', { kind: 'number', value: 1 }), 'source'],
+  ['place for two people', create('owner', people(avery)), create('owner', people(avery, morgan)), 'takesOne'],
+  ['place for two rows', create('main', rows(avery)), create('main', rows(avery, morgan)), 'takesOne'],
   [
     'link',
     create('projects', { kind: 'field', field_id: 'legacy' }),
@@ -376,7 +404,7 @@ test.each<[string, RuleAction, RuleAction, string]>([
     await act(async () => answer(clients));
     const focus = await follow('checkAction 2');
 
-    if (place) expect(focus).toBe(label(place));
+    if (place) expect(named(focus)).toBe(text(place));
     unmount();
     await form({ actions: [rule.actions[0], valid] });
     choose(label('timezone'), 'Europe/Paris');
@@ -741,8 +769,8 @@ test.each<[string, RuleAction, string, string]>([
   expect(await follow('checkAction 1')).toBe(screen.getAllByRole(role, { name: text(name) }).pop());
 });
 
-test('the line below the form leads to the formula that names a deleted property', async () => {
-  await form({ actions: [formula('prop("gone") + 1')] });
+test.each(['gone', 'score', 'total'])('the line below the form leads to a formula that cannot read %s', async (id) => {
+  await form({ actions: [formula(`prop("${id}") + 1`)] });
   choose(label('timezone'), 'Europe/Paris');
   const source = screen.getByRole('textbox', { name: text('kinds.expression') });
 
@@ -779,6 +807,314 @@ test('the numbers of any other calculation may have decimals', async () => {
   await form({ actions: [calculated('multiply', number(0.5), number(1.5))] });
   expect(screen.getAllByLabelText<HTMLInputElement>(text('value')).map((field) => field.value)).toEqual(['0.5', '1.5']);
   expect(document.querySelector('[aria-invalid=true]')).toBeNull();
+});
+
+const values: Record<string, PropertyValue[]> = {
+  title: [
+    { kind: 'text', value: 'x' },
+    { kind: 'template', parts: [{ type: 'field', field_id: 'title' }] },
+  ],
+  points: [number(1), calculated('add', number(1), field('points')).value!],
+  done: [{ kind: 'checkbox', value: true }],
+  due: [
+    { kind: 'event_time' },
+    { kind: 'date_time', value: '2026-12-28T00:00:00Z' },
+    calculated('add_days', field('due'), number(1)).value!,
+  ],
+  status: [{ kind: 'single_select', value: 'open' }],
+  labels: [{ kind: 'multi_select', value: ['open'] }],
+  assignee: [people(avery)],
+  subtasks: [rows(avery)],
+};
+
+test('a property takes only values of its own type, and those from elsewhere, too', () => {
+  const written = formula('prop("points")').value!;
+
+  for (const id of Object.keys(values)) {
+    for (const [source, own] of Object.entries(values)) {
+      for (const value of [...own, field(source)]) {
+        const fits = id === source;
+        const direct = issue({ actions: [set(id, value)] });
+        const later = issue({
+          actions: [
+            define('first', value),
+            define('second', { kind: 'variable', name: 'first' }),
+            set(id, { kind: 'variable', name: 'second' }),
+          ],
+        });
+
+        expect([id, value, direct, later]).toEqual([id, value, ...(fits ? [undefined, undefined] : [0, 2])]);
+      }
+    }
+
+    // Only the server knows what a formula gives, but never an option, a person or a row.
+    const possible = ['title', 'points', 'done', 'due'].includes(id);
+
+    expect([id, issue({ actions: [set(id, written)] })]).toEqual([id, possible ? undefined : 0]);
+  }
+});
+
+test('a calculation takes only a date and numbers', () => {
+  const [one, due] = [number(1), field('due')];
+
+  for (const wrong of [
+    calculated('add', field('title'), one),
+    calculated('add', one, due),
+    calculated('add', due, one),
+    calculated('add_days', field('points'), one),
+    calculated('add_days', due, field('title')),
+    calculated('subtract', calculated('add_days', due, one).value!, one),
+  ]) {
+    expect([wrong, issue({ actions: [wrong] })]).toEqual([wrong, 0]);
+  }
+
+  expect(issue({ actions: [calculated('add_days', due, calculated('add', one, field('points')).value!)] })).toBe(
+    undefined
+  );
+});
+
+test.each<[string, string, string, RuleAction[]]>([
+  ['another type', 'source', 'propertyTypeChanged', [set('points', { kind: 'text', value: 'x' })]],
+  [
+    'another type of calculation',
+    'source',
+    'propertyTypeChanged',
+    [set('due', calculated('add', number(1), number(1)).value!)],
+  ],
+  ['a property of another type', 'value', 'reasons.target_value_invalid', [set('title', field('points'))]],
+  [
+    'the only variable, of another type',
+    'source',
+    'reasons.target_value_invalid',
+    [define('n', number(1)), set('title', { kind: 'variable', name: 'n' })],
+  ],
+  [
+    'one of two variables, of another type',
+    'value',
+    'reasons.target_value_invalid',
+    [define('n', number(1)), define('t', { kind: 'text', value: 'x' }), set('title', { kind: 'variable', name: 'n' })],
+  ],
+  [
+    'a part of a calculation',
+    'value',
+    'reasons.definition_invalid',
+    [set('points', calculated('add', field('title'), number(1)).value!)],
+  ],
+  ['another type in another database', 'source', 'propertyTypeChanged', [create('client', number(1))]],
+  ['a property that is only computed now', 'property', '', [set('score', number(1))]],
+  ['a deleted property', 'property', '', [set('gone', number(1))]],
+])('the line below the form leads to a value that does not fit any more (%s)', async (_, place, sentence, actions) => {
+  api.fields.mockResolvedValue(clients);
+  await form({ actions });
+  choose(label('timezone'), 'Europe/Paris');
+  const focus = await follow(`checkAction ${actions.length}`);
+
+  expect([named(focus), explained(focus)]).toEqual([text(place), sentence ? text(sentence) : undefined]);
+  if (place === 'property')
+    expect((focus as HTMLSelectElement).selectedOptions[0].textContent).toBe(text('savedChoice'));
+});
+
+test('no such sentence stands at what fits, is gone or has another reason', async () => {
+  const wrong = { kind: 'text', value: 'x' };
+
+  api.fields.mockResolvedValue(clients);
+  api.getSchedule.mockResolvedValue({ revision: 1 } as ScheduleState);
+  for (const changes of [
+    { actions: [define('n', number(1)), set('points', { kind: 'variable', name: 'n' }), set('title', field('title'))] },
+    { actions: [set('reviewer', people(avery)), set('parent', rows(avery))] },
+    { actions: [set('title', field('gone')), set('title', { kind: 'variable', name: 'gone' })] },
+    // Nothing gives these a property.
+    { actions: [define('n', field('score')), calculated('add', wrong, wrong)] },
+    // Without a row, no property has a value.
+    { trigger: { type: 'scheduled' }, actions: [create('client', field('points')), set('title', field('points'))] },
+  ] as Partial<DatabaseRule>[]) {
+    const { unmount } = await form(changes);
+
+    const sentence = screen.queryByText(/target_value_invalid|definition_invalid|propertyTypeChanged|takesOne/);
+
+    expect([changes, sentence?.textContent]).toEqual([changes, undefined]);
+    unmount();
+  }
+});
+
+test('such a value can be replaced', async () => {
+  await form({ actions: [set('points', { kind: 'text', value: 'x' })] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(label('source').selectedOptions[0].textContent).toBe(text('savedChoice'));
+  choose(label('source'), 'number');
+  expect(explained(label('source'))).toBeUndefined();
+  choose(label('value'), '5');
+  expect(button('save').disabled).toBe(false);
+});
+
+test('the focus stays where such a value was replaced, also if its property offers a single kind', async () => {
+  api.fields.mockResolvedValue(clients);
+  await form({ trigger: { type: 'row_deleted' }, actions: [create('projects', people(avery))] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(await follow('checkAction 1')).toBe(label('source'));
+  expect(offers(label('source'))).toEqual(['relation']);
+  choose(label('source'), 'relation');
+  expect(document.activeElement).toBe(label('source'));
+  expect(button('save').disabled).toBe(false);
+  // A property that is chosen afterwards needs no list for its single kind.
+  choose(label('property'), 'main');
+  expect(screen.queryByLabelText(text('source'))).toBeNull();
+});
+
+test('a value that adds options has a source, and a property of another database must fit, too', async () => {
+  const { unmount } = await form({
+    actions: [set('labels', { kind: 'multi_select_delta', operation: 'add', value: ['open'] })],
+  });
+
+  expect(label('source').selectedOptions[0].textContent).toBe(text('kinds.multi_select'));
+  unmount();
+  api.fields.mockResolvedValue(clients);
+  await form({ actions: [define('n', number(1)), create('client', { kind: 'variable', name: 'n' })] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(named(await follow('checkAction 2'))).toBe(text('source'));
+});
+
+test('a value from the row can be saved before the first schedule', async () => {
+  api.getSchedule.mockRejectedValue({ code: ERROR_CODE.RECORD_NOT_FOUND });
+  api.fields.mockResolvedValue(clients);
+  await form({ trigger: { type: 'scheduled' }, actions: [create('client', field('title'))] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(button('save').disabled).toBe(false);
+});
+
+test('a property for one person takes the last choice, and only "Remove" names several', async () => {
+  const pick = (id: string) => fireEvent.click(label('people').querySelector(`option[value="${id}"]`)!);
+
+  await form({ actions: [set('reviewer', people(avery, morgan))] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(label('operator').options[0].disabled).toBe(true);
+  // Several were chosen before the property was limited to one. Nobody is dropped without a word.
+  expect(named(await follow('checkAction 1'))).toBe(text('takesOne'));
+  choose(label('operator'), 'add');
+  expect(chosen('people')).toEqual([avery, morgan]);
+  expect(named(await follow('checkAction 1'))).toBe(text('takesOne'));
+  choose(label('operator'), 'remove');
+  expect(screen.queryByText(text('takesOne'))).toBeNull();
+  expect(button('save').disabled).toBe(false);
+  choose(label('operator'), 'replace');
+  pick(avery);
+  expect(chosen('people')).toEqual([morgan]);
+  expect(button('save').disabled).toBe(false);
+  pick(avery);
+  expect(chosen('people')).toEqual([avery]);
+  pick(morgan);
+  expect(chosen('people')).toEqual([morgan]);
+  pick(morgan);
+  expect(chosen('people')).toEqual([]);
+  choose(label('operator'), 'remove');
+  pick(avery);
+  pick(morgan);
+  expect(chosen('people')).toEqual([avery, morgan]);
+  expect(button('save').disabled).toBe(false);
+});
+
+test('a choice takes the place of somebody who left', async () => {
+  await form({ actions: [set('reviewer', people(person))] });
+  expect(screen.queryByText(person)).not.toBeNull();
+  toggle('people', avery);
+  expect(screen.queryByText(person)).toBeNull();
+  expect(button('save').disabled).toBe(false);
+});
+
+test('a property for one linked row takes one', async () => {
+  // The empty field at the end adds a row.
+  for (const [id, count] of [
+    ['parent', 1],
+    ['subtasks', 2],
+  ] as const) {
+    const { container, unmount } = await form({ actions: [set(id, rows(avery))] });
+
+    expect(container.querySelectorAll('[data-action-key] input[role=combobox]')).toHaveLength(count);
+    unmount();
+  }
+
+  // A desktop app stores the limit as a 64-bit number.
+  expect(takesOne(FieldType.Relation, { source_limit: BigInt(1) })).toBe(true);
+  for (const id of ['parent', 'legacy']) {
+    const { unmount } = await form({ actions: [set(id, rows(avery, morgan))] });
+
+    choose(label('timezone'), 'Europe/Paris');
+    expect(named(await follow('checkAction 1'))).toBe(text('takesOne'));
+    unmount();
+  }
+
+  await form({ actions: [set('legacy', rows(avery))] });
+  choose(label('rowId'), morgan);
+  fireEvent.click(button('addRelation'));
+  expect(screen.queryByText(avery)).toBeNull();
+  expect(screen.queryByText(morgan)).not.toBeNull();
+  expect(button('save').disabled).toBe(false);
+});
+
+const sent = (changes: Partial<RuleAction>) => ({
+  ...mail('addressed_email', { to: ['ann@example.com'] }),
+  ...changes,
+});
+
+// Each is one character longer than the server takes.
+test.each<[string, string, (text: string) => RuleAction]>([
+  ['value', 'é'.repeat(4097), (value) => set('title', { kind: 'text', value })],
+  ['value', 'é'.repeat(4097), (value) => set('title', { kind: 'template', parts: [{ type: 'text', value }] })],
+  ['value', 'é'.repeat(4097), (value) => create('client', { kind: 'text', value })],
+  ['outboundMessage', 'é'.repeat(4097), (message) => sent({ message })],
+  ['subject', 'é'.repeat(129), (subject) => sent({ subject })],
+  ['subject', '漢'.repeat(85) + 'éé', (subject) => sent({ subject })],
+  ['sender_name', 'é'.repeat(65), (sender_name) => sent({ sender_name })],
+  ['subject', 'é'.repeat(129), (subject) => ({ type: 'email', recipient_id: avery, subject, message: 'Hello' })],
+  [
+    'sender_name',
+    'é'.repeat(65),
+    (sender_name) => ({ ...mail('member_addressed_email', { to: [address('ann@example.com')] }), sender_name }),
+  ],
+  [
+    'outboundMessage',
+    '😀'.repeat(1000) + 'é'.repeat(2001),
+    (message) => ({ type: 'slack', connection_id: 'account', channel_id: 'channel', message }),
+  ],
+])('the form says that a text is too long for the server (%s)', async (name, long, action) => {
+  const fits = Array.from(long).slice(1).join('');
+
+  expect(issue({ actions: [action(fits)] })).toBeUndefined();
+  expect(issue({ actions: [action(long)] })).toBe(0);
+  if (name === 'subject') {
+    const plain = (subject: string) => ({ ...mail('connected_email', { to: ['ann@example.com'] }), subject });
+
+    expect([issue({ actions: [plain(fits)] }), issue({ actions: [plain(long)] })]).toEqual([undefined, 0]);
+  }
+
+  api.fields.mockResolvedValue(clients);
+  await form({ actions: [action(long)] });
+  choose(label('timezone'), 'Europe/Paris');
+  // It also leads there past an optional list that is empty, such as the reply address of a mail.
+  const place = await follow('checkAction 1');
+
+  expect(place).toBe(label(name));
+  expect(explained(place)).toBe('userError.TEXT_TOO_LONG');
+  choose(label(name), fits);
+  expect(document.querySelector('[aria-invalid=true]')).toBeNull();
+  expect(button('save').disabled).toBe(false);
+});
+
+test('a very long notification says the limit of notifications', async () => {
+  await form({ actions: [{ type: 'notify', notify_actor: true, message: 'x'.repeat(9000) }] });
+  expect(explained(label('message'))).toBe(text('invalidButtonText'));
+});
+
+test('the texts of a template count together', () => {
+  const parts = (...texts: string[]) =>
+    issue({ actions: [template(...texts.map((value): TextPart => ({ type: 'text', value })))] });
+  const value = (...texts: string[]) =>
+    issue({
+      actions: [set('title', { kind: 'template', parts: texts.map((value): TextPart => ({ type: 'text', value })) })],
+    });
+
+  expect([value('é'.repeat(4000), 'é'.repeat(96)), value('é'.repeat(4000), 'é'.repeat(97))]).toEqual([undefined, 0]);
+  expect([parts('é'.repeat(400), 'é'.repeat(100)), parts('é'.repeat(400), 'é'.repeat(101))]).toEqual([undefined, 0]);
 });
 
 const scheduled: Partial<DatabaseRule> = {

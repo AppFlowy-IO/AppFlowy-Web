@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { ExpressionFields } from './ExpressionFields';
-import { type RuleField, valueKinds } from './model';
+import { fitsLength, fixedText, type LimitedText, type RuleField, valueKinds } from './model';
 import { usePendingRuleField } from './pending-rule-fields';
 import { RichActionContext, MentionChoice, MentionName } from './RichActionText';
 import { Select } from './Select';
@@ -21,13 +21,16 @@ export function TextFields({
   allowRich = true,
   multiline = false,
   minRows = 4,
-  error,
+  kind,
+  error: reason,
   change,
 }: {
   label: string;
   allowRich?: boolean;
   multiline?: boolean;
   minRows?: number;
+  /** What the text is for, if it has a limit of its own. */
+  kind?: LimitedText;
   /** What is wrong with the fixed text. */
   error?: string;
   value?: AutomationText;
@@ -46,6 +49,7 @@ export function TextFields({
   }, []);
   const Field = multiline ? TextareaAutosize : Input;
   const errorId = useId();
+  const error = reason ?? (fitsLength(value ?? '', kind) ? undefined : t('userError.TEXT_TOO_LONG'));
   const bodyProps = {
     ...(multiline && { minRows, maxRows: 12, className: 'w-full py-2' }),
     ...(error && { 'aria-invalid': true, 'aria-describedby': errorId, variant: 'destructive' as const }),
@@ -135,7 +139,7 @@ export function TextFields({
       </div>
     );
   const parts = value.parts;
-  const text = parts.map((part) => (part.type === 'text' ? part.value : '')).join('');
+  const text = fixedText(value);
   const dynamic = parts.some((part) => part.type !== 'text');
 
   function convert() {

@@ -14,6 +14,7 @@ import { isQueryableDatabaseView } from '@/application/view-utils';
 import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { isWidgetViewInOutline } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
@@ -28,6 +29,7 @@ import { MemberEmailFields } from './MemberEmailFields';
 import {
   arithmetic,
   compatibleCreateSteps,
+  fitsLength,
   fitsTarget,
   formula,
   hasStoredValue,
@@ -36,8 +38,10 @@ import {
   maxAssignments,
   recipientFits,
   relationVariables,
+  resultKinds,
   RuleField,
   sameDatabase,
+  takesOne,
   validIdentityIds,
   validVariableName,
   valueKinds,
@@ -107,7 +111,9 @@ export function SourceValue({
   previous,
   literals,
   options = [],
+  name,
   linked,
+  single,
   format,
   whole,
   extended = true,
@@ -122,8 +128,12 @@ export function SourceValue({
   previous: RuleAction[];
   literals: string[];
   options?: Item[];
+  /** The property that the value is written to. */
+  name?: string;
   /** The database whose rows the property links to. */
   linked?: string;
+  /** Whether the property takes one person or linked row at most. */
+  single?: boolean;
   /** The format of the property that the number is written to. */
   format?: NumberFormat;
   /** Whether a typed number may have no decimals. */
@@ -133,8 +143,14 @@ export function SourceValue({
   optionContext?: { workspace: string; source: string; fields: RuleField[] };
 }) {
   const { t } = useTranslation();
+  const errorId = useId();
+  const tooLong = value.kind === 'text' && !fitsLength(String(value.value ?? ''));
   const multiSelect = value.kind === 'multi_select' || value.kind === 'multi_select_delta';
-  const sourceFields = (expressionFields ?? fields).filter(
+  const shown = multiSelect ? 'multi_select' : value.kind;
+  // The list stays after a choice in it, or the focus would be lost.
+  const [first] = useState(shown);
+  const readable = expressionFields ?? fields;
+  const sourceFields = readable.filter(
     (field) =>
       valueKinds(field.type).some((kind) => definition || literals.includes(kind)) &&
       sameDatabase(linked, field.database_id)
@@ -159,14 +175,36 @@ export function SourceValue({
     expressionFields && literals.some((kind) => ['text', 'number', 'checkbox', 'date_time'].includes(kind))
       ? [...sources, 'expression']
       : sources;
+  const elsewhere = value.kind === 'field' || value.kind === 'variable';
+  const source = value.field_id || value.name || '';
+  const offered: Item[] = value.kind === 'field' ? sourceFields : names;
+  // Not known for a property or variable that is gone. That is a saved choice, without a word.
+  const results = definition ? undefined : resultKinds(value, previous, readable);
+  const misfit = !results
+    ? undefined
+    : elsewhere
+    ? offered.some(({ id }) => id === source)
+      ? undefined
+      : // A calculation writes to no property.
+        t(`databaseAutomation.reasons.${name ? 'target_value_invalid' : 'definition_invalid'}`)
+    : name && !results.some((kind) => literals.includes(kind))
+    ? t('databaseAutomation.propertyTypeChanged', { name, ...RAW_INTERPOLATION })
+    : undefined;
+  // Another property or variable would fit, so the mark is at their list.
+  const others = elsewhere && offered.length > 0;
 
   return (
     <>
-      {kinds.length > 1 && (
+      {kinds.some((kind) => kind !== shown || kind !== first) && (
         <Select
-          label={t(extended || expressionFields ? 'databaseAutomation.source' : 'databaseAutomation.dateSource')}
+          label={t(
+            extended || expressionFields || !literals.includes('date_time')
+              ? 'databaseAutomation.source'
+              : 'databaseAutomation.dateSource'
+          )}
           allowClear={false}
-          value={multiSelect ? 'multi_select' : value.kind}
+          value={shown}
+          error={others ? undefined : misfit}
           options={kinds.map((id) => ({ id, name: t(`databaseAutomation.kinds.${id}`, { defaultValue: id }) }))}
           change={([kind]) => {
             if (kind === 'expression') change({ kind, expression: '' });
@@ -213,17 +251,25 @@ export function SourceValue({
             change(typeof v === 'string' ? { kind: 'text', value: v } : { kind: 'template', parts: v.parts })
           }
         />
-      ) : value.kind === 'field' || value.kind === 'variable' ? (
+      ) : elsewhere ? (
         <Select
           label={t('databaseAutomation.value')}
-          value={value.field_id || value.name || ''}
-          options={value.kind === 'field' ? sourceFields : names}
+          value={source}
+          options={offered}
+          error={others ? misfit : undefined}
           change={([id]) =>
             change(value.kind === 'field' ? { kind: 'field', field_id: id } : { kind: 'variable', name: id })
           }
         />
       ) : ['person', 'relation'].includes(value.kind) ? (
-        <IdentityValue key={value.kind} value={value} change={change} definition={definition} linked={linked} />
+        <IdentityValue
+          key={value.kind}
+          value={value}
+          change={change}
+          definition={definition}
+          linked={linked}
+          single={single}
+        />
       ) : definition && optionContext && (value.kind === 'single_select' || multiSelect) ? (
         <VariableSelectOptions key={value.kind} {...optionContext} value={value} change={change} />
       ) : value.kind === 'single_select' || multiSelect ? (
@@ -269,16 +315,26 @@ export function SourceValue({
       ) : value.kind === 'number' ? (
         <NumberValue value={value} format={format} whole={whole} change={change} />
       ) : value.kind === 'text' ? (
-        <label>
-          {t('databaseAutomation.value')}
-          <TextareaAutosize
-            aria-label={t('databaseAutomation.value')}
-            className='w-full py-1.5'
-            maxRows={12}
-            value={String(value.value ?? '')}
-            onChange={(e) => change({ ...value, value: e.target.value })}
-          />
-        </label>
+        <>
+          <label>
+            {t('databaseAutomation.value')}
+            <TextareaAutosize
+              aria-label={t('databaseAutomation.value')}
+              aria-invalid={tooLong}
+              aria-describedby={tooLong ? errorId : undefined}
+              variant={tooLong ? 'destructive' : 'default'}
+              className='w-full py-1.5'
+              maxRows={12}
+              value={String(value.value ?? '')}
+              onChange={(e) => change({ ...value, value: e.target.value })}
+            />
+          </label>
+          {tooLong && (
+            <p className='text-xs text-text-error' id={errorId}>
+              {t('userError.TEXT_TOO_LONG')}
+            </p>
+          )}
+        </>
       ) : (
         value.kind !== 'event_time' && (
           <label>
@@ -296,25 +352,30 @@ export function IdentityValue({
   change,
   definition,
   linked,
+  single,
 }: {
   value: PropertyValue;
   change: (v: PropertyValue) => void;
   definition: boolean;
   linked?: string;
+  single?: boolean;
 }) {
   const { t } = useTranslation();
   const { workspace } = useContext(RichActionContext);
   const { users, fetchUsers } = useMentionableUsers();
   const [entry, setEntry] = useState('');
   const ids = Array.isArray(value.value) ? value.value : [];
-  const canAdd = !!entry && validIdentityIds([...ids, entry]);
+  // Only "Remove" can name several where the property takes one.
+  const limit = single && value.operation !== 'remove' ? 1 : 128;
+  const rows = limit === 1 ? [entry] : [...ids, entry];
+  const canAdd = !!entry && validIdentityIds(rows);
   const invalidEntry = !!entry && !canAdd;
   const entryErrorId = useId();
 
   usePendingRuleField(!!entry);
   function addRelation() {
     if (!canAdd) return;
-    change({ ...value, value: [...ids, entry] });
+    change({ ...value, value: rows });
     setEntry('');
   }
 
@@ -328,6 +389,7 @@ export function IdentityValue({
       {!definition && (
         <Select
           label={t('databaseAutomation.operator')}
+          allowClear={false}
           value={value.operation || 'replace'}
           options={(['replace', 'add', 'remove'] as const).map((id) => ({
             id,
@@ -335,6 +397,11 @@ export function IdentityValue({
           }))}
           change={([op]) => change({ ...value, operation: op as PropertyValue['operation'] })}
         />
+      )}
+      {limit === 1 && ids.length > 1 && (
+        <p tabIndex={-1} aria-invalid role='alert' className='text-xs text-text-error'>
+          {t('databaseAutomation.takesOne')}
+        </p>
       )}
       {value.kind === 'person' ? (
         <>
@@ -355,12 +422,16 @@ export function IdentityValue({
             multiple
             value={ids.filter((id) => !missing.includes(id))}
             options={users.map((u) => ({ id: u.person_id, name: u.name || u.email }))}
-            change={(valueIds) => change({ ...value, value: [...missing, ...valueIds] })}
+            change={(selected) => {
+              const added = selected.filter((id) => !ids.includes(id));
+
+              change({ ...value, value: limit === 1 && added.length ? added : [...missing, ...selected] });
+            }}
           />
         </>
       ) : linked ? (
         // The empty field at the end adds a row.
-        (ids.length < 128 ? [...ids, ''] : ids).map((id, i) => (
+        (ids.length < limit ? [...ids, ''] : ids).map((id, i) => (
           <div key={i}>
             <RowPicker
               workspace={workspace}
@@ -561,6 +632,7 @@ function TargetFields({
     type: f.field_type_id as FieldType,
     options: f.type_option?.content?.options,
     database_id: f.type_option?.database_id,
+    single: takesOne(f.field_type_id, f.type_option),
   }));
   const props = action.properties || [];
   // What is typed in the block of a property stays there when a block above is removed.
@@ -701,6 +773,7 @@ function TargetFields({
             />
             {f && (
               <SourceValue
+                key={f.id}
                 extended={extended}
                 expressionFields={expressionFields}
                 fields={fields}
@@ -708,7 +781,9 @@ function TargetFields({
                 value={p.value}
                 literals={valueKinds(f.field_type_id as FieldType)}
                 options={f.type_option?.content?.options}
+                name={f.name}
                 linked={f.type_option?.database_id}
+                single={takesOne(f.field_type_id, f.type_option)}
                 format={Number(f.type_option?.format)}
                 change={(v) => write(p.field_id, v)}
               />
@@ -1035,6 +1110,7 @@ export function WorkflowFields({
             (['reply_to', 'sender_name'] as const).map((key) => (
               <TextFields
                 allowRich={key === 'sender_name'}
+                kind={key === 'sender_name' ? key : undefined}
                 key={key}
                 label={t(`databaseAutomation.${key}`)}
                 error={
@@ -1049,6 +1125,7 @@ export function WorkflowFields({
               />
             ))}
           <TextFields
+            kind='subject'
             label={t('databaseAutomation.subject')}
             value={action.subject}
             fields={fields}
@@ -1067,6 +1144,7 @@ export function WorkflowFields({
             change={([recipient_id]) => change({ ...action, recipient_id })}
           />
           <TextFields
+            kind='subject'
             label={t('databaseAutomation.subject')}
             value={action.subject}
             fields={fields}
@@ -1078,6 +1156,7 @@ export function WorkflowFields({
       <TextFields
         multiline
         allowRich={action.type.endsWith('email')}
+        kind={action.type === 'slack' ? 'slack' : undefined}
         label={t('databaseAutomation.outboundMessage')}
         value={action.message}
         fields={fields}
