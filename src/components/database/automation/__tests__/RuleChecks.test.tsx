@@ -475,6 +475,7 @@ test('a condition that the server takes without a value does not stop the save',
     ...['assignee', 'author', 'editor'].flatMap((id) => [leaf(id, 2, ''), leaf(id, 3, '')]),
     ...['subtasks', 'done', 'steps', 'files'].flatMap((id) => [leaf(id, 0, ''), leaf(id, 1, '')]),
     ...[6, 7, 14, 15, 16, 21, 28, 29].map((condition) => leaf('due', condition, '')),
+    ...['created', 'edited'].flatMap((id) => [leaf(id, 16, ''), leaf(id, 28, '')]),
     // It reads this as "is 0".
     leaf('spent', 0, ''),
   ];
@@ -492,6 +493,9 @@ test('an empty group and a condition that the server cannot check stop the save,
     leaf('score', 2, 'x'),
     leaf('total', 2, 'x'),
     leaf('gone', 2, 'x', FieldType.RichText),
+    // These have no end date.
+    leaf('created', 8, JSON.stringify({ timestamp: 1700000000 })),
+    leaf('edited', 22, ''),
     // Status was a text when the condition was made.
     leaf('status', 2, 'x', FieldType.RichText),
   ]) {

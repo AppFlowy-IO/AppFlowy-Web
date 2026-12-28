@@ -24,6 +24,7 @@ let mockFields: YDatabaseFields;
 let mockFilters: YDatabaseFilters;
 let mockField: YDatabaseField;
 let mockReadOnly = false;
+let mockFieldType = FieldType.DateTime;
 const mockUpdate = jest.fn((params: UpdateFilterParams) =>
   mockFilters.doc?.transact(() => applyFilterUpdate(mockFilters, mockFields, params))
 );
@@ -35,7 +36,7 @@ jest.mock('@/application/database-yjs/context', () => ({
 }));
 jest.mock('@/application/database-yjs/selector', () => ({
   useFieldSelector: () => ({ field: mockField }),
-  useFieldType: () => FieldType.DateTime,
+  useFieldType: () => mockFieldType,
   useFormulaResultType: () => 'date',
 }));
 jest.mock('@/application/database-yjs/dispatch/sort-filter', () => ({
@@ -253,4 +254,17 @@ it('keeps Before Today when the simple editor switches from start to end', async
   expect(node.get(K.condition)).toBe(C.DateEndsBefore);
   expect(JSON.parse(node.get(K.content))).toEqual({ relative_date: 'Today' });
   expect(screen.getByTestId('summary').textContent).toBe('grid.dateFilter.choicechipPrefix.before relativeDates.today');
+});
+
+it('offers no end date for a created time, and leads an older filter back to the start date', async () => {
+  const choice = () => screen.queryByTestId('date-filter-start-end-select');
+
+  mockFieldType = FieldType.CreatedTime;
+  const node = setup(C.DateEndsBefore);
+
+  render(<Harness advanced={false} />);
+  fireEvent.pointerDown(choice()!, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'grid.dateFilter.startDate' }));
+  expect(node.get(K.condition)).toBe(C.DateStartsBefore);
+  expect(choice()).toBeNull();
 });

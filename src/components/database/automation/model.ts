@@ -7,6 +7,7 @@ import {
   type DetachedFilter,
   isDetachedFilterCurrent,
 } from '@/application/database-yjs/dispatch/detached-filters';
+import { isEndDateCondition } from '@/application/database-yjs/fields/date/relativeDate';
 import { formulaReadsSourceRow } from '@/application/database-yjs/fields/formula/ast';
 import { parseFormula } from '@/application/database-yjs/fields/formula/parser';
 import { findFormulaPropCalls } from '@/application/database-yjs/fields/formula/prop-calls';
@@ -686,6 +687,12 @@ export function completeCondition(node: unknown, schema: YDatabaseFields): boole
       filter.children.length > 0 &&
       filter.children.every((child) => completeCondition(child, schema))
     );
+  // These have no end date, and the server refuses to compare one.
+  if (
+    (type === FieldType.CreatedTime || type === FieldType.LastEditedTime) &&
+    isEndDateCondition(Number(filter.condition))
+  )
+    return false;
   return (
     isDetachedFilterCurrent(filter, schema) &&
     hasStoredValue({ type }) &&
