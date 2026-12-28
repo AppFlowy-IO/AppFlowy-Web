@@ -10,12 +10,32 @@ import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '../simple-table.utils';
 
+/** Changes less than 200 ms apart are one undo step. Tests must not depend on how fast the machine is. */
+function joinUndoSteps(undoManager: Y.UndoManager) {
+  let lastChange = 0;
+
+  Object.defineProperty(undoManager, 'lastChange', {
+    // `stopCapturing` sets it to 0, which still ends the step.
+    get: () => (lastChange === 0 ? 0 : Date.now()),
+    set: (value: number) => {
+      lastChange = value;
+    },
+  });
+}
+
 export function setupSimpleTable(isolated = false, seed?: (doc: YDoc, tableId: string) => void) {
   const doc = withTestingYDoc('page') as YDoc;
 
   if (isolated) doc.isIsolatedDraft = true;
-  const bind = (document: Y.Doc) =>
-    withYHistory(withYjs(createEditor(), document, { readOnly: false, localOrigin: CollabOrigin.Local }));
+  const bind = (document: Y.Doc) => {
+    const bound = withYHistory(
+      withYjs(createEditor(), document, { readOnly: false, localOrigin: CollabOrigin.Local })
+    );
+
+    joinUndoSteps(bound.undoManager);
+    return bound;
+  };
+
   const editor = bind(doc);
   const id = createSimpleTable(editor, 'page', 3, 3)!;
 
