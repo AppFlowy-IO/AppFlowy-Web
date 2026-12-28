@@ -580,6 +580,51 @@ export function repeatedEvent(events: RuleTrigger[]) {
   return new Set(identities).size !== events.length;
 }
 
+/** What stands between the dots of a mail address. */
+const mailAtom = /^[^\s"(),:;<>@[\\\]]+$/;
+
+/** The server reads an address more strictly. What this refuses, the server refuses, too. */
+function isMailAddress(text: string) {
+  const at = text.lastIndexOf('@');
+  const name = text.slice(0, at);
+  const domain = text.slice(at + 1);
+  const isPlain = (part: string) => part.split('.').every((atom) => mailAtom.test(atom));
+
+  return at > 0 && domain.includes('.') && isPlain(domain) && (name.startsWith('"') || isPlain(name));
+}
+
+/** What tells a recipient from others in every row, or undefined for an address from the row. */
+function recipientKey(value: EmailRecipient) {
+  if (isMemberRecipient(value) && value.type !== 'address') return JSON.stringify(value);
+  const text = isMemberRecipient(value) ? value.value : value;
+  const parts: TextPart[] = typeof text === 'string' ? [{ type: 'text', value: text }] : text.parts;
+
+  if (parts.some((part) => part.type !== 'text')) return undefined;
+  return parts
+    .map((part) => (part.type === 'text' ? part.value : ''))
+    .join('')
+    .trim()
+    .toLowerCase();
+}
+
+const mailGroups = ['to', 'cc', 'bcc'] as const;
+
+/** Whether a mail can have this recipient: one address, and nobody who is in two of To, Cc and Bcc. */
+export function recipientFits(
+  action: RuleAction,
+  group: (typeof mailGroups)[number] | 'reply_to',
+  value: EmailRecipient
+) {
+  const key = recipientKey(value);
+
+  if (!key) return true;
+  if ((!isMemberRecipient(value) || value.type === 'address') && !isMailAddress(key)) return false;
+  return (
+    group === 'reply_to' ||
+    !mailGroups.some((other) => other !== group && action[other]?.some((v) => recipientKey(v) === key))
+  );
+}
+
 /** Whether the server accepts a condition on the row: it has its value, and a group is not empty. */
 export function completeCondition(node: unknown, schema: YDatabaseFields): boolean {
   if (!node || typeof node !== 'object') return false;
@@ -878,8 +923,9 @@ export function firstRuleIssue(
           addresses.length > 0 &&
           addresses.length <= 10 &&
           addresses.every(recipient) &&
+          mailGroups.every((group) => (a[group] ?? []).every((v) => recipientFits(a, group, v))) &&
           (a.sender_name === undefined || text(a.sender_name)) &&
-          (a.reply_to === undefined || recipient(a.reply_to)) &&
+          (a.reply_to === undefined || (recipient(a.reply_to) && recipientFits(a, 'reply_to', a.reply_to))) &&
           text(a.subject) &&
           text(a.message)
         );
@@ -890,7 +936,7 @@ export function firstRuleIssue(
           !!a.connection_id &&
           !!a.to?.length &&
           a.to.length <= 10 &&
-          a.to.every((v) => !isMemberRecipient(v) && text(v, false)) &&
+          a.to.every((v) => !isMemberRecipient(v) && text(v, false) && recipientFits(a, 'to', v)) &&
           text(a.subject) &&
           text(a.message)
         );

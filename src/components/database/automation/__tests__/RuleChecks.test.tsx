@@ -5,7 +5,9 @@ import { DatabaseContext, type DatabaseContextState, FieldType } from '@/applica
 import { databaseDoc, databaseIn } from '@/application/database-yjs/__tests__/database-documents';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import {
+  type AutomationText,
   type DatabaseRule,
+  type EmailRecipient,
   type PropertyValue,
   type RuleAction,
   ruleApi,
@@ -28,6 +30,9 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/application/services/js-services/http/automation-api', () => ({
   ...jest.requireActual('@/application/services/js-services/http/automation-api'),
   ruleApi: { patch: jest.fn(), getSchedule: jest.fn(), databases: jest.fn(), fields: jest.fn(), webhooks: jest.fn() },
+}));
+jest.mock('@/application/services/js-services/http/integration-api', () => ({
+  listConnections: jest.fn(async () => [{ id: 'account', provider: 'gmail', status: 'active' }]),
 }));
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => {
   const people = { users: [], fetchUsers: async () => undefined };
@@ -538,4 +543,115 @@ test('a filter of a view is copied with the number that the view reads', () => {
 
   // Only a number has thousands.
   expect(copied(leaf('title', 0, '2,500'))).toEqual([leaf('title', 0, '2,500')]);
+});
+
+const mail = (
+  type: string,
+  recipients: Partial<Record<'to' | 'cc' | 'bcc', EmailRecipient[]>>,
+  reply_to?: EmailRecipient
+) => ({ type, connection_id: 'account', ...recipients, reply_to, subject: 'News', message: 'Hello' } as RuleAction);
+const address = (value: AutomationText): EmailRecipient => ({ type: 'address', value });
+
+test.each<[string, (value: AutomationText) => EmailRecipient]>([
+  ['connected_email', (value) => value],
+  ['addressed_email', (value) => value],
+  ['member_addressed_email', address],
+])('%s needs addresses that a mail can have', (type, recipient) => {
+  const sent = (value: AutomationText) =>
+    issue({ actions: [mail(type, { to: [recipient('ann@example.com'), recipient(value)] })] });
+  const parts = (value: string) => ({
+    parts: [
+      { type: 'text', value: value.slice(0, 1) },
+      { type: 'text', value: value.slice(1) },
+    ] as TextPart[],
+  });
+
+  // Compared with the server's own check, which also takes the unusual ones.
+  for (const value of [
+    'bob@example.com',
+    ' Bob@Example.com ',
+    "o'brien+news@mail.example.co.uk",
+    '"john smith"@example.com',
+    'jürgen@例え.jp',
+    'bob@my_host.com',
+    'bob@1.2.3.4',
+  ]) {
+    expect([value, sent(value), sent(parts(value))]).toEqual([value, undefined, undefined]);
+  }
+
+  for (const value of [
+    'bob',
+    'bob@example',
+    '@example.com',
+    'bob@example..com',
+    'bob smith@example.com',
+    'bob@example.com, eve@example.com',
+    'Bob <bob@example.com>',
+    'mailto:bob@example.com',
+    'bob@[1.2.3.4]',
+  ]) {
+    expect([value, sent(value), sent(parts(value))]).toEqual([value, 0, 0]);
+  }
+
+  // The row decides what this is.
+  expect(sent({ parts: [...parts('bob').parts, { type: 'field', field_id: 'title' }] })).toBeUndefined();
+});
+
+test('nobody can be in two of To, Cc and Bcc, but once more in the same one is fine', () => {
+  const member: EmailRecipient = { type: 'workspace_user', user_id: person };
+  const field: EmailRecipient = { type: 'person_field', field_id: 'assignee' };
+  const sent = (type: string, ...lists: EmailRecipient[][]) =>
+    issue({ actions: [mail(type, { to: lists[0], cc: lists[1], bcc: lists[2] }, lists[3]?.[0])] });
+
+  expect(sent('addressed_email', ['bob@example.com'], [], [' BOB@example.com'])).toBe(0);
+  expect(sent('addressed_email', ['bob@example.com', 'bob@example.com'], ['eve@example.com'])).toBeUndefined();
+  expect(sent('addressed_email', ['bob@example.com'], [], [], ['bob@example.com'])).toBeUndefined();
+  expect(sent('addressed_email', ['bob@example.com'], [], [], ['bob'])).toBe(0);
+
+  for (const someone of [member, field, { type: 'actor' } as EmailRecipient, address('bob@example.com')]) {
+    const other = address('eve@example.com');
+
+    expect(sent('member_addressed_email', [someone, someone], [other], [], [someone])).toBeUndefined();
+    expect(sent('member_addressed_email', [other], [someone], [someone])).toBe(0);
+  }
+
+  const fromRow = address({ parts: [{ type: 'field', field_id: 'title' }] });
+
+  expect(sent('member_addressed_email', [fromRow], [fromRow])).toBeUndefined();
+});
+
+test('the line below the form leads to the address that a mail cannot have', async () => {
+  const wrong = text('reasons.invalid_email_recipient');
+
+  await form({ actions: [mail('addressed_email', { to: ['ann@example.com'], cc: ['bob'] }, 'eve@example.com')] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(screen.getAllByText(wrong)).toHaveLength(1);
+  expect(await follow('checkAction 1')).toBe(label('cc'));
+  choose(label('cc'), 'ann@example.com');
+  expect(screen.getAllByText(wrong)).toHaveLength(2);
+  expect(await follow('checkAction 1')).toBe(label('to'));
+  choose(label('cc'), 'bob@example.com');
+  expect(screen.queryByText(wrong)).toBeNull();
+  expect(button('save').disabled).toBe(false);
+  choose(label('reply_to'), 'eve');
+  expect(await follow('checkAction 1')).toBe(label('reply_to'));
+});
+
+test('the line below the form leads to the person who gets a mail twice', async () => {
+  await form({
+    actions: [
+      mail('member_addressed_email', { to: [address('bob')], cc: [{ type: 'actor' }], bcc: [{ type: 'actor' }] }),
+    ],
+  });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(await follow('checkAction 1')).toBe(label('to'));
+  choose(label('to'), 'bob@example.com');
+  const [, cc, bcc, reply] = screen.getAllByLabelText<HTMLSelectElement>(text('recipientSource'));
+
+  expect(await follow('checkAction 1')).toBe(cc);
+  expect(bcc.getAttribute('aria-invalid')).toBe('true');
+  expect(reply.getAttribute('aria-invalid')).toBeNull();
+  choose(cc, 'address');
+  choose(label('cc'), 'eve@example.com');
+  expect(button('save').disabled).toBe(false);
 });

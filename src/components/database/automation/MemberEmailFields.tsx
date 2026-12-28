@@ -5,7 +5,7 @@ import { isMemberRecipient, MemberRecipient, RuleAction } from '@/application/se
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
 import { Button } from '@/components/ui/button';
 
-import { isRecipientField, RuleField } from './model';
+import { isRecipientField, recipientFits, RuleField } from './model';
 import { Select } from './Select';
 import { TextFields } from './TextFields';
 
@@ -41,6 +41,8 @@ export function MemberEmailFields({
     set: (v?: MemberRecipient) => void
   ) {
     const groupName = t(`databaseAutomation.${group}`);
+    const error =
+      v && !recipientFits(action, group, v) ? t('databaseAutomation.reasons.invalid_email_recipient') : undefined;
     const kinds: MemberRecipient['type'][] = ['address', 'workspace_user'];
 
     if (!scheduled) kinds.push('actor');
@@ -51,6 +53,7 @@ export function MemberEmailFields({
         <Select
           label={t('databaseAutomation.recipientSource', { group: groupName })}
           value={v?.type || ''}
+          error={v?.type === 'address' ? undefined : error}
           options={kinds.map((id) => ({ id, name: t(`databaseAutomation.recipientKinds.${id}`) }))}
           change={([type]) => {
             if (type === 'actor') set({ type });
@@ -64,6 +67,7 @@ export function MemberEmailFields({
           <TextFields
             allowRich={false}
             label={groupName}
+            error={error}
             {...{ fields, previous }}
             value={v.value}
             change={(value) => set({ ...v, value })}

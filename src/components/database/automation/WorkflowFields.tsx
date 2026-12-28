@@ -34,6 +34,7 @@ import {
   initialValue,
   linkedDatabase,
   maxAssignments,
+  recipientFits,
   relationVariables,
   RuleField,
   sameDatabase,
@@ -983,6 +984,11 @@ export function WorkflowFields({
                       <TextFields
                         allowRich={false}
                         label={label}
+                        error={
+                          recipientFits(action, group, value)
+                            ? undefined
+                            : t('databaseAutomation.reasons.invalid_email_recipient')
+                        }
                         value={recipientText(value)}
                         fields={fields}
                         previous={previous}
@@ -1017,6 +1023,11 @@ export function WorkflowFields({
                 allowRich={key === 'sender_name'}
                 key={key}
                 label={t(`databaseAutomation.${key}`)}
+                error={
+                  key === 'reply_to' && action.reply_to && !recipientFits(action, key, action.reply_to)
+                    ? t('databaseAutomation.reasons.invalid_email_recipient')
+                    : undefined
+                }
                 value={recipientText(action[key])}
                 previous={previous}
                 fields={fields}
