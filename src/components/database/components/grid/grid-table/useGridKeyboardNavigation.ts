@@ -151,6 +151,9 @@ export function useGridKeyboardNavigation(
     if (event.altKey || event.ctrlKey || event.metaKey || (event.shiftKey && event.key !== 'Tab')) return;
     const row = Number(from.dataset.gridRow);
     const column = Number(from.dataset.gridColumn);
+    // A Button cell has no editor. Enter presses its button, which then has the focus in place of the cell.
+    const button = columns[column]?.fieldType === FieldType.Button ? from.querySelector('button') : null;
+    const isSelected = target === from || target === button;
     /** Returns how to go to a cell of the edited row. The value just saved can move the row, now or a frame later. */
     const followRow = (next: number, edit = false) => {
       const isEdited = (item?: RenderRow) => item && getRenderRowKey(item) === from.dataset.rowKey;
@@ -217,7 +220,7 @@ export function useGridKeyboardNavigation(
     }
 
     if (event.key === 'Tab') {
-      const editing = target !== from;
+      const editing = !isSelected;
 
       // A menu or a row action keeps its own Tab.
       if (event.defaultPrevented || (editing && !isTypingInCell(target, columns[column]))) return;
@@ -234,7 +237,7 @@ export function useGridKeyboardNavigation(
       event.preventDefault();
       event.stopPropagation();
       pending.current = undefined;
-      if (editing) {
+      if (target !== from) {
         // Leaving the editor saves its draft, unless that is too long to be saved.
         flushSync(() => from.focus({ preventScroll: true }));
         if (target.isConnected && target.getAttribute('aria-invalid') === 'true') {
@@ -249,11 +252,11 @@ export function useGridKeyboardNavigation(
     }
 
     // Do not intercept an input's caret, a property menu, or a row action.
-    if (target !== from) return;
+    if (!isSelected) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      from.click();
+      (button ?? from).click();
       return;
     }
 
@@ -270,7 +273,8 @@ export function useGridKeyboardNavigation(
     const fieldId = columns[column + dx]?.fieldId;
 
     if (!fieldId || !rows[next]) return;
-    const destination = { grid, from, row: next, column: column + dx, rowKey: getRenderRowKey(rows[next]), fieldId };
+    const rowKey = getRenderRowKey(rows[next]);
+    const destination = { grid, from: target, row: next, column: column + dx, rowKey, fieldId };
 
     if (focusCell(destination)) return;
     pending.current = destination;
