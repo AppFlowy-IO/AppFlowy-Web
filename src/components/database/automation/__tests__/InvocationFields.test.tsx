@@ -362,7 +362,7 @@ function Message({ initial }: { initial: AutomationText }) {
   );
 }
 
-it('protects dynamic parts during plain text conversion, cancellation and undo', () => {
+it('protects dynamic parts during plain text conversion, cancellation and undo', async () => {
   const parts: TextPart[] = [
     { type: 'text', value: 'Review ' },
     { type: 'person', user_id: first },
@@ -383,7 +383,7 @@ it('protects dynamic parts during plain text conversion, cancellation and undo',
   fireEvent.click(button('Use plain text'));
   fireEvent.click(button('Convert to plain text'));
   expect(exact()).toBe('Review  today');
-  fireEvent.click(button('Restore template'));
+  await act(async () => fireEvent.click(button('Restore template')));
   expect(exact()).toEqual({ parts });
 });
 

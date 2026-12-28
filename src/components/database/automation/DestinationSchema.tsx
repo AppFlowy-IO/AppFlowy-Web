@@ -6,70 +6,54 @@ import {
   ruleApi,
   type PropertyValue,
   type TargetDatabase,
-  type TargetField,
 } from '@/application/services/js-services/http/automation-api';
 import { Button } from '@/components/ui/button';
 
 import type { RuleField } from './model';
 import { ListError, Select } from './Select';
+import { useSharedList } from './useSharedList';
 
 /** A database is called like its page. Its views have names of their own. */
 export const databaseName = (database?: TargetDatabase) =>
   (database?.views.find((view) => view.is_container) ?? database?.views[0])?.name;
 
 export function useDestinationSchema(workspace: string, database?: string) {
-  const [dbs, setDbs] = useState<TargetDatabase[]>([]);
-  const [more, setMore] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [loaded, setLoaded] = useState<{ database: string; fields: TargetField[] }>();
-  const [err, setErr] = useState(false);
-  const [fieldsErr, setFieldsErr] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const {
+    items: dbs = [],
+    more = false,
+    loading: pending,
+    failed: err,
+    next,
+  } = useSharedList<TargetDatabase>(['databases', workspace], async (signal, read) => {
+    const page = await ruleApi.databases(workspace, read.length, signal);
+
+    return { items: [...read, ...page.databases], more: page.has_more && page.databases.length > 0 };
+  });
+  const fields = useSharedList(
+    database ? ['fields', workspace, database] : undefined,
+    async (signal) => ({ items: await ruleApi.fields(workspace, database!, signal) }),
+    true
+  );
+  // The saved database can be on a later page.
+  const searching = more && !pending && !err && !!database && !dbs.some((db) => db.database_id === database);
 
   useEffect(() => {
-    const ac = new AbortController();
-
-    ruleApi
-      .databases(workspace, offset, ac.signal)
-      .then((p) => {
-        if (!ac.signal.aborted) {
-          setDbs((old) => [...old.slice(0, offset), ...p.databases]);
-          setMore(p.has_more);
-        }
-      })
-      .catch(() => {
-        if (!ac.signal.aborted) setErr(true);
-      });
-    return () => ac.abort();
-  }, [workspace, offset, retry]);
-  useEffect(() => {
-    const ac = new AbortController();
-
-    setLoaded(undefined);
-    setFieldsErr(false);
-    if (database)
-      ruleApi
-        .fields(workspace, database, ac.signal)
-        .then((f) => {
-          if (!ac.signal.aborted) setLoaded({ database, fields: f });
-        })
-        .catch(() => {
-          if (!ac.signal.aborted) setFieldsErr(true);
-        });
-    return () => ac.abort();
-  }, [workspace, database, retry]);
+    if (searching) next();
+  }, [searching, next]);
 
   return {
     dbs,
-    fields: loaded?.database === database ? loaded?.fields ?? [] : [],
+    fields: fields.items ?? [],
     more,
-    err: err || fieldsErr,
-    loading: !err && !fieldsErr && (!dbs.length || (!!database && loaded?.database !== database)),
-    loadMore: () => setOffset(dbs.length),
-    retry: () => {
-      setErr(false);
-      setRetry((n) => n + 1);
+    loading: pending || searching,
+    fieldsLoading: fields.loading,
+    err,
+    fieldsErr: fields.failed,
+    loadMore: () => {
+      if (more) next();
     },
+    retry: next,
+    retryFields: fields.next,
   };
 }
 
@@ -164,6 +148,7 @@ export function VariableSelectOptions({
           change={([id]) => chooseProperty(id)}
         />
       )}
+      {schema.fieldsErr && <ListError retry={schema.retryFields} />}
       {value.kind === 'multi_select_delta' && (
         <Select
           label={t('databaseAutomation.operator')}

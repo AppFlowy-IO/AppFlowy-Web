@@ -237,6 +237,10 @@ const manager = () => render(<RuleManager workspace='w' database='d' caps={caps}
 const accountLabel = (step: number, provider: string) =>
   strings.databaseAutomation.buttonConnection.replace('{{step}}', String(step)).replace('{{provider}}', provider);
 
+/** The texts that a list shows as chosen. */
+const shown = (label: string, area: Pick<typeof screen, 'getByLabelText'> = screen) =>
+  Array.from(area.getByLabelText(label).selectedOptions, (option) => option.textContent);
+
 test('hides unsupported capabilities and protects future definitions; all supported field types have editors', () => {
   expect(ruleCapabilities().enabled).toBe(false);
   expect(ruleCapabilities({ enable_database_automations: true } as ServerInfo).enabled).toBe(false);
@@ -3753,13 +3757,166 @@ test('field refresh at the second page preserves the next destination offset', a
   await waitFor(() => expect(result.current.dbs.length).toBe(50));
   act(() => result.current.loadMore());
   await waitFor(() => expect(result.current.dbs.length).toBe(100));
-  rerender({ db: 'd' });
-  await waitFor(() => expect(result.current.err).toBe(true));
-  await act(async () => result.current.retry());
+  rerender({ db: '7' });
+  await waitFor(() => expect(result.current.fieldsErr).toBe(true));
+  await act(async () => result.current.retryFields());
   await act(async () => result.current.loadMore());
   await waitFor(() =>
     expect(result.current.dbs.map((d) => Number(d.database_id))).toEqual(Array.from({ length: 150 }, (_, i) => i))
   );
+});
+
+describe('lists of other databases', () => {
+  const page = (offset: number, has_more: boolean, ...more: string[]) => ({
+    databases: [...Array.from({ length: 50 - more.length }, (_, i) => `other-${offset + i}`), ...more].map((id) => ({
+      database_id: id,
+      views: [{ view_id: id + '-view', name: id }],
+    })),
+    has_more,
+  });
+  const everyRow = (database_id: string): RuleAction => ({
+    type: 'edit_row',
+    database_id,
+    row: { type: 'matching', conditions: [] },
+    properties: [{ field_id: 'state', value: { kind: 'single_select', value: 'done' } }],
+  });
+  const state = (...options: string[]) => [
+    {
+      id: 'state',
+      name: 'State',
+      field_type_id: FieldType.SingleSelect,
+      type_option: { content: { options: options.map((name) => ({ id: name.toLowerCase(), name })) } },
+    },
+  ];
+  const open = async (actions: RuleAction[], enabled = true) => {
+    const saved = { ...rule, actions, enabled };
+
+    api.list.mockResolvedValue({ items: [saved] });
+    api.get.mockResolvedValue(saved);
+    fullManager();
+    fireEvent.click(await screen.findByText('Existing'));
+    await screen.findByLabelText('Name');
+  };
+  const offsets = () => api.databases.mock.calls.map(([, offset]) => offset);
+
+  test('a saved target on a later page is found without a click, and its rows can be confirmed', async () => {
+    api.databases.mockImplementation(async (_, offset) => page(offset, true, ...(offset === 50 ? ['Clients'] : [])));
+    api.fields.mockResolvedValue(state('Done'));
+    await open([everyRow('Clients')], false);
+    fireEvent.click(screen.getByLabelText('Enabled'));
+    expect(await screen.findByLabelText(/edit every row.*Action 1 · Clients · State/)).toBeTruthy();
+    expect(shown('Target database')).toEqual(['Clients']);
+    expect(offsets()).toEqual([0, 50]);
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+  });
+
+  test('a deleted target reads every page once and then shows as saved', async () => {
+    let answer!: (value: ReturnType<typeof page>) => void;
+
+    api.databases
+      .mockResolvedValueOnce(page(0, true))
+      .mockResolvedValueOnce(page(50, true))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.fields.mockRejectedValue(new Error('deleted'));
+    await open([everyRow('Clients')]);
+    await waitFor(() => expect(offsets()).toEqual([0, 50, 100]));
+    expect(shown('Target database')).toEqual(['Loading…']);
+    await act(async () => answer(page(100, false)));
+    expect(shown('Target database')).toEqual(['Saved choice']);
+    expect(api.databases).toHaveBeenCalledTimes(3);
+    expect(shown('Property')).toEqual(['Saved choice']);
+    expect(screen.getByRole('alert').textContent).toContain('Could not load this list.');
+  });
+
+  test('a page that failed is requested again, and nothing is requested after the form was closed', async () => {
+    let answer!: (value: ReturnType<typeof page>) => void;
+
+    api.databases
+      .mockResolvedValueOnce(page(0, true))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.fields.mockResolvedValue(state('Done'));
+    await open([everyRow('Clients')]);
+    fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Retry' }));
+    expect(offsets()).toEqual([0, 50, 50]);
+    expect(shown('Target database')).toEqual(['Loading…']);
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(api.databases.mock.calls[2][2]?.aborted).toBe(true);
+    await act(async () => answer(page(50, true)));
+    expect(offsets()).toEqual([0, 50, 50]);
+  });
+
+  test('the steps of a form share each request', async () => {
+    const mentions = (id: string): RuleAction => ({
+      type: 'notify',
+      notify_actor: true,
+      message_template: {
+        parts: [
+          { type: 'person', user_id: id },
+          { type: 'page', view_id: id },
+          { type: 'group', group_id: id },
+          { type: 'person', user_id: row },
+          { type: 'page', view_id: row },
+          { type: 'group', group_id: row },
+        ],
+      },
+    });
+    const slack: RuleAction = { type: 'slack', connection_id: 'team', channel_id: 'C1', message: 'Ready' };
+
+    api.databases.mockResolvedValue(page(0, false, 'Clients'));
+    api.fields.mockResolvedValue(state('Done'));
+    jest
+      .mocked(searchMentions)
+      .mockResolvedValue({ sections: [] } as unknown as Awaited<ReturnType<typeof searchMentions>>);
+    jest
+      .mocked(getWorkspaceGroups)
+      .mockResolvedValue({ groups: [] } as unknown as Awaited<ReturnType<typeof getWorkspaceGroups>>);
+    jest.mocked(listConnections).mockResolvedValue([]);
+    jest.mocked(queryIntegration).mockResolvedValue({ channels: [{ id: 'C1', name: 'general' }] });
+    render(<RuleManager workspace='w' database='d' viewerUid='52' caps={{ ...extended, richActionText: true }} />);
+    const saved = { ...rule, actions: Array.from({ length: 5 }, () => everyRow('Clients')) };
+
+    api.list.mockResolvedValue({ items: [saved] });
+    api.get.mockResolvedValueOnce(saved).mockResolvedValueOnce({
+      ...rule,
+      actions: [mentions('825119c1-c9e1-4bcd-b54c-b31ba43ee9de'), mentions(row), slack, { ...slack }],
+    });
+    fireEvent.click(await screen.findByText('Existing'));
+    await waitFor(() => expect(screen.getAllByRole('option', { name: 'Done', hidden: true })).toHaveLength(5));
+    expect(api.databases).toHaveBeenCalledTimes(1);
+    expect(api.fields).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(await screen.findByText('Existing'));
+    await waitFor(() => expect(screen.getAllByRole('option', { name: 'general', hidden: true })).toHaveLength(2));
+    expect(jest.mocked(searchMentions).mock.calls.map(([, request]) => request.include)).toEqual([
+      ['person'],
+      ['page', 'database'],
+    ]);
+    expect(getWorkspaceGroups).toHaveBeenCalledTimes(1);
+    expect(listConnections).toHaveBeenCalledTimes(1);
+    expect(queryIntegration).toHaveBeenCalledTimes(1);
+  });
+
+  test('properties are read again when the window gets the focus back, and stay visible until then', async () => {
+    let answer!: (value: ReturnType<typeof state>) => void;
+
+    api.databases.mockResolvedValue(page(0, false, 'Clients'));
+    api.fields
+      .mockResolvedValueOnce(state('Done'))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      .mockRejectedValueOnce(new Error('offline'));
+    await open([everyRow('Clients'), everyRow('Clients')]);
+    await waitFor(() => expect(shown('Option', within(screen.getByLabelText('Action 1')))).toEqual(['Done']));
+    fireEvent.focus(window);
+    expect(api.fields).toHaveBeenCalledTimes(2);
+    expect(shown('Option', within(screen.getByLabelText('Action 1')))).toEqual(['Done']);
+    await act(async () => answer(state('Done', 'Archived')));
+    expect(screen.getAllByRole('option', { name: 'Archived', hidden: true })).toHaveLength(2);
+    await act(async () => fireEvent.focus(window));
+    expect(api.fields).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByRole('option', { name: 'Archived', hidden: true })).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 test('grouped events use the server limits and canonical watched properties', () => {
@@ -4495,9 +4652,7 @@ test('properties that could not be read are forgotten with another database', as
   fireEvent.click(await screen.findByText('Add a property'));
   await screen.findByRole('option', { name: 'Title' });
   expect(screen.queryByRole('alert')).toBeNull();
-
-const shown = (label: string, area: Pick<typeof screen, 'getByLabelText'> = screen) =>
-  Array.from(area.getByLabelText(label).selectedOptions, (option) => option.textContent);
+});
 
 test.each([
   ['Action 2', 'Remove action'],

@@ -32,6 +32,7 @@ import { BulkTargets, usePendingRuleField } from './pending-rule-fields';
 import { RowPicker } from './RowPicker';
 import { Item, ListError, Select } from './Select';
 import { TextFields } from './TextFields';
+import { useSharedList } from './useSharedList';
 
 export function SourceValue({
   value,
@@ -542,6 +543,7 @@ function TargetFields({
           )}
         </>
       )}
+      {schema.fieldsErr && <ListError retry={schema.retryFields} />}
       {props.map((p, i) => {
         const f = target.find((f) => f.id === p.field_id);
         const write = (field_id: string, value: PropertyValue) =>
@@ -553,7 +555,7 @@ function TargetFields({
               label={t('databaseAutomation.property')}
               value={p.field_id}
               options={writable.filter((field) => field.id === p.field_id || !assigned.has(field.id))}
-              loading={schema.loading}
+              loading={schema.fieldsLoading}
               change={([id]) =>
                 write(id, initialValue(valueKinds(target.find((f) => f.id === id)?.field_type_id)[0] || 'text'))
               }
@@ -625,69 +627,44 @@ export function WorkflowFields({
 }) {
   const { t } = useTranslation();
   const { users, loading, fetchUsers } = useMentionableUsers();
-  // Undefined until the list was read.
-  const [targets, setTargets] = useState<(Item & { key_version?: number })[]>();
-  const [channels, setChannels] = useState<Item[]>();
-  const [error, setError] = useState(false);
-  const [channelError, setChannelError] = useState(false);
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const ac = new AbortController();
-
-    setTargets(undefined);
-    setError(false);
-    async function read() {
-      if (['webhook', 'webhook_properties'].includes(action.type)) return activeWebhooks(workspace, ac.signal);
-
-      if (['slack', 'connected_email', 'addressed_email', 'member_addressed_email'].includes(action.type))
-        return (await listConnections(workspace, ac.signal))
-          .filter((c) => c.provider === (action.type === 'slack' ? 'slack' : 'gmail') && c.status === 'active')
-          .map((c) => ({ id: c.id, name: connectionName(c) || c.id }));
-      if (action.type === 'email') await fetchUsers();
-      return [];
-    }
-
-    void read()
-      .then((items) => {
-        if (!ac.signal.aborted) setTargets(items);
-      })
-      .catch(() => {
-        if (!ac.signal.aborted) setError(true);
-      });
-    return () => ac.abort();
-  }, [workspace, action.type, retry, fetchUsers]);
-  useEffect(() => {
-    const ac = new AbortController();
-
-    setChannels(undefined);
-    setChannelError(false);
-    async function read() {
-      if (action.type !== 'slack' || !action.connection_id) return [];
-      const connection = action.connection_id;
-
-      return collectDestinations(ac.signal, async (cursor) => {
+  const connection = action.connection_id;
+  const provider = ['connected_email', 'addressed_email', 'member_addressed_email'].includes(action.type)
+    ? 'gmail'
+    : action.type;
+  const endpoints = useSharedList(
+    ['webhook', 'webhook_properties'].includes(action.type) ? ['webhooks', workspace] : undefined,
+    async (signal) => ({ items: await activeWebhooks(workspace, signal) })
+  );
+  const connections = useSharedList(
+    ['slack', 'gmail'].includes(provider) ? ['connections', workspace] : undefined,
+    async (signal) => ({ items: await listConnections(workspace, signal) })
+  );
+  const accounts = {
+    options: (connections.items ?? [])
+      .filter((c) => c.provider === provider && c.status === 'active')
+      .map((c) => ({ id: c.id, name: connectionName(c) || c.id })),
+    loading: connections.loading,
+  };
+  const channels = useSharedList(
+    action.type === 'slack' && connection ? ['channels', workspace, connection] : undefined,
+    async (signal) => ({
+      items: await collectDestinations(signal, async (cursor) => {
         const p = await queryIntegration<{ channels: Item[]; response_metadata?: { next_cursor?: string } }>(
           workspace,
-          connection,
+          connection!,
           'conversations.list',
           { limit: '200', exclude_archived: 'true', ...(cursor ? { cursor } : {}) },
-          ac.signal
+          signal
         );
 
         return { items: p.channels, next_cursor: p.response_metadata?.next_cursor };
-      });
-    }
+      }),
+    })
+  );
 
-    void read()
-      .then((result) => {
-        if (!ac.signal.aborted) setChannels(result);
-      })
-      .catch(() => {
-        if (!ac.signal.aborted) setChannelError(true);
-      });
-    return () => ac.abort();
-  }, [workspace, action.type, action.connection_id, retry]);
+  useEffect(() => {
+    if (action.type === 'email') void fetchUsers();
+  }, [action.type, fetchUsers]);
   if (action.type === 'create_row' || action.type === 'edit_row')
     return (
       <TargetFields
@@ -723,20 +700,18 @@ export function WorkflowFields({
         />
       </>
     );
-  const accounts = { options: targets ?? [], loading: !targets && !error };
-  const reload = () => setRetry((n) => n + 1);
-
   return (
     <>
       {['webhook', 'webhook_properties'].includes(action.type) && (
         <>
           <Select
-            {...accounts}
             label={t('databaseAutomation.endpoint')}
             value={action.endpoint_id || ''}
+            options={endpoints.items ?? []}
+            loading={endpoints.loading}
             change={([endpoint_id]) => change({ ...action, endpoint_id })}
           />
-          {error && <ListError retry={reload} />}
+          {endpoints.failed && <ListError retry={endpoints.reload} />}
         </>
       )}
       {['webhook', 'webhook_properties'].includes(action.type) && (
@@ -744,13 +719,13 @@ export function WorkflowFields({
           key={action.type}
           allowHeaders={webhookHeaders}
           receipts={webhookReceipts}
-          selectedEndpoint={targets?.find((item) => item.id === action.endpoint_id)}
-          refresh={reload}
+          selectedEndpoint={endpoints.loading ? undefined : endpoints.items?.find((e) => e.id === action.endpoint_id)}
+          refresh={endpoints.reload}
           workspace={workspace}
           selected={action.endpoint_id}
           onChange={(endpoint_id) => {
             change({ ...action, endpoint_id });
-            reload();
+            endpoints.reload();
           }}
         />
       )}
@@ -770,7 +745,7 @@ export function WorkflowFields({
           workspace={workspace}
           connected={(connection_id) => {
             change({ ...action, connection_id, channel_id: '' });
-            reload();
+            connections.reload();
           }}
         />
       )}
@@ -782,15 +757,15 @@ export function WorkflowFields({
             value={action.connection_id || ''}
             change={([connection_id]) => change({ ...action, connection_id, channel_id: '' })}
           />
-          {error && <ListError retry={reload} />}
+          {connections.failed && <ListError retry={connections.reload} />}
           <Select
             label={t('databaseAutomation.channel')}
             value={action.channel_id || ''}
-            options={channels ?? []}
-            loading={!channels && !channelError}
+            options={channels.items ?? []}
+            loading={channels.loading}
             change={([channel_id]) => change({ ...action, channel_id })}
           />
-          {channelError && <ListError retry={reload} />}
+          {channels.failed && <ListError retry={channels.reload} />}
         </>
       )}
       {['connected_email', 'addressed_email', 'member_addressed_email'].includes(action.type) && (
@@ -801,14 +776,14 @@ export function WorkflowFields({
             value={action.connection_id || ''}
             change={([connection_id]) => change({ ...action, connection_id })}
           />
-          {error && <ListError retry={reload} />}
+          {connections.failed && <ListError retry={connections.reload} />}
           <ConnectAccount
             key={action.type}
             provider='gmail'
             workspace={workspace}
             connected={(connection_id) => {
               change({ ...action, connection_id });
-              reload();
+              connections.reload();
             }}
           />
           {action.type === 'member_addressed_email' && (
