@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 
 import { AutomationTooltip } from './AutomationTooltip';
 import { validRowId } from './model';
+import { usePendingRuleField } from './pending-rule-fields';
 import { searchRowTitles } from './row-titles';
 
 import type { Item } from './Select';
@@ -76,6 +77,8 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
   // The owning form stores a row ID, never a partial search. An empty
   // draft means the list is open with all rows, undefined means dismissed.
   const [draft, setDraft] = useState<string>();
+  // A title that was typed in an empty field and left without a choice. It stays, so that no form is saved without the row.
+  const [rest, setRest] = useState('');
   const [touched, setTouched] = useState(false);
   const [active, setActive] = useState('');
   const [chosen, setChosen] = useState<Item>();
@@ -83,6 +86,8 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
   const open = draft !== undefined;
   const id = open ? '' : selected;
   const query = draft?.trim() ?? '';
+
+  usePendingRuleField(!selected && !!(query || rest));
   const result = useRowSearch(workspace, database, id, query, open);
   // Bound local reads even for a 100k-row view. The permission-filtered
   // search endpoint handles matches beyond the cached window.
@@ -132,10 +137,11 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
   }, [selectedName]);
 
   const highlighted = options.findIndex((o) => o.id === active);
-  const invalid = !selected && (!!value || (required && touched));
-  const dismiss = () => {
+  const invalid = !selected && (!!value || (!!rest && !open) || (required && touched));
+  const dismiss = (unfinished = '') => {
     setDraft(undefined);
     setActive('');
+    setRest(unfinished);
   };
 
   const choose = (item: Item) => {
@@ -161,7 +167,7 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
               required={required}
               readOnly={fixed}
               placeholder={t('databaseAutomation.searchRow')}
-              value={draft ?? (selectedName || value)}
+              value={draft ?? (selectedName || value || rest)}
               data-row-id={selected}
               variant={invalid ? 'destructive' : 'default'}
               aria-invalid={invalid}
@@ -173,14 +179,14 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
               aria-activedescendant={open && highlighted >= 0 ? list + highlighted : undefined}
               onFocus={(e) => {
                 if (fixed) return;
-                if (!selected) search('');
+                if (!selected) search(rest);
                 e.target.select();
               }}
               onClick={() => !fixed && !open && search('')}
               onBlur={() => {
                 if (fixed) return;
                 setTouched(true);
-                dismiss();
+                dismiss(selected ? '' : query);
               }}
               onChange={(e) => {
                 if (fixed) return;

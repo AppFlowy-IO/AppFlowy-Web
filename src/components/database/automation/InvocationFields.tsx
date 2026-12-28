@@ -15,6 +15,7 @@ import { toIntlLocale } from '@/i18n/intl-locale';
 import { useUnsavedDraft } from './AutomationDialogContent';
 import { runManual } from './manualRun';
 import { changesOwner, hasEnded, scheduleRequiresSourceRow, validRowId } from './model';
+import { PendingRuleFields } from './pending-rule-fields';
 import { InvocationRow } from './RowPicker';
 import { isRuleGone, ruleFailure } from './rule-failure';
 import { Select } from './Select';
@@ -48,6 +49,7 @@ export function InvocationFields({
   const endErrorId = useId();
   const scheduled = rule.trigger.type === 'scheduled';
   const [currentRule, setCurrentRule] = useState(rule);
+  const [unfinished, setUnfinished] = useState(0);
   const rowRequired = useMemo(() => !scheduled || scheduleRequiresSourceRow(currentRule), [currentRule, scheduled]);
   const [revision, setRevision] = useState(rule.revision);
   const [schedule, setSchedule] = useState<RuleSchedule>(() => ({
@@ -209,6 +211,7 @@ export function InvocationFields({
   const invalidEnd = !!schedule.ends_on && schedule.ends_on < schedule.starts_on;
   const validZone = useMemo(() => validTimezone(schedule.timezone), [schedule.timezone]);
   const valid =
+    !unfinished &&
     ((!rowRequired && !schedule.row_id) || validRowId(schedule.row_id)) &&
     (!scheduled || (!!schedule.starts_on && !!schedule.local_time && validZone && !invalidInterval && !invalidEnd));
   // next_due_at is authoritative for the saved calendar only. A local edit
@@ -263,14 +266,16 @@ export function InvocationFields({
         <p className='rounded-300 bg-fill-warning-light p-2'>{t('databaseAutomation.ownerChange')}</p>
       )}
       <fieldset disabled={loading || busy} className='flex min-w-0 flex-col gap-3'>
-        <InvocationRow
-          workspace={workspace}
-          database={database}
-          required={rowRequired}
-          fixed={!!fixedRow}
-          value={schedule.row_id || ''}
-          change={(row_id) => set({ row_id })}
-        />
+        <PendingRuleFields.Provider value={setUnfinished}>
+          <InvocationRow
+            workspace={workspace}
+            database={database}
+            required={rowRequired}
+            fixed={!!fixedRow}
+            value={schedule.row_id || ''}
+            change={(row_id) => set({ row_id })}
+          />
+        </PendingRuleFields.Provider>
         {scheduled && (
           <div className='grid min-w-0 grid-cols-1 gap-3 rounded-400 border border-border-primary p-3 sm:grid-cols-2'>
             <Select

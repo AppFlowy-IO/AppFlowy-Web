@@ -6590,6 +6590,21 @@ describe('values of properties', () => {
     // A row that is linked already is not added again.
     await pick(0, 'Launch');
     expect(titles()).toHaveLength(4);
+    // A title without a choice stays in its field, and the automation is not saved without the row.
+    const [empty] = screen.getAllByLabelText('Row (optional)');
+
+    for (const [title, unfinished] of [
+      ['Plan', true],
+      ['', false],
+    ] as const) {
+      fireEvent.focus(empty);
+      fireEvent.change(empty, { target: { value: title } });
+      fireEvent.blur(empty);
+      expect(empty.value).toBe(title);
+      expect(!!screen.queryByText(strings.databaseAutomation.selectRow)).toBe(unfinished);
+      expect(screen.getByText('Save').matches(':disabled')).toBe(unfinished);
+    }
+
     expect(await save()).toEqual([
       { type: 'set_property', ...linked(row, other) },
       { type: 'create_row', database_id: 'other', view_id: 'grid', properties: [linked(row, other)] },

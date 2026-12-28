@@ -465,7 +465,7 @@ it('recovers from an unfinished required row search and submits the confirmed ro
 
   fireEvent.change(row, { target: { value: 'unconfirmed' } });
   fireEvent.blur(row);
-  expect(row.value).toBe('');
+  expect(row.value).toBe('unconfirmed');
   expect(row.getAttribute('aria-invalid')).toBe('true');
   expect(document.getElementById(row.getAttribute('aria-describedby')!)?.textContent).toBe(
     strings.databaseAutomation.selectRow
@@ -499,6 +499,31 @@ it('recovers from an unfinished required row search and submits the confirmed ro
   fireEvent.click(run);
   await screen.findByText('Run queued.');
   expect(api.run).toHaveBeenCalledWith('team', 'reports', rule.id, 9, first, expect.any(String));
+});
+
+it('does not save a schedule without the row whose title was typed and not chosen', async () => {
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  mentions.mockResolvedValue(results(item(first, 'March report')));
+  render(<InvocationFields {...props} />);
+  fireEvent.change(await screen.findByLabelText('Start date'), { target: { value: '2027-03-01' } });
+  const row = screen.getByRole<HTMLInputElement>('combobox', { name: 'Row (optional)' });
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+
+  await waitFor(() => expect(save.disabled).toBe(false));
+  fireEvent.focus(row);
+  fireEvent.change(row, { target: { value: 'March' } });
+  fireEvent.blur(row);
+  expect(row.value).toBe('March');
+  expect(row.getAttribute('aria-invalid')).toBe('true');
+  expect(save.disabled).toBe(true);
+
+  // The search goes on where it was left, and Escape ends it.
+  fireEvent.focus(row);
+  expect(await screen.findByRole('option', { name: /March report/ })).toBeTruthy();
+  expect(row.value).toBe('March');
+  fireEvent.keyDown(row, { key: 'Escape' });
+  expect(row.value).toBe('');
+  expect(save.disabled).toBe(false);
 });
 
 it('retains a saved calendar row until explicitly cleared and toggles individual weekdays without modifiers', async () => {
