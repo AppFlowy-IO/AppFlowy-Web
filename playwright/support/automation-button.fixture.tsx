@@ -6,7 +6,7 @@ import { BrowserRouter } from 'react-router-dom';
 import * as Y from 'yjs';
 
 import en from '@/@types/translations/en.json';
-import { DatabaseContext, type DatabaseContextState } from '@/application/database-yjs/context';
+import type { DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { Role, type User, type YDoc, YjsEditorKey } from '@/application/types';
@@ -18,6 +18,7 @@ import { ruleCapabilities } from '@/components/database/automation/model';
 import { Cell } from '@/components/database/components/cell/Cell';
 import { CenterPeekHeader } from '@/components/database/components/database-row/RowPeekHeader';
 import PropertyMenu from '@/components/database/components/property/PropertyMenu';
+import { DatabaseContextProvider } from '@/components/database/DatabaseContext';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
@@ -161,7 +162,7 @@ createRoot(document.getElementById('root')!).render(
         updateCurrentUser: async () => undefined,
       }}
     >
-      <DatabaseContext.Provider value={context}>
+      <DatabaseContextProvider value={context}>
         {property ? (
           <ButtonProperty />
         ) : toolbar ? (
@@ -186,7 +187,7 @@ createRoot(document.getElementById('root')!).render(
         ) : (
           ['first', 'second'].map((rowId) => <Cell key={rowId} rowId={rowId} fieldId='review' wrap={false} />)
         )}
-      </DatabaseContext.Provider>
+      </DatabaseContextProvider>
     </AFConfigContext.Provider>
   </I18nextProvider>
 );

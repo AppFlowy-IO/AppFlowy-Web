@@ -1,141 +1,165 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
-import { useDatabase, useDatabaseContextOptional } from '@/application/database-yjs';
+import { useDatabaseContextOptional, useDatabaseSelector } from '@/application/database-yjs';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { isLocalDraft } from '@/application/database-yjs/template/draft-database';
-import { type YDatabaseField, YjsDatabaseKey } from '@/application/types';
+import { type YDatabase, type YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { configuredServerUrl } from '@/utils/server-info';
 
 import { AutomationDialogContent } from './AutomationDialogContent';
 import { AutomationTooltip } from './AutomationTooltip';
 import { pendingButtonSubmission, type ButtonSubmission } from './buttonSubmission';
-import { type Capabilities } from './model';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
 const ButtonControl = lazy(() => import('./ButtonControl').then((mod) => ({ default: mod.ButtonControl })));
 
+type Target = { scope: string; workspace: string; database: string; row: string; field: string };
+
+/** One press of a Button. Its run goes on when the cell goes away. */
+type Press = Target & { label: string; button: HTMLButtonElement; id: string; pending?: ButtonSubmission };
+
+const OpenDialogContext = createContext<((press: Press) => void) | undefined>(undefined);
+
+// Outside the hook, so that a cell is drawn again only when the ID changes.
+const databaseId = (database: YDatabase | undefined) => database?.get(YjsDatabaseKey.id);
+
+/** What a press in this cell runs, as long as the server can run it for the current account. */
+function useButtonTarget(row: string, field: string) {
+  const { caps, waiting } = useEditorCapabilities();
+  const database = useDatabaseSelector(databaseId);
+  const workspace = useDatabaseContextOptional()?.workspaceId;
+  const user = useCurrentUserOptional()?.uuid;
+  const target: Target | undefined =
+    caps.enabled && caps.triggers.includes('button') && user && workspace && database
+      ? {
+          scope: JSON.stringify([configuredServerUrl(), user, workspace, database, row, field]),
+          workspace,
+          database,
+          row,
+          field,
+        }
+      : undefined;
+
+  return { caps, waiting, target };
+}
+
 export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: string; field: YDatabaseField }) {
   const { t } = useTranslation();
-  const { caps, waiting } = useEditorCapabilities();
-  const db = useDatabase();
+  const openDialog = useContext(OpenDialogContext);
+  const { waiting, target } = useButtonTarget(rowId, fieldId);
   const context = useDatabaseContextOptional();
-  const user = useCurrentUserOptional();
+  const [focused, setFocused] = useState(false);
   const configuredLabel = getTypeOptions(field, FieldType.Button)?.get('label');
   const label =
     (typeof configuredLabel === 'string' && configuredLabel.trim()) ||
     field.get(YjsDatabaseKey.name) ||
     t('databaseAutomation.run');
-  const database = db?.get(YjsDatabaseKey.id);
-  const workspace = context?.workspaceId;
 
-  if (
-    !caps.enabled ||
-    !caps.triggers.includes('button') ||
-    !user?.uuid ||
-    !workspace ||
-    !database ||
-    context?.dataSource?.type === 'history' ||
-    (context && isLocalDraft(context))
-  )
+  if (!openDialog || !target || waiting || context?.dataSource?.type === 'history' || (context && isLocalDraft(context)))
     return <span className='truncate'>{label}</span>;
-  const scope = JSON.stringify([configuredServerUrl(), user.uuid, workspace, database, rowId, fieldId]);
 
-  return <ActiveButtonCell key={scope} {...{ scope, workspace, database, rowId, fieldId, caps, label, waiting }} />;
+  return (
+    <Button
+      className='automation-focus min-w-0 max-w-full shrink'
+      size='sm'
+      variant='outline'
+      type='button'
+      aria-haspopup='dialog'
+      onFocus={(e) => setFocused(e.currentTarget.matches(':focus-visible'))}
+      onBlur={() => setFocused(false)}
+      onPointerDown={() => setFocused(false)}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        // Capture the outstanding run at click time, before the lazy dialog loads.
+        const pending = pendingButtonSubmission(target.scope);
+
+        openDialog({ ...target, label, button: e.currentTarget, id: pending?.request.request_id ?? uuid(), pending });
+      }}
+    >
+      <AutomationTooltip label={label} active={focused}>
+        <span className='truncate'>{label}</span>
+      </AutomationTooltip>
+    </Button>
+  );
 }
 
-function ActiveButtonCell({
-  scope,
-  workspace,
-  database,
-  rowId,
-  fieldId,
-  caps,
-  label,
-  waiting,
-}: {
-  scope: string;
-  workspace: string;
-  database: string;
-  rowId: string;
-  fieldId: string;
-  caps: Capabilities;
-  label: string;
-  waiting: boolean;
-}) {
-  const { t } = useTranslation();
-  const [gesture, setGesture] = useState<{ id: string; pending?: ButtonSubmission }>();
-  const [focused, setFocused] = useState(false);
-  const active = useRef(false);
-  const saving = useRef(false);
-  const open = gesture !== undefined;
-  const dismiss = useCallback(() => {
-    active.current = false;
-    setGesture(undefined);
-  }, []);
+/**
+ * Draws the dialog of a pressed Button above the rows. The run can move its row to another place or out of the view, and
+ * the person must still see the result.
+ */
+export function ButtonDialogHost({ children }: { children: ReactNode }) {
+  const [press, setPress] = useState<Press>();
+  // A second press does not replace the first one, whose run may be on its way.
+  const open = useCallback((next: Press) => setPress((current) => current ?? next), []);
+  const close = useCallback(() => setPress(undefined), []);
 
-  if (waiting && !open) return <span className='truncate'>{label}</span>;
+  return (
+    <OpenDialogContext.Provider value={open}>
+      {children}
+      {press && <ButtonDialog press={press} close={close} />}
+    </OpenDialogContext.Provider>
+  );
+}
+
+function ButtonDialog({ press, close }: { press: Press; close: () => void }) {
+  const { t } = useTranslation();
+  const { workspace, database, row, field, label } = press;
+  const { caps, waiting, target } = useButtonTarget(row, field);
+  const saving = useRef(false);
+  // The dialog ends with the account, the workspace or the database that it was opened for.
+  const ended = target?.scope !== press.scope;
+
+  useEffect(() => {
+    if (ended) close();
+  }, [ended, close]);
+
+  if (ended) return null;
 
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(next) => {
-        if (!next && !saving.current) dismiss();
+        if (!next && !saving.current) close();
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          className='automation-focus min-w-0 max-w-full shrink'
-          size='sm'
-          variant='outline'
-          type='button'
-          onFocus={(e) => setFocused(e.currentTarget.matches(':focus-visible'))}
-          onBlur={() => setFocused(false)}
-          onPointerDown={() => setFocused(false)}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            if (active.current) return;
-            active.current = true;
-            // Capture the outstanding run at click time, before the lazy dialog loads.
-            const pending = pendingButtonSubmission(scope);
-
-            setGesture({ id: pending?.request.request_id ?? uuid(), pending });
-          }}
-        >
-          <AutomationTooltip label={label} active={focused && !open}>
-            <span className='truncate'>{label}</span>
-          </AutomationTooltip>
-        </Button>
-      </DialogTrigger>
-      <AutomationDialogContent onClick={(e) => e.stopPropagation()}>
+      <AutomationDialogContent onCloseAutoFocus={() => press.button.focus()}>
         <DialogHeader>
           <ButtonDialogTitle label={label} />
           <DialogDescription className='sr-only'>{t('databaseAutomation.buttonTooltip')}</DialogDescription>
         </DialogHeader>
-        {open && (
-          <Suspense fallback={<p role='status'>{t('databaseAutomation.loading')}</p>}>
-            <fieldset className='min-w-0' disabled={waiting}>
-              {waiting && <p role='status'>{t('databaseAutomation.loadError')}</p>}
-              <ButtonControl
-                initialClickId={gesture.id}
-                initialSubmission={gesture.pending}
-                cellKey={scope}
-                onNavigated={dismiss}
-                onSaving={(pending) => {
-                  saving.current = pending;
-                }}
-                {...{ workspace, database, row: rowId, field: fieldId, caps }}
-              />
-            </fieldset>
-          </Suspense>
-        )}
+        <Suspense fallback={<p role='status'>{t('databaseAutomation.loading')}</p>}>
+          <fieldset className='min-w-0' disabled={waiting}>
+            {waiting && <p role='status'>{t('databaseAutomation.loadError')}</p>}
+            <ButtonControl
+              initialClickId={press.id}
+              initialSubmission={press.pending}
+              cellKey={press.scope}
+              onNavigated={close}
+              onSaving={(pending) => {
+                saving.current = pending;
+              }}
+              {...{ workspace, database, row, field, caps }}
+            />
+          </fieldset>
+        </Suspense>
       </AutomationDialogContent>
     </Dialog>
   );

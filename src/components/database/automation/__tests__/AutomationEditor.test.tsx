@@ -42,7 +42,7 @@ import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import AutomationButton from '../AutomationButton';
 import { RuleForm, RuleManager } from '../AutomationEditor';
-import { ButtonCell } from '../ButtonCell';
+import { ButtonCell, ButtonDialogHost } from '../ButtonCell';
 import { ButtonControl } from '../ButtonControl';
 import { ButtonDefaults } from '../ButtonDefaults';
 import { ButtonResult } from '../ButtonResult';
@@ -117,6 +117,7 @@ jest.mock('@/application/database-yjs', () => ({
   useDatabaseFields: jest.fn(),
   useDatabaseContextOptional: jest.fn(),
   useDatabase: () => ({ get: () => 'd' }),
+  useDatabaseSelector: (select: (database: { get: () => string }) => unknown) => select({ get: () => 'd' }),
   useDatabaseContext: () => ({ workspaceId: 'w', databasePageId: 'page', ...mockContext }),
   useDatabaseViewsSelector: () => ({ viewIds: ['board'], childViews: [{ get: () => 'Work board' }] }),
   usePropertiesSelector: () => ({
@@ -3245,7 +3246,7 @@ test('renders 128 Button cells without resolving bindings or fetching the clicki
   const cells = Array.from({ length: 128 }, (_, i) => (
     <ButtonCell field={field} key={i} rowId={String(i)} fieldId='send' />
   ));
-  const ui = render(<>{cells}</>);
+  const ui = render(<ButtonDialogHost>{cells}</ButtonDialogHost>);
 
   expect(screen.getAllByRole('button', { name: 'Request review' })).toHaveLength(128);
   expect(api.resolveButton).not.toHaveBeenCalled();
@@ -3265,7 +3266,7 @@ test('renders 128 Button cells without resolving bindings or fetching the clicki
   >;
 
   jest.mocked(getServerInfoSnapshot).mockReturnValue(old);
-  const legacy = render(<ButtonCell field={field} rowId='one' fieldId='send' />);
+  const legacy = render(<ButtonCell field={field} rowId='one' fieldId='send' />, { wrapper: ButtonDialogHost });
 
   expect(screen.getByText('Request review').tagName).toBe('SPAN');
   legacy.unmount();
@@ -3273,7 +3274,7 @@ test('renders 128 Button cells without resolving bindings or fetching the clicki
   jest
     .mocked(useDatabaseContextOptional)
     .mockReturnValue({ ...view, dataSource: { type: 'history' } } as ReturnType<typeof useDatabaseContextOptional>);
-  const history = render(<ButtonCell field={field} rowId='one' fieldId='send' />);
+  const history = render(<ButtonCell field={field} rowId='one' fieldId='send' />, { wrapper: ButtonDialogHost });
 
   expect(screen.queryByRole('button')).toBeNull();
   history.unmount();
@@ -3281,7 +3282,7 @@ test('renders 128 Button cells without resolving bindings or fetching the clicki
   jest
     .mocked(useDatabaseContextOptional)
     .mockReturnValue({ ...view, templateEditingRowId: 'one' } as ReturnType<typeof useDatabaseContextOptional>);
-  render(<ButtonCell field={field} rowId='one' fieldId='send' />);
+  render(<ButtonCell field={field} rowId='one' fieldId='send' />, { wrapper: ButtonDialogHost });
   expect(screen.getByText('Request review').tagName).toBe('SPAN');
   expect(screen.queryByRole('button')).toBeNull();
   expect(api.resolveButton).toHaveBeenCalledTimes(1);
@@ -3696,7 +3697,7 @@ test('only an intentional connector-free cell click runs the Button once; a late
   api.list.mockResolvedValue({ items: [] });
   api.resolveButton.mockResolvedValue(binding);
   api.invokeButton.mockRejectedValueOnce(new Error('lost response')).mockResolvedValue('accepted');
-  render(<ButtonCell field={field} fieldId='send' rowId='one' />);
+  render(<ButtonCell field={field} fieldId='send' rowId='one' />, { wrapper: ButtonDialogHost });
   expect(api.invokeButton).not.toHaveBeenCalled();
   const cell = screen.getByRole('button', { name: 'Approve' });
 
@@ -3787,7 +3788,7 @@ test.each(['declined capability', 'requires confirmation', 'requires connection'
   }
 );
 
-test.each(['close', 'row', 'member'])(
+test.each(['close', 'member'])(
   'changing %s during resolution discards the original cell click',
   async (change) => {
     const field = interactiveButtonField();
@@ -3802,7 +3803,7 @@ test.each(['close', 'row', 'member'])(
         })
     );
     const view = (row: string) => <ButtonCell field={field} fieldId='send' rowId={row} />;
-    const { rerender } = render(view('one'));
+    const { rerender } = render(view('one'), { wrapper: ButtonDialogHost });
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(api.resolveButton).toHaveBeenCalledTimes(1));
@@ -3811,8 +3812,6 @@ test.each(['close', 'row', 'member'])(
         .mocked(useCurrentUserOptional)
         .mockReturnValue({ uuid: 'new member' } as ReturnType<typeof useCurrentUserOptional>);
       rerender(view('one'));
-    } else if (change === 'row') {
-      rerender(view('two'));
     } else {
       fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     }
@@ -3823,6 +3822,30 @@ test.each(['close', 'row', 'member'])(
     expect(api.resolveButton).toHaveBeenCalledTimes(1);
   }
 );
+
+test('a press goes on for its own row when the cell shows another row meanwhile', async () => {
+  const field = interactiveButtonField();
+  const binding = { automation_id: 'bound', revision: 1, enabled: true, connectors: [] };
+  let resolve!: (value: typeof binding) => void;
+
+  api.list.mockResolvedValue({ items: [] });
+  api.resolveButton.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      })
+  );
+  api.invokeButton.mockResolvedValue('accepted');
+  const view = (row: string) => <ButtonCell field={field} fieldId='send' rowId={row} />;
+  const { rerender } = render(view('one'), { wrapper: ButtonDialogHost });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await waitFor(() => expect(api.resolveButton).toHaveBeenCalledTimes(1));
+  rerender(view('two'));
+  await act(async () => resolve(binding));
+  await screen.findByText('Run queued.');
+  expect(api.invokeButton.mock.calls.map((call) => call.slice(0, 4))).toEqual([['w', 'd', 'one', 'send']]);
+});
 
 test('typed operands, aliases and template parts offer values the Worker can actually read', () => {
   const fields = [
@@ -5714,7 +5737,7 @@ test('a pending Button follows its row and account across grid remounts and resu
 
   function click(rowId: string, uuid: string) {
     jest.mocked(useCurrentUserOptional).mockReturnValue({ uuid } as ReturnType<typeof useCurrentUserOptional>);
-    const view = render(<ButtonCell field={field} fieldId='send' rowId={rowId} />);
+    const view = render(<ButtonCell field={field} fieldId='send' rowId={rowId} />, { wrapper: ButtonDialogHost });
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     return view;

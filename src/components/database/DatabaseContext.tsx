@@ -10,6 +10,7 @@ import {
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { isDevelopmentOrTestEnvironment } from '@/utils/runtime-config';
 
+import { ButtonDialogHost } from './automation/ButtonCell';
 import { exposeDatabaseTestContext, type DatabaseTestWindow } from './database-test-context';
 
 interface DatabaseContextProviderProps {
@@ -46,5 +47,9 @@ export const DatabaseContextProvider = ({ children, value }: DatabaseContextProv
     });
   }, [value, previewId]);
 
-  return <DatabaseContext.Provider value={value}>{children}</DatabaseContext.Provider>;
+  return (
+    <DatabaseContext.Provider value={value}>
+      <ButtonDialogHost>{children}</ButtonDialogHost>
+    </DatabaseContext.Provider>
+  );
 };

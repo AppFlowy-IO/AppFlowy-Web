@@ -1,0 +1,312 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createInstance } from 'i18next';
+import { Profiler, type ReactNode } from 'react';
+import { I18nextProvider, initReactI18next } from 'react-i18next';
+import { MemoryRouter } from 'react-router-dom';
+import * as Y from 'yjs';
+
+import { mockResizeObserver } from '@/__mocks__/resizeObserver';
+import en from '@/@types/translations/en.json';
+import { databaseDoc, listRows, VIEW_ID, viewIn } from '@/application/database-yjs/__tests__/database-documents';
+import { createCell, createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
+import type { DatabaseContextState } from '@/application/database-yjs/context';
+import { FieldType } from '@/application/database-yjs/database.type';
+import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
+import { ruleApi } from '@/application/services/js-services/http/automation-api';
+import { DatabaseViewLayout, type User, YjsDatabaseKey } from '@/application/types';
+import { Cell } from '@/components/database/components/cell/Cell';
+import { DatabaseContextProvider } from '@/components/database/DatabaseContext';
+import DatabaseViews from '@/components/database/DatabaseViews';
+import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
+import { RowPeekSurface } from '@/components/database/row-peek/RowPeekSurface';
+import { AFConfigContext } from '@/components/main/app.hooks';
+import { configuredServerUrl, updateServerInfo } from '@/utils/server-info';
+
+jest.mock('lodash-es', () => jest.requireActual('lodash'));
+// jsdom measures nothing. This draws every row and column of the real grid.
+jest.mock('@/components/database/components/grid/grid-table/useGridVirtualizer', () => ({
+  PADDING_INLINE: 24,
+  useGridVirtualizer: ({ data, columns }: { data: unknown[]; columns: unknown[] }) => {
+    const { useMemo, useRef } = jest.requireActual<typeof import('react')>('react');
+    const make = (items: unknown[], size: number) => ({
+      getVirtualItems: () =>
+        items.map((_, index) => ({ index, key: index, start: index * size, end: (index + 1) * size, size })),
+      getTotalSize: () => items.length * size,
+      measure: () => undefined,
+      measureElement: () => undefined,
+      resizeItem: () => undefined,
+      scrollToIndex: () => undefined,
+      scrollElement: null,
+      options: { scrollMargin: 0 },
+    });
+
+    return {
+      parentRef: useRef(null),
+      virtualizer: useMemo(() => make(data, 40), [data]),
+      columnVirtualizer: useMemo(() => make(columns, 180), [columns]),
+      scrollMarginTop: 0,
+      isReady: true,
+    };
+  },
+}));
+// Jest takes the ES modules of Preact, which the calendar cannot use here.
+jest.mock('preact', () => jest.requireActual(require.resolve('preact').replace('preact.module.js', 'preact.js')));
+jest.mock('preact/hooks', () =>
+  jest.requireActual(require.resolve('preact/hooks').replace('hooks.module.js', 'hooks.js'))
+);
+jest.mock('preact/compat', () =>
+  jest.requireActual(require.resolve('preact/compat').replace('compat.module.js', 'compat.js'))
+);
+
+const texts = en.databaseAutomation;
+const i18n = createInstance();
+const now = new Date(2026, 10, 14, 12);
+let focusMoves = 0;
+
+/** jsdom has no pointer events. */
+class TestPointerEvent extends MouseEvent {
+  readonly pointerType: string;
+
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerType = init.pointerType ?? 'mouse';
+  }
+}
+
+mockResizeObserver();
+beforeAll(async () => {
+  window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+  global.IntersectionObserver = ResizeObserver as unknown as typeof IntersectionObserver;
+  // Two focus traps that do not know each other never stop. End their fight, so that the test fails.
+  window.addEventListener('focusin', (event) => ++focusMoves > 100 && event.stopImmediatePropagation(), true);
+  await i18n.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: en } } });
+});
+beforeEach(() => {
+  focusMoves = 0;
+  jest.useFakeTimers({ advanceTimers: true, now });
+  jest.restoreAllMocks();
+  updateServerInfo(configuredServerUrl(), {
+    status: 'available',
+    info: {
+      enable_database_automations: true,
+      database_automation_triggers: ['button'],
+      database_automation_actions: ['notify'],
+      database_automation_scope_features: ['row_scoped_v1', 'button_interactions_v1'],
+    } as ServerInfo,
+  });
+  jest.spyOn(ruleApi, 'list').mockResolvedValue({ items: [] });
+  jest.spyOn(ruleApi, 'resolveButton').mockResolvedValue({
+    automation_id: 'approve',
+    revision: 1,
+    enabled: true,
+    connectors: [],
+    has_open_target: true,
+  });
+  jest.spyOn(ruleApi, 'invokeButton').mockResolvedValue('accepted');
+  jest.spyOn(ruleApi, 'buttonResult').mockResolvedValue({ status: 'queued' });
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+const fields = {
+  title: { id: 'title', name: 'Task', ty: FieldType.RichText, is_primary: true, type_option: {} },
+  done: { id: 'done', name: 'Done', ty: FieldType.Checkbox, type_option: {} },
+  send: { id: 'send', name: 'Send', ty: FieldType.Button, type_option: { [FieldType.Button]: { label: 'Approve' } } },
+  due: { id: 'due', name: 'Due', ty: FieldType.DateTime, type_option: {} },
+};
+
+/** A database with the row "Launch" and a Button "Approve". */
+function createDatabase(layout = DatabaseViewLayout.Grid, id = 'tasks') {
+  const doc = databaseDoc({
+    id,
+    view: {
+      name: 'Tasks',
+      layout,
+      field_settings: Object.fromEntries(Object.keys(fields).map((id) => [id, { visibility: 0, width: 180 }])),
+      layout_settings: { [DatabaseViewLayout.Calendar]: { field_id: 'due' } },
+    },
+    fields,
+  });
+
+  viewIn(doc).set(YjsDatabaseKey.field_orders, Y.Array.from(Object.keys(fields).map((id) => ({ id }))) as never);
+  listRows(doc, ['launch']);
+  return {
+    databaseDoc: doc,
+    rowMap: {
+      launch: createRowDoc('launch', id, {
+        title: createCell(FieldType.RichText, 'Launch'),
+        due: createCell(FieldType.DateTime, String(now.getTime() / 1000)),
+      }),
+    },
+  };
+}
+
+function Page({
+  children,
+  user = 'clicker',
+  ...context
+}: { children: ReactNode; user?: string } & Partial<DatabaseContextState>) {
+  const value = {
+    databasePageId: VIEW_ID,
+    activeViewId: VIEW_ID,
+    workspaceId: 'workspace',
+    readOnly: false,
+    canWrite: true,
+    blobPrefetchComplete: true,
+    seedsReady: true,
+    ...context,
+  } as DatabaseContextState;
+
+  return (
+    <I18nextProvider i18n={i18n}>
+      <MemoryRouter>
+        <AFConfigContext.Provider
+          value={{
+            isAuthenticated: true,
+            currentUser: { uuid: user } as User,
+            updateCurrentUser: async () => undefined,
+            openLoginModal: () => undefined,
+          }}
+        >
+          <DatabaseContextProvider value={value}>{children}</DatabaseContextProvider>
+        </AFConfigContext.Provider>
+      </MemoryRouter>
+    </I18nextProvider>
+  );
+}
+
+const view = (
+  <DatabaseViews
+    activeViewId={VIEW_ID}
+    databasePageId={VIEW_ID}
+    visibleViewIds={[VIEW_ID]}
+    onChangeView={() => undefined}
+  />
+);
+const cell = <Cell rowId='launch' fieldId='send' wrap={false} />;
+
+const button = () => screen.findByRole('button', { name: 'Approve' });
+const dialog = () => screen.queryByRole('dialog', { name: 'Approve' });
+const backdrop = () => document.querySelector<HTMLElement>('[data-slot=dialog-overlay]')!;
+
+async function run() {
+  fireEvent.click(await button());
+  await screen.findByText(texts.buttonQueued);
+}
+
+function tapBeside() {
+  const beside = backdrop();
+
+  fireEvent.pointerDown(beside, { pointerType: 'touch' });
+  fireEvent.click(beside);
+}
+
+test.each([
+  ['grid', DatabaseViewLayout.Grid],
+  ['gallery', DatabaseViewLayout.Gallery],
+  ['feed', DatabaseViewLayout.Feed],
+  ['calendar', DatabaseViewLayout.Calendar],
+])('a press or tap beside the dialog of a Button in the %s closes only the dialog', async (_place, layout) => {
+  const navigateToRow = jest.fn();
+
+  render(
+    <Page {...createDatabase(layout)} navigateToRow={navigateToRow}>
+      {view}
+    </Page>
+  );
+  if (layout === DatabaseViewLayout.Calendar) fireEvent.click(await screen.findByText('Launch'));
+  await run();
+  fireEvent.pointerDown(backdrop(), { pointerType: 'mouse' });
+  expect(dialog()).toBeNull();
+  await run();
+  tapBeside();
+  expect(dialog()).toBeNull();
+  expect(await button()).toBeTruthy();
+  expect(navigateToRow).not.toHaveBeenCalled();
+  expect(ruleApi.invokeButton).toHaveBeenCalledTimes(2);
+});
+
+test('a Button shows the result of its run although the row has left the view', async () => {
+  const database = createDatabase();
+  let finish!: (result: Awaited<ReturnType<typeof ruleApi.buttonResult>>) => void;
+
+  jest.mocked(ruleApi.buttonResult).mockReturnValue(new Promise((done) => (finish = done)));
+  render(<Page {...database}>{view}</Page>);
+  await run();
+  act(() => listRows(database.databaseDoc, []));
+  await waitFor(() => expect(screen.queryByText('Launch')).toBeNull());
+  await act(async () => finish({ status: 'succeeded', target: { type: 'url', url: 'https://example.org/launch' } }));
+  expect(screen.getByRole('link', { name: texts.openLink }).getAttribute('href')).toBe('https://example.org/launch');
+});
+
+test.each([
+  ['account', { user: 'other' }],
+  ['workspace', { workspaceId: 'other' }],
+  ['database', createDatabase(DatabaseViewLayout.Grid, 'other')],
+])('the dialog of a Button ends with its %s and does not come back', async (_what, other) => {
+  const database = createDatabase();
+  const page = (change = {}) => (
+    <Page {...database} {...change}>
+      {cell}
+    </Page>
+  );
+  const { rerender } = render(page());
+
+  await run();
+  rerender(page(other));
+  expect(await button()).toBeTruthy();
+  expect(dialog()).toBeNull();
+  rerender(page());
+  expect(await button()).toBeTruthy();
+  expect(dialog()).toBeNull();
+});
+
+test('the keyboard goes back to the Button when its dialog closes', async () => {
+  render(<Page {...createDatabase()}>{cell}</Page>);
+  const pressed = await button();
+
+  await run();
+  expect(dialog()?.contains(document.activeElement)).toBe(true);
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  await waitFor(() => expect(document.activeElement).toBe(pressed));
+  expect(dialog()).toBeNull();
+});
+
+test('the dialog of a Button in an opened row has the keyboard, and a tap beside it leaves the row open', async () => {
+  const onClose = jest.fn();
+
+  render(
+    <Page {...createDatabase()}>
+      <RowPeekLayout>
+        <RowPeekSurface mode='center' open onClose={onClose} closeImmediately={onClose} prepare={async () => true}>
+          {cell}
+        </RowPeekSurface>
+      </RowPeekLayout>
+    </Page>
+  );
+  await run();
+  expect(focusMoves).toBeLessThan(10);
+  expect(dialog()?.contains(document.activeElement)).toBe(true);
+  tapBeside();
+  expect(dialog()).toBeNull();
+  expect(await button()).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test('a change elsewhere in the database does not draw a Button again', async () => {
+  const database = createDatabase();
+  const onRender = jest.fn();
+
+  render(
+    <Page {...database}>
+      <Profiler id='button' onRender={onRender}>
+        {cell}
+      </Profiler>
+    </Page>
+  );
+  await button();
+  onRender.mockClear();
+  await act(async () => void viewIn(database.databaseDoc).set(YjsDatabaseKey.name, 'Renamed'));
+  expect(onRender).not.toHaveBeenCalled();
+});

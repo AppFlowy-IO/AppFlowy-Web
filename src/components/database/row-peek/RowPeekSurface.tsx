@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { ButtonDialogHost } from '@/components/database/automation/ButtonCell';
 import { RowTemplateMenuProvider } from '@/components/database/components/template/RowTemplateMenu';
 
 import { useRowPeekLayout } from './RowPeekLayout';
@@ -123,9 +124,15 @@ export function RowPeekSurface({
       >
         <div ref={centerRef} className='flex h-full min-h-0 w-full flex-col'>
           {/* Keep the portal in the dialog's React tree so its focus trap recognizes
-              menus portaled by the row editors, even though the DOM target moves. */}
+              menus portaled by the row editors, even though the DOM target moves.
+              For the same reason the dialog of a Button has a host in here. */}
           {open && authorized && attached
-            ? createPortal(<RowTemplateMenuProvider>{children}</RowTemplateMenuProvider>, content)
+            ? createPortal(
+                <ButtonDialogHost>
+                  <RowTemplateMenuProvider>{children}</RowTemplateMenuProvider>
+                </ButtonDialogHost>,
+                content
+              )
             : null}
         </div>
       </Dialog>
