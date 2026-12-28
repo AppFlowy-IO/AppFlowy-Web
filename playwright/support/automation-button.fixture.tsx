@@ -104,6 +104,18 @@ if (toolbar) {
   }
 }
 
+// A formula names this property. The form stops a save that names a deleted one.
+if (workflow) {
+  fields.set(
+    'projects',
+    new Y.Map<unknown>([
+      ['id', 'projects'],
+      ['name', 'Projects'],
+      ['ty', FieldType.Relation],
+    ])
+  );
+}
+
 const view = new Y.Map<unknown>([
   ['id', 'grid'],
   ['row_orders', new Y.Array()],

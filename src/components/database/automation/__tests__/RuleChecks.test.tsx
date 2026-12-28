@@ -791,12 +791,13 @@ test.each<[string, () => Promise<ScheduleState>]>([
   ['was not saved yet', () => Promise.reject({ code: ERROR_CODE.RECORD_NOT_FOUND })],
   ['cannot be read', () => Promise.reject({ code: -1 })],
   ['has a row', async () => ({ revision: 1, row_id: 'row' } as ScheduleState)],
-])('a schedule that %s does not stop an automation with conditions', async (_, load) => {
+])('a schedule that %s does not stop an automation with conditions and a formula', async (_, load) => {
   api.getSchedule.mockImplementation(load);
-  await form(scheduled);
+  await form({ ...scheduled, actions: [formula('prop("points") + 1')] });
   addCondition('done');
   expect(api.getSchedule).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(text('scheduleNeedsRow'))).toBeNull();
+  expect(document.querySelector('[aria-invalid=true]')).toBeNull();
   expect(button('save').disabled).toBe(false);
 });
 

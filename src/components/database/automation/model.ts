@@ -748,10 +748,9 @@ export function validRule(
   rule: RuleDefinition,
   fields: RuleField[] = [],
   calendarHasRow = false,
-  sourceDatabase?: string,
-  schema?: YDatabaseFields
+  sourceDatabase?: string
 ) {
-  return firstRuleIssue(rule, fields, calendarHasRow, sourceDatabase, schema) === undefined;
+  return firstRuleIssue(rule, fields, calendarHasRow, sourceDatabase) === undefined;
 }
 
 /** Return the first invalid section or zero-based action index for navigation in the editor. */

@@ -545,7 +545,9 @@ export function ActionFields({
     (deleted && type === 'set_property') || (!webhooksAllowed && isWebhookAction(type));
 
   return (
-    <RichActionContext.Provider value={{ workspace, rich: caps.richActionText, related: caps.relatedFormulaInputs }}>
+    <RichActionContext.Provider
+      value={{ workspace, rich: caps.richActionText, related: caps.relatedFormulaInputs, deleted }}
+    >
       <Choice
         label={t('databaseAutomation.action')}
         value={action.type}

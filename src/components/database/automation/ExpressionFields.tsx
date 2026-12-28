@@ -24,10 +24,10 @@ export function ExpressionFields({
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLTextAreaElement>(null);
-  const { related } = useContext(RichActionContext);
+  const { related, deleted } = useContext(RichActionContext);
   const schema = useDatabaseFields();
-  // The property was deleted, or there is no row to read it from.
-  const missing = findFormulaPropCalls(source).some(({ ref }) => !fields.length || (schema && !schema.get(ref)));
+  // The property or the row was deleted. A row that is only not known yet can still come from the schedule.
+  const missing = findFormulaPropCalls(source).some(({ ref }) => deleted || (schema && !schema.get(ref)));
   const properties = fields.filter(
     (field) =>
       readable.has(field.type) ||

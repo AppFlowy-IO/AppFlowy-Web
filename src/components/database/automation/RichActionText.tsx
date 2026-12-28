@@ -14,7 +14,13 @@ import { Input } from '@/components/ui/input';
 import { type Item, ListError, Select } from './Select';
 import { useSharedList } from './useSharedList';
 
-export const RichActionContext = createContext({ workspace: '', rich: false, related: false });
+/** `deleted`: the automation starts when a row is deleted, so its actions have no row to read. */
+export const RichActionContext = createContext<{
+  workspace: string;
+  rich: boolean;
+  related: boolean;
+  deleted?: boolean;
+}>({ workspace: '', rich: false, related: false });
 type MentionPart = Extract<TextPart, { type: 'page' | 'group' | 'person' }>;
 
 const mentionId = (part: MentionPart) =>
