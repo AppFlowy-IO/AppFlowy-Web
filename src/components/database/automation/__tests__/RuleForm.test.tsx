@@ -1,8 +1,8 @@
 /** The form of an automation with a real document of its database, and with the filter editors of its views. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { DatabaseContext, type DatabaseContextState, FieldType } from '@/application/database-yjs';
-import { databaseDoc } from '@/application/database-yjs/__tests__/database-documents';
+import { databaseDoc, databaseWithViews } from '@/application/database-yjs/__tests__/database-documents';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import {
   type DatabaseRule,
@@ -10,6 +10,7 @@ import {
   ruleApi,
   type RuleTrigger,
 } from '@/application/services/js-services/http/automation-api';
+import type { View } from '@/application/types';
 import { AFConfigContext } from '@/components/main/app.hooks';
 
 import { RuleForm } from '../AutomationEditor';
@@ -246,4 +247,65 @@ test('a decimal comma is read in "Property edited" and in the conditions of matc
 
   expect(changes.trigger?.triggers?.[0].content).toBe('2.5');
   expect(changes.actions).toEqual([editRows(condition('price', FieldType.Number, 0, '10.75'))]);
+});
+
+describe('the views of a trigger', () => {
+  const views = {
+    grid: { name: 'Grid', created_at: '1' },
+    board: { name: 'Board', created_at: '2' },
+    unnamed: { name: '', created_at: '3' },
+    widget: { name: 'Widget', created_at: '4', dashboard_owner: 'dashboard' },
+  };
+  const page = (view_id: string, name: string, rest: Partial<View> = {}) =>
+    ({ view_id, name, children: [], ...rest } as unknown as View);
+  const pages: Record<string, View> = {
+    grid: page('grid', 'All tasks', { parent_view_id: 'page' }),
+    page: page('page', 'Tasks', {
+      extra: { is_space: false, is_database_container: true },
+      children: [page('grid', 'All tasks')],
+    }),
+  };
+  const list = () => Array.from(label('view').options).map((o) => [o.value, o.text]);
+
+  test('are called as in the sidebar, or else as in the database', async () => {
+    const context = {
+      databaseDoc: databaseWithViews(views),
+      databasePageId: 'grid',
+      loadViewMeta: async (id: string) => pages[id],
+    };
+    const ui = form({ trigger: trigger({ type: 'row_created' }) }, context);
+
+    open('trigger');
+    await waitFor(() =>
+      expect(list()).toEqual([
+        ['', 'databaseAutomation.entireDatabase'],
+        ['grid', 'All tasks'],
+        ['board', 'Board'],
+        ['unnamed', 'untitled'],
+      ])
+    );
+    ui.unmount();
+    form({ trigger: trigger({ type: 'row_created' }) }, { ...context, loadViewMeta: () => Promise.reject(new Error()) });
+    open('trigger');
+    await act(async () => undefined);
+    expect(list()[1]).toEqual(['grid', 'Grid']);
+  });
+
+  test('are the tabs of the database where it is opened from a widget, and the saved view stays chosen', async () => {
+    form(
+      { trigger: { ...trigger({ type: 'row_created' }), view_id: 'widget' } },
+      { databaseDoc: databaseWithViews(views), databasePageId: 'widget' }
+    );
+    open('trigger');
+    expect(label('view').value).toBe('widget');
+    expect(list()).toEqual([
+      ['', 'databaseAutomation.entireDatabase'],
+      ['widget', 'databaseAutomation.savedChoice'],
+      ['grid', 'Grid'],
+      ['board', 'Board'],
+      ['unnamed', 'untitled'],
+    ]);
+    choose(label('view'), 'board');
+    expect(await save()).toEqual({ trigger: { ...trigger({ type: 'row_created' }), view_id: 'board' } });
+  });
 });

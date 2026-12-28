@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -10,8 +10,10 @@ import {
 } from '@/application/database-yjs';
 import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import type { PropertyValue, RuleAction, RuleTrigger } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
+import { loadDatabaseDisplayView } from '@/application/view-utils';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
 import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
@@ -197,6 +199,31 @@ export function TriggerFields({
   );
 }
 
+/** The names in the sidebar. The database keeps the names that its views were created with. */
+function useViewNames(pageId: string) {
+  const { loadViewMeta } = useDatabaseContext();
+  const [names, setNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let active = true;
+
+    if (pageId && loadViewMeta)
+      void loadDatabaseDisplayView(pageId, loadViewMeta)
+        .then((page) => {
+          const views = page ? [page, ...(page.children ?? [])] : [];
+
+          if (active) setNames(Object.fromEntries(views.map((view) => [view.view_id, view.name])));
+        })
+        .catch(() => {
+          // Somebody without access to the page sees the names of the database.
+        });
+    return () => {
+      active = false;
+    };
+  }, [pageId, loadViewMeta]);
+  return names;
+}
+
 function EventGroup({
   trigger,
   fields,
@@ -210,7 +237,10 @@ function EventGroup({
 }) {
   const { t } = useTranslation();
   const { databasePageId } = useDatabaseContext();
-  const { viewIds, childViews } = useDatabaseViewsSelector(databasePageId || '');
+  // The hidden view of a dashboard widget is deleted together with the widget.
+  const pageId = useLastingViewId()(databasePageId || '');
+  const { viewIds, childViews } = useDatabaseViewsSelector(pageId);
+  const names = useViewNames(pageId);
   const children = trigger.triggers || [];
   const hasDeletion = includesDeletion(trigger);
   const events = [
@@ -238,9 +268,12 @@ function EventGroup({
         onChange={([view_id]) => onChange({ ...trigger, view_id: view_id || undefined })}
       >
         <option value=''>{t('databaseAutomation.entireDatabase')}</option>
+        {trigger.view_id && !viewIds.includes(trigger.view_id) && (
+          <option value={trigger.view_id}>{t('databaseAutomation.savedChoice')}</option>
+        )}
         {viewIds.map((id, i) => (
           <option key={id} value={id} disabled={hasDeletion}>
-            {childViews[i]?.get(YjsDatabaseKey.name) || id}
+            {names[id] || childViews[i]?.get(YjsDatabaseKey.name) || t('untitled')}
           </option>
         ))}
       </Choice>
