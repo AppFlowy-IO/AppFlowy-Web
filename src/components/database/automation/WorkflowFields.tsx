@@ -30,7 +30,7 @@ import {
 } from './model';
 import { BulkTargets, usePendingRuleField } from './pending-rule-fields';
 import { RowPicker } from './RowPicker';
-import { Select, Item } from './Select';
+import { Item, ListError, Select } from './Select';
 import { TextFields } from './TextFields';
 
 export function SourceValue({
@@ -626,7 +626,9 @@ export function WorkflowFields({
   const [targets, setTargets] = useState<(Item & { key_version?: number })[]>([]);
   const [channels, setChannels] = useState<Item[]>([]);
   const [error, setError] = useState(false);
+  const [channelError, setChannelError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const reload = () => setRetry((n) => n + 1);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -657,6 +659,7 @@ export function WorkflowFields({
     const ac = new AbortController();
 
     setChannels([]);
+    setChannelError(false);
     async function read() {
       if (action.type !== 'slack' || !action.connection_id) return [];
       const connection = action.connection_id;
@@ -679,7 +682,7 @@ export function WorkflowFields({
         if (!ac.signal.aborted) setChannels(result);
       })
       .catch(() => {
-        if (!ac.signal.aborted) setError(true);
+        if (!ac.signal.aborted) setChannelError(true);
       });
     return () => ac.abort();
   }, [workspace, action.type, action.connection_id, retry]);
@@ -720,18 +723,7 @@ export function WorkflowFields({
     );
   return (
     <>
-      {error && (
-        <Button
-          variant='ghost'
-          type='button'
-          onClick={() => {
-            setError(false);
-            setRetry((n) => n + 1);
-          }}
-        >
-          {t('databaseAutomation.retry')}
-        </Button>
-      )}
+      {error && <ListError retry={reload} />}
       {['webhook', 'webhook_properties'].includes(action.type) && (
         <Select
           label={t('databaseAutomation.endpoint')}
@@ -789,6 +781,7 @@ export function WorkflowFields({
             options={channels}
             change={([channel_id]) => change({ ...action, channel_id })}
           />
+          {channelError && <ListError retry={reload} />}
         </>
       )}
       {['connected_email', 'addressed_email', 'member_addressed_email'].includes(action.type) && (

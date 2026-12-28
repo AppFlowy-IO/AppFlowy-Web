@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 
 import type { RuleField } from './model';
-import { Select } from './Select';
+import { ListError, Select } from './Select';
 
 /** A database is called like its page. Its views have names of their own. */
 export const databaseName = (database?: TargetDatabase) =>
@@ -99,11 +99,7 @@ export function DatabasePicker({
           {t('databaseAutomation.more')}
         </Button>
       )}
-      {schema.err && (
-        <Button type='button' variant='ghost' onClick={schema.retry}>
-          {t('databaseAutomation.retry')}
-        </Button>
-      )}
+      {schema.err && <ListError retry={schema.retry} />}
     </>
   );
 }

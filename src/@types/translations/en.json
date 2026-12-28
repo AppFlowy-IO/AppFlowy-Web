@@ -256,6 +256,7 @@
     "empty": "This database has no automations yet.",
     "loading": "Loading…",
     "loadError": "Could not load automations.",
+    "listError": "Could not load this list.",
     "retry": "Retry",
     "history": "Run history",
     "create": "New automation",

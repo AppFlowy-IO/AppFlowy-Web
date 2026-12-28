@@ -2,6 +2,8 @@ import { useCallback, useContext, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AutomationText, RuleAction, TextPart } from '@/application/services/js-services/http/automation-api';
+import { Role } from '@/application/types';
+import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
@@ -32,6 +34,8 @@ export function TextFields({
   const { t } = useTranslation();
   const options = useContext(RichActionContext);
   const rich = allowRich && options.rich;
+  // The server never gives the list of groups to guests.
+  const guest = useUserWorkspaceInfoOptional()?.workspaces.find((w) => w.id === options.workspace)?.role === Role.Guest;
 
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const setInput = useCallback((node: HTMLInputElement | HTMLTextAreaElement | null) => {
@@ -180,7 +184,8 @@ export function TextFields({
               value={p.type}
               options={[
                 'text',
-                ...(rich ? ['expression', 'date', 'page', 'person', 'group'] : []),
+                ...(rich ? ['expression', 'date', 'page', 'person'] : []),
+                ...(rich && (!guest || p.type === 'group') ? ['group'] : []),
                 ...(readable.length ? ['field'] : []),
                 ...(variables.length ? ['variable'] : []),
                 ...(steps.length ? ['step_row_id'] : []),

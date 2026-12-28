@@ -109,6 +109,19 @@ it('offers only actual create steps, resolving the selected view name without re
   expect(mockUpdate).toHaveBeenCalledWith({ open_target: previousTarget });
 });
 
+it('says below the automations that their list could not be read, and reads it again', async () => {
+  api.list.mockRejectedValueOnce(new Error('offline'));
+  render(<ButtonDefaults fieldId='review' />);
+  const alert = await screen.findByRole('alert');
+  const next = screen.getByLabelText('databaseAutomation.confirmation');
+
+  expect(alert.textContent).toContain('databaseAutomation.listError');
+  expect(alert.compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  fireEvent.click(within(alert).getByText('databaseAutomation.retry'));
+  await screen.findByRole('option', { name: rule.name });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('clears a stale created-row target when replacing a missing default and keeps presentation options', async () => {
   mockOptions.set('automation_id', 'missing');
   mockOptions.set('open_target', previousTarget);

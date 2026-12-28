@@ -4,10 +4,9 @@ import { useTranslation } from 'react-i18next';
 import type { TextPart } from '@/application/services/js-services/http/automation-api';
 import { getWorkspaceGroups, searchMentions } from '@/application/services/js-services/http/workspace-api';
 import { MentionTargetKind } from '@/application/types';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-import { Select, type Item } from './Select';
+import { type Item, ListError, Select } from './Select';
 
 export const RichActionContext = createContext({ workspace: '', rich: false, related: false });
 type MentionPart = Extract<TextPart, { type: 'page' | 'group' | 'person' }>;
@@ -109,11 +108,7 @@ export function MentionChoice({
           else change({ type, user_id: value });
         }}
       />
-      {error && (
-        <Button type='button' variant='ghost' onClick={() => retry((n) => n + 1)}>
-          {t('databaseAutomation.retry')}
-        </Button>
-      )}
+      {error && <ListError retry={() => retry((n) => n + 1)} />}
     </>
   );
 }

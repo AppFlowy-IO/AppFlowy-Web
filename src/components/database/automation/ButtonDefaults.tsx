@@ -15,7 +15,7 @@ import { Input, type InputProps } from '@/components/ui/input';
 import { parseAppFlowyPageLink } from '@/utils/url';
 
 import { databaseName, useDestinationSchema } from './DestinationSchema';
-import { Select } from './Select';
+import { ListError, Select } from './Select';
 import { useAutomationCapabilities } from './useAutomationCapabilities';
 
 import type { ButtonRuleRequest } from './ButtonRuleDialog';
@@ -183,6 +183,7 @@ export function ButtonDefaults({
           )}
         </>
       )}
+      {failed && <ListError retry={() => setRetry((n) => n + 1)} />}
       {caps.buttonInteractions && (
         <>
           <ButtonPropertyField
@@ -262,11 +263,6 @@ export function ButtonDefaults({
             </>
           )}
         </>
-      )}
-      {failed && (
-        <Button className='automation-focus' variant='ghost' onClick={() => setRetry((n) => n + 1)}>
-          {t('databaseAutomation.retry')}
-        </Button>
       )}
       <Button
         className='automation-focus'

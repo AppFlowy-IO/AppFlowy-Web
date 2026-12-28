@@ -20,7 +20,11 @@ import {
   type ScheduleState,
   type TargetRow,
 } from '@/application/services/js-services/http/automation-api';
-import { confirmConnection, listConnections } from '@/application/services/js-services/http/integration-api';
+import {
+  confirmConnection,
+  listConnections,
+  queryIntegration,
+} from '@/application/services/js-services/http/integration-api';
 import { getWorkspaceGroups, searchMentions } from '@/application/services/js-services/http/workspace-api';
 import { Role, ViewLayout, type YDatabaseField } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
@@ -3533,6 +3537,39 @@ test('rich text saves stable choices and a formula using the triggering row in a
     ],
   });
 });
+test.each([
+  ['a guest', Role.Guest, false],
+  ['a member', Role.Member, true],
+])('offers groups for a text to %s: %s %s', (_, role, offered) => {
+  jest.mocked(getWorkspaceGroups).mockReturnValue(new Promise(() => undefined));
+  jest.mocked(useUserWorkspaceInfoOptional).mockReturnValue({
+    workspaces: [
+      { id: 'other', role: Role.Owner },
+      { id: 'w', role },
+    ],
+  } as ReturnType<typeof useUserWorkspaceInfoOptional>);
+  render(
+    <RichActionContext.Provider value={{ workspace: 'w', rich: true, related: false }}>
+      <TextFields
+        label='Message'
+        value={{
+          parts: [
+            { type: 'text', value: 'For' },
+            { type: 'group', group_id: 'reviewers' },
+          ],
+        }}
+        fields={[]}
+        previous={[]}
+        change={jest.fn()}
+      />
+    </RichActionContext.Provider>
+  );
+  const [text, group] = screen.getAllByLabelText('Value source');
+
+  expect(within(text).queryByRole('option', { name: 'Group' }) !== null).toBe(offered);
+  // What the text already has stays as it is.
+  expect(group.value).toBe('group');
+});
 test('a mention search uses the current workspace and type, and ignores an older outstanding lookup', async () => {
   const build = (name: string, id: string) =>
     ({ sections: [{ items: [{ title: name, mention: { type: 'page', page_id: id } }] }] } as unknown as Awaited<
@@ -4272,6 +4309,61 @@ test('clearing a step reference never retargets a template to the first action',
   expect(picker.value).toBe('1');
   fireEvent.change(picker, { target: { value: '0' } });
   expect(change).toHaveBeenLastCalledWith({ parts: [{ type: 'step_row_id', action_index: 0 }] });
+});
+
+test.each([
+  [
+    { type: 'slack', message: '' },
+    listConnections,
+    [{ id: 'a', provider: 'slack', status: 'active', account_identifier: 'Found' }],
+  ],
+  [{ type: 'webhook', message: '' }, api.webhooks, { items: [{ id: 'a', name: 'Found', disabled: false }] }],
+  [
+    { type: 'create_row' },
+    api.databases,
+    { databases: [{ database_id: 'a', views: [{ view_id: 'v', name: 'Found' }] }], has_more: false },
+  ],
+  [
+    { type: 'notify', notify_actor: true, message_template: { parts: [{ type: 'group', group_id: '' }] } },
+    getWorkspaceGroups,
+    { groups: [{ group_id: 'a', name: 'Found' }] },
+  ],
+])('a list for %j that could not be read says so and can be read again', async (action, read, answer) => {
+  const saved = { ...rule, actions: [action] };
+
+  (read as jest.Mock).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(answer);
+  api.list.mockResolvedValue({ items: [saved] });
+  api.get.mockResolvedValue(saved);
+  render(<RuleManager workspace='w' database='d' caps={{ ...extended, richActionText: true }} />);
+  fireEvent.click(await screen.findByText('Existing'));
+  const alert = await screen.findByRole('alert');
+
+  expect(alert.textContent).toContain(strings.databaseAutomation.listError);
+  fireEvent.click(within(alert).getByText('Retry'));
+  expect(await screen.findByRole('option', { name: 'Found' })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('channels that could not be read are forgotten with another Slack account', async () => {
+  const saved = { ...rule, actions: [{ type: 'slack', connection_id: 'one', message: 'Ready' }] };
+  const account = (id: string) => ({ id, provider: 'slack', status: 'active', account_identifier: id });
+
+  api.list.mockResolvedValue({ items: [saved] });
+  api.get.mockResolvedValue(saved);
+  jest
+    .mocked(listConnections)
+    .mockResolvedValue([account('one'), account('two')] as Awaited<ReturnType<typeof listConnections>>);
+  jest
+    .mocked(queryIntegration)
+    .mockImplementation(async (_, connection) =>
+      connection === 'one' ? Promise.reject(new Error('offline')) : { channels: [{ id: 'c', name: 'general' }] }
+    );
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  expect((await screen.findByRole('alert')).textContent).toContain(strings.databaseAutomation.listError);
+  fireEvent.change(await screen.findByLabelText('Slack connection'), { target: { value: 'two' } });
+  await screen.findByRole('option', { name: 'general' });
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a repeated destination cursor stops pagination and retries from the first page', async () => {
