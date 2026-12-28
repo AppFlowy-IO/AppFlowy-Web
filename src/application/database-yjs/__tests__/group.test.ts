@@ -253,6 +253,28 @@ describe('desktop-model lazy conversion grouping', () => {
   );
 });
 
+it('groups a text like the number that its cell shows', () => {
+  const field = createFieldWithTypeOption('amount', FieldType.Number, { format: NumberFormat.Percent });
+  const texts = { typed: '1,250%', older: '50%', plain: '0.5' };
+  const rowMetas = Object.fromEntries(
+    Object.entries(texts).map(([id, data]) => {
+      const type = id === 'older' ? FieldType.Number : FieldType.RichText;
+
+      return [id, createRowDoc(id, 'database', { amount: createCell(type, data) })];
+    })
+  );
+  const rows: Row[] = Object.keys(texts).map((id) => ({ id, height: 36 }));
+  const content = JSON.stringify(defaultNumberGroupConfiguration(NumberGroupMode.Exact));
+  const groups = groupByNumber(rows, rowMetas, field, content);
+
+  expect(Object.fromEntries([...groups].map(([id, members]) => [id, members.map((row) => row.id)]))).toEqual({
+    amount: [],
+    'number_value_0.5': ['older', 'plain'],
+    'number_value_12.5': ['typed'],
+  });
+  Object.values(rowMetas).forEach((doc) => doc.destroy());
+});
+
 describe('group by field fallback', () => {
   it('returns undefined for unsupported field types', () => {
     const fields = new Y.Map() as YDatabaseFields;
@@ -430,9 +452,20 @@ describe('desktop Grid dynamic grouping parity', () => {
     const content = JSON.stringify(defaultNumberGroupConfiguration(NumberGroupMode.Exact));
     const result = groupByField(rows, rowMetas, field, undefined, content);
 
-    expect([...result!.keys()]).toEqual(['amount', 'number_value_0', 'number_value_0.5', 'number_value_1', 'number_value_1.234']);
+    expect([...result!.keys()]).toEqual(['amount', 'number_value_0', 'number_value_0.5', 'number_value_1.234', 'number_value_1250']);
     expect(result?.get('number_value_0.5')?.map(({ id }) => id)).toEqual(['row-0']);
     expect(result?.get('amount')?.map(({ id }) => id)).toEqual(['row-3']);
+  });
+
+  it('groups a number that the cell holds as a number', () => {
+    const field = createField('amount', FieldType.Number);
+    const { rowMetas, rows } = createRows('amount', FieldType.Number, ['6']);
+    const row = rowMetas['row-0'].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+    row.get(YjsDatabaseKey.cells).get('amount')?.set(YjsDatabaseKey.data, 6);
+    const content = JSON.stringify(defaultNumberGroupConfiguration(NumberGroupMode.Exact));
+
+    expect([...groupByField(rows, rowMetas, field, undefined, content)!.keys()]).toEqual(['amount', 'number_value_6']);
   });
 
   it('removes emptied exact groups after edits and deletions and retains configured empty ranges', () => {

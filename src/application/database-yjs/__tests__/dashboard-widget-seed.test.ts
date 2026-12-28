@@ -1,7 +1,12 @@
 import * as Y from 'yjs';
 
-import { parseChartLayoutSettings } from '@/application/database-yjs/chart.type';
-import { DEFAULT_NUMBER_WIDGET_CHART, seedNumberWidgetChart } from '@/application/database-yjs/dashboard-widget-seed';
+import { ChartType, parseChartLayoutSettings } from '@/application/database-yjs/chart.type';
+import {
+  DEFAULT_NUMBER_WIDGET_CHART,
+  readChartType,
+  seedChartType,
+  seedNumberWidgetChart,
+} from '@/application/database-yjs/dashboard-widget-seed';
 import { DatabaseNoHistoryOrigin, getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
 
@@ -116,5 +121,50 @@ describe('seedNumberWidgetChart', () => {
       dateCondition: 3,
       showTitle: true,
     });
+  });
+});
+
+describe('seedChartType', () => {
+  it.each([
+    ['a view without a chart map yet', false],
+    ['a view whose chart map the server already wrote', true],
+  ])('changes the type and no other setting of %s', (_name, withChartMap) => {
+    const { sharedRoot, view } = createDoc({ withChartMap });
+    const defaults = parseChartLayoutSettings(new Map());
+
+    expect(readChartType(view)).toBe(ChartType.Bar);
+    expect(seedChartType(sharedRoot, VIEW_ID, ChartType.Donut)).toBe(true);
+    expect(readChartType(view)).toBe(ChartType.Donut);
+    expect(parseChartLayoutSettings(chartMap(view))).toEqual({ ...defaults, chartType: ChartType.Donut });
+    if (withChartMap) expect(chartMap(view).get('probe_unknown')).toBe('kept');
+  });
+
+  it('starts a Number chart with the settings of a new widget', () => {
+    const { sharedRoot, view } = createDoc({ withChartMap: false });
+    const newWidget = createDoc({ withChartMap: false });
+
+    expect(seedChartType(sharedRoot, VIEW_ID, ChartType.Number)).toBe(true);
+    seedNumberWidgetChart(newWidget.sharedRoot, VIEW_ID);
+    expect(readChartType(view)).toBe(ChartType.Number);
+    expect(Array.from(chartMap(view).entries())).toEqual(Array.from(chartMap(newWidget.view).entries()));
+  });
+
+  it('is one write that is not an undo step', () => {
+    const { doc, sharedRoot } = createDoc({ withChartMap: false });
+    const manager = getOrCreateDatabaseHistoryManager(doc);
+    const origins: unknown[] = [];
+
+    doc.on('afterTransaction', (transaction: Y.Transaction) => origins.push(transaction.origin));
+    seedChartType(sharedRoot, VIEW_ID, ChartType.Line);
+
+    expect(origins).toHaveLength(1);
+    expect(origins[0]).toBeInstanceOf(DatabaseNoHistoryOrigin);
+    expect(manager.getSnapshot() & 1).toBe(0);
+  });
+
+  it('does nothing for a view the database does not hold', () => {
+    const { sharedRoot } = createDoc({ withChartMap: false });
+
+    expect(seedChartType(sharedRoot, 'missing', ChartType.Line)).toBe(false);
   });
 });

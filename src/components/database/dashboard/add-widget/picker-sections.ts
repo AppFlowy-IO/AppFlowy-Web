@@ -130,11 +130,9 @@ export function toPickerCatalog(catalog: WorkspaceDatabaseWithViews[]): PickerCa
 }
 
 export interface BuildWidgetPickerSectionsInput {
-  /** The database listed first ("Views on …"): the host in add mode, the widget's own database in replace mode. */
+  /** The database listed first ("Views on …"): the dashboard's host. */
   primaryDatabaseId: string;
   primaryDatabaseName: string;
-  /** The primary database is the dashboard's host (its embedded views follow the tab rule). */
-  primaryIsHost: boolean;
   /** The primary database's views in host order. */
   primaryViews: HostViewEntry[];
   /** Host tab ids: an embedded host view is offered when it is one of them. `null`: every view is a tab. */
@@ -153,7 +151,7 @@ export interface BuildWidgetPickerSectionsInput {
   timelineCreation: PickerCreationState;
   chartCreation: Exclude<PickerCreationState, 'hidden'>;
   canCreateInOtherDatabases: boolean;
-  /** The New view section (add mode). */
+  /** The New view section, and "New view in {database}". */
   includeNewView: boolean;
   /** The label the search matches for a New view row (the translated picker label). */
   layoutLabel: (layout: DatabaseViewLayout) => string;
@@ -238,7 +236,7 @@ export function buildWidgetPickerSections(input: BuildWidgetPickerSectionsInput)
   const primaryOptions = input.primaryViews
     .filter((view) => {
       if (excluded.has(view.viewId) || !isWidgetSourceLayout(view.layout)) return false;
-      if (!input.primaryIsHost || !view.embedded) return true;
+      if (!view.embedded) return true;
       return (tabIds?.has(view.viewId) ?? false) || Boolean(view.dashboardOwner || input.ownerOf(view.viewId));
     })
     .map<WidgetPickerOption>((view) => ({

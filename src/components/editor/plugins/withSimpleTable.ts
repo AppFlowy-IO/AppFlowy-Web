@@ -1,4 +1,4 @@
-import { Editor, Element, Location, Node, NodeEntry, Path, Range, Text, Transforms } from 'slate';
+import { Editor, Element, Location, Node, NodeEntry, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
@@ -7,13 +7,20 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { removeMergedText, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import {
   crossesCells,
+  fragmentOfCell,
+  mergedCellLines,
   mergedTextRanges,
   selectedTableContent,
   tableRange,
 } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
-import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
+import {
+  APPFLOWY_FRAGMENT_MIME,
+  APPFLOWY_HTML_FRAGMENT_ATTR,
+  extractAppFlowyClipboardFragment,
+} from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
+import { hasTabSeparatedCells } from '@/components/editor/clipboard/table-fragment';
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
 import { mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
@@ -75,13 +82,10 @@ function selectedBlocks(nodes: Node[]): Node[] {
 }
 
 function copyMergedText(editor: Editor, lines: Range[], data: DataTransfer) {
-  const blocks = lines.flatMap(({ anchor, focus }) => {
-    const [cell, path] = Editor.above(editor, { at: anchor, match: isSimpleTableCellNode }) as NodeEntry<Element>;
+  const blocks = lines.flatMap((line) => {
+    const cell = Editor.above(editor, { at: line, match: isSimpleTableCellNode }) as NodeEntry<Element>;
 
-    return selectedBlocks(Node.fragment(cell, {
-      anchor: { ...anchor, path: Path.relative(anchor.path, path) },
-      focus: { ...focus, path: Path.relative(focus.path, path) },
-    }));
+    return selectedBlocks(fragmentOfCell(cell, line));
   });
   const html = document.createElement('div');
   const text = Array.from(Node.elements({ children: blocks } as Element))
@@ -214,11 +218,10 @@ export const withSimpleTable = (editor: ReactEditor) => {
   };
 
   editor.setFragmentData = (data, origin) => {
-    const lines = mergedTextRanges(editor);
+    const rows = tableRange(editor);
+    const lines = rows ? mergedCellLines(editor, rows) : mergedTextRanges(editor);
 
     if (lines) return copyMergedText(editor, lines, data);
-    const rows = tableRange(editor);
-
     if (!rows) return setFragmentData(data, origin);
     // Slate's native HTML fragment also includes the intervening, unselected cells.
     const table = document.createElement('table');
@@ -285,15 +288,19 @@ export const withSimpleTable = (editor: ReactEditor) => {
 
   // Slate inserts after the selected text, which can end in another cell.
   editor.insertFragment = (fragment, options) => {
-    if (fragment.length && !options?.at) removeMergedText(e);
+    if (fragment.length && !options?.at) replace();
     insertFragment(fragment, options);
   };
 
   editor.insertData = (data) => {
-    if (editor.selection && Range.isExpanded(editor.selection) && tableRange(editor)) {
-      const text = data.getData('text/plain');
+    const rows = tableRange(editor);
 
-      if (text.includes('\t') || /<table\b/i.test(data.getData('text/html'))) {
+    // All text of one merged cell is replaced like any other text, so what is pasted keeps its lines.
+    if (rows && !mergedCellLines(editor, rows)) {
+      const text = data.getData('text/plain');
+      const copied = extractAppFlowyClipboardFragment(data)?.fragment;
+
+      if (hasTabSeparatedCells(text, copied) || /<table\b/i.test(data.getData('text/html'))) {
         if (editor.insertTextData(data)) return;
       }
 

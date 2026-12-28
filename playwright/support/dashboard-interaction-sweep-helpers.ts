@@ -560,7 +560,7 @@ async function openWidgetSettingsHost(page: Page, widget: Locator, context: stri
 /**
  * Hover and click each row of the open "View settings" panel: its sub-menu
  * must list at least one item, then it is closed. The Source row comes last:
- * the docked Source panel opens in replace mode and is cancelled.
+ * the docked Source panel opens and is cancelled.
  */
 export async function openEveryViewSettingsRow(page: Page, context: string) {
   const collector = frameworkErrorCollector(page);
@@ -606,11 +606,11 @@ export async function openEveryViewSettingsRow(page: Page, context: string) {
   collector.setContext(sourceContext);
   await source.hover();
   await source.click();
-  // WP06: Source opens the docked Source panel (replace mode), which writes only on a pick.
+  // Source opens the docked Source panel, which lists databases and writes only on a pick.
   await expect(picker, `${sourceContext}: the Source panel did not open`).toBeVisible(WIDGET_TIMEOUT);
   await expect(picker).toHaveAttribute('data-mode', 'replace');
   await expect(picker).toHaveAttribute('data-state', 'ready');
-  await expect(picker.getByTestId('dashboard-widget-picker-option').first()).toBeVisible(WIDGET_TIMEOUT);
+  await expect(picker.getByTestId('dashboard-widget-picker-database').first()).toBeVisible(WIDGET_TIMEOUT);
   await collector.expectNone(sourceContext);
   await page.keyboard.press('Escape');
   await expect(picker, `${sourceContext}: the Source panel did not close`).toBeHidden();

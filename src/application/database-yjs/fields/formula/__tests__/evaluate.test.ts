@@ -322,7 +322,7 @@ describe('formula evaluation over database rows', () => {
       { numberFormat: NumberFormat.USD }
     );
 
-    expect(evaluate('f-total').text).toBe('$50');
+    expect(evaluate('f-total').text).toBe('$50.00');
     const next = evaluate('f-next');
 
     expect(next.resultType).toBe('date');

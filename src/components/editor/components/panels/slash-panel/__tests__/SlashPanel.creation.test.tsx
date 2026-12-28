@@ -11,6 +11,7 @@ import type { WorkspaceDatabaseWithViews } from '@/application/services/services
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { BlockType, ViewLayout } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
+import { AppOutlineContext, type AppOutlineContextType } from '@/components/app/contexts/AppOutlineContext';
 import { DatabaseViewCreationAction } from '@/components/app/hooks/useDatabaseViewCreation';
 import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
@@ -526,6 +527,29 @@ describe('linking an existing dashboard from the slash menu', () => {
     expect(mockCreateLinkedView).toHaveBeenCalledWith(
       ViewLayout.Dashboard,
       expect.objectContaining({ sourceViewId: 'source', duplicate: false })
+    );
+  });
+
+  it('leaves out the view of a dashboard widget that the loaded pages know', async () => {
+    const [grid] = SOURCE_DATABASE.views;
+    const widget = { ...grid, view_id: 'widget-view', parent_view_id: 'source' };
+    const page = { view_id: 'widget-view', extra: { is_space: false, dashboard_owner: 'dashboard' }, children: [] };
+    const outline = { outline: [page] } as unknown as AppOutlineContextType;
+
+    // The view of the widget is older than the database's own page.
+    mockLoadCatalog.mockResolvedValue([{ ...SOURCE_DATABASE, views: [widget, ...SOURCE_DATABASE.views] }]);
+    render(
+      <AppOutlineContext.Provider value={outline}>
+        <SlashPanel setEmojiPosition={jest.fn()} />
+      </AppOutlineContext.Provider>
+    );
+    await reopenPicker();
+    fireEvent.click(screen.getByText('Source database'));
+
+    await waitFor(() => expect(mockCreateLinkedView).toHaveBeenCalledTimes(1));
+    expect(mockCreateLinkedView).toHaveBeenCalledWith(
+      ViewLayout.Dashboard,
+      expect.objectContaining({ sourceViewId: 'source' })
     );
   });
 

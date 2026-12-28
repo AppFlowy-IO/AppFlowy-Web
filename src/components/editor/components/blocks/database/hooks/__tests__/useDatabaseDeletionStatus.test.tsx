@@ -207,6 +207,51 @@ describe('useDatabaseDeletionStatus', () => {
     expect(result.current).toBe(scenario.confirmedStatus);
   });
 
+  it.each([
+    {
+      what: 'a linked view goes to trash with its document',
+      owner: undefined,
+      layout: ViewLayout.Document,
+      status: 'inTrash',
+    },
+    {
+      what: 'the view of a widget outlives another document',
+      owner: 'dashboard',
+      layout: ViewLayout.Document,
+      status: 'none',
+    },
+    {
+      what: 'the view of a widget goes to trash with its database',
+      owner: 'dashboard',
+      layout: ViewLayout.Grid,
+      status: 'inTrash',
+    },
+  ])('$what', async ({ owner, layout, status }) => {
+    const eventEmitter = new EventEmitter();
+    const setNotFound = jest.fn();
+    const view = createView('database-view', {
+      parent_view_id: 'page',
+      extra: { is_space: false, database_id: 'database-id', dashboard_owner: owner },
+    });
+
+    (ViewService.get as jest.Mock).mockResolvedValue(view);
+    (ViewService.getTrashCached as jest.Mock).mockResolvedValue([createView('page', { layout })]);
+    const { result } = renderHook(() =>
+      useDatabaseDeletionStatus({
+        workspaceId: 'workspace-id',
+        viewId: 'database-view',
+        databaseId: 'database-id',
+        hasDatabase: true,
+        eventEmitter,
+        notFound: false,
+        setNotFound,
+      })
+    );
+
+    await waitFor(() => expect(result.current).toBe(status));
+    expect(setNotFound.mock.calls).toEqual(status === 'none' ? [] : [[true]]);
+  });
+
   it('ignores generic outline loads, consumes TRASH_UPDATED without fetching trash, and rejects a stale mount result', async () => {
     const eventEmitter = new EventEmitter();
     const setNotFound = jest.fn();

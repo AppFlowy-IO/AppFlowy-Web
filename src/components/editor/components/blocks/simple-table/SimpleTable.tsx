@@ -8,6 +8,7 @@ import { SimpleTableActionButtons } from '@/components/editor/components/blocks/
 import { SimpleTableActionOverlay } from '@/components/editor/components/blocks/simple-table/SimpleTableActionOverlay';
 import {
   createMemberHosts,
+  SimpleTableCellContext,
   SimpleTableContext,
   SimpleTableContextValue,
 } from '@/components/editor/components/blocks/simple-table/SimpleTableContext';
@@ -17,6 +18,7 @@ import './simple-table.scss';
 
 import { getSlateNodeType, isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 import { mergedTableCells } from './SimpleTable.merge';
+import { useStableCellContext } from './useStableCellContext';
 
 // Slate updates children when toolbar highlights change, even when the table node is unchanged.
 const SimpleTable = memo(
@@ -131,6 +133,18 @@ const SimpleTable = memo(
         }),
         [node, spans, memberHosts, highlights, activeBlankMember, cellPositionById, rowNodes.length, columnCount, readOnly, interaction]
       );
+      const cellContextValue = useStableCellContext({
+        tableId: node.blockId,
+        data,
+        highlights,
+        activeBlankMember,
+        spans,
+        memberHosts,
+        cellPositionById,
+        readOnly,
+        setHoveringCell,
+        interaction,
+      });
 
       return (
         <div
@@ -144,7 +158,9 @@ const SimpleTable = memo(
               <div className='simple-table-scroll-container'>
                 <table style={tableWidth ? { width: `${tableWidth}px` } : undefined}>
                   {colGroup}
-                  <tbody>{renderedRows}</tbody>
+                  <SimpleTableCellContext.Provider value={cellContextValue}>
+                    <tbody>{renderedRows}</tbody>
+                  </SimpleTableCellContext.Provider>
                 </table>
               </div>
               <SimpleTableActionOverlay hoveringCell={hoveringCell} />

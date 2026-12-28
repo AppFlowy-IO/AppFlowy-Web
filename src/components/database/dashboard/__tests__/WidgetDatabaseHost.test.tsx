@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { createRef, ReactNode } from 'react';
 
-import { DatabaseViewLayout, ViewLayout, YDoc } from '@/application/types';
+import { DatabaseViewLayout, ViewLayout, YDoc, YjsDatabaseKey } from '@/application/types';
+import { DashboardWidgetContext } from '@/components/database/__tests__/DashboardWidgetContext';
 
 import {
   DashboardFiltersContext,
@@ -43,16 +44,19 @@ jest.mock('@/components/database', () => ({
     activeViewId,
     databaseName,
     embeddedHeight,
+    onOpenRowPage,
   }: {
     activeViewId: string;
     databaseName: string;
     embeddedHeight: number;
+    onOpenRowPage: (rowId: string) => void;
   }) => (
     <div
       data-height={embeddedHeight}
       data-name={databaseName}
       data-testid='nested-database'
       data-view-id={activeViewId}
+      onClick={() => onOpenRowPage('row')}
     />
   ),
 }));
@@ -136,7 +140,13 @@ function renderInDashboard(children: ReactNode) {
   const hostDoc = createDatabaseDoc('host-db', { 'host-view': { name: 'Host grid', layout: DatabaseViewLayout.Grid } });
   const release = jest.fn();
   const ui = createDashboardUiValue({ hostDatabaseId: 'host-db', acquireSourceDoc: jest.fn(() => release) });
-  const host = { databaseDoc: hostDoc, readOnly: false, workspaceId: 'workspace' } as DashboardHostServices;
+  const navigateToView = jest.fn();
+  const host = {
+    databaseDoc: hostDoc,
+    readOnly: false,
+    workspaceId: 'workspace',
+    navigateToView,
+  } as unknown as DashboardHostServices;
   const filters = {
     effectiveGlobalFilters: [],
     getViewOverlay: () => undefined,
@@ -158,7 +168,13 @@ function renderInDashboard(children: ReactNode) {
   );
   const rendered = render(tree(children));
 
-  return { ...rendered, ui, release, rerenderInDashboard: (content: ReactNode) => rendered.rerender(tree(content)) };
+  return {
+    ...rendered,
+    ui,
+    release,
+    navigateToView,
+    rerenderInDashboard: (content: ReactNode) => rendered.rerender(tree(content)),
+  };
 }
 
 const header = () => screen.getByTestId('widget-header');
@@ -300,6 +316,22 @@ describe('WidgetDatabaseHost', () => {
 
     unmount();
     expect(release).toHaveBeenCalledTimes(1);
+    doc.destroy();
+  });
+
+  it.each([true, false])('opens a row as a page through a view that stays (view of the widget=%s)', (owned) => {
+    const { doc, view } = createDatabaseFixture({ id: 'source-db', views: [{ id: 'v1' }, { id: 'tab' }] });
+
+    if (owned) view('v1').set(YjsDatabaseKey.dashboard_owner, 'dashboard');
+    mockSourceDocs.set('source-db', doc);
+    const { navigateToView } = renderInDashboard(
+      <DashboardWidgetContext tabId='host-view'>
+        <WidgetDatabaseHost frame={createFrame()} viewportHeight={314} />
+      </DashboardWidgetContext>
+    );
+
+    screen.getByTestId('nested-database').click();
+    expect(navigateToView).toHaveBeenCalledWith(owned ? 'tab' : 'v1', 'row');
     doc.destroy();
   });
 

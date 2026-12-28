@@ -9,6 +9,7 @@ import {
   useRowMetaSelector,
 } from '@/application/database-yjs';
 import { RowCoverType, YDatabaseRow, YjsDatabaseKey } from '@/application/types';
+import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
 import { ColoredRows } from '@/components/database/components/conditional-color/__tests__/ColoredRows';
 import { EditorPreviewContextProvider } from '@/components/editor/EditorPreviewContext';
 
@@ -200,6 +201,32 @@ describe('FeedCard', () => {
       fireEvent.click(screen.getByTestId('feed-card-open-full-page-row-1'));
       expect(navigateToView).toHaveBeenCalledWith('view-feed', 'row-1');
       expect(navigateToRow).not.toHaveBeenCalled();
+    } finally {
+      offsetHeight.mockRestore();
+      clientHeight.mockRestore();
+    }
+  });
+
+  it('opens the full page through a tab of the database when the card is in the widget of a dashboard', () => {
+    const navigateToView = jest.fn().mockResolvedValue(undefined);
+    const offsetHeight = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(900);
+    const clientHeight = jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+
+    mockUseDatabaseContext.mockReturnValue({
+      activeViewId: WIDGET_VIEW_ID,
+      bindRowSync,
+      navigateToRow,
+      navigateToView,
+    } as unknown as ReturnType<typeof useDatabaseContext>);
+
+    try {
+      render(
+        <DashboardWidgetContext tabId='view-feed'>
+          <FeedCard primaryFieldId='primary' rowId='row-1' />
+        </DashboardWidgetContext>
+      );
+      fireEvent.click(screen.getByTestId('feed-card-open-full-page-row-1'));
+      expect(navigateToView).toHaveBeenCalledWith('view-feed', 'row-1');
     } finally {
       offsetHeight.mockRestore();
       clientHeight.mockRestore();

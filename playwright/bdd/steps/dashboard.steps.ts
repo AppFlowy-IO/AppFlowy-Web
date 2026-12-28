@@ -518,6 +518,8 @@ When('I click the dashboard Edit button', async ({ page }) => {
 When('I delete the dashboard view tab', async ({ page }) => {
   const tab = DatabaseViewSelectors.viewTab(page, dashboardViewId(page));
 
+  // The tab has no menu until the app knows that this person may change the page.
+  await expect(DashboardSelectors.editButton(page).or(DashboardSelectors.doneButton(page))).toBeVisible(WIDGET_TIMEOUT);
   await tab.click({ button: 'right' });
   await expect(DatabaseViewSelectors.tabActionDelete(page)).toBeVisible();
   await DatabaseViewSelectors.tabActionDelete(page).click();

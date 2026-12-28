@@ -1,5 +1,9 @@
 import type { LoadViewMeta, ViewLayout } from '@/application/types';
-import { isDatabaseContainer, isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
+import {
+  isDashboardOwnedView,
+  isDatabaseContainer,
+  isEmbeddedDatabaseViewWithoutChildren,
+} from '@/application/view-utils';
 
 export const DATABASE_VIEW_IDS_PERSIST_RETRY_DELAYS_MS = [100, 500, 1500] as const;
 
@@ -43,7 +47,8 @@ export async function persistRecoveredDatabaseViewId(
  * empty tab projection. The database id alone is not enough to recover it:
  * using the original database view would cross the document's identity and
  * permission boundary. Only a unique, direct child of the block's document
- * with the same database id is safe to use.
+ * with the same database id is safe to use. The view of a dashboard widget can
+ * lie in the document too, but it never belongs to a block.
  */
 export async function resolveEmbeddedDatabaseViewId(
   parentViewId: string,
@@ -65,6 +70,7 @@ export async function resolveEmbeddedDatabaseViewId(
         .filter(
           (view) =>
             view.extra?.database_id === databaseId &&
+            !isDashboardOwnedView(view) &&
             (preferredLayout === undefined || view.layout === preferredLayout) &&
             (!isDatabaseContainer(view) || isEmbeddedDatabaseViewWithoutChildren(view))
         )

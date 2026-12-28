@@ -4,10 +4,13 @@ import * as Y from 'yjs';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import { DatabaseViewLayout, YDatabase, YDatabaseRowOrders, YDatabaseView, YjsDatabaseKey } from '@/application/types';
+import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { useRowPeekNavigationGuard } from '@/components/database/row-peek/RowPeekNavigation';
 
+const databaseViewIds = { databasePageId: 'database', activeViewId: 'view' };
+let mockViewIds = databaseViewIds;
 let mockReadOnly = false;
 let mockRows = [{ id: 'first' }, { id: 'second' }, { id: 'third' }];
 const mockNavigate = jest.fn();
@@ -30,7 +33,7 @@ jest.mock('@/components/database/row-peek/side-peek-width', () => ({
 }));
 
 jest.mock('@/application/database-yjs', () => ({
-  useDatabaseContextOptional: () => ({ workspaceId: 'workspace', databasePageId: 'database', activeViewId: 'view' }),
+  useDatabaseContextOptional: () => ({ workspaceId: 'workspace', ...mockViewIds }),
   useReadOnly: () => mockReadOnly,
   useDatabaseView: () => mockView,
   useDatabase: () => mockDatabase,
@@ -43,7 +46,11 @@ jest.mock('@/application/database-yjs/dispatch', () => ({
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/database/row-peek/RowPeekDocumentActions', () => ({
-  RowPeekDocumentActions: ({ children }: { children?: import('react').ReactNode }) => <>{children}</>,
+  RowPeekDocumentActions: ({ children, shareUrl }: { children?: import('react').ReactNode; shareUrl?: string }) => (
+    <div data-testid='row-peek-actions' data-share-url={shareUrl}>
+      {children}
+    </div>
+  ),
 }));
 jest.mock('@/components/database/DatabaseRow', () => ({
   DatabaseRow: function RowEditor({ rowId }: { rowId: string }) {
@@ -92,6 +99,7 @@ async function chooseMode(mode: 'side' | 'center') {
 
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440, writable: true });
+  mockViewIds = databaseViewIds;
   mockReadOnly = false;
   mockRows = [{ id: 'first' }, { id: 'second' }, { id: 'third' }];
   jest.clearAllMocks();
@@ -609,6 +617,24 @@ it.each([true, false])('reserves a new tab synchronously and waits for save acce
 
   expect(screen.getByRole('textbox', { name: 'Draft first' })).toBeTruthy();
   expect(mockUnmount).not.toHaveBeenCalled();
+});
+
+it('links a row of the widget of a dashboard through a tab of its database', async () => {
+  const linkOf = () => new URL(screen.getByTestId('row-peek-actions').dataset.shareUrl ?? '');
+  const { unmount } = render(<Fixture />);
+
+  await screen.findByRole('textbox', { name: 'Draft first' });
+  expect(linkOf().pathname + linkOf().search).toBe('/app/workspace/database?v=view&r=first');
+  unmount();
+
+  mockViewIds = { databasePageId: WIDGET_VIEW_ID, activeViewId: WIDGET_VIEW_ID };
+  render(
+    <DashboardWidgetContext tabId='grid-view'>
+      <Fixture />
+    </DashboardWidgetContext>
+  );
+  await screen.findByRole('textbox', { name: 'Draft first' });
+  expect(linkOf().pathname + linkOf().search).toBe('/app/workspace/grid-view?v=grid-view&r=first');
 });
 
 it.each([240, 800])('opens calendar rows in side peek with a center fallback (leftOffset=%s)', async (leftOffset) => {

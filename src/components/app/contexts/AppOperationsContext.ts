@@ -142,7 +142,7 @@ export interface AppOperationsContextType {
   /** Fire-and-forget: ask the server to duplicate the row document with inline DB deep copy. */
   duplicateRowDocument?: import('@/application/types').DuplicateRowDocument;
   /** Resolve a database ID to its primary view ID. */
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
+  getViewIdFromDatabaseId?: (databaseId: string, goneViewId?: string) => Promise<string | null>;
 
   // ── Word count ─────────────────────────────────────────────────────
   /** Get the cached word/character count for a document. */

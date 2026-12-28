@@ -12,7 +12,7 @@
  * - Scenario 4: Tab bar add view → NO container, adds to existing container
  */
 
-import { readDashboardOwner } from './database-yjs/dashboard-owned-views';
+import { type DashboardOwnerFolderSource, readDashboardOwner } from './database-yjs/dashboard-owned-views';
 import { type LoadViewMeta, View, ViewLayout } from './types';
 
 /** The toolbar and template editor use the owning database name before its tab name. */
@@ -92,8 +92,8 @@ export function getDashboardOwner(view: View | null | undefined): string | null 
  * Check if a view belongs to a dashboard. Owned views are widget data: they
  * are never listed as tabs of their database's container, nor in the sidebar.
  */
-export function isDashboardOwnedView(view: View | null | undefined): boolean {
-  return getDashboardOwner(view) !== null;
+export function isDashboardOwnedView(view: DashboardOwnerFolderSource | null | undefined): boolean {
+  return readDashboardOwner(view) !== null;
 }
 
 /** The children of a view that a list of pages shows. */

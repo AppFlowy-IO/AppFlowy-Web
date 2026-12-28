@@ -1,13 +1,15 @@
-import { Element, Node, Range, Text } from 'slate';
+import { Editor, Element, Node, Range, Text } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { isEmbedBlockTypes, TEXT_BLOCK_TYPES } from '@/application/slate-yjs/command/const';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
+import { fragmentOfCell } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { mathFragmentText } from '@/components/editor/clipboard/math-equation';
 import { extractTSVFromTableFragment } from '@/components/editor/clipboard/table-fragment';
+import { isSimpleTableCellNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
 import { markSubpageClipboard } from '@/components/editor/subpage/subpage-operations';
 
 export const clipboardFormatKey = 'x-appflowy-fragment';
@@ -54,6 +56,13 @@ function unwrapUnselectedTextBlockAncestors(nodes: Node[]): Node[] {
   });
 }
 
+/** What is selected in one table cell is copied like the content of a page. Only several cells are a table. */
+function getSelectedFragment(editor: ReactEditor, selection: Range): Node[] {
+  const cell = Editor.above<Element>(editor, { at: selection, match: isSimpleTableCellNode });
+
+  return cell ? fragmentOfCell(cell, selection) : editor.getFragment();
+}
+
 export const withCopy = (editor: ReactEditor) => {
   const { setFragmentData } = editor;
 
@@ -72,7 +81,10 @@ export const withCopy = (editor: ReactEditor) => {
       const [node] = entry;
 
       if (node && isEmbedBlockTypes(node.type as BlockType)) {
-        const fragment = markSubpageClipboard(stripInlineCommentIds(editor.getFragment()), origin === 'cut');
+        const fragment = markSubpageClipboard(
+          stripInlineCommentIds(getSelectedFragment(editor, selection)),
+          origin === 'cut'
+        );
         const string = JSON.stringify(fragment);
         const encoded = window.btoa(encodeURIComponent(string));
 
@@ -86,7 +98,7 @@ export const withCopy = (editor: ReactEditor) => {
     }
 
     const fragment = markSubpageClipboard(
-      stripInlineCommentIds(unwrapUnselectedTextBlockAncestors(editor.getFragment())),
+      stripInlineCommentIds(unwrapUnselectedTextBlockAncestors(getSelectedFragment(editor, selection))),
       origin === 'cut'
     );
     const tsvText = fragmentToTSV(fragment);

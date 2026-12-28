@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { DatabaseContext, DatabaseContextState, FieldType } from '@/application/database-yjs';
 import { getCellDataText, parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
-import { parseSelectOptionTypeOptions, SelectOptionColor } from '@/application/database-yjs/fields';
+import { NumberFormat, parseSelectOptionTypeOptions, SelectOptionColor } from '@/application/database-yjs/fields';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { useCellSelector } from '@/application/database-yjs/selector';
 import {
@@ -392,6 +392,50 @@ describe('Bug B (fixed) — field-type conversion preserves select values', () =
     expect(options.slice(0, OPTIONS.length)).toEqual(OPTIONS);
     expect(options.filter(({ name }) => name === 'New option')).toHaveLength(1);
     expect(getCellDataText(cell, field)).toBe('New option');
+  });
+
+  it('makes one option of an amount that a former Number property holds', () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      const euro = new Y.Map();
+
+      euro.set(YjsDatabaseKey.format, NumberFormat.EUR);
+      field.get(YjsDatabaseKey.type_option).set(String(FieldType.Number), euro);
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      getCell(rowDoc).set(YjsDatabaseKey.field_type, FieldType.Number);
+      getCell(rowDoc).set(YjsDatabaseKey.data, '2500');
+    });
+    act(() => {
+      void switchType(fieldId, FieldType.SingleSelect);
+    });
+
+    // The comma of €2,500.00 does not separate two options.
+    expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['€2,500.00']);
+  });
+
+  it('takes an option whose name ends with a space for the text without it', () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const cell = getCell(rowDoc);
+    const red = { id: 'red', name: 'Red ', color: SelectOptionColor.OptionColor1 };
+
+    act(() => {
+      field
+        .get(YjsDatabaseKey.type_option)
+        .get(String(FieldType.MultiSelect))
+        .set(YjsDatabaseKey.content, JSON.stringify({ disable_color: false, options: [red] }));
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.data, 'Red, Blue');
+    });
+    act(() => {
+      void switchType(fieldId, FieldType.MultiSelect);
+    });
+
+    expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['Red ', 'Blue']);
+    expect(getCellDataText(cell, field)).toBe('Red ,Blue');
   });
 
   it('merges Checklist values without duplicating preserved select options', () => {

@@ -124,7 +124,7 @@ export interface DashboardAddWidgetApi {
     subscribe: (listener: () => void) => () => void;
   };
   requestWidgetSettings: (widgetId: string) => void;
-  /** Settings › Source: the Source panel (replace mode) docked to the widget. */
+  /** Settings › Source: the Source panel docked to the widget. */
   openSourcePanel: (widgetId: string) => void;
 }
 

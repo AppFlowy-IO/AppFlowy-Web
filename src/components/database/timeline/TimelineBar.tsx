@@ -121,6 +121,7 @@ function BarHoverCard({ row, progress }: { row: TimelineRowModel; progress?: num
       : `${start.format('MMM D')} – ${lastDay.format('MMM D, YYYY')}`
     : `${start.format('MMM D, h:mm A')} – ${dayjs(span.endExclusive).format('h:mm A')}`;
   const days = row.allDay ? calendarDaysBetween(span.start, span.endExclusive) : undefined;
+  const percent = progress === undefined ? undefined : Math.round(progress);
 
   return (
     <div className='flex max-w-[280px] flex-col gap-0.5' data-testid='timeline-bar-hover-card'>
@@ -129,9 +130,9 @@ function BarHoverCard({ row, progress }: { row: TimelineRowModel; progress?: num
         {dates}
         {days !== undefined ? ` · ${t('timeline.popup.duration', { count: days, defaultValue: `${days} days` })}` : ''}
       </span>
-      {progress !== undefined ? (
+      {percent !== undefined ? (
         <span className='text-text-secondary'>
-          {t('timeline.popup.progress', { percent: progress, defaultValue: `${progress}% complete` })}
+          {t('timeline.popup.progress', { percent, defaultValue: `${percent}% complete` })}
         </span>
       ) : null}
     </div>

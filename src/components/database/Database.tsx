@@ -78,6 +78,7 @@ import {
 } from '@/application/types';
 import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice';
+import { useHoldWidgetView } from '@/components/database/dashboard/WidgetContext';
 import { DatabaseRow } from '@/components/database/DatabaseRow';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 import DatabaseViews from '@/components/database/DatabaseViews';
@@ -2295,6 +2296,8 @@ function Database(props: Database2Props) {
       mode: 'center_peek',
     });
   }, []);
+
+  useHoldWidgetView(modalState.rowId !== null);
 
   // Desktop #1531: switching tabs closes the peek opened from the previous
   // tab, once its pending edits pass the save barrier the close button uses.

@@ -26,6 +26,7 @@ import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { isWidgetViewInOutline } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { indexViews } from '@/components/database/components/property/relation/relationDatabaseCandidates';
 import { LinkDatabaseContext } from '@/components/database/components/tabs/LinkDatabaseContext';
 import { rowFocus, TemplateLabel } from '@/components/database/components/template/TemplateChoices';
@@ -120,6 +121,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
   const context = useEditorContext();
   const { workspaceId, viewId, loadView, bindViewSync, scheduleDeferredCleanup, navigateToView } = context;
   const outline = useContext(AppOutlineContext);
+  const latestOutline = useLatest(outline);
   const editor = useSlateStatic() as YjsEditor;
   const { t } = useTranslation();
   const [selected, select] = useState(primary);
@@ -170,7 +172,10 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
 
     void load(workspaceId)
       .then((databases) => {
-        if (!cancelled) setCatalog(getDatabaseContainerEntries(databases, { includeStandalone: true }));
+        if (cancelled) return;
+        const isWidgetView = (id: string) => isWidgetViewInOutline(latestOutline.current?.outline, id);
+
+        setCatalog(getDatabaseContainerEntries(databases, { includeStandalone: true, isWidgetView }));
       })
       .catch(() => {
         // The tabs keep the names they already have.
@@ -182,7 +187,7 @@ function SourceTabs({ node, readOnly, primary, children }: Props & { primary: st
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, open, hasLinks, loadAttempt]);
+  }, [workspaceId, open, hasLinks, loadAttempt, latestOutline]);
 
   function editableBlock() {
     const currentBlock = findSlateEntryByBlockId(editor, node.blockId);

@@ -6,7 +6,8 @@ import {
   captureWorkspaceViewMetadataAccessToken,
   primeWorkspaceViewMetadataFromServer,
 } from '@/application/services/js-services/workspace-view-metadata';
-import type { View } from '@/application/types';
+import { type View, ViewLayout } from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 
 import { isViewGoneError } from '../utils/databaseBlockUtils';
 
@@ -158,7 +159,7 @@ export function useDatabaseDeletionStatus({
   const deletionStatusRef = useRef<DatabaseDeletionStatus>(null);
   const lastCheckedTrashItemsRef = useRef<View[] | null>(null);
   const notFoundRef = useRef(notFound);
-  const lastKnownParentRef = useRef<{ viewId: string; parentId: string } | null>(null);
+  const lastKnownParentRef = useRef<{ viewId: string; parentId: string; isWidgetView: boolean } | null>(null);
 
   notFoundRef.current = notFound;
 
@@ -210,21 +211,19 @@ export function useDatabaseDeletionStatus({
         }
 
         if (viewMeta?.parent_view_id) {
-          lastKnownParentRef.current = { viewId, parentId: viewMeta.parent_view_id };
+          lastKnownParentRef.current = {
+            viewId,
+            parentId: viewMeta.parent_view_id,
+            isWidgetView: isDashboardOwnedView(viewMeta),
+          };
         }
 
-        const cachedParentId =
-          lastKnownParentRef.current?.viewId === viewId ? lastKnownParentRef.current.parentId : null;
-        const parentId = viewMeta?.parent_view_id ?? cachedParentId;
-        const idsToCheck = new Set<string>([viewId]);
-
-        if (parentId) {
-          idsToCheck.add(parentId);
-        }
-
+        const parent = lastKnownParentRef.current?.viewId === viewId ? lastKnownParentRef.current : null;
         const isInTrash = trashItems?.some(
           (item) =>
-            idsToCheck.has(item.view_id) ||
+            item.view_id === viewId ||
+            // The view of a widget can be below a document that has nothing to do with its dashboard.
+            (item.view_id === parent?.parentId && !(parent.isWidgetView && item.layout === ViewLayout.Document)) ||
             (!!databaseId && item.extra?.is_database_container === true && item.extra?.database_id === databaseId)
         );
 

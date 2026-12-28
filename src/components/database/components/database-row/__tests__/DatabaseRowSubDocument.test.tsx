@@ -32,6 +32,7 @@ import {
 } from '@/application/types';
 import { openRowSubDocument } from '@/application/view-loader';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
+import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 
 import { DatabaseRowSubDocument } from '../DatabaseRowSubDocument';
@@ -109,6 +110,7 @@ jest.mock('@/components/editor', () => {
       canWrite,
       addPage,
       contentPadding,
+      mentionContext,
       mentionLocalRows,
       onEditorConnected,
     }: {
@@ -119,6 +121,7 @@ jest.mock('@/components/editor', () => {
       canWrite?: boolean;
       addPage?: unknown;
       contentPadding?: string;
+      mentionContext?: { database_view_id?: string };
       mentionLocalRows?: { databaseViewId: string };
       onEditorConnected?: (editor: { children: unknown[] }) => void;
     }) => {
@@ -138,6 +141,7 @@ jest.mock('@/components/editor', () => {
           data-can-add-page={String(Boolean(addPage))}
           data-content-padding={contentPadding}
           data-mention-rows-view={mentionLocalRows?.databaseViewId ?? 'none'}
+          data-mention-view={mentionContext?.database_view_id}
         />
       );
     },
@@ -976,6 +980,39 @@ describe('DatabaseRowSubDocument', () => {
     });
     expect(loadRowDocument).toHaveBeenCalledTimes(1);
     expect(createRowDocument).not.toHaveBeenCalled();
+  });
+
+  it('names a tab of the database in the page and its mentions when the row is open in a dashboard', async () => {
+    const rowId = 'row-id';
+    const documentId = 'document-id';
+    const cachedDoc = new Y.Doc({ guid: documentId }) as YDoc;
+    const loadRowDocument = jest.fn().mockResolvedValue(cachedDoc);
+
+    Y.applyUpdate(cachedDoc, createRowDocumentState(documentId));
+    configureRowDocumentTest({
+      documentIds: { [rowId]: documentId },
+      cachedDocs: new Map([[documentId, cachedDoc]]),
+      loadRowDocument,
+      createRowDocument: jest.fn(),
+    });
+    const context = mockUseDatabaseContextOptional();
+
+    mockUseDatabaseContextOptional.mockReturnValue(context && { ...context, activeViewId: WIDGET_VIEW_ID });
+    render(
+      <DashboardWidgetContext tabId='grid-view'>
+        <DatabaseRowSubDocument rowId={rowId} />
+      </DashboardWidgetContext>
+    );
+
+    const editor = await screen.findByTestId('row-document-editor');
+
+    expect(editor.getAttribute('data-mention-view')).toBe('grid-view');
+    expect(loadRowDocument).toHaveBeenCalledWith(
+      documentId,
+      expect.objectContaining({
+        rowDocumentSource: { database_id: 'database-id', database_view_id: 'grid-view', row_id: rowId },
+      })
+    );
   });
 
   it.each([

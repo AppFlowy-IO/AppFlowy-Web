@@ -2,6 +2,7 @@ import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { View } from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 import { findAncestors } from '@/components/_shared/outline/utils';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { pathCrumbs } from '@/components/ai-chat/mentions/page-card-details';
@@ -21,9 +22,10 @@ const card =
 
 function LocationPreview({ view, name }: { view: View; name: string }) {
   const outline = useContext(AppOutlineContext)?.outline;
-  const path =
+  const pages =
     findAncestors(outline ?? [], view.view_id)?.slice(0, -1) ??
     (view.parent_view_id && findAncestors(outline ?? [], view.parent_view_id));
+  const path = pages && pages.filter((page) => !isDashboardOwnedView(page));
   const cover = resolveViewCover(view.extra?.cover);
 
   return (

@@ -5,7 +5,8 @@ import {
   resolveChartLocale,
   roundHalfAwayFromZero,
 } from '../chart-format';
-import { currencyFormaterMap, NumberFormat } from '../fields/number';
+import { formatDecimal, NumberFormat } from '../fields/number';
+import { CURRENCIES } from '../fields/number/currencies';
 
 describe('roundHalfAwayFromZero', () => {
   it.each([
@@ -140,33 +141,17 @@ describe('formatShare', () => {
 });
 
 describe('formatFieldCurrency', () => {
-  const currencies = (Object.values(NumberFormat).filter((value) => typeof value === 'number') as NumberFormat[]).filter(
-    (format) => format !== NumberFormat.Num && format !== NumberFormat.Percent
-  );
+  it.each(Object.keys(CURRENCIES).map(Number))('prints currency %p like its cells', (format) => {
+    const decimals = CURRENCIES[format]?.decimals ?? 0;
 
-  it.each(currencies)('prints currency %p like its cells at 0–2 digits', (format) => {
     [1234567.891, -1234.5, 0, 12.5, 999.25].forEach((value) => {
-      expect(formatFieldCurrency(value, format, 0, 2)).toBe(currencyFormaterMap[format](value));
+      expect(formatFieldCurrency(value, format, decimals, decimals)).toBe(formatDecimal(String(value), format));
     });
   });
 
   it('prints fixed digits', () => {
     expect(formatFieldCurrency(12.5, NumberFormat.USD, 2, 2)).toBe('$12.50');
-    expect(formatFieldCurrency(-12.5, NumberFormat.EUR, 2, 2)).toBe('€-12,50');
+    expect(formatFieldCurrency(-12.5, NumberFormat.EUR, 2, 2)).toBe('-€12.50');
     expect(formatFieldCurrency(48499.5, NumberFormat.USD, 0, 0)).toBe('$48,500');
-  });
-});
-
-describe('currencyFormaterMap (cells)', () => {
-  // Guards the cell output the chart currency path mirrors.
-  it.each([
-    [NumberFormat.USD, ['$1,234,567.89', '-$1,234.5', '$0']],
-    [NumberFormat.EUR, ['€1.234.567,89', '€-1.234,5', '€0']],
-    [NumberFormat.Ruble, ['1 234 567,89 RUB', '-1 234,5 RUB', '0 RUB']],
-    [NumberFormat.Percent, ['123,456,789.1%', '-123,450%', '0%']],
-  ])('prints %p as before', (format, expected) => {
-    expect([1234567.891, -1234.5, 0].map((value) => currencyFormaterMap[format as NumberFormat](value))).toEqual(
-      expected
-    );
   });
 });

@@ -687,6 +687,7 @@ export function DashboardProvider({
     hostDatabaseId,
     canEdit: !readOnly,
     mobileContext,
+    isEditing,
     updateRows,
     getRows,
     ownerOfNow,

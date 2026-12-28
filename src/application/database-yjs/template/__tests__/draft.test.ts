@@ -621,6 +621,7 @@ describe('Desktop-compatible template drafts', () => {
         databaseId: preview.id,
         workspaceId: uuid(),
         sourceViewId: ids[index],
+        pageViewId: ids[index],
         rowKey: getRowKey(preview.id, rowDoc.guid),
         rowDoc,
         rowId: rowDoc.guid,
@@ -635,6 +636,7 @@ describe('Desktop-compatible template drafts', () => {
       const pending = [create(0), create(1)];
 
       expect(pending.map((intent) => intent.sourceViewId)).toEqual(sources);
+      expect(pending.map((intent) => intent.pageViewId ?? intent.sourceViewId)).toEqual(sources);
       const remaining = 1 - firstRemoved;
 
       release[firstRemoved]();

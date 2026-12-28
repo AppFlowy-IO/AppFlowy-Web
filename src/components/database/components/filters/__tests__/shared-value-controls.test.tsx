@@ -457,9 +457,9 @@ describe('text and number values', () => {
     const view = render(<NumberFilterMenu filter={viewFilter<NumberFilter>(NumberFilterCondition.Equal, '')} />);
     const viewInput = screen.getByTestId('text-filter-input');
 
-    fireEvent.change(viewInput, { target: { value: '-12.5' } });
-    fireEvent.change(viewInput, { target: { value: '-12.5a' } });
-    expect(viewInput.value).toBe('-12.5');
+    fireEvent.change(viewInput, { target: { value: '-12,5' } });
+    fireEvent.change(viewInput, { target: { value: '-12,5a' } });
+    expect(viewInput.value).toBe('-12,5');
     expect(mockUpdate.mock.calls.filter(([params]) => params.content !== undefined)).toHaveLength(1);
     view.unmount();
 
@@ -472,9 +472,9 @@ describe('text and number values', () => {
     );
     const globalInput = screen.getByTestId('dashboard-global-filter-content');
 
-    fireEvent.change(globalInput, { target: { value: '-12.5' } });
-    fireEvent.change(globalInput, { target: { value: '-12.5a' } });
-    expect(globalInput.value).toBe('-12.5');
+    fireEvent.change(globalInput, { target: { value: '-12,5' } });
+    fireEvent.change(globalInput, { target: { value: '-12,5a' } });
+    expect(globalInput.value).toBe('-12,5');
     expect(onChange).toHaveBeenCalledTimes(1);
 
     expect(viewContent()).toBe('-12.5');

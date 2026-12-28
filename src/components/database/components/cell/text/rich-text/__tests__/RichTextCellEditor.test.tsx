@@ -1199,6 +1199,24 @@ describe('RichTextCellEditor', () => {
       }
     });
 
+    it.each(['grid-view', 'widget-view'])('names a view that stays when %s shows the title', async (activeViewId) => {
+      const root = (mockContext.databaseDoc as Y.Doc).getMap<Y.Map<unknown>>(YjsEditorKey.data_section);
+      const widgetView = new Y.Map([[YjsDatabaseKey.dashboard_owner, 'dashboard']]);
+
+      root.get(YjsEditorKey.database)?.set(
+        YjsDatabaseKey.views,
+        new Y.Map([['widget-view', widgetView], ['grid-view', new Y.Map()]])
+      );
+      mockContext = { ...mockContext, activeViewId, databasePageId: activeViewId };
+      const { editor, editable } = await renderEditor({ variant: 'title', value: '' });
+
+      mockPersonPicked('ada', true);
+      await act(async () => Transforms.insertFragment(editor, richTextToSlateValue([person])));
+      await pressEnter(editable);
+      expect(mockNotifyPerson).toHaveBeenCalledTimes(1);
+      expect(mockNotifyPerson.mock.calls[0]).toContainEqual(expect.objectContaining({ viewId: 'grid-view' }));
+    });
+
     it.each(['delete', 'outside undo'])('cancels the notification after %s during the burst', async (remove) => {
       const { editor, rerenderWith } = await renderEditor({ variant: 'title', value: '' });
 

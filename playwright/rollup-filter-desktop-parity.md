@@ -45,7 +45,7 @@ Legacy joined-text filters retain their old meaning when native list metadata is
 
 New date predicates start on local today and new Media predicates start with IsNotEmpty. Configuration migration deliberately resets dates to an unfinished blank predicate and Media to IsEmpty, matching desktop's separate migration defaults.
 
-Numeric lists use the existing web number formatter (for example `$10` instead of desktop's `$10.00`). Predicate comparisons retain the source decimal independently of rounded labels. Both simple and advanced legacy editors honor the saved predicate discriminator; current field configuration guards pending edits even when stored metadata is absent or partial.
+Numeric lists show the same texts as the cells and as desktop (for example `$10.00`). Predicate comparisons retain the source decimal independently of rounded labels. Both simple and advanced legacy editors honor the saved predicate discriminator; current field configuration guards pending edits even when stored metadata is absent or partial.
 
 ## Tests
 

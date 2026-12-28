@@ -86,7 +86,7 @@ async function fixture(page: Page, request: APIRequestContext) {
     field.set('name', 'Amount');
     field.set('ty', 1);
     field.set('is_primary', false);
-    option.set('format', 1); // USD: display $10, while source data remains "10".
+    option.set('format', 1); // USD: display $10.00, while source data remains "10".
     option.set('scale', 2);
     typeOptions.set('1', option);
     field.set('type_option', typeOptions);
@@ -160,8 +160,8 @@ test('legacy currency list comparisons use source numbers and keep metadata abse
 
   await configureRollup(page, rollupId, { target_field_id: amountId, calculation_type: 4 });
   await expect(page.getByTestId(`rollup-cell-${source.rowIds[0]}-${rollupId}`).last().getByRole('button')).toHaveText([
-    '$10',
-    '$5',
+    '$10.00',
+    '$5.00',
   ]);
 
   // This is the pre-metadata desktop wire payload: the Number discriminator is

@@ -479,10 +479,17 @@ describe('a merged cell with lists, an image, a heading and a quote', () => {
 
     editor.select(everything);
     editor.setFragmentData(data);
-    expect(data.getData('text/plain').trimEnd()).toBe('Plan\nDraft\nInk\nSend\n\nAlice\nReady\nSoon');
-    expect(data.getData('text/html')).toContain(
-      '<td rowspan="2" colspan="2">Plan<br>Draft<br>Ink<br>Send<br><br>Alice<br>Ready<br>Soon</td>'
+    const lines = ['Plan', 'Draft', 'Ink', 'Send', 'Alice', 'Ready', 'Soon'];
+    const html = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
+
+    expect(data.getData('text/plain')).toBe(lines.join('\n'));
+    expect(Array.from(html.body.children, (line) => line.outerHTML.replace(/ data-[^>]*/, ''))).toEqual(
+      lines.map((line) => `<p>${line}</p>`)
     );
+    // The image is not text, but it is copied too.
+    expect(extractAppFlowyClipboardFragment(data)?.fragment.map((node) => (node as Element).type)).toEqual([
+      BlockType.BulletedListBlock, BlockType.ImageBlock, BlockType.HeadingBlock, BlockType.QuoteBlock,
+    ]);
   });
 
   it('saves what is typed in each of them', () => {

@@ -24,6 +24,7 @@ import { useDashboardSelectedWidgetId, useDashboardUi } from './DashboardUiConte
 import { getDashboardFlexBasis } from './grid-layout';
 import { useWidgetDropTarget } from './hooks/useDashboardDnd';
 import { RowHeightPreview } from './hooks/useRowHeightResize';
+import { useShownWidgetView } from './hooks/useShownWidgetView';
 import { useWidgetActions } from './hooks/useWidgetActions';
 import { useWidgetLayers } from './hooks/useWidgetLayers';
 import { useWidgetViewMeta } from './hooks/useWidgetViewMeta';
@@ -55,6 +56,7 @@ interface WidgetSourceProps extends WidgetChromeProps {
   setMenuOpen: (open: boolean) => void;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  holdView: () => () => void;
 }
 
 /**
@@ -85,6 +87,7 @@ const WidgetSource = memo(function WidgetSource({
   setMenuOpen,
   settingsOpen,
   setSettingsOpen,
+  holdView,
   isDragging,
   isEditing,
   canEdit,
@@ -139,6 +142,7 @@ const WidgetSource = memo(function WidgetSource({
       optionsRef,
       settingsToolRef,
       actions,
+      holdView,
     }),
     [
       actions,
@@ -147,6 +151,7 @@ const WidgetSource = memo(function WidgetSource({
       editing,
       getBoxElement,
       headerHeight,
+      holdView,
       isDragging,
       isEditing,
       menuOpen,
@@ -327,6 +332,7 @@ export const DashboardWidget = memo(function DashboardWidget({
   const editing = isEditing && canEdit;
   const selected = useDashboardSelectedWidgetId() === widget.id && editing;
   const { menuOpen, settingsOpen, setMenuOpen, setSettingsOpen } = useWidgetLayers(widget.id, editing);
+  const { shown, holdView } = useShownWidgetView(widget, editing);
   const { dockAnchors, settingsRequest } = addWidget;
   const widgetId = widget.id;
   // The docked panels (picker, New view panel, Source) open beside this corner.
@@ -427,10 +433,11 @@ export const DashboardWidget = memo(function DashboardWidget({
           <WidgetSource
             canEdit={canEdit}
             cardRef={cardRef}
-            databaseId={widget.databaseId}
+            databaseId={shown.databaseId}
+            holdView={holdView}
             isDragging={isDragging}
             isEditing={isEditing}
-            key={`${widget.databaseId}:${widget.viewId}`}
+            key={`${shown.databaseId}:${shown.viewId}`}
             menuOpen={menuOpen}
             mobileContext={mobileContext}
             rowHeight={contentHeight}
@@ -439,7 +446,7 @@ export const DashboardWidget = memo(function DashboardWidget({
             settingsOpen={settingsOpen}
             showIconsInHeading={showIconsInHeading}
             showWidgetTitles={showWidgetTitles}
-            viewId={widget.viewId}
+            viewId={shown.viewId}
             widgetId={widget.id}
           />
         </ChartResizingContext.Provider>

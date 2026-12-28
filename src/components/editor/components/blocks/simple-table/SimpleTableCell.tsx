@@ -11,7 +11,7 @@ import { getSlateNodeType } from './simple-table.utils';
 import { displayedTableMembers, type TableSpan } from './SimpleTable.merge';
 import { effectiveAlign } from './SimpleTable.styles';
 import { SimpleTableColumnResizer } from './SimpleTableColumnResizer';
-import { type MemberHosts, useSimpleTableContext } from './SimpleTableContext';
+import { type MemberHosts, useSimpleTableCellContext } from './SimpleTableContext';
 
 type MemberProps = { hosts: MemberHosts; id: string };
 
@@ -38,7 +38,7 @@ function MergedContents({ hosts, span, children }: {
   span: TableSpan;
   children: ReactNode;
 }) {
-  const active = useSimpleTableContext()?.activeBlankMember;
+  const active = useSimpleTableCellContext()?.activeBlankMember;
   const visible = new Set(displayedTableMembers(span, active));
 
   // Even a hidden blank can be an endpoint of a remote selection or a
@@ -53,14 +53,14 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
   ({ node, children, ...attributes }, ref) => {
     const { blockId } = node;
     const previewId = useEditorPreviewId();
-    const context = useSimpleTableContext();
+    const context = useSimpleTableCellContext();
     const readOnly = context?.readOnly ?? true;
     const cellPosition = context?.cellPositionById.get(blockId);
     const rowIndex = cellPosition?.row ?? 0;
     const colIndex = cellPosition?.col ?? 0;
 
     // Read styling from context (always up-to-date)
-    const tableData = context?.tableNode?.data;
+    const tableData = context?.data;
 
     const renderedChildren = useMemo(
       () =>

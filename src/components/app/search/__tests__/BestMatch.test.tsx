@@ -419,6 +419,50 @@ describe('BestMatch', () => {
     expect(mockGenerateSearchSummary).not.toHaveBeenCalled();
   });
 
+  it('opens a row in its database, and not in the view of a dashboard widget', async () => {
+    const database = { is_space: false, database_id: 'tasks-db' };
+    const widget = createView({ view_id: 'widget', extra: { ...database, dashboard_owner: 'dashboard' } });
+
+    mockUseAIEnabled.mockReturnValue(false);
+    // A document with a linked dashboard comes before the database and holds the view of a widget.
+    mockAppOutline = [
+      createView({ view_id: 'document', children: [widget] }),
+      createView({ view_id: 'tasks', name: 'Tasks', extra: { ...database, is_database_container: true } }),
+    ];
+    mockSearchWorkspaceDocumentPage.mockResolvedValue({
+      has_more: false,
+      items: [{ object_id: 'row', database_row_id: 'row', database_id: 'tasks-db' }],
+      next_offset: null,
+    });
+    renderBestMatch('row');
+
+    expect(await screen.findByText('Tasks')).toBeTruthy();
+    expect(mockListItems[0]).toMatchObject({ view: { view_id: 'tasks' }, rowId: 'row' });
+  });
+
+  it('lists no view of a dashboard widget when the words match its name', async () => {
+    const extra = { is_space: false, dashboard_owner: 'dashboard' };
+
+    mockUseAIEnabled.mockReturnValue(false);
+    mockAppOutline = [
+      createView({ view_id: 'widget', name: 'Roadmap by team', extra }),
+      createView({ view_id: 'roadmap', name: 'Roadmap' }),
+    ];
+    // The loaded pages do not reach this view, so its own data tells whose it is.
+    mockGetView.mockResolvedValue(createView({ view_id: 'deep-widget', name: 'Roadmap by month', extra }));
+    mockSearchWorkspaceDocumentPage.mockResolvedValue({
+      has_more: false,
+      items: [result('widget'), result('deep-widget'), result('roadmap')],
+      next_offset: null,
+    });
+    renderBestMatch('roadmap');
+
+    expect(await screen.findByText('Roadmap')).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('view-list').getAttribute('data-loading')).toBe('false'));
+    expect(mockGetView).toHaveBeenCalledWith('workspace-id', 'deep-widget');
+    expect(mockListItems.map(({ id }) => id)).toEqual(['roadmap:']);
+  });
+
   it('loads view metadata for search results missing from the current outline', async () => {
     mockUseAIEnabled.mockReturnValue(false);
     mockSearchWorkspaceDocumentPage.mockResolvedValue({
