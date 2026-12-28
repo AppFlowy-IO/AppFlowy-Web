@@ -15,6 +15,11 @@ export function containsSimpleTableBlocks(nodes: SlateNode[]): boolean {
   return nodes.some(containsSimpleTableBlock);
 }
 
+/** A tab separates two cells, but not in text that was copied in this app, like code. */
+export function hasTabSeparatedCells(text: string, copied?: SlateNode[]) {
+  return text.includes('\t') && (!copied || containsSimpleTableBlocks(copied));
+}
+
 export function extractTSVFromTableFragment(nodes: SlateNode[]): string | null {
   const rows: string[][] = [];
 

@@ -317,6 +317,33 @@ it.each<[string, unknown[], string]>([
   check('a | b | c / d | e | f / g |  | i / j | k | l');
 });
 
+describe('a tab in text that was copied in this app does not divide it', () => {
+  const code = [block(BlockType.CodeBlock, 'if x:\n\treturn')];
+
+  it.each<[string, Record<string, unknown[]>, Range, Range, string]>([
+    ['a merged cell, pasted into another cell', { '0,0': [paragraph('a\ta')] }, whole, caret(at(2, 1, 1)),
+      'a\ta | b | c / d | e | f / g | ha\ta; b; d; e | i / j | k | l'],
+    ['a merged cell, pasted over several cells', { '0,0': [paragraph('a\ta')] }, whole,
+      { anchor: at(2, 1, 0), focus: at(2, 2, 1) },
+      'a\ta | b | c / d | e | f / g | a\ta\nb\nd\ne |  / j | k | l'],
+  ])('%s', (_, content, source, target, expected) => {
+    const { editor, check } = open(content);
+    const data = copy(editor, source);
+
+    editor.select(target);
+    editor.insertData(data);
+    check(expected);
+  });
+
+  it('code of a page, pasted into a cell', () => {
+    const { editor, check } = open();
+
+    editor.select(at(2, 1, 1));
+    editor.insertData(clipboard({ [APPFLOWY_FRAGMENT_MIME]: encode(code), 'text/plain': 'if x:\n\treturn' }));
+    check('a | b | c / d | e | f / g | h; if x:\n\treturn | i / j | k | l');
+  });
+});
+
 it.each([
   ['bold text', '<b>1</b>', '1', ['1']],
   ['nothing', '', '', []],

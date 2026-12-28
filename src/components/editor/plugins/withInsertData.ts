@@ -11,7 +11,11 @@ import { BlockType, FieldURLType, FileBlockData, YjsEditorKey } from '@/applicat
 import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
-import { containsSimpleTableBlocks, extractTSVFromTableFragment } from '@/components/editor/clipboard/table-fragment';
+import {
+  containsSimpleTableBlocks,
+  extractTSVFromTableFragment,
+  hasTabSeparatedCells,
+} from '@/components/editor/clipboard/table-fragment';
 import { uploadFileBlock } from '@/components/editor/components/blocks/file/file-upload';
 import { uploadImageBlocks } from '@/components/editor/components/blocks/image/image-upload';
 import { reportImageUploadError } from '@/components/editor/components/blocks/image/image-upload-state';
@@ -69,7 +73,10 @@ export const withInsertData = (editor: ReactEditor) => {
       const plainText = data.getData('text/plain');
       const singleURLText = getSingleURLTextFromClipboard(data);
 
-      if (plainText?.includes('\t') || /<(table|tr)\b/i.test(data.getData('text/html'))) {
+      if (
+        hasTabSeparatedCells(plainText, richFragment?.fragment) ||
+        /<(table|tr)\b/i.test(data.getData('text/html'))
+      ) {
         // Delegate to insertTextData which has our TSV handler
         const handled = editor.insertTextData(data);
 

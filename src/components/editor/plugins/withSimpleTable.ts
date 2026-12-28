@@ -14,8 +14,13 @@ import {
   tableRange,
 } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
-import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
+import {
+  APPFLOWY_FRAGMENT_MIME,
+  APPFLOWY_HTML_FRAGMENT_ATTR,
+  extractAppFlowyClipboardFragment,
+} from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
+import { hasTabSeparatedCells } from '@/components/editor/clipboard/table-fragment';
 import { isSimpleTableCellNode, isSimpleTableRowNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
 import { mergedTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
@@ -293,8 +298,9 @@ export const withSimpleTable = (editor: ReactEditor) => {
     // All text of one merged cell is replaced like any other text, so what is pasted keeps its lines.
     if (rows && !mergedCellLines(editor, rows)) {
       const text = data.getData('text/plain');
+      const copied = extractAppFlowyClipboardFragment(data)?.fragment;
 
-      if (text.includes('\t') || /<table\b/i.test(data.getData('text/html'))) {
+      if (hasTabSeparatedCells(text, copied) || /<table\b/i.test(data.getData('text/html'))) {
         if (editor.insertTextData(data)) return;
       }
 
