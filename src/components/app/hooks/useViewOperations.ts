@@ -26,6 +26,7 @@ import {
 } from '@/application/view-utils';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { findSharedAccessLevel, findView } from '@/components/_shared/outline/utils';
+import { failureRuleFromSearch } from '@/components/database/automation/failure-link';
 import { recordMentionViewOpened } from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
 import { CollabDocResetPayload } from '@/components/ws/sync/types';
 import { Log } from '@/utils/log';
@@ -438,12 +439,18 @@ export function useViewOperations({
       // still resolve database containers and block routing.
       if (!view && currentWorkspaceId) {
         const loadFromServer = (id: string) => ViewService.get(currentWorkspaceId, id);
+        // The notice of a failed automation opens it on any view of its database.
+        const databaseId = keepSearch instanceof URLSearchParams ? failureRuleFromSearch(keepSearch)?.database : undefined;
 
         try {
           // `blockId` is a row if the view shows a database, and the row can outlive that view.
-          view = blockId
-            ? await loadStoredRowView({ viewId, rowId: blockId }, { loadView: loadFromServer, getViewIdFromDatabaseId })
-            : await loadFromServer(viewId);
+          view =
+            blockId || databaseId
+              ? await loadStoredRowView(
+                  { viewId, rowId: blockId ?? '', databaseId },
+                  { loadView: loadFromServer, getViewIdFromDatabaseId }
+                )
+              : await loadFromServer(viewId);
         } catch (e) {
           Log.warn('[toView] Failed to fetch view from server', {
             viewId,
