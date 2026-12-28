@@ -24,7 +24,7 @@ import { createDefaultDatabaseView } from '@/application/database-yjs/creation/c
 import { ORIGINAL_DATABASE_RESTORE_ID } from '@/application/database-yjs/creation/source-readiness';
 import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
-import { readDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
+import { readDashboardLayoutSetting, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
 import { DASHBOARD_LAYOUT_KEY, DashboardWidget } from '@/application/database-yjs/dashboard.type';
 import {
   DASHBOARD_OWNER_RETRY_DELAYS_MS,
@@ -1969,6 +1969,50 @@ describe('duplicateDashboardOwnedWidgets', () => {
     expect(workspace.folder.has(firstCopy)).toBe(false);
     expect(readDashboardLayoutSetting(getDatabase(hostDoc), 'v:dash-copy').rows[0].widgets[1].viewId).toBe('v:board');
     expect(workspace.scheduleDeferredCleanup).toHaveBeenCalledWith(foreignDoc.guid);
+  });
+
+  describe('when a widget is removed in another window that shows the new dashboard already', () => {
+    async function removeMeanwhile(viewId: string, atTheEnd: (workspace: FakeWorkspace) => void) {
+      const { workspace, hostDoc, foreignDoc } = setup();
+
+      seedOwnedDashboard(workspace, hostDoc, foreignDoc);
+      const create = workspace.createDatabaseView.getMockImplementation()!;
+
+      workspace.createDatabaseView.mockImplementationOnce(create).mockImplementationOnce(async (...request) => {
+        const { rows } = readDashboardLayoutSetting(getDatabase(hostDoc), 'v:dash-copy');
+
+        updateDashboardLayoutSetting(getView(hostDoc, 'v:dash-copy'), {
+          rows: rows.map((row) => ({ ...row, widgets: row.widgets.filter((shown) => shown.viewId !== viewId) })),
+        });
+        atTheEnd(workspace);
+        return create(...request);
+      });
+      const viewIdMap = await duplicateDashboardOwnedWidgets(workspace.deps(hostDoc), {
+        sourceDashboardViewId: 'v:dash',
+        targetDashboardViewId: 'v:dash-copy',
+      });
+      const { rows } = readDashboardLayoutSetting(getDatabase(hostDoc), 'v:dash-copy');
+
+      return { workspace, viewIdMap, shown: rows.flatMap((row) => row.widgets.map((widget) => widget.viewId)) };
+    }
+
+    it('deletes its copy, and opens no database for the other ones', async () => {
+      const { workspace, viewIdMap, shown } = await removeMeanwhile('v:board', ({ loadView }) => loadView.mockClear());
+
+      expect(shown).toEqual(['v:grid', viewIdMap['v:tasks']]);
+      expect(workspace.deletePage.mock.calls).toEqual([[viewIdMap['v:board']]]);
+      expect(workspace.loadView).not.toHaveBeenCalled();
+    });
+
+    it('keeps the new dashboard when the copy cannot be deleted', async () => {
+      const { workspace, viewIdMap, shown } = await removeMeanwhile('v:tasks', ({ loadView, deletePage }) => {
+        loadView.mockRejectedValue(new Error('Offline'));
+        deletePage.mockRejectedValue(new Error('Offline'));
+      });
+
+      expect(shown).toEqual(['v:grid', viewIdMap['v:board']]);
+      expect(workspace.deletePage.mock.calls).toEqual([[viewIdMap['v:tasks']]]);
+    });
   });
 
   it('says which widget could not be copied, and reads like the error that stopped it', async () => {

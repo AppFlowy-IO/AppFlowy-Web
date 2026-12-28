@@ -787,6 +787,7 @@ export async function duplicateDashboardOwnedWidgets(
 
     assertTargetExists();
     if (created.length > 0) writeRemappedDashboardLayout(deps.databaseDoc, setting, viewIdMap, {});
+    await deleteUnusedCopies(deps, created);
     await docs.flush();
     return viewIdMap;
   } catch (error) {
@@ -794,6 +795,18 @@ export async function duplicateDashboardOwnedWidgets(
     throw error;
   } finally {
     docs.release();
+  }
+}
+
+/**
+ * Meanwhile, somebody can have removed a widget in another window, or that window gave it a copy of its own
+ * (`copyForeignViews`). A copy that cannot be deleted is no reason to take the new dashboard back.
+ */
+async function deleteUnusedCopies(deps: DashboardOwnedViewDeps, copies: { viewId: string; databaseId: string }[]) {
+  for (const copy of copies) {
+    if (isShownByDashboard(getDatabaseFromDoc(deps.databaseDoc), copy.viewId)) continue;
+    await deleteOwnedDatabaseView(deps, copy).catch((error) =>
+      Log.warn('[Dashboard] could not delete a copy that no widget shows', { ...copy, error }));
   }
 }
 
