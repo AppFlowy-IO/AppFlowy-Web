@@ -226,6 +226,21 @@ describe('database row template cells', () => {
     expect(extractTemplateCellsFromRow(row, db).check).toEqual({ type: 'checkbox', value: false });
   });
 
+  it.each([
+    [true, [personId]],
+    [false, [personId, relatedRowIdA]],
+  ])('keeps the first person of an older template where the property takes one (%s)', (one, value) => {
+    const db = database();
+    const option = new Y.Map([[YjsDatabaseKey.content, JSON.stringify({ is_single_select: one })]]);
+
+    db.get(YjsDatabaseKey.fields)
+      .get('person')
+      .set(YjsDatabaseKey.type_option, new Y.Map([[String(FieldType.Person), option]]));
+    const cells = sanitizeTemplateCells(db, { person: { type: 'person', value: [personId, relatedRowIdA] } });
+
+    expect(cells.person).toEqual({ type: 'person', value });
+  });
+
   it('accepts legacy JSON/comma lists and removes deleted select options', () => {
     const result = sanitizeTemplateCells(database(), {
       single: { type: 'legacy', value: '["missing","one","two"]' },

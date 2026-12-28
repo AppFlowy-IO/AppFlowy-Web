@@ -95,6 +95,17 @@ it.each([
   expect(WorkspaceService.updatePageMention).toHaveBeenCalledTimes(notifies ? 1 : 0);
 });
 
+it('opens with the switch where the setting puts it', () => {
+  const changes = new MutationObserver(jest.fn());
+
+  changes.observe(document.body, { subtree: true, attributeFilter: ['aria-checked'] });
+  mockField = { field: personField(desktop({ disable_notification: true })), clock: 0 };
+  render(<PersonCellMenu open fieldId='people' rowId='row' selectedUserIds={[]} onOpenChange={jest.fn()} />);
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
+  expect(changes.takeRecords()).toEqual([]);
+  changes.disconnect();
+});
+
 it('follows a setting that somebody changes while the menu is open', () => {
   const field = personField(desktop({}));
   const menu = () => (

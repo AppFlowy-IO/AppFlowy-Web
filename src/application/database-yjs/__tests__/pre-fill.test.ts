@@ -18,6 +18,7 @@ import {
   CheckboxFilterCondition,
   DateFilterCondition,
   NumberFilterCondition,
+  PersonFilterCondition,
   SelectOptionFilterCondition,
   TextFilterCondition,
 } from '@/application/database-yjs/fields';
@@ -56,6 +57,16 @@ describe('pre-fill cell tests', () => {
 
   it('pre-fills select option based on OptionIs filter', () => {
     expect(selectOptionFilterFillData('opt-a', SelectOptionFilterCondition.OptionIs)).toBe('opt-a');
+  });
+
+  it.each([
+    [true, '["alice"]'],
+    [false, '["alice","bob"]'],
+  ])('pre-fills one person where the property takes one (%s)', (one, expected) => {
+    const filter = createFilter(PersonFilterCondition.PersonContains, '["alice","bob"]');
+    const field = createField('people', FieldType.Person, { is_single_select: one });
+
+    expect(filterFillData(filter, field)).toBe(expected);
   });
 
   it('pre-fills date based on DateStartsOn filter', () => {

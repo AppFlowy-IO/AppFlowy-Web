@@ -47,8 +47,6 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
   // Use cached mentionable users
   const { users: mentionableUsers, loading } = useMentionableUsersWithAutoFetch(open);
 
-  const [notifyAssignee, setNotifyAssignee] = useState(true);
-
   // Get the row title from primary field for notifications
   const rowTitle = (cellSelectorResult?.data as string) || '';
 
@@ -60,7 +58,9 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
     [field, clock]
   );
 
-  // Initialize notify state from type option
+  const [notifyAssignee, setNotifyAssignee] = useState(!disableNotification);
+
+  // The setting can change while the menu is open.
   useEffect(() => {
     setNotifyAssignee(!disableNotification);
   }, [disableNotification]);

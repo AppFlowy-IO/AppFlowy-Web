@@ -17,7 +17,9 @@ function parsePersons(value: unknown): PersonTypeOption['persons'] {
   }
 }
 
-export function parsePersonTypeOptions(field: YDatabaseField) {
+export function parsePersonTypeOptions(
+  field: YDatabaseField
+): Partial<PersonTypeOption> & Pick<PersonTypeOption, 'persons'> {
   const typeOptions = getTypeOptions(field);
   const content = typeOptions?.get(YjsDatabaseKey.content);
   const storedPersons = parsePersons(typeOptions?.get(YjsDatabaseKey.persons));
