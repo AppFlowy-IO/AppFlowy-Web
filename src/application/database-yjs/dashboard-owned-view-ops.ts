@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { abandonViewCreation, creationFailureReason, isSourceOutOfReach } from '@/application/atomic-creation/refusal';
 import { ERROR_CODE } from '@/application/constants';
 import { readDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
+import { withRetry } from '@/application/services/js-services/http/core';
 import { patchFormShare } from '@/application/services/js-services/http/form-share-api';
 import {
   DatabaseViewLayout,
@@ -534,21 +535,23 @@ async function closeLinksOfFormsLeftBehind(
   dashboardViewId: string,
   widgets: Pick<DashboardWidget, 'viewId' | 'databaseId'>[]
 ) {
+  const { workspaceId } = deps;
   const host = getDatabaseFromDoc(deps.databaseDoc);
+  const pages = await Promise.all(widgets.map(({ viewId }) => safeLoadViewMeta(deps, viewId)));
 
-  await Promise.all(
-    widgets.map(async ({ viewId, databaseId }) => {
-      const page = await safeLoadViewMeta(deps, viewId);
+  if (!workspaceId) return;
+  // One after the other: the server refuses a change of a Form while it works on another one of the same person.
+  for (const [index, { viewId, databaseId }] of widgets.entries()) {
+    const page = pages[index];
 
-      if (!deps.workspaceId || page?.layout !== ViewLayout.Form) return;
-      if (readDashboardOwner(page) !== dashboardViewId || isShownByDashboard(host, viewId, dashboardViewId)) return;
-      try {
-        await patchFormShare(deps.workspaceId, databaseId, viewId, { tier: 'closed' });
-      } catch (error) {
-        Log.warn('[Dashboard] could not close the link of a Form that a dashboard owned', { viewId, error });
-      }
-    })
-  );
+    if (page?.layout !== ViewLayout.Form || readDashboardOwner(page) !== dashboardViewId) continue;
+    if (isShownByDashboard(host, viewId, dashboardViewId)) continue;
+    try {
+      await withRetry(() => patchFormShare(workspaceId, databaseId, viewId, { tier: 'closed' }));
+    } catch (error) {
+      Log.warn('[Dashboard] could not close the link of a Form that a dashboard owned', { viewId, error });
+    }
+  }
 }
 
 /**
@@ -575,12 +578,9 @@ export async function deleteDashboardOwnedViews(
   const host = getDatabaseFromDoc(deps.databaseDoc);
   const hostDatabaseId = host?.get(YjsDatabaseKey.id) ?? '';
   const otherDatabaseIds = inEveryDatabase ? widgets.map((widget) => widget.databaseId) : [];
-
-  if (!inEveryDatabase) {
-    const elsewhere = widgets.filter((widget) => widget.databaseId !== hostDatabaseId);
-
-    await closeLinksOfFormsLeftBehind(deps, dashboardViewId, elsewhere);
-  }
+  const leftBehind = inEveryDatabase ? [] : widgets.filter((widget) => widget.databaseId !== hostDatabaseId);
+  // A slow answer must not hold up the views below: nobody could delete them later.
+  const linksClosed = closeLinksOfFormsLeftBehind(deps, dashboardViewId, leftBehind);
 
   try {
     for (const databaseId of new Set([hostDatabaseId, ...otherDatabaseIds])) {
@@ -632,6 +632,8 @@ export async function deleteDashboardOwnedViews(
   } finally {
     docs.release();
   }
+
+  await linksClosed;
 }
 
 /**

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { deserialize, serialize } from 'v8';
 
 import { expect } from '@jest/globals';
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { AtomicCreationPendingError, type AtomicCreationRecord } from '@/application/atomic-creation';
@@ -1761,6 +1761,55 @@ describe('deleteDashboardOwnedViews', () => {
 
       expect(link.mock.calls).toEqual([[deps.workspaceId, FOREIGN_DB, 'v:tasks', { tier: 'closed' }]]);
       expect(workspace.deletePage.mock.calls).toEqual([['v:board']]);
+    });
+
+    it('closes the links of several Forms, although the server takes only one change of a person at a time', async () => {
+      const { workspace, deps } = setupForm();
+      const parent = { parent_view_id: FOREIGN_CONTAINER, layout: ViewLayout.Form };
+      const closed: string[] = [];
+      let isBusy = false;
+
+      workspace.addFolderView({ view_id: 'v:second-form', ...parent, extra: { dashboard_owner: 'v:dash', database_id: FOREIGN_DB } });
+      link.mockImplementation(async (_workspaceId, _databaseId, viewId) => {
+        if (isBusy) throw { code: ERROR_CODE.TOO_MANY_REQUESTS, httpStatus: 429, message: 'Busy' };
+        isBusy = true;
+        await new Promise((resolve) => { setTimeout(resolve, 1); });
+        isBusy = false;
+        closed.push(viewId);
+        return null;
+      });
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB), shown('v:second-form', FOREIGN_DB)]);
+
+      expect(closed).toEqual(['v:tasks', 'v:second-form']);
+      expect(link).toHaveBeenCalledTimes(2);
+    });
+
+    it('tries again when the server is busy with another change', async () => {
+      const { deps } = setupForm();
+
+      jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+      try {
+        link.mockRejectedValueOnce({ code: ERROR_CODE.TOO_MANY_REQUESTS, httpStatus: 429, message: 'Busy' });
+        const done = deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB)]);
+
+        await jest.advanceTimersByTimeAsync(5_000);
+        await done;
+        expect(link).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('deletes the views of its own database while the server is slow with a link', async () => {
+      const { workspace, deps } = setupForm();
+      let answer: (info: null) => void = () => undefined;
+
+      link.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      const done = deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB), shown('v:board')]);
+
+      await waitFor(() => expect(workspace.deletePage.mock.calls).toEqual([['v:board']]));
+      answer(null);
+      await done;
     });
 
     it('goes on when the link cannot be closed', async () => {
