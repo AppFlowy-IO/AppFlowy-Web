@@ -621,7 +621,7 @@ test.each([undefined, { ...rule, enabled: false, actions: [webhookAction] }])(
         activate
         fields={[]}
         caps={extended}
-        workspaceWebhooksAllowed={allowed}
+        workspaceWebhookPolicy={{ state: allowed ? 'allowed' : 'off', retry: jest.fn() }}
         copyFilters={() => []}
         back={jest.fn()}
         saved={jest.fn()}
@@ -2773,8 +2773,8 @@ test.each(['Button', 'step'])('a %s offers Slack teams by name and Gmail account
     });
     render(<ButtonControl workspace='w' database='d' row='row' field='send' caps={extended} />);
     await screen.findByText('Run now');
-    await offers('Step 1 · slack account', ['Acme', 'Club']);
-    await offers('Step 2 · gmail account', ['ann@work.test', 'ann@home.test']);
+    await offers(accountLabel(1, 'Slack'), ['Acme', 'Club']);
+    await offers(accountLabel(2, 'Gmail'), ['ann@work.test', 'ann@home.test']);
     return;
   }
 
