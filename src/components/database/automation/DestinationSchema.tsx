@@ -159,7 +159,7 @@ export function VariableSelectOptions({
       {database && (
         <Select
           label={t('databaseAutomation.property')}
-          value={property}
+          value={selected?.id ?? ''}
           options={properties}
           change={([id]) => chooseProperty(id)}
         />

@@ -200,7 +200,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
       })}
       <Select
         label={t('databaseAutomation.conditionField')}
-        value={choice}
+        value={selected?.id ?? ''}
         options={offered}
         change={([id]) => setChoice(id)}
       />

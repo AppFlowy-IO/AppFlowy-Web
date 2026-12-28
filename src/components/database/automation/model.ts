@@ -211,6 +211,33 @@ export function newAction(type: string, scheduled = false): RuleAction {
   }
 }
 
+const gmailTypes = ['connected_email', 'addressed_email', 'member_addressed_email'];
+
+/** A step of another kind starts empty, but one kind of Gmail step keeps from another all that it can hold. */
+export function changeActionType(action: RuleAction, type: string, scheduled: boolean): RuleAction {
+  const next = newAction(type, scheduled);
+
+  if (!gmailTypes.includes(action.type) || !gmailTypes.includes(type)) return next;
+  // Only one kind can write to members. In the others, an empty field asks for an address instead.
+  const convert = (recipient: EmailRecipient): EmailRecipient => {
+    if (!isMemberRecipient(recipient))
+      return type === 'member_addressed_email' ? { type: 'address', value: recipient } : recipient;
+    return recipient.type === 'address' ? recipient.value : '';
+  };
+
+  const { connection_id, to, cc, bcc, reply_to, sender_name, subject, message } = action;
+  const kept = { ...next, connection_id, to: to?.map(convert), subject, message };
+
+  if (type === 'connected_email') return kept;
+  return {
+    ...kept,
+    cc: cc?.map(convert),
+    bcc: bcc?.map(convert),
+    reply_to: (reply_to && convert(reply_to)) || undefined,
+    sender_name,
+  };
+}
+
 export function newRule(caps: Capabilities): RuleDefinition {
   return {
     name: '',

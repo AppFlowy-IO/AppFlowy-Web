@@ -46,10 +46,12 @@ import { ButtonCell } from '../ButtonCell';
 import { ButtonControl } from '../ButtonControl';
 import { ButtonDefaults } from '../ButtonDefaults';
 import { ButtonResult } from '../ButtonResult';
-import { useDestinationSchema } from '../DestinationSchema';
+import { ConditionFields } from '../ConditionFields';
+import { useDestinationSchema, VariableSelectOptions } from '../DestinationSchema';
 import {
   actionTypes,
   canEditRule,
+  changeActionType,
   copyViewFilters,
   relationVariables,
   reorderActions,
@@ -1504,6 +1506,36 @@ test('a choice that the lists do not know stays visible and is saved as it was',
   });
 });
 
+test('a property that was only picked does not read as saved after it was deleted', async () => {
+  const title = { id: 'title', name: 'Title', type: FieldType.RichText };
+  const state = { id: 'state', name: 'State', type: FieldType.SingleSelect };
+  const lists = (fields: (typeof title)[]) => (
+    <>
+      <ConditionFields source={false} conditions={[]} fields={fields} change={jest.fn()} />
+      <VariableSelectOptions
+        workspace='w'
+        source='d'
+        fields={fields}
+        value={{ kind: 'single_select' }}
+        change={jest.fn()}
+      />
+    </>
+  );
+
+  api.databases.mockResolvedValue({ databases: [], has_more: false });
+  const { rerender } = render(lists([title, state]));
+
+  await act(async () => fireEvent.change(screen.getByLabelText('Target database'), { target: { value: 'd' } }));
+  for (const label of ['Condition property', 'Property']) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'state' } });
+    expect(shown(label)).toEqual(['State']);
+  }
+
+  rerender(lists([title]));
+  expect(shown('Condition property')).toEqual(['—']);
+  expect(shown('Property')).toEqual(['—']);
+});
+
 test('a Slack page that cannot be read says so, keeps the saved channel and can be read again', async () => {
   const saved: DatabaseRule = {
     ...rule,
@@ -2433,6 +2465,77 @@ test('Gmail member addressing persists four typed sources without exposing membe
       reply_to: { type: 'address', value: 'updates@example.test' },
     },
   ]);
+});
+
+test('another kind of Gmail step keeps the account, the texts and the addresses that it can hold', async () => {
+  const mail = { connection_id: 'mail', subject: 'Status', message: 'Approved' };
+  const saved = { ...rule, actions: [{ type: 'connected_email', ...mail, to: ['reviewer@example.test'] }] };
+  const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const texts = (...labels: string[]) => labels.map((label) => screen.getByLabelText(label).value);
+
+  api.list.mockResolvedValue({ items: [saved] });
+  api.get.mockResolvedValue(saved);
+  api.patch.mockResolvedValue(saved);
+  jest.mocked(listConnections).mockResolvedValue([]);
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  await screen.findByLabelText('Recipient address');
+  choose('Action', 'addressed_email');
+  expect(texts('To', 'Subject')).toEqual(['reviewer@example.test', 'Status']);
+  fireEvent.click(screen.getByText('Add Cc recipient'));
+  choose('Cc', 'team@example.test');
+  choose('Reply-To', 'reply@example.test');
+  choose('Sender name', 'Reviews');
+
+  choose('Action', 'member_addressed_email');
+  expect(texts('To', 'Cc', 'Reply-To', 'Sender name')).toEqual([
+    'reviewer@example.test',
+    'team@example.test',
+    'reply@example.test',
+    'Reviews',
+  ]);
+  choose('Cc recipient source', 'actor');
+  choose('Reply-To recipient source', 'actor');
+
+  // This kind cannot write to members: the field asks for an address, so that nobody is left out unnoticed.
+  choose('Action', 'addressed_email');
+  expect(texts('To', 'Cc', 'Reply-To', 'Sender name')).toEqual(['reviewer@example.test', '', '', 'Reviews']);
+  expect(screen.getByText('Save').disabled).toBe(true);
+  choose('Cc', 'lead@example.test');
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalled());
+  expect(api.patch.mock.calls[0][4].actions).toEqual([
+    {
+      type: 'addressed_email',
+      ...mail,
+      to: ['reviewer@example.test'],
+      cc: ['lead@example.test'],
+      sender_name: 'Reviews',
+    },
+  ]);
+});
+
+test('a Gmail step without Cc and a step of a kind that has nothing in common hold no other fields', () => {
+  const mail = { connection_id: 'mail', subject: 'Status', message: 'Approved' };
+  const action: RuleAction = {
+    type: 'member_addressed_email',
+    ...mail,
+    to: [{ type: 'address', value: 'a@example.test' }],
+    cc: [{ type: 'actor' }],
+    sender_name: 'Reviews',
+  };
+
+  expect(changeActionType(action, 'connected_email', false)).toStrictEqual({
+    type: 'connected_email',
+    ...mail,
+    to: ['a@example.test'],
+  });
+  expect(changeActionType(action, 'slack', false)).toStrictEqual({
+    type: 'slack',
+    connection_id: '',
+    channel_id: '',
+    message: '',
+  });
 });
 
 test.each([false, true])(

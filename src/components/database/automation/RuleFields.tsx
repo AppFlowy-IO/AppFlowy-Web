@@ -20,12 +20,12 @@ import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { WebhookPolicyNotice } from './DestinationSettings';
 import {
   Capabilities,
+  changeActionType,
   includesDeletion,
   initialValue,
   isWebhookAction,
   maxRowTriggers,
   maxWatchedFields,
-  newAction,
   repeatedEvent,
   RuleField,
   valueKinds,
@@ -499,7 +499,7 @@ export function ActionFields({
       <Choice
         label={t('databaseAutomation.action')}
         value={action.type}
-        onChange={([type]) => change(newAction(type, scheduled))}
+        onChange={([type]) => change(changeActionType(action, type, scheduled))}
       >
         {caps.actions
           .filter((a) => a === action.type || !unavailable(a))
