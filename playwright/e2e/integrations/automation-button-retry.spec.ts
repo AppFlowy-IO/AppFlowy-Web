@@ -65,7 +65,14 @@ test('Escape, Close and backdrop clicks reopen the outstanding run without posti
 
   await expect(status).toHaveText('Submitting run…');
   await expect.poll(() => submitted.length).toBe(1);
-  for (const dismiss of [() => page.keyboard.press('Escape'), () => close.click(), () => page.mouse.click(5, 5)]) {
+  // For a moment the dialog ignores a click beside it, which can be the second one of a double click.
+  const clickBeside = () =>
+    expect(async () => {
+      await page.mouse.click(5, 5);
+      await expect(dialog).toHaveCount(0, { timeout: 100 });
+    }).toPass();
+
+  for (const dismiss of [() => page.keyboard.press('Escape'), () => close.click(), clickBeside]) {
     await dismiss();
     await expect(dialog).toHaveCount(0);
     await cell.click();

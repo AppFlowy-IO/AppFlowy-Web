@@ -18,7 +18,10 @@ import './automation.css';
 
 import type { ComponentProps, MutableRefObject, ReactElement, ReactNode } from 'react';
 
-type Props = Pick<ComponentProps<typeof DialogContent>, 'aria-describedby' | 'onCloseAutoFocus'> & {
+type Props = Pick<
+  ComponentProps<typeof DialogContent>,
+  'aria-describedby' | 'style' | 'onPointerDownOutside' | 'onCloseAutoFocus'
+> & {
   children: [header: ReactElement, body: ReactNode];
 };
 

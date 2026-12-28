@@ -29,6 +29,9 @@ import { useEditorCapabilities } from './useAutomationCapabilities';
 
 const ButtonControl = lazy(() => import('./ButtonControl').then((mod) => ({ default: mod.ButtonControl })));
 
+/** After this time, a click is not the second one of a double click any more. */
+const DOUBLE_CLICK_MS = 500;
+
 type Target = { scope: string; workspace: string; database: string; row: string; field: string };
 
 /** One press of a Button. Its run goes on when the cell goes away. */
@@ -124,12 +127,20 @@ function ButtonDialog({ press, close }: { press: Press; close: () => void }) {
   const { workspace, database, row, field, label } = press;
   const { caps, waiting, target } = useButtonTarget(row, field);
   const saving = useRef(false);
+  const [clickable, setClickable] = useState(false);
   // The dialog ends with the account, the workspace or the database that it was opened for.
   const ended = target?.scope !== press.scope;
 
   useEffect(() => {
     if (ended) close();
   }, [ended, close]);
+
+  useEffect(() => {
+    // After a double click on the Button, the second click must not close or answer the dialog.
+    const timer = window.setTimeout(() => setClickable(true), DOUBLE_CLICK_MS);
+
+    return () => window.clearTimeout(timer);
+  }, []);
 
   if (ended) return null;
 
@@ -140,7 +151,13 @@ function ButtonDialog({ press, close }: { press: Press; close: () => void }) {
         if (!next && !saving.current) close();
       }}
     >
-      <AutomationDialogContent onCloseAutoFocus={() => press.button.focus()}>
+      <AutomationDialogContent
+        style={clickable ? undefined : { pointerEvents: 'none' }}
+        onPointerDownOutside={(event) => {
+          if (!clickable) event.preventDefault();
+        }}
+        onCloseAutoFocus={() => press.button.focus()}
+      >
         <DialogHeader>
           <ButtonDialogTitle label={label} />
           <DialogDescription className='sr-only'>{t('databaseAutomation.buttonTooltip')}</DialogDescription>

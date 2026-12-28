@@ -182,6 +182,8 @@ const backdrop = () => document.querySelector<HTMLElement>('[data-slot=dialog-ov
 async function run(pressed?: HTMLElement) {
   fireEvent.click(pressed ?? (await button()));
   await screen.findByText(texts.buttonQueued);
+  // The time of a double click is over.
+  act(() => void jest.advanceTimersByTime(500));
 }
 
 function tapBeside() {
@@ -226,6 +228,21 @@ test.each([
 
   expect(ruleApi.invokeButton).toHaveBeenCalledTimes(2 * count);
   expect(navigateToRow).not.toHaveBeenCalled();
+});
+
+test('the second click of a double click on a Button does not close its dialog', async () => {
+  jest.useFakeTimers({ now }); // The clock moves only by hand.
+  render(<Page {...createDatabase()}>{cell}</Page>);
+  fireEvent.click(await button());
+  await act(async () => jest.advanceTimersByTime(499));
+  fireEvent.pointerDown(backdrop(), { pointerType: 'mouse' });
+  expect(dialog()?.style.pointerEvents).toBe('none');
+  tapBeside();
+  expect(dialog()).toBeTruthy();
+  act(() => void jest.advanceTimersByTime(1));
+  expect(dialog()?.style.pointerEvents).toBe('auto');
+  fireEvent.pointerDown(backdrop(), { pointerType: 'mouse' });
+  expect(dialog()).toBeNull();
 });
 
 test('a Button shows the result of its run although the row has left the view', async () => {
