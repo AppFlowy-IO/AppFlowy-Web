@@ -1,20 +1,25 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import * as Y from 'yjs';
 
+import { FieldType } from '@/application/database-yjs/database.type';
 import { WorkspaceService } from '@/application/services/domains';
+import { YjsDatabaseKey } from '@/application/types';
 import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
 
 import PersonCellMenu from '../PersonCellMenu';
 
 let mockViewId = 'grid-view';
+let mockField: { field?: Y.Map<unknown>; clock: number } = { clock: 0 };
+const mockUpdate = jest.fn();
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/database-yjs', () => ({
   useCellSelector: () => ({ data: 'Roadmap' }),
   useDatabaseViewId: () => mockViewId,
-  useFieldSelector: () => ({ field: undefined }),
+  useFieldSelector: () => mockField,
   usePrimaryFieldId: () => 'title',
 }));
-jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateCellDispatch: () => jest.fn() }));
+jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateCellDispatch: () => mockUpdate }));
 jest.mock('@/application/services/domains', () => ({
   WorkspaceService: { updatePageMention: jest.fn().mockResolvedValue(undefined) },
 }));
@@ -30,12 +35,30 @@ jest.mock('@/components/database/components/cell/person/useMentionableUsers', ()
   }),
 }));
 
+const web = { is_single_select: false, fill_with_creator: false, disable_notification: false, persons: '[]' };
+const desktop = (settings: object) => ({ content: JSON.stringify({ ...web, persons: [], ...settings }) });
+
+/** A Person property with these settings. */
+function personField(settings: object) {
+  const field = new Y.Doc().getMap<unknown>('field');
+
+  field.set(YjsDatabaseKey.type, FieldType.Person);
+  field.set(YjsDatabaseKey.type_option, new Y.Map([[String(FieldType.Person), new Y.Map(Object.entries(settings))]]));
+  return field;
+}
+
+beforeEach(() => {
+  mockViewId = 'grid-view';
+  mockField = { clock: 0 };
+  mockUpdate.mockClear();
+  jest.mocked(WorkspaceService.updatePageMention).mockClear();
+});
+
 it.each([
   ['the current view', 'board-view', 'board-view'],
   ['a tab of the database instead of the view of a widget', WIDGET_VIEW_ID, 'grid-view'],
 ])('notifies a new assignee with %s', async (_, currentViewId, notifiedViewId) => {
   mockViewId = currentViewId;
-  jest.mocked(WorkspaceService.updatePageMention).mockClear();
   render(
     <DashboardWidgetContext tabId='grid-view'>
       <PersonCellMenu open fieldId='people' rowId='row' selectedUserIds={[]} onOpenChange={jest.fn()} />
@@ -49,4 +72,43 @@ it.each([
     notifiedViewId,
     expect.objectContaining({ person_id: 'alice', row_id: 'row', view_name: 'Roadmap' })
   );
+});
+
+it.each([
+  ['several people', desktop({}), ['bob', 'alice'], true],
+  ['one person', desktop({ is_single_select: true }), ['alice'], true],
+  ['no notification', desktop({ disable_notification: true }), ['bob', 'alice'], false],
+  ['the settings of a property that was added on Web', web, ['bob', 'alice'], true],
+  [
+    'later settings from the desktop app',
+    { ...web, ...desktop({ is_single_select: true, disable_notification: true }) },
+    ['alice'],
+    false,
+  ],
+])('follows a property with %s', async (_, settings, saved, notifies) => {
+  mockField = { field: personField(settings), clock: 0 };
+  render(<PersonCellMenu open fieldId='people' rowId='row' selectedUserIds={['bob']} onOpenChange={jest.fn()} />);
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe(String(notifies));
+
+  fireEvent.click(screen.getByTestId('person-option-alice'));
+  await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(JSON.stringify(saved)));
+  expect(WorkspaceService.updatePageMention).toHaveBeenCalledTimes(notifies ? 1 : 0);
+});
+
+it('follows a setting that somebody changes while the menu is open', () => {
+  const field = personField(desktop({}));
+  const menu = () => (
+    <PersonCellMenu open fieldId='people' rowId='row' selectedUserIds={['bob']} onOpenChange={jest.fn()} />
+  );
+
+  mockField = { field, clock: 0 };
+  const { rerender } = render(menu());
+
+  (field.get(YjsDatabaseKey.type_option) as Y.Map<Y.Map<unknown>>)
+    .get(String(FieldType.Person))
+    ?.set(YjsDatabaseKey.content, desktop({ is_single_select: true }).content);
+  mockField = { field, clock: 1 };
+  rerender(menu());
+  fireEvent.click(screen.getByTestId('person-option-alice'));
+  expect(mockUpdate).toHaveBeenCalledWith('["alice"]');
 });
