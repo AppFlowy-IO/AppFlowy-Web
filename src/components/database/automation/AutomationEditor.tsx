@@ -377,7 +377,10 @@ export function RuleManager({
         workspace={workspace}
         database={database}
         rule={history}
-        back={() => setHistory(undefined)}
+        back={() => {
+          clearFailures();
+          setHistory(undefined);
+        }}
       />
     );
   if (selected)
@@ -397,6 +400,7 @@ export function RuleManager({
         onSaving={onSaving}
         copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
         back={(unsure) => {
+          clearFailures();
           setSelected(undefined);
           if (!unsure) return;
           setRules(undefined);

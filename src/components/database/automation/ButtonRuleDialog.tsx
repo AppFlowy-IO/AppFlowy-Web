@@ -28,7 +28,7 @@ export type ButtonRuleRequest = {
   previousTarget?: string;
 };
 
-/** The property dropdown unmounts on selection. Keep the rule and its initiating scope in the owning menu. */
+/** The menu of the property unmounts on selection, so the database shows this dialog with the scope it was asked for. */
 export default function ButtonRuleDialog({ request, close }: { request: ButtonRuleRequest; close: () => void }) {
   const { t } = useTranslation();
   const { workspace, database, fieldId, ruleId, create, previousId, previousTarget } = request;
@@ -48,8 +48,7 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
     user?.uuid === request.user &&
     context.workspaceId === workspace &&
     db?.get(YjsDatabaseKey.id) === database &&
-    !context.readOnly &&
-    context.canWrite !== false &&
+    // Not `readOnly`: only people who may write get here, and an open form stays when the page is read-only for a moment.
     !context.dataSource &&
     properties.some((field) => field.id === fieldId && field.type === FieldType.Button) &&
     caps.enabled &&

@@ -17,13 +17,18 @@ const CloseMenuContext = createContext<(() => void) | null>(null);
 /** For an entry that shows its dialog in front of the open menu, and closes both together. */
 export const useCloseRowActionsMenu = () => useContext(CloseMenuContext);
 
-export function RowActionsMenu({ rowId, children }: { rowId: string; children: ReactNode }) {
+/**
+ * `reader` stands in for the menu on a read-only page. An open menu stays, with the dialog in front of it: the page is
+ * read-only for a moment each time somebody's permissions change.
+ */
+export function RowActionsMenu({ rowId, reader, children }: { rowId: string; reader?: ReactNode; children: ReactNode }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const template = useRowTemplateMenu(rowId);
   const label = t('grid.rowPage.moreRowActions');
 
+  if (reader && !open) return <>{reader}</>;
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>

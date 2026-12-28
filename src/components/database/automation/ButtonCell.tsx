@@ -37,7 +37,12 @@ type Target = { scope: string; workspace: string; database: string; row: string;
 /** One press of a Button. Its run goes on when the cell goes away. */
 type Press = Target & { label: string; button: HTMLButtonElement; id: string; pending?: ButtonSubmission };
 
-const OpenDialogContext = createContext<((press: Press) => void) | undefined>(undefined);
+type ShowDialog = (render: (close: () => void) => ReactNode) => void;
+
+const DialogHostContext = createContext<ShowDialog | undefined>(undefined);
+
+/** Shows a dialog that stays when the cell or menu that asked for it goes away. */
+export const useDialogHost = () => useContext(DialogHostContext);
 
 // Outside the hook, so that a cell is drawn again only when the ID changes.
 const databaseId = (database: YDatabase | undefined) => database?.get(YjsDatabaseKey.id);
@@ -64,7 +69,7 @@ function useButtonTarget(row: string, field: string) {
 
 export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: string; field: YDatabaseField }) {
   const { t } = useTranslation();
-  const openDialog = useContext(OpenDialogContext);
+  const showDialog = useDialogHost();
   const { waiting, target } = useButtonTarget(rowId, fieldId);
   const context = useDatabaseContextOptional();
   const [focused, setFocused] = useState(false);
@@ -75,7 +80,7 @@ export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: 
     t('databaseAutomation.run');
 
   if (
-    !openDialog ||
+    !showDialog ||
     !target ||
     waiting ||
     // Not `readOnly`: a click also works on a locked page and on a phone.
@@ -101,8 +106,10 @@ export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: 
         e.preventDefault();
         // Capture the outstanding run at click time, before the lazy dialog loads.
         const pending = pendingButtonSubmission(target.scope);
+        const id = pending?.request.request_id ?? uuid();
+        const press = { ...target, label, button: e.currentTarget, id, pending };
 
-        openDialog({ ...target, label, button: e.currentTarget, id: pending?.request.request_id ?? uuid(), pending });
+        showDialog((close) => <ButtonDialog press={press} close={close} />);
       }}
     >
       <AutomationTooltip label={label} active={focused}>
@@ -113,20 +120,26 @@ export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: 
 }
 
 /**
- * Draws the dialog of a pressed Button above the rows. The run can move its row to another place or out of the view, and
- * the person must still see the result.
+ * Draws the dialogs of Buttons above the rows and headers. A run can move its row to another place or out of the view,
+ * and the person must still see the result. Headers lose their menus as soon as the page is read-only.
  */
 export function ButtonDialogHost({ children }: { children: ReactNode }) {
-  const [press, setPress] = useState<Press>();
+  const [dialog, setDialog] = useState<{ render: Parameters<ShowDialog>[0] }>();
   // A second press does not replace the first one, whose run may be on its way.
-  const open = useCallback((next: Press) => setPress((current) => current ?? next), []);
-  const close = useCallback(() => setPress(undefined), []);
+  const show = useCallback<ShowDialog>((render) => setDialog((current) => current ?? { render }), []);
+  const close = useCallback(() => setDialog(undefined), []);
+
+  useEffect(() => {
+    // Back and Forward can lead to another row or view of the same database.
+    window.addEventListener('popstate', close);
+    return () => window.removeEventListener('popstate', close);
+  }, [close]);
 
   return (
-    <OpenDialogContext.Provider value={open}>
+    <DialogHostContext.Provider value={show}>
       {children}
-      {press && <ButtonDialog press={press} close={close} />}
-    </OpenDialogContext.Provider>
+      {dialog?.render(close)}
+    </DialogHostContext.Provider>
   );
 }
 
@@ -142,12 +155,6 @@ function ButtonDialog({ press, close }: { press: Press; close: () => void }) {
   useEffect(() => {
     if (ended) close();
   }, [ended, close]);
-
-  useEffect(() => {
-    // Back and Forward can lead to another row or view of the same database.
-    window.addEventListener('popstate', close);
-    return () => window.removeEventListener('popstate', close);
-  }, [close]);
 
   useEffect(() => {
     // After a double click on the Button, the second click must not close or answer the dialog.

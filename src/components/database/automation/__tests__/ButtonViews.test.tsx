@@ -14,9 +14,11 @@ import { FieldType, TimelineLayout } from '@/application/database-yjs/database.t
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import { ruleApi } from '@/application/services/js-services/http/automation-api';
 import { DatabaseViewLayout, type User, YjsDatabaseKey } from '@/application/types';
+import AutomationButton from '@/components/database/automation/AutomationButton';
 import { Cell } from '@/components/database/components/cell/Cell';
 import { DatabaseContextProvider } from '@/components/database/DatabaseContext';
 import DatabaseViews from '@/components/database/DatabaseViews';
+import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { RowPeekSurface } from '@/components/database/row-peek/RowPeekSurface';
 import { AFConfigContext } from '@/components/main/app.hooks';
@@ -313,6 +315,56 @@ test('Back closes the dialog of a Button, which belongs to the row or view that 
   await run();
   act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
   expect(dialog()).toBeNull();
+});
+
+test('the automation of a Button that somebody edits stays while the page is read-only', async () => {
+  const database = createDatabase();
+  const page = (context?: Partial<DatabaseContextState>) => (
+    <Page {...database} {...context}>
+      {view}
+    </Page>
+  );
+  const { rerender } = render(page());
+
+  fireEvent.click(await screen.findByTestId('grid-field-header-send'));
+  fireEvent.click(await screen.findByTestId('grid-field-edit-property'));
+  fireEvent.click(await screen.findByText(texts.createButtonRule));
+  const name = await screen.findByLabelText(texts.name);
+
+  fireEvent.change(name, { target: { value: 'Tell the team' } });
+  for (const context of [{ readOnly: true, canWrite: false }, undefined]) {
+    rerender(page(context));
+    expect(screen.getByDisplayValue('Tell the team')).toBe(name);
+  }
+
+  fireEvent.click(screen.getByRole('button', { name: texts.cancel }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('the automations of a row stay open while the page is read-only', async () => {
+  const database = createDatabase();
+  const page = (readOnly: boolean) => (
+    <Page {...database} readOnly={readOnly} canWrite={!readOnly}>
+      <RowActionsMenu rowId='launch' reader={readOnly && 'Reader'}>
+        <AutomationButton rowId='launch' />
+      </RowActionsMenu>
+    </Page>
+  );
+  const { rerender } = render(page(false));
+
+  fireEvent.keyDown(screen.getByTestId('row-detail-more-actions'), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: texts.rowRules }));
+  fireEvent.click(await screen.findByText(texts.create));
+  const name = await screen.findByLabelText(texts.name);
+
+  fireEvent.change(name, { target: { value: 'Tell the team' } });
+  rerender(page(true));
+  expect(screen.getByDisplayValue('Tell the team')).toBe(name);
+  expect(screen.queryByText('Reader')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: texts.cancel }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(await screen.findByText('Reader')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 test('the list of all events of a day stays open behind the dialog of a Button', async () => {

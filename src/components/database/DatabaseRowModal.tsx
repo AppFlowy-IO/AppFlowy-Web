@@ -186,56 +186,56 @@ function DatabaseRowModal({
               prepare={prepare}
               shareUrl={rowUrl?.toString()}
             >
-              {!readOnly ? (
-                <RowActionsMenu rowId={rowId}>
-                  <AutomationButton key={rowId} rowId={rowId} prepare={prepare} />
-                  <DropdownMenuItem
-                    data-testid='row-detail-duplicate'
-                    disabled={duplicateLoading}
-                    onSelect={async () => {
-                      if (duplicatePending.current) return;
-                      duplicatePending.current = true;
-                      setDuplicateLoading(true);
-                      try {
-                        if (!(await prepare()) || currentRow.current !== rowId) return;
-                        const copy = await duplicateRow?.(rowId);
+              <RowActionsMenu
+                rowId={rowId}
+                reader={readOnly && <AutomationButton key={rowId} rowId={rowId} standaloneRow />}
+              >
+                <AutomationButton key={rowId} rowId={rowId} prepare={prepare} />
+                <DropdownMenuItem
+                  data-testid='row-detail-duplicate'
+                  disabled={readOnly || duplicateLoading}
+                  onSelect={async () => {
+                    if (duplicatePending.current) return;
+                    duplicatePending.current = true;
+                    setDuplicateLoading(true);
+                    try {
+                      if (!(await prepare()) || currentRow.current !== rowId) return;
+                      const copy = await duplicateRow?.(rowId);
 
-                        // `null`: the person cancelled the copy.
-                        if (copy !== null && currentRow.current === rowId) closeImmediately();
-                      } catch (error) {
-                        toast.error(error instanceof Error ? error.message : t('error.generalError'));
-                      } finally {
-                        duplicatePending.current = false;
-                        setDuplicateLoading(false);
-                      }
-                    }}
-                  >
-                    {duplicateLoading ? <Progress variant='primary' /> : <DuplicateIcon className='h-5 w-5' />}
-                    {t('grid.row.duplicate')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant='destructive'
-                    data-testid='row-detail-delete'
-                    onSelect={async () => {
-                      // Drain pending writes, but a rejected draft must not
-                      // prevent the user's explicit request to discard its row.
-                      await prepare();
-                      if (currentRow.current !== rowId) return;
-                      try {
-                        await deleteRows([rowId]);
-                        if (currentRow.current === rowId) closeImmediately();
-                      } catch (error) {
-                        toast.error(error instanceof Error ? error.message : t('error.generalError'));
-                      }
-                    }}
-                  >
-                    <DeleteIcon className='h-5 w-5' />
-                    {t('grid.row.delete')}
-                  </DropdownMenuItem>
-                </RowActionsMenu>
-              ) : (
-                <AutomationButton key={rowId} rowId={rowId} standaloneRow />
-              )}
+                      // `null`: the person cancelled the copy.
+                      if (copy !== null && currentRow.current === rowId) closeImmediately();
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : t('error.generalError'));
+                    } finally {
+                      duplicatePending.current = false;
+                      setDuplicateLoading(false);
+                    }
+                  }}
+                >
+                  {duplicateLoading ? <Progress variant='primary' /> : <DuplicateIcon className='h-5 w-5' />}
+                  {t('grid.row.duplicate')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant='destructive'
+                  data-testid='row-detail-delete'
+                  disabled={readOnly}
+                  onSelect={async () => {
+                    // Drain pending writes, but a rejected draft must not
+                    // prevent the user's explicit request to discard its row.
+                    await prepare();
+                    if (currentRow.current !== rowId) return;
+                    try {
+                      await deleteRows([rowId]);
+                      if (currentRow.current === rowId) closeImmediately();
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : t('error.generalError'));
+                    }
+                  }}
+                >
+                  <DeleteIcon className='h-5 w-5' />
+                  {t('grid.row.delete')}
+                </DropdownMenuItem>
+              </RowActionsMenu>
             </RowPeekHeader>
             {/* Each row starts at the top; the surrounding shell persists across rows. */}
             <AFScroller key={rowId} overflowXHidden className='appflowy-scroll-container w-full flex-1'>

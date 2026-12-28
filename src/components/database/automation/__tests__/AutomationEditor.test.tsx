@@ -5737,6 +5737,28 @@ async function chooseRuleOption(name: string, ruleName = 'Existing') {
   });
 }
 
+test.each([
+  ['closes another automation', 'Other', 'Cancel'],
+  ['closes a new automation', 'New automation', 'Cancel'],
+  ['leaves the run history', undefined, 'Back'],
+])('a message about an automation is gone once somebody %s', async (_way, form, back) => {
+  const other = { ...rule, id: 'other', name: 'Other' };
+
+  api.list.mockResolvedValue({ items: [rule, other] });
+  api.patch.mockRejectedValue({ code: -2, message: 'gone' });
+  api.runs.mockResolvedValue({ items: [] });
+  api.get.mockResolvedValue(other);
+  fullManager();
+  fireEvent.click(await screen.findByRole('switch', { name: 'Enabled · Existing' }));
+  await screen.findByText(strings.databaseAutomation.ruleGone, { exact: false });
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Other' }).disabled).toBe(false));
+  if (form) fireEvent.click(screen.getByRole('button', { name: form }));
+  else await chooseRuleOption('Run history', 'Other');
+  fireEvent.click(await screen.findByRole('button', { name: back }));
+  await screen.findByRole('button', { name: 'Other' });
+  expect(screen.queryByText(strings.databaseAutomation.ruleGone, { exact: false })).toBeNull();
+});
+
 test('a new rule can use its suggested name while adding a second event preserves the first', async () => {
   api.create.mockResolvedValue(rule);
   fullManager();

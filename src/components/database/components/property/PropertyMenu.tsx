@@ -16,6 +16,7 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as HideIcon } from '@/assets/icons/hide.svg';
 import { ReactComponent as ShowIcon } from '@/assets/icons/show.svg';
+import { useDialogHost } from '@/components/database/automation/ButtonCell';
 import { ButtonDefaults } from '@/components/database/automation/ButtonDefaults';
 import type { ButtonRuleRequest } from '@/components/database/automation/ButtonRuleDialog';
 import DataTimePropertyMenuContent from '@/components/database/components/property/date/DataTimePropertyMenuContent';
@@ -73,7 +74,7 @@ function PropertyMenu({
   const { t } = useTranslation();
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [relationDialogOpen, setRelationDialogOpen] = useState(false);
-  const [buttonRule, setButtonRule] = useState<ButtonRuleRequest>();
+  const showDialog = useDialogHost();
   const [formulaDialogOpen, setFormulaDialogOpen] = useState(false);
   const switchType = useSwitchPropertyType();
   const updatePropertyName = useUpdatePropertyNameDispatch(fieldId);
@@ -101,10 +102,19 @@ function PropertyMenu({
     setFormulaDialogOpen(true);
   }, []);
 
-  const handleRequestButtonRule = useCallback((request: ButtonRuleRequest) => {
-    onOpenChangeRef.current?.(false);
-    setButtonRule(request);
-  }, []);
+  // This menu goes away while the page is read-only, which happens for a moment each time somebody's permissions
+  // change. The automation that a person edits must not go with it.
+  const handleRequestButtonRule = useCallback(
+    (request: ButtonRuleRequest) => {
+      onOpenChangeRef.current?.(false);
+      showDialog?.((close) => (
+        <Suspense fallback={null}>
+          <ButtonRuleDialog request={request} close={close} />
+        </Suspense>
+      ));
+    },
+    [showDialog]
+  );
 
   const handleCreateRelation = useCallback(
     async (result: RelationCreationResult) => {
@@ -265,11 +275,6 @@ function PropertyMenu({
         onOpenChange={setRelationDialogOpen}
         onCreate={handleCreateRelation}
       />
-      {buttonRule && buttonRule.fieldId === fieldId && (
-        <Suspense fallback={null}>
-          <ButtonRuleDialog request={buttonRule} close={() => setButtonRule(undefined)} />
-        </Suspense>
-      )}
       {formulaDialogOpen ? (
         <Suspense fallback={null}>
           <FormulaEditorDialog fieldId={fieldId} open={formulaDialogOpen} onOpenChange={setFormulaDialogOpen} />
