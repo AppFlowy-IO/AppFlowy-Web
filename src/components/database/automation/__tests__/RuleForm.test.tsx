@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import dayjs from 'dayjs';
+import { debounce } from 'lodash-es';
 
 import { DatabaseContext, type DatabaseContextState, DateFilterCondition, FieldType } from '@/application/database-yjs';
 import { databaseDoc, databaseWithViews } from '@/application/database-yjs/__tests__/database-documents';
@@ -194,6 +195,28 @@ test('a condition made for an earlier type of its property says so, stops the sa
     enabled: true,
     conditions: [{ ...outdated, ty: FieldType.SingleSelect, condition: 0, content: 'done' }],
   });
+});
+
+test.each([
+  ['the operator that was chosen', 'filter-condition-trigger', 'filter-condition-6', [6]],
+  ['the filter that was deleted', 'filter-more-options-button', 'delete-filter-button', []],
+])('a text that was just typed in a condition does not undo %s', async (_what, menu, choice, operators) => {
+  const other = condition('price', FieldType.Number, 0, '4');
+
+  // As in the app, the text waits for half a second.
+  jest.mocked(debounce).mockImplementationOnce(jest.requireActual('lodash').debounce);
+  form({ conditions: [condition('notes', FieldType.RichText, 2, 'old'), other] });
+  open('conditions');
+  fireEvent.click(screen.getAllByTestId('database-filter-condition')[0]);
+  choose(screen.getByTestId('text-filter-input'), 'new');
+  fireEvent.keyDown(screen.getByTestId(menu), { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByTestId(choice));
+  await waitFor(() => expect(screen.queryByTestId('text-filter-input')).toBeNull());
+  const { conditions } = await save();
+
+  expect(conditions).toHaveLength(operators.length + 1);
+  expect(conditions?.slice(0, -1)).toEqual(operators.map((condition) => expect.objectContaining({ condition })));
+  expect(conditions?.at(-1)).toEqual(other);
 });
 
 test('a condition of matching rows that was made for an earlier type is set again', async () => {

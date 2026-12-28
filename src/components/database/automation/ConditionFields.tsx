@@ -32,7 +32,13 @@ import { Item, Select } from './Select';
 
 type Condition = Record<string, unknown>;
 type Field = RuleField & { options?: Item[] };
-type Props = { conditions: unknown[]; fields: Field[]; source: boolean; change: (v: unknown[]) => void };
+type Props = {
+  conditions: unknown[];
+  fields: Field[];
+  source: boolean;
+  /** Gets a function, because a typed text comes later than the changes that were made after it. */
+  change: (edit: (conditions: unknown[]) => unknown[]) => void;
+};
 const object = (value: unknown): value is Condition => !!value && typeof value === 'object' && !Array.isArray(value);
 
 function targetOperators(type: FieldType) {
@@ -106,16 +112,19 @@ function SourceCondition({
   remove,
 }: {
   node: Condition;
-  change: (c: Condition) => void;
+  change: (edit: (node: Condition) => unknown) => void;
   remove: () => void;
 }) {
   const schema = useDatabaseFields();
   const zone = useContext(RuleZone);
   const [open, setOpen] = useState<string>();
   const { t } = useTranslation();
-  const stale = !!schema && !isDetachedFilterCurrent(node, schema);
-  // The operator and the value of the old type mean nothing for the new one.
-  const shown = stale ? createDetachedFilter(String(node.field_id), schema, String(node.id)) : shownDays(node, zone);
+  const show = (node: Condition) =>
+    !schema || isDetachedFilterCurrent(node, schema)
+      ? shownDays(node, zone)
+      : // The operator and the value of the old type mean nothing for the new one.
+        createDetachedFilter(String(node.field_id), schema, String(node.id));
+  const shown = show(node);
   const parsed = schema && shown && parseDetachedFilter(shown, schema);
 
   if (!schema || !shown || !parsed) return <span>{t('databaseAutomation.unavailableCondition')}</span>;
@@ -123,7 +132,12 @@ function SourceCondition({
     <DetachedFilterStoreContext.Provider
       value={{
         addFilter: () => undefined,
-        updateFilter: (params) => change(storedDays(updateDetachedFilters([shown], schema, params)[0], zone)),
+        updateFilter: (params) =>
+          change((now) => {
+            const filter = show(now);
+
+            return filter ? storedDays(updateDetachedFilters([filter], schema, params)[0], zone) : now;
+          }),
         removeFilter: remove,
       }}
     >
@@ -166,12 +180,15 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
             content: '',
           }
       : undefined;
-  const put = (i: number, v: unknown) => change(conditions.map((old, n) => (i === n ? v : old)));
 
   return (
     <div className='flex flex-col gap-2'>
       {conditions.map((node, i) => {
-        const remove = () => change(conditions.filter((_, n) => n !== i));
+        const id = object(node) && typeof node.id === 'string' ? node.id : undefined;
+        const same = (other: unknown, n: number) => (id ? object(other) && other.id === id : n === i);
+        const put = (edit: (node: Condition) => unknown) =>
+          change((now) => now.map((old, n) => (object(old) && same(old, n) ? edit(old) : old)));
+        const remove = () => change((now) => now.filter((other, n) => !same(other, n)));
         const group = object(node) && Array.isArray(node.children) && [0, 1].includes(Number(node.filter_type));
         const filled = group && object(node) && (node.children as unknown[]).length > 0;
         // A group with conditions is not marked itself: the mark is at the condition in it.
@@ -181,7 +198,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
 
         return (
           <fieldset
-            key={object(node) && typeof node.id === 'string' ? node.id : i}
+            key={id ?? i}
             tabIndex={unfinished ? -1 : undefined}
             aria-invalid={unfinished || undefined}
             className={cn(
@@ -203,19 +220,19 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
                     { id: '0', name: t('databaseAutomation.all') },
                     { id: '1', name: t('databaseAutomation.any') },
                   ]}
-                  change={([v]) => put(i, { ...node, filter_type: Number(v) })}
+                  change={([v]) => put((group) => ({ ...group, filter_type: Number(v) }))}
                 />
                 <ConditionFields
                   conditions={node.children as unknown[]}
                   fields={fields}
                   source={source}
-                  change={(children) => put(i, { ...node, children })}
+                  change={(edit) => put((group) => ({ ...group, children: edit(group.children as unknown[]) }))}
                 />
               </>
             ) : object(node) && source ? (
-              <SourceCondition node={node} change={(c) => put(i, c)} remove={remove} />
+              <SourceCondition node={node} change={put} remove={remove} />
             ) : object(node) && field && targetOperators(field.type) ? (
-              <TargetCondition node={node} field={field} change={(c) => put(i, c)} />
+              <TargetCondition node={node} field={field} change={(c) => put(() => c)} />
             ) : (
               <span>{t('databaseAutomation.unavailableCondition')}</span>
             )}
@@ -240,7 +257,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
           onClick={() => {
             const node = create();
 
-            if (node) change([...conditions, node]);
+            if (node) change((now) => [...now, node]);
           }}
         >
           {t('databaseAutomation.addCondition')}
@@ -253,7 +270,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
           onClick={() => {
             const node = create();
 
-            if (node) change([...conditions, { id: uuid(), filter_type: 1, children: [node] }]);
+            if (node) change((now) => [...now, { id: uuid(), filter_type: 1, children: [node] }]);
           }}
         >
           {t('databaseAutomation.addGroup')}

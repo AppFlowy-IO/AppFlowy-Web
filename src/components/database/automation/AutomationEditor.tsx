@@ -1123,7 +1123,7 @@ export function RuleForm({
                     source
                     fields={fields}
                     conditions={draft.conditions}
-                    change={(conditions) => change({ conditions })}
+                    change={(edit) => setDraft((prev) => ({ ...prev, conditions: edit(prev.conditions) }))}
                   />
                 )}
               </RuleSection>

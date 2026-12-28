@@ -567,7 +567,8 @@ function TargetFields({
   const writable = target.filter((field) => valueKinds(field.field_type_id).length);
 
   const report = useContext(BulkTargets);
-  const everyRow = action.row?.type === 'matching' && !action.row.conditions.length;
+  const matching = action.row?.type === 'matching' ? action.row.conditions : undefined;
+  const everyRow = matching?.length === 0;
   const name = chosen
     ? databaseName(chosen) || t('untitled')
     : sourceDatabase === action.database_id
@@ -645,12 +646,12 @@ function TargetFields({
               change={([name]) => change({ ...action, row: { type: 'variable', name } })}
             />
           )}
-          {action.row?.type === 'matching' && (
+          {matching && (
             <ConditionFields
               source={false}
               fields={properties}
-              conditions={action.row.conditions}
-              change={(conditions) => change({ ...action, row: { type: 'matching', conditions } })}
+              conditions={matching}
+              change={(edit) => change({ ...action, row: { type: 'matching', conditions: edit(matching) } })}
             />
           )}
           {everyRow && (
