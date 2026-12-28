@@ -125,7 +125,11 @@ export class DashboardViewCopies {
   }
 
   private reportShown() {
-    const widgets = readStoredDashboardWidgets(getDatabaseFromDoc(this.doc), this.dashboardViewId);
+    const database = getDatabaseFromDoc(this.doc);
+
+    // A deleted dashboard leaves its views in other databases alone: a copy of its page can show them, too.
+    if (!database?.get(YjsDatabaseKey.views)?.has(this.dashboardViewId)) return;
+    const widgets = readStoredDashboardWidgets(database, this.dashboardViewId);
     const viewIds = new Set(widgets.map((widget) => widget.viewId));
 
     this.copies.forEach((copy) => {

@@ -210,6 +210,17 @@ describe('the own views of a copied dashboard', () => {
     expect(viewIds(doc)).toEqual(['theirs-1']);
   });
 
+  it('stay when the whole dashboard is deleted, because a copy of its page can show them', () => {
+    const doc = openCopy();
+    const { host, show } = hostOf(doc);
+
+    show('1');
+    databaseOf(doc).get(YjsDatabaseKey.views).delete(DASHBOARD);
+    // Nothing shows the one that was still on its way, so that one goes.
+    expect(show('2')).toBe(false);
+    expect(reported(host, false)).toEqual([]);
+  });
+
   it('are not stored again when somebody else changes something else', () => {
     const doc = openCopy();
     const other = openForSomebodyElse(doc, 2);
