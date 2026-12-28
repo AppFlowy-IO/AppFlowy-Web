@@ -770,6 +770,16 @@ Then('the public form shows the closed page', async ({ page }) => {
   await expect(PublicFormSelectors.closedPage(getRespondent(page))).toBeVisible({ timeout: 15000 });
 });
 
+Then('the public form is closed when somebody opens its link again', async ({ page }) => {
+  const respondent = getRespondent(page);
+
+  // The app closes the link in the background.
+  await expect(async () => {
+    await respondent.reload({ waitUntil: 'domcontentloaded' });
+    await expect(PublicFormSelectors.closedPage(respondent)).toBeVisible({ timeout: 5000 });
+  }).toPass({ timeout: 30000 });
+});
+
 // ── Popover anonymous + submission-access ──────────────────────────
 
 When('I toggle the Anonymous switch', async ({ page }) => {

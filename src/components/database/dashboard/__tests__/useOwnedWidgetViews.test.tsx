@@ -387,6 +387,27 @@ describe('useOwnedWidgetViews: the view of a removed widget (WP05 §1.5)', () =>
     if (shownElsewhere) expect(deleteMock).not.toHaveBeenCalled();
     else expect(deleteMock).toHaveBeenCalledWith(expect.anything(), { viewId: 'copy-v0', databaseId: DATABASE_ID });
   });
+
+  // `deleteDashboardOwnedViews` decides about them: some may still be shown elsewhere.
+  it('is not deleted by the open dashboard when that is deleted itself', async () => {
+    const { doc, views } = createDoc([widgetRow('r1', 1, 'copy')]);
+
+    doc.transact(() => {
+      const own = new Y.Map() as YDatabaseView;
+
+      own.set(YjsDatabaseKey.dashboard_owner, DASHBOARD);
+      views.set('copy-v0', own);
+    }, 'seed');
+    const { unmount } = render(doc);
+
+    act(() => doc.transact(() => views.delete(DASHBOARD)));
+    unmount();
+    await act(async () => {
+      for (let index = 0; index < 6; index += 1) await Promise.resolve();
+    });
+
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('useOwnedWidgetViews: repair on open (WP05 §2.2 step 3.3)', () => {

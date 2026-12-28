@@ -3,10 +3,12 @@ import * as Y from 'yjs';
 import { abandonViewCreation, creationFailureReason, isSourceOutOfReach } from '@/application/atomic-creation/refusal';
 import { ERROR_CODE } from '@/application/constants';
 import { readDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
+import { patchFormShare } from '@/application/services/js-services/http/form-share-api';
 import {
   DatabaseViewLayout,
   UpdatePagePayload,
   View,
+  ViewLayout,
   YDatabase,
   YDatabaseDashboardLayoutSetting,
   YDatabaseLayoutSettings,
@@ -523,25 +525,65 @@ async function handOverOwnedView(
 }
 
 /**
- * Delete the views that a dashboard owned, once it is deleted or could not be
- * copied. They are no tabs, so nobody could delete them later. `widgets` are
- * the ones it had: they name the databases to look in. An ordinary tab stays,
- * and so does a view that belongs to another dashboard. A view that another
- * dashboard shows too is handed over to that one; only dashboards of this
- * database and of the view's own database can be seen from here.
+ * Close the links of the Forms that a deleted dashboard leaves in other
+ * databases. No tab shows these Forms, so nobody would notice that they still
+ * take answers. A copied page that shows one can open its link again.
+ */
+async function closeLinksOfFormsLeftBehind(
+  deps: DashboardOwnedViewDeps,
+  dashboardViewId: string,
+  widgets: Pick<DashboardWidget, 'viewId' | 'databaseId'>[]
+) {
+  const host = getDatabaseFromDoc(deps.databaseDoc);
+
+  await Promise.all(
+    widgets.map(async ({ viewId, databaseId }) => {
+      const page = await safeLoadViewMeta(deps, viewId);
+
+      if (!deps.workspaceId || page?.layout !== ViewLayout.Form) return;
+      if (readDashboardOwner(page) !== dashboardViewId || isShownByDashboard(host, viewId, dashboardViewId)) return;
+      try {
+        await patchFormShare(deps.workspaceId, databaseId, viewId, { tier: 'closed' });
+      } catch (error) {
+        Log.warn('[Dashboard] could not close the link of a Form that a dashboard owned', { viewId, error });
+      }
+    })
+  );
+}
+
+/**
+ * Delete the views that a dashboard owned, once it is deleted. They are no
+ * tabs, so nobody could delete them later. `widgets` are the ones it had. An
+ * ordinary tab stays, and so does a view that belongs to another dashboard. A
+ * view that another dashboard shows too is handed over to that one.
+ *
+ * The views in other databases stay, and only the links of Forms are closed.
+ * They are no tabs either, but a copy of the page may show the very same ones,
+ * and dashboards of a third database cannot be seen from here.
+ * `inEveryDatabase` is for a dashboard that could not be copied: nothing else
+ * shows the views that were just made for it.
+ *
  * Never throws: a view that cannot be deleted stays hidden.
  */
 export async function deleteDashboardOwnedViews(
   deps: DashboardOwnedViewDeps,
   dashboardViewId: string,
-  widgets: Pick<DashboardWidget, 'viewId' | 'databaseId'>[]
+  widgets: Pick<DashboardWidget, 'viewId' | 'databaseId'>[],
+  { inEveryDatabase = false }: { inEveryDatabase?: boolean } = {}
 ): Promise<void> {
   const docs = createDatabaseDocCache(deps);
   const host = getDatabaseFromDoc(deps.databaseDoc);
   const hostDatabaseId = host?.get(YjsDatabaseKey.id) ?? '';
+  const otherDatabaseIds = inEveryDatabase ? widgets.map((widget) => widget.databaseId) : [];
+
+  if (!inEveryDatabase) {
+    const elsewhere = widgets.filter((widget) => widget.databaseId !== hostDatabaseId);
+
+    await closeLinksOfFormsLeftBehind(deps, dashboardViewId, elsewhere);
+  }
 
   try {
-    for (const databaseId of new Set([hostDatabaseId, ...widgets.map((widget) => widget.databaseId)])) {
+    for (const databaseId of new Set([hostDatabaseId, ...otherDatabaseIds])) {
       const viewIds = new Set(widgets.flatMap((widget) => (widget.databaseId === databaseId ? [widget.viewId] : [])));
       let doc = databaseId === hostDatabaseId ? deps.databaseDoc : null;
 
@@ -580,7 +622,7 @@ export async function deleteDashboardOwnedViews(
 
           await deleteOwnedDatabaseView(deps, { viewId, databaseId, exceptDashboardId: dashboardViewId });
           if (doc && nestedWidgets.length > 0) {
-            await deleteDashboardOwnedViews({ ...deps, databaseDoc: doc }, viewId, nestedWidgets);
+            await deleteDashboardOwnedViews({ ...deps, databaseDoc: doc }, viewId, nestedWidgets, { inEveryDatabase });
           }
         } catch (error) {
           Log.warn('[Dashboard] could not delete a view that a dashboard owned', { viewId, error });
@@ -791,7 +833,7 @@ export async function duplicateDashboardOwnedWidgets(
     await docs.flush();
     return viewIdMap;
   } catch (error) {
-    await deleteDashboardOwnedViews(deps, targetDashboardViewId, created);
+    await deleteDashboardOwnedViews(deps, targetDashboardViewId, created, { inEveryDatabase: true });
     throw error;
   } finally {
     docs.release();
@@ -932,7 +974,7 @@ export async function copyLinkedDashboardLayout(
     }, DASHBOARD_LAYOUT_ORIGIN.copy);
     return true;
   } catch (error) {
-    await deleteDashboardOwnedViews(deps, targetViewId, created);
+    await deleteDashboardOwnedViews(deps, targetViewId, created, { inEveryDatabase: true });
     throw error;
   }
 }

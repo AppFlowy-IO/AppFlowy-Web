@@ -40,6 +40,7 @@ import { toPlainValue } from '@/application/database-yjs/layout-codec';
 import { db } from '@/application/db';
 import { publishDatabaseCacheEpoch } from '@/application/db/database-storage-fence';
 import { readErrorIdentity } from '@/application/errors/error-message';
+import { patchFormShare } from '@/application/services/js-services/http/form-share-api';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import {
   CreateDatabaseViewPayload,
@@ -65,6 +66,7 @@ jest.mock('@/utils/runtime-config', () => ({
   getConfigValue: (_key: string, fallback: string) => fallback,
 }));
 jest.mock('@/application/database-yjs/creation/create-default-view', () => ({ createDefaultDatabaseView: jest.fn() }));
+jest.mock('@/application/services/js-services/http/form-share-api', () => ({ patchFormShare: jest.fn() }));
 
 const workspaces = new WeakMap<YDoc, FakeWorkspace>();
 
@@ -1496,6 +1498,35 @@ describe('a dashboard that cannot be linked', () => {
       name: 'DashboardWidgetCopyError', widgetName: 'Tasks Grid', ...expected,
     });
   });
+
+  it('leaves no copy behind in any database', async () => {
+    const { workspace, hostDoc, foreignDoc } = setup();
+    const create = jest.mocked(createDefaultDatabaseView).getMockImplementation()!;
+    const viewsLeft = () => [hostDoc, foreignDoc].map((doc) => Array.from(getDatabase(doc).get(YjsDatabaseKey.views).keys()));
+    let copyId = '';
+
+    addDashboard(hostDoc, 'v:linked');
+    setDashboardRows(hostDoc, 'v:dash', [
+      { id: 'r', height: 360, widgets: [widget('w:1', 'v:tasks', FOREIGN_DB), widget('w:2', 'v:board', HOST_DB)] },
+    ]);
+    const before = viewsLeft();
+
+    jest.mocked(createDefaultDatabaseView)
+      .mockImplementationOnce(async (intent) => {
+        const created = await create(intent);
+
+        copyId = viewsLeft()[1].find((viewId) => !before[1].includes(viewId)) ?? '';
+        return created;
+      })
+      .mockRejectedValueOnce(creationError({ code: ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED }));
+
+    await expect(copyLinkedDashboardLayout(workspace.deps(hostDoc), 'v:dash', 'v:linked')).rejects.toMatchObject({
+      name: 'DashboardWidgetCopyError', widgetName: 'Board',
+    });
+    expect(copyId).not.toBe('');
+    expect(viewsLeft()).toEqual(before);
+    expect(workspace.deletePage).toHaveBeenCalledWith(copyId);
+  });
 });
 
 describe('duplicateOwnedDatabaseView of a widget (numbered)', () => {
@@ -1677,33 +1708,158 @@ describe('deleteDashboardOwnedViews', () => {
   it('deletes a view that only the folder still knows as its own', async () => {
     const { workspace, hostDoc } = setupDeleted();
 
-    workspace.addFolderView({ view_id: 'v:tasks', parent_view_id: FOREIGN_CONTAINER, extra: { dashboard_owner: 'v:dash', database_id: FOREIGN_DB } });
-    workspace.loadView.mockRejectedValue({ code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'No access' });
-    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:tasks', FOREIGN_DB)]);
+    getView(hostDoc, 'v:board').delete(YjsDatabaseKey.dashboard_owner);
+    workspace.addFolderView({ view_id: 'v:board', parent_view_id: CONTAINER, extra: { dashboard_owner: 'v:dash', database_id: HOST_DB } });
+    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:board'), shown('v:grid')]);
 
-    expect(workspace.deletePage.mock.calls).toEqual([['v:board'], ['v:tasks']]);
+    expect(workspace.deletePage.mock.calls).toEqual([['v:board']]);
   });
 
-  it('also deletes the views of a dashboard that it owned', async () => {
-    const { workspace, hostDoc, foreignDoc } = setupDeleted();
-
-    addDashboard(foreignDoc, 'v:nested', 'v:tasks');
-    getView(foreignDoc, 'v:nested').set(YjsDatabaseKey.layout, DatabaseViewLayout.Dashboard);
-    getView(foreignDoc, 'v:nested').set(YjsDatabaseKey.dashboard_owner, 'v:dash');
-    setDashboardRows(foreignDoc, 'v:nested', [{ id: 'r', height: 360, widgets: [widget('w', 'v:inner', FOREIGN_DB)] }]);
-    addDashboard(foreignDoc, 'v:inner', 'v:tasks');
-    getView(foreignDoc, 'v:inner').set(YjsDatabaseKey.dashboard_owner, 'v:nested');
-    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:nested', FOREIGN_DB)]);
-
-    expect(Array.from(getDatabase(foreignDoc).get(YjsDatabaseKey.views).keys())).toEqual([]);
-  });
-
-  it('lets go of every database it opened', async () => {
+  it('goes on with the other views when one cannot be deleted', async () => {
     const { workspace, hostDoc } = setupDeleted();
 
-    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:tasks', FOREIGN_DB)]);
-    expect(workspace.bindViewSync).toHaveBeenCalled();
-    expect(workspace.scheduleDeferredCleanup).toHaveBeenCalledTimes(workspace.bindViewSync.mock.calls.length);
+    // Only its page is left, and the server refuses to delete it.
+    workspace.addFolderView({ view_id: 'v:gone', parent_view_id: CONTAINER, extra: { dashboard_owner: 'v:dash', database_id: HOST_DB } });
+    workspace.deletePage.mockRejectedValueOnce({ code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'Refused' });
+    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:gone'), shown('v:board')]);
+
+    expect(workspace.deletePage.mock.calls).toEqual([['v:gone'], ['v:board']]);
+    expect(getDatabase(hostDoc).get(YjsDatabaseKey.views).has('v:board')).toBe(false);
+  });
+
+  // The dashboard of a copied page may show the very same views, and nothing here tells whether one does.
+  it('does not touch or even open another database', async () => {
+    const { workspace, hostDoc, foreignDoc } = setupDeleted();
+
+    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:board'), shown('v:tasks', FOREIGN_DB)]);
+
+    expect(workspace.deletePage.mock.calls).toEqual([['v:board']]);
+    expect(getView(foreignDoc, 'v:tasks').get(YjsDatabaseKey.dashboard_owner)).toBe('v:dash');
+    expect(workspace.loadView).not.toHaveBeenCalled();
+    expect(workspace.updatePage).not.toHaveBeenCalled();
+  });
+
+  describe('and a Form that it leaves in another database', () => {
+    const link = jest.mocked(patchFormShare);
+
+    /** `v:tasks` is a Form that the deleted dashboard showed. */
+    function setupForm({ layout = ViewLayout.Form, owner = 'v:dash' } = {}) {
+      const { workspace, hostDoc } = setupDeleted();
+
+      workspace.addFolderView({ view_id: 'v:tasks', parent_view_id: FOREIGN_CONTAINER, layout, extra: { dashboard_owner: owner, database_id: FOREIGN_DB } });
+      return { workspace, hostDoc, deps: workspace.deps(hostDoc) };
+    }
+
+    beforeEach(() => {
+      link.mockReset().mockResolvedValue(null);
+    });
+
+    it('closes its link', async () => {
+      const { workspace, deps } = setupForm();
+
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:board'), shown('v:tasks', FOREIGN_DB)]);
+
+      expect(link.mock.calls).toEqual([[deps.workspaceId, FOREIGN_DB, 'v:tasks', { tier: 'closed' }]]);
+      expect(workspace.deletePage.mock.calls).toEqual([['v:board']]);
+    });
+
+    it('goes on when the link cannot be closed', async () => {
+      const { workspace, deps } = setupForm();
+
+      link.mockRejectedValue({ code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'Refused' });
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB), shown('v:board')]);
+
+      expect(link).toHaveBeenCalledTimes(1);
+      expect(workspace.deletePage.mock.calls).toEqual([['v:board']]);
+    });
+
+    it.each([
+      ['is no Form', { layout: ViewLayout.Grid }],
+      ['belongs to another dashboard', { owner: 'v:other' }],
+    ])('asks for nothing when the view %s', async (_, page) => {
+      const { deps } = setupForm(page);
+
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB)]);
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('keeps the link open while another dashboard here shows the Form', async () => {
+      const { hostDoc, deps } = setupForm();
+
+      addDashboard(hostDoc, 'v:second', 'v:grid');
+      setDashboardRows(hostDoc, 'v:second', [{ id: 'r', height: 360, widgets: [widget('w:1', 'v:tasks', FOREIGN_DB)] }]);
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB)]);
+
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('deletes the Form of a dashboard that could not be copied, instead of closing its link', async () => {
+      const { workspace, deps } = setupForm();
+
+      await deleteDashboardOwnedViews(deps, 'v:dash', [shown('v:tasks', FOREIGN_DB)], { inEveryDatabase: true });
+
+      expect(link).not.toHaveBeenCalled();
+      expect(workspace.deletePage.mock.calls).toEqual([['v:board'], ['v:tasks']]);
+    });
+  });
+
+  /** The deleted dashboard showed `v:nested`, a dashboard with a view of each database. */
+  function setupNested() {
+    const { workspace, hostDoc, foreignDoc } = setupDeleted();
+
+    addDashboard(hostDoc, 'v:nested', 'v:grid');
+    getView(hostDoc, 'v:nested').set(YjsDatabaseKey.layout, DatabaseViewLayout.Dashboard);
+    getView(hostDoc, 'v:nested').set(YjsDatabaseKey.dashboard_owner, 'v:dash');
+    setDashboardRows(hostDoc, 'v:nested', [
+      { id: 'r', height: 360, widgets: [widget('w:1', 'v:inner', HOST_DB), widget('w:2', 'v:tasks', FOREIGN_DB)] },
+    ]);
+    addDashboard(hostDoc, 'v:inner', 'v:grid');
+    getView(hostDoc, 'v:inner').set(YjsDatabaseKey.dashboard_owner, 'v:nested');
+    getView(foreignDoc, 'v:tasks').set(YjsDatabaseKey.dashboard_owner, 'v:nested');
+    // No widget shows it, like the answers of a Form.
+    addDashboard(foreignDoc, 'v:answers', 'v:tasks');
+    getView(foreignDoc, 'v:answers').set(YjsDatabaseKey.dashboard_owner, 'v:nested');
+    return {
+      workspace,
+      hostDoc,
+      viewsLeft: () => [hostDoc, foreignDoc].map((doc) => Array.from(getDatabase(doc).get(YjsDatabaseKey.views).keys())),
+    };
+  }
+
+  it('also deletes the views of a dashboard that it owned, but none in another database', async () => {
+    const { workspace, hostDoc, viewsLeft } = setupNested();
+
+    await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:nested')]);
+    expect(viewsLeft()).toEqual([['v:grid'], ['v:tasks', 'v:answers']]);
+  });
+
+  describe('of a dashboard that could not be copied', () => {
+    const inEveryDatabase = true;
+
+    it('deletes them in every database, also those of a dashboard that it owned', async () => {
+      const { workspace, hostDoc, viewsLeft } = setupNested();
+
+      await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:nested')], { inEveryDatabase });
+      expect(viewsLeft()).toEqual([['v:grid'], []]);
+    });
+
+    it('deletes the page of a view whose database cannot be opened', async () => {
+      const { workspace, hostDoc } = setupDeleted();
+
+      workspace.addFolderView({ view_id: 'v:tasks', parent_view_id: FOREIGN_CONTAINER, extra: { dashboard_owner: 'v:dash', database_id: FOREIGN_DB } });
+      workspace.loadView.mockRejectedValue({ code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'No access' });
+      await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:tasks', FOREIGN_DB)], { inEveryDatabase });
+
+      expect(workspace.deletePage.mock.calls).toEqual([['v:board'], ['v:tasks']]);
+    });
+
+    it('lets go of every database it opened', async () => {
+      const { workspace, hostDoc } = setupDeleted();
+
+      await deleteDashboardOwnedViews(workspace.deps(hostDoc), 'v:dash', [shown('v:tasks', FOREIGN_DB)], { inEveryDatabase });
+      expect(workspace.bindViewSync).toHaveBeenCalled();
+      expect(workspace.scheduleDeferredCleanup).toHaveBeenCalledTimes(workspace.bindViewSync.mock.calls.length);
+    });
   });
 });
 
