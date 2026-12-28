@@ -283,6 +283,8 @@
     "changeError": "Could not save this change.",
     "runError": "Could not start the run.",
     "ruleGone": "This automation no longer exists.",
+    "ownerChange": "Someone else set up this automation. If you save it, it becomes yours and runs with your access and your connected accounts.",
+    "ownerChangeSchedule": "Its schedule stops until you save it again.",
     "noManualRules": "You have no manual automations that are turned on.",
     "noRowRules": "No automations for this row yet.",
     "copyWithoutSchedule": "Duplicate without a schedule?",

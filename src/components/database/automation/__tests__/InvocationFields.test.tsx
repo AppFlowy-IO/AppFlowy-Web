@@ -355,6 +355,19 @@ it.each([
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 });
 
+it.each([
+  ['somebody else', '77', first, 1],
+  ['the owner', '52', first, 0],
+  // Only the owner gets here.
+  ['a whole database', '77', undefined, 0],
+])('says for %s whether saving the schedule changes the owner', async (_, viewerUid, rowScope, notes) => {
+  api.get.mockResolvedValue({ ...rule, owner_uid: '52' });
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  render(<InvocationFields {...props} {...{ viewerUid, rowScope }} fixedRow={rowScope} />);
+  await waitFor(() => expect(screen.getByLabelText('Start date').matches(':disabled')).toBe(false));
+  expect(screen.queryAllByText(strings.databaseAutomation.ownerChange)).toHaveLength(notes);
+});
+
 it('opens the schedule of a deleted automation with a sentence and without a retry', async () => {
   api.get.mockRejectedValue({ code: -2, message: 'Record not found' });
   render(<InvocationFields {...props} />);

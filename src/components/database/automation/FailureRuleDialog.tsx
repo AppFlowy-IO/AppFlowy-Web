@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useInRouterContext, useSearchParams } from 'react-router-dom';
 
 import { useDatabase, useDatabaseContext, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
+import { resolveUserAttributionUid } from '@/application/database-yjs/attribution';
 import { DatabaseRule, ruleApi } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
+import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 import { AutomationDialogContent } from './AutomationDialogContent';
@@ -82,6 +84,7 @@ function EditableFailure({
   const { t } = useTranslation();
   const { properties } = usePropertiesSelector(false);
   const view = useDatabaseView();
+  const viewerUid = resolveUserAttributionUid(useCurrentUserOptional()) || undefined;
   const saving = useRef(false);
   const [rule, setRule] = useState<DatabaseRule | null>();
   const { database, rule: id, row } = target;
@@ -128,6 +131,7 @@ function EditableFailure({
                 database={database}
                 id={id}
                 rowScope={row}
+                viewerUid={viewerUid}
                 base={rule}
                 fields={properties}
                 caps={caps}

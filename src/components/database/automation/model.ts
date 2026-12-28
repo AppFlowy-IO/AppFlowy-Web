@@ -26,6 +26,7 @@ import type {
   TextPart,
 } from '@/application/services/js-services/http/automation-api';
 import type { YDatabaseFields } from '@/application/types';
+import { isSameUserUid } from '@/application/user-uid';
 
 import { propertyOperand, supportsPropertyEvent, validPropertyEvent } from './property-trigger';
 import { literalOptionsFit, selectVariableConstants, optionIdsFit } from './select-variable';
@@ -465,6 +466,13 @@ function supportedAction(a: RuleAction, caps: Capabilities) {
 
 export function canEditRule(rule: RuleDefinition, caps: Capabilities) {
   return supportedTrigger(rule.trigger, caps) && rule.actions.every((action) => supportedAction(action, caps));
+}
+
+/** Whether a save makes the viewer the owner. For a Button that changes nothing: it uses the accounts of whoever clicks. */
+export function changesOwner(rule: Pick<DatabaseRule, 'owner_uid' | 'trigger'>, viewerUid?: string) {
+  const known = !!viewerUid && !!Number(rule.owner_uid);
+
+  return known && rule.trigger.type !== 'button' && !isSameUserUid(rule.owner_uid, viewerUid);
 }
 
 export const isRecipientField = (field: RuleField) =>

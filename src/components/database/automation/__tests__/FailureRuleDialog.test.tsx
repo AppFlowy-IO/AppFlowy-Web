@@ -22,16 +22,19 @@ let mockCaps = { enabled: true, rowScoped: true };
 jest.mock('../useAutomationCapabilities', () => ({
   useEditorCapabilities: () => ({ caps: mockCaps, waiting: false }),
 }));
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ attributionUid: '77' }) }));
 jest.mock('@/application/services/js-services/http/automation-api', () => ({ ruleApi: { get: jest.fn() } }));
 jest.mock('../AutomationEditor', () => ({
   RuleForm: ({
     base,
     rowScope,
+    viewerUid,
     back,
     copyFilters,
   }: {
     base: { name: string };
     rowScope?: string;
+    viewerUid?: string;
     back: () => void;
     copyFilters: () => unknown[];
   }) => (
@@ -40,6 +43,7 @@ jest.mock('../AutomationEditor', () => ({
         {base.name} {rowScope}
       </button>
       <output>{JSON.stringify(copyFilters())}</output>
+      <output>viewer {viewerUid}</output>
     </>
   ),
 }));
@@ -71,6 +75,7 @@ it('loads the current row-scoped definition and preserves other query parameters
   const back = await screen.findByRole('button', { name: 'Current rule ' + row });
 
   expect(screen.getByText('[{"id":"f","filter_type":2,"ty":3,"condition":0}]')).toBeTruthy();
+  expect(screen.getByText('viewer 77')).toBeTruthy();
   fireEvent.click(back);
   expect(ruleApi.get).toHaveBeenCalledWith('workspace', database, rule, expect.any(AbortSignal), row);
   await waitFor(() => expect(screen.getByText('?keep=yes')).toBeTruthy());

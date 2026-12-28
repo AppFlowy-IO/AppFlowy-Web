@@ -49,6 +49,7 @@ import { InvocationFields } from './InvocationFields';
 import {
   canEditRule,
   Capabilities,
+  changesOwner,
   copyViewFilters,
   hasSourceRow,
   includesDeletion,
@@ -220,13 +221,15 @@ export function RuleManager({
   async function applyListChange(rule: DatabaseRule, change: 'delete' | 'toggle') {
     if (locked) return;
     // A list switch must never bypass the editor's destination review
-    // and explicit consent before enabling a whole-database edit.
+    // and explicit consent before enabling a whole-database edit,
+    // or make the person the new owner without a word.
     if (
       change === 'toggle' &&
-      !rule.enabled &&
-      (rule.actions.some(editsEveryRow) || missingButtonStep(rule, rule.id, sourceFields, caps, rowScope))
+      (changesOwner(rule, viewerUid) ||
+        (!rule.enabled &&
+          (rule.actions.some(editsEveryRow) || missingButtonStep(rule, rule.id, sourceFields, caps, rowScope))))
     ) {
-      await edit(rule, true);
+      await edit(rule, !rule.enabled);
       return;
     }
 
@@ -255,7 +258,8 @@ export function RuleManager({
     }
   }
 
-  async function edit(rule: DatabaseRule, activate = false) {
+  /** `activate`: what the switch of the list was set to. */
+  async function edit(rule: DatabaseRule, activate?: boolean) {
     active.current?.abort();
     const ac = new AbortController();
 
@@ -265,7 +269,8 @@ export function RuleManager({
     try {
       const base = await ruleApi.get(workspace, database, rule.id, ac.signal, rowScope);
 
-      if (!ac.signal.aborted) setSelected({ id: base.id, base, activate: activate && rule.revision === base.revision });
+      if (!ac.signal.aborted)
+        setSelected({ id: base.id, base, activate: rule.revision === base.revision ? activate : undefined });
     } catch (e) {
       if (!ac.signal.aborted && !reportGone(e)) setError(true);
     } finally {
@@ -376,6 +381,7 @@ export function RuleManager({
         id={selected.id}
         base={selected.base}
         activate={selected.activate}
+        viewerUid={viewerUid}
         rowScope={rowScope}
         fields={properties}
         caps={caps}
@@ -656,6 +662,7 @@ export function RuleForm({
   id,
   base,
   activate,
+  viewerUid,
   fields: listed,
   caps,
   workspaceWebhookPolicy,
@@ -671,6 +678,7 @@ export function RuleForm({
   id: string;
   base?: DatabaseRule;
   activate?: boolean;
+  viewerUid?: string;
   fields: RuleField[];
   caps: Capabilities;
   workspaceWebhookPolicy?: WebhookPolicy;
@@ -701,9 +709,7 @@ export function RuleForm({
   const [original, setOriginal] = useState(base);
   const [input, setDraft] = useState<RuleDefinition>(() =>
     base
-      ? activate
-        ? { ...base, enabled: true }
-        : base
+      ? { ...base, enabled: activate ?? base.enabled }
       : { ...newRule(caps), ...(buttonScope && { trigger: { type: 'button', field_id: buttonScope.field } }) }
   );
   const summary = useRuleSummary(fields);
@@ -1000,6 +1006,14 @@ export function RuleForm({
         {issue === 'name' && (
           <p id={nameErrorId} className='text-xs text-text-error'>
             {t('databaseAutomation.invalidName')}
+          </p>
+        )}
+        {original && changesOwner({ ...original, trigger: draft.trigger }, viewerUid) && (
+          <p className='rounded-300 bg-fill-warning-light p-2 text-sm'>
+            {t('databaseAutomation.ownerChange')}{' '}
+            {original.trigger.type === 'scheduled' &&
+              draft.trigger.type === 'scheduled' &&
+              t('databaseAutomation.ownerChangeSchedule')}
           </p>
         )}
         {original?.disabled_reason && original.disabled_reason !== 'user' && !original.enabled && (

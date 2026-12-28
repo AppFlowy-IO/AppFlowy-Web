@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { toIntlLocale } from '@/i18n/intl-locale';
 
 import { runManual } from './manualRun';
-import { scheduleRequiresSourceRow, validRowId } from './model';
+import { changesOwner, scheduleRequiresSourceRow, validRowId } from './model';
 import { InvocationRow } from './RowPicker';
 import { isRuleGone, ruleFailure } from './rule-failure';
 import { Select } from './Select';
@@ -284,6 +284,10 @@ export function InvocationFields({
       }}
     >
       <h3 className='break-words font-medium'>{currentRule.name}</h3>
+      {/* For a row, everybody who may edit it can save the schedule. */}
+      {scheduled && rowScope && changesOwner(currentRule, viewerUid) && (
+        <p className='rounded-300 bg-fill-warning-light p-2'>{t('databaseAutomation.ownerChange')}</p>
+      )}
       <fieldset disabled={loading || busy} className='flex min-w-0 flex-col gap-3'>
         <InvocationRow
           workspace={workspace}

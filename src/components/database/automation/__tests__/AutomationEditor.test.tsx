@@ -252,6 +252,8 @@ const accountLabel = (step: number, provider: string) =>
 const shown = (label: string, area: Pick<typeof screen, 'getByLabelText'> = screen) =>
   Array.from(area.getByLabelText(label).selectedOptions, (option) => option.textContent);
 
+const ownerNote = strings.databaseAutomation.ownerChange;
+
 test('hides unsupported capabilities and protects future definitions; all supported field types have editors', () => {
   expect(ruleCapabilities().enabled).toBe(false);
   expect(ruleCapabilities({ enable_database_automations: true } as ServerInfo).enabled).toBe(false);
@@ -5799,6 +5801,59 @@ test('the list switch requests consent for enabling an edit that affects every r
   fireEvent.click(again);
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('w', 'd', 'rule', 6, { enabled: true }));
+});
+
+test.each([true, false])('switching an automation of somebody else (on=%s) asks in the form first', async (enabled) => {
+  const theirs = {
+    ...rule,
+    enabled,
+    trigger: { type: 'scheduled' },
+    actions: [{ type: 'notify', user_ids: [row] }],
+  };
+
+  api.list.mockResolvedValue({ items: [theirs] });
+  api.get.mockResolvedValue(theirs);
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  render(<RuleManager workspace='w' database='d' viewerUid='77' caps={extended} />);
+  fireEvent.click(await screen.findByRole('switch'));
+  await screen.findByText(ownerNote + ' ' + strings.databaseAutomation.ownerChangeSchedule);
+  expect(screen.getByLabelText<HTMLInputElement>('Enabled').checked).toBe(!enabled);
+  expect(api.patch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { enabled: !enabled }));
+});
+
+test('the note about the owner follows the trigger of the draft', async () => {
+  const theirs = { ...rule, trigger: { type: 'button', field_id: 'send' } };
+
+  api.list.mockResolvedValue({ items: [theirs] });
+  api.get.mockResolvedValue(theirs);
+  render(<RuleManager workspace='w' database='d' viewerUid='77' caps={extended} />);
+  fireEvent.click(await screen.findByText('Existing'));
+  await screen.findByLabelText('Name');
+  expect(screen.queryByText(ownerNote)).toBeNull();
+  fireEvent.change(screen.getByLabelText('When'), { target: { value: 'scheduled' } });
+  expect(screen.getByText(ownerNote)).toBeTruthy();
+});
+
+test.each([
+  ['the owner', '52', {}],
+  ['the owner whose id was rounded', '9007199254740993', { owner_uid: 9007199254740992 }],
+  ['an unknown viewer', undefined, {}],
+  ['an unknown owner', '77', { owner_uid: undefined }],
+  ['an automation of a Button', '77', { trigger: { type: 'button', field_id: 'send' } }],
+])('the switch works at once and the form says nothing about the owner for %s', async (_, viewerUid, changes) => {
+  const saved = { ...rule, ...changes };
+
+  api.list.mockResolvedValue({ items: [saved] });
+  api.get.mockResolvedValue(saved);
+  render(<RuleManager workspace='w' database='d' viewerUid={viewerUid} caps={extended} />);
+  fireEvent.click(await screen.findByRole('switch'));
+  await waitFor(() => expect(screen.getByText('Existing').closest('button')!.disabled).toBe(false));
+  expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { enabled: false });
+  fireEvent.click(screen.getByText('Existing'));
+  await screen.findByLabelText('Name');
+  expect(screen.queryByText(ownerNote)).toBeNull();
 });
 
 test('history loads permitted titles once per page, retaining status when later lookups fail', async () => {
