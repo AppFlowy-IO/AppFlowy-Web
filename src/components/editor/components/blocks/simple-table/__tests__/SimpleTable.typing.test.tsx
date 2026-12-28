@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Editor, Transforms } from 'slate';
-import { Editable, type RenderElementProps, Slate, withReact } from 'slate-react';
+import { Editable, ReactEditor, type RenderElementProps, Slate, withReact } from 'slate-react';
 import * as Y from 'yjs';
 
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -95,6 +95,26 @@ it('one typed letter renders only its own cell', async () => {
   expect(await page.type()).toBe(1);
   expect(await page.type()).toBe(1);
   expect(page.cell(1, 1).textContent).toContain('xxx');
+});
+
+it('the cell of the caret stays marked, and Tab goes on from it, when another person adds and deletes a line above', async () => {
+  const { editor, replica, id, cell, change, receive } = await openTable();
+  const marked = 'simple-table-cell-selected sel-top sel-bottom sel-left sel-right';
+  // Focusing waits for a render, which can come after the test.
+  const focus = jest.spyOn(ReactEditor, 'focus').mockImplementation(() => undefined);
+  let line: string | undefined;
+
+  expect(cell(1, 1).className).toBe(marked);
+  mockCellRenders.mockClear();
+  await receive(() => { line = CustomEditor.addAboveBlock(replica, id, BlockType.Paragraph, {}); });
+  expect(cell(1, 1).className).toBe(marked);
+  expect(mockCellRenders).toHaveBeenCalledTimes(1);
+  await change(() => { fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Tab', which: 9 }); });
+  expect(editor.selection?.anchor.path.slice(0, 3)).toEqual([1, 1, 2]);
+  await receive(() => CustomEditor.deleteBlock(replica, line!));
+  expect(editor.selection?.anchor.path.slice(0, 3)).toEqual([0, 1, 2]);
+  expect(cell(1, 2).className).toBe(marked);
+  focus.mockRestore();
 });
 
 describe('while somebody writes in another cell, a cell still shows', () => {

@@ -45,7 +45,11 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
       const range = editor.selection;
 
       if (!range) return null;
-      const path = ReactEditor.findPath(editor, node);
+      // A change above the table moves it, and its rendered path is old until the page is rendered again.
+      const path =
+        Path.levels(range.anchor.path).find(
+          (level) => Node.has(editor, level) && (Node.get(editor, level) as SimpleTableNode).blockId === node.blockId
+        ) ?? ReactEditor.findPath(editor, node);
       const [start, end] = Range.edges(range);
 
       if (Path.compare(end.path, path) < 0 || Path.compare(start.path, path) > 0) return null;
