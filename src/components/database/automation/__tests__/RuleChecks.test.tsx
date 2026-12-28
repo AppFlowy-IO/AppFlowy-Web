@@ -1,5 +1,6 @@
 /** What the form of an automation checks before it saves, with a real document of the database. */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { type JSXElementConstructor, type ReactElement } from 'react';
 
 import { ERROR_CODE } from '@/application/constants';
 import { DatabaseContext, type DatabaseContextState, FieldType } from '@/application/database-yjs';
@@ -19,7 +20,9 @@ import {
 } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
 import { AFConfigContext } from '@/components/main/app.hooks';
+import { Dialog, DialogTitle } from '@/components/ui/dialog';
 
+import { AutomationDialogContent } from '../AutomationDialogContent';
 import { RuleForm } from '../AutomationEditor';
 import { actionTypes, copyViewFilters, firstRuleIssue, ruleCapabilities, triggerTypes } from '../model';
 
@@ -123,7 +126,7 @@ const settle = () => act(async () => undefined);
 /** What is wrong with a definition: a section, or the index of an action. */
 const issue = (changes: Partial<DatabaseRule>) => firstRuleIssue({ ...rule, ...changes }, fields, false, 'd', schema);
 
-async function form(base: Partial<DatabaseRule> = {}) {
+async function form(base: Partial<DatabaseRule> = {}, wrapper?: JSXElementConstructor<{ children: ReactElement }>) {
   const ui = render(
     <AFConfigContext.Provider value={{ isAuthenticated: true, openLoginModal: jest.fn() } as never}>
       <DatabaseContext.Provider
@@ -149,7 +152,8 @@ async function form(base: Partial<DatabaseRule> = {}) {
           saved={jest.fn()}
         />
       </DatabaseContext.Provider>
-    </AFConfigContext.Provider>
+    </AFConfigContext.Provider>,
+    { wrapper }
   );
 
   await settle();
@@ -162,6 +166,11 @@ const button = (key: string) => screen.getByRole<HTMLButtonElement>('button', { 
 const open = (section: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${text(section)}`) }));
 const choose = (element: HTMLElement, value: string) => fireEvent.change(element, { target: { value } });
 const choices = (key: string) => Array.from(label(key).options, (option) => option.value).filter(Boolean);
+/** What a list offers besides the saved choice that does not fit any more. */
+const offers = (list: HTMLSelectElement) =>
+  Array.from(list.options)
+    .filter((option) => option.value && option.textContent !== text('savedChoice'))
+    .map((option) => option.value);
 const chosen = (key: string) => Array.from(label(key).selectedOptions, (option) => option.value);
 const toggle = (key: string, value: string) => fireEvent.click(label(key).querySelector(`option[value=${value}]`)!);
 
@@ -388,7 +397,7 @@ test('linked rows are offered for the database that they belong to, and where no
     properties: [{ field_id: 'client', value: { kind: 'text', value: 'x' } }],
   });
   const variables = () => screen.getAllByLabelText<HTMLSelectElement>(text('variableName'))[4];
-  const names = () => Array.from(variables().options, (option) => option.value).filter(Boolean);
+  const names = () => offers(variables());
 
   api.fields.mockResolvedValue(clients);
   const { unmount } = await form({ actions: [...actions, editLinked('tasks')] });
@@ -422,9 +431,7 @@ test.each<[PropertyValue, boolean]>([
   choose(label('timezone'), 'Europe/Paris');
   const offered = screen.getAllByLabelText<HTMLSelectElement>(text('value'))[2];
 
-  expect(Array.from(offered.options, (option) => option.value).filter(Boolean)).toEqual(
-    value.kind === 'field' ? ['subtasks', 'blockers', 'legacy'] : ['tasks']
-  );
+  expect(offers(offered)).toEqual(value.kind === 'field' ? ['subtasks', 'blockers', 'legacy'] : ['tasks']);
   expect(button('save').disabled).toBe(!fits);
   if (!fits) expect(await follow('checkAction 3')).toBe(offered);
 });
@@ -713,14 +720,14 @@ test.each<[string, RuleAction, string, string]>([
     'a property in a text',
     template({ type: 'text', value: 'New: ' }, { type: 'field', field_id: 'title' }),
     'combobox',
-    'value',
+    'source',
   ],
   ['a formula', formula('prop("points") + 1'), 'textbox', 'kinds.expression'],
 ])('the line below the form leads to %s that reads the deleted row', async (_, action, role, name) => {
   await form({ actions: [action] });
   open('trigger');
   choose(label('trigger'), 'row_deleted');
-  expect(await follow('checkAction 1')).toBe(screen.getByRole(role, { name: text(name) }));
+  expect(await follow('checkAction 1')).toBe(screen.getAllByRole(role, { name: text(name) }).pop());
 });
 
 test('the line below the form leads to the formula that names a deleted property', async () => {
@@ -845,6 +852,30 @@ test('a row that was typed in the trigger but not added is not dropped on save',
   fireEvent.click(button('save'));
   await settle();
   expect(api.patch.mock.calls[0][4]).toEqual({ name: 'Renamed', trigger: contains(saved, added) });
+});
+
+test('the dialog asks before it drops a row that was typed in the trigger but not added', async () => {
+  const close = jest.fn();
+  const leave = () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  const event = { type: 'property_edited', field_id: 'subtasks', ty: FieldType.Relation, condition: 2, content: '[]' };
+
+  await form({ trigger: { type: 'row_events', triggers: [event] } }, ({ children }) => (
+    <Dialog open onOpenChange={close}>
+      <AutomationDialogContent aria-describedby={undefined}>
+        <DialogTitle>Automations</DialogTitle>
+        {children}
+      </AutomationDialogContent>
+    </Dialog>
+  ));
+  open('trigger');
+  choose(label('rowId'), 'unfinished');
+  leave();
+  expect(screen.getByRole('alertdialog')).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByText('button.cancel'));
+  choose(label('rowId'), '');
+  leave();
+  expect(close).toHaveBeenCalledWith(false);
 });
 
 test('the form says when a Button opens the new row of another action', async () => {

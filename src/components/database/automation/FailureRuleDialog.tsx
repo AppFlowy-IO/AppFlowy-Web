@@ -12,6 +12,7 @@ import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AutomationDialogContent } from './AutomationDialogContent';
 import { failureRuleFromSearch, FailureRule } from './failure-link';
 import { copyViewFilters } from './model';
+import { isRuleGone } from './rule-failure';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
 import type { Capabilities } from './model';
@@ -86,7 +87,7 @@ function EditableFailure({
   const view = useDatabaseView();
   const viewerUid = resolveUserAttributionUid(useCurrentUserOptional()) || undefined;
   const saving = useRef(false);
-  const [rule, setRule] = useState<DatabaseRule | null>();
+  const [rule, setRule] = useState<DatabaseRule | 'ruleGone' | 'loadError'>();
   const { database, rule: id, row } = target;
 
   useEffect(() => {
@@ -96,8 +97,8 @@ function EditableFailure({
       (value) => {
         if (!cancel.signal.aborted) setRule(value);
       },
-      () => {
-        if (!cancel.signal.aborted) setRule(null);
+      (error) => {
+        if (!cancel.signal.aborted) setRule(isRuleGone(error) ? 'ruleGone' : 'loadError');
       }
     );
     return () => cancel.abort();
@@ -116,9 +117,9 @@ function EditableFailure({
         <DialogHeader>
           <DialogTitle>{t('databaseAutomation.title')}</DialogTitle>
         </DialogHeader>
-        {rule === null ? (
+        {typeof rule === 'string' ? (
           <p role='alert' className='text-text-error'>
-            {t('databaseAutomation.loadError')}
+            {t(`databaseAutomation.${rule}`)}
           </p>
         ) : !rule ? (
           loading

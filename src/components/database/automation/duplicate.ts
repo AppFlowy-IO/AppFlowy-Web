@@ -7,7 +7,7 @@ import {
   ScheduleState,
 } from '@/application/services/js-services/http/automation-api';
 
-import { canEditRule, Capabilities, maxRuleNameLength } from './model';
+import { canEditRule, Capabilities, hasEnded, maxRuleNameLength } from './model';
 
 export type Copy = {
   source: string;
@@ -78,7 +78,8 @@ export async function prepareCopy(
       if (state.revision !== rule.revision) throw Error('Source rule changed');
       if (row && state.row_id !== row) throw Error('Source row changed');
       calendar = calendarDefinition(state, caps);
-      ended = !!state.ends_on && !state.next_due_at;
+      // The server can also stop a schedule that still has runs left, for example for a new owner.
+      ended = !state.next_due_at && hasEnded(state);
     } catch (e) {
       if (typeof e !== 'object' || !e || !('code' in e) || e.code !== -2) throw e;
     }

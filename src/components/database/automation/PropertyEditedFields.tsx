@@ -68,7 +68,7 @@ export function PropertyEditedFields({
         <label>
           {t('databaseAutomation.value')}
           {operand === 'number' ? (
-            <Input inputMode='decimal' {...number} />
+            <Input {...number} />
           ) : (
             <Input value={content} onChange={(e) => write(e.target.value)} />
           )}

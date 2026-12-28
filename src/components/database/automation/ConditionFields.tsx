@@ -90,7 +90,7 @@ function TargetCondition({ node, field, change }: { node: Condition; field: Fiel
           <label>
             {t('databaseAutomation.value')}
             {field.type === FieldType.Number ? (
-              <Input inputMode='decimal' {...number} />
+              <Input {...number} />
             ) : (
               <Input value={content} onChange={(e) => write(e.target.value)} />
             )}

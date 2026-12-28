@@ -69,7 +69,7 @@ export function RunHistory({
       {busy && <p role='status'>{t('databaseAutomation.loading')}</p>}
       {error && (
         <p role='alert' className='text-text-error'>
-          {t('databaseAutomation.loadError')}
+          {t('databaseAutomation.listError')}
         </p>
       )}
       {(error || cursor !== undefined) && (
@@ -122,7 +122,9 @@ function RunPage({ workspace, database, runs }: { workspace: string; database: s
             {t(`databaseAutomation.status.${run.status}`, { defaultValue: run.status })}
           </span>
           {run.row_id && titles.get(run.row_id) && (
-            <p className='break-words'>{t('databaseAutomation.rowReference', { row: titles.get(run.row_id), ...RAW_INTERPOLATION })}</p>
+            <p className='break-words'>
+              {t('databaseAutomation.rowReference', { row: titles.get(run.row_id), ...RAW_INTERPOLATION })}
+            </p>
           )}
           <div className='text-sm text-text-secondary'>
             {t('databaseAutomation.runCounts', { attempts: run.attempts, count: run.notified_count })}

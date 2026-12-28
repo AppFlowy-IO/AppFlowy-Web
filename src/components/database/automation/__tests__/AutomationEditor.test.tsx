@@ -547,7 +547,7 @@ test('a history that cannot be read is not shown as an empty one and can be read
   api.runs.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ items: [] });
   manager();
   await chooseRuleOption(text.history);
-  expect((await screen.findByRole('alert')).textContent).toBe(text.loadError);
+  expect((await screen.findByRole('alert')).textContent).toContain(text.listError);
   expect(screen.queryByText(text.noRuns)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: text.retry }));
   await screen.findByText(text.noRuns);
@@ -1483,6 +1483,27 @@ test.each(['Cancel', 'Duplicate'])('a schedule that is over is left out only aft
   expect(api.create).toHaveBeenCalledTimes(2);
   expect(api.create.mock.calls[1]).toEqual(api.create.mock.calls[0]);
   expect(api.putSchedule).not.toHaveBeenCalled();
+});
+test('a schedule that the server stopped is copied while it has runs left', async () => {
+  const original = { ...rule, trigger: { type: 'scheduled' } };
+  const calendar = {
+    frequency: 'daily' as const,
+    starts_on: '2026-01-01',
+    ends_on: '2199-12-31',
+    local_time: '09:00:00',
+    timezone: 'UTC',
+  };
+
+  api.list.mockResolvedValue({ items: [original] });
+  api.get.mockResolvedValue(original);
+  api.getSchedule.mockResolvedValueOnce({ ...calendar, revision: 5, next_due_at: null });
+  api.getSchedule.mockRejectedValue({ code: -2 });
+  api.create.mockResolvedValue({ ...original, id: 'copy', revision: 1 });
+  api.putSchedule.mockResolvedValue({ ...calendar, revision: 2 });
+  fullManager();
+  await chooseRuleOption('Duplicate');
+  await waitFor(() => expect(api.putSchedule).toHaveBeenCalled());
+  expect(api.putSchedule.mock.calls[0]).toEqual(['w', 'd', 'copy', 1, expect.objectContaining(calendar)]);
 });
 test('the first calendar can be saved after the API returns record not found', async () => {
   const scheduled = { ...rule, actions: [{ type: 'notify', user_ids: [row] }], trigger: { type: 'scheduled' } };
@@ -4891,6 +4912,26 @@ test('a changed schedule needs an answer, too', async () => {
   dismissals[0][1]();
   fireEvent.click(question().getByText('Cancel'));
   expect(screen.getByDisplayValue('2030-01-02')).toBeTruthy();
+  // The button of the form drops the draft at once, and says so.
+  expect(screen.queryByText('Back')).toBeNull();
+  fireEvent.click(screen.getByText('Cancel'));
+  await screen.findByText('Existing');
+  dismissals[0][1]();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('the settings of a Button say when its automation is gone, and otherwise offer to read it again', async () => {
+  const request = { workspace: 'w', database: 'd', user: 'clicker', fieldId: 'send', ruleId: 'rule', previousId: 'rule' };
+
+  interactiveButtonField();
+  api.get.mockRejectedValueOnce(new Error('offline')).mockRejectedValue({ code: -2 });
+  render(<ButtonRuleDialog request={{ ...request, create: false }} close={jest.fn()} />);
+  const alert = await screen.findByRole('alert');
+
+  expect(alert.textContent).toContain(strings.databaseAutomation.loadError);
+  fireEvent.click(within(alert).getByText('Retry'));
+  expect(await screen.findByText(strings.databaseAutomation.ruleGone)).toBeTruthy();
+  expect(screen.queryByText('Retry')).toBeNull();
 });
 
 test('a draft that only the browser holds has no automations', () => {
@@ -6390,14 +6431,18 @@ describe('values of properties', () => {
     const type_option = { database_id: 'projects' };
     const field = {
       get: (key: string) =>
-        key === YjsDatabaseKey.type ? FieldType.Relation : { get: () => ({ toJSON: () => type_option }) },
+        key === YjsDatabaseKey.type
+          ? FieldType.Relation
+          : { get: () => ({ get: () => undefined, toJSON: () => type_option }) },
     } as unknown as YDatabaseField;
     const linked = (...value: string[]) => ({
       field_id: 'tasks',
       value: { kind: 'relation', operation: 'replace' as const, value },
     });
 
-    jest.mocked(useFieldSelector).mockReturnValue({ field, clock: 0 });
+    jest
+      .mocked(useDatabaseFields)
+      .mockReturnValue(new Map([['tasks', field]]) as unknown as ReturnType<typeof useDatabaseFields>);
     jest.mocked(searchMentions).mockImplementation(async (_, { filter }) => {
       const items = Object.entries({ [row]: 'Launch', [other]: 'Review' })
         .filter(([id]) => filter?.database_row_ids?.includes(id) ?? true)
@@ -6491,7 +6536,10 @@ test.each([strings.databaseAutomation.create, 'Existing'])(
   async (name) => {
     const text = strings.databaseAutomation;
     const urgent = { id: 'urgent', field_id: 'labels', ty: 4, filter_type: 2, condition: 2, content: 'urgent' };
-    const schema = { get: (id: string) => (id === 'state' ? new Map([['ty', FieldType.SingleSelect]]) : undefined) };
+    const schema = new Map([
+      ['state', new Map([['ty', FieldType.SingleSelect]])],
+      ['labels', new Map([['ty', FieldType.MultiSelect]])],
+    ]);
 
     mockFilters = [{ id: 'group', filter_type: 0, children: [urgent] }];
     jest.mocked(useDatabaseFields).mockReturnValue(schema as unknown as ReturnType<typeof useDatabaseFields>);
@@ -6507,7 +6555,7 @@ test.each([strings.databaseAutomation.create, 'Existing'])(
     // The group of the view has a list of its own. The last one belongs to the automation.
     fireEvent.change(screen.getAllByLabelText(text.conditionField)[1], { target: { value: 'state' } });
     fireEvent.click(screen.getAllByText(text.addCondition)[1]);
-    fireEvent.click(screen.getByText('Choose Done'));
+    fireEvent.click(screen.getAllByText('Choose Done')[1]);
     fireEvent.click(screen.getByText(text.save));
     const save = name === 'Existing' ? api.patch : api.create;
 

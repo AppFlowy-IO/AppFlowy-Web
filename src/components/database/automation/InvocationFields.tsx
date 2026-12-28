@@ -1,4 +1,3 @@
-import { formatInTimeZone } from 'date-fns-tz';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,39 +14,11 @@ import { toIntlLocale } from '@/i18n/intl-locale';
 
 import { useUnsavedDraft } from './AutomationDialogContent';
 import { runManual } from './manualRun';
-import { changesOwner, scheduleRequiresSourceRow, validRowId } from './model';
+import { changesOwner, hasEnded, scheduleRequiresSourceRow, validRowId } from './model';
 import { InvocationRow } from './RowPicker';
 import { isRuleGone, ruleFailure } from './rule-failure';
 import { Select } from './Select';
 import { TimezoneInput, validTimezone } from './TimezoneInput';
-
-// The server refuses to save a schedule that has no run left before its end. Like the server, count
-// the periods from the start date, begin a week on Monday and leave out a month without that day.
-function hasEnded({ frequency, interval = 1, weekdays, starts_on, ends_on, local_time, timezone }: RuleSchedule) {
-  if (!ends_on) return false;
-  const now = formatInTimeZone(Date.now(), timezone, 'yyyy-MM-dd HH:mm:ss');
-  const start = new Date(starts_on);
-  const weekday = (day: Date) => day.getUTCDay() || 7;
-  const chosen = weekdays?.length ? weekdays : [weekday(start)];
-
-  for (const day = new Date(ends_on); day >= start; day.setUTCDate(day.getUTCDate() - 1)) {
-    if (day.toISOString().slice(0, 10) + ' ' + local_time <= now) return true;
-    const days = (day.getTime() - start.getTime()) / 86_400_000;
-    const weeks = Math.floor((days + weekday(start) - 1) / 7);
-    const months = (day.getUTCFullYear() - start.getUTCFullYear()) * 12 + day.getUTCMonth() - start.getUTCMonth();
-    const sameDay = day.getUTCDate() === start.getUTCDate();
-    const runs = {
-      daily: days % interval === 0,
-      weekly: weeks % interval === 0 && chosen.includes(weekday(day)),
-      monthly: sameDay && months % interval === 0,
-      yearly: sameDay && months % (12 * interval) === 0,
-    };
-
-    if (runs[frequency]) return false;
-  }
-
-  return true;
-}
 
 export function InvocationFields({
   workspace,
@@ -261,7 +232,7 @@ export function InvocationFields({
 
   const backButton = (
     <Button type='button' disabled={busy} variant='outline' onClick={back}>
-      {t('databaseAutomation.back')}
+      {t(scheduled && edited ? 'databaseAutomation.cancel' : 'databaseAutomation.back')}
     </Button>
   );
 

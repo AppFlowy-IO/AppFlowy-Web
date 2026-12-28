@@ -14,6 +14,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/componen
 
 import { AutomationDialogContent } from './AutomationDialogContent';
 import { RuleForm } from './AutomationEditor';
+import { isRuleGone } from './rule-failure';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
 export type ButtonRuleRequest = {
@@ -37,7 +38,8 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
   const update = useUpdateButtonTypeOption(fieldId);
   const { properties } = usePropertiesSelector(false);
   const { caps, waiting } = useEditorCapabilities();
-  const [base, setBase] = useState<DatabaseRule | null>();
+  const [base, setBase] = useState<DatabaseRule>();
+  const [failure, setFailure] = useState<'ruleGone' | 'loadError'>();
   const [retry, setRetry] = useState(0);
   // Dismissing between Cloud accepting the rule and binding it locally would orphan it.
   const saving = useRef(false);
@@ -58,15 +60,15 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
     const ac = new AbortController();
 
     setBase(undefined);
+    setFailure(undefined);
     void ruleApi.get(workspace, database, ruleId, ac.signal).then(
       (rule) => {
-        if (!ac.signal.aborted)
-          setBase(
-            rule.id === ruleId && rule.trigger.type === 'button' && rule.trigger.field_id === fieldId ? rule : null
-          );
+        if (ac.signal.aborted) return;
+        if (rule.id === ruleId && rule.trigger.type === 'button' && rule.trigger.field_id === fieldId) setBase(rule);
+        else setFailure('loadError');
       },
-      () => {
-        if (!ac.signal.aborted) setBase(null);
+      (error) => {
+        if (!ac.signal.aborted) setFailure(isRuleGone(error) ? 'ruleGone' : 'loadError');
       }
     );
     return () => ac.abort();
@@ -115,10 +117,10 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
           <p role='alert' className='text-text-error'>
             {t('databaseAutomation.buttonConflict')}
           </p>
-        ) : !available || base === null ? (
+        ) : !available || failure ? (
           <div role='alert' className='text-text-error'>
-            {t('databaseAutomation.loadError')}
-            {available && (
+            {t(`databaseAutomation.${(available && failure) || 'loadError'}`)}
+            {available && failure === 'loadError' && (
               <Button variant='ghost' onClick={() => setRetry((n) => n + 1)}>
                 {t('databaseAutomation.retry')}
               </Button>

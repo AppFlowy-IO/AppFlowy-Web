@@ -915,7 +915,7 @@ export function RuleForm({
 
   const changedKeys = Object.keys(ruleChanges(original ?? blank, input));
 
-  useUnsavedDraft(!busy && (pendingIndex >= 0 || changedKeys.length > 0));
+  useUnsavedDraft(!busy && (Object.values(pendingFields).some((count) => count > 0) || changedKeys.length > 0));
   const hasChanges = !original || changedKeys.length > 0;
   const metadataOnly = !!original && changedKeys.every((key) => key === 'name' || (key === 'enabled' && !draft.enabled));
   // As long as the calendar is not known, the server decides whether the row is missing.
@@ -1029,7 +1029,10 @@ export function RuleForm({
         )}
         {original?.disabled_reason && original.disabled_reason !== 'user' && !original.enabled && (
           <p className='rounded-300 bg-fill-warning-light p-2 text-sm'>
-            {t('databaseAutomation.pausedReason', { reason: reasonText(original.disabled_reason, t) })}
+            {t('databaseAutomation.pausedReason', {
+              reason: reasonText(original.disabled_reason, t),
+              ...RAW_INTERPOLATION,
+            })}
           </p>
         )}
         {supported ? (

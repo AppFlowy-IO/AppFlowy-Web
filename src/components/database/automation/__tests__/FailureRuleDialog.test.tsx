@@ -82,10 +82,13 @@ it('loads the current row-scoped definition and preserves other query parameters
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('shows a denied or missing rule without opening a blank editor', async () => {
-  (ruleApi.get as jest.Mock).mockRejectedValue(new Error('revoked'));
+it.each([
+  ['denied', new Error('revoked'), 'loadError'],
+  ['missing', { code: -2 }, 'ruleGone'],
+])('shows a %s rule without opening a blank editor', async (_, error, message) => {
+  (ruleApi.get as jest.Mock).mockRejectedValue(error);
   dialog(String(failureRuleSearch({ database_id: database, automation_id: rule })));
-  expect((await screen.findByRole('alert')).textContent).toBe('databaseAutomation.loadError');
+  expect((await screen.findByRole('alert')).textContent).toBe('databaseAutomation.' + message);
   expect(ruleApi.get).toHaveBeenCalledWith('workspace', database, rule, expect.any(AbortSignal), undefined);
   expect(screen.queryByRole('button', { name: /Current rule/ })).toBeNull();
 });
