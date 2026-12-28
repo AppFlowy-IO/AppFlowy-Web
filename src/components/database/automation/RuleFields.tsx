@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 
 import {
   FieldType,
+  useFieldSelector,
   useSelectFieldOptions,
   useDatabaseContext,
   useDatabaseViewsSelector,
 } from '@/application/database-yjs';
+import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
 import type { PropertyValue, RuleAction, RuleTrigger } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
@@ -412,6 +414,7 @@ function PropertyFields({
 }) {
   const { t } = useTranslation();
   const options = useSelectFieldOptions(action.field_id || '');
+  const stored = useFieldSelector(action.field_id || '')?.field;
   const field = fields.find((f) => f.id === action.field_id);
   const kinds = valueKinds(field?.type);
   const current = action.value;
@@ -447,6 +450,7 @@ function PropertyFields({
           previous={previous}
           literals={kinds}
           options={options}
+          format={stored && parseNumberTypeOptions(stored).format}
           value={current}
           change={set}
           expressionFields={expressionFields}

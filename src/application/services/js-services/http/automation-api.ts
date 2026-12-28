@@ -91,7 +91,7 @@ export interface TargetField {
   id: string;
   name: string;
   field_type_id?: number;
-  type_option?: { content?: { options?: { id: string; name: string }[] } };
+  type_option?: { content?: { options?: { id: string; name: string }[] }; format?: number };
 }
 
 export interface RuleAction {

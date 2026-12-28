@@ -21,11 +21,13 @@ export function TextFields({
   previous,
   allowRich = true,
   multiline = false,
+  minRows = 4,
   change,
 }: {
   label: string;
   allowRich?: boolean;
   multiline?: boolean;
+  minRows?: number;
   value?: AutomationText;
   fields: RuleField[];
   previous: RuleAction[];
@@ -42,7 +44,7 @@ export function TextFields({
     input.current = node;
   }, []);
   const Field = multiline ? TextareaAutosize : Input;
-  const bodyProps = multiline ? { minRows: 4, maxRows: 12, className: 'w-full py-2' } : {};
+  const bodyProps = multiline ? { minRows, maxRows: 12, className: 'w-full py-2' } : {};
   const [pending, setPending] = useState<TextPart[]>();
   const [undo, setUndo] = useState<{ parts: TextPart[]; text: string }>();
   const confirming = typeof value === 'object' && pending === value.parts;

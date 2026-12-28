@@ -6,6 +6,7 @@ import strings from '@/@types/translations/en.json';
 import { readButtonOpenTarget, readButtonResultTarget, validButtonUrl } from '@/application/automation/button';
 import { FieldType, useDatabaseContextOptional, useDatabaseFields, useFieldSelector } from '@/application/database-yjs';
 import { useUpdateButtonTypeOption } from '@/application/database-yjs/dispatch';
+import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { usePublishedRowOrders } from '@/application/database-yjs/row-orders-store';
 import { authorizeIntegration, IntegrationOAuthError } from '@/application/integrations/oauth';
 import { getObjectPermission } from '@/application/services/js-services/http/access-api';
@@ -19,6 +20,7 @@ import {
   ruleApi,
   type RuleAction,
   type ScheduleState,
+  type TargetField,
   type TargetRow,
 } from '@/application/services/js-services/http/automation-api';
 import {
@@ -27,7 +29,7 @@ import {
   queryIntegration,
 } from '@/application/services/js-services/http/integration-api';
 import { getWorkspaceGroups, searchMentions } from '@/application/services/js-services/http/workspace-api';
-import { Role, Types, type View, ViewLayout, type YDatabaseField } from '@/application/types';
+import { Role, Types, type View, ViewLayout, type YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
@@ -5384,6 +5386,7 @@ test.each([
   ['0.0', '5', 0.05],
   ['100.00', '1', 100.001],
   ['-0', '.5', -0.5],
+  ['2,', '5', 2.5],
 ])('a number value keeps %s while the rest of the number is typed', (begun, rest, stored) => {
   let current: PropertyValue = { kind: 'number' };
 
@@ -5395,7 +5398,7 @@ test.each([
   }
 
   render(<Field />);
-  const field = screen.getByRole('spinbutton');
+  const field = screen.getByRole('textbox');
 
   fireEvent.change(field, { target: { value: begun } });
   expect(field.value).toBe(begun);
@@ -5403,6 +5406,141 @@ test.each([
   expect(current).toEqual({ kind: 'number', value: stored });
   fireEvent.change(field, { target: { value: '' } });
   expect(current).toEqual({ kind: 'number', value: undefined });
+});
+
+test.each([
+  ['2,500', NumberFormat.Num, 2500, '2500'],
+  ['50%', NumberFormat.Percent, 0.5, '0.5'],
+  ['50%', NumberFormat.Num, undefined, '50%'],
+])('a number value reads %s like a cell of format %s and then shows what is stored', (text, format, stored, left) => {
+  let current: PropertyValue = { kind: 'number', value: 7 };
+
+  function Field() {
+    const [value, setValue] = useState(current);
+
+    current = value;
+    return (
+      <SourceValue value={value} fields={[]} previous={[]} literals={['number']} format={format} change={setValue} />
+    );
+  }
+
+  render(<Field />);
+  const field = screen.getByRole('textbox');
+
+  expect(field.value).toBe('7');
+  fireEvent.change(field, { target: { value: text } });
+  expect(field.value).toBe(text);
+  expect(current).toEqual({ kind: 'number', value: stored });
+  fireEvent.blur(field);
+  expect(field.value).toBe(left);
+  expect(field.getAttribute('aria-invalid')).toBe(String(stored === undefined));
+  expect(screen.queryAllByText('Enter a number. Decimals are allowed.')).toHaveLength(stored === undefined ? 1 : 0);
+});
+
+describe('values of properties', () => {
+  const grid = { view_id: 'grid', name: 'Grid', layout: ViewLayout.Grid };
+  const relation = (field_id: string) => ({
+    field_id,
+    value: { kind: 'relation', operation: 'replace' as const, value: [] },
+  });
+  const edit = async (actions: RuleAction[], fields: TargetField[] = []) => {
+    api.databases.mockResolvedValue({ databases: [{ database_id: 'other', views: [grid] }], has_more: false });
+    api.fields.mockResolvedValue(fields);
+    api.patch.mockResolvedValue({ ...rule, revision: 6 });
+    render(
+      <RuleForm
+        workspace='w'
+        database='d'
+        caps={extended}
+        id={rule.id}
+        fields={[
+          { id: 'share', name: 'Share', type: FieldType.Number },
+          { id: 'title', name: 'Title', type: FieldType.RichText },
+        ]}
+        base={{ ...rule, actions }}
+        back={jest.fn()}
+        saved={jest.fn()}
+        copyFilters={() => []}
+      />
+    );
+    await act(async () => undefined);
+  };
+
+  const save = async () => {
+    await act(async () => fireEvent.click(screen.getByText('Save')));
+    return api.patch.mock.calls[0][4].actions;
+  };
+
+  test('50% is one half for a property in percent, here and in another database', async () => {
+    const type_option = { format: NumberFormat.Percent };
+    const field = {
+      get: (key: string) =>
+        key === YjsDatabaseKey.type ? FieldType.Number : { get: () => ({ toJSON: () => type_option }) },
+    } as unknown as YDatabaseField;
+    const share = (value: number) => ({ field_id: 'share', value: { kind: 'number', value } });
+
+    jest.mocked(useFieldSelector).mockReturnValue({ field, clock: 0 });
+    await edit(
+      [
+        { type: 'set_property', ...share(1) },
+        { type: 'create_row', database_id: 'other', view_id: 'grid', properties: [share(1)] },
+      ],
+      [{ id: 'share', name: 'Share', field_type_id: FieldType.Number, type_option }]
+    );
+    for (const value of screen.getAllByLabelText('Value')) fireEvent.change(value, { target: { value: '50%' } });
+    expect(await save()).toEqual([
+      { type: 'set_property', ...share(0.5) },
+      { type: 'create_row', database_id: 'other', view_id: 'grid', properties: [share(0.5)] },
+    ]);
+  });
+
+  test('a text and a template keep their line breaks when they are corrected', async () => {
+    const parts: TextPart[] = [
+      { type: 'text', value: 'Third\nfourth' },
+      { type: 'field', field_id: 'title' },
+    ];
+
+    await edit([
+      { type: 'set_property', field_id: 'title', value: { kind: 'text', value: 'First\nsecond' } },
+      { type: 'set_property', field_id: 'title', value: { kind: 'template', parts } },
+    ]);
+    const fields = screen.getAllByRole('textbox', { name: 'Value', hidden: true });
+
+    expect(fields.map((field) => field.value)).toEqual(['First\nsecond', 'Third\nfourth']);
+    for (const field of fields) fireEvent.change(field, { target: { value: field.value + '!' } });
+    expect((await save())?.map((action) => action.value)).toEqual([
+      { kind: 'text', value: 'First\nsecond!' },
+      { kind: 'template', parts: [{ type: 'text', value: 'Third\nfourth!' }, parts[1]] },
+    ]);
+  });
+
+  test('a half-typed row stays with its relation when the property above it is removed', async () => {
+    const field = (id: string, name: string) => ({ id, name, field_type_id: FieldType.Relation });
+
+    await edit(
+      [
+        {
+          type: 'create_row',
+          database_id: 'other',
+          view_id: 'grid',
+          properties: [relation('tasks'), relation('invoices')],
+        },
+      ],
+      [field('tasks', 'Tasks'), field('invoices', 'Invoices')]
+    );
+    const [first, second] = screen.getAllByLabelText('Row ID');
+
+    fireEvent.change(first, { target: { value: 'half a task' } });
+    fireEvent.change(second, { target: { value: 'half an invoice' } });
+    fireEvent.click(screen.getAllByText('Remove property')[0]);
+    expect(shown('Property')).toEqual(['Invoices']);
+    expect(screen.getByLabelText('Row ID').value).toBe('half an invoice');
+    const property = screen.getByLabelText('Property');
+
+    // The list stays, and with it the keyboard focus.
+    fireEvent.change(property, { target: { value: 'tasks' } });
+    expect(screen.getByLabelText('Property')).toBe(property);
+  });
 });
 
 // The second one is a filter of a native client that was regrouped in this app, which made its numbers text.

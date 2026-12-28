@@ -2,6 +2,8 @@ import { useContext, useEffect, useId, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType } from '@/application/database-yjs';
+import type { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
+import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import { connectionName } from '@/application/integrations/types';
 import { getDatabasePrimaryView } from '@/application/services/domains/view';
 import { getObjectPermission } from '@/application/services/js-services/http/access-api';
@@ -14,6 +16,7 @@ import { isWidgetViewInOutline } from '@/components/app/hooks/resolveSidebarSele
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { ConditionFields } from './ConditionFields';
 import { activeWebhooks, collectDestinations } from './destinations';
@@ -39,6 +42,54 @@ import { Item, ListError, Select } from './Select';
 import { TextFields } from './TextFields';
 import { useSharedList } from './useSharedList';
 
+/** Reads what is typed like a Number cell: "2,5" is 2.5, and in a property in percent "50%" is 0.5. */
+function NumberValue({
+  value,
+  format,
+  change,
+}: {
+  value: PropertyValue;
+  format?: NumberFormat;
+  change: (v: PropertyValue) => void;
+}) {
+  const { t } = useTranslation();
+  // What is typed. The stored number cannot hold it: "1." would become "1" while 1.05 is typed.
+  const [draft, setDraft] = useState<{ text: string; value: PropertyValue }>();
+  const typed = draft?.value === value ? draft.text : undefined;
+  const invalid = !!typed?.trim() && value.value === undefined;
+  const errorId = useId();
+
+  return (
+    <>
+      <label>
+        {t('databaseAutomation.value')}
+        {/* No decimal keypad: on a phone it can lack the minus and the percent sign. */}
+        <Input
+          value={typed ?? String(value.value ?? '')}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+          variant={invalid ? 'destructive' : 'default'}
+          onChange={({ target: { value: text } }) => {
+            const number = parseNumberInput(text, format);
+            const next = { ...value, value: number === null ? undefined : Number(number) };
+
+            setDraft({ text, value: next });
+            change(next);
+          }}
+          onBlur={() => {
+            if (!invalid) setDraft(undefined);
+          }}
+        />
+      </label>
+      {invalid && (
+        <p className='text-xs text-text-error' id={errorId}>
+          {t('board.numberGrouping.invalidNumber')}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function SourceValue({
   value,
   change,
@@ -46,6 +97,7 @@ export function SourceValue({
   previous,
   literals,
   options = [],
+  format,
   extended = true,
   definition = false,
   optionContext,
@@ -58,6 +110,8 @@ export function SourceValue({
   previous: RuleAction[];
   literals: string[];
   options?: Item[];
+  /** The format of the property that the number is written to. */
+  format?: NumberFormat;
   extended?: boolean;
   definition?: boolean;
   optionContext?: { workspace: string; source: string; fields: RuleField[] };
@@ -132,6 +186,8 @@ export function SourceValue({
       ) : value.kind === 'template' ? (
         <TextFields
           label={t('databaseAutomation.value')}
+          multiline
+          minRows={1}
           value={{ parts: value.parts || [] }}
           fields={expressionFields ?? fields}
           previous={previous}
@@ -190,27 +246,24 @@ export function SourceValue({
           />
           {t('databaseAutomation.checked')}
         </label>
+      ) : value.kind === 'number' ? (
+        <NumberValue value={value} format={format} change={change} />
+      ) : value.kind === 'text' ? (
+        <label>
+          {t('databaseAutomation.value')}
+          <TextareaAutosize
+            aria-label={t('databaseAutomation.value')}
+            className='w-full py-1.5'
+            maxRows={12}
+            value={String(value.value ?? '')}
+            onChange={(e) => change({ ...value, value: e.target.value })}
+          />
+        </label>
       ) : (
         value.kind !== 'event_time' && (
           <label>
             {t(value.kind === 'date_time' ? 'databaseAutomation.dateTime' : 'databaseAutomation.value')}
-            <Input
-              // React compares a string with the typed text: "1" would replace "1.0" while 1.05 is typed.
-              value={value.kind === 'number' ? (value.value as number | undefined) ?? '' : String(value.value ?? '')}
-              type={value.kind === 'number' ? 'number' : 'text'}
-              step='any'
-              onChange={(e) =>
-                change({
-                  ...value,
-                  value:
-                    value.kind === 'number'
-                      ? e.target.value === ''
-                        ? undefined
-                        : e.target.valueAsNumber
-                      : e.target.value,
-                })
-              }
-            />
+            <Input value={String(value.value ?? '')} onChange={(e) => change({ ...value, value: e.target.value })} />
           </label>
         )
       )}
@@ -452,6 +505,8 @@ function TargetFields({
       isQueryableDatabaseView(v) && (v.view_id === action.view_id || !(v.dashboard_owner || isWidgetView(v.view_id)))
   );
   const props = action.properties || [];
+  // What is typed in the block of a property stays there when a block above is removed.
+  const [blocks, setBlocks] = useState(() => Array.from({ length: maxAssignments }, (_, i) => i));
   const assigned = new Set(props.map((p) => p.field_id));
   const writable = target.filter((field) => valueKinds(field.field_type_id).length);
 
@@ -578,7 +633,7 @@ function TargetFields({
           change({ ...action, properties: props.map((q, n) => (n === i ? { field_id, value } : q)) });
 
         return (
-          <fieldset className='flex flex-col gap-2' key={i}>
+          <fieldset className='flex flex-col gap-2' key={blocks[i]}>
             <Select
               label={t('databaseAutomation.property')}
               value={p.field_id}
@@ -597,13 +652,17 @@ function TargetFields({
                 value={p.value}
                 literals={valueKinds(f.field_type_id as FieldType)}
                 options={f.type_option?.content?.options}
+                format={Number(f.type_option?.format)}
                 change={(v) => write(p.field_id, v)}
               />
             )}
             <Button
               variant='ghost'
               type='button'
-              onClick={() => change({ ...action, properties: props.filter((_, n) => n !== i) })}
+              onClick={() => {
+                setBlocks([...blocks.filter((_, n) => n !== i), Math.max(...blocks) + 1]);
+                change({ ...action, properties: props.filter((_, n) => n !== i) });
+              }}
             >
               {t('databaseAutomation.removeProperty')}
             </Button>
