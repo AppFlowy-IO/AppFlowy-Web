@@ -1,112 +1,35 @@
 import * as Y from 'yjs';
 
-import { YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { YjsDatabaseKey } from '@/application/types';
+
+import { readDashboardLayoutSetting, updateDashboardLayoutSetting } from '../dashboard-layout';
+import { forgetDashboardViewCopy } from '../dashboard-view-copies';
+import { getOrCreateDatabaseHistoryManager } from '../history';
 
 import {
-  addDashboardWidget,
-  createDashboardWidget,
-  readDashboardLayoutSetting,
-  removeDashboardWidget,
-  replaceDashboardWidgetView,
-  updateDashboardLayoutSetting,
-} from '../dashboard-layout';
-import { DashboardViewCopy, forgetDashboardViewCopy, getDashboardViewCopies } from '../dashboard-view-copies';
-import { DASHBOARD_LAYOUT_KEY, DashboardRow } from '../dashboard.type';
-import { getOrCreateDatabaseHistoryManager, runDatabaseAction } from '../history';
-
-/**
- * A copied dashboard shows the views of the original (`theirs-1`, `theirs-2`) until it has its own ones (`own-1`,
- * `own-2`). The rows are one value: of two people who store them at the same moment, the one with the higher client id
- * wins.
- */
+  add,
+  change,
+  copyOf,
+  DASHBOARD,
+  databaseOf,
+  deliver,
+  hostOf,
+  openCopy,
+  openForSomebodyElse,
+  pick,
+  recordChanges,
+  remove,
+  settingOf,
+  showOther,
+  sync,
+  TASKS,
+  viewIds,
+  viewOf,
+} from './dashboard-view-copies-helpers';
 
 jest.mock('@/utils/runtime-config', () => ({
   getConfigValue: (_key: string, fallback: string) => fallback,
 }));
-
-const DASHBOARD = 'copied-dashboard';
-const TASKS = 'tasks';
-const ROWS_ACTION = { type: 'database.updateDashboardSetting' };
-
-const databaseOf = (doc: YDoc) => doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
-const viewOf = (doc: YDoc) => databaseOf(doc).get(YjsDatabaseKey.views).get(DASHBOARD);
-const rowsOf = (doc: YDoc) => readDashboardLayoutSetting(databaseOf(doc), DASHBOARD).rows;
-const viewIds = (doc: YDoc) => rowsOf(doc).flatMap((row) => row.widgets.map((widget) => widget.viewId));
-const settingOf = (doc: YDoc) =>
-  viewOf(doc).get(YjsDatabaseKey.layout_settings)?.get(DASHBOARD_LAYOUT_KEY) as Y.Map<unknown>;
-
-function openCopy(clientId = 1) {
-  const doc = new Y.Doc() as unknown as YDoc;
-  const database = new Y.Map() as YDatabase;
-  const views = new Y.Map<YDatabaseView>();
-  const view = new Y.Map() as YDatabaseView;
-
-  doc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
-  database.set(YjsDatabaseKey.id, 'host');
-  database.set(YjsDatabaseKey.views, views as never);
-  views.set(DASHBOARD, view);
-  doc.transact(() => updateDashboardLayoutSetting(view, {
-    rows: ['1', '2'].map((id) => ({
-      id: `r${id}`, height: 360, widgets: [{ id: `w${id}`, viewId: `theirs-${id}`, databaseId: TASKS, width: 12 }],
-    })),
-  }), 'seed');
-  doc.clientID = clientId;
-  return doc;
-}
-
-/** The same dashboard in the app of somebody else. */
-function openForSomebodyElse(doc: YDoc, clientId: number) {
-  const other = new Y.Doc() as unknown as YDoc;
-
-  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc), 'remote');
-  other.clientID = clientId;
-  return other;
-}
-
-/** What each of them stored arrives at the other one. */
-function sync(one: YDoc, two: YDoc) {
-  const toOne = Y.encodeStateAsUpdate(two, Y.encodeStateVector(one));
-  const toTwo = Y.encodeStateAsUpdate(one, Y.encodeStateVector(two));
-
-  Y.applyUpdate(one, toOne, 'remote');
-  Y.applyUpdate(two, toTwo, 'remote');
-}
-
-/** What somebody stores from now on. Each change can arrive on its own. */
-function recordChanges(doc: YDoc) {
-  const changes: Uint8Array[] = [];
-
-  doc.on('update', (update: Uint8Array, _origin: unknown, _doc: Y.Doc, { local }: Y.Transaction) => {
-    if (local) changes.push(update);
-  });
-  return changes;
-}
-
-const deliver = (to: YDoc, changes: Uint8Array[], count = changes.length) =>
-  changes.splice(0, count).forEach((update) => Y.applyUpdate(to, update, 'remote'));
-
-function change(doc: YDoc, update: (rows: DashboardRow[]) => DashboardRow[]) {
-  runDatabaseAction(doc, ROWS_ACTION, () => {
-    updateDashboardLayoutSetting(viewOf(doc), { rows: update(rowsOf(doc)) });
-  });
-}
-
-const add = (viewId: string) => (rows: DashboardRow[]) =>
-  addDashboardWidget(rows, createDashboardWidget(viewId, TASKS, 12, `w-${viewId}`), { type: 'new_row' });
-const remove = (widgetId: string) => (rows: DashboardRow[]) => removeDashboardWidget(rows, widgetId);
-const pick = (widgetId: string, viewId: string) => (rows: DashboardRow[]) =>
-  replaceDashboardWidgetView(rows, widgetId, viewId, TASKS);
-
-const copyOf = (id: string): DashboardViewCopy => ({
-  widgetId: `w${id}`, databaseId: TASKS, sourceViewId: `theirs-${id}`, viewId: `own-${id}`,
-});
-
-function hostOf(doc: YDoc) {
-  const host = { canWrite: jest.fn(() => true), onShownChange: jest.fn() };
-  const copies = getDashboardViewCopies(doc, DASHBOARD);
-
-  return { host, copies, show: (id: string) => copies.show(copyOf(id), host) };
-}
 
 /** Every copy that is reported as not shown, or as shown again. */
 const reported = (host: ReturnType<typeof hostOf>['host'], isShown: boolean) =>
@@ -413,11 +336,6 @@ it('keeps a widget that somebody added when the copies of two other apps arrive 
   const person = openForSomebodyElse(doc, 1);
   const third = openForSomebodyElse(doc, 2);
   const [theirs, more] = [recordChanges(person), recordChanges(third)];
-  const showOther = (app: YDoc, id: string, viewId: string) => {
-    const { copies, host } = hostOf(app);
-
-    copies.show({ ...copyOf(id), viewId }, host);
-  };
 
   hostOf(doc).show('1');
   change(person, add('new'));
@@ -435,10 +353,9 @@ it('shows a view that somebody else picked instead of a copy, even if it gave wa
   const doc = openCopy(2);
   const other = openForSomebodyElse(doc, 1);
   const [ours, theirs] = [recordChanges(doc), recordChanges(other)];
-  const { copies, host } = hostOf(other);
 
   hostOf(doc).show('1');
-  copies.show({ ...copyOf('1'), viewId: 'second-1' }, host);
+  showOther(other, '1', 'second-1');
   deliver(other, ours);
   expect(viewIds(other)).toEqual(['own-1', 'theirs-2']);
   change(other, pick('w1', 'picked'));
@@ -454,11 +371,10 @@ it('stores no old rows when it may write again, because their views can be delet
   const doc = openCopy(2);
   const other = openForSomebodyElse(doc, 1);
   const { copies, host, show } = hostOf(doc);
-  const theirs = hostOf(other);
 
   show('1');
   change(other, add('new'));
-  theirs.copies.show({ ...copyOf('1'), viewId: 'second-1' }, theirs.host);
+  showOther(other, '1', 'second-1');
   host.canWrite.mockReturnValue(false);
   sync(doc, other);
   expect(viewIds(doc)).toEqual(['own-1', 'theirs-2']);

@@ -79,6 +79,12 @@ export class OwnDashboardRows {
 
   private last: Y.ID;
 
+  /**
+   * Our last rows, if another app put its copies on top of them. That app looks after everything that came later, but
+   * it does not know what our rows hide: changes of people that arrive late.
+   */
+  private covered: Y.ID | null = null;
+
   /** Everything that was stored since `base`. */
   private readonly known = new Map<string, unknown[]>();
 
@@ -92,6 +98,7 @@ export class OwnDashboardRows {
   store({ lastId }: Y.Item, rows: unknown[]) {
     this.rows = rows;
     this.last = lastId;
+    this.covered = null;
     this.known.set(idKey(lastId), rows);
   }
 
@@ -102,28 +109,41 @@ export class OwnDashboardRows {
   include(current: Y.Item, transaction: Y.Transaction): boolean {
     // A person's change, or what we just stored.
     if (transaction.local) return hasId(current, this.last);
+    const { covered } = this;
     const items: Y.Item[] = [];
+    let isOurJob = !covered;
 
     for (let item: Y.Item | null = current; item && !hasId(item, this.base); item = item.left) {
-      if (isNewIn(transaction, item)) items.unshift(item);
+      isOurJob ||= covered !== null && hasId(item, covered);
+      if (isNewIn(transaction, item) && (isOurJob || item === current)) items.unshift(item);
     }
 
-    items.forEach((item) => this.includeItem(item));
+    const isOnlyViews = items.map((item) => this.includeItem(item)).pop();
     const rows = readRows(current);
 
-    return hasId(current, this.last) || (rows !== undefined && !sameRows(this.rows, rows));
+    if (hasId(current, this.last)) return true;
+    const isOnTop = isOnlyViews && Y.compareIDs(current.origin, this.last);
+
+    if (!rows || (covered && !isOnTop)) return false;
+    if (!sameRows(this.rows, rows)) return true;
+    if (!isOnTop) return false;
+    const ours = covered ?? this.last;
+
+    this.store(current, rows);
+    this.covered = ours;
+    return true;
   }
 
   /**
    * The rows of another person count. But the other app stores copies by itself, too, and it can put them into rows that
-   * are old by now. So of rows that differ only in views, only these views count.
+   * are old by now. So of rows that differ only in views, only these views count. True for such rows.
    */
-  private includeItem(item: Y.Item) {
+  private includeItem(item: Y.Item): boolean {
     const rows = readRows(item);
     const before = item.origin && this.known.get(idKey(item.origin));
 
     // Yjs drops what was replaced already when it was sent.
-    if (!rows) return;
+    if (!rows) return false;
     this.known.set(idKey(item.lastId), rows);
     const views = before && findChangedViews(before, rows);
 
@@ -134,5 +154,6 @@ export class OwnDashboardRows {
           return from && this.givesWay(widgetId, viewId, from) ? to : undefined;
         })
       : rows;
+    return views !== undefined;
   }
 }
