@@ -14,6 +14,7 @@ import { v4 as uuid } from 'uuid';
 
 import { readButtonOpenTarget } from '@/application/automation/button';
 import { FieldType, useDatabaseFields, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
+import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import {
@@ -547,7 +548,7 @@ export function RuleForm({
   id,
   base,
   activate,
-  fields,
+  fields: listed,
   caps,
   workspaceWebhookPolicy,
   copyFilters,
@@ -574,6 +575,15 @@ export function RuleForm({
 }) {
   const { t } = useTranslation();
   const sourceFields = useDatabaseFields();
+  const fields = useMemo(
+    () =>
+      listed.map((field) => {
+        const relation = field.type === FieldType.Relation && sourceFields?.get(field.id);
+
+        return relation ? { ...field, database_id: parseRelationTypeOption(relation).database_id } : field;
+      }),
+    [listed, sourceFields]
+  );
   const standaloneWebhookPolicy = useWebhookPolicy(workspace, !workspaceWebhookPolicy && caps.workspaceWebhookPolicy);
   const webhookPolicy = workspaceWebhookPolicy ?? standaloneWebhookPolicy;
   const webhooksAllowed = webhookPolicy.state === 'allowed';
@@ -754,7 +764,8 @@ export function RuleForm({
     supported && !metadataOnly ? missingButtonStep(draft, id, sourceFields, caps, rowScope) : undefined;
   const allRowSteps = draft.actions.flatMap((a, i) => (editsEveryRow(a) ? [i + 1] : []));
   const needsConfirmation = supported && !metadataOnly && allRowSteps.length > 0;
-  const unverified = needsConfirmation ? allRowSteps.find((step) => !targets.has(draft.actions[step - 1])) : undefined;
+  const unverified = needsConfirmation ? allRowSteps.find((step) => !targets.get(draft.actions[step - 1])) : undefined;
+  const misfit = draft.actions.findIndex((action) => targets.get(action) === '');
   const consent = confirmedAllRows?.draft === draft && confirmedAllRows.targets === targets;
   const invalidZone = useMemo(() => !validTimezone(draft.timezone), [draft.timezone]);
   // The name of a zone is invalid while it is typed. Until it is complete, days and times keep the zone before.
@@ -771,7 +782,7 @@ export function RuleForm({
     ? unverified - 1
     : invalidZone
     ? 'timezone'
-    : firstRuleIssue(draft, fields, boundRow, database);
+    : firstRuleIssue(draft, fields, boundRow, database, sourceFields) ?? (misfit < 0 ? undefined : misfit);
   const triggerIssue = issue === 'trigger' || issue === 'timezone';
   const problemAction = typeof issue === 'number' ? draft.actions[issue] : undefined;
   const needsRecipient =

@@ -1,8 +1,10 @@
 import { NIL, validate as isUuid } from 'uuid';
 
-import { FieldType } from '@/application/database-yjs';
+import { FieldType } from '@/application/database-yjs/database.type';
 import { formulaReadsSourceRow } from '@/application/database-yjs/fields/formula/ast';
 import { parseFormula } from '@/application/database-yjs/fields/formula/parser';
+import { findFormulaPropCalls } from '@/application/database-yjs/fields/formula/prop-calls';
+import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import { isMemberRecipient } from '@/application/services/js-services/http/automation-api';
 import type {
@@ -16,9 +18,10 @@ import type {
   RuleTrigger,
   TextPart,
 } from '@/application/services/js-services/http/automation-api';
+import type { YDatabaseFields } from '@/application/types';
 
 import { propertyOperand, validPropertyEvent } from './property-trigger';
-import { selectVariableConstants, optionIdsFit } from './select-variable';
+import { literalOptionsFit, selectVariableConstants, optionIdsFit } from './select-variable';
 
 export const triggerTypes = [
   'row_created',
@@ -82,7 +85,8 @@ export function ruleCapabilities(info?: ServerInfo) {
 }
 
 export type Capabilities = ReturnType<typeof ruleCapabilities>;
-export type RuleField = { id: string; name: string; type: FieldType };
+/** `database_id` is the database whose rows a Relation links to, as far as it is known. */
+export type RuleField = { id: string; name: string; type: FieldType; database_id?: string };
 
 export function valueKinds(type?: FieldType): string[] {
   switch (type) {
@@ -159,7 +163,24 @@ export function workflowVariableChoices(
     .map(([name]) => ({ id: name, name }));
 }
 
-export function relationVariables(actions: RuleAction[], fields: RuleField[]) {
+/** The database of the linked rows that a value holds. Rows with fixed IDs do not tell theirs. */
+export function linkedDatabase(
+  value: PropertyValue | undefined,
+  previous: RuleAction[],
+  fields: RuleField[]
+): string | undefined {
+  if (value?.kind === 'field') return fields.find((f) => f.id === value.field_id)?.database_id;
+  if (value?.kind !== 'variable') return undefined;
+  const step = previous.findIndex((a) => a.type === 'define_variable' && a.name === value.name);
+
+  return step < 0 ? undefined : linkedDatabase(previous[step].value, previous.slice(0, step), fields);
+}
+
+/** Rows of an unknown database fit everywhere: only the server can tell. */
+export const sameDatabase = (a?: string, b?: string) => !a || !b || a === b;
+
+/** The variables that hold linked rows, only those of `database` if it is given. */
+export function relationVariables(actions: RuleAction[], fields: RuleField[], database?: string) {
   const names = new Set<string>();
 
   for (const { type, name, value } of actions) {
@@ -172,7 +193,9 @@ export function relationVariables(actions: RuleAction[], fields: RuleField[]) {
     if (relation) names.add(name);
   }
 
-  return [...names];
+  return [...names].filter((name) =>
+    sameDatabase(database, linkedDatabase({ kind: 'variable', name }, actions, fields))
+  );
 }
 
 export function initialValue(kind: string): PropertyValue {
@@ -435,6 +458,17 @@ export function canEditRule(rule: RuleDefinition, caps: Capabilities) {
 export const isRecipientField = (field: RuleField) =>
   [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(field.type);
 
+/** The app computes a rollup and a formula when it shows them, and a Button has no value. */
+export const hasStoredValue = (field: RuleField) =>
+  ![FieldType.Rollup, FieldType.Formula, FieldType.Button].includes(field.type);
+
+/** Only an edit of a cell starts an automation, not a time or a person that the app records itself. */
+export const canBeWatched = (field: RuleField) =>
+  hasStoredValue(field) &&
+  ![FieldType.CreatedTime, FieldType.LastEditedTime, FieldType.CreatedBy, FieldType.LastEditedBy].includes(field.type);
+
+const isReadable = (field: RuleField) => valueKinds(field.type).length > 0;
+
 /** Older servers omit the scheduled rule's authoritative row requirement. */
 export function scheduleRequiresSourceRow(rule: DatabaseRule) {
   if (rule.requires_source_row !== undefined) return rule.requires_source_row;
@@ -539,14 +573,21 @@ export function repeatedEvent(events: RuleTrigger[]) {
   return new Set(identities).size !== events.length;
 }
 
+type TargetProperty = RuleField & { options?: { id: string }[] };
+
 /** An empty top-level selection is explicit only after confirmation. A blank clause or group
- * must never collapse a partial selection into a bulk update. */
-function completeTargetCondition(node: unknown): boolean {
+ * must never collapse a partial selection into a bulk update. With `properties`, those of the target
+ * database, a clause on a property or option that it no longer has is not complete either. */
+function completeTargetCondition(node: unknown, properties?: TargetProperty[]): boolean {
   if (!node || typeof node !== 'object') return false;
   const { filter_type, children, field_id, ty, condition, content } = node as Record<string, unknown>;
 
   if (filter_type === 0 || filter_type === 1)
-    return Array.isArray(children) && children.length > 0 && children.every(completeTargetCondition);
+    return (
+      Array.isArray(children) &&
+      children.length > 0 &&
+      children.every((child) => completeTargetCondition(child, properties))
+    );
   if (
     filter_type !== 2 ||
     !field_id ||
@@ -555,6 +596,9 @@ function completeTargetCondition(node: unknown): boolean {
     typeof condition !== 'number'
   )
     return false;
+  const property = properties?.find((p) => p.id === field_id);
+
+  if (properties && property?.type !== ty) return false;
   if (ty === FieldType.Checklist) return condition === 0 || condition === 1;
 
   const operand = propertyOperand(ty, condition);
@@ -562,7 +606,32 @@ function completeTargetCondition(node: unknown): boolean {
   if (operand === 'none') return true;
   if (!operand || typeof content !== 'string' || !content.trim()) return false;
   if (operand === 'number') return Number.isFinite(Number(content));
-  return operand !== 'options' || content.split(',').every((id) => !!id.trim());
+  if (operand !== 'options') return true;
+  const ids = content.split(',').map((id) => id.trim());
+
+  return ids.every(Boolean) && (!property || optionIdsFit({ kind: 'multi_select', value: ids }, property.options ?? []));
+}
+
+/** Whether the target database has the properties, options and linked rows that an action names. */
+export function fitsTarget(
+  action: RuleAction,
+  properties: TargetProperty[],
+  previous: RuleAction[],
+  fields: RuleField[]
+) {
+  return (
+    (action.properties ?? []).every(({ field_id, value }) => {
+      const property = properties.find((p) => p.id === field_id);
+
+      return (
+        !!property &&
+        isReadable(property) &&
+        literalOptionsFit(value, property.options ?? []) &&
+        sameDatabase(property.database_id, linkedDatabase(value, previous, fields))
+      );
+    }) &&
+    (action.row?.type !== 'matching' || action.row.conditions.every((node) => completeTargetCondition(node, properties)))
+  );
 }
 
 /** Cloud counts Unicode scalar values after trimming, including in metadata-only changes. */
@@ -594,9 +663,10 @@ export function validRule(
   rule: RuleDefinition,
   fields: RuleField[] = [],
   calendarHasRow = false,
-  sourceDatabase?: string
+  sourceDatabase?: string,
+  schema?: YDatabaseFields
 ) {
-  return firstRuleIssue(rule, fields, calendarHasRow, sourceDatabase) === undefined;
+  return firstRuleIssue(rule, fields, calendarHasRow, sourceDatabase, schema) === undefined;
 }
 
 /** Return the first invalid section or zero-based action index for navigation in the editor. */
@@ -604,8 +674,23 @@ export function firstRuleIssue(
   rule: RuleDefinition,
   fields: RuleField[] = [],
   calendarHasRow = false,
-  sourceDatabase?: string
+  sourceDatabase?: string,
+  schema?: YDatabaseFields
 ) {
+  // `fields` are the properties that a view lists. Only the schema tells that one was deleted.
+  const usable = (id?: string, fits: (field: RuleField) => boolean = () => true) => {
+    if (!id || (schema && !schema.get(id))) return false;
+    const field = fields.find((f) => f.id === id);
+
+    return !field || fits(field);
+  };
+
+  const hasOptions = (id: string | undefined, value: PropertyValue) => {
+    const field = id && schema?.get(id);
+
+    return !field || literalOptionsFit(value, parseSelectOptionTypeOptions(field).options ?? []);
+  };
+
   if (
     rule.trigger.type === 'button' &&
     !fields.some((f) => f.type === FieldType.Button && f.id === rule.trigger.field_id)
@@ -616,10 +701,16 @@ export function firstRuleIssue(
   if (rule.actions.length < 1 || rule.actions.length > 5) return 'actions';
   const validEvent = (tr: RuleTrigger) =>
     tr.type === 'row_updated' || tr.type === 'row_created_or_updated'
-      ? new Set(tr.field_ids).size <= maxWatchedFields
+      ? new Set(tr.field_ids).size <= maxWatchedFields && (tr.field_ids ?? []).every((id) => usable(id, canBeWatched))
       : tr.type === 'property_edited'
-      ? validPropertyEvent(tr) && fields.some((f) => f.id === tr.field_id && f.type === tr.ty)
-      : tr.type !== 'status_set_to' || (!!tr.field_id && !!tr.option_id);
+      ? validPropertyEvent(tr) &&
+        fields.some((f) => f.id === tr.field_id && f.type === tr.ty) &&
+        (propertyOperand(tr.ty, tr.condition) !== 'options' ||
+          hasOptions(tr.field_id, { kind: 'multi_select', value: tr.content?.split(',') }))
+      : tr.type !== 'status_set_to' ||
+        (!!tr.option_id &&
+          usable(tr.field_id, (f) => f.type === FieldType.SingleSelect) &&
+          hasOptions(tr.field_id, { kind: 'single_select', value: tr.option_id }));
 
   if (
     rule.trigger.type === 'property_edited' ||
@@ -659,7 +750,7 @@ export function firstRuleIssue(
       v.every((p) => {
         switch (p.type) {
           case 'expression':
-            return validValue({ kind: 'expression', expression: p.expression });
+            return resolved({ kind: 'expression', expression: p.expression });
           case 'date': {
             if (p.value === undefined) return true;
             if (!/^\d{4}-\d{2}-\d{2}$/.test(p.value)) return false;
@@ -675,7 +766,7 @@ export function firstRuleIssue(
           case 'person':
             return isUuid(p.user_id) && p.user_id !== NIL;
           case 'field':
-            return !!p.field_id;
+            return usable(p.field_id, isReadable);
           case 'variable':
             return named(p.name);
           case 'step_row_id':
@@ -692,12 +783,18 @@ export function firstRuleIssue(
       }
 
       return (
-        !!v && validValue(v) && (v.kind !== 'variable' || named(v.name)) && (v.kind !== 'template' || parts(v.parts))
+        !!v &&
+        validValue(v) &&
+        (v.kind !== 'variable' || named(v.name)) &&
+        (v.kind !== 'field' || usable(v.field_id, isReadable)) &&
+        (v.kind !== 'expression' || findFormulaPropCalls(v.expression ?? '').every(({ ref }) => usable(ref))) &&
+        (v.kind !== 'template' || parts(v.parts))
       );
     };
 
-    if (a.row?.type === 'matching' && !a.row.conditions.every(completeTargetCondition)) return false;
-    if (a.row?.type === 'variable' && !relationVariables(previous, fields).includes(a.row.name)) return false;
+    if (a.row?.type === 'matching' && !a.row.conditions.every((node) => completeTargetCondition(node))) return false;
+    if (a.row?.type === 'variable' && !relationVariables(previous, fields, a.database_id).includes(a.row.name))
+      return false;
     if (a.row?.type === 'step' && !compatibleCreateSteps(previous, a.database_id).includes(a.row.action_index))
       return false;
     if (a.row?.type === 'trigger' && (!hasSourceRow(rule.trigger, calendarHasRow) || a.database_id !== sourceDatabase))
@@ -718,6 +815,7 @@ export function firstRuleIssue(
           new Set(a.user_ids).size <= 50 &&
           new Set(a.person_field_ids).size <= 5 &&
           (!a.person_field_ids?.length || hasSourceRow(rule.trigger, calendarHasRow)) &&
+          (a.person_field_ids ?? []).every((id) => usable(id, isRecipientField)) &&
           (a.message_template === undefined || text(a.message_template)) &&
           validMessage(a.message_template ?? a.message)
         );
@@ -776,7 +874,7 @@ export function firstRuleIssue(
           text(a.message, false) &&
           !!a.property_ids?.length &&
           a.property_ids.length <= 32 &&
-          a.property_ids.every(Boolean) &&
+          a.property_ids.every((id) => usable(id, hasStoredValue)) &&
           new Set(a.property_ids).size === a.property_ids.length
         );
       case 'webhook':
@@ -796,8 +894,17 @@ export function firstRuleIssue(
           a.properties.every((p) => !!p.field_id && resolved(p.value)) &&
           (a.type !== 'edit_row' || a.properties.length > 0)
         );
-      default:
-        return !!a.field_id && resolved(a.value);
+      default: {
+        const linked = fields.find((f) => f.id === a.field_id)?.database_id;
+
+        return (
+          !!a.value &&
+          usable(a.field_id, isReadable) &&
+          resolved(a.value) &&
+          hasOptions(a.field_id, a.value) &&
+          sameDatabase(linked, linkedDatabase(a.value, previous, fields))
+        );
+      }
     }
   };
 

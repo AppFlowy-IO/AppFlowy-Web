@@ -2,7 +2,10 @@ import { createContext, type Dispatch, type SetStateAction, useContext, useEffec
 
 import type { RuleAction } from '@/application/services/js-services/http/automation-api';
 
-/** Share the labels already resolved by each action editor with the visible consent footer. */
+/**
+ * Share the labels already resolved by each action editor with the visible consent footer. A label is
+ * empty if the target database has no such property, option or linked rows as the action names.
+ */
 export const BulkTargets = createContext<Dispatch<SetStateAction<Map<RuleAction, string>>> | undefined>(undefined);
 
 export const PendingRuleFields = createContext<Dispatch<SetStateAction<number>> | undefined>(undefined);

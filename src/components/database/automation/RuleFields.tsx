@@ -9,7 +9,6 @@ import {
   useDatabaseViewsSelector,
 } from '@/application/database-yjs';
 import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
-import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import type { PropertyValue, RuleAction, RuleTrigger } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
@@ -21,6 +20,7 @@ import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { WebhookPolicyNotice } from './DestinationSettings';
 import {
+  canBeWatched,
   Capabilities,
   changeActionType,
   includesDeletion,
@@ -86,6 +86,7 @@ export function TriggerFields({
 }) {
   const { t } = useTranslation();
   const options = useSelectFieldOptions(trigger.field_id || '');
+  const watched = fields.filter((f) => trigger.field_ids?.includes(f.id));
 
   return (
     <>
@@ -193,7 +194,8 @@ export function TriggerFields({
           size={3}
           label={t('databaseAutomation.watchFields')}
           value={trigger.field_ids || []}
-          options={fields}
+          options={fields.filter((f) => canBeWatched(f) || watched.includes(f))}
+          error={watched.every(canBeWatched) ? undefined : t('databaseAutomation.reasons.definition_invalid')}
           change={(ids) => onChange({ type: trigger.type, field_ids: ids })}
         />
       )}
@@ -499,7 +501,7 @@ function PropertyFields({
           previous={previous}
           literals={kinds}
           options={options}
-          linked={stored && parseRelationTypeOption(stored).database_id}
+          linked={field.database_id}
           format={stored && parseNumberTypeOptions(stored).format}
           value={current}
           change={set}

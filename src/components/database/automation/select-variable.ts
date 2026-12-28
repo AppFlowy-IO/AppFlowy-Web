@@ -1,6 +1,9 @@
 import { FieldType } from '@/application/database-yjs';
 import type { PropertyValue, RuleAction } from '@/application/services/js-services/http/automation-api';
 
+const isSelection = (value: PropertyValue) =>
+  ['single_select', 'multi_select', 'multi_select_delta'].includes(value.kind);
+
 export function selectVariableConstants(actions: RuleAction[]) {
   const constants = new Map<string, PropertyValue>();
 
@@ -8,8 +11,7 @@ export function selectVariableConstants(actions: RuleAction[]) {
     if (action.type !== 'define_variable' || !action.name || !action.value) continue;
     const value = action.value.kind === 'variable' ? constants.get(action.value.name || '') : action.value;
 
-    if (value && ['single_select', 'multi_select', 'multi_select_delta'].includes(value.kind))
-      constants.set(action.name, value);
+    if (value && isSelection(value)) constants.set(action.name, value);
   }
 
   return constants;
@@ -20,6 +22,11 @@ export function optionIdsFit(value: PropertyValue | undefined, options: { id: st
   const ids = Array.isArray(value.value) ? value.value : [value.value];
 
   return ids.every((id) => options.some((option) => option.id === id));
+}
+
+/** Whether a property still has the options that a value names itself. A variable is checked on save. */
+export function literalOptionsFit(value: PropertyValue, options: { id: string }[]) {
+  return !isSelection(value) || optionIdsFit(value, options);
 }
 
 type OptionField = { id: string; type?: number; options: { id: string }[] };

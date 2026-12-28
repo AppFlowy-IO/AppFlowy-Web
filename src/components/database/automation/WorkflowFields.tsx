@@ -28,11 +28,15 @@ import { MemberEmailFields } from './MemberEmailFields';
 import {
   arithmetic,
   compatibleCreateSteps,
+  fitsTarget,
   formula,
+  hasStoredValue,
   initialValue,
+  linkedDatabase,
   maxAssignments,
   relationVariables,
   RuleField,
+  sameDatabase,
   validIdentityIds,
   validVariableName,
   valueKinds,
@@ -124,8 +128,10 @@ export function SourceValue({
 }) {
   const { t } = useTranslation();
   const multiSelect = value.kind === 'multi_select' || value.kind === 'multi_select_delta';
-  const sourceFields = (expressionFields ?? fields).filter((field) =>
-    valueKinds(field.type).some((kind) => definition || literals.includes(kind))
+  const sourceFields = (expressionFields ?? fields).filter(
+    (field) =>
+      valueKinds(field.type).some((kind) => definition || literals.includes(kind)) &&
+      sameDatabase(linked, field.database_id)
   );
   const operators = arithmetic.filter((op) => literals.includes(op === 'add_days' ? 'date_time' : 'number'));
   const names = workflowVariableChoices(
@@ -133,7 +139,7 @@ export function SourceValue({
     fields,
     definition ? undefined : literals,
     definition ? undefined : options
-  );
+  ).filter(({ name }) => sameDatabase(linked, linkedDatabase({ kind: 'variable', name }, previous, fields)));
   const sources = extended
     ? [
         ...literals,
@@ -493,7 +499,7 @@ function TargetFields({
   expressionFields?: RuleField[];
 }) {
   const { t } = useTranslation();
-  const relationNames = extended ? relationVariables(previous, fields) : [];
+  const relationNames = extended ? relationVariables(previous, fields, action.database_id) : [];
   const schema = useDestinationSchema(workspace, action.database_id);
   const { dbs, fields: target } = schema;
   const steps = compatibleCreateSteps(previous, action.database_id);
@@ -541,6 +547,13 @@ function TargetFields({
     (v) =>
       isQueryableDatabaseView(v) && (v.view_id === action.view_id || !(v.dashboard_owner || isWidgetView(v.view_id)))
   );
+  const properties = target.map((f) => ({
+    id: f.id,
+    name: f.name,
+    type: f.field_type_id as FieldType,
+    options: f.type_option?.content?.options,
+    database_id: f.type_option?.database_id,
+  }));
   const props = action.properties || [];
   // What is typed in the block of a property stays there when a block above is removed.
   const [blocks, setBlocks] = useState(() => Array.from({ length: maxAssignments }, (_, i) => i));
@@ -556,10 +569,12 @@ function TargetFields({
     : '';
   const labels = everyRow ? props.map((prop) => target.find((f) => f.id === prop.field_id)?.name) : [];
   const impact = name && labels.length && labels.every(Boolean) ? [name, ...labels].join(' · ') : '';
+  // The list holds every property of the database, so what is missing in it was deleted.
+  const misfit = target.length > 0 && !fitsTarget(action, properties, previous, fields);
 
   useLayoutEffect(() => {
-    if (!report || !impact) return;
-    report((prev) => new Map(prev).set(action, impact));
+    if (!report || !(impact || misfit)) return;
+    report((prev) => new Map(prev).set(action, misfit ? '' : impact));
     return () =>
       report((prev) => {
         const next = new Map(prev);
@@ -567,7 +582,7 @@ function TargetFields({
         next.delete(action);
         return next;
       });
-  }, [action, impact, report]);
+  }, [action, impact, misfit, report]);
 
   return (
     <>
@@ -627,12 +642,7 @@ function TargetFields({
           {action.row?.type === 'matching' && (
             <ConditionFields
               source={false}
-              fields={target.map((f) => ({
-                id: f.id,
-                name: f.name,
-                type: f.field_type_id as FieldType,
-                options: f.type_option?.content?.options,
-              }))}
+              fields={properties}
               conditions={action.row.conditions}
               change={(conditions) => change({ ...action, row: { type: 'matching', conditions } })}
             />
@@ -897,8 +907,16 @@ export function WorkflowFields({
           multiple
           label={t('databaseAutomation.webhookProperties')}
           options={fields
-            .filter((f) => f.type >= 0 && f.type <= FieldType.Formula)
+            .filter(
+              (f) =>
+                (f.type >= 0 && f.type <= FieldType.Formula && hasStoredValue(f)) || action.property_ids?.includes(f.id)
+            )
             .map(({ id, name }) => ({ id, name }))}
+          error={
+            fields.some((f) => !hasStoredValue(f) && action.property_ids?.includes(f.id))
+              ? t('databaseAutomation.reasons.definition_invalid')
+              : undefined
+          }
           value={action.property_ids ?? []}
           change={(property_ids) => change({ ...action, property_ids })}
         />

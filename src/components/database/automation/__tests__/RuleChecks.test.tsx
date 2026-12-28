@@ -1,0 +1,405 @@
+/** What the form of an automation checks before it saves, with a real document of the database. */
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import { DatabaseContext, type DatabaseContextState, FieldType } from '@/application/database-yjs';
+import { databaseDoc, databaseIn } from '@/application/database-yjs/__tests__/database-documents';
+import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
+import {
+  type DatabaseRule,
+  type PropertyValue,
+  type RuleAction,
+  ruleApi,
+  type RuleTrigger,
+  type TargetField,
+  type TextPart,
+} from '@/application/services/js-services/http/automation-api';
+import { YjsDatabaseKey } from '@/application/types';
+import { AFConfigContext } from '@/components/main/app.hooks';
+
+import { RuleForm } from '../AutomationEditor';
+import { actionTypes, firstRuleIssue, ruleCapabilities, triggerTypes } from '../model';
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, args?: { n?: number }) => [key, args?.n].filter(Boolean).join(' '),
+    i18n: { language: 'en' },
+  }),
+}));
+jest.mock('@/application/services/js-services/http/automation-api', () => ({
+  ...jest.requireActual('@/application/services/js-services/http/automation-api'),
+  ruleApi: { patch: jest.fn(), getSchedule: jest.fn(), databases: jest.fn(), fields: jest.fn(), webhooks: jest.fn() },
+}));
+jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => {
+  const people = { users: [], fetchUsers: async () => undefined };
+
+  return { useMentionableUsers: () => people };
+});
+
+const api = ruleApi as jest.Mocked<typeof ruleApi>;
+const caps = ruleCapabilities({
+  enable_database_automations: true,
+  database_automation_triggers: triggerTypes,
+  database_automation_actions: actionTypes,
+  database_automation_trigger_features: ['property_edited_v1'],
+  database_automation_webhook_features: ['selected_properties_v1'],
+} as ServerInfo);
+const options = {
+  content: JSON.stringify({
+    options: [
+      { id: 'open', name: 'Open' },
+      { id: 'done', name: 'Done' },
+    ],
+  }),
+};
+const properties: Record<string, { type: FieldType; option?: Record<string, unknown> }> = {
+  title: { type: FieldType.RichText },
+  points: { type: FieldType.Number },
+  due: { type: FieldType.DateTime },
+  status: { type: FieldType.SingleSelect, option: options },
+  labels: { type: FieldType.MultiSelect, option: options },
+  assignee: { type: FieldType.Person },
+  subtasks: { type: FieldType.Relation, option: { database_id: 'tasks' } },
+  blockers: { type: FieldType.Relation, option: { database_id: 'tasks' } },
+  customer: { type: FieldType.Relation, option: { database_id: 'clients' } },
+  legacy: { type: FieldType.Relation },
+  created: { type: FieldType.CreatedTime },
+  edited: { type: FieldType.LastEditedTime },
+  author: { type: FieldType.CreatedBy },
+  editor: { type: FieldType.LastEditedBy },
+  spent: { type: FieldType.Time },
+  total: { type: FieldType.Rollup },
+  score: { type: FieldType.Formula },
+  send: { type: FieldType.Button },
+};
+const doc = databaseDoc({
+  fields: Object.fromEntries(
+    Object.entries(properties).map(([id, { type, option = {} }]) => [
+      id,
+      { id, name: id, ty: type, type_option: { [type]: option } },
+    ])
+  ),
+});
+const schema = databaseIn(doc).get(YjsDatabaseKey.fields);
+const fields = Object.entries(properties).map(([id, { type }]) => ({ id, name: id, type }));
+const rule: DatabaseRule = {
+  id: 'rule',
+  name: 'Existing',
+  owner_uid: '52',
+  revision: 5,
+  enabled: true,
+  status: 'active',
+  trigger: { type: 'row_created' },
+  actions: [{ type: 'notify', notify_actor: true }],
+  conditions: [],
+  timezone: 'UTC',
+};
+
+const settle = () => act(async () => undefined);
+
+/** What is wrong with a definition: a section, or the index of an action. */
+const issue = (changes: Partial<DatabaseRule>) => firstRuleIssue({ ...rule, ...changes }, fields, false, 'd', schema);
+
+async function form(base: Partial<DatabaseRule> = {}) {
+  const ui = render(
+    <AFConfigContext.Provider value={{ isAuthenticated: true, openLoginModal: jest.fn() } as never}>
+      <DatabaseContext.Provider
+        value={
+          {
+            readOnly: false,
+            databaseDoc: doc,
+            databasePageId: 'view',
+            activeViewId: 'view',
+            workspaceId: 'w',
+          } as DatabaseContextState
+        }
+      >
+        <RuleForm
+          workspace='w'
+          database='d'
+          id='rule'
+          base={{ ...rule, ...base }}
+          fields={fields}
+          caps={caps}
+          copyFilters={() => []}
+          back={jest.fn()}
+          saved={jest.fn()}
+        />
+      </DatabaseContext.Provider>
+    </AFConfigContext.Provider>
+  );
+
+  await settle();
+  return ui;
+}
+
+const text = (key: string) => `databaseAutomation.${key}`;
+const label = (key: string) => screen.getByLabelText<HTMLSelectElement & HTMLInputElement>(text(key));
+const button = (key: string) => screen.getByRole<HTMLButtonElement>('button', { name: text(key) });
+const open = (section: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${text(section)}`) }));
+const choose = (element: HTMLElement, value: string) => fireEvent.change(element, { target: { value } });
+const choices = (key: string) => Array.from(label(key).options, (option) => option.value).filter(Boolean);
+const chosen = (key: string) => Array.from(label(key).selectedOptions, (option) => option.value);
+const toggle = (key: string, value: string) => fireEvent.click(label(key).querySelector(`option[value=${value}]`)!);
+
+/** Follows the line below the form that names the problem, and returns what has the focus then. */
+async function follow(line: string) {
+  expect(button('save').disabled).toBe(true);
+  fireEvent.click(button(line));
+  await act(() => new Promise((done) => requestAnimationFrame(() => done(undefined))));
+  return document.activeElement;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  api.databases.mockResolvedValue({
+    databases: ['d', 'clients', 'projects'].map((id) => ({
+      database_id: id,
+      views: [{ view_id: id + '-view', name: id }],
+    })),
+    has_more: false,
+  });
+  api.fields.mockResolvedValue([]);
+  api.webhooks.mockResolvedValue({ items: [{ id: 'endpoint', name: 'Deploys', disabled: false }] });
+});
+
+const webhook = (...property_ids: string[]): RuleAction => ({
+  type: 'webhook_properties',
+  endpoint_id: 'endpoint',
+  message: 'Changed',
+  property_ids,
+});
+
+test('the lists offer only the properties that the server accepts', async () => {
+  await form({ trigger: { type: 'row_updated' }, actions: [webhook()] });
+  open('trigger');
+  open('conditions');
+  const without = (...ids: string[]) => Object.keys(properties).filter((id) => !ids.includes(id));
+  const computed = ['total', 'score', 'send'];
+
+  expect(choices('watchFields')).toEqual(without('created', 'edited', 'author', 'editor', ...computed));
+  expect(choices('conditionField')).toEqual(without(...computed));
+  expect(choices('webhookProperties')).toEqual(without(...computed));
+});
+
+const edited = (field_id: string, content: string): RuleTrigger => ({
+  type: 'row_events',
+  triggers: [{ type: 'property_edited', field_id, ty: FieldType.SingleSelect, condition: 0, content }],
+});
+const variable = (value: PropertyValue): RuleAction => ({ type: 'define_variable', name: 'v', value });
+const set = (field_id: string, value: PropertyValue): RuleAction => ({ type: 'set_property', field_id, value });
+const template = (...parts: TextPart[]): RuleAction => ({
+  type: 'notify',
+  notify_actor: true,
+  message_template: { parts },
+});
+const formula = (expression: string) => variable({ kind: 'expression', expression });
+
+test.each<[string, string, (id: string) => Partial<DatabaseRule>]>([
+  ['a watched property', 'status', (id) => ({ trigger: { type: 'row_updated', field_ids: ['title', id] } })],
+  [
+    'the property of a status',
+    'status',
+    (id) => ({ trigger: { type: 'status_set_to', field_id: id, option_id: 'done' } }),
+  ],
+  [
+    'the option of a status',
+    'done',
+    (id) => ({ trigger: { type: 'status_set_to', field_id: 'status', option_id: id } }),
+  ],
+  ['an option of an edit', 'done', (id) => ({ trigger: edited('status', `open,${id}`) })],
+  ['a property in a text', 'title', (field_id) => ({ actions: [template({ type: 'field', field_id })] })],
+  [
+    'a property in a formula of a text',
+    'title',
+    (id) => ({ actions: [template({ type: 'expression', expression: `prop("${id}")` })] }),
+  ],
+  ['a property in a variable', 'title', (field_id) => ({ actions: [variable({ kind: 'field', field_id })] })],
+  ['a property in a formula', 'points', (id) => ({ actions: [formula(`prop("${id}") + 1`)] })],
+  ['the property to set', 'title', (id) => ({ actions: [set(id, { kind: 'text', value: 'x' })] })],
+  ['the option to set', 'done', (value) => ({ actions: [set('status', { kind: 'single_select', value })] })],
+  [
+    'one of the options to set',
+    'done',
+    (id) => ({ actions: [set('labels', { kind: 'multi_select', value: ['open', id] })] }),
+  ],
+  [
+    'an option to add',
+    'done',
+    (id) => ({ actions: [set('labels', { kind: 'multi_select_delta', operation: 'add', value: [id] })] }),
+  ],
+  [
+    'a property with recipients',
+    'assignee',
+    (id) => ({ actions: [{ type: 'notify', person_field_ids: ['author', id] }] }),
+  ],
+  ['a property for a webhook', 'title', (id) => ({ actions: [webhook('points', id)] })],
+])('%s that was deleted is marked', (_, known, names) => {
+  const place = names('gone').trigger ? 'trigger' : 0;
+
+  expect(issue(names(known))).toBeUndefined();
+  expect(issue(names('gone'))).toBe(place);
+  // Without the document of the database, nobody can tell.
+  expect(firstRuleIssue({ ...rule, ...names('gone') }, fields)).toBeUndefined();
+});
+
+test('a property that lost its value is marked, stays in its list and can be removed there', async () => {
+  await form({ trigger: { type: 'row_updated', field_ids: ['title', 'score'] }, actions: [webhook('score')] });
+  // Somebody who changes only the name is not asked for more.
+  choose(label('name'), 'Renamed');
+  expect(button('save').disabled).toBe(false);
+  choose(label('timezone'), 'Europe/Paris');
+  expect(await follow('checkTrigger')).toBe(label('watchFields'));
+  expect(chosen('watchFields')).toEqual(['title', 'score']);
+  toggle('watchFields', 'score');
+  expect(choices('watchFields')).not.toContain('score');
+  expect(await follow('checkAction 1')).toBe(label('webhookProperties'));
+  expect(chosen('webhookProperties')).toEqual(['score']);
+  toggle('webhookProperties', 'title');
+  toggle('webhookProperties', 'score');
+  expect(choices('webhookProperties')).not.toContain('score');
+  expect(button('save').disabled).toBe(false);
+});
+
+test('an option that was deleted stops a paused automation at its property, but not a new name', async () => {
+  const closing = set('status', { kind: 'single_select', value: 'gone' });
+
+  await form({ enabled: false, disabled_reason: 'definition_invalid', actions: [closing] });
+  choose(label('name'), 'Renamed');
+  expect(button('save').disabled).toBe(false);
+  fireEvent.click(label('enabled'));
+  expect(await follow('checkAction 1')).toBe(label('option'));
+  choose(label('option'), 'done');
+  expect(button('save').disabled).toBe(false);
+});
+
+const clients = [
+  { id: 'client', name: 'Client', field_type_id: FieldType.RichText },
+  {
+    id: 'stage',
+    name: 'Stage',
+    field_type_id: FieldType.SingleSelect,
+    type_option: { content: { options: [{ id: 'won', name: 'Won' }] } },
+  },
+  { id: 'projects', name: 'Projects', field_type_id: FieldType.Relation, type_option: { database_id: 'projects' } },
+  { id: 'score', name: 'Score', field_type_id: FieldType.Formula },
+];
+const create = (field_id: string, value: PropertyValue = { kind: 'text', value: 'x' }): RuleAction => ({
+  type: 'create_row',
+  database_id: 'clients',
+  view_id: 'clients-view',
+  properties: [{ field_id, value }],
+});
+const editWhere = (field_id: string, ty: FieldType, content: string): RuleAction => ({
+  type: 'edit_row',
+  database_id: 'clients',
+  row: {
+    type: 'matching',
+    conditions: [
+      { id: 'g', filter_type: 1, children: [{ id: 'c', filter_type: 2, field_id, ty, condition: 0, content }] },
+    ],
+  },
+  properties: [{ field_id: 'client', value: { kind: 'text', value: 'x' } }],
+});
+const stage = (value: string): PropertyValue => ({ kind: 'single_select', value });
+
+test.each<[string, RuleAction, RuleAction, string]>([
+  ['property', create('client'), create('gone'), 'property'],
+  ['value in a property', create('client'), create('score'), 'property'],
+  ['option', create('stage', stage('won')), create('stage', stage('gone')), 'option'],
+  [
+    'link',
+    create('projects', { kind: 'field', field_id: 'legacy' }),
+    create('projects', { kind: 'field', field_id: 'subtasks' }),
+    'value',
+  ],
+  [
+    'property for a condition',
+    editWhere('client', FieldType.RichText, 'x'),
+    editWhere('gone', FieldType.RichText, 'x'),
+    '',
+  ],
+  [
+    'option for a condition',
+    editWhere('stage', FieldType.SingleSelect, 'won'),
+    editWhere('stage', FieldType.SingleSelect, 'won,gone'),
+    '',
+  ],
+])(
+  'another database without such a %s stops the save, once its properties are read',
+  async (_, valid, outdated, place) => {
+    let answer: (fields: TargetField[]) => void = () => undefined;
+
+    api.fields.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { unmount } = await form({ actions: [rule.actions[0], outdated] });
+
+    choose(label('timezone'), 'Europe/Paris');
+    // Until then only the server can tell.
+    expect(button('save').disabled).toBe(false);
+    await act(async () => answer(clients));
+    const focus = await follow('checkAction 2');
+
+    if (place) expect(focus).toBe(label(place));
+    unmount();
+    await form({ actions: [rule.actions[0], valid] });
+    choose(label('timezone'), 'Europe/Paris');
+    await act(async () => answer(clients));
+    expect(button('save').disabled).toBe(false);
+  }
+);
+
+const define = (name: string, value: PropertyValue): RuleAction => ({ type: 'define_variable', name, value });
+
+test('linked rows are offered for the database that they belong to, and where nobody can tell', async () => {
+  const actions = [
+    define('own', { kind: 'field', field_id: 'subtasks' }),
+    define('alias', { kind: 'variable', name: 'own' }),
+    define('fixed', { kind: 'relation', value: ['e5e8c286-c7c7-4c44-8e15-12f6e4987004'] }),
+    define('unknown', { kind: 'field', field_id: 'legacy' }),
+  ];
+  const editLinked = (database_id: string): RuleAction => ({
+    type: 'edit_row',
+    database_id,
+    row: { type: 'variable', name: 'alias' },
+    properties: [{ field_id: 'client', value: { kind: 'text', value: 'x' } }],
+  });
+  const variables = () => screen.getAllByLabelText<HTMLSelectElement>(text('variableName'))[4];
+  const names = () => Array.from(variables().options, (option) => option.value).filter(Boolean);
+
+  api.fields.mockResolvedValue(clients);
+  const { unmount } = await form({ actions: [...actions, editLinked('tasks')] });
+
+  choose(label('timezone'), 'Europe/Paris');
+  expect(names()).toEqual(['own', 'alias', 'fixed', 'unknown']);
+  expect(button('save').disabled).toBe(false);
+  unmount();
+  await form({ actions: [...actions, editLinked('clients')] });
+  choose(label('timezone'), 'Europe/Paris');
+  expect(names()).toEqual(['fixed', 'unknown']);
+  expect(await follow('checkAction 5')).toBe(variables());
+  choose(variables(), 'fixed');
+  expect(button('save').disabled).toBe(false);
+});
+
+test.each<[PropertyValue, boolean]>([
+  [{ kind: 'field', field_id: 'subtasks' }, true],
+  [{ kind: 'field', field_id: 'legacy' }, true],
+  [{ kind: 'field', field_id: 'customer' }, false],
+  [{ kind: 'variable', name: 'tasks' }, true],
+  [{ kind: 'variable', name: 'clients' }, false],
+])('a relation of this database takes linked rows only from its own database (%j)', async (value, fits) => {
+  await form({
+    actions: [
+      define('tasks', { kind: 'field', field_id: 'subtasks' }),
+      define('clients', { kind: 'field', field_id: 'customer' }),
+      set('blockers', value),
+    ],
+  });
+  choose(label('timezone'), 'Europe/Paris');
+  const offered = screen.getAllByLabelText<HTMLSelectElement>(text('value'))[2];
+
+  expect(Array.from(offered.options, (option) => option.value).filter(Boolean)).toEqual(
+    value.kind === 'field' ? ['subtasks', 'blockers', 'legacy'] : ['tasks']
+  );
+  expect(button('save').disabled).toBe(!fits);
+  if (!fits) expect(await follow('checkAction 3')).toBe(offered);
+});

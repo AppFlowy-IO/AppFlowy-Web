@@ -25,7 +25,7 @@ import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-import { RuleField } from './model';
+import { hasStoredValue, RuleField } from './model';
 import { RuleZone, shownDays, storedDays } from './rule-zone';
 import { Item, Select } from './Select';
 
@@ -149,7 +149,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
   const zone = useContext(RuleZone);
   const [choice, setChoice] = useState('');
   const offered = fields.filter((f) =>
-    source ? schema && createDetachedFilter(f.id, schema, 'candidate') : targetOperators(f.type)
+    source ? schema && hasStoredValue(f) && createDetachedFilter(f.id, schema, 'candidate') : targetOperators(f.type)
   );
   const selected = offered.find((f) => f.id === choice);
   const create = () =>
