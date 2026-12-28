@@ -57,7 +57,7 @@ export function DatabaseActions({ databaseName }: { databaseName?: string }) {
   if (layout === DatabaseViewLayout.Dashboard) {
     return (
       <div className='flex min-w-fit items-center justify-end gap-1' data-testid='database-actions'>
-        {!readOnly && dataSource?.type !== 'history' && <AutomationButton />}
+        <AutomationButton />
         <Suspense fallback={null}>
           <DashboardActions
             activeViewId={activeViewId}
@@ -99,16 +99,12 @@ export function DatabaseActions({ databaseName }: { databaseName?: string }) {
     </Button>
   );
 
-  if (tools.length === 0 && !isDocumentBlock && layout !== DatabaseViewLayout.Form) return null;
-
   return (
     <div
       className={`flex min-w-fit items-center justify-end ${compact ? 'gap-0.5' : 'gap-1.5'}`}
       data-testid='database-actions'
     >
-      {layout !== null && layout !== DatabaseViewLayout.Form && !readOnly && dataSource?.type !== 'history' && (
-        <AutomationButton />
-      )}
+      {layout !== null && layout !== DatabaseViewLayout.Form && <AutomationButton />}
       {has('filter') ? <FiltersButton compact={compact} /> : null}
       {has('sort') ? <SortsButton compact={compact} /> : null}
       {isDocumentBlock && (

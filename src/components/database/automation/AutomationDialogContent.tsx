@@ -71,6 +71,8 @@ export function AutomationDialogContent({ children: [header, body], ...props }: 
         if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault();
         askFirst(event);
       }}
+      // A page window around the database would close with the same key.
+      onKeyDown={(event) => event.key === 'Escape' && event.stopPropagation()}
       onInteractOutside={askFirst}
       onCloseClick={askFirst}
     >

@@ -64,9 +64,9 @@ function AvailableAutomationButton({
     (!scoped && role !== Role.Member && role !== Role.Owner) ||
     !workspaceId ||
     !databaseId ||
-    // A locked page or a phone is read-only, but its rows can still get automations.
-    (!scoped && readOnly) ||
-    (canWrite === false && !open) ||
+    // A locked page or a phone is read-only, but its rows can still get automations. An open form stays: each
+    // change of somebody's permissions makes the page read-only until its own are read again.
+    (!open && ((!scoped && readOnly) || canWrite === false)) ||
     !hasRules
   )
     return null;

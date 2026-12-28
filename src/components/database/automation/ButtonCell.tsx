@@ -144,6 +144,12 @@ function ButtonDialog({ press, close }: { press: Press; close: () => void }) {
   }, [ended, close]);
 
   useEffect(() => {
+    // Back and Forward can lead to another row or view of the same database.
+    window.addEventListener('popstate', close);
+    return () => window.removeEventListener('popstate', close);
+  }, [close]);
+
+  useEffect(() => {
     // After a double click on the Button, the second click must not close or answer the dialog.
     const timer = window.setTimeout(() => setClickable(true), DOUBLE_CLICK_MS);
 

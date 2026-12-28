@@ -186,6 +186,20 @@ describe('DatabaseActions template support', () => {
 
   it.each([
     ['grid', DatabaseViewLayout.Grid],
+    ['calendar', DatabaseViewLayout.Calendar],
+    ['dashboard', DatabaseViewLayout.Dashboard],
+  ])('keeps the automations of a %s, whose form may be open, when the page becomes read-only', (_name, layout) => {
+    mockUseDatabaseViewLayout.mockReturnValue(layout);
+    const { rerender } = render(<DatabaseActions />);
+    const automations = screen.getByRole('button', { name: 'Automations' });
+
+    mockUseReadOnly.mockReturnValue(true);
+    rerender(<DatabaseActions />);
+    expect(screen.getByRole('button', { name: 'Automations' })).toBe(automations);
+  });
+
+  it.each([
+    ['grid', DatabaseViewLayout.Grid],
     ['board', DatabaseViewLayout.Board],
     ['calendar', DatabaseViewLayout.Calendar],
     ['chart', DatabaseViewLayout.Chart],

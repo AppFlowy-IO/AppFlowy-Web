@@ -1,4 +1,5 @@
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { Dialog as PageWindow } from '@mui/material';
+import { act, fireEvent, render, renderHook, type RenderOptions, screen, waitFor, within } from '@testing-library/react';
 import { nanoid } from 'nanoid';
 import { useState } from 'react';
 
@@ -4816,7 +4817,7 @@ test.each([
   expect(!!screen.queryByRole('button', { name: strings.databaseAutomation.title })).toBe(offered);
 });
 
-function openDialog() {
+function openDialog(options?: RenderOptions) {
   jest
     .mocked(useCurrentUserOptional)
     .mockReturnValue({ uuid: 'author', attributionUid: '52' } as ReturnType<typeof useCurrentUserOptional>);
@@ -4833,8 +4834,10 @@ function openDialog() {
       database_automation_triggers: ['row_created', 'scheduled'],
     },
   } as ReturnType<typeof getServerInfoSnapshot>);
-  render(<AutomationButton />);
+  const ui = render(<AutomationButton />, options);
+
   fireEvent.click(screen.getByRole('button', { name: 'Automations' }));
+  return ui;
 }
 
 const question = () => within(screen.getByRole('alertdialog', { name: 'Unsaved changes' }));
@@ -4874,6 +4877,37 @@ test.each(dismissals)('%s asks before it drops a changed automation', async (_, 
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(api.patch).not.toHaveBeenCalled();
+});
+
+test('Escape in a dialog of automations does not close the page window around the database', async () => {
+  const closePage = jest.fn();
+
+  openDialog({ wrapper: ({ children }) => <PageWindow {...{ children }} open onClose={closePage} /> });
+  fireEvent.click(await screen.findByText('New automation'));
+  const name = screen.getByLabelText('Name');
+
+  name.focus();
+  fireEvent.change(name, { target: { value: 'New' } });
+  dismissals[0][1]();
+  expect(question()).toBeTruthy();
+  // In the question, Escape is "Cancel".
+  dismissals[0][1]();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByDisplayValue('New')).toBe(name);
+  expect(closePage).not.toHaveBeenCalled();
+});
+
+test('a draft stays while the page is read-only, and only then the button leaves', async () => {
+  const ui = openDialog();
+
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New' } });
+  mockContext = { readOnly: true, canWrite: false };
+  ui.rerender(<AutomationButton />);
+  expect(screen.getByDisplayValue('New')).toBeTruthy();
+  dismissals[1][1]();
+  fireEvent.click(question().getByText('Discard'));
+  expect(screen.queryByRole('button', { name: 'Automations' })).toBeNull();
 });
 
 test('only a draft that would be lost needs an answer', async () => {

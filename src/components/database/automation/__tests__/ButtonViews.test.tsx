@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInstance } from 'i18next';
 import { Profiler, type ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -20,6 +20,7 @@ import DatabaseViews from '@/components/database/DatabaseViews';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { RowPeekSurface } from '@/components/database/row-peek/RowPeekSurface';
 import { AFConfigContext } from '@/components/main/app.hooks';
+import { Log } from '@/utils/log';
 import { configuredServerUrl, updateServerInfo } from '@/utils/server-info';
 
 jest.mock('lodash-es', () => jest.requireActual('lodash'));
@@ -305,6 +306,42 @@ test('the keyboard goes back to the Button when its dialog closes', async () => 
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   await waitFor(() => expect(document.activeElement).toBe(pressed));
   expect(dialog()).toBeNull();
+});
+
+test('Back closes the dialog of a Button, which belongs to the row or view that is left', async () => {
+  render(<Page {...createDatabase()}>{cell}</Page>);
+  await run();
+  act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+  expect(dialog()).toBeNull();
+});
+
+test('the list of all events of a day stays open behind the dialog of a Button', async () => {
+  const database = createDatabase(DatabaseViewLayout.Calendar);
+  const rows = Array.from({ length: 8 }, (_, i) => 'row' + i);
+
+  for (const id of rows) {
+    Object.assign(database.rowMap, {
+      [id]: createRowDoc(id, 'tasks', {
+        title: createCell(FieldType.RichText, 'Event ' + id),
+        due: createCell(FieldType.DateTime, String(now.getTime() / 1000)),
+      }),
+    });
+  }
+
+  listRows(database.databaseDoc, ['launch', ...rows]);
+  jest.spyOn(Log, 'debug').mockImplementation(() => undefined);
+  render(<Page {...database}>{view}</Page>);
+  fireEvent.click(await screen.findByText(/\+ more/));
+  const list = await screen.findByRole('dialog');
+
+  fireEvent.click(within(list).getByText('Event row7'));
+  const pressed = await button();
+
+  await run(pressed);
+  tapBeside();
+  expect(dialog()).toBeNull();
+  expect(pressed.isConnected).toBe(true);
+  expect(list.isConnected).toBe(true);
 });
 
 test('the dialog of a Button in an opened row has the keyboard, and a tap beside it leaves the row open', async () => {

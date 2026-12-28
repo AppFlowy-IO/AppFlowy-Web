@@ -59,6 +59,8 @@ export function MoreLinkContent({
           ></PopoverTrigger>
           <PopoverContent
             className='bg-surface-layer-04'
+            // The dialog of a Button takes the focus. The list stays open behind it.
+            onFocusOutside={(event) => event.preventDefault()}
             side='top'
             sideOffset={-50}
             align='center'
