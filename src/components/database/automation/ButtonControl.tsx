@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
 import { usePropertiesSelector } from '@/application/database-yjs';
+import { connectionName } from '@/application/integrations/types';
 import {
   ButtonBinding,
   ButtonConnector,
@@ -47,7 +48,7 @@ async function destinations(workspace: string, binding: ButtonBinding, signal: A
 
   for (const c of connections) {
     if (c.status === 'active' && (c.provider === 'gmail' || c.provider === 'slack'))
-      (items[c.provider] ??= []).push({ id: c.id, name: c.account_identifier || c.id });
+      (items[c.provider] ??= []).push({ id: c.id, name: connectionName(c) || c.id });
   }
 
   if (endpoints) items.webhook = endpoints;

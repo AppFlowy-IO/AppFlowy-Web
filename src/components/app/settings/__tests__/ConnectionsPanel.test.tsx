@@ -21,13 +21,20 @@ jest.mock('@/application/services/domains/integration', () => ({
   getConnectionEmail: jest.fn(),
 }));
 
-const mockTranslate = (key: string, params?: Record<string, string>) => {
+const mockTranslate = (
+  key: string,
+  { interpolation, ...params }: Record<string, string> & { interpolation?: { escapeValue: boolean } } = {}
+) => {
   let text =
     (key
       .split('.')
       .reduce<unknown>((value, part) => (value as Record<string, unknown>)?.[part], translations) as string) || key;
 
-  for (const [name, value] of Object.entries(params || {})) text = text.replace(`{{${name}}}`, value);
+  // i18next escapes values unless a call opts out.
+  const shown = (value: string) =>
+    interpolation?.escapeValue === false ? value : String(value).replace(/[&<>"'/]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+  for (const [name, value] of Object.entries(params)) text = text.replace(`{{${name}}}`, shown(value));
   return text;
 };
 
@@ -157,14 +164,25 @@ describe('Connections settings', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it.each(['gmail', 'slack'])('disconnects a saved automation %s account', async (provider) => {
-    api.listConnections.mockResolvedValue([{ ...drive, provider, id: 'grant' }]);
+  it.each([
+    ['gmail', 'ann@example.com', { account_name: 'Ann' }, 'ann@example.com'],
+    ['slack', 'T024BE7LD', { account_name: "Ann's R&D", team_name: "Ann's R&D" }, "Ann's R&D"],
+  ])('disconnects a saved automation %s account', async (provider, account_identifier, metadata, name) => {
+    api.listConnections.mockResolvedValue([{ ...drive, provider, id: 'grant', account_identifier, metadata }]);
     render(<ConnectionsPanel workspaceId='workspace' />);
     const row = await screen.findByTestId('connection-grant');
 
-    openMenu(within(row).getByRole('button'));
+    expect(within(row).getByText(name)).toBeTruthy();
+    openMenu(within(row).getByRole('button', { name: `Manage connection for ${name}` }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }));
-    fireEvent.click(await screen.findByTestId('confirm-disconnect-connection'));
+    const question = within(await screen.findByTestId('disconnect-connection-dialog'));
+
+    expect(question.getByText(`Disconnect "${name}"?`)).toBeTruthy();
+    expect(
+      question.getByText('Automations that use this account stop sending until another account is chosen in them.')
+    ).toBeTruthy();
+    expect(question.queryByText(translations.settings.connections.disconnectDescription)).toBeNull();
+    fireEvent.click(question.getByTestId('confirm-disconnect-connection'));
     await waitFor(() => expect(screen.queryByTestId('connection-grant')).toBeNull());
     expect(api.disconnectConnection).toHaveBeenCalledWith('grant', expect.any(AbortSignal));
     expect(api.getConnectionEmail).not.toHaveBeenCalled();
@@ -180,7 +198,8 @@ describe('Connections settings', () => {
       (await screen.findByRole('menuitem', { name: 'Connect another account' })).getAttribute('aria-disabled')
     ).toBe('true');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect account' }));
-    fireEvent.click(await screen.findByTestId('confirm-disconnect-connection'));
+    expect(await screen.findByText(translations.settings.connections.disconnectDescription)).toBeTruthy();
+    fireEvent.click(screen.getByTestId('confirm-disconnect-connection'));
     await waitFor(() => expect(screen.queryByTestId('connection-drive-1')).toBeNull());
     expect(api.disconnectConnection).toHaveBeenCalledWith('drive-1', expect.any(AbortSignal));
   });

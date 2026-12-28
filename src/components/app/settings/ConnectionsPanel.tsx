@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import {
+  connectionName,
   IntegrationConnection,
   IntegrationProvider,
   integrationProviders,
@@ -17,6 +18,7 @@ import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import { CalendarNotifications } from '@/components/app/settings/connections/CalendarNotifications';
 import { useConnections } from '@/components/app/settings/connections/useConnections';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
@@ -210,8 +212,12 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
 
       <ConfirmModal
         open={Boolean(disconnectTarget)}
-        title={t('settings.connections.disconnectTitle', { account: disconnectTarget?.email })}
-        description={t('settings.connections.disconnectDescription')}
+        title={t('settings.connections.disconnectTitle', { account: disconnectTarget?.email, ...RAW_INTERPOLATION })}
+        description={t(
+          disconnectTarget && isAutomationProvider(disconnectTarget.connection.provider)
+            ? 'databaseAutomation.disconnectAutomations'
+            : 'settings.connections.disconnectDescription'
+        )}
         confirmText={t('settings.connections.disconnect')}
         loading={disconnecting}
         dialogTestId='disconnect-connection-dialog'
@@ -289,7 +295,7 @@ function ConnectionRow({
   const email = hasEmailResult ? emailResult.email : undefined;
   const account =
     email ||
-    connection.account_identifier ||
+    connectionName(connection) ||
     (isIntegrationProvider(provider) ? t(`settings.connections.${providers[provider].name}`) : automationName);
 
   return (
@@ -316,7 +322,7 @@ function ConnectionRow({
               variant='ghost'
               size='icon'
               disabled={disabled}
-              aria-label={t('settings.connections.manageAccount', { account })}
+              aria-label={t('settings.connections.manageAccount', { account, ...RAW_INTERPOLATION })}
             >
               <MoreIcon className='h-5 w-5' />
             </Button>

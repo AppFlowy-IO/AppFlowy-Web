@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType } from '@/application/database-yjs';
+import { connectionName } from '@/application/integrations/types';
 import { PropertyValue, RuleAction, recipientText } from '@/application/services/js-services/http/automation-api';
 import { listConnections, queryIntegration } from '@/application/services/js-services/http/integration-api';
 import { isQueryableDatabaseView } from '@/application/view-utils';
@@ -638,7 +639,7 @@ export function WorkflowFields({
       if (['slack', 'connected_email', 'addressed_email', 'member_addressed_email'].includes(action.type))
         return (await listConnections(workspace, ac.signal))
           .filter((c) => c.provider === (action.type === 'slack' ? 'slack' : 'gmail') && c.status === 'active')
-          .map((c) => ({ id: c.id, name: c.account_identifier || c.id }));
+          .map((c) => ({ id: c.id, name: connectionName(c) || c.id }));
       if (action.type === 'email') await fetchUsers();
       return [];
     }

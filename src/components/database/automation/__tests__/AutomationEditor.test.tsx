@@ -2378,6 +2378,43 @@ test.each(['gmail', 'slack'] as const)(
     );
   }
 );
+test.each(['Button', 'step'])('a %s offers Slack teams by name and Gmail accounts by address', async (place) => {
+  jest.mocked(listConnections).mockResolvedValue(
+    [
+      { id: 'a', provider: 'slack', account_identifier: 'T024BE7LD', metadata: { team_name: 'Acme' } },
+      { id: 'b', provider: 'slack', account_identifier: 'T0G9PQBBK', metadata: { team_name: 'Club' } },
+      { id: 'c', provider: 'gmail', account_identifier: 'ann@work.test', metadata: { account_name: 'Ann' } },
+      { id: 'd', provider: 'gmail', account_identifier: 'ann@home.test', metadata: { account_name: 'Ann' } },
+    ].map((account) => ({ ...account, status: 'active', connected_at: '2026-11-19' }))
+  );
+  const offers = (label: string, names: string[]) =>
+    waitFor(() => {
+      const options = within(screen.getByLabelText(label)).getAllByRole<HTMLOptionElement>('option');
+
+      expect(options.filter((option) => option.value).map((option) => option.textContent)).toEqual(names);
+    });
+
+  if (place === 'Button') {
+    api.resolveButton.mockResolvedValue({
+      automation_id: 'shared',
+      revision: 1,
+      enabled: true,
+      connectors: ['slack', 'gmail'].map((kind, action_index) => ({ action_index, kind })),
+    });
+    render(<ButtonControl workspace='w' database='d' row='row' field='send' caps={extended} />);
+    await screen.findByText('Run now');
+    await offers('Step 1 · slack account', ['Acme', 'Club']);
+    await offers('Step 2 · gmail account', ['ann@work.test', 'ann@home.test']);
+    return;
+  }
+
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'slack' } });
+  await offers(strings.databaseAutomation.connection, ['Acme', 'Club']);
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'connected_email' } });
+  await offers(strings.databaseAutomation.gmail, ['ann@work.test', 'ann@home.test']);
+});
 test('a row editor can create the first override without changing the shared definition or schema', async () => {
   api.list.mockResolvedValue({ items: [] });
   api.resolveButton.mockRejectedValue({ code: -2 });

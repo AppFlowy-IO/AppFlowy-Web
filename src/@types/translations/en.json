@@ -132,6 +132,7 @@
     "addRelation": "Add row",
     "removeRelation": "Remove row",
     "connectSlack": "Connect Slack",
+    "disconnectAutomations": "Automations that use this account stop sending until another account is chosen in them.",
     "signingSecret": "Signing secret (shown once)",
     "dismissSecret": "Hide secret",
     "newEndpoint": "Register endpoint",
