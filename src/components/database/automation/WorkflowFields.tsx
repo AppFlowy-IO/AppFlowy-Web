@@ -258,7 +258,7 @@ export function SourceValue({
       ) : value.kind === 'date_time' ? (
         <DateTimeField value={value} change={change} />
       ) : value.kind === 'checkbox' ? (
-        <label>
+        <label className='flex items-center gap-2'>
           <input
             type='checkbox'
             checked={value.value === true}
