@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { nanoid } from 'nanoid';
 import { useState } from 'react';
 
 import strings from '@/@types/translations/en.json';
@@ -115,10 +116,28 @@ jest.mock('@/application/database-yjs', () => ({
       { id: 'title', name: 'Task title', type: 0 },
     ],
   }),
-  useSelectFieldOptions: () => [{ id: 'done', name: 'Done' }],
+  useSelectFieldOptions: (id: string) =>
+    id === 'priority' ? [{ id: 'high', name: 'High' }] : [{ id: 'done', name: 'Done' }],
   useDatabaseView: () => ({ get: () => ({ toJSON: () => mockFilters }) }),
 }));
 jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateButtonTypeOption: jest.fn() }));
+// The chip of a filter needs a whole database. This one gives its change to the same store as the menu of the real one.
+jest.mock('@/components/database/components/filters/Filter', () => {
+  const { useDetachedFilterStore } = jest.requireActual('@/application/database-yjs/dispatch/detached-filters');
+
+  return {
+    FilterChip: ({ filter }: { filter: { id: string; fieldId: string } }) => {
+      const store = useDetachedFilterStore();
+      const change = () => store.updateFilter({ filterId: filter.id, fieldId: filter.fieldId, content: 'done' });
+
+      return (
+        <button type='button' onClick={change}>
+          Choose Done
+        </button>
+      );
+    },
+  };
+});
 jest.mock('@/application/database-yjs/row-orders-store', () => ({ usePublishedRowOrders: jest.fn() }));
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => {
   const fetchUsers = jest.fn();
@@ -210,6 +229,7 @@ test('hides unsupported capabilities and protects future definitions; all suppor
   expect(ruleCapabilities({ enable_database_automations: true } as ServerInfo).enabled).toBe(false);
   expect(canEditRule({ ...rule, actions: [{ type: 'new_action' }] }, caps)).toBe(false);
   expect(canEditRule({ ...rule, trigger: Object.assign({}, rule.trigger, { future: true }) }, caps)).toBe(false);
+  expect(canEditRule({ ...rule, actions: [Object.assign({}, rule.actions[0], { future: true })] }, caps)).toBe(false);
   expect(ruleChanges(rule, { ...rule, name: 'Renamed' })).toEqual({ name: 'Renamed' });
   expect(valueKinds(FieldType.DateTime)).toEqual(['event_time', 'date_time']);
   expect(
@@ -219,6 +239,47 @@ test('hides unsupported capabilities and protects future definitions; all suppor
   ).toEqual(['text', 'number', 'checkbox', 'single_select', 'multi_select']);
   expect(validRule({ ...rule, trigger: { type: 'status_set_to' } })).toBe(false);
 });
+
+test.each([
+  ['enable_database_automations', ['enabled']],
+  ['button_interactions_v1', ['buttonInteractions']],
+  ['row_scoped_v1', ['button', 'rowScoped']],
+  ['selected_properties_v1', ['webhook_properties']],
+  ['endpoint_receipts_v1', ['webhookReceipts']],
+  ['headers_v1', ['webhookHeaders']],
+  ['workspace_policy_v1', ['workspaceWebhookPolicy']],
+  ['rich_action_text_v1', ['richActionText']],
+  ['formula_related_inputs_v1', ['relatedFormulaInputs']],
+  ['formula_expression_v1', ['formulaExpression']],
+  ['property_edited_v1', ['propertyEdited']],
+  ['custom_recurrence_v1', ['customRecurrence']],
+])('a server without %s takes away only %j', (feature, lost) => {
+  const info = {
+    enable_database_automations: true,
+    database_automation_triggers: ['row_created', 'button'],
+    database_automation_actions: ['notify', 'webhook_properties'],
+    database_automation_scope_features: ['button_interactions_v1', 'row_scoped_v1'],
+    database_automation_webhook_features: [
+      'selected_properties_v1',
+      'endpoint_receipts_v1',
+      'headers_v1',
+      'workspace_policy_v1',
+    ],
+    database_automation_value_features: ['rich_action_text_v1', 'formula_related_inputs_v1', 'formula_expression_v1'],
+    database_automation_trigger_features: ['property_edited_v1'],
+    database_automation_schedule_features: ['custom_recurrence_v1'],
+  };
+  const offered = (server: unknown) => {
+    const { triggers, actions, ...switches } = ruleCapabilities(server as ServerInfo);
+
+    return [...triggers, ...actions, ...Object.entries(switches).flatMap(([name, on]) => (on ? [name] : []))];
+  };
+
+  const rest = offered(JSON.parse(JSON.stringify(info).replace(`"${feature}"`, '"other"')));
+
+  expect(offered(info).filter((part) => !rest.includes(part))).toEqual(lost);
+});
+
 test('refreshes a pending row rule with the same row authorization scope', async () => {
   api.list.mockResolvedValueOnce({ items: [{ ...rule, status: 'setting_up' }] });
   render(<RuleManager workspace='w' database='d' caps={caps} rowScope='row' />);
@@ -268,6 +329,9 @@ test('conflicts retain unsaved edits until explicit reload and preserve unknown 
   expect(screen.getByLabelText('Name').value).toBe('My draft');
   fireEvent.click(screen.getByText('Reload saved version'));
   await screen.findByDisplayValue('Other author');
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Our draft' } });
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('w', 'd', 'rule', 6, { name: 'Our draft' }));
 });
 test('pages run history under a POSIX locale using its cursor and deletes with the current revision after confirmation', async () => {
   const localize = Date.prototype.toLocaleString;
@@ -324,6 +388,38 @@ test('run history gives the reason of a run in words, also when a newer server s
   ]);
 });
 
+test('a list that cannot be read is not shown as an empty one and can be read again', async () => {
+  const text = strings.databaseAutomation;
+
+  api.list.mockRejectedValueOnce(new Error('network'));
+  manager();
+  expect((await screen.findByRole('alert')).textContent).toContain(text.loadError);
+  expect(screen.queryByText(text.empty)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: text.retry }));
+  await screen.findByText('Existing');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('an automation that cannot be opened says so', async () => {
+  api.get.mockRejectedValue(new Error('network'));
+  manager();
+  fireEvent.click(await screen.findByText('Existing'));
+  expect((await screen.findByRole('alert')).textContent).toContain(strings.databaseAutomation.loadError);
+});
+
+test('a history that cannot be read is not shown as an empty one and can be read again', async () => {
+  const text = strings.databaseAutomation;
+
+  api.runs.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ items: [] });
+  manager();
+  await chooseRuleOption(text.history);
+  expect((await screen.findByRole('alert')).textContent).toBe(text.loadError);
+  expect(screen.queryByText(text.noRuns)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: text.retry }));
+  await screen.findByText(text.noRuns);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 const extended = {
   rowScoped: false,
   buttonInteractions: false,
@@ -338,15 +434,32 @@ const extended = {
 };
 const fullManager = () => render(<RuleManager workspace='w' database='d' viewerUid='52' caps={extended} />);
 
+test.each([
+  ['a database', undefined, extended, true],
+  ['a row', 'row', extended, false],
+  ['a database without calendars', undefined, caps, false],
+])(
+  'the run history of %s asks for the runs that have no row only if there can be any',
+  async (_, scope, can, included) => {
+    api.runs.mockResolvedValue({ items: [] });
+    render(<RuleManager workspace='w' database='d' rowScope={scope} caps={can} />);
+    await chooseRuleOption(strings.databaseAutomation.history);
+    await screen.findByText(strings.databaseAutomation.noRuns);
+    expect(api.runs.mock.calls.map((call) => call.slice(5))).toEqual([[included, scope]]);
+  }
+);
+
 test.each([true, false])('workspace webhook policy filters both action choices when disabled=%s', async (disabled) => {
   api.workspaceWebhookPolicy.mockResolvedValue({ disable_automation_webhooks: disabled });
   render(<RuleManager workspace='w' database='d' caps={{ ...extended, workspaceWebhookPolicy: true }} />);
   fireEvent.click(await screen.findByText('New automation'));
-  const choices = Array.from(screen.getByLabelText('Action').options, (item) => item.value);
+  await waitFor(() => {
+    const choices = Array.from(screen.getByLabelText('Action').options, (item) => item.value);
 
-  expect(choices.includes('notify')).toBe(true);
-  expect(choices.includes('webhook')).toBe(!disabled);
-  expect(choices.includes('webhook_properties')).toBe(!disabled);
+    expect(choices.includes('notify')).toBe(true);
+    expect(choices.includes('webhook')).toBe(!disabled);
+    expect(choices.includes('webhook_properties')).toBe(!disabled);
+  });
   expect(api.workspaceWebhookPolicy).toHaveBeenCalledTimes(1);
 });
 
@@ -391,6 +504,62 @@ test('a failed workspace settings read keeps internal actions available', async 
   expect(choices).not.toContain('webhook_properties');
 });
 const row = 'e5e8c286-c7c7-4c44-8e15-12f6e4987004';
+const webhookAction = { type: 'webhook', endpoint_id: 'owned', message: 'Ready' };
+
+test.each([false, true])(
+  'the list can copy and turn on an automation with a webhook unless the workspace forbids webhooks (%s)',
+  async (forbidden) => {
+    api.workspaceWebhookPolicy.mockResolvedValue({ disable_automation_webhooks: forbidden });
+    api.list.mockResolvedValue({ items: [{ ...rule, enabled: false, actions: [webhookAction] }] });
+    render(<RuleManager workspace='w' database='d' caps={{ ...extended, workspaceWebhookPolicy: true }} />);
+    const toggle = await screen.findByRole('switch');
+
+    await act(async () => {
+      await api.workspaceWebhookPolicy.mock.results[0].value;
+    });
+    expect(toggle.disabled).toBe(forbidden);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Options for Existing' }), { key: 'Enter' });
+    await screen.findByRole('menuitem', { name: strings.databaseAutomation.history });
+    expect(!!screen.queryByRole('menuitem', { name: strings.databaseAutomation.duplicate })).toBe(!forbidden);
+  }
+);
+
+test.each([undefined, { ...rule, enabled: false, actions: [webhookAction] }])(
+  'an automation with a webhook cannot be created or turned on in the form once the workspace forbids webhooks (%#)',
+  async (base) => {
+    const text = strings.databaseAutomation;
+
+    api.webhooks.mockResolvedValue({ items: [{ id: 'owned', name: 'Inventory', disabled: false }] });
+    const form = (allowed: boolean) => (
+      <RuleForm
+        workspace='w'
+        database='d'
+        id='rule'
+        base={base}
+        activate
+        fields={[]}
+        caps={extended}
+        workspaceWebhooksAllowed={allowed}
+        copyFilters={() => []}
+        back={jest.fn()}
+        saved={jest.fn()}
+      />
+    );
+    const { rerender } = render(form(true));
+
+    if (!base) {
+      fireEvent.change(screen.getByLabelText(text.action), { target: { value: 'webhook' } });
+      await screen.findByRole('option', { name: 'Inventory' });
+      fireEvent.change(screen.getByLabelText(text.endpoint), { target: { value: 'owned' } });
+      fireEvent.change(screen.getByLabelText(/message$/i), { target: { value: 'Ready' } });
+    }
+
+    await screen.findByRole('option', { name: 'Inventory' });
+    expect(screen.getByText(text.save).disabled).toBe(false);
+    rerender(form(false));
+    expect(screen.getByText(text.save).disabled).toBe(true);
+  }
+);
 
 test('only owners can invoke manual rules and manage database calendars, but row editors can schedule', async () => {
   const mine = { ...rule, trigger: { type: 'manual' }, owner_uid: '52' };
@@ -984,6 +1153,44 @@ test('duplicate retries the disabled scheduled copy under the same ID and never 
   ]);
   expect(api.putSchedule.mock.calls[1]).toEqual(api.putSchedule.mock.calls[0]);
 });
+
+test('no copy is made when the automation changed before its schedule was read', async () => {
+  const original = { ...rule, trigger: { type: 'scheduled' } };
+
+  api.list.mockResolvedValue({ items: [original] });
+  api.get.mockResolvedValue(original);
+  api.getSchedule.mockResolvedValue({
+    revision: 6,
+    frequency: 'weekly',
+    starts_on: '2026-11-18',
+    local_time: '09:00:00',
+    timezone: 'UTC',
+    next_due_at: '2026-11-25T09:00:00Z',
+  });
+  fullManager();
+  await chooseRuleOption(strings.databaseAutomation.duplicate);
+  await screen.findByRole('alert');
+  expect(api.create).not.toHaveBeenCalled();
+});
+
+test('a new automation starts in the time zone of the browser', async () => {
+  const text = strings.databaseAutomation;
+
+  api.create.mockResolvedValue(rule);
+  manager();
+  const create = await screen.findByText(text.create);
+  const Format = Intl.DateTimeFormat;
+  const browser = jest
+    .spyOn(Intl, 'DateTimeFormat')
+    .mockImplementation((locale, options) => new Format(locale, { timeZone: 'Asia/Tokyo', ...options }));
+
+  fireEvent.click(create);
+  browser.mockRestore();
+  fireEvent.click(screen.getByText(text.save));
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  expect(api.create.mock.calls[0][3].timezone).toBe('Asia/Tokyo');
+});
+
 test('the first calendar can be saved after the API returns record not found', async () => {
   const scheduled = { ...rule, actions: [{ type: 'notify', user_ids: [row] }], trigger: { type: 'scheduled' } };
 
@@ -1126,7 +1333,7 @@ test('webhook property actions store selected IDs and write-only headers stay wi
       undefined
     )
   );
-  expect(screen.queryByDisplayValue('private-fixture')).toBeNull();
+  await waitFor(() => expect(screen.queryByDisplayValue('private-fixture')).toBeNull());
   const property = screen.getByLabelText('Webhook properties');
 
   property.options[0].selected = true;
@@ -1200,6 +1407,49 @@ test('authoring a grouped property edit keeps the stable field ID, type, operato
         triggers: [{ type: 'property_edited', field_id: 'labels', ty: 4, condition: 2, content: 'done' }],
       },
     })
+  );
+});
+
+test.each([
+  ['option', (field_id: string, option_id: string) => ({ type: 'status_set_to', field_id, option_id })],
+  [
+    'value',
+    (field_id: string, content: string) => ({
+      type: 'row_events',
+      match: 'any' as const,
+      triggers: [{ type: 'property_edited', field_id, ty: FieldType.SingleSelect, condition: 0, content }],
+    }),
+  ],
+] as const)('a trigger forgets the %s that was chosen for another property', async (label, trigger) => {
+  const text = strings.databaseAutomation;
+  const saved = { ...rule, trigger: trigger('state', 'done') };
+
+  api.patch.mockResolvedValue(saved);
+  render(
+    <RuleForm
+      workspace='w'
+      database='d'
+      id='rule'
+      base={saved}
+      fields={[
+        { id: 'state', name: 'Status', type: FieldType.SingleSelect },
+        { id: 'priority', name: 'Priority', type: FieldType.SingleSelect },
+      ]}
+      caps={{ ...extended, propertyEdited: true }}
+      copyFilters={() => []}
+      back={jest.fn()}
+      saved={jest.fn()}
+    />
+  );
+  fireEvent.change(screen.getByLabelText(text.property), { target: { value: 'priority' } });
+  expect(screen.getByText(text.save).disabled).toBe(true);
+  const choices = screen.getByLabelText(text[label]);
+
+  within(choices).getByText('High').selected = true;
+  fireEvent.change(choices);
+  fireEvent.click(screen.getByText(text.save));
+  await waitFor(() =>
+    expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { trigger: trigger('priority', 'high') })
   );
 });
 
@@ -1889,6 +2139,7 @@ test('the Gmail action stores a selected sender and templated or literal externa
       status: 'active',
       account_identifier: 'Slack account',
     },
+    { id: 'old', provider: 'gmail', connected_at: '2026-01-01', status: 'revoked', account_identifier: 'Old Gmail' },
   ]);
   api.create.mockResolvedValue(rule);
   fullManager();
@@ -1896,6 +2147,7 @@ test('the Gmail action stores a selected sender and templated or literal externa
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Customer update' } });
   fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'connected_email' } });
   await within(screen.getByLabelText('Gmail account')).findByText('Work Gmail');
+  expect(within(screen.getByLabelText('Gmail account')).queryByText('Old Gmail')).toBeNull();
   expect(within(screen.getByLabelText('Gmail account')).queryByText('Slack account')).toBeNull();
   fireEvent.change(screen.getByLabelText('Gmail account'), { target: { value: 'mail' } });
   fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'reviewer@example.test' } });
@@ -3313,7 +3565,9 @@ test('field refresh at the second page preserves the next destination offset', a
   await waitFor(() => expect(result.current.err).toBe(true));
   await act(async () => result.current.retry());
   await act(async () => result.current.loadMore());
-  expect(result.current.dbs.map((d) => Number(d.database_id))).toEqual(Array.from({ length: 150 }, (_, i) => i));
+  await waitFor(() =>
+    expect(result.current.dbs.map((d) => Number(d.database_id))).toEqual(Array.from({ length: 150 }, (_, i) => i))
+  );
 });
 
 test('grouped events use the server limits and canonical watched properties', () => {
@@ -3422,7 +3676,7 @@ test.each(['reorder', 'remove'])('a pending webhook targets only its original st
     operation === 'reorder' ? ['notify', 'webhook'] : ['notify']
   );
   if (operation === 'reorder') {
-    expect(screen.getByLabelText('Webhook endpoint').value).toBe('new');
+    await waitFor(() => expect(screen.getByLabelText('Webhook endpoint').value).toBe('new'));
     expect(screen.getByDisplayValue('current draft')).toBeTruthy();
   }
 });
@@ -3552,6 +3806,27 @@ test('a capability outage suspends the open draft and restores the edited form',
   await waitFor(() => expect(api.create.mock.calls[0][3].name).toBe('Keep this draft'));
 });
 
+test.each([
+  ['are offered to a member', Role.Member, true, true],
+  ['are not offered to a guest', Role.Guest, true, false],
+  ['are not offered while the server has them turned off', Role.Member, false, false],
+])('the automations in the toolbar of a database %s', (_, role, enabled, offered) => {
+  jest.mocked(useCurrentUserOptional).mockReturnValue({ uuid: 'author' } as ReturnType<typeof useCurrentUserOptional>);
+  jest
+    .mocked(useUserWorkspaceInfoOptional)
+    .mockReturnValue({ workspaces: [{ id: 'w', role }] } as ReturnType<typeof useUserWorkspaceInfoOptional>);
+  jest.mocked(getServerInfoSnapshot).mockReturnValue({
+    status: 'available',
+    info: {
+      enable_database_automations: enabled,
+      database_automation_actions: ['notify'],
+      database_automation_triggers: ['row_created'],
+    },
+  } as ReturnType<typeof getServerInfoSnapshot>);
+  render(<AutomationButton />);
+  expect(!!screen.queryByRole('button', { name: strings.databaseAutomation.title })).toBe(offered);
+});
+
 test('a draft that only the browser holds has no automations', () => {
   jest.mocked(useCurrentUserOptional).mockReturnValue({ uuid: 'author' } as ReturnType<typeof useCurrentUserOptional>);
   jest
@@ -3635,6 +3910,7 @@ test('legacy endpoint failures refresh the catalog before another registration o
   await screen.findByText(strings.databaseAutomation.checkEndpointAfterError);
   expect(api.createWebhook.mock.calls[0][4]).toBeUndefined();
   expect(screen.queryByText('Confirm')).toBeNull();
+  await screen.findByRole('option', { name: 'Registered' });
   fireEvent.change(screen.getByLabelText('Webhook endpoint'), { target: { value: 'legacy' } });
   fireEvent.click(screen.getByText('Rotate signing secret'));
   fireEvent.click(screen.getByText('Confirm'));
@@ -3935,7 +4211,8 @@ test.each(['register', 'rotate'])(
     choose('support');
     api.webhooks.mockResolvedValue({ items: [other, issued] });
     await act(async () => complete(receipt));
-    expect(screen.getByLabelText('Webhook endpoint').value).toBe('support');
+    await waitFor(() => expect(api.webhooks).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByLabelText('Webhook endpoint').value).toBe('support'));
     expect(screen.queryByDisplayValue('sales-only-key')).toBeNull();
     choose('sales');
     expect(screen.getByDisplayValue('sales-only-key')).toBeTruthy();
@@ -4252,7 +4529,8 @@ test('the immediate rule switch waits for persistence, and reloading after a con
   expect(toggle.matches(':disabled')).toBe(true);
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { enabled: false });
-  fireEvent.click(await screen.findByText('Reload saved version'));
+  expect((await screen.findByRole('alert')).textContent).toContain(strings.databaseAutomation.conflict);
+  fireEvent.click(screen.getByText('Reload saved version'));
   await waitFor(() => expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false'));
 });
 
@@ -4271,7 +4549,11 @@ test('the list switch requests consent for enabling an edit that affects every r
   };
 
   api.list.mockResolvedValue({ items: [inactive] });
-  api.get.mockResolvedValue(inactive);
+  api.get.mockResolvedValueOnce(inactive).mockResolvedValue({ ...inactive, revision: 6 });
+  api.patch.mockRejectedValueOnce({
+    code: 1008,
+    diagnosticMessage: 'Invalid request:automation_revision_conflict:rule:6',
+  });
   api.databases.mockResolvedValue({
     databases: [{ database_id: 'tasks', views: [{ view_id: 'inbox', name: 'Task inbox' }] }],
     has_more: false,
@@ -4286,6 +4568,18 @@ test('the list switch requests consent for enabling an edit that affects every r
   fireEvent.click(confirm);
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { enabled: true }));
+
+  // The version of another member needs a confirmation of its own.
+  fireEvent.click(await screen.findByText('Reload saved version'));
+  await waitFor(() => expect(screen.getByLabelText('Enabled').checked).toBe(false));
+  fireEvent.click(screen.getByLabelText('Enabled'));
+  const again = await screen.findByLabelText(/edit every row.*Action 1 · Task inbox · Review note/);
+
+  expect(again.checked).toBe(false);
+  expect(screen.getByText('Save').disabled).toBe(true);
+  fireEvent.click(again);
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('w', 'd', 'rule', 6, { enabled: true }));
 });
 
 test('history loads permitted titles once per page, retaining status when later lookups fail', async () => {
@@ -4465,6 +4759,39 @@ test.each([
   await waitFor(() => expect(api.patch).toHaveBeenCalled());
   expect(JSON.stringify(api.patch.mock.calls[0][4])).toBe(JSON.stringify({ conditions: plain }));
 });
+
+test.each([strings.databaseAutomation.create, 'Existing'])(
+  'conditions are saved as they were copied from the view, added and edited (%s)',
+  async (name) => {
+    const text = strings.databaseAutomation;
+    const urgent = { id: 'urgent', field_id: 'labels', ty: 4, filter_type: 2, condition: 2, content: 'urgent' };
+    const schema = { get: (id: string) => (id === 'state' ? new Map([['ty', FieldType.SingleSelect]]) : undefined) };
+
+    mockFilters = [{ id: 'group', filter_type: 0, children: [urgent] }];
+    jest.mocked(useDatabaseFields).mockReturnValue(schema as unknown as ReturnType<typeof useDatabaseFields>);
+    jest.mocked(getServerInfoSnapshot).mockReturnValue({ status: 'loading' });
+    jest.mocked(nanoid).mockReturnValue('added');
+    api.create.mockResolvedValue(rule);
+    api.patch.mockResolvedValue(rule);
+    manager();
+    fireEvent.click(await screen.findByText(name));
+    fireEvent.click(await screen.findByText(text.conditions));
+    fireEvent.click(screen.getByText(text.useFilters));
+    fireEvent.change(screen.getByLabelText(text.group), { target: { value: '1' } });
+    // The group of the view has a list of its own. The last one belongs to the automation.
+    fireEvent.change(screen.getAllByLabelText(text.conditionField)[1], { target: { value: 'state' } });
+    fireEvent.click(screen.getAllByText(text.addCondition)[1]);
+    fireEvent.click(screen.getByText('Choose Done'));
+    fireEvent.click(screen.getByText(text.save));
+    const save = name === 'Existing' ? api.patch : api.create;
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect((save.mock.calls[0][name === 'Existing' ? 4 : 3] as DatabaseRule).conditions).toEqual([
+      { id: 'group', filter_type: 1, children: [urgent] },
+      { id: 'added', field_id: 'state', ty: 3, filter_type: 2, condition: 0, content: 'done' },
+    ]);
+  }
+);
 
 test('names keep their characters in the texts of the editor and in a copy', async () => {
   const name = 'R&D <plan>';

@@ -1,9 +1,9 @@
 import { parseRuleList, ruleApi, RuleDefinition } from '../automation-api';
-import { getAxios } from '../core';
+import { executeAPIRequest, getAxios } from '../core';
 
 jest.mock('../core', () => ({
   getAxios: jest.fn(),
-  executeAPIRequest: (f: () => Promise<unknown>) => f(),
+  executeAPIRequest: jest.fn((f: () => Promise<unknown>) => f()),
   executeAPIVoidRequest: (f: () => Promise<unknown>) => f(),
 }));
 
@@ -47,6 +47,12 @@ it('addresses row setup, resolution and invocation by escaped path segments and 
     params: { before: 53, limit: 25 },
     signal,
   });
+  await ruleApi.runs(workspace, database, 'rule', 53, signal, true);
+  expect(http.get).toHaveBeenLastCalledWith('/api/workspace/w%2Fx/database/d%20b/automation/rule/runs', {
+    timeout: 30_000,
+    params: { before: 53, limit: 25, include_database_runs: true },
+    signal,
+  });
   await ruleApi.getSchedule(workspace, database, 'rule', signal, row);
   expect(http.get).toHaveBeenLastCalledWith(rules + '/rule/schedule', { timeout: 30_000, signal });
   const calendar = {
@@ -88,9 +94,12 @@ it('addresses row setup, resolution and invocation by escaped path segments and 
     },
     { timeout: 30_000 }
   );
+  // Both answers hold the signing secret, which is shown once and must not reach the log.
+  expect(executeAPIRequest).toHaveBeenLastCalledWith(expect.any(Function), { suppressResponseDataLogging: true });
   await ruleApi.rotateWebhook(workspace, 'endpoint', 4);
   expect(http.post).toHaveBeenLastCalledWith('/api/workspace/w%2Fx/automation-webhooks/endpoint/rotate', undefined, {
     timeout: 30_000,
     params: { expected_version: 4 },
   });
+  expect(executeAPIRequest).toHaveBeenLastCalledWith(expect.any(Function), { suppressResponseDataLogging: true });
 });

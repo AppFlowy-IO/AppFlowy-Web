@@ -17,8 +17,10 @@ jest.mock('@/application/database-yjs', () => ({
   useDatabaseView: () => ({ get: () => ({ toJSON: () => [{ id: 'f', filter_type: 2n, ty: 3n, condition: 0n }] }) }),
   usePropertiesSelector: () => ({ properties: [] }),
 }));
+let mockCaps = { enabled: true, rowScoped: true };
+
 jest.mock('../useAutomationCapabilities', () => ({
-  useEditorCapabilities: () => ({ caps: { enabled: true, rowScoped: true }, waiting: false }),
+  useEditorCapabilities: () => ({ caps: mockCaps, waiting: false }),
 }));
 jest.mock('@/application/services/js-services/http/automation-api', () => ({ ruleApi: { get: jest.fn() } }));
 jest.mock('../AutomationEditor', () => ({
@@ -58,7 +60,10 @@ function dialog(query: string) {
   );
 }
 
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockCaps = { enabled: true, rowScoped: true };
+});
 
 it('loads the current row-scoped definition and preserves other query parameters on close', async () => {
   (ruleApi.get as jest.Mock).mockResolvedValue({ name: 'Current rule' });
@@ -83,6 +88,16 @@ it('shows a denied or missing rule without opening a blank editor', async () => 
 it('does not fetch a rule for another database or an invalid row scope', () => {
   expect(failureRuleSearch({ database_id: database, automation_id: rule, scope_row_id: 'bad' })).toBeUndefined();
   dialog('automationDatabase=' + row + '&automationId=' + rule);
+  expect(ruleApi.get).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each([
+  [{ enabled: false, rowScoped: true }, undefined],
+  [{ enabled: true, rowScoped: false }, row],
+])('opens nothing when the server does not offer the automation (%j)', (caps, scope) => {
+  mockCaps = caps;
+  dialog(String(failureRuleSearch({ database_id: database, automation_id: rule, scope_row_id: scope })));
   expect(ruleApi.get).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog')).toBeNull();
 });

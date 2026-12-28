@@ -151,6 +151,43 @@ it.each([
   );
 });
 
+it.each(['scheduled', 'manual'])(
+  'a %s automation that somebody changed meanwhile is reloaded and then sent with its new revision',
+  async (type) => {
+    const current = { ...rule, trigger: { type } };
+    const calendar: ScheduleState = {
+      revision: 9,
+      frequency: 'daily',
+      local_time: '09:00:00',
+      starts_on: '2027-03-01',
+      timezone: 'UTC',
+      next_due_at: '2027-03-01T09:00:00Z',
+    };
+    const send = type === 'scheduled' ? api.putSchedule : api.run;
+    const button = strings.databaseAutomation[type === 'scheduled' ? 'save' : 'run'];
+
+    api.get.mockResolvedValue(current);
+    api.getSchedule.mockResolvedValue(calendar);
+    mentions.mockResolvedValue(results());
+    send.mockRejectedValueOnce({
+      code: 1008,
+      diagnosticMessage: 'Invalid request:automation_revision_conflict:annual:10',
+    });
+    render(<InvocationFields {...props} rule={current} fixedRow={first} />);
+    await waitFor(() => expect(screen.getByText<HTMLButtonElement>(button).disabled).toBe(false));
+    fireEvent.click(screen.getByText(button));
+    expect((await screen.findByRole('alert')).textContent).toContain(strings.databaseAutomation.conflict);
+    expect(screen.getByText<HTMLButtonElement>(button).disabled).toBe(true);
+
+    api.get.mockResolvedValue({ ...current, revision: 10 });
+    api.getSchedule.mockResolvedValue({ ...calendar, revision: 10 });
+    fireEvent.click(screen.getByText(strings.databaseAutomation.reload));
+    await waitFor(() => expect(screen.getByText<HTMLButtonElement>(button).disabled).toBe(false));
+    fireEvent.click(screen.getByText(button));
+    await waitFor(() => expect(send.mock.calls.map((call) => call[3])).toEqual([9, 10]));
+  }
+);
+
 const item = (row_id: string, title: string, database_id = 'reports') => ({
   title,
   mention: { type: MentionTargetKind.DatabaseRow, database_id, row_id },
