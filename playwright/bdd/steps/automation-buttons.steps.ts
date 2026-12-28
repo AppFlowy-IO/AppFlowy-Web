@@ -208,7 +208,7 @@ When('I retry the same click after the first run finishes', async ({ page }) => 
   await expect.poll(() => history(rule), settled).toMatchObject([{ id: clicks[0].request_id, status: 'succeeded' }]);
   await scene(page, id, 'The server finished but its reply was lost. Retry the original request.');
   await submit(page, retry);
-  await expect(page.getByText('Run queued.')).toBeVisible();
+  await expect(page.getByText('Automation completed.')).toBeVisible();
   expect(clicks).toEqual([clicks[0], clicks[0]]);
 });
 
@@ -216,8 +216,8 @@ async function outcome(page: Page) {
   const { history, row, rows, rule, id, clicks, details, before } = board(page);
 
   if (!paired && ![28, 31, 66, 67].includes(id)) {
-    await expect(page.getByText('Run queued.')).toBeVisible();
-    if (![29, 39].includes(id)) await scene(page, id, 'The request is queued. Return to the grid to check the result.');
+    await expect(page.getByText('Automation completed.')).toBeVisible(settled);
+    if (![29, 39].includes(id)) await scene(page, id, 'The automation completed. Check the result in the grid.');
     await page.keyboard.press('Escape');
   }
 

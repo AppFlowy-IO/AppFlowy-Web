@@ -1,4 +1,6 @@
+import { ERROR_CODE } from '@/application/constants';
 import { isRuleConflict, type ButtonInvocation } from '@/application/services/js-services/http/automation-api';
+import { isAPIErrorCode } from '@/utils/errors';
 
 type Outcome = 'queued' | 'conflict' | 'connection' | 'retry';
 
@@ -64,7 +66,8 @@ export function submitButton(
             return 'connection';
           }
 
-          if (isRuleConflict(error)) {
+          // Cloud looks for the run before the rule, so its own "not found" proves that nothing ran.
+          if (isRuleConflict(error) || isAPIErrorCode(error, ERROR_CODE.RECORD_NOT_FOUND)) {
             releaseButtonSubmission(cell, submission);
             return 'conflict';
           }

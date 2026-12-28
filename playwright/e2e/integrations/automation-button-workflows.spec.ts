@@ -23,6 +23,7 @@ async function grid(page: Page, url: string, binding: ButtonBinding) {
     const ok = (data: unknown) => route.fulfill({ json: { code: 0, data } });
 
     if (path === row + '/button/review') return ok(binding);
+    if (path.startsWith(row + '/button/review/run/')) return ok({ status: 'succeeded' });
     if (request.method() === 'GET' && path === row + '/automation') return ok({ items: [] });
     if (path.endsWith('/mentionable-person')) return ok({ persons: [] });
     return route.fallback();
@@ -132,7 +133,7 @@ test('a revoked connection refreshes choices and allows a new confirmed run with
   expect(submitted).toHaveLength(1);
   await account.selectOption('new');
   await run.click();
-  await expect(dialog.getByRole('status')).toHaveText('Run queued.');
+  await expect(dialog.getByRole('status')).toHaveText('Automation completed.');
   expect(submitted).toHaveLength(2);
   expect(submitted[1].request_id).not.toBe(submitted[0].request_id);
   expect(submitted.map((v) => v.connections[0].connection_id)).toEqual(['old', 'new']);

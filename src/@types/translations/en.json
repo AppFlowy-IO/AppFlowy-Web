@@ -1,6 +1,6 @@
 {
   "databaseAutomation": {
-    "buttonNoWebhooks": "No active webhook endpoints. Register an endpoint in the automation editor or ask a workspace admin for help.",
+    "buttonNoWebhooks": "No active webhook endpoints. Register an endpoint in the automation editor.",
     "buttonConnectionUnavailable": "This connection is no longer available. Choose another account or endpoint.",
     "noAvailableMembers": "No workspace members available.",
     "rowReference": "Row {{row}}",
@@ -99,7 +99,7 @@
     "openKind": {"url": "Web address", "page": "Workspace page", "created_row": "Row created by a step"},
     "pageId": "Page link or ID",
     "createdStep": "Create row step",
-    "checkRun": "Check run status",
+    "statusUnknown": "The status of this run could not be read.",
     "checkAgain": "Check again",
     "runSucceeded": "Automation completed.",
     "runStopped": "The automation did not complete.",

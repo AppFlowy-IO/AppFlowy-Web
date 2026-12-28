@@ -13,17 +13,18 @@ type Props = {
   row: string;
   field: string;
   requestId: string;
+  hasOpenTarget: boolean;
   onNavigated?: () => void;
 };
 
-export function ButtonResult({ workspace, database, row, field, requestId, onNavigated }: Props) {
+export function ButtonResult({ workspace, database, row, field, requestId, hasOpenTarget, onNavigated }: Props) {
   const { t } = useTranslation();
   const context = useDatabaseContextOptional();
   const navigation = useRef(context);
 
   navigation.current = context;
   const [check, setCheck] = useState(0);
-  const [state, setState] = useState<'waiting' | 'retry' | 'finished' | 'failed' | 'unavailable'>('waiting');
+  const [state, setState] = useState<'waiting' | 'slow' | 'unknown' | 'finished' | 'failed' | 'unavailable'>('waiting');
   const [link, setLink] = useState<string>();
 
   useEffect(() => {
@@ -79,7 +80,7 @@ export function ButtonResult({ workspace, database, row, field, requestId, onNav
           const target = readButtonResultTarget(result.target);
 
           if (!target) {
-            setState('unavailable');
+            setState(hasOpenTarget ? 'unavailable' : 'finished');
             return;
           }
 
@@ -94,15 +95,15 @@ export function ButtonResult({ workspace, database, row, field, requestId, onNav
         }
 
         if (result.status !== 'queued' && result.status !== 'running') {
-          setState(['failed', 'skipped', 'cancelled'].includes(result.status) ? 'failed' : 'unavailable');
+          setState(['failed', 'skipped', 'cancelled'].includes(result.status) ? 'failed' : 'unknown');
           return;
         }
 
         attempts++;
-        if (attempts === 6) setState('retry');
+        if (attempts === 6) setState('slow');
         else timer = setTimeout(() => void poll(), Math.min(8000, 1000 * 2 ** (attempts - 1)));
       } catch {
-        if (!signal.aborted) setState('retry');
+        if (!signal.aborted) setState('unknown');
       }
     }
 
@@ -113,25 +114,30 @@ export function ButtonResult({ workspace, database, row, field, requestId, onNav
       controller.abort();
       clearTimeout(timer);
     };
-  }, [workspace, database, row, field, requestId, check, onNavigated]);
+  }, [workspace, database, row, field, requestId, hasOpenTarget, check, onNavigated]);
   const messages = {
     waiting: 'buttonQueued',
-    retry: 'checkRun',
+    slow: 'buttonQueued',
+    unknown: 'statusUnknown',
     finished: 'runSucceeded',
     failed: 'runStopped',
-    unavailable: 'targetUnavailable',
+    unavailable: 'runSucceeded',
   } as const;
-  const message = messages[state];
 
   return (
     <div className='flex flex-col gap-2'>
-      <p role='status'>{t(`databaseAutomation.${message}`)}</p>
+      <div role='status'>
+        <p>{t(`databaseAutomation.${messages[state]}`)}</p>
+        {state === 'unavailable' && <p>{t('databaseAutomation.targetUnavailable')}</p>}
+      </div>
       {link && (
         <a href={link} target='_blank' rel='noopener noreferrer' className='underline'>
           {t('databaseAutomation.openLink')}
         </a>
       )}
-      {state === 'retry' && <Button onClick={() => setCheck((n) => n + 1)}>{t('databaseAutomation.checkAgain')}</Button>}
+      {(state === 'slow' || state === 'unknown') && (
+        <Button onClick={() => setCheck((n) => n + 1)}>{t('databaseAutomation.checkAgain')}</Button>
+      )}
     </div>
   );
 }

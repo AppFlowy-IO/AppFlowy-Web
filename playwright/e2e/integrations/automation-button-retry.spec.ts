@@ -36,6 +36,7 @@ async function openGrid(page: Page, url: string, rule: ButtonBinding, interrupt:
       return ok(body.request_id);
     }
 
+    if (endpoint.startsWith(path + '/button/review/run/')) return ok({ status: 'queued' });
     if (endpoint === path + '/button/review') return ok(rule);
     if (endpoint === path + '/automation') return ok({ items: [] });
     if (endpoint === '/api/integrations/connections')

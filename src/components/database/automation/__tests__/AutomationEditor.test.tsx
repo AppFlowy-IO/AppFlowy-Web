@@ -200,6 +200,7 @@ beforeEach(() => {
   mockContext = {};
   api.list.mockResolvedValue({ items: [rule] });
   api.get.mockResolvedValue(rule);
+  api.buttonResult.mockResolvedValue({ status: 'queued' });
 });
 const manager = () => render(<RuleManager workspace='w' database='d' caps={caps} />);
 
@@ -2509,7 +2510,15 @@ test('a completed created row uses the granted destination view and an unmounted
 
   api.buttonResult.mockResolvedValue({ status: 'succeeded', target });
   const onNavigated = jest.fn();
-  const props = { workspace: 'w', database: 'd', row: 'one', field: 'send', requestId: 'key', onNavigated };
+  const props = {
+    workspace: 'w',
+    database: 'd',
+    row: 'one',
+    field: 'send',
+    requestId: 'key',
+    hasOpenTarget: true,
+    onNavigated,
+  };
   const ui = render(<ButtonResult {...props} />);
 
   await waitFor(() => expect(navigateToRow).toHaveBeenCalledWith(row, view));
@@ -2559,8 +2568,9 @@ test.each(['denied view', 'mismatched database', 'legacy view without a database
       status: 'succeeded',
       target: { type: 'row', view_id: view, database_id: db, row_id: row },
     });
-    render(<ButtonResult workspace='w' database='d' row='one' field='send' requestId='request' />);
+    render(<ButtonResult workspace='w' database='d' row='one' field='send' requestId='request' hasOpenTarget />);
     await screen.findByText('The destination is unavailable.');
+    expect(screen.getByText('Automation completed.')).toBeTruthy();
     expect(navigateToRow).not.toHaveBeenCalled();
     expect(screen.queryByText('Check again')).toBeNull();
     expect(api.buttonResult).toHaveBeenCalledTimes(1);
@@ -2571,14 +2581,74 @@ test.each(['failed', 'skipped', 'cancelled', 'unknown'])(
   'terminal or unknown result %s cannot open a supplied target',
   async (status) => {
     api.buttonResult.mockResolvedValue({ status, target: { type: 'url', url: 'https://example.com' } });
-    render(<ButtonResult workspace='w' database='d' row='one' field='send' requestId='key' />);
+    render(<ButtonResult workspace='w' database='d' row='one' field='send' requestId='key' hasOpenTarget />);
     await screen.findByText(
-      status === 'unknown' ? 'The destination is unavailable.' : 'The automation did not complete.'
+      status === 'unknown' ? 'The status of this run could not be read.' : 'The automation did not complete.'
     );
     expect(screen.queryByRole('link')).toBeNull();
     expect(api.buttonResult).toHaveBeenCalledTimes(1);
   }
 );
+
+test.each([
+  ['succeeded', 'Automation completed.'],
+  ['failed', 'The automation did not complete.'],
+  ['skipped', 'The automation did not complete.'],
+])('a click on a Button that opens nothing tells the person that the run %s', async (status, sentence) => {
+  api.resolveButton.mockResolvedValue({ automation_id: 'bound', revision: 7, enabled: true, connectors: [] });
+  api.invokeButton.mockResolvedValue('accepted');
+  api.buttonResult.mockResolvedValue({ status });
+  render(
+    <ButtonControl workspace='w' database='d' row='one' field='send' caps={{ ...extended, buttonInteractions: true }} />
+  );
+  fireEvent.click(await screen.findByText('Run now'));
+  await screen.findByText(sentence);
+  expect(screen.getByRole('status').textContent).toBe(sentence);
+  expect(api.buttonResult).toHaveBeenCalledTimes(1);
+  expect(api.buttonResult).toHaveBeenCalledWith(
+    'w',
+    'd',
+    'one',
+    'send',
+    api.invokeButton.mock.calls[0][4].request_id,
+    expect.any(AbortSignal)
+  );
+});
+
+test('a status that cannot be read is named and can be checked again', async () => {
+  api.buttonResult.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ status: 'succeeded' });
+  render(<ButtonResult workspace='w' database='d' row='one' field='send' requestId='key' hasOpenTarget={false} />);
+  await screen.findByText('The status of this run could not be read.');
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  await screen.findByText('Automation completed.');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(api.buttonResult.mock.calls[1]).toEqual(api.buttonResult.mock.calls[0]);
+});
+
+test('only Cloud itself can tell a click that its automation was deleted', async () => {
+  const deleted = { code: -2, httpStatus: 200, sourceDomain: 'appflowy.server', message: 'Record not found' };
+  const missingAddress = { code: 404, httpStatus: 404, sourceDomain: 'http', message: 'Request failed' };
+
+  api.resolveButton
+    .mockResolvedValueOnce({
+      automation_id: 'bound',
+      revision: 4,
+      enabled: true,
+      connectors: [],
+      confirmation: 'Send the report?',
+    })
+    .mockRejectedValue(deleted);
+  api.invokeButton.mockRejectedValueOnce(missingAddress).mockRejectedValue(deleted);
+  render(
+    <ButtonControl workspace='w' database='d' row='one' field='send' caps={{ ...extended, buttonInteractions: true }} />
+  );
+  await screen.findByText('Send the report?');
+  fireEvent.click(screen.getByText('Run now'));
+  fireEvent.click(await screen.findByText('Retry'));
+  fireEvent.click(await screen.findByText('Reload saved version'));
+  await screen.findByText('This button has no automation.');
+  expect(api.invokeButton).toHaveBeenCalledTimes(2);
+});
 
 test.each(['default', 'override', 'unbound'])('a Button preserves its created-row destination when editing a %s rule', async (scope) => {
   const selected = {
@@ -2721,7 +2791,7 @@ test('a pending Button only reads six times until the member checks the same rec
   jest.useFakeTimers();
   try {
     api.buttonResult.mockResolvedValue({ status: 'running', target: { type: 'url', url: 'https://example.org/' } });
-    render(<ButtonResult workspace='w' database='d' row='one' field='send' requestId='receipt' />);
+    render(<ButtonResult workspace='w' database='d' row='one' field='send' requestId='receipt' hasOpenTarget />);
     await act(async () => undefined);
     for (const delay of [1000, 2000, 4000, 8000, 8000])
       await act(async () => {
@@ -2732,6 +2802,7 @@ test('a pending Button only reads six times until the member checks the same rec
       jest.advanceTimersByTime(120_000);
     });
     expect(api.buttonResult).toHaveBeenCalledTimes(6);
+    expect(screen.getByRole('status').textContent).toBe('Run queued.');
     api.buttonResult.mockResolvedValue({ status: 'succeeded', target: { type: 'url', url: 'https://example.org/' } });
     fireEvent.click(screen.getByText('Check again'));
     await act(async () => undefined);
@@ -3963,10 +4034,6 @@ test('a pending Button follows its row and account across grid remounts and resu
         })
     )
     .mockResolvedValue('ok');
-  api.buttonResult.mockResolvedValue({
-    status: 'succeeded',
-    target: { type: 'url', url: 'https://example.org/report' },
-  });
 
   function click(rowId: string, uuid: string) {
     jest.mocked(useCurrentUserOptional).mockReturnValue({ uuid } as ReturnType<typeof useCurrentUserOptional>);
@@ -3992,6 +4059,10 @@ test('a pending Button follows its row and account across grid remounts and resu
     other.unmount();
   }
 
+  api.buttonResult.mockResolvedValue({
+    status: 'succeeded',
+    target: { type: 'url', url: 'https://example.org/report' },
+  });
   click('original', 'member');
   await screen.findByText('Submitting run…');
   expect(api.invokeButton).toHaveBeenCalledTimes(3);

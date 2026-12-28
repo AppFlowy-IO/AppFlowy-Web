@@ -250,8 +250,12 @@ export function ButtonControl({
           <Button onClick={() => setReload((n) => n + 1)}>{t('databaseAutomation.reload')}</Button>
         </p>
       ) : done ? (
-        caps.buttonInteractions && done.hasOpenTarget ? (
-          <ButtonResult {...{ workspace, database, row, field, onNavigated }} requestId={done.request.request_id} />
+        caps.buttonInteractions ? (
+          <ButtonResult
+            {...{ workspace, database, row, field, onNavigated }}
+            requestId={done.request.request_id}
+            hasOpenTarget={done.hasOpenTarget}
+          />
         ) : (
           <p role='status'>{t('databaseAutomation.buttonQueued')}</p>
         )

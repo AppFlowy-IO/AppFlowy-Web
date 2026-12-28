@@ -207,7 +207,9 @@ test('two rapid activations of a plain Button submit once and reopening the cell
       await route.fulfill({
         json: { code: 0, data: { automation_id: 'direct-rule', revision: 1, enabled: true, connectors: [] } },
       });
-    } else if (url.pathname.endsWith('/automation')) await route.fulfill({ json: { code: 0, data: { items: [] } } });
+    } else if (url.pathname.includes('/button/review/run/'))
+      await route.fulfill({ json: { code: 0, data: { status: 'queued' } } });
+    else if (url.pathname.endsWith('/automation')) await route.fulfill({ json: { code: 0, data: { items: [] } } });
     else await route.abort();
   });
   await page.goto(new URL('/__fixtures__/automation-button?interactions', integrationsURL).href, {
