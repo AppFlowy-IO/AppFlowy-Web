@@ -62,13 +62,16 @@ const listPrimaryCellStyle: CSSProperties = {
 function ListPropertyCell({ field, leading, rowId }: { field: Column; leading?: boolean; rowId: string }) {
   const cell = useCellSelector({ fieldId: field.fieldId, rowId });
   const minWidth = leading ? getListLeadingFieldMinWidth(field.fieldType) : undefined;
-  const interactive = field.fieldType === FieldType.Checkbox;
+  const isButton = field.fieldType === FieldType.Button;
+  const interactive = isButton || field.fieldType === FieldType.Checkbox;
 
   return (
     <div
       className={cn(
         'list-property-cell flex h-5 min-w-0 items-center overflow-hidden text-xs leading-[18px] text-text-primary',
         interactive ? 'pointer-events-auto' : 'pointer-events-none',
+        // A Button fits the 20px line of the row.
+        isButton && '[&_button]:h-5 [&_button]:py-0 [&_button]:text-xs',
         // Desktop pads every trailing cell 12px on the left, the first one included.
         !leading && 'shrink-0 pl-3'
       )}

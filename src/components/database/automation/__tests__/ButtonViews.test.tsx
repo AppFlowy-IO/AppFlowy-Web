@@ -10,7 +10,7 @@ import en from '@/@types/translations/en.json';
 import { databaseDoc, listRows, VIEW_ID, viewIn } from '@/application/database-yjs/__tests__/database-documents';
 import { createCell, createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
 import type { DatabaseContextState } from '@/application/database-yjs/context';
-import { FieldType } from '@/application/database-yjs/database.type';
+import { FieldType, TimelineLayout } from '@/application/database-yjs/database.type';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import { ruleApi } from '@/application/services/js-services/http/automation-api';
 import { DatabaseViewLayout, type User, YjsDatabaseKey } from '@/application/types';
@@ -23,32 +23,6 @@ import { AFConfigContext } from '@/components/main/app.hooks';
 import { configuredServerUrl, updateServerInfo } from '@/utils/server-info';
 
 jest.mock('lodash-es', () => jest.requireActual('lodash'));
-// jsdom measures nothing. This draws every row and column of the real grid.
-jest.mock('@/components/database/components/grid/grid-table/useGridVirtualizer', () => ({
-  PADDING_INLINE: 24,
-  useGridVirtualizer: ({ data, columns }: { data: unknown[]; columns: unknown[] }) => {
-    const { useMemo, useRef } = jest.requireActual<typeof import('react')>('react');
-    const make = (items: unknown[], size: number) => ({
-      getVirtualItems: () =>
-        items.map((_, index) => ({ index, key: index, start: index * size, end: (index + 1) * size, size })),
-      getTotalSize: () => items.length * size,
-      measure: () => undefined,
-      measureElement: () => undefined,
-      resizeItem: () => undefined,
-      scrollToIndex: () => undefined,
-      scrollElement: null,
-      options: { scrollMargin: 0 },
-    });
-
-    return {
-      parentRef: useRef(null),
-      virtualizer: useMemo(() => make(data, 40), [data]),
-      columnVirtualizer: useMemo(() => make(columns, 180), [columns]),
-      scrollMarginTop: 0,
-      isReady: true,
-    };
-  },
-}));
 // Jest takes the ES modules of Preact, which the calendar cannot use here.
 jest.mock('preact', () => jest.requireActual(require.resolve('preact').replace('preact.module.js', 'preact.js')));
 jest.mock('preact/hooks', () =>
@@ -57,6 +31,9 @@ jest.mock('preact/hooks', () =>
 jest.mock('preact/compat', () =>
   jest.requireActual(require.resolve('preact/compat').replace('compat.module.js', 'compat.js'))
 );
+
+// Real views: give a loaded CI runner room.
+jest.setTimeout(30_000);
 
 const texts = en.databaseAutomation;
 const i18n = createInstance();
@@ -85,6 +62,10 @@ beforeEach(() => {
   focusMoves = 0;
   jest.useFakeTimers({ advanceTimers: true, now });
   jest.restoreAllMocks();
+  // jsdom measures nothing. With a size, the views draw their rows and columns.
+  jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1000);
+  jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(1000);
+  jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
   updateServerInfo(configuredServerUrl(), {
     status: 'available',
     info: {
@@ -124,7 +105,13 @@ function createDatabase(layout = DatabaseViewLayout.Grid, id = 'tasks') {
       name: 'Tasks',
       layout,
       field_settings: Object.fromEntries(Object.keys(fields).map((id) => [id, { visibility: 0, width: 180 }])),
-      layout_settings: { [DatabaseViewLayout.Calendar]: { field_id: 'due' } },
+      layout_settings: {
+        [DatabaseViewLayout.Calendar]: { field_id: 'due' },
+        [DatabaseViewLayout.Timeline]: { field_id: 'due', layout_ty: TimelineLayout.Week, table_field_ids: ['send'] },
+      },
+      groups: [
+        { id: 'group', field_id: 'done', ty: FieldType.Checkbox, groups: [{ id: 'Yes' }, { id: 'No' }], content: '' },
+      ],
     },
     fields,
   });
@@ -177,12 +164,14 @@ function Page({
 }
 
 const view = (
-  <DatabaseViews
-    activeViewId={VIEW_ID}
-    databasePageId={VIEW_ID}
-    visibleViewIds={[VIEW_ID]}
-    onChangeView={() => undefined}
-  />
+  <div className='appflowy-scroll-container'>
+    <DatabaseViews
+      activeViewId={VIEW_ID}
+      databasePageId={VIEW_ID}
+      visibleViewIds={[VIEW_ID]}
+      onChangeView={() => undefined}
+    />
+  </div>
 );
 const cell = <Cell rowId='launch' fieldId='send' wrap={false} />;
 
@@ -190,8 +179,8 @@ const button = () => screen.findByRole('button', { name: 'Approve' });
 const dialog = () => screen.queryByRole('dialog', { name: 'Approve' });
 const backdrop = () => document.querySelector<HTMLElement>('[data-slot=dialog-overlay]')!;
 
-async function run() {
-  fireEvent.click(await button());
+async function run(pressed?: HTMLElement) {
+  fireEvent.click(pressed ?? (await button()));
   await screen.findByText(texts.buttonQueued);
 }
 
@@ -203,11 +192,15 @@ function tapBeside() {
 }
 
 test.each([
-  ['grid', DatabaseViewLayout.Grid],
-  ['gallery', DatabaseViewLayout.Gallery],
-  ['feed', DatabaseViewLayout.Feed],
-  ['calendar', DatabaseViewLayout.Calendar],
-])('a press or tap beside the dialog of a Button in the %s closes only the dialog', async (_place, layout) => {
+  ['grid', DatabaseViewLayout.Grid, 1],
+  ['list', DatabaseViewLayout.List, 1],
+  ['gallery', DatabaseViewLayout.Gallery, 1],
+  ['feed', DatabaseViewLayout.Feed, 1],
+  ['board', DatabaseViewLayout.Board, 1],
+  ['calendar', DatabaseViewLayout.Calendar, 1],
+  // One in the bar and one in the table.
+  ['timeline', DatabaseViewLayout.Timeline, 2],
+])('a Button in the %s runs, and a press or tap beside its dialog closes only that', async (_place, layout, count) => {
   const navigateToRow = jest.fn();
 
   render(
@@ -216,15 +209,23 @@ test.each([
     </Page>
   );
   if (layout === DatabaseViewLayout.Calendar) fireEvent.click(await screen.findByText('Launch'));
-  await run();
-  fireEvent.pointerDown(backdrop(), { pointerType: 'mouse' });
-  expect(dialog()).toBeNull();
-  await run();
-  tapBeside();
-  expect(dialog()).toBeNull();
-  expect(await button()).toBeTruthy();
+  const buttons = await screen.findAllByRole('button', { name: 'Approve' });
+
+  expect(buttons).toHaveLength(count);
+  for (const pressed of buttons) {
+    // jsdom does not know that a cell without pointer events gives the press to its row.
+    expect(pressed.closest('.list-property-cell.pointer-events-none')).toBeNull();
+    await run(pressed);
+    fireEvent.pointerDown(backdrop(), { pointerType: 'mouse' });
+    expect(dialog()).toBeNull();
+    await run(pressed);
+    tapBeside();
+    expect(dialog()).toBeNull();
+    expect(pressed.isConnected).toBe(true);
+  }
+
+  expect(ruleApi.invokeButton).toHaveBeenCalledTimes(2 * count);
   expect(navigateToRow).not.toHaveBeenCalled();
-  expect(ruleApi.invokeButton).toHaveBeenCalledTimes(2);
 });
 
 test('a Button shows the result of its run although the row has left the view', async () => {

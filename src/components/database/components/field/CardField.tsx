@@ -106,6 +106,15 @@ export function CardField({
         return <Cell style={style} readOnly rowId={rowId} fieldId={fieldId} wrap />;
       }
 
+      // A Button never has a stored value.
+      if (Number(type) === FieldType.Button) {
+        return (
+          <div style={style}>
+            <Cell readOnly rowId={rowId} fieldId={fieldId} wrap />
+          </div>
+        );
+      }
+
       if (!cell || !cell.data) {
         return null;
       }
