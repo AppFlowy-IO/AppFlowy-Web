@@ -115,15 +115,19 @@ export function ButtonDefaults({
     : [];
   const edited = [draftLabel, draftId, draftConfirmation, draftTarget].some((value) => value !== undefined);
   const canOpenCreated = steps.length > 0 || target?.type === 'created_row';
+  // Guests never get the list. Without it, a saved destination that nobody changed counts as valid.
+  const uncheckedTarget = !rules && draftTarget === undefined;
   const validTarget =
     !target ||
-    (!!readButtonOpenTarget(target) && (target.type !== 'created_row' || steps.includes(target.action_index)));
+    (!!readButtonOpenTarget(target) &&
+      (target.type !== 'created_row' || uncheckedTarget || steps.includes(target.action_index)));
 
   if (!available) return null;
   const textError = (value: string, max: number) =>
     validButtonText(value, max) ? undefined : t('databaseAutomation.invalidButtonText', { max });
   const labelError = textError(label, 128);
   const confirmationError = textError(confirmation, 256);
+  const unlisted = rules ? 'buttonMissingRule' : failed ? 'loadError' : 'loading';
 
   return (
     <div
@@ -136,20 +140,20 @@ export function ButtonDefaults({
         error={labelError}
         onChange={(e) => setLabel(e.target.value === savedLabel ? undefined : e.target.value)}
       />
-      <Select
-        label={t('databaseAutomation.buttonDefault')}
-        value={id}
-        options={[
-          ...(id && !selectedRule
-            ? [{ id, name: t(rules ? 'databaseAutomation.buttonMissingRule' : 'databaseAutomation.loading') }]
-            : []),
-          ...(rules || []).map((r) => ({ id: r.id, name: r.name })),
-        ]}
-        change={([v]) => {
-          setId((v || '') === savedId ? undefined : v || '');
-          if (target?.type === 'created_row') setTarget(null);
-        }}
-      />
+      <fieldset className='min-w-0' disabled={!rules}>
+        <Select
+          label={t('databaseAutomation.buttonDefault')}
+          value={id}
+          options={[
+            ...(id && !selectedRule ? [{ id, name: t(`databaseAutomation.${unlisted}`) }] : []),
+            ...(rules || []).map((r) => ({ id: r.id, name: r.name })),
+          ]}
+          change={([v]) => {
+            setId((v || '') === savedId ? undefined : v || '');
+            if (target?.type === 'created_row') setTarget(null);
+          }}
+        />
+      </fieldset>
       {onRequestEditor && user && workspace && database && rules && (
         <>
           <p className='text-xs text-text-secondary'>{t('databaseAutomation.buttonDefaultHint')}</p>
@@ -251,7 +255,9 @@ export function ButtonDefaults({
                     change={(action_index) => setTarget({ ...target, action_index })}
                   />
                 ) : (
-                  <p className='text-xs text-text-error'>{t('databaseAutomation.targetUnavailable')}</p>
+                  !uncheckedTarget && (
+                    <p className='text-xs text-text-error'>{t('databaseAutomation.targetUnavailable')}</p>
+                  )
                 ))}
             </>
           )}
@@ -264,7 +270,9 @@ export function ButtonDefaults({
       )}
       <Button
         className='automation-focus'
-        disabled={!rules || !!labelError || (caps.buttonInteractions && (!!confirmationError || !validTarget))}
+        disabled={
+          (!rules && !failed) || !!labelError || (caps.buttonInteractions && (!!confirmationError || !validTarget))
+        }
         onClick={() => {
           const updates = {
             ...(draftLabel !== undefined && { label: draftLabel.trim() }),

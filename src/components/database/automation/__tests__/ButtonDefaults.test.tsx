@@ -125,6 +125,31 @@ it('clears a stale created-row target when replacing a missing default and keeps
   expect(mockUpdate).toHaveBeenCalledWith({ automation_id: target.ruleId, open_target: null });
 });
 
+it('saves the other settings and keeps the chosen automation and row when the server refuses the list', async () => {
+  mockOptions.set('automation_id', rule.id);
+  mockOptions.set('open_target', previousTarget);
+  api.list.mockRejectedValueOnce({ code: 1012 }).mockResolvedValue({ items: [] });
+  render(<ButtonDefaults fieldId='review' />);
+  const automation = screen.getByLabelText('databaseAutomation.buttonDefault');
+  const save = screen.getByText('databaseAutomation.save');
+
+  expect(within(automation).getByText('databaseAutomation.loading')).toBeTruthy();
+  expect(save.matches(':disabled')).toBe(true);
+  await within(automation).findByText('databaseAutomation.loadError');
+  expect(automation.matches(':disabled')).toBe(true);
+  expect(screen.getByLabelText('databaseAutomation.afterSuccess').value).toBe('created_row');
+  expect(screen.queryByText('databaseAutomation.targetUnavailable')).toBeNull();
+  fireEvent.change(screen.getByLabelText('databaseAutomation.buttonLabel'), { target: { value: 'Archive' } });
+  fireEvent.click(save);
+  expect(mockUpdate.mock.calls).toEqual([[{ label: 'Archive' }]]);
+
+  // The list says that the automation is gone, so its row can no longer be opened.
+  fireEvent.click(screen.getByText('databaseAutomation.retry'));
+  await screen.findByText('databaseAutomation.targetUnavailable');
+  expect(automation.matches(':disabled')).toBe(false);
+  expect(save.matches(':disabled')).toBe(true);
+});
+
 it.each([
   ['automation_id', 'new-collaborator-default'],
   ['open_target', { type: 'page', view_id: 'other-people-are-editing' }],
