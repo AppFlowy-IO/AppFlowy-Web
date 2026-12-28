@@ -3204,7 +3204,7 @@ export function useUpdateDatabaseView() {
   );
 }
 
-/** Delete a tab. It is gone when the promise resolves; the views that a dashboard owned are deleted after that. */
+/** Delete a tab. It is gone when the promise resolves; the views that a dashboard owned here are deleted after that. */
 export function useDeleteView() {
   const deps = useDatabaseViewDocDeps();
 

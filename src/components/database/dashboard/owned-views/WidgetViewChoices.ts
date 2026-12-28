@@ -23,6 +23,27 @@ export class WidgetViewChoices {
 
   private readonly requests = new Map<string, Promise<string | undefined>>();
 
+  /** The views that are being made, by widget. */
+  private readonly running = new Map<string, number>();
+
+  /** Whether a view is being made for the widget, up to the moment when the widget shows it. */
+  isRunning(widgetId: string): boolean {
+    return this.running.has(widgetId);
+  }
+
+  /** Count `work`, which makes a view for the widget, as running. `choose` does it on its own. */
+  async track<T>(widgetId: string, work: Promise<T>): Promise<T> {
+    this.running.set(widgetId, (this.running.get(widgetId) ?? 0) + 1);
+    try {
+      return await work;
+    } finally {
+      const left = (this.running.get(widgetId) ?? 0) - 1;
+
+      if (left > 0) this.running.set(widgetId, left);
+      else this.running.delete(widgetId);
+    }
+  }
+
   /** Note a choice that needs no new view. The result tells whether it is still the newest one. */
   note(widgetId: string): () => boolean {
     const choice = {};
@@ -42,7 +63,10 @@ export class WidgetViewChoices {
 
     this.newest.set(widgetId, choice);
     if (running) return running;
-    const shown = this.run(widgetId, choice, () => this.requests.delete(requestKey));
+    const shown = this.track(
+      widgetId,
+      this.run(widgetId, choice, () => this.requests.delete(requestKey))
+    );
 
     this.requests.set(requestKey, shown);
     return shown;

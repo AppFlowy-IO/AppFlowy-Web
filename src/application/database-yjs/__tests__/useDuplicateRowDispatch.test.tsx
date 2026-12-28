@@ -413,6 +413,33 @@ describe('useDuplicateRowDispatch', () => {
     expect(duplicatedIds.toArray()).toEqual(['row-a', 'row-b', 'row-c']);
   });
 
+  it('names a tab in the page of the copy when the row is copied in the widget of a dashboard', async () => {
+    const databaseDoc = createDatabaseDoc();
+    const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const widgetView = new Y.Map() as YDatabaseView;
+
+    widgetView.set(YjsDatabaseKey.dashboard_owner, 'dashboard-id');
+    widgetView.set(YjsDatabaseKey.row_orders, new Y.Array());
+    database.get(YjsDatabaseKey.views).set('widget-view-id', widgetView);
+    const copyIn = async (activeViewId: string) => {
+      const { result } = renderHook(() => useDuplicateRowDispatch(), {
+        wrapper: createWrapper({
+          databaseDoc,
+          referenceRowDoc: createReferenceRowDoc({ isEmptyDocument: true }),
+          createdRows: new Map(),
+          duplicateRowDocument: jest.fn(),
+          contextOverrides: { activeViewId },
+        }),
+      });
+
+      await act(async () => void (await result.current(sourceRowId)));
+      return jest.mocked(createCloudRow).mock.lastCall?.[0];
+    };
+
+    expect(await copyIn('widget-view-id')).toMatchObject({ sourceViewId: 'widget-view-id', pageViewId: viewId });
+    expect(await copyIn(viewId)).toMatchObject({ sourceViewId: viewId, pageViewId: viewId });
+  });
+
   it('does not create or duplicate a row page when the source row is document-empty', async () => {
     const databaseDoc = createDatabaseDoc();
     const referenceRowDoc = createReferenceRowDoc({ isEmptyDocument: true });

@@ -223,3 +223,86 @@ describe('undo and redo across the widget limit', () => {
     expect(storedRows(user)).toBe(storedRows(collaborator));
   });
 });
+
+describe('undo and redo after two editors changed the rows at the same moment', () => {
+  // The rows of the editor with the higher client id win.
+  it.each([
+    ['the own rows', 2],
+    ['the rows of the other editor', 0],
+  ])('never empties the dashboard when %s were kept', (_, clientId) => {
+    const { user, collaborator } = createEditors(rowsOf(2));
+    const history = getOrCreateDatabaseHistoryManager(user);
+
+    user.clientID = clientId;
+    collaborator.clientID = 1;
+    write(user, addInNewRow('mine'), true);
+    write(collaborator, addInNewRow('theirs'));
+    sync(user, collaborator);
+    const kept = storedIds(user);
+
+    history.undo();
+    expect(storedIds(user)).toEqual(kept);
+    history.redo();
+    expect(storedIds(user)).toEqual(kept);
+    sync(user, collaborator);
+    expect(storedIds(collaborator)).toEqual(kept);
+  });
+
+  it.each([
+    ['the own rows', 2],
+    ['the rows of the other editor', 0],
+  ])('goes back to %s when they were kept, but not further', (_, clientId) => {
+    const { user, collaborator } = createEditors(rowsOf(2));
+    const history = getOrCreateDatabaseHistoryManager(user);
+
+    user.clientID = clientId;
+    collaborator.clientID = 1;
+    write(user, addInNewRow('before-1'), true);
+    write(user, addInNewRow('before-2'), true);
+    sync(user, collaborator);
+    write(user, addInNewRow('mine'), true);
+    write(collaborator, addInNewRow('theirs'));
+    sync(user, collaborator);
+    const kept = storedIds(user);
+
+    write(user, addInNewRow('later'), true);
+    history.undo();
+    expect(storedIds(user)).toEqual(kept);
+    history.undo();
+    expect(storedIds(user)).toEqual(kept);
+    history.redo();
+    expect(storedIds(user)).toEqual([...kept, 'later']);
+  });
+});
+
+describe('undo and redo in a dashboard that had no rows', () => {
+  it('takes back every step up to the first one, more than once', () => {
+    const { user } = createEditors([]);
+    const history = getOrCreateDatabaseHistoryManager(user);
+
+    write(user, addInNewRow('first'), true);
+    write(user, addInNewRow('second'), true);
+    for (let round = 0; round < 3; round += 1) {
+      history.undo();
+      expect(storedIds(user)).toEqual(['first']);
+      history.undo();
+      expect(storedIds(user)).toEqual([]);
+      history.redo();
+      expect(storedIds(user)).toEqual(['first']);
+      history.redo();
+      expect(storedIds(user)).toEqual(['first', 'second']);
+    }
+  });
+
+  it('takes back a step that stored the rows twice', () => {
+    const { user } = createEditors([]);
+
+    runDatabaseAction(user, ROWS_ACTION, () => {
+      updateDashboardLayoutSetting(viewOf(user), { rows: rowsOf(1) });
+      updateDashboardLayoutSetting(viewOf(user), { rows: rowsOf(2) });
+    });
+    expect(storedIds(user)).toEqual(['w:1', 'w:2']);
+    getOrCreateDatabaseHistoryManager(user).undo();
+    expect(storedIds(user)).toEqual([]);
+  });
+});

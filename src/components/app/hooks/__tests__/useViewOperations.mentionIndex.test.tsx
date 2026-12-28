@@ -4,7 +4,7 @@ import { act, renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import * as Y from 'yjs';
 
-import { WorkspaceService } from '@/application/services/domains';
+import { ViewService, WorkspaceService } from '@/application/services/domains';
 import { Types, View, ViewExtra, ViewLayout } from '@/application/types';
 import { AuthInternalContext, AuthInternalContextType } from '@/components/app/contexts/AuthInternalContext';
 import { SyncInternalContext, SyncInternalContextType } from '@/components/app/contexts/SyncInternalContext';
@@ -116,6 +116,24 @@ describe('useViewOperations and the mention picker’s local candidates', () => 
     expect(WorkspaceService.addRecentPages).toHaveBeenCalledWith(WORKSPACE_ID, ['roadmap']);
     expect(openedAt('roadmap')).toEqual(expect.any(Number));
     expect(openedAt('notes')).toBeUndefined();
+  });
+
+  it('does not record the view of a dashboard widget as a recent page', async () => {
+    const extra = { database_id: 'db-1', dashboard_owner: 'dashboard' } as ViewExtra;
+    const widget = view('widget', { layout: ViewLayout.Grid, extra });
+    const { result } = renderHook(() => useViewOperations(), { wrapper: Wrapper });
+
+    await act(async () => {
+      await result.current.loadView('widget', false, true, [...outline, widget]);
+    });
+    // The loaded pages do not reach this view, so the server tells whose it is.
+    jest.mocked(ViewService.get).mockResolvedValue({ ...widget, view_id: 'deep-widget' });
+    await act(async () => {
+      await result.current.loadView('deep-widget', false, true, outline);
+    });
+
+    expect(mockOpenView).toHaveBeenCalledTimes(2);
+    expect(WorkspaceService.addRecentPages).not.toHaveBeenCalled();
   });
 
   it('counts opening a database’s first view for the database', async () => {

@@ -59,6 +59,7 @@ import {
   enterEditMode,
   DatabaseViewLayout,
   expectDashboardMode,
+  expectGridWidgetRows,
   expectRowHeight,
   expectRowWidths,
   fixtureDatabase,
@@ -76,8 +77,10 @@ import {
   splitList,
   viewIdForLabel,
 } from '../../support/dashboard-test-helpers';
+import { openPageFromSidebar } from '../../support/page/flows';
 import {
   createDocumentPageAndNavigate,
+  expandSpaceByName,
   insertLinkedDatabaseViaSlash,
   linkedDatabasePickerOption,
   openLinkedDashboardPicker,
@@ -626,6 +629,11 @@ Then('the {string} tab bar shows the {string} view', async ({ page }, database: 
   await expect(DatabaseViewSelectors.viewTab(page, viewId)).toBeVisible(WIDGET_TIMEOUT);
 });
 
+Then('the {string} tab bar shows only its {string} view', async ({ page }, database: string, layout: string) => {
+  await openDatabasePage(page, database);
+  await expect.poll(() => tabBarViewIds(page), WIDGET_TIMEOUT).toEqual([fixtureDatabase(page, database).views[layout]]);
+});
+
 Then('widget {int} shows a different view than widget {int}', async ({ page }, index: number, other: number) => {
   const [widget, otherWidget] = await Promise.all([persistedWidgetAt(page, index), persistedWidgetAt(page, other)]);
 
@@ -938,6 +946,17 @@ When('the user duplicates the {string} database page from the sidebar', async ({
   memory(page).databaseCopy = await duplicateDatabaseDashboardFromSidebar(page, request, database);
 });
 
+When('the user opens the copy of the {string} page from the sidebar', async ({ page }, database: string) => {
+  const tab = DatabaseViewSelectors.viewTab(page, databaseCopy(page).dashboardViewId);
+
+  // Without a reload, so that the app can finish what it still does in the background.
+  await expandSpaceByName(page, dashboardWorld(page).spaceName);
+  await openPageFromSidebar(page, `${database} (Copy)`);
+  await tab.click();
+  await expect(tab).toHaveAttribute('data-state', 'active');
+  await expect(DashboardSelectors.view(page)).toBeVisible(WIDGET_TIMEOUT);
+});
+
 function databaseCopy(page: Page): CopiedDatabaseDashboard {
   const copy = memory(page).databaseCopy;
 
@@ -965,13 +984,24 @@ Then(
 Then(
   "the sidebar copy's {string} widget shows a view of {string}",
   async ({ page, request }, name: string, database: string) => {
-    const { original, widget } = await copiedDatabaseWidget(page, request, databaseCopy(page), name);
+    // The other database is not copied. Some seconds after the copy was opened, the widget gets another view of it.
+    await expect(async () => {
+      const { original, widget } = await copiedDatabaseWidget(page, request, databaseCopy(page), name);
 
-    // The other database is not copied. Whether the view is the copy's own depends on the Cloud
-    // version: see the scenario with @cloud-copied-dashboard-views.
-    expect(original.database_id).toBe(fixtureDatabase(page, database).databaseId);
-    expect(widget.database_id).toBe(original.database_id);
-    await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible(WIDGET_TIMEOUT);
+      expect(original.database_id).toBe(fixtureDatabase(page, database).databaseId);
+      expect(widget.database_id).toBe(original.database_id);
+      await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible({ timeout: 5_000 });
+    }).toPass(WIDGET_TIMEOUT);
+  }
+);
+
+Then(
+  "the sidebar copy's {string} widget shows the rows {string}",
+  async ({ page, request }, name: string, titles: string) => {
+    const { widget } = await copiedDatabaseWidget(page, request, databaseCopy(page), name);
+
+    // By the widget's own id: which view it shows does not matter here.
+    await expectGridWidgetRows(DashboardSelectors.widget(page, widget.id), splitList(titles));
   }
 );
 
@@ -979,10 +1009,18 @@ Then(
   "the sidebar copy's {string} widget shows its own view of {string}",
   async ({ page, request }, name: string, database: string) => {
     const copy = databaseCopy(page);
-    const { original, widget } = await copiedDatabaseWidget(page, request, copy, name);
+
+    // The app makes this view some seconds after the copy was opened, unless the server did it already.
+    await expect
+      .poll(async () => {
+        const { original, widget } = await copiedDatabaseWidget(page, request, copy, name);
+
+        return widget.view_id === original.view_id;
+      }, WIDGET_TIMEOUT)
+      .toBe(false);
+    const { widget } = await copiedDatabaseWidget(page, request, copy, name);
 
     expect(widget.database_id).toBe(fixtureDatabase(page, database).databaseId);
-    expect(widget.view_id).not.toBe(original.view_id);
     await expect(DashboardSelectors.widgetsForView(page, widget.view_id)).toBeVisible(WIDGET_TIMEOUT);
     await expect
       .poll(async () => {

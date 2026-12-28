@@ -10,6 +10,7 @@ import { BlockType, CollabOrigin, YjsEditorKey } from '@/application/types';
 import { clipboardFormatKey, withCopy } from '../withCopy';
 import { withInsertData } from '../withInsertData';
 import { withPasted } from '../withPasted';
+import { withSimpleTable } from '../withSimpleTable';
 
 jest.mock('@/components/editor/parsers/html-parser', () => ({ parseHTML: jest.fn() }));
 jest.mock('@/components/editor/parsers/markdown-parser', () => ({ parseMarkdown: jest.fn() }));
@@ -327,5 +328,88 @@ describe('nested text clipboard selections (AppFlowy #9016)', () => {
       BlockType.SimpleTableCellBlock,
     ]);
     expect(clipboard.getData('text/plain')).toBe('A\tB');
+  });
+
+  describe('content of one table cell', () => {
+    const paragraph = (text: string | Text[]) => block(BlockType.Paragraph, text);
+    const cell = (children: Element[], data = {}) => ({ type: BlockType.SimpleTableCellBlock, data, children });
+    const image = { type: BlockType.ImageBlock, data: { url: 'https://example.org/a.png' }, children: [{ text: '' }] };
+    const merged = { merge_id: 'title', row_span: 1, column_span: 2, merge_content: 'members' };
+    const text = [paragraph([{ text: 'Team', bold: true }]), paragraph('Europe')];
+    // The title in the first row is merged with an empty cell.
+    const table = {
+      type: BlockType.SimpleTableBlock,
+      children: [
+        [cell(text, merged), cell([paragraph('')], { merge_id: 'title' })],
+        [cell([paragraph('Name')]), cell([image as Element])],
+      ].map((children) => ({ type: BlockType.SimpleTableRowBlock, children })),
+    } as Element;
+    const title = { anchor: { path: [0, 0, 0, 0, 0, 0], offset: 0 }, focus: { path: [0, 0, 0, 1, 0, 0], offset: 6 } };
+    const picture = { path: [0, 1, 1, 0, 0], offset: 0 };
+    const below = { path: [1, 0, 0], offset: 5 };
+    const name = { path: [0, 1, 0, 0, 0, 0], offset: 4 };
+
+    async function paste(source: Range, target: Range['anchor'], htmlOnly = false) {
+      const { editor, doc, editable } = setup([table, paragraph('Below')]);
+      const copied = clipboardData();
+      const data = clipboardData();
+
+      withSimpleTable(editor);
+      await select(editor, source);
+      await act(async () => {
+        fireEvent.copy(editable, { clipboardData: copied });
+      });
+      for (const type of htmlOnly ? ['text/html'] : copied.types) data.setData(type, copied.getData(type));
+      await select(editor, { anchor: target, focus: target });
+      await act(async () => {
+        fireEvent.paste(editable, { clipboardData: data });
+        editor.flushLocalChanges();
+      });
+      expect(yDocToSlateContent(doc).children).toEqual(editor.children);
+      return { editor, copied };
+    }
+
+    const lines = (nodes: Node[]) =>
+      nodes.map((node) => [(node as Element).type, Array.from(Node.texts(node), ([leaf]) => [leaf.text, !!leaf.bold])]);
+
+    it.each([false, true])('all text of a merged cell is pasted below it as text (HTML-only=%s)', async (htmlOnly) => {
+      const { editor, copied } = await paste(title, below, htmlOnly);
+
+      expect(copied.getData('text/plain')).toMatch(/^Team\s+Europe/);
+      expect(lines(editor.children.slice(1))).toEqual([
+        [
+          BlockType.Paragraph,
+          [
+            ['Below', false],
+            ['Team', true],
+          ],
+        ],
+        [BlockType.Paragraph, [['Europe', false]]],
+      ]);
+    });
+
+    it('its lines stay apart in another cell', async () => {
+      const { editor } = await paste(title, name);
+
+      expect(lines((Node.get(editor, [0, 1, 0]) as Element).children)).toEqual([
+        [
+          BlockType.Paragraph,
+          [
+            ['Name', false],
+            ['Team', true],
+          ],
+        ],
+        [BlockType.Paragraph, [['Europe', false]]],
+      ]);
+    });
+
+    it('an image puts no table into another cell', async () => {
+      const { editor } = await paste({ anchor: picture, focus: picture }, name);
+
+      expect((Node.get(editor, [0, 1, 0]) as Element).children.map((node) => (node as Element).type)).toEqual([
+        BlockType.Paragraph,
+        BlockType.ImageBlock,
+      ]);
+    });
   });
 });

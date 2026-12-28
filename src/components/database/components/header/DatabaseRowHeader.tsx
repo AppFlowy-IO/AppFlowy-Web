@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   RowMeta,
@@ -14,6 +14,7 @@ import {
 } from '@/application/database-yjs';
 import type { TextCell } from '@/application/database-yjs/cell.type';
 import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { viewCoverToTemplateCover } from '@/application/database-yjs/template';
 import { rowDocumentIdFromRowId, syncRowDocumentViewName } from '@/application/row-document/lifecycle';
 import { snapshotRowProperties } from '@/application/row-document/presentation-properties';
@@ -81,7 +82,9 @@ function DatabaseRowHeader({
   latestProperties.current = readProperties;
   const getProperties = useCallback(() => latestProperties.current(), []);
   const databaseId = database?.get(YjsDatabaseKey.id) as string | undefined;
-  const databaseViewId = context?.activeViewId || context?.databasePageId;
+  const lastingViewId = useLastingViewId();
+  const currentViewId = context?.activeViewId || context?.databasePageId;
+  const databaseViewId = useMemo(() => currentViewId && lastingViewId(currentViewId), [currentViewId, lastingViewId]);
 
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
 

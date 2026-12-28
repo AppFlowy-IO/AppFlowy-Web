@@ -25,6 +25,7 @@ import {
   DatabaseSearchProvider,
   useDatabaseSearch,
 } from '@/components/database/components/conditions/DatabaseSearchContext';
+import { WidgetContext, WidgetContextValue } from '@/components/database/dashboard/WidgetContext';
 import { getImageUrl } from '@/utils/authenticated-image';
 
 import { Feed } from '../Feed';
@@ -44,7 +45,9 @@ jest.mock('../FeedCardActions', () => ({ FeedCardActions: () => null }));
 jest.mock('../FeedControls', () => ({
   FeedEmptyState: () => null,
   FeedLoadingIndicator: () => null,
-  FeedLoadMore: () => null,
+  FeedLoadMore: ({ onLoadMore, remainingCount }: { onLoadMore: () => void; remainingCount: number }) => (
+    <button onClick={onLoadMore}>Load more {remainingCount}</button>
+  ),
   FeedNewRow: () => null,
 }));
 jest.mock('../useFeedRowOrders', () => ({ useFeedRowData: jest.fn() }));
@@ -77,7 +80,7 @@ function Search() {
   );
 }
 
-function fixture(count: number, showCreatedBy = false) {
+function fixture(count: number, showCreatedBy = false, holdView?: WidgetContextValue['holdView']) {
   const databaseDoc = new Y.Doc() as YDoc;
   const database = new Y.Map() as YDatabase;
   const fields = new Y.Map() as YDatabaseFields;
@@ -107,15 +110,21 @@ function fixture(count: number, showCreatedBy = false) {
   }
 
   view.set(YjsDatabaseKey.field_settings, settings as never);
-  const rows = Array.from({ length: count }, (_, i) => ({ id: `row-${i}`, height: 36 }));
-  const rowMap = Object.fromEntries(
-    rows.map(({ id }) => {
+  let rows: { id: string; height: number }[] = [];
+  const rowMap: Record<string, YDoc> = {};
+  const addPosts = (ids: string[]) => {
+    for (const id of ids) {
       const doc = createRowDoc(id, 'database', { title: { fieldType: FieldType.RichText, data: 'Post' } });
 
       doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row)!.set(YjsDatabaseKey.created_by, '42');
-      return [id, doc];
-    })
-  );
+      rowMap[id] = doc;
+    }
+
+    rows = [...ids.map((id) => ({ id, height: 36 })), ...rows];
+    (useFeedRowData as jest.Mock).mockReturnValue({ rowOrders: rows, cachedRowDocs: {} });
+  };
+
+  addPosts(Array.from({ length: count }, (_, i) => `row-${i}`));
   const bindRowSync = jest.fn();
   const ensureRow = jest.fn();
   const context = {
@@ -129,7 +138,6 @@ function fixture(count: number, showCreatedBy = false) {
     readOnly: false,
   } as unknown as DatabaseContextState;
 
-  (useFeedRowData as jest.Mock).mockReturnValue({ rowOrders: rows, cachedRowDocs: {} });
   (useRowMetaSelector as jest.Mock).mockImplementation((rowId: string) => ({
     cover: showCreatedBy
       ? null
@@ -141,16 +149,26 @@ function fixture(count: number, showCreatedBy = false) {
     documentId: '',
     icon: '',
   }));
-  const rendered = render(
+  const page = () => (
     <DatabaseContext.Provider value={context}>
       <DatabaseSearchProvider activeViewId='feed'>
         <Search />
-        <Feed />
+        <WidgetContext.Provider value={holdView ? ({ holdView } as WidgetContextValue) : null}>
+          <Feed />
+        </WidgetContext.Provider>
       </DatabaseSearchProvider>
     </DatabaseContext.Provider>
   );
+  const rendered = render(page());
+  /** Somebody adds posts. The last one is the newest. */
+  const arrive = (...ids: string[]) => {
+    for (const id of ids) {
+      addPosts([id]);
+      rendered.rerender(page());
+    }
+  };
 
-  return { ...rendered, bindRowSync, ensureRow };
+  return { ...rendered, arrive, bindRowSync, ensureRow };
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -189,4 +207,99 @@ it('preserves only active drafts while repeated searches release other cards', a
   expect((screen.getByTestId('feed-add-comment-input-row-0')).value).toBe('Keep this draft');
   fireEvent.click(screen.getByText('Search Alice'));
   expect(document.querySelectorAll('article')).toHaveLength(1);
+});
+
+describe('new posts arrive while somebody writes a comment in the last card', () => {
+  const field = (id: string) => screen.getByTestId<HTMLTextAreaElement>(`feed-add-comment-input-${id}`);
+  const openField = (id: string) => fireEvent.click(screen.getByTestId(`feed-add-comment-collapsed-${id}`));
+  const cards = () => Array.from(document.querySelectorAll('article'));
+  const shown = () => cards().filter((card) => !card.hidden).map((card) => card.dataset.rowId);
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `row-${from + i}`);
+
+  it('its card stays at its place, also after the comment is sent', async () => {
+    const { arrive } = fixture(25);
+
+    openField('row-19');
+    const input = field('row-19');
+
+    fireEvent.change(input, { target: { value: 'Unsent' } });
+    arrive('new-0', 'new-1', 'new-2');
+    expect(shown()).toEqual(['new-2', 'new-1', 'new-0', ...range(0, 16), 'row-19']);
+    expect(field('row-19')).toBe(input);
+    expect(input.value).toBe('Unsent');
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByText('Load more 7')).toBeTruthy();
+
+    await act(async () => { fireEvent.click(screen.getByTestId('feed-add-comment-submit-row-19')); });
+    expect(shown()).toContain('row-19');
+    expect(screen.getByTestId('feed-comment-summary-row-19')).toBeTruthy();
+
+    // It is shown once when the list gets longer.
+    fireEvent.click(screen.getByText('Load more 7'));
+    expect(shown()).toEqual(['new-2', 'new-1', 'new-0', ...range(0, 24)]);
+  });
+
+  it('its card stays before the first letter is typed', () => {
+    const { arrive } = fixture(25);
+
+    openField('row-19');
+    const input = field('row-19');
+
+    arrive('new-0');
+    expect(field('row-19')).toBe(input);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('the number of cards does not grow with the number of posts', () => {
+    const { arrive } = fixture(25);
+
+    openField('row-19');
+    fireEvent.change(field('row-19'), { target: { value: 'Unsent' } });
+    openField('row-18');
+    arrive(...Array.from({ length: 30 }, (_, i) => `new-${i}`));
+    // The 20 newest posts, the unsent comment and the field that has the focus.
+    expect(cards()).toHaveLength(22);
+    expect(shown().slice(-2)).toEqual(['row-18', 'row-19']);
+
+    // Nothing was typed in row-18, so it goes when another card gets the focus.
+    openField('new-29');
+    expect(shown().slice(-2)).toEqual(['new-10', 'row-19']);
+  });
+
+  it('a search still hides its card', async () => {
+    const { arrive } = fixture(25);
+
+    openField('row-19');
+    fireEvent.change(field('row-19'), { target: { value: 'Unsent' } });
+    arrive('new-0');
+    fireEvent.click(screen.getByText('Search missing'));
+    expect(shown()).toEqual([]);
+    fireEvent.click(screen.getByText('Clear search'));
+    await waitFor(() => expect(shown()).toContain('row-19'));
+    expect(field('row-19').value).toBe('Unsent');
+  });
+});
+
+it('holds the view of its widget from the first unsent comment to the last one', async () => {
+  const release = jest.fn();
+  const holdView = jest.fn(() => release);
+  const type = (id: string) => {
+    fireEvent.click(screen.getByTestId(`feed-add-comment-collapsed-${id}`));
+    fireEvent.change(screen.getByTestId(`feed-add-comment-input-${id}`), { target: { value: 'Unsent' } });
+  };
+
+  const send = (id: string) =>
+    act(async () => {
+      fireEvent.click(screen.getByTestId(`feed-add-comment-submit-${id}`));
+    });
+
+  fixture(3, false, holdView);
+  expect(holdView).not.toHaveBeenCalled();
+  type('row-0');
+  type('row-1');
+  await send('row-0');
+  expect(holdView).toHaveBeenCalledTimes(1);
+  expect(release).not.toHaveBeenCalled();
+  await send('row-1');
+  expect(release).toHaveBeenCalledTimes(1);
 });

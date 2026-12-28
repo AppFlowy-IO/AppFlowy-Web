@@ -11,6 +11,7 @@ import {
   useRowMetaSelector,
 } from '@/application/database-yjs';
 import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
@@ -164,6 +165,7 @@ export interface FeedCardProps {
   fields?: Column[];
   hidden?: boolean;
   onDraftChange?: (rowId: string, hasDraft: boolean) => void;
+  onFocusWithin?: (rowId: string) => void;
   primaryFieldId: string;
   rowId: string;
 }
@@ -177,6 +179,7 @@ export const FeedCard = memo(function FeedCard({
   fields,
   hidden = false,
   onDraftChange,
+  onFocusWithin,
   primaryFieldId,
   rowId,
 }: FeedCardProps) {
@@ -223,12 +226,13 @@ export const FeedCard = memo(function FeedCard({
     navigateToRow?.(rowId);
   }, [navigateToRow, rowId]);
 
+  const lastingViewId = useLastingViewId();
   // Same route the row peek's "Open as full page" takes for a database view.
   const openRowPage = useCallback(() => {
-    navigateToView?.(activeViewId || databasePageId, rowId).catch(() => {
+    navigateToView?.(lastingViewId(activeViewId || databasePageId), rowId).catch(() => {
       notify.error(t('chat.openPagePreviewFailedToast'));
     });
-  }, [activeViewId, databasePageId, navigateToView, rowId, t]);
+  }, [activeViewId, databasePageId, lastingViewId, navigateToView, rowId, t]);
 
   const handleClick = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
@@ -254,6 +258,7 @@ export const FeedCard = memo(function FeedCard({
       data-testid={`feed-card-${rowId}`}
       hidden={hidden}
       onClick={handleClick}
+      onFocus={() => onFocusWithin?.(rowId)}
       ref={cardRef}
       {...tint?.props}
       style={tint ? { ...feedCardStyle, ...tint.props.style } : feedCardStyle}

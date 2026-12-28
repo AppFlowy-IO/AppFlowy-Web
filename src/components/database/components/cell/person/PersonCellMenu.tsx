@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useCellSelector, useDatabaseViewId, useFieldSelector, usePrimaryFieldId } from '@/application/database-yjs';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { WorkspaceService } from '@/application/services/domains';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as NotificationIcon } from '@/assets/icons/mention_send_notification.svg';
@@ -36,6 +37,7 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const workspaceId = useCurrentWorkspaceId();
   const viewId = useDatabaseViewId();
+  const lastingViewId = useLastingViewId();
   const primaryFieldId = usePrimaryFieldId();
   const cellSelectorResult = useCellSelector({ rowId, fieldId: primaryFieldId || '' });
   const { t } = useTranslation();
@@ -81,7 +83,7 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
         // Send notification if notifyAssignee is true
         if (!property && notifyAssignee && workspaceId && viewId) {
           try {
-            await WorkspaceService.updatePageMention(workspaceId, viewId, {
+            await WorkspaceService.updatePageMention(workspaceId, lastingViewId(viewId), {
               person_id: personId,
               row_id: rowId,
               require_notification: true,
@@ -94,7 +96,18 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
         }
       }
     },
-    [isSingleSelect, onUpdateCell, selectedUserIds, notifyAssignee, workspaceId, viewId, rowId, rowTitle, property]
+    [
+      isSingleSelect,
+      lastingViewId,
+      onUpdateCell,
+      selectedUserIds,
+      notifyAssignee,
+      workspaceId,
+      viewId,
+      rowId,
+      rowTitle,
+      property,
+    ]
   );
 
   const isEmpty = !mentionableUsers || mentionableUsers.length === 0;

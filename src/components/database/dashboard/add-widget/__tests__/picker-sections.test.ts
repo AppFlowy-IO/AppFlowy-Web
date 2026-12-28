@@ -123,7 +123,6 @@ function inputOf(fixtureCase: FixtureCase): BuildWidgetPickerSectionsInput {
   return {
     primaryDatabaseId: input.host_database.id,
     primaryDatabaseName: input.host_database.name,
-    primaryIsHost: true,
     primaryViews: input.host_views.map<HostViewEntry>((view) => ({
       viewId: view.id,
       name: view.name,
@@ -249,7 +248,6 @@ function sections(overrides: Partial<BuildWidgetPickerSectionsInput> = {}) {
   return buildWidgetPickerSections({
     primaryDatabaseId: 'host-db',
     primaryDatabaseName: 'Projects',
-    primaryIsHost: true,
     primaryViews: HOST_VIEWS,
     hostTabViewIds: ['host-grid', 'embedded-tab'],
     ownerOf: (viewId) => OWNERS[viewId] ?? null,
@@ -390,25 +388,11 @@ describe('widget picker sections', () => {
     expect(result.host?.options.map((option) => option.viewId)).toEqual(['cafe']);
   });
 
-  it('lists no New view section in replace mode (Settings › Source)', () => {
+  it('lists nothing to create while only an existing view can be chosen', () => {
     const result = sections({ includeNewView: false });
 
     expect(result.newView).toEqual([]);
     expect(result.other.groups.every((group) => !group.newInDatabase)).toBe(true);
-  });
-
-  it('lists a foreign primary database from the catalog without the host tab rule', () => {
-    const result = sections({
-      primaryDatabaseId: 'tasks-db',
-      primaryDatabaseName: 'Tasks',
-      primaryIsHost: false,
-      primaryViews: [{ viewId: 'tasks-grid', name: 'Tasks Grid', layout: ViewLayout.Grid, embedded: true }],
-      includeNewView: false,
-    });
-
-    expect(result.host?.options.map((option) => option.viewId)).toEqual(['tasks-grid']);
-    // The primary database is not listed again under Other data sources; the host is.
-    expect(result.other.groups.map((group) => group.databaseId)).toEqual(['host-db']);
   });
 });
 

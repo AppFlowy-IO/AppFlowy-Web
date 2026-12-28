@@ -96,6 +96,7 @@ import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { isWidgetViewInOutline } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
@@ -655,7 +656,8 @@ export function SlashPanel({
 
     try {
       const databases = await getWorkspaceDatabaseCatalog(workspaceId);
-      const options = getLinkedDatabaseOptions(databases, layout);
+      const pages = creationOwnerRef.current.outline?.outline;
+      const options = getLinkedDatabaseOptions(databases, layout, (viewId) => isWidgetViewInOutline(pages, viewId));
 
       Log.debug('[SlashPanel] loadDatabasesForPicker:', {
         databaseViews: options.length,

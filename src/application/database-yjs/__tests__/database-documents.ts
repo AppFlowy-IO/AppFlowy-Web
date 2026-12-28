@@ -38,6 +38,26 @@ export function databaseDoc({
   return doc;
 }
 
+/** A database with several views by their id, for example its tabs and the view of a dashboard widget. */
+export function databaseWithViews(views: Record<string, Record<string, unknown>>, id = DATABASE_ID): YDoc {
+  const doc = new Y.Doc() as YDoc;
+
+  doc.getMap(YjsEditorKey.data_section).set(
+    YjsEditorKey.database,
+    plainToYCondition({
+      [YjsDatabaseKey.id]: id,
+      [YjsDatabaseKey.fields]: {},
+      [YjsDatabaseKey.views]: Object.fromEntries(
+        Object.entries(views).map(([viewId, view]) => [
+          viewId,
+          { [YjsDatabaseKey.id]: viewId, [YjsDatabaseKey.layout]: 0, ...view },
+        ])
+      ),
+    })
+  );
+  return doc;
+}
+
 export function databaseIn(doc: YDoc): YDatabase {
   return doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
 }

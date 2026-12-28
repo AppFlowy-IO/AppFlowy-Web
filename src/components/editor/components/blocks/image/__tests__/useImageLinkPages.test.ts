@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement, ReactNode } from 'react';
 
 import {
   MentionSearchResponse,
@@ -9,6 +10,7 @@ import {
   ViewIconType,
   ViewLayout,
 } from '@/application/types';
+import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { useEditorContext } from '@/components/editor/EditorContext';
 
 import { useImageLinkPages } from '../useImageLinkPages';
@@ -94,6 +96,67 @@ it('searches nested pages in hosts without server search, without listing spaces
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(loadViews).toHaveBeenCalledWith();
   expect(result.current.pages.map((item) => item.view_id)).toEqual(['nested', 'db']);
+});
+
+describe('the views of dashboard widgets, which go away with their widget', () => {
+  const extra = { is_space: false, database_id: 'db' };
+  const widget = page('widget', {
+    name: 'Roadmap',
+    layout: ViewLayout.List,
+    extra: { ...extra, dashboard_owner: 'dash' },
+  });
+  const list = page('list', { name: 'Roadmap list', layout: ViewLayout.List, extra });
+  const database = page('tasks', {
+    layout: ViewLayout.List,
+    extra: { ...extra, is_database_container: true },
+    children: [widget, list],
+  });
+  const found = response('widget');
+
+  found.sections[0].items = [
+    {
+      kind: MentionTargetKind.Database,
+      title: 'Tasks',
+      mention: { type: MentionTargetKind.Database, database_id: 'db', database_view_id: 'widget' },
+    },
+  ];
+
+  it('are no recent pages and are not found without server search', async () => {
+    loadViews.mockResolvedValue([widget, page('notes', { name: 'Roadmap notes', children: [widget] })]);
+    const { result, rerender } = renderHook(({ query }) => useImageLinkPages(query, false), {
+      initialProps: { query: '' },
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.pages.map((item) => item.view_id)).toEqual(['notes']);
+    rerender({ query: 'roadmap' });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.pages.map((item) => item.view_id)).toEqual(['notes']);
+  });
+
+  it('become a tab of the database when the server finds one', async () => {
+    searchMentions.mockResolvedValue(found);
+    loadViewMeta.mockImplementation(async (id: string) => (id === 'list' ? list : widget));
+    context({ searchMentions, loadViewMeta });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(AppOutlineReaderContext.Provider, { value: () => [database] }, children);
+    const { result } = renderHook(() => useImageLinkPages('tasks', false), { wrapper });
+
+    await waitFor(() => expect(result.current.pages[0]?.name).toBe('Roadmap list'));
+    expect(result.current.pages.map((item) => item.view_id)).toEqual(['list']);
+    expect(loadViewMeta).not.toHaveBeenCalledWith('widget');
+  });
+
+  it('leave the list when only their own data tells whose they are', async () => {
+    searchMentions.mockResolvedValue(found);
+    loadViewMeta.mockResolvedValue(widget);
+    context({ searchMentions, loadViewMeta });
+    const { result } = renderHook(() => useImageLinkPages('tasks', false));
+
+    await waitFor(() => expect(loadViewMeta).toHaveBeenCalledWith('widget'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.pages).toEqual([]);
+  });
 });
 
 it('searches all workspace pages, filters inaccessible results and hydrates real page icons', async () => {

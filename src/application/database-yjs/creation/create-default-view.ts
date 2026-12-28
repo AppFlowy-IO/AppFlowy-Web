@@ -20,7 +20,9 @@ import {
 } from '@/application/db';
 import { isDatabaseStorageFenceCurrent, withDatabaseStorageFence } from '@/application/db/database-storage-fence';
 import { readCollabStates } from '@/application/services/js-services/http/collab-api';
-import { DatabaseViewLayout, Types, View, ViewLayout, YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import {
+  DatabaseViewLayout, Types, View, ViewIcon, ViewLayout, YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey,
+} from '@/application/types';
 import { applyYDoc } from '@/application/ydoc/apply';
 
 import { waitForCreatedDatabaseView } from './created-view-readiness';
@@ -46,6 +48,7 @@ export interface DefaultDatabaseViewIntent {
   sourceViewId?: string;
   layout: DatabaseViewLayout;
   name: string;
+  icon?: ViewIcon | null;
   embedded: boolean;
   position?: CreateDefaultDatabaseViewRequest['position'];
   /** Commit Folder ownership with the view; mirror it locally before exposing the hydrated view. */
@@ -106,7 +109,7 @@ async function createDefaultDatabaseViewOwned(intent: DefaultDatabaseViewIntent)
       embedded: intent.embedded, responses_view_id: intent.layout === DatabaseViewLayout.Form ? uuidv4() : null,
       timezone_id: [DatabaseViewLayout.Calendar, DatabaseViewLayout.Timeline].includes(intent.layout)
         ? Intl.DateTimeFormat().resolvedOptions().timeZone : null,
-    }, position: intent.position ?? { kind: 'end' }, icon: null,
+    }, position: intent.position ?? { kind: 'end' }, icon: intent.icon ?? null,
     extra: intent.dashboardOwner ? { dashboard_owner: intent.dashboardOwner } : null,
   };
 

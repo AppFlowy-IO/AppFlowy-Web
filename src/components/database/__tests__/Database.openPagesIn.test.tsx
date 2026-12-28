@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { prefetchDatabaseBlobDiff } from '@/application/database-blob';
@@ -6,6 +6,7 @@ import type { DatabaseContextState, NavigateToRowOptions } from '@/application/d
 import { OPEN_PAGES_IN_KEY } from '@/application/database-yjs/open-pages-in';
 import { getCachedRowDoc } from '@/application/services/js-services/cache';
 import { DatabaseViewLayout, UIVariant, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { WidgetContext, WidgetContextValue } from '@/components/database/dashboard/WidgetContext';
 import Database, { Database2Props } from '@/components/database/Database';
 
 let mockDatabaseContext: DatabaseContextState | undefined;
@@ -35,12 +36,27 @@ jest.mock('@/components/database/DatabaseRowModal', () => {
 
   const { useState } = jest.requireActual<typeof import('react')>('react');
 
-  return ({ rowId, initialMode }: { rowId: string; initialMode?: string }) => {
+  return ({
+    rowId,
+    initialMode,
+    onOpenChange,
+  }: {
+    rowId: string;
+    initialMode?: string;
+    onOpenChange: (open: boolean) => void;
+  }) => {
     const [selectedMode, setMode] = useState<string>();
     const mode = selectedMode ?? initialMode;
 
     mockRowDetailContext = useDatabaseContext();
-    return <button data-row-id={rowId} data-testid={mode === 'side' ? 'side-peek' : 'center-peek'} onClick={() => setMode('center')} />;
+    return (
+      <button
+        data-row-id={rowId}
+        data-testid={mode === 'side' ? 'side-peek' : 'center-peek'}
+        onClick={() => setMode('center')}
+        onDoubleClick={() => onOpenChange(false)}
+      />
+    );
   };
 });
 
@@ -96,8 +112,10 @@ function createDoc(openPagesIn?: string, layout = DatabaseViewLayout.Grid) {
   return doc;
 }
 
-function renderDatabase(props: Partial<Database2Props> & { openPagesIn?: string; layout?: DatabaseViewLayout } = {}) {
-  const { openPagesIn, layout, ...rest } = props;
+type RenderOptions = Partial<Database2Props> &
+  Pick<WidgetContextValue, 'holdView'> & { openPagesIn?: string; layout?: DatabaseViewLayout };
+
+function renderDatabase({ openPagesIn, layout, holdView, ...rest }: RenderOptions = {}) {
   const onOpenRowPage = jest.fn();
   const navigateToView = jest.fn().mockResolvedValue(undefined);
 
@@ -114,7 +132,14 @@ function renderDatabase(props: Partial<Database2Props> & { openPagesIn?: string;
       readOnly={false}
       workspaceId='workspace'
       {...rest}
-    />
+    />,
+    {
+      wrapper: ({ children }) => (
+        <WidgetContext.Provider value={holdView ? ({ holdView } as WidgetContextValue) : null}>
+          {children}
+        </WidgetContext.Provider>
+      ),
+    }
   );
   return { onOpenRowPage, navigateToView };
 }
@@ -162,6 +187,24 @@ describe('Database record openers (open_pages_in, WP13 §3.8)', () => {
     expect(onOpenRowPage).toHaveBeenCalledWith('r1');
     expect(screen.queryByTestId('side-peek')).toBeNull();
     expect(screen.queryByTestId('center-peek')).toBeNull();
+  });
+
+  it('holds the view of its widget from the first open row to the last one', async () => {
+    const release = jest.fn();
+    const holdView = jest.fn(() => release);
+
+    renderDatabase({ isDashboardWidget: true, isDocumentBlock: true, holdView });
+    expect(holdView).not.toHaveBeenCalled();
+    await openRow('r1');
+    await openRow('r2');
+    expect(holdView).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    fireEvent.doubleClick(screen.getByTestId('side-peek'));
+    expect(release).toHaveBeenCalledTimes(1);
+    await openRow('r1');
+    cleanup();
+    expect(holdView).toHaveBeenCalledTimes(2);
+    expect(release).toHaveBeenCalledTimes(2);
   });
 
   it('opens a standalone Grid record in a side peek when nothing is stored', async () => {

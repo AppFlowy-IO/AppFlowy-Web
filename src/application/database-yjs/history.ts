@@ -62,9 +62,24 @@ type StackItemAddedEvent = {
 
 type HistorySourceKind = 'database' | 'row';
 
+/**
+ * Whether a step replaced earlier rows of a dashboard with `item`. Undo and Redo put the earlier rows back, and that
+ * alone removes `item`. Yjs does not put them back when somebody else stored rows at the same moment. Then `item` has
+ * to stay, or the dashboard would be empty for everybody.
+ */
+function replacedDashboardRows(item: Y.Item, { insertions, deletions }: StackItem): boolean {
+  if (item.parentSub !== YjsDatabaseKey.dashboard_rows) return false;
+  for (let before = item.left; before; before = before.left) {
+    if (Y.isDeleted(deletions, before.id) && !Y.isDeleted(insertions, before.id)) return true;
+  }
+
+  return false;
+}
+
 class DatabaseHistorySourceController {
   readonly undoManager: Y.UndoManager;
 
+  private replayingItem?: StackItem;
   private replayingCell?: StackItem;
   private subscribers = new Set<HistorySubscriber>();
   private stackItemAddedSubscribers = new Set<
@@ -87,7 +102,7 @@ class DatabaseHistorySourceController {
       deleteFilter: (item) => {
         if (this.replayingCell) restoreCompetingCellValue(item, this.replayingCell);
 
-        return true;
+        return !this.replayingItem || !replacedDashboardRows(item, this.replayingItem);
       },
     });
 
@@ -224,11 +239,13 @@ class DatabaseHistorySourceController {
     const isolatedStack = [stackItem];
 
     this.undoManager[stackKey] = isolatedStack;
+    this.replayingItem = stackItem;
     if (cellEdit) this.replayingCell = stackItem;
 
     try {
       return type === 'undo' ? this.undoManager.undo() : this.undoManager.redo();
     } finally {
+      this.replayingItem = undefined;
       this.replayingCell = undefined;
       // Restore the source stack without the selected item. If replay threw
       // before consuming it, put it back at its original position.

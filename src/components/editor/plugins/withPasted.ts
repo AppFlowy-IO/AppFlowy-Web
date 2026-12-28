@@ -3,7 +3,6 @@ import { ReactEditor } from 'slate-react';
 
 import { ERROR_CODE } from '@/application/constants';
 import { YjsEditor } from '@/application/slate-yjs';
-import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
 import {
@@ -12,6 +11,7 @@ import {
   getSharedRoot,
   getParentSimpleTableCellBlockId,
   isInsideSimpleTableCell,
+  pastesIntoCode,
 } from '@/application/slate-yjs/utils/editor';
 import { pasteTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import { mergedTextRanges, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
@@ -51,25 +51,16 @@ export const withPasted = (editor: ReactEditor) => {
    * Main paste handler - processes clipboard data
    */
   editor.insertTextData = (data: DataTransfer) => {
-    // Code blocks (and other soft-break types) accept only plain text.
-    // Insert directly so the content goes inside the block, not below it.
     const entry = getBlockEntry(editor as YjsEditor);
-
-    if (entry) {
-      const [node] = entry;
-
-      if (SOFT_BREAK_TYPES.includes(node.type as BlockType)) {
-        const text = data.getData('text/plain');
-
-        if (text) {
-          editor.insertText(text);
-          return true;
-        }
-      }
-    }
-
     const html = data.getData('text/html');
     const text = data.getData('text/plain');
+
+    // Code blocks (and other soft-break types) accept only plain text.
+    // Insert directly so the content goes inside the block, not below it.
+    if (text && pastesIntoCode(editor as YjsEditor)) {
+      editor.insertText(text);
+      return true;
+    }
 
     // Priority 0: If pasting tabular content (TSV/multi-cell) inside a table cell,
     // fill adjacent cells instead of inserting as blocks
@@ -301,7 +292,7 @@ function handleURLPaste(editor: ReactEditor, url: string): boolean {
     currentWorkspaceId &&
     appFlowyPageLink.workspaceId.toLowerCase() === currentWorkspaceId.toLowerCase()
   ) {
-    if (mergedTextRanges(editor)) Transforms.delete(editor);
+    if (mergedTextRanges(editor) || tableRange(editor)) Transforms.delete(editor);
     const point = editor.selection?.anchor as BasePoint;
 
     if (point) {

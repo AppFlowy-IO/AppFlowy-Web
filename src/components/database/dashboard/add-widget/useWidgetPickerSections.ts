@@ -26,9 +26,6 @@ import {
 } from './picker-sections';
 
 export interface UseWidgetPickerSectionsOptions {
-  mode: 'add' | 'replace';
-  /** The database listed first: the host (add mode) or the widget's own database (replace mode). */
-  primaryDatabaseId: string;
   /** Never offered (the flow's own default view). */
   excludeViewIds?: readonly string[];
   /** Browse existing views while offline. Copying still requires a connection. */
@@ -74,8 +71,6 @@ export interface WidgetPickerSectionsState extends WidgetPickerListState {
  * and "Show more" state.
  */
 export function useWidgetPickerSections({
-  mode,
-  primaryDatabaseId,
   excludeViewIds,
   existingOnly = false,
 }: UseWidgetPickerSectionsOptions): WidgetPickerSectionsState {
@@ -91,10 +86,9 @@ export function useWidgetPickerSections({
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const deferredQuery = useDeferredValue(query);
   const isPublish = hostContext.variant === UIVariant.Publish;
-  const primaryIsHost = primaryDatabaseId === hostDatabaseId;
   const hostViews = useHostViews(database);
   const hasOtherOwners = hostViews.some((view) => view.dashboardOwner && view.dashboardOwner !== dashboardViewId);
-  const catalogWanted = !isPublish && (otherExpanded || query.trim().length > 0 || !primaryIsHost || hasOtherOwners);
+  const catalogWanted = !isPublish && (otherExpanded || query.trim().length > 0 || hasOtherOwners);
   const { databases: rawCatalog, loading, error } = useWorkspaceDatabases(hostContext.workspaceId, catalogWanted);
   const catalog = useMemo(() => toPickerCatalog(rawCatalog), [rawCatalog]);
   const catalogRef = useRef(rawCatalog);
@@ -107,39 +101,32 @@ export function useWidgetPickerSections({
     sourceDocs: sourceDocsRef,
     catalog: catalogRef,
   });
-  const hostName = useWidgetSourceName(primaryDatabaseId, true) ?? '';
-  const catalogPrimary = catalog.find((entry) => entry.databaseId === primaryDatabaseId);
-  const primaryDatabaseName = hostName || catalogPrimary?.name || '';
+  const hostName = useWidgetSourceName(hostDatabaseId, true) ?? '';
+  const catalogHost = catalog.find((entry) => entry.databaseId === hostDatabaseId);
+  const primaryDatabaseName = hostName || catalogHost?.name || '';
 
-  // Host views carry their collab owner; a foreign primary database lists its catalog views.
   const primaryViews = useMemo<HostViewEntry[]>(() => {
-    if (primaryIsHost) {
-      // A collab may retain another dashboard's views after access changes.
-      // Only discover those listed for this database by the workspace catalog.
-      const accessible = new Map(
-        catalogPrimary?.views
-          .filter((view) => !view.isContainer && isWidgetSourceLayout(view.layout))
-          .map((view) => [view.viewId, view])
-      );
+    // A collab may retain another dashboard's views after access changes.
+    // Only discover those listed for this database by the workspace catalog.
+    const accessible = new Map(
+      catalogHost?.views
+        .filter((view) => !view.isContainer && isWidgetSourceLayout(view.layout))
+        .map((view) => [view.viewId, view])
+    );
 
-      return hostViews.flatMap((view) => {
-        const owner = view.dashboardOwner || ownerOf(view.viewId);
-        const entry = accessible.get(view.viewId);
+    return hostViews.flatMap((view) => {
+      const owner = view.dashboardOwner || ownerOf(view.viewId);
+      const entry = accessible.get(view.viewId);
 
-        if (owner && owner !== dashboardViewId && !entry) return [];
-        // Desktop renames the folder entry without rewriting the database view.
-        return [{ ...view, name: entry?.name ?? view.name, icon: entry?.icon ?? null }];
-      });
-    }
-
-    return (catalogPrimary?.views ?? [])
-      .filter((view) => !view.isContainer)
-      .map((view) => ({ viewId: view.viewId, name: view.name, layout: view.layout, embedded: false, icon: view.icon }));
-  }, [catalogPrimary, dashboardViewId, hostViews, ownerOf, primaryIsHost]);
+      if (owner && owner !== dashboardViewId && !entry) return [];
+      // Desktop renames the folder entry without rewriting the database view.
+      return [{ ...view, name: entry?.name ?? view.name, icon: entry?.icon ?? null }];
+    });
+  }, [catalogHost, dashboardViewId, hostViews, ownerOf]);
 
   const timelineReason = useTimelineCreationDisabledReason(getSubscriptions, {
     workspaceId,
-    enabled: mode === 'add' && !existingOnly,
+    enabled: !existingOnly,
   });
   const timelineCreation: PickerCreationState = timelineReason ? 'disabled' : 'enabled';
   const chartCreationAllowed =
@@ -171,11 +158,10 @@ export function useWidgetPickerSections({
   const sectionsFor = useCallback(
     (forQuery: string) =>
       buildWidgetPickerSections({
-        primaryDatabaseId,
+        primaryDatabaseId: hostDatabaseId,
         primaryDatabaseName,
-        primaryIsHost,
         primaryViews,
-        hostTabViewIds: primaryIsHost ? hostViewIds : null,
+        hostTabViewIds: hostViewIds,
         ownerOf: (viewId) => ownerOf(viewId),
         dashboardViewId,
         excludeViewIds: excludeKey ? excludeKey.split('\n') : [],
@@ -186,7 +172,7 @@ export function useWidgetPickerSections({
         timelineCreation,
         chartCreation: chartCreationAllowed ? 'enabled' : 'disabled',
         canCreateInOtherDatabases: Boolean(hostContext.loadView && hostContext.createDatabaseView),
-        includeNewView: mode === 'add' && !existingOnly,
+        includeNewView: !existingOnly,
         layoutLabel,
         fallbackName,
       }),
@@ -200,15 +186,13 @@ export function useWidgetPickerSections({
       fallbackName,
       hostContext.createDatabaseView,
       hostContext.loadView,
+      hostDatabaseId,
       hostViewIds,
       primaryViews,
       layoutLabel,
-      mode,
       otherExpanded,
       ownerOf,
-      primaryDatabaseId,
       primaryDatabaseName,
-      primaryIsHost,
       timelineCreation,
     ]
   );

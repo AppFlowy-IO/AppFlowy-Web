@@ -115,6 +115,9 @@ export const DashboardSelectors = {
   pickerOption: (page: Page, viewId: string) =>
     page.locator(`[data-testid="dashboard-widget-picker-option"][data-view-id="${viewId}"]`),
   pickerOptions: (page: Page) => page.getByTestId('dashboard-widget-picker-option'),
+  /** A database in the Source panel. */
+  pickerDatabase: (page: Page, databaseId: string) =>
+    page.locator(`[data-testid="dashboard-widget-picker-database"][data-database-id="${databaseId}"]`),
   pickerLayoutOption: (page: Page, layout: DatabaseViewLayout) =>
     page.locator(`[data-testid="dashboard-widget-picker-layout-option"][data-layout="${layout}"]`),
   pickerLayoutOptions: (page: Page) => page.getByTestId('dashboard-widget-picker-layout-option'),
@@ -2138,8 +2141,8 @@ export async function openWidgetPicker(page: Page, trigger?: Locator) {
 
 /**
  * Pick an existing view in the open picker: searched for, or revealed with
- * "Show n more" / "Other data sources" when it is not listed. In the add
- * flow and the Source panel, wait for a new view of the selected database.
+ * "Show n more" / "Other data sources" when it is not listed. Then wait for
+ * a new view of the selected database.
  * The source ID stays available for subsequent picks of the same view.
  */
 export async function pickExistingView(page: Page, viewId: string, search?: string) {

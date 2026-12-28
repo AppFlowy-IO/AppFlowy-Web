@@ -59,3 +59,16 @@ export const SimpleTableContext = createContext<SimpleTableContextValue | null>(
 export function useSimpleTableContext() {
   return useContext(SimpleTableContext);
 }
+
+/** What rows and cells read. The table node is not a part of it, because that is a new object after every letter. */
+export interface SimpleTableCellContextValue
+  extends Omit<SimpleTableContextValue, 'tableNode' | 'rowCount' | 'columnCount' | 'setInteraction'> {
+  tableId: string;
+  data: SimpleTableNode['data'];
+}
+
+export const SimpleTableCellContext = createContext<SimpleTableCellContextValue | null>(null);
+
+export function useSimpleTableCellContext() {
+  return useContext(SimpleTableCellContext);
+}

@@ -4,8 +4,11 @@ import { ensureRowDocumentView, syncRowDocumentViewName } from '@/application/ro
 import { PageService } from '@/application/services/domains';
 import { UIVariant } from '@/application/types';
 import type { ExportTarget } from '@/components/app/share/ExportPanel';
+import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
 import { RowPeekDocumentActions } from '@/components/database/row-peek/RowPeekDocumentActions';
 
+const databaseViewIds = { databasePageId: 'database-page', activeViewId: 'board-view' };
+let mockViewIds = databaseViewIds;
 let mockVariant = UIVariant.App;
 let mockDatabaseId: string | undefined = 'database-id';
 let mockTitle = 'Original title';
@@ -17,8 +20,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContextOptional: () => ({
     workspaceId: 'workspace',
-    databasePageId: 'database-page',
-    activeViewId: 'board-view',
+    ...mockViewIds,
     variant: mockVariant,
   }),
   useDatabase: () => ({ get: () => mockDatabaseId }),
@@ -87,6 +89,7 @@ function Fixture({ rowId = 'first' }: { rowId?: string }) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockExportTarget = undefined;
+  mockViewIds = databaseViewIds;
   mockVariant = UIVariant.App;
   mockDatabaseId = 'database-id';
   mockTitle = 'Original title';
@@ -109,6 +112,25 @@ it('uses row collaborators and links, while inheriting access from the database'
   rerender(<Fixture rowId='second' />);
   expect(screen.getByTestId('collaborators').getAttribute('data-view-id')).toBe('document-second');
   expect(screen.getByTestId('share').getAttribute('data-url')).toContain('r=second');
+});
+
+it('shares and stores a tab of the database when the row is open in the widget of a dashboard', async () => {
+  mockViewIds = { databasePageId: WIDGET_VIEW_ID, activeViewId: WIDGET_VIEW_ID };
+  render(
+    <DashboardWidgetContext tabId='grid-view'>
+      <Fixture />
+    </DashboardWidgetContext>
+  );
+
+  expect(screen.getByTestId('share').getAttribute('data-view-id')).toBe('grid-view');
+  fireEvent.click(screen.getByTestId('favorite-button'));
+  await waitFor(() =>
+    expect(ensureRowDocumentView).toHaveBeenCalledWith('workspace', 'document-first', {
+      database_id: 'database-id',
+      database_view_id: 'grid-view',
+      row_id: 'first',
+    })
+  );
 });
 
 // Like Desktop, both peeks export the row page, never the database it shares through.

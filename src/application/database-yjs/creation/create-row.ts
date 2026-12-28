@@ -41,6 +41,8 @@ export interface CloudRowCreationIntent extends PreparedRowIntent {
   databaseId: string;
   databaseDoc: YDoc;
   sourceViewId: string;
+  /** The view that the page of the new row names, `sourceViewId` when it is missing. */
+  pageViewId?: string;
   rowKey: string;
   assertCurrent(): void;
   registerRow(): Promise<YDoc>;
@@ -256,7 +258,7 @@ async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> 
             owner,
             databaseId,
             restoreId,
-            sourceViewId,
+            sourceViewId: intent.pageViewId ?? sourceViewId,
             requestId: request.request_id,
             rowId,
             position: intent.position,

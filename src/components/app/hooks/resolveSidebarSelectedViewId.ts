@@ -1,5 +1,10 @@
 import { View } from '@/application/types';
-import { getFirstChildView, isDatabaseContainer, isDatabaseLayout } from '@/application/view-utils';
+import {
+  getFirstChildView,
+  isDashboardOwnedView,
+  isDatabaseContainer,
+  isDatabaseLayout,
+} from '@/application/view-utils';
 
 export const DATABASE_TAB_VIEW_ID_QUERY_PARAM = 'v';
 
@@ -12,7 +17,7 @@ interface OutlineIndex {
 // lookups O(1) without retaining outlines that are no longer rendered.
 const outlineIndexCache = new WeakMap<View[], OutlineIndex>();
 
-function getOutlineIndex(outline: View[]): OutlineIndex {
+export function getOutlineIndex(outline: View[]): OutlineIndex {
   const cached = outlineIndexCache.get(outline);
 
   if (cached) return cached;
@@ -42,6 +47,11 @@ function getOutlineIndex(outline: View[]): OutlineIndex {
 
   outlineIndexCache.set(outline, outlineIndex);
   return outlineIndex;
+}
+
+/** Whether the loaded pages know `viewId` as the view of a dashboard widget. Such a view is in no list. */
+export function isWidgetViewInOutline(outline: View[] | undefined, viewId: string): boolean {
+  return outline !== undefined && isDashboardOwnedView(getOutlineIndex(outline).viewById.get(viewId));
 }
 
 export function resolveSidebarSelectedViewId(params: {

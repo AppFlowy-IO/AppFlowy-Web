@@ -5,13 +5,21 @@ import { ReactEditor } from 'slate-react';
 import { isDatabaseBlockType } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
-import { findSlateEntryByBlockId, getBlockEntry, isInsideSimpleTableCell } from '@/application/slate-yjs/utils/editor';
+import {
+  findSlateEntryByBlockId,
+  getBlockEntry,
+  isInsideSimpleTableCell,
+  pastesIntoCode,
+} from '@/application/slate-yjs/utils/editor';
 import { BlockType, FieldURLType, FileBlockData, YjsEditorKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
-import { containsSimpleTableBlocks, extractTSVFromTableFragment } from '@/components/editor/clipboard/table-fragment';
+import {
+  containsSimpleTableBlocks,
+  extractTSVFromTableFragment,
+  hasTabSeparatedCells,
+} from '@/components/editor/clipboard/table-fragment';
 import { uploadFileBlock } from '@/components/editor/components/blocks/file/file-upload';
 import { uploadImageBlocks } from '@/components/editor/components/blocks/image/image-upload';
 import { reportImageUploadError } from '@/components/editor/components/blocks/image/image-upload-state';
@@ -53,7 +61,7 @@ export const withInsertData = (editor: ReactEditor) => {
 
     // Internal copies also carry rich fragments. Code blocks must consume the
     // plain text first so those fragments cannot replace the block or create siblings.
-    if (entry && SOFT_BREAK_TYPES.includes(entry[0].type as BlockType) && data.getData('text/plain')) {
+    if (pastesIntoCode(e) && data.getData('text/plain')) {
       editor.insertTextData(data);
       return;
     }
@@ -69,7 +77,7 @@ export const withInsertData = (editor: ReactEditor) => {
       const plainText = data.getData('text/plain');
       const singleURLText = getSingleURLTextFromClipboard(data);
 
-      if (plainText?.includes('\t') || /<(table|tr)\b/i.test(data.getData('text/html'))) {
+      if (hasTabSeparatedCells(plainText, richFragment?.fragment) || /<(table|tr)\b/i.test(data.getData('text/html'))) {
         // Delegate to insertTextData which has our TSV handler
         const handled = editor.insertTextData(data);
 

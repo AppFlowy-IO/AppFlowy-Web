@@ -22,7 +22,9 @@ import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import { readCollabStates } from '@/application/services/js-services/http/collab-api';
 import { initAPIService, getAxios } from '@/application/services/js-services/http/core';
 import { saveGoTrueAuth } from '@/application/session/token';
-import { DatabaseViewLayout, Types, type View, ViewLayout, type YDatabase, type YDatabaseView, type YDoc, YjsDatabaseKey } from '@/application/types';
+import {
+  DatabaseViewLayout, Types, type View, ViewIconType, ViewLayout, type YDatabase, type YDatabaseView, type YDoc, YjsDatabaseKey,
+} from '@/application/types';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { useAddDatabaseViewMenu } from '@/components/database/components/tabs/AddViewButton';
 import { useOwnedWidgetViews } from '@/components/database/dashboard/hooks/useOwnedWidgetViews';
@@ -40,6 +42,7 @@ const TASKS = '00000000-0000-4000-8000-000000000014';
 const BOARD = '00000000-0000-4000-8000-000000000015';
 const SHOWN = '00000000-0000-4000-8000-000000000016';
 const USER = 'widget-pick-test';
+const ICON = { ty: ViewIconType.Emoji, value: '🚀' };
 
 jest.mock('@/application/sync-outbox', () => ({
   getCurrentOutboxSession: () => ({ userId: 'widget-pick-test' }),
@@ -91,7 +94,7 @@ function fixture() {
     entry.set(YjsDatabaseKey.name, name);
     entry.set(YjsDatabaseKey.layout, layout);
     views.set(id, entry);
-    folder.set(id, { view_id: id, name, parent_view_id: CONTAINER, extra: { database_id: DATABASE } } as View);
+    folder.set(id, { view_id: id, name, icon: ICON, parent_view_id: CONTAINER, extra: { database_id: DATABASE } } as View);
   });
   updateDashboardLayoutSetting(view(doc, DASHBOARD), { rows: [{ id: 'row', height: 360, widgets: [
     { id: 'widget', viewId: SHOWN, databaseId: DATABASE, width: 6 },
@@ -233,6 +236,16 @@ it('makes a copy once the database of a picked view can be changed', async () =>
   expect(view(f.doc, f.shown()).get(YjsDatabaseKey.dashboard_owner)).toBe(DASHBOARD);
   expect(f.deleted).not.toContain(TASKS);
   expect(toast.error).not.toHaveBeenCalled();
+  f.unmount();
+});
+
+it('gives the copy the icon of the picked view, and a new view none', async () => {
+  const f = fixture();
+
+  await act(async () => f.pick(TASKS));
+  await act(async () => { await f.addBoard('second'); });
+
+  expect(f.requests.map((request) => request.icon)).toEqual([ICON, null]);
   f.unmount();
 });
 
