@@ -161,6 +161,8 @@ test('calendar validation rejects incorrect casing and the acknowledgement displ
   const zone = dialog.getByLabel('Time zone', { exact: true });
 
   await expect(zone).toHaveValue('Europe/Paris');
+  // The focus adds the list of zones, and WebKit drops a text that is filled in at that moment.
+  await zone.click();
   await zone.fill('europe/paris');
   await expect(zone).toHaveAttribute('aria-invalid', 'true');
   await expect(button('Save')).toBeDisabled();
