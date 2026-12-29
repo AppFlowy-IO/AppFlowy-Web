@@ -20,7 +20,7 @@ import {
 } from '@/application/database-yjs/conditional-color/__tests__/fake-settings';
 import { ShownRule } from '@/application/database-yjs/conditional-color/settings-store';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
-import { FieldType } from '@/application/database-yjs/database.type';
+import { CalculationType, FieldType } from '@/application/database-yjs/database.type';
 import { SelectOptionColor } from '@/application/database-yjs/fields';
 import { rememberRollupTarget } from '@/application/database-yjs/rollup/filter';
 import { ColorSettingsControl, getColorSettings } from '@/application/services/js-services/http/conditional-color-api';
@@ -92,6 +92,18 @@ const fields = {
     name: 'Stage',
     ty: FieldType.Rollup,
     type_option: { [FieldType.Rollup]: { relation_field_id: 'project', target_field_id: 'priority', show_as: 1 } },
+  },
+  finished: {
+    id: 'finished',
+    name: 'Finished',
+    ty: FieldType.Rollup,
+    type_option: {
+      [FieldType.Rollup]: {
+        relation_field_id: 'project',
+        target_field_id: 'done',
+        calculation_type: CalculationType.PercentChecked,
+      },
+    },
   },
   files: { id: 'files', name: 'Files', ty: FieldType.Media, type_option: {} },
 };
@@ -181,6 +193,7 @@ describe('the color rules in the settings of a view', () => {
       period: 'period',
       priority: 'options',
       stage: 'options',
+      finished: 'number',
       owner: 'people',
       author: 'authors',
       project: 'rows',
@@ -507,6 +520,25 @@ describe('the color rules in the settings of a view', () => {
       await settled();
       expect(server.edits).toMatchObject([{ content: typed }]);
       expect(rows()[0]).toHaveTextContent(typed ? `with ${typed}` : 'Nothing yet');
+    });
+
+    it('reads 50% as 0.5, but not for a rollup that counts to 100', async () => {
+      await open({ a: { field: 'hours', content: '8' }, b: { field: 'finished', content: '8' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Value' }), { target: { value: '50%' } });
+      click('color-rules-back');
+      await settled();
+      fireEvent.click(rows()[1]);
+      const input = screen.getByRole('textbox', { name: 'Value' });
+
+      fireEvent.change(input, { target: { value: '50%' } });
+      expect(input).toHaveValue('8');
+      fireEvent.change(input, { target: { value: '50' } });
+      click('color-rules-back');
+      await settled();
+      expect(server.edits).toMatchObject([
+        { id: 'a', content: '0.5' },
+        { id: 'b', content: '50' },
+      ]);
     });
 
     it('stores what was typed when the page is left before the pause', async () => {
