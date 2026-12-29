@@ -266,9 +266,13 @@ jobs:
 
   bookmark:
     if: github.event.pull_request.draft != true && !inputs.interop_only
-    name: 'Bookmark blocks (light and dark)'
+    name: 'Bookmark blocks (${{ matrix.theme }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
     runs-on: ubuntu-24.04
-    # Both themes can take over 25 minutes on hosted runners, before artifact upload.
+    # Running both themes in one job exceeded the 35-minute budget.
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -284,12 +288,12 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test bookmark editing and appearance
-        run: pnpm test:e2e:bookmark
+        run: pnpm test:e2e:bookmark --project=bookmark-${{ matrix.theme }}
       - name: Upload bookmark screenshots and traces
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bookmark-browser-results
+          name: bookmark-browser-results-${{ matrix.theme }}
           path: test-results/
           retention-days: 7
 
