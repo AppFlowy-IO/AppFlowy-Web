@@ -160,7 +160,8 @@ test('an empty webhook picker explains registration and a clipped grid label is 
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(cell).toBeFocused();
-  expect(await cell.evaluate((el) => el.clientWidth <= 80)).toBe(true);
+  // WebKit can apply the app's styles a moment after it shows the page.
+  await expect.poll(() => cell.evaluate((el) => el.clientWidth)).toBeLessThanOrEqual(80);
   await expect(page.getByRole('tooltip')).toHaveText('Request review');
   await page.keyboard.press('Enter');
   await expect(dialog.getByRole('status')).toContainText('No active webhook endpoints');

@@ -7,10 +7,12 @@ import { isEndDateCondition } from '@/application/database-yjs/fields/date/relat
 import { formulaReadsSourceRow } from '@/application/database-yjs/fields/formula/ast';
 import { parseFormula } from '@/application/database-yjs/fields/formula/parser';
 import { findFormulaPropCalls } from '@/application/database-yjs/fields/formula/prop-calls';
+import { NumberFilterCondition } from '@/application/database-yjs/fields/number/number.type';
 import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import type { PersonTypeOption } from '@/application/database-yjs/fields/person/person.type';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
+import { SelectOptionFilterCondition } from '@/application/database-yjs/fields/select-option/select_option.type';
 import { createVirtualFilters, hasEffectiveFilters, withoutDeletedOptions } from '@/application/database-yjs/filter';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import { isMemberRecipient } from '@/application/services/js-services/http/automation-api';
@@ -689,6 +691,31 @@ export function recipientFits(
   );
 }
 
+/** Whether the server can read what a condition on a number or a duration compares with. */
+function hasReadableNumber({ ty, condition, content }: DetachedFilter) {
+  const type = Number(ty) as FieldType;
+  const text = String(content ?? '');
+
+  if (Number(condition) >= NumberFilterCondition.NumberIsEmpty) return true;
+  // It reads a duration without a value as 0, and does the same with 1.5.
+  if (type === FieldType.Time) return /^(?:[+-]?\d{1,18})?$/.test(text);
+  return type !== FieldType.Number || Number.isFinite(Number(text));
+}
+
+/** Whether a condition names an option that was deleted. No row has it, and no filter shows it. */
+export function hasDeletedOption({ ty, field_id, condition, content }: DetachedFilter, schema: YDatabaseFields) {
+  const field = schema.get(String(field_id));
+
+  return (
+    !!field &&
+    [FieldType.SingleSelect, FieldType.MultiSelect].includes(Number(ty)) &&
+    Number(condition) < SelectOptionFilterCondition.OptionIsEmpty &&
+    String(content ?? '')
+      .split(',')
+      .some((id) => id.trim() && !withoutDeletedOptions(field, id))
+  );
+}
+
 /** Whether the server accepts a condition on the row: it has its value, and a group is not empty. */
 export function completeCondition(node: unknown, schema: YDatabaseFields): boolean {
   if (!node || typeof node !== 'object') return false;
@@ -710,7 +737,8 @@ export function completeCondition(node: unknown, schema: YDatabaseFields): boole
   return (
     isDetachedFilterCurrent(filter, schema) &&
     hasStoredValue({ type }) &&
-    // The server reads a duration without a value as 0, and it takes an option that was deleted.
+    hasReadableNumber(filter) &&
+    // The server takes a duration without a value, and an option that was deleted.
     (type === FieldType.Time || hasEffectiveFilters(createVirtualFilters([filter]), schema))
   );
 }

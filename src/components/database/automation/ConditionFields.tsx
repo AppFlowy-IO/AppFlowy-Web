@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-import { completeCondition, hasStoredValue, RuleField } from './model';
+import { completeCondition, hasDeletedOption, hasStoredValue, RuleField } from './model';
 import { RuleZone, shownDays, storedDays } from './rule-zone';
 import { Item, Select } from './Select';
 
@@ -154,6 +154,9 @@ function SourceCondition({
       >
         <FilterChip filter={parsed} />
       </DatabaseConditionsContext.Provider>
+      {hasDeletedOption(shown, schema) && (
+        <span className='text-xs text-text-secondary'>{t('databaseAutomation.savedChoice')}</span>
+      )}
     </DetachedFilterStoreContext.Provider>
   );
 }
@@ -216,7 +219,7 @@ export function ConditionFields({ conditions, fields, source, change }: Props) {
             ) : (
               unfinished && (
                 <p id={errorId + i} className='text-xs text-text-error'>
-                  {t('databaseAutomation.unfinishedCondition')}
+                  {t(`databaseAutomation.${field?.type === FieldType.Time ? 'wholeNumber' : 'unfinishedCondition'}`)}
                 </p>
               )
             )}

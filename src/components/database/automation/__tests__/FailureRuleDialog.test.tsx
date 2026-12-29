@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
+import { databaseDoc, databaseIn } from '@/application/database-yjs/__tests__/database-documents';
+import { FieldType } from '@/application/database-yjs/database.type';
 import { ruleApi } from '@/application/services/js-services/http/automation-api';
+import { YjsDatabaseKey } from '@/application/types';
 
 import { failureRuleSearch } from '../failure-link';
 import { FailureRuleDialog } from '../FailureRuleDialog';
@@ -10,12 +13,27 @@ const database = 'bcbbf78c-9f95-45a8-b79d-1573a789da37';
 const rule = 'bbdd71d4-01db-44d4-adb4-862f8ef55962';
 const row = 'bec03fe2-a539-43cf-b70b-44167e356507';
 
+const mockFilter = { id: 'f', filter_type: 2n, ty: 3n, condition: 0n, field_id: 'status', content: 'gone,open' };
+const mockSchema = databaseIn(
+  databaseDoc({
+    fields: {
+      status: {
+        id: 'status',
+        ty: FieldType.SingleSelect,
+        type_option: {
+          [FieldType.SingleSelect]: { content: JSON.stringify({ options: [{ id: 'open', name: 'Open' }] }) },
+        },
+      },
+    },
+  })
+).get(YjsDatabaseKey.fields);
+
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContext: () => ({ workspaceId: 'workspace' }),
   useDatabase: () => ({ get: () => database }),
-  useDatabaseFields: () => undefined,
-  useDatabaseView: () => ({ get: () => ({ toJSON: () => [{ id: 'f', filter_type: 2n, ty: 3n, condition: 0n }] }) }),
+  useDatabaseFields: () => mockSchema,
+  useDatabaseView: () => ({ get: () => ({ toJSON: () => [mockFilter] }) }),
   usePropertiesSelector: () => ({ properties: [] }),
 }));
 let mockCaps = { enabled: true, rowScoped: true };
@@ -75,7 +93,10 @@ it('loads the current row-scoped definition and preserves other query parameters
   dialog('keep=yes&' + failureRuleSearch({ database_id: database, automation_id: rule, scope_row_id: row }));
   const back = await screen.findByRole('button', { name: 'Current rule ' + row });
 
-  expect(screen.getByText('[{"id":"f","filter_type":2,"ty":3,"condition":0}]')).toBeTruthy();
+  // A copy leaves out options that were deleted.
+  const copied = { ...mockFilter, filter_type: 2, ty: 3, condition: 0, content: 'open' };
+
+  expect(screen.getByText(JSON.stringify([copied]))).toBeTruthy();
   expect(screen.getByText('viewer 77')).toBeTruthy();
   fireEvent.click(back);
   expect(ruleApi.get).toHaveBeenCalledWith('workspace', database, rule, expect.any(AbortSignal), row);

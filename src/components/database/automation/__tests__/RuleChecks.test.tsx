@@ -519,6 +519,38 @@ test('a condition that the server takes without a value, or with a deleted optio
   expect(issue({ conditions: [group(...conditions)] })).toBeUndefined();
 });
 
+test.each([
+  // An older version could store any text in the filter of a view.
+  ['points', 'many', '-2.5'],
+  ['points', '50%', '0.5'],
+  ['spent', '1.5', '90'],
+  ['spent', '0.5', '-90'],
+])('a condition on "%s" cannot compare with %s, but with %s', async (field_id, unreadable, number) => {
+  expect(issue({ conditions: [leaf(field_id, 2, number)] })).toBeUndefined();
+  // It has no value then.
+  expect(issue({ conditions: [leaf(field_id, 6, unreadable)] })).toBeUndefined();
+  await form({ conditions: [leaf(field_id, 2, unreadable)] });
+  choose(label('timezone'), 'Europe/Paris');
+  const condition = await follow('checkTrigger');
+
+  expect(named(condition)).toBe(field_id);
+  expect(explained(condition)).toBe(text(field_id === 'spent' ? 'wholeNumber' : 'unfinishedCondition'));
+});
+
+test.each([
+  ['status', 0, 'gone', true],
+  ['labels', 3, 'open,gone', true],
+  ['labels', 3, 'open, done', false],
+  ['labels', 2, '', false],
+  // It has no value then.
+  ['status', 4, 'gone', false],
+  ['title', 2, 'gone', false],
+])('a condition on "%s" (%s) says that it has a deleted option (%s: %s)', async (id, condition, content, says) => {
+  await form({ conditions: [leaf(id, condition, content)] });
+  open('conditions');
+  expect(!!screen.queryByText(text('savedChoice'))).toBe(says);
+});
+
 test('an empty group and a condition that the server cannot check stop the save, in a group, too', () => {
   const finished = leaf('title', 2, 'x');
 
