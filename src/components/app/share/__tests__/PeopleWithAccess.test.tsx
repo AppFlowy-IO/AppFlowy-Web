@@ -141,7 +141,10 @@ function renderExplorableGroups() {
     <PeopleWithAccess
       viewId='view-1'
       people={[groupOnlyPerson]}
-      groups={[{ ...sharedGroup, member_count: 1 }, { ...sharedGroup, group_id: 'group-2', member_count: 1 }]}
+      groups={[
+        { ...sharedGroup, member_count: 1 },
+        { ...sharedGroup, group_id: 'group-2', member_count: 1 },
+      ]}
       editableGroupIds={new Set()}
       isLoading={false}
       onPeopleChange={async () => undefined}
@@ -345,7 +348,7 @@ describe('PeopleWithAccess', () => {
     fireEvent.click(screen.getByText(`remove:${sharedGroup.group_id}`));
 
     await waitFor(() => expect(onPeopleChange).toHaveBeenCalledTimes(1));
-    expect(mockRevokeGroupAccess).toHaveBeenCalledWith('workspace-1', 'view-1', sharedGroup.group_id);
+    expect(mockRevokeGroupAccess).toHaveBeenCalledWith('workspace-1', 'view-1', sharedGroup.group_id, undefined);
     expect(updateGroupInAccessList).toHaveBeenCalledWith(sharedGroup.group_id, null);
     expect(mockRevokeGroupAccess.mock.invocationCallOrder[0]).toBeLessThan(
       updateGroupInAccessList.mock.invocationCallOrder[0]

@@ -116,3 +116,24 @@ Feature: Share menu group invite
     Then the expanded temporary share-menu group lists seeded spm0622 "member closed"
     When I collapse the temporary share-menu group in the share panel
     Then the temporary share-menu group members are hidden
+
+  Scenario: A page excludes its space group but still allows an individual group member
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    And I create a temporary share-menu group with seeded spm0622 "member closed" and "member open"
+    And I grant the temporary group Can view on its custom space
+    When I sign in as seeded spm0622 "member closed" and open the temporary share-menu page
+    Then the temporary share-menu page is readable
+    When I sign in as seeded spm0622 "owner 1" and open the temporary share-menu page as owner
+    And I open the share panel
+    Then the share panel shows the temporary share-menu group with "Can view"
+    When I remove the inherited group from this page and subpages
+    Then the temporary share-menu group is not shown in the share panel
+    And the temporary group still belongs to the custom space
+    When I tag seeded spm0622 "member open" in the share invite input
+    And I send the share panel invites
+    Then the share panel shows shared person "spm0622-member-shared@appflowy.local" with "Can view"
+    When I sign in as seeded spm0622 "member open" and open the temporary share-menu page
+    Then the temporary share-menu page is readable
+    And the temporary share-menu page is read only
+    When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page

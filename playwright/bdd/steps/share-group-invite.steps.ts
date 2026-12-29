@@ -180,6 +180,14 @@ When('I create a temporary private-space share-menu page', async ({ page, reques
 });
 
 When('I create a temporary structured private-space share-menu page', async ({ page, request }) => {
+  await createStructuredSharePage(page, request, 'private');
+});
+
+When('I create a temporary custom-space share-menu page', async ({ page, request }) => {
+  await createStructuredSharePage(page, request, 'custom');
+});
+
+async function createStructuredSharePage(page: Page, request: APIRequestContext, visibility: 'private' | 'custom') {
   const state = requireState(page);
   const token = await requireAuthToken(page);
   const workspaceId = await getCurrentWorkspaceId(request, token);
@@ -193,9 +201,9 @@ When('I create a temporary structured private-space share-menu page', async ({ p
     space_icon: 'lock',
     space_icon_color: '#555555',
     permission: {
-      visibility: 'private',
+      visibility,
       owner_access_level: 50,
-      member_default_access_level: 30,
+      member_default_access_level: visibility === 'custom' ? ACCESS_LEVEL_READ_ONLY : 30,
       everyone_else_access_level: null,
       invite_policy: 'owners_only',
       sidebar_edit_policy: 'owners_only',
@@ -214,6 +222,44 @@ When('I create a temporary structured private-space share-menu page', async ({ p
   state.privateSpaceId = space.view_id;
   state.viewId = pageResponse.view_id;
   state.pageTitle = pageTitle;
+}
+
+When('I grant the temporary group Can view on its custom space', async ({ page, request }) => {
+  const { ownerToken, workspaceId, privateSpaceId } = requireState(page);
+  const group = requireTemporaryGroup(page);
+
+  if (!ownerToken || !workspaceId || !privateSpaceId) throw new Error('Expected a temporary custom space');
+  await postApi(
+    request,
+    ownerToken,
+    '/api/workspace/' + workspaceId + '/spaces/' + privateSpaceId + '/group/' + group.group_id,
+    {
+      role: 'member',
+      access_level: ACCESS_LEVEL_READ_ONLY,
+    }
+  );
+});
+
+When('I remove the inherited group from this page and subpages', async ({ page }) => {
+  const row = shareGroupRow(page, requireTemporaryGroup(page).name);
+
+  await row.getByRole('button', { name: 'Can view' }).click();
+  await expect(page.getByRole('menuitem', { name: /Can edit/ })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Remove from this page and subpages' }).click();
+});
+
+Then('the temporary group still belongs to the custom space', async ({ page, request }) => {
+  const { ownerToken, workspaceId, privateSpaceId } = requireState(page);
+  const group = requireTemporaryGroup(page);
+
+  if (!ownerToken || !workspaceId || !privateSpaceId) throw new Error('Expected a temporary custom space');
+  const grants = await getApi<WorkspaceGroupViewPermissionsPayload>(
+    request,
+    ownerToken,
+    '/api/workspace/' + workspaceId + '/spaces/' + privateSpaceId + '/group'
+  );
+
+  expect(grants.groups?.map((item) => item.group_id)).toContain(group.group_id);
 });
 
 async function createShareMenuGroup(page: Page, request: APIRequestContext, memberAliases: string[]) {
@@ -436,7 +482,7 @@ When('I send the share panel invites', async ({ page }) => {
   const inviteButton = ShareSelectors.inviteButton(page);
 
   await expect(inviteButton).toBeEnabled({ timeout: 15000 });
-  if (state.group && state.viewId) {
+  if (state.group && state.viewId && (await ShareSelectors.emailTagInput(page).getByText(state.group.name, { exact: true }).isVisible())) {
     // A legacy seeded page may need the server's bounded Folder projection
     // fallback. Assert the actual commit before checking its rendered grant.
     const [response] = await Promise.all([
@@ -510,15 +556,12 @@ Then('the share panel shows the seeded workspace group with {string}', async ({ 
   await expect(row.getByText(accessText, { exact: true })).toBeVisible();
 });
 
-When(
-  'I remove the direct invite for seeded spm0622 {string} from the share panel',
-  async ({ page }, member: string) => {
-    const row = ShareSelectors.personRow(page, spmAccountEmail(member));
+When('I remove the direct invite for seeded spm0622 {string} from the share panel', async ({ page }, member: string) => {
+  const row = ShareSelectors.personRow(page, spmAccountEmail(member));
 
-    await row.getByRole('button', { name: 'Can view' }).click();
-    await page.getByRole('menuitem', { name: 'Remove access' }).click();
-  }
-);
+  await row.getByRole('button', { name: 'Can view' }).click();
+  await page.getByRole('menuitem', { name: 'Remove access' }).click();
+});
 
 When('I remove the temporary share-menu group access from the share panel', async ({ page }) => {
   const group = requireTemporaryGroup(page);
@@ -810,12 +853,7 @@ When('I reload the app and the sidebar has loaded', async ({ page }) => {
 Then('the temporary share-menu page no longer opens for me', async ({ page, request }) => {
   const pageDetails = requireTemporaryPage(page);
 
-  await waitForTemporaryPageNoAccess(
-    request,
-    await requireAuthToken(page),
-    pageDetails.workspaceId,
-    pageDetails.viewId
-  );
+  await waitForTemporaryPageNoAccess(request, await requireAuthToken(page), pageDetails.workspaceId, pageDetails.viewId);
   await page.goto(`/app/${pageDetails.workspaceId}/${pageDetails.viewId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('No access to this page', { exact: true })).toBeVisible({ timeout: 30000 });
   await expect(PageSelectors.titleInput(page)).toHaveCount(0);

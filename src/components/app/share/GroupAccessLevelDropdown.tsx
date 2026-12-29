@@ -25,7 +25,7 @@ interface GroupAccessLevelDropdownProps {
   currentUserHasFullAccess: boolean;
   canManageFullAccess: boolean;
   onAccessLevelChange: (groupId: string, accessLevel: AccessLevel) => Promise<AccessLevel | null | undefined>;
-  onRemoveAccess: (groupId: string) => Promise<AccessLevel | null | undefined>;
+  onRemoveAccess: (groupId: string, inheritedSpaceId?: string) => Promise<AccessLevel | null | undefined>;
 }
 
 export function GroupAccessLevelDropdown({
@@ -86,7 +86,7 @@ export function GroupAccessLevelDropdown({
     mutationPendingRef.current = true;
     setLoading('remove');
     try {
-      const effectiveAccessLevel = await onRemoveAccess(group.group_id);
+      const effectiveAccessLevel = await onRemoveAccess(group.group_id, group.inherited_space_id);
 
       setOpen(false);
       if (effectiveAccessLevel !== undefined && effectiveAccessLevel !== null) {
@@ -100,7 +100,7 @@ export function GroupAccessLevelDropdown({
       mutationPendingRef.current = false;
       setLoading(null);
     }
-  }, [canManageFullAccess, group.access_level, group.group_id, group.name, onRemoveAccess, t]);
+  }, [canManageFullAccess, group.access_level, group.group_id, group.inherited_space_id, group.name, onRemoveAccess, t]);
 
   if (!canModify || (group.access_level === AccessLevel.FullAccess && !canManageFullAccess)) {
     return (
@@ -119,7 +119,7 @@ export function GroupAccessLevelDropdown({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end'>
-        {currentUserHasFullAccess && (
+        {currentUserHasFullAccess && !group.inherited_space_id && (
           <>
             <DropdownMenuItem
               disabled={loading !== null}
@@ -192,18 +192,20 @@ export function GroupAccessLevelDropdown({
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant='destructive'
-              disabled={loading !== null}
-              onSelect={(e) => {
-                e.preventDefault();
-                void handleRemoveAccess();
-              }}
-            >
-              {t('shareAction.removeAccess')}
-              {loading === 'remove' && <Progress variant='primary' />}
-            </DropdownMenuItem>
           </>
+        )}
+        {currentUserHasFullAccess && (
+          <DropdownMenuItem
+            variant='destructive'
+            disabled={loading !== null}
+            onSelect={(e) => {
+              e.preventDefault();
+              void handleRemoveAccess();
+            }}
+          >
+            {group.inherited_space_id ? t('shareAction.removeSpaceGroupFromPage') : t('shareAction.removeAccess')}
+            {loading === 'remove' && <Progress variant='primary' />}
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

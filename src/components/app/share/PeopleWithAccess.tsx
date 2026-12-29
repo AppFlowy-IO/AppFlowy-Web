@@ -162,9 +162,9 @@ export function PeopleWithAccess({
   );
 
   const handleRemoveGroupAccess = useCallback(
-    async (groupId: string) => {
+    async (groupId: string, inheritedSpaceId?: string) => {
       if (!currentWorkspaceId || !canManageGroupAccess) return;
-      await AccessService.revokeGroupAccess(currentWorkspaceId, viewId, groupId);
+      await AccessService.revokeGroupAccess(currentWorkspaceId, viewId, groupId, inheritedSpaceId);
       updateGroupInAccessList(groupId, null);
       const refreshResult = await onPeopleChange();
 
@@ -227,7 +227,9 @@ export function PeopleWithAccess({
             canExploreMembers={canExploreGroupMembers}
             membersRevision={groupMembersRevision}
             scrollContainerRef={listRef}
-            canModify={canManageGroupAccess && editableGroupIds.has(group.group_id)}
+            canModify={
+              canManageGroupAccess && (editableGroupIds.has(group.group_id) || Boolean(group.inherited_space_id))
+            }
             currentUserHasFullAccess={hasFullAccess}
             canManageFullAccess={canManageFullAccess}
             onAccessLevelChange={handleGroupAccessLevelChange}

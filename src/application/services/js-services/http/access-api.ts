@@ -1,4 +1,9 @@
-import { captureTokenSession, getTokenParsed, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
+import {
+  captureTokenSession,
+  getTokenParsed,
+  isTokenSessionCurrent,
+  type TokenSessionWitness,
+} from '@/application/session/token';
 import {
   AccessLevel,
   AFWebUser,
@@ -294,7 +299,8 @@ function requestObjectPermission(
           getAxios()?.get<APIResponse<CollabObjectPermission>>(url, {
             params: { collab_type: collabType },
           })
-        ))
+        )
+    )
       .then((permission) => {
         // Reconnect/share notifications and A -> logout -> A must not allow a
         // pre-change request to grant capabilities to a new consumer.
@@ -388,8 +394,14 @@ export async function sharePageToGroups(
   await Promise.all(groupIds.map((groupId) => sharePageToGroup(workspaceId, viewId, groupId, accessLevel)));
 }
 
-export async function revokeGroupAccess(workspaceId: string, viewId: string, groupId: string) {
-  const url = `/api/workspace/${workspaceId}/views/${viewId}/group/${groupId}`;
+export async function revokeGroupAccess(
+  workspaceId: string,
+  viewId: string,
+  groupId: string,
+  inheritedSpaceId?: string
+) {
+  const path = '/api/workspace/' + workspaceId + '/views/' + viewId + '/group/' + groupId;
+  const url = inheritedSpaceId ? path + '?inherited_space_id=' + encodeURIComponent(inheritedSpaceId) : path;
 
   await executeAPIVoidRequest(() => getAxios()?.delete<APIResponse>(url));
   invalidateShareDetailCache(workspaceId);

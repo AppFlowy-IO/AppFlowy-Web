@@ -2033,6 +2033,8 @@ export interface WorkspaceGroupSpacePermission {
 }
 
 export interface WorkspaceGroupViewPermission {
+  /** Only present for a removable group inherited from a Custom space. */
+  inherited_space_id?: string;
   group_id: string;
   name: string;
   access_level: AccessLevel;

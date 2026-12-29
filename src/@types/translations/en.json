@@ -284,6 +284,7 @@
     "changeAccessError": "Failed to change access level",
     "removeAccessError": "Failed to remove access",
     "removeAccessSuccess": "Access removed successfully for {{email}}",
+    "removeSpaceGroupFromPage": "Remove from this page and subpages",
     "removeGroupAccessSuccess": "Access removed successfully for {{group}}",
     "groupAccessStillInherited": "{{group}} still has access inherited from a parent page",
     "turnIntoMemberSuccess": "Turn into member successfully for {{email}}",

@@ -276,6 +276,7 @@
     "changeAccessError": "アクセス権を変更できませんでした",
     "removeAccessError": "アクセス権を削除できませんでした",
     "removeAccessSuccess": "{{email}}のアクセス権を削除しました",
+    "removeSpaceGroupFromPage": "このページとサブページから削除",
     "removeGroupAccessSuccess": "{{group}}のアクセス権を削除しました",
     "groupAccessStillInherited": "{{group}}は、親ページから継承した権限で引き続きアクセスできます",
     "turnIntoMemberSuccess": "{{email}}をメンバーに変更しました",
