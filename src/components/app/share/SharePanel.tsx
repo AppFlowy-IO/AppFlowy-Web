@@ -149,59 +149,59 @@ function SharePanel({
             </Button>
           </div>
         )}
-        {!disablePersonAccessChanges && workspaceId && settings && (
-          <PagePermissions
-            key={viewId}
-            workspaceId={workspaceId}
-            viewId={viewId}
-            settings={settings}
-            onChanged={async () => {
-              await refreshPeople(true);
-            }}
-          />
-        )}
-        {showInviteControls && (
-          <>
-            <InviteGuest
-              viewId={viewId}
-              sharedPeople={people}
-              sharedGroups={groups}
-              isLoadingPeople={isLoadingPeople}
-              mentionable={mentionable}
-              isLoadingMentionable={isLoadingMentionable}
-              mentionableError={mentionableError}
-              onInviteSuccess={async () => {
-                await refreshPeople();
-              }}
-              hasFullAccess={hasFullAccess}
-              canGrantFullAccess={canManageFullAccess}
-              canManageGroupAccess={canManageGroupAccess}
-              isWorkspaceOwner={isOwner}
-            />
-            {isHosted && <UpgradeBanner activeSubscriptionPlan={activeSubscriptionPlan} />}
-          </>
-        )}
-        <PeopleWithAccess
+        <PagePermissions
+          key={JSON.stringify([workspaceId, viewId])}
+          workspaceId={workspaceId}
           viewId={viewId}
-          people={people}
-          groups={groups}
-          editableGroupIds={editableGroupIds}
-          isLoading={isLoadingPeople}
-          onPeopleChange={refreshPeople}
-          onPersonRemoved={onPersonRemoved}
-          updateGroupInAccessList={updateGroupInAccessList}
-          hasFullAccess={hasFullAccess}
-          canManageGroupAccess={canManageGroupAccess}
-          canManageFullAccess={canManageFullAccess}
-          canGrantFullAccess={canManageFullAccess}
-          // Listing a group's members is a workspace-owner capability on the server.
-          canExploreGroupMembers={isOwner}
-          disablePersonAccessChanges={disablePersonAccessChanges}
-          sectionType={sharingSection}
-        />
-        {showGeneralAccess && (
-          <GeneralAccess sectionType={sharingSection} accessLevel={spaceDefaultsBlocked ? null : generalAccessLevel} />
-        )}
+          settings={disablePersonAccessChanges ? undefined : settings}
+          unavailable={failed || !showGeneralAccess}
+          onChanged={async () => {
+            await refreshPeople(true);
+          }}
+        >
+          {showInviteControls && (
+            <>
+              <InviteGuest
+                viewId={viewId}
+                sharedPeople={people}
+                sharedGroups={groups}
+                isLoadingPeople={isLoadingPeople}
+                mentionable={mentionable}
+                isLoadingMentionable={isLoadingMentionable}
+                mentionableError={mentionableError}
+                onInviteSuccess={async () => {
+                  await refreshPeople();
+                }}
+                hasFullAccess={hasFullAccess}
+                canGrantFullAccess={canManageFullAccess}
+                canManageGroupAccess={canManageGroupAccess}
+                isWorkspaceOwner={isOwner}
+              />
+              {isHosted && <UpgradeBanner activeSubscriptionPlan={activeSubscriptionPlan} />}
+            </>
+          )}
+          <PeopleWithAccess
+            viewId={viewId}
+            people={people}
+            groups={groups}
+            editableGroupIds={editableGroupIds}
+            isLoading={isLoadingPeople}
+            onPeopleChange={refreshPeople}
+            onPersonRemoved={onPersonRemoved}
+            updateGroupInAccessList={updateGroupInAccessList}
+            hasFullAccess={hasFullAccess}
+            canManageGroupAccess={canManageGroupAccess}
+            canManageFullAccess={canManageFullAccess}
+            canGrantFullAccess={canManageFullAccess}
+            // Listing a group's members is a workspace-owner capability on the server.
+            canExploreGroupMembers={isOwner}
+            disablePersonAccessChanges={disablePersonAccessChanges}
+            sectionType={sharingSection}
+          />
+          {showGeneralAccess && (
+            <GeneralAccess sectionType={sharingSection} accessLevel={spaceDefaultsBlocked ? null : generalAccessLevel} />
+          )}
+        </PagePermissions>
         <CopyLink url={shareUrl} />
       </div>
     </div>

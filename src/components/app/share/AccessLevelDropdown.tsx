@@ -22,6 +22,8 @@ import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
+import { usePagePermissions } from './PagePermissions';
+
 interface AccessLevelDropdownProps {
   person: IPeopleWithAccessType;
   canModify: boolean;
@@ -44,6 +46,8 @@ export function AccessLevelDropdown({
   onRemoveAccess,
 }: AccessLevelDropdownProps) {
   const { t } = useTranslation();
+  const sharing = usePagePermissions();
+  const inherited = sharing?.direct && !person.pending_invitation && !sharing.direct.emails.includes(person.email.toLowerCase());
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState<string | null>(null);
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
@@ -63,7 +67,18 @@ export function AccessLevelDropdown({
     }
   };
 
+  const changeInherited = useCallback((level: AccessLevel | null) => {
+    if (!inherited) return false;
+    setOpen(false);
+    if (level !== person.access_level) {
+      sharing.edit({ target: { email: person.email }, access_level: level }, person.name || person.email);
+    }
+
+    return true;
+  }, [inherited, sharing, person.access_level, person.email, person.name]);
+
   const handleRemoveAccess = useCallback(async () => {
+    if (changeInherited(null)) return;
     setLoading('remove');
     try {
       await onRemoveAccess(person.email);
@@ -75,7 +90,7 @@ export function AccessLevelDropdown({
     } finally {
       setLoading(null);
     }
-  }, [onRemoveAccess, person.email, t]);
+  }, [changeInherited, onRemoveAccess, person.email, t]);
 
   const renderRemoveAccess = useCallback(() => {
     return (
@@ -126,7 +141,7 @@ export function AccessLevelDropdown({
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <Button variant='ghost' className='flex items-center justify-center gap-1.5' disabled={!canModify}>
+          <Button title={inherited ? sharing.source : undefined} variant='ghost' className='flex items-center justify-center gap-1.5' disabled={!canModify}>
             {getAccessLevelText(person.access_level)}
             <ArrowDownIcon className='text-icon-secondary' />
           </Button>
@@ -138,6 +153,7 @@ export function AccessLevelDropdown({
                 disabled={loading === 'view'}
                 onSelect={async (e) => {
                   e.preventDefault();
+                  if (changeInherited(AccessLevel.ReadOnly)) return;
                   setLoading('view');
                   try {
                     await onAccessLevelChange(person.email, AccessLevel.ReadOnly);
@@ -164,6 +180,7 @@ export function AccessLevelDropdown({
                 disabled={loading === 'comment'}
                 onSelect={async (e) => {
                   e.preventDefault();
+                  if (changeInherited(AccessLevel.ReadAndComment)) return;
                   setLoading('comment');
                   try {
                     await onAccessLevelChange(person.email, AccessLevel.ReadAndComment);
@@ -190,6 +207,7 @@ export function AccessLevelDropdown({
                 disabled={loading === 'edit'}
                 onSelect={async (e) => {
                   e.preventDefault();
+                  if (changeInherited(AccessLevel.ReadAndWrite)) return;
                   setLoading('edit');
                   try {
                     await onAccessLevelChange(person.email, AccessLevel.ReadAndWrite);
@@ -217,6 +235,7 @@ export function AccessLevelDropdown({
                   disabled={loading === 'full'}
                   onSelect={async (e) => {
                     e.preventDefault();
+                    if (changeInherited(AccessLevel.FullAccess)) return;
                     setLoading('full');
                     try {
                       await onAccessLevelChange(person.email, AccessLevel.FullAccess);

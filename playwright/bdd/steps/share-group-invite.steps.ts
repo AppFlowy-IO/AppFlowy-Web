@@ -244,12 +244,30 @@ When('I grant the temporary group Can view on its custom space', async ({ page, 
   );
 });
 
-When('I remove the inherited group from this page and subpages', async ({ page }) => {
+async function selectInheritedGroupAction(page: Page, action: 'Can comment' | 'Remove access') {
   const row = shareGroupRow(page, requireTemporaryGroup(page).name);
+  const trigger = row.getByRole('button', { name: 'Can view' });
 
-  await row.getByRole('button', { name: 'Can view' }).click();
-  await expect(page.getByRole('menuitem', { name: /Can edit/ })).toHaveCount(0);
-  await page.getByRole('menuitem', { name: 'Remove from this page and subpages' }).click();
+  await expect(page.getByTestId('page-sharing-policy')).toHaveCount(0);
+  await expect(page.getByText('Customize permissions')).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('title', /Inherited from/, { timeout: 45000 });
+  await trigger.click();
+  await expect(page.getByRole('menuitem', { name: /^Can edit/ })).toBeVisible();
+  await page.getByRole('menuitem', { name: new RegExp('^' + action) }).click();
+  const dialog = page.getByRole('alertdialog');
+
+  await expect(dialog).toContainText(requireTemporaryGroup(page).name);
+  await expect(dialog).toContainText('linked subpages');
+}
+
+async function confirmUnlink(page: Page) {
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Change and unlink' }).click();
+  await expect(page.getByTestId('page-sharing-policy')).toContainText('Sharing is unlinked', { timeout: 45000 });
+}
+
+When('I remove the inherited group from this page and subpages', async ({ page }) => {
+  await selectInheritedGroupAction(page, 'Remove access');
+  await confirmUnlink(page);
 });
 
 Then('the temporary group still belongs to the custom space', async ({ page, request }) => {
@@ -468,7 +486,7 @@ When('I tag the seeded workspace group in the share invite input', async ({ page
 
 When('I set the share panel invitation access to {string}', async ({ page }, accessText: string) => {
   const accessSelector = ShareSelectors.emailTagInput(page)
-    .getByRole('button', { name: /Can view|Can edit|Full access/ })
+    .getByRole('button', { name: /Can view|Can edit|Can comment|Full access/ })
     .first();
 
   await expect(accessSelector).toBeVisible({ timeout: 15000 });
@@ -572,7 +590,7 @@ When('I remove the temporary share-menu group access from the share panel', asyn
   const row = shareGroupRow(page, group.name);
 
   await expect(row).toBeVisible({ timeout: 15000 });
-  await row.getByRole('button', { name: /Can view|Can edit|Full access/ }).click();
+  await row.getByRole('button', { name: /Can view|Can edit|Can comment|Full access/ }).click();
   await page.getByRole('menuitem', { name: 'Remove access' }).click();
 });
 
@@ -583,7 +601,7 @@ When('I remove the seeded workspace group access from the share panel', async ({
   await expect(row).toBeVisible({ timeout: 15000 });
   // The effective roster renders first. Editing waits for confirmation that
   // this grant belongs to the current page rather than an ancestor.
-  const accessButton = row.getByRole('button', { name: /Can view|Can edit|Full access/ });
+  const accessButton = row.getByRole('button', { name: /Can view|Can edit|Can comment|Full access/ });
 
   await expect(accessButton).toBeEnabled({ timeout: 30000 });
   await accessButton.click();
@@ -653,7 +671,7 @@ Then('the seeded group-share page is editable but share controls are read only',
   const editor = EditorSelectors.firstEditor(page);
   const input = inviteInput(page);
   const groupRow = shareGroupRow(page, group.name);
-  const groupAccessButton = groupRow.getByRole('button', { name: /Can view|Can edit|Full access/ }).first();
+  const groupAccessButton = groupRow.getByRole('button', { name: /Can view|Can edit|Can comment|Full access/ }).first();
 
   await expect(titleInput).toBeVisible({ timeout: 15000 });
   await expect(titleInput).toBeEnabled();
@@ -1317,21 +1335,23 @@ async function getAuthToken(page: Page): Promise<string> {
   });
 }
 
-When('I cancel customizing page permissions', async ({ page }) => {
-  const policy = page.getByTestId('page-sharing-policy');
-
-  await policy.getByRole('button', { name: 'Customize permissions' }).click();
-  await policy.getByRole('button', { name: 'Cancel' }).click();
-  await expect(policy).toContainText('Inherits from');
+When('I cancel removing the inherited group', async ({ page }) => {
+  await selectInheritedGroupAction(page, 'Remove access');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByTestId('page-sharing-policy')).toHaveCount(0);
 });
 
-When('I unlink this page using {string}', async ({ page }, option: string) => {
-  const policy = page.getByTestId('page-sharing-policy');
+When('I change the inherited group to Can comment and confirm unlinking', async ({ page }) => {
+  await selectInheritedGroupAction(page, 'Can comment');
+  await confirmUnlink(page);
+});
 
-  await policy.getByRole('button', { name: 'Customize permissions' }).click();
-  await policy.getByRole('radio', { name: option }).check();
-  await policy.getByRole('button', { name: 'Change and unlink' }).click();
-  await expect(policy).toContainText('Sharing is unlinked', { timeout: 15000 });
+When('I select Only people invited in General access and confirm unlinking', async ({ page }) => {
+  await page.getByTestId('general-access-menu').click();
+  await page.getByRole('menuitem', { name: 'Only people invited' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Keep direct invitations');
+  await confirmUnlink(page);
 });
 
 When('I preview restoring inherited permissions', async ({ page }) => {
@@ -1347,8 +1367,9 @@ Then('the preview shows seeded spm0622 {string} gaining access', async ({ page }
 When('I confirm restoring inherited permissions', async ({ page }) => {
   const policy = page.getByTestId('page-sharing-policy');
 
-  await policy.getByRole('button', { name: 'Restore permissions' }).click();
-  await expect(policy).toContainText('Inherits from', { timeout: 15000 });
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore permissions' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(policy).toHaveCount(0, { timeout: 15000 });
 });
 
 When('I create a share-menu {string} document', async ({ page, request }, name: string) => {
@@ -1396,8 +1417,9 @@ Then('I cannot open the share-menu {string} document by link', async ({ page, re
 Then('I see the inherited page settings without permission management controls', async ({ page }) => {
   const policy = page.getByTestId('page-sharing-policy');
 
-  await expect(policy).toContainText('Inherits from');
-  await expect(policy.getByRole('button')).toHaveCount(0);
+  await expect(ShareSelectors.sharePopover(page).getByText('General access', { exact: true })).toBeVisible();
+  await expect(policy).toHaveCount(0);
+  await expect(page.getByTestId('general-access-menu')).toHaveCount(0);
 });
 
 When('I withdraw the temporary group from the custom space itself', async ({ page, request }) => {
@@ -1417,7 +1439,7 @@ When('I cancel restoring the unlinked page', async ({ page }) => {
   const policy = page.getByTestId('page-sharing-policy');
 
   await expect(page.getByTestId('page-sharing-preview')).toBeVisible();
-  await policy.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByTestId('page-sharing-preview')).toHaveCount(0);
   await expect(policy).toContainText('Sharing is unlinked');
 });
@@ -1448,12 +1470,11 @@ When('seeded spm0622 {string} joins the group outside the Share menu', async ({ 
 
 When('I submit the outdated restore preview', async ({ page }) => {
   const { viewId } = requireTemporaryPage(page);
-  const policy = page.getByTestId('page-sharing-policy');
   const [response] = await Promise.all([
     page.waitForResponse(
       (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith(`/views/${viewId}/sharing-policy`)
     ),
-    policy.getByRole('button', { name: 'Restore permissions' }).click(),
+    page.getByRole('alertdialog').getByRole('button', { name: 'Restore permissions' }).click(),
   ]);
 
   expect((await response.json()).code).toBe(INVALID_REQUEST);
@@ -1501,7 +1522,8 @@ When('I retry loading the page permissions', async ({ page }) => {
 Then('the Share menu shows verified page permissions', async ({ page }) => {
   const panel = ShareSelectors.sharePopover(page);
 
-  await expect(panel.getByTestId('page-sharing-policy')).toContainText('Inherits from');
+  await expect(panel.getByTestId('page-sharing-policy')).toHaveCount(0);
+  await expect(panel.getByTestId('general-access-menu')).toBeVisible();
   await expect(panel.getByText('General access', { exact: true })).toBeVisible();
 });
 

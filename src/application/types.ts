@@ -2034,7 +2034,13 @@ export interface WorkspaceGroupSpacePermission {
 
 export type PageSharingMode = 'inherit' | 'copy' | 'restricted';
 
+export interface InheritedPermissionChange {
+  target: { group_id: string } | { email: string };
+  access_level: AccessLevel | null;
+}
+
 export interface PageSharingSettings {
+  direct_grants?: { group_ids: string[]; emails: string[] };
   mode: PageSharingMode;
   parent_name: string | null;
   version: string;

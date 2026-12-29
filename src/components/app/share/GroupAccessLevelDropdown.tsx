@@ -19,6 +19,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 
+import { usePagePermissions } from './PagePermissions';
+
 interface GroupAccessLevelDropdownProps {
   group: WorkspaceGroupViewPermission;
   canModify: boolean;
@@ -37,6 +39,10 @@ export function GroupAccessLevelDropdown({
   onRemoveAccess,
 }: GroupAccessLevelDropdownProps) {
   const { t } = useTranslation();
+  const sharing = usePagePermissions();
+  const inherited = sharing?.direct && !sharing.direct.group_ids.includes(group.group_id);
+  const legacySpaceGrant = !inherited && group.inherited_space_id;
+  const source = inherited ? sharing.source : group.inherited_space_id ? t('pageSharing.spaceSource') : undefined;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState<string | null>(null);
   const mutationPendingRef = useRef(false);
@@ -59,6 +65,15 @@ export function GroupAccessLevelDropdown({
     async (loadingKey: string, accessLevel: AccessLevel) => {
       if (mutationPendingRef.current || (accessLevel === AccessLevel.FullAccess && !canManageFullAccess)) return;
 
+      if (inherited) {
+        setOpen(false);
+        if (accessLevel !== group.access_level) {
+          sharing.edit({ target: { group_id: group.group_id }, access_level: accessLevel }, group.name);
+        }
+
+        return;
+      }
+
       mutationPendingRef.current = true;
       setLoading(loadingKey);
       try {
@@ -77,11 +92,17 @@ export function GroupAccessLevelDropdown({
         setLoading(null);
       }
     },
-    [canManageFullAccess, group.group_id, group.name, onAccessLevelChange, t]
+    [canManageFullAccess, inherited, sharing, group.access_level, group.group_id, group.name, onAccessLevelChange, t]
   );
 
   const handleRemoveAccess = useCallback(async () => {
     if (mutationPendingRef.current || (group.access_level === AccessLevel.FullAccess && !canManageFullAccess)) return;
+
+    if (inherited) {
+      setOpen(false);
+      sharing.edit({ target: { group_id: group.group_id }, access_level: null }, group.name);
+      return;
+    }
 
     mutationPendingRef.current = true;
     setLoading('remove');
@@ -100,11 +121,11 @@ export function GroupAccessLevelDropdown({
       mutationPendingRef.current = false;
       setLoading(null);
     }
-  }, [canManageFullAccess, group.access_level, group.group_id, group.inherited_space_id, group.name, onRemoveAccess, t]);
+  }, [canManageFullAccess, inherited, sharing, group.access_level, group.group_id, group.inherited_space_id, group.name, onRemoveAccess, t]);
 
   if (!canModify || (group.access_level === AccessLevel.FullAccess && !canManageFullAccess)) {
     return (
-      <div className='mr-2 flex min-w-fit items-center justify-center whitespace-nowrap px-3 py-1.5 text-sm text-text-secondary'>
+      <div title={source} className='mr-2 flex min-w-fit items-center justify-center whitespace-nowrap px-3 py-1.5 text-sm text-text-secondary'>
         {getAccessLevelText(group.access_level)}
       </div>
     );
@@ -116,14 +137,14 @@ export function GroupAccessLevelDropdown({
         <Button
           variant='ghost'
           className='flex items-center justify-center gap-1.5'
-          title={group.inherited_space_id ? t('pageSharing.spaceSource') : undefined}
+          title={source}
         >
           {getAccessLevelText(group.access_level)}
           <ArrowDownIcon className='text-icon-secondary' />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end'>
-        {currentUserHasFullAccess && !group.inherited_space_id && (
+        {currentUserHasFullAccess && !legacySpaceGrant && (
           <>
             <DropdownMenuItem
               disabled={loading !== null}
@@ -207,7 +228,7 @@ export function GroupAccessLevelDropdown({
               void handleRemoveAccess();
             }}
           >
-            {group.inherited_space_id ? t('shareAction.removeSpaceGroupFromPage') : t('shareAction.removeAccess')}
+            {legacySpaceGrant ? t('shareAction.removeSpaceGroupFromPage') : t('shareAction.removeAccess')}
             {loading === 'remove' && <Progress variant='primary' />}
           </DropdownMenuItem>
         )}

@@ -18,6 +18,7 @@ import { Progress } from '@/components/ui/progress';
 
 import { GroupItem } from './GroupItem';
 import { PersonItem } from './PersonItem';
+import { usePagePermissions } from './PagePermissions';
 import { isInheritedWorkspaceAccess, ShareSectionType } from './shareSectionType';
 
 import type { ShareAccessRefreshResult } from './useShareAccessDetails';
@@ -59,6 +60,7 @@ export function PeopleWithAccess({
   sectionType,
 }: PeopleWithAccessProps) {
   const { t } = useTranslation();
+  const sharing = usePagePermissions();
   const canManageGroupAccess = groupAuthority && !disablePersonAccessChanges;
   const currentUser = useCurrentUser();
   const listRef = useRef<HTMLDivElement>(null);
@@ -229,7 +231,12 @@ export function PeopleWithAccess({
             membersRevision={groupMembersRevision}
             scrollContainerRef={listRef}
             canModify={
-              canManageGroupAccess && (editableGroupIds.has(group.group_id) || Boolean(group.inherited_space_id))
+              canManageGroupAccess &&
+              !sharing?.unavailable &&
+              (editableGroupIds.has(group.group_id) ||
+                (sharing?.direct
+                  ? !sharing.direct.group_ids.includes(group.group_id)
+                  : Boolean(group.inherited_space_id) && !sharing?.source))
             }
             currentUserHasFullAccess={hasFullAccess}
             canManageFullAccess={canManageFullAccess}

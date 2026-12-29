@@ -54,7 +54,7 @@ describe('GroupAccessLevelDropdown', () => {
     mockNotifySuccess.mockReset();
   });
 
-  it('only offers scoped removal for a regular group inherited from a space', async () => {
+  it('retains scoped group removal when the server has no sharing policy route', async () => {
     const onRemoveAccess = jest.fn(async () => null);
 
     render(

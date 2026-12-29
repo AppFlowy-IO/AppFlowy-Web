@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, ReactNode, useContext, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AccessService } from '@/application/services/domains';
-import { AccessLevel, PageSharingMode, PageSharingSettings } from '@/application/types';
+import { AccessLevel, InheritedPermissionChange, PageSharingSettings } from '@/application/types';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
 import { notify } from '@/components/_shared/notify';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
 interface Props {
-  workspaceId: string;
+  children: ReactNode;
+  workspaceId?: string;
   viewId: string;
-  settings: PageSharingSettings;
+  settings?: PageSharingSettings;
+  unavailable: boolean;
   onChanged: () => Promise<void>;
 }
 
@@ -55,29 +66,52 @@ function AccessPreview({ changes }: { changes: NonNullable<PageSharingSettings['
   );
 }
 
-// A restore is confirmed against the version returned with its preview. A background
-// refresh must never silently replace that version while a decision is pending.
-export function PagePermissions({ workspaceId, viewId, settings, onChanged }: Props) {
-  const { t } = useTranslation();
-  const [choice, setChoice] = useState<PageSharingMode | null>(null);
-  const [review, setReview] = useState<PageSharingSettings | null>(null);
-  const [pending, setPending] = useState(false);
-  const independent = settings.mode !== 'inherit';
-  const parent = settings.parent_name || t('pageSharing.parent');
+type Review =
+  | { mode: 'inherit'; version: string; changes: NonNullable<PageSharingSettings['changes']> }
+  | { mode: 'restricted'; version: string }
+  | { mode: 'change'; version: string; change: InheritedPermissionChange; name: string };
 
-  const cancel = () => {
-    setReview(null);
-    setChoice(null);
+interface SharingActions {
+  unavailable: boolean;
+  source?: string;
+  direct?: PageSharingSettings['direct_grants'];
+  edit: (change: InheritedPermissionChange, name: string) => void;
+  restrict?: () => void;
+}
+
+const SharingContext = createContext<SharingActions | null>(null);
+
+export function usePagePermissions() {
+  return useContext(SharingContext);
+}
+
+// Keep the version the user saw when choosing a row or reviewing a restore.
+// A refresh while the dialog is open must never authorize a different snapshot.
+export function PagePermissions({ children, workspaceId, viewId, settings, unavailable, onChanged }: Props) {
+  const { t } = useTranslation();
+  const [review, setReview] = useState<Review | null>(null);
+  const [pending, setPending] = useState(false);
+  const linked = settings?.mode === 'inherit';
+  const parent = settings?.parent_name || t('pageSharing.parent');
+  const canEdit = linked && settings.can_manage && !pending;
+  const actions: SharingActions = {
+    unavailable: unavailable || pending,
+    source: linked ? t('pageSharing.inheritFrom', { parent }) : undefined,
+    direct: linked && settings.can_manage ? settings.direct_grants : undefined,
+    edit: (change, name) => {
+      if (canEdit) setReview({ mode: 'change', version: settings.version, change, name });
+    },
+    restrict: canEdit ? () => setReview({ mode: 'restricted', version: settings.version }) : undefined,
   };
 
   const restore = async () => {
+    if (!workspaceId || pending) return;
     setPending(true);
     try {
       const preview = await AccessService.getPageSharingSettings(workspaceId, viewId, true);
 
       if (!preview.changes) throw new Error('Missing permission preview');
-      setReview(preview);
-      setChoice('inherit');
+      setReview({ mode: 'inherit', version: preview.version, changes: preview.changes });
     } catch {
       notify.error(t('pageSharing.failed'));
     } finally {
@@ -86,100 +120,72 @@ export function PagePermissions({ workspaceId, viewId, settings, onChanged }: Pr
   };
 
   const confirm = async () => {
-    if (!choice || !review || pending) return;
+    if (!workspaceId || !settings?.can_manage || !review || pending) return;
     setPending(true);
     try {
-      await AccessService.updatePageSharingSettings(workspaceId, viewId, choice, review.version);
-      cancel();
-      await onChanged();
+      await AccessService.updatePageSharingSettings(
+        workspaceId, viewId, review.mode, review.version, review.mode === 'change' ? review.change : undefined
+      );
     } catch {
-      cancel();
       notify.error(t('pageSharing.failed'));
-      await onChanged();
     } finally {
+      setReview(null);
       setPending(false);
+      await onChanged();
     }
   };
 
   return (
-    <section
-      className='mb-2 flex w-full flex-col gap-2 border-b border-border-primary px-2 pb-2 text-sm'
-      data-testid='page-sharing-policy'
-    >
-      <div className='flex items-center justify-between gap-2'>
-        <span className='text-xs font-medium text-text-secondary'>{t('pageSharing.pagePermissions')}</span>
-        {settings.can_manage && !choice && !independent && (
-          <Button
-            size='sm'
-            variant='link'
-            disabled={pending}
-            onClick={() => {
-              setReview(settings);
-              setChoice('copy');
-            }}
-          >
-            {t('pageSharing.customize')}
-          </Button>
-        )}
-      </div>
-      <div className='flex items-center gap-2'>
-        {independent && <LockIcon className='h-4 w-4 shrink-0 text-icon-secondary' />}
-        <span className='truncate' title={parent}>
-          {independent ? t('pageSharing.unlinked', { parent }) : t('pageSharing.inheritFrom', { parent })}
-        </span>
-      </div>
-      {settings.has_exceptions && !independent && (
-        <p className='text-xs text-text-secondary'>{t('pageSharing.exceptions')}</p>
-      )}
-      {(independent || settings.has_exceptions) && settings.can_manage && !choice && (
-        <Button size='sm' className='self-start px-0' variant='link' disabled={pending} onClick={() => void restore()}>
-          {t('pageSharing.restore')}
-        </Button>
-      )}
-      {choice && settings.can_manage && (
-        <>
-          {choice === 'inherit' ? (
-            <>
-              <p className='text-xs text-text-secondary'>{t('pageSharing.restoreHint')}</p>
-              {review?.changes && <AccessPreview changes={review.changes} />}
-            </>
-          ) : (
-            <>
-              <p className='text-xs text-text-secondary'>{t('pageSharing.unlinkHint')}</p>
-              {(['copy', 'restricted'] as const).map((mode) => (
-                <label
-                  key={mode}
-                  className='flex cursor-pointer items-start gap-2 rounded-300 p-1 hover:bg-fill-content-hover'
-                >
-                  <input
-                    type='radio'
-                    name='page-sharing'
-                    className='mt-1'
-                    checked={choice === mode}
-                    onChange={() => setChoice(mode)}
-                    disabled={pending}
-                  />
-                  <span>
-                    {mode === 'copy' ? t('pageSharing.copy') : t('pageSharing.restricted')}
-                    <span className='block text-xs text-text-secondary'>
-                      {mode === 'copy' ? t('pageSharing.copyHint') : t('pageSharing.restrictedHint')}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </>
-          )}
-          <div className='flex justify-end gap-2'>
-            <Button size='sm' variant='ghost' onClick={cancel} disabled={pending}>
-              {t('pageSharing.cancel')}
-            </Button>
-            <Button size='sm' onClick={() => void confirm()} disabled={pending}>
-              {choice === 'inherit' ? t('pageSharing.confirmRestore') : t('pageSharing.confirm')}
-            </Button>
+    <SharingContext.Provider value={actions}>
+      {settings && (!linked || settings.has_exceptions) && (
+        <div className='mb-2 flex w-full items-start gap-2 border-b border-border-primary px-2 pb-2 text-sm' data-testid='page-sharing-policy'>
+          <LockIcon className='mt-0.5 h-4 w-4 shrink-0 text-icon-secondary' />
+          <div className='flex min-w-0 flex-col items-start'>
+            <span className='max-w-full truncate' title={parent}>
+              {linked ? t('pageSharing.exceptions') : t('pageSharing.unlinked', { parent })}
+            </span>
+            {settings.can_manage && (
+              <Button size='sm' className='px-0' variant='link' disabled={pending} onClick={() => void restore()}>
+                {t('pageSharing.restore')}
+              </Button>
+            )}
           </div>
-        </>
+        </div>
       )}
-    </section>
+      {children}
+      {review && (
+        <AlertDialog open onOpenChange={(open) => { if (!open && !pending) setReview(null); }}>
+          <AlertDialogContent className='sm:max-w-md'>
+            <AlertDialogHeader>
+              <AlertDialogTitle className='break-words'>
+                {review.mode === 'inherit'
+                  ? t('pageSharing.restore')
+                  : review.mode === 'restricted'
+                  ? t('pageSharing.restricted')
+                  : review.change.access_level === null
+                  ? t('pageSharing.removeTitle', { name: review.name })
+                  : t('pageSharing.changeTitle', { name: review.name })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {review.mode === 'inherit' ? t('pageSharing.restoreHint') : (
+                  <>
+                    {review.mode === 'restricted' && t('pageSharing.restrictedHint') + ' '}
+                    {t('pageSharing.unlinkHint', { parent })}
+                  </>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {review.mode === 'inherit' && <AccessPreview changes={review.changes} />}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={pending}>{t('pageSharing.cancel')}</AlertDialogCancel>
+              <Button onClick={() => void confirm()} disabled={pending || !settings?.can_manage}>
+                {review.mode === 'inherit' ? t('pageSharing.confirmRestore') : t('pageSharing.confirm')}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+    </SharingContext.Provider>
   );
 }
 
@@ -193,9 +199,12 @@ export function usePageSharingSettings(workspaceId: string | undefined, viewId: 
   const scope = JSON.stringify([workspaceId, viewId, reload]);
   const current = result?.scope === scope ? result : undefined;
   const available = Boolean(AccessService?.getPageSharingSettings);
+  // Resolve a new page immediately. Refresh an existing policy once roster
+  // updates settle, so repeated share notifications cannot starve the first read.
+  const waitForRoster = loading && Boolean(current);
 
   useEffect(() => {
-    if (loading || !workspaceId || !available) return;
+    if (waitForRoster || !workspaceId || !available) return;
     let active = true;
 
     // Only an absent route permits the legacy space fallback. A failed read
@@ -210,7 +219,7 @@ export function usePageSharingSettings(workspaceId: string | undefined, viewId: 
     return () => {
       active = false;
     };
-  }, [workspaceId, viewId, loading, scope, available]);
+  }, [workspaceId, viewId, waitForRoster, scope, available]);
 
   const refresh = useCallback(() => setReload((value) => value + 1), []);
 

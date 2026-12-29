@@ -2,12 +2,17 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { AccessLevel } from '@/application/types';
+import { ReactComponent as ArrowDownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
 import { useUserWorkspaceInfo } from '@/components/app/app.hooks';
 import { ShareSectionType } from '@/components/app/share/shareSectionType';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+import { usePagePermissions } from './PagePermissions';
 
 function accessLevelLabel(accessLevel: AccessLevel, t: TFunction) {
   switch (accessLevel) {
@@ -30,6 +35,7 @@ export function GeneralAccess({
   accessLevel?: AccessLevel | null;
 }) {
   const { t } = useTranslation();
+  const sharing = usePagePermissions();
   const userWorkspaceInfo = useUserWorkspaceInfo();
 
   const selectedWorkspace = userWorkspaceInfo?.selectedWorkspace;
@@ -96,7 +102,22 @@ export function GeneralAccess({
                 )}
               </div>
 
-              {!isRestricted && (
+              {sharing?.restrict ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant='ghost' data-testid='general-access-menu' aria-label={t('shareAction.generalAccess')}>
+                      {!isRestricted && accessLevelLabel(resolvedAccessLevel, t)}
+                      <ArrowDownIcon className='text-icon-secondary' />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align='end'>
+                    <DropdownMenuItem onSelect={sharing.restrict}>
+                      <LockIcon className='h-4 w-4' />
+                      {t('pageSharing.restricted')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : !isRestricted && (
                 <div className='mr-2 px-3 py-1.5 text-sm text-text-secondary'>
                   {accessLevelLabel(resolvedAccessLevel, t)}
                 </div>
@@ -105,7 +126,7 @@ export function GeneralAccess({
           </div>
         </TooltipTrigger>
         <TooltipContent side={'bottom'} align='center'>
-          {selectedWorkspace.name}
+          {sharing?.source || selectedWorkspace.name}
         </TooltipContent>
       </Tooltip>
     </div>

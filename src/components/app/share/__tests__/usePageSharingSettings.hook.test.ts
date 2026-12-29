@@ -43,8 +43,24 @@ describe('Page sharing policy reads', () => {
     }
   );
 
+  it('loads the policy during the initial roster request and refreshes when it settles', async () => {
+    const policy = { mode: 'inherit', version: 'before', direct_grants: { emails: [], group_ids: [] } };
+
+    mockGetSettings.mockResolvedValueOnce(policy).mockResolvedValueOnce({ ...policy, version: 'after' });
+    const { result, rerender } = renderHook((loading) => usePageSharingSettings('workspace', 'audit', loading), {
+      initialProps: true,
+    });
+
+    await waitFor(() => expect(result.current.settings?.version).toBe('before'));
+    rerender(false);
+    await waitFor(() => expect(result.current.settings?.version).toBe('after'));
+    expect(mockGetSettings).toHaveBeenCalledTimes(2);
+  });
+
   it('never carries a previous page audience into a pending page', async () => {
-    mockGetSettings.mockResolvedValueOnce({ mode: 'inherit', space_defaults_blocked: false });
+    mockGetSettings
+      .mockResolvedValueOnce({ mode: 'inherit', space_defaults_blocked: false })
+      .mockReturnValueOnce(new Promise(() => undefined));
     const { result, rerender } = renderHook(({ page, loading }) => usePageSharingSettings('workspace', page, loading), {
       initialProps: { page: 'public', loading: false },
     });

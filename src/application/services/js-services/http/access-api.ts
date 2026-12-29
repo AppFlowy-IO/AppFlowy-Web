@@ -10,6 +10,7 @@ import {
   CollabObjectPermission,
   GetRequestAccessInfoResponse,
   Invitation,
+  InheritedPermissionChange,
   PageSharingMode,
   PageSharingSettings,
   RequestAccessInfoStatus,
@@ -407,12 +408,13 @@ export async function getPageSharingSettings(workspaceId: string, viewId: string
 export async function updatePageSharingSettings(
   workspaceId: string,
   viewId: string,
-  mode: PageSharingMode,
-  version: string
+  mode: PageSharingMode | 'change',
+  version: string,
+  change?: InheritedPermissionChange
 ) {
   const url = '/api/workspace/' + workspaceId + '/views/' + viewId + '/sharing-policy';
 
-  await executeAPIVoidRequest(() => getAxios()?.post<APIResponse>(url, { mode, version }));
+  await executeAPIVoidRequest(() => getAxios()?.post<APIResponse>(url, { mode, version, change }));
   invalidateShareDetailCache(workspaceId);
   invalidateObjectPermissionRequests(workspaceId);
 }
