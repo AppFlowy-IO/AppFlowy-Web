@@ -30,7 +30,7 @@ export function PropertyEditedFields({
   const operand = propertyOperand(ty, trigger.condition);
   const content = trigger.content ?? '';
   const write = (content: string) => change({ ...trigger, content });
-  const number = useNumberFilterDraft({ value: content, updateValue: write });
+  const number = useNumberFilterDraft({ value: content, updateValue: write, percentAsFraction: true });
 
   return (
     <>

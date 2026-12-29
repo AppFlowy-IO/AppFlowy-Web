@@ -4605,6 +4605,7 @@ export function useFormulaCellValue({
       rawBoolean: result.rawBoolean,
       rawDate: result.rawDate,
       error: result.error,
+      issue: result.issue,
       missingPropertyRef: result.missingPropertyRef,
       isBlank: typeOption.formula.trim() === '',
       ...(isWaiting || isPending ? { isWaiting: true } : {}),

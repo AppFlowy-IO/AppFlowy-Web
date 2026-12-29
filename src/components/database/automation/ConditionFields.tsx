@@ -71,7 +71,7 @@ function TargetCondition({ node, field, change }: { node: Condition; field: Fiel
     stale || field.type === FieldType.Checkbox || field.type === FieldType.Checklist || (select ? op >= 4 : op >= 6);
   const content = String(node.content ?? '');
   const write = (content: string) => change({ ...node, content });
-  const number = useNumberFilterDraft({ value: content, updateValue: write });
+  const number = useNumberFilterDraft({ value: content, updateValue: write, percentAsFraction: true });
 
   return (
     <>

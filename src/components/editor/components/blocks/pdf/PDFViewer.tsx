@@ -1,4 +1,3 @@
-import TextareaAutosize from '@mui/material/TextareaAutosize';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactEditor, useSlateStatic } from 'slate-react';
@@ -15,6 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { downloadFile } from '@/utils/download';
+
+import { BlockCaption } from '../BlockCaption';
 
 import { registerPDFReady } from './pdf-block-state';
 import { pdfFileName, pdfSize } from './pdf-data';
@@ -341,38 +342,28 @@ export default function PDFViewer({
           })}
       </div>
       {showCaption && (
-        <TextareaAutosize
+        <BlockCaption
+          blockId={node.blockId}
           ref={caption}
-          contentEditable={false}
-          minRows={1}
-          aria-label={t('document.plugins.pdf.caption')}
+          label={t('document.plugins.pdf.caption')}
           placeholder={t('document.plugins.pdf.captionPlaceholder')}
-          className='pdf-caption'
           readOnly={readOnly}
           value={node.data.caption ?? ''}
-          onChange={(event) => onChange({ caption: event.target.value })}
-          onKeyDown={(event) => {
-            event.stopPropagation();
+          onChange={(caption) => onChange({ caption })}
+          onBackspaceAtStart={(text) => {
+            if (text || editor.readOnly) return;
             const current = findSlateEntryByBlockId(editor, node.blockId)?.[0];
 
-            if (event.nativeEvent.isComposing || readOnly || editor.readOnly || !current || editor.isElementReadOnly(current))
-              return;
-            if (event.key === 'Backspace' && !event.currentTarget.value) {
-              event.preventDefault();
-              // A PDF has no editable text to join into. Only dismiss an empty caption.
-              editor.flushLocalChanges();
-              if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-              onChange({ caption: undefined });
-              editor.flushLocalChanges();
-              if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-              editor.select(ReactEditor.findPath(editor, current));
-              ReactEditor.focus(editor);
-            } else if (event.key === 'Escape') {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
+            if (!current || editor.isElementReadOnly(current)) return;
+            // A PDF has no editable text to join into. Only dismiss an empty caption.
+            editor.flushLocalChanges();
+            if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+            onChange({ caption: undefined });
+            editor.flushLocalChanges();
+            if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+            editor.select(ReactEditor.findPath(editor, current));
+            ReactEditor.focus(editor);
           }}
-          onClick={(event) => event.stopPropagation()}
         />
       )}
       {assistant && !readOnly && aiEnabled && (

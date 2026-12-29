@@ -628,7 +628,10 @@
     "addToNewPage": "새 페이지에 추가",
     "addToNewPageName": "\"{}\"에서 추출한 메시지",
     "addToNewPageSuccessToast": "메시지가 추가되었습니다",
-    "openPagePreviewFailedToast": "페이지 미리보기를 여는 데 실패했습니다"
+    "openPagePreviewFailedToast": "페이지 미리보기를 여는 데 실패했습니다",
+    "errors": {
+      "serverPromptsUnsupported": "이 AI 기능을 사용하려면 더 최신 버전의 AppFlowy 서버가 필요합니다. 관리자에게 업데이트를 요청하세요."
+    }
   },
   "trash": {
     "text": "휴지통",
@@ -659,7 +662,8 @@
       "isDeleted": "삭제됨",
       "isRestored": "복원됨"
     },
-    "confirmDeleteTitle": "이 페이지를 영구적으로 삭제하시겠습니까?"
+    "confirmDeleteTitle": "이 페이지를 영구적으로 삭제하시겠습니까?",
+    "keptRowsInUse": "다시 사용 중인 행의 페이지는 삭제하지 않고 휴지통에서 복원했습니다."
   },
   "deletePagePrompt": {
     "text": "이 페이지는 휴지통에 있습니다",
@@ -780,7 +784,9 @@
     "title": "연락처",
     "whatsHappening": "이번 주에 무슨 일이 있나요?",
     "addContact": "연락처 추가",
-    "editContact": "연락처 수정"
+    "editContact": "연락처 수정",
+    "contact": "연락처",
+    "invitedMember": "멤버(초대됨)"
   },
   "button": {
     "ok": "확인",
@@ -2218,6 +2224,37 @@
       "onlyInTables": "한 속성에만 색상을 지정하는 규칙이므로 그리드 보기에서만 적용됩니다.",
       "dragToReorder": "드래그하거나 {{key}}+화살표 키를 눌러 순서 변경",
       "movedTo": "{{count}}개 중 {{position}}번째로 이동했습니다"
+    },
+    "numberFormats": {
+      "mexicanPeso": "멕시코 페소",
+      "rand": "남아프리카 공화국 랜드",
+      "newTaiwanDollar": "신 타이완 달러",
+      "chileanPeso": "칠레 페소",
+      "numWithCommas": "천 단위 구분 기호가 있는 숫자"
+    },
+    "formula": {
+      "help": {
+        "prop": "연결된 행의 속성을 읽습니다. 각 행을 읽으려면 map 또는 filter 안에서 current를 사용하세요.",
+        "id": "현재 행이나 연결된 행의 ID를 반환합니다.",
+        "totalHours": "모든 작업의 총 소요 시간",
+        "completedTasks": "완료한 작업 수",
+        "projectStatus": "첫 번째 프로젝트의 상태",
+        "taskIds": "연결된 작업의 ID"
+      },
+      "dependency": {
+        "invalidFormula": "‘{{name}}’ 속성에 잘못된 수식이 있습니다. {{reason}}",
+        "propertyError": "‘{{name}}’ 속성에 오류가 있습니다. {{reason}}"
+      },
+      "related": {
+        "unknownProperty": "연결된 페이지에서 ‘{{ref}}’ 속성을 찾을 수 없습니다",
+        "invalidFormula": "연결된 페이지의 ‘{{name}}’ 속성에 잘못된 수식이 있습니다. {{reason}}",
+        "circular": "연결된 페이지의 ‘{{name}}’ 속성이 자기 자신을 참조합니다",
+        "depth": "관계는 최대 {{depth}}단계까지 따라갈 수 있습니다",
+        "propertyError": "연결된 페이지의 ‘{{name}}’ 속성에 오류가 있습니다. {{reason}}",
+        "quotedName": "prop()에는 속성 이름 하나를 따옴표로 묶어 입력하세요",
+        "pageList": "prop()은 페이지 하나만 읽습니다. 페이지 목록에는 map(current.prop(\"{{name}}\")) 또는 first()를 사용하세요",
+        "pageType": "prop()에는 페이지가 필요합니다. 입력한 유형은 {{actual}}입니다"
+      }
     }
   },
   "document": {
@@ -2292,7 +2329,8 @@
         "aiWriter": "AI 작가",
         "dateOrReminder": "날짜 또는 알림",
         "photoGallery": "사진 갤러리",
-        "file": "파일"
+        "file": "파일",
+        "dashboard": "대시보드"
       },
       "subPage": {
         "name": "문서",
@@ -2366,7 +2404,10 @@
           "duplicateColumn": "열 복제",
           "textColor": "텍스트 색상",
           "cellBackgroundColor": "셀 배경 색상",
-          "duplicateTable": "테이블 복제"
+          "duplicateTable": "테이블 복제",
+          "mergeCells": "셀 병합",
+          "unmergeCells": "셀 병합 해제",
+          "unmergeBeforeDelete": "삭제하기 전에 셀 병합을 해제하고 남겨 둘 텍스트를 다른 곳으로 옮기세요."
         },
         "clickToAddNewRow": "새 행을 추가하려면 클릭",
         "clickToAddNewColumn": "새 열을 추가하려면 클릭",
@@ -2807,7 +2848,9 @@
     },
     "referencedCalendarPrefix": "보기",
     "quickJumpYear": "이동",
-    "duplicateEvent": "이벤트 복제"
+    "duplicateEvent": "이벤트 복제",
+    "deleteEventPrompt_one": "이 일정을 삭제하시겠습니까?",
+    "deleteEventPrompt_other": "선택한 일정을 삭제하시겠습니까?"
   },
   "errorDialog": {
     "title": "@:appName 오류",
@@ -2821,7 +2864,8 @@
     "sidebarSearchIcon": "검색하고 페이지로 빠르게 이동",
     "placeholder": {
       "actions": "작업 검색..."
-    }
+    },
+    "clear": "검색어 지우기"
   },
   "message": {
     "copy": {
@@ -2985,7 +3029,8 @@
     "loadingViewError": "이 보기를 로드하는 데 문제가 있습니다. 인터넷 연결을 확인하고 앱을 새로 고침하세요. 문제가 계속되면 팀에 문의하세요.",
     "syncError": "다른 장치에서 데이터가 동기화되지 않음",
     "syncErrorHint": "마지막으로 편집한 장치에서 이 페이지를 다시 열고 현재 장치에서 다시 열어보세요.",
-    "clickToCopy": "오류 코드를 복사하려면 클릭"
+    "clickToCopy": "오류 코드를 복사하려면 클릭",
+    "generalError": "오류가 발생했습니다. 나중에 다시 시도하세요."
   },
   "editor": {
     "bold": "굵게",
@@ -4192,7 +4237,8 @@
   },
   "form": {
     "menuName": "폼",
-    "builderName": "폼 빌더"
+    "builderName": "폼 빌더",
+    "removeCondition": "조건 {{number}} {{action}}"
   },
   "list": {
     "menuName": "목록"
@@ -4308,7 +4354,8 @@
     "CONTENT_UNAVAILABLE": "이 콘텐츠를 찾을 수 없습니다.",
     "SIGN_UP_RESTRICTED": "이 이메일 주소에 대한 회원가입은 허용되지 않습니다. 액세스를 요청하기 위해 관리자에게 문의하세요.",
     "IMPORT_PDF_NEEDS_OCR": "이 PDF에는 선택할 수 있는 텍스트가 없습니다. OCR로 문자를 인식한 후 다시 가져오세요.",
-    "TEXT_TOO_LONG": "텍스트가 너무 깁니다. 짧게 만들어주세요."
+    "TEXT_TOO_LONG": "텍스트가 너무 깁니다. 짧게 만들어주세요.",
+    "PERMISSION_REQUIRED": "이 작업을 수행할 권한이 없습니다."
   },
   "presentation": {
     "present": "발표",
@@ -4581,7 +4628,11 @@
       "reuse": "주제가 비슷하면 템플릿의 슬라이드 순서를 따름",
       "sequence": "감지된 슬라이드 순서",
       "notes": "가져오기 참고 사항",
-      "use": "이 템플릿 사용"
+      "use": "이 템플릿 사용",
+      "fontFallback": "템플릿에 글꼴 파일이 포함되어 있지 않습니다. 사용할 수 없는 글꼴이 있으면 대체 글꼴을 확인하세요.",
+      "reviewContent": "가져온 텍스트는 참고용입니다. 저장하기 전에 감지된 디자인 설정, 이미지, 텍스트 자리 표시자를 확인하세요.",
+      "previewUnavailable": "템플릿 페이지를 렌더링할 수 없어 새 내용은 예시 슬라이드에 채워집니다.",
+      "previewBusy": "서버가 혼잡해 템플릿 페이지를 렌더링하지 못했습니다. 파일을 다시 가져올 때까지 새 내용은 예시 슬라이드에 채워집니다."
     }
   },
   "inlineComment": {
@@ -4614,5 +4665,8 @@
     "writeComment": "댓글 쓰기…",
     "loading": "댓글 불러오는 중…",
     "anonymous": "익명"
+  },
+  "databaseViewCreation": {
+    "dashboardOnlineRequired": "대시보드 위젯용 보기를 만들려면 인터넷에 연결하세요."
   }
 }

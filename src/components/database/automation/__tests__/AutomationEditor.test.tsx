@@ -6759,12 +6759,20 @@ test.each([strings.databaseAutomation.create, 'Existing'])(
   async (name) => {
     const text = strings.databaseAutomation;
     const urgent = { id: 'urgent', field_id: 'labels', ty: 4, filter_type: 2, condition: 2, content: 'urgent' };
+    const content = JSON.stringify({ options: [{ id: 'urgent', name: 'Urgent', color: 'Pink' }] });
+    const options = new Map([[String(FieldType.MultiSelect), new Map([['content', content]])]]);
     const schema = new Map([
-      ['state', new Map([['ty', FieldType.SingleSelect]])],
-      ['labels', new Map([['ty', FieldType.MultiSelect]])],
+      ['state', new Map<string, unknown>([['ty', FieldType.SingleSelect]])],
+      [
+        'labels',
+        new Map<string, unknown>([
+          ['ty', FieldType.MultiSelect],
+          ['type_option', options],
+        ]),
+      ],
     ]);
 
-    mockFilters = [{ id: 'group', filter_type: 0, children: [urgent] }];
+    mockFilters = [{ id: 'group', filter_type: 0, children: [{ ...urgent, content: 'urgent,deleted' }] }];
     jest.mocked(useDatabaseFields).mockReturnValue(schema as unknown as ReturnType<typeof useDatabaseFields>);
     jest.mocked(getServerInfoSnapshot).mockReturnValue({ status: 'loading' });
     jest.mocked(nanoid).mockReturnValue('added');

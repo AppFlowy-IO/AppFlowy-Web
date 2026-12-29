@@ -119,17 +119,10 @@
   color: inherit;
   text-decoration: none;
 }
-.bookmark-block .drive-caption {
-  width: 100%;
-  resize: none;
-  border: 0;
-  background: transparent;
+.bookmark-block .block-caption {
   padding: 8px 0;
-  outline: none;
-  color: var(--text-secondary);
   font-size: 14px;
   line-height: 20px;
-  text-align: left;
 }
 @container (max-width: 360px) {
   .bookmark-thumbnail {

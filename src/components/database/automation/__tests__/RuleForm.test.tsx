@@ -265,25 +265,31 @@ test('a property that was deleted keeps its saved comparison in "Property edited
   expect(label('value').value).toBe('x');
 });
 
-test('a decimal comma is read in "Property edited" and in the conditions of matching rows', async () => {
+test.each([
+  ['2,5', '2.5', '10,75', '10.75'],
+  // A percentage is stored as a fraction.
+  ['50%', '0.5', '12.5 %', '0.125'],
+])('"Property edited" reads %s as %s, and the conditions of matching rows read %s as %s', async (...values) => {
+  const [edited, storedEdited, matching, storedMatching] = values;
+
   form({
     trigger: trigger({ type: 'property_edited', field_id: 'price', ty: FieldType.Number, condition: 0, content: '' }),
     actions: [editRows(condition('price', FieldType.Number, 0, ''))],
   });
   open('trigger');
   await screen.findByLabelText('Price');
-  const values = screen.getAllByLabelText<HTMLInputElement>('databaseAutomation.value');
+  const inputs = screen.getAllByLabelText<HTMLInputElement>('databaseAutomation.value');
 
-  for (const [i, typed] of ['2,5', '10,75'].entries()) {
-    choose(values[i], typed);
+  for (const [i, typed] of [edited, matching].entries()) {
+    choose(inputs[i], typed);
     // The typed text stays until the field loses the focus.
-    expect(values[i].value).toBe(typed);
+    expect(inputs[i].value).toBe(typed);
   }
 
   const changes = await save();
 
-  expect(changes.trigger?.triggers?.[0].content).toBe('2.5');
-  expect(changes.actions).toEqual([editRows(condition('price', FieldType.Number, 0, '10.75'))]);
+  expect(changes.trigger?.triggers?.[0].content).toBe(storedEdited);
+  expect(changes.actions).toEqual([editRows(condition('price', FieldType.Number, 0, storedMatching))]);
 });
 
 describe('the views of a trigger', () => {

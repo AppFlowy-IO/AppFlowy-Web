@@ -31,6 +31,7 @@ import {
   YjsEditorKey as E,
 } from '@/application/types';
 
+import { loadParityFixture, parseParityNumberFilter } from './dashboard-parity-helpers';
 import { createCell, createRowDoc } from './test-helpers';
 
 let sequence = 0;
@@ -245,11 +246,22 @@ describe('desktop rollup list contract (#1343–#1353)', () => {
     ]);
   });
 
-  test('number lists scale stored percentages once', async () => {
-    const f = fixture(FieldType.Number, ['0.25', '0.75']);
+  test.each(['Percent', 'USD', 'Yen', 'Num'] as const)('number lists compare the stored numbers in %s', async (format) => {
+    const { filtered } = loadParityFixture<{ filtered: { numbers: string[]; kept: Record<string, string[]> } }>(
+      'number-formats.json'
+    );
 
-    f.targetOption.set('format', 36); // NumberFormat.Percent
-    expect(await visibility(f, NumberFilterCondition.GreaterThan, '50')).toEqual([true, false, false]);
+    for (const number of filtered.numbers) {
+      const f = fixture(FieldType.Number, [number]);
+
+      f.targetOption.set('format', NumberFormat[format]);
+      for (const [text, kept] of Object.entries(filtered.kept)) {
+        const { condition, content } = parseParityNumberFilter(text);
+        const isKept = kept.includes(number);
+
+        expect([number, text, await visibility(f, condition, content)]).toEqual([number, text, [isKept, !isKept, isKept]]);
+      }
+    }
   });
 
   test.each([
@@ -391,14 +403,14 @@ describe('desktop rollup list contract (#1343–#1353)', () => {
     expect(await visibility(f, TextFilterCondition.TextIs, 'Alpha')).toEqual([true, false, false]);
   });
 
-  test('number lists preserve decimal precision, including percent scaling', async () => {
+  test('number lists preserve decimal precision, also of percentages', async () => {
     const f = fixture(FieldType.Number, ['9007199254740993', '9007199254740992']);
 
     expect(await visibility(f, NumberFilterCondition.Equal, '9007199254740993')).toEqual([true, false, false]);
     const percent = fixture(FieldType.Number, ['0.000000000000000000000000001']);
 
     percent.targetOption.set('format', 36);
-    expect(await visibility(percent, NumberFilterCondition.Equal, '0.0000000000000000000000001')).toEqual([
+    expect(await visibility(percent, NumberFilterCondition.Equal, '0.000000000000000000000000001')).toEqual([
       true,
       false,
       true,
@@ -444,8 +456,8 @@ describe('final desktop numeric compatibility (#1360)', () => {
     [NumberFormat.USD, ['-10.25'], NumberFilterCondition.GreaterThan, '0', false],
     [NumberFormat.USD, ['1234.56'], NumberFilterCondition.Equal, '1234.56', true],
     [NumberFormat.EUR, ['1234.56', '7.89'], NumberFilterCondition.Equal, '7.89', true],
-    [NumberFormat.Percent, ['0.25', '0.75'], NumberFilterCondition.GreaterThan, '50', true],
-    [NumberFormat.Percent, ['0.25'], NumberFilterCondition.GreaterThan, '50', false],
+    [NumberFormat.Percent, ['0.25', '0.75'], NumberFilterCondition.GreaterThan, '0.5', true],
+    [NumberFormat.Percent, ['0.25'], NumberFilterCondition.GreaterThan, '0.5', false],
     [NumberFormat.USD, ['9007199254740993'], NumberFilterCondition.Equal, '9007199254740993', true],
     [NumberFormat.USD, ['9007199254740993'], NumberFilterCondition.Equal, '9007199254740992', false],
     [NumberFormat.USD, ['5', '12'], NumberFilterCondition.NotEqual, '5', true],
@@ -539,7 +551,7 @@ describe('final desktop numeric compatibility (#1360)', () => {
 
     expect(value.list).toEqual(['33.33%']);
     // Filters compare the number itself.
-    expect(Number(value.filterCells?.[0].data)).toBeCloseTo(100 / 3, 10);
+    expect(Number(value.filterCells?.[0].data)).toBeCloseTo(1 / 3, 10);
   });
 
   test.each([

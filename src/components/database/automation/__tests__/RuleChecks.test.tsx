@@ -500,7 +500,7 @@ test.each([
   expect(firstRuleIssue({ ...rule, conditions: [leaf(field_id, condition, '')] }, fields)).toBeUndefined();
 });
 
-test('a condition that the server takes without a value does not stop the save', () => {
+test('a condition that the server takes without a value, or with a deleted option, does not stop the save', () => {
   const conditions = [
     ...['title', 'link', 'summary', 'points', 'spent'].flatMap((id) => [leaf(id, 6, ''), leaf(id, 7, '')]),
     ...['status', 'labels'].flatMap((id) => [leaf(id, 4, ''), leaf(id, 5, '')]),
@@ -510,6 +510,9 @@ test('a condition that the server takes without a value does not stop the save',
     ...['created', 'edited'].flatMap((id) => [leaf(id, 16, ''), leaf(id, 28, '')]),
     // It reads this as "is 0".
     leaf('spent', 0, ''),
+    // No row has an option that was deleted.
+    leaf('status', 0, 'gone'),
+    leaf('labels', 3, 'gone'),
   ];
 
   expect(issue({ conditions })).toBeUndefined();
@@ -603,6 +606,22 @@ test('a filter of a view is copied with the number that the view reads', () => {
 
   // Only a number has thousands.
   expect(copied(leaf('title', 0, '2,500'))).toEqual([leaf('title', 0, '2,500')]);
+});
+
+test('a filter of a view is copied without the options that were deleted', () => {
+  const copied = (...filters: unknown[]) => copyViewFilters({ toJSON: () => filters }, schema);
+  const [stored, plain] = [leaf('labels', 2, 'open,gone'), leaf('labels', 2, 'open')];
+
+  expect(copied(stored, group(stored, stored))).toEqual([plain, group(plain, plain)]);
+  // The form marks what is left, so nobody saves a rule that never runs.
+  expect(copied(leaf('status', 0, 'gone'))).toEqual([leaf('status', 0, '')]);
+  expect(issue({ conditions: copied(leaf('status', 0, 'gone')) })).toBe('conditions');
+  // The property has another type now, or is not known here.
+  for (const other of [
+    leaf('title', 0, 'gone', FieldType.SingleSelect),
+    leaf('missing', 0, 'gone', FieldType.SingleSelect),
+  ])
+    expect(copied(other)).toEqual([other]);
 });
 
 const mail = (

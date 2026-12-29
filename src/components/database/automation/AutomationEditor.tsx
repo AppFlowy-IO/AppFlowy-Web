@@ -406,7 +406,7 @@ export function RuleManager({
         caps={caps}
         workspaceWebhookPolicy={webhookPolicy}
         onSaving={onSaving}
-        copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
+        copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters), sourceFields)}
         back={(unsure) => {
           showList();
           if (!unsure) return;

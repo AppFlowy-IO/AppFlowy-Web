@@ -2,11 +2,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { NIL, validate as isUuid } from 'uuid';
 
 import { FieldType } from '@/application/database-yjs/database.type';
-import {
-  asYDatabaseFilters,
-  type DetachedFilter,
-  isDetachedFilterCurrent,
-} from '@/application/database-yjs/dispatch/detached-filters';
+import { type DetachedFilter, isDetachedFilterCurrent } from '@/application/database-yjs/dispatch/detached-filters';
 import { isEndDateCondition } from '@/application/database-yjs/fields/date/relativeDate';
 import { formulaReadsSourceRow } from '@/application/database-yjs/fields/formula/ast';
 import { parseFormula } from '@/application/database-yjs/fields/formula/parser';
@@ -15,7 +11,7 @@ import { parseNumberInput } from '@/application/database-yjs/fields/number/parse
 import type { PersonTypeOption } from '@/application/database-yjs/fields/person/person.type';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
-import { hasEffectiveFilters } from '@/application/database-yjs/filter';
+import { createVirtualFilters, hasEffectiveFilters, withoutDeletedOptions } from '@/application/database-yjs/filter';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import { isMemberRecipient } from '@/application/services/js-services/http/automation-api';
 import type {
@@ -30,7 +26,7 @@ import type {
   RuleTrigger,
   TextPart,
 } from '@/application/services/js-services/http/automation-api';
-import type { YDatabaseFields } from '@/application/types';
+import { type YDatabaseFields, YjsDatabaseKey } from '@/application/types';
 import { isSameUserUid } from '@/application/user-uid';
 
 import { propertyOperand, supportsPropertyEvent, validPropertyEvent } from './property-trigger';
@@ -714,8 +710,8 @@ export function completeCondition(node: unknown, schema: YDatabaseFields): boole
   return (
     isDetachedFilterCurrent(filter, schema) &&
     hasStoredValue({ type }) &&
-    // The server reads a duration without a value as 0.
-    (type === FieldType.Time || hasEffectiveFilters(asYDatabaseFilters([filter]), schema))
+    // The server reads a duration without a value as 0, and it takes an option that was deleted.
+    (type === FieldType.Time || hasEffectiveFilters(createVirtualFilters([filter]), schema))
   );
 }
 
@@ -1213,17 +1209,24 @@ const filterNumbers = new Set(['filter_type', 'ty', 'condition']);
 
 /**
  * A copy of a view's filters for a rule, which takes only plain numbers. Native clients store bigints, and
- * regrouping such a filter in this app turned them into text.
+ * regrouping such a filter in this app turned them into text. A view leaves out options that were deleted,
+ * but a rule would wait for them.
  */
-export function copyViewFilters(filters?: { toJSON: () => unknown }): unknown[] {
+export function copyViewFilters(filters?: { toJSON: () => unknown }, schema?: YDatabaseFields): unknown[] {
   return JSON.parse(
     JSON.stringify(filters?.toJSON() ?? [], (key, member: unknown) => {
       if (typeof member === 'bigint' || (typeof member === 'string' && filterNumbers.has(key))) return Number(member);
-      const { ty, content } = Object(member) as DetachedFilter;
+      const { ty, field_id, content } = Object(member) as DetachedFilter;
+      const field = schema?.get(String(field_id));
+      const type = Number(ty) as FieldType;
 
+      if (typeof content !== 'string') return member;
       // Older versions could store a text such as 2,500, which only this app reads as a number.
-      return Number(ty) === FieldType.Number && typeof content === 'string'
-        ? { ...Object(member), content: parseNumberInput(content) ?? content }
+      if (type === FieldType.Number) return { ...Object(member), content: parseNumberInput(content) ?? content };
+      return field &&
+        [FieldType.SingleSelect, FieldType.MultiSelect].includes(type) &&
+        Number(field.get(YjsDatabaseKey.type)) === type
+        ? { ...Object(member), content: withoutDeletedOptions(field, content) }
         : member;
     })
   );

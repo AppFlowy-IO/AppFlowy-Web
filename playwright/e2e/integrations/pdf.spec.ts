@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { expect, Page } from '@playwright/test';
 
+import { checkCaptionExit } from '../../support/block-caption';
 import { fixtureHTML, test } from '../../support/integrations-server';
 
 const fixturePath = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
@@ -261,9 +262,9 @@ test('PDF caption focuses, grows with multiple lines, and safely dismisses an em
   await expect(caption).toBeFocused();
   await caption.fill('Research notes');
   await caption.press('End');
-  await caption.press('Enter');
+  await caption.press('Shift+Enter');
   await page.keyboard.type('Second line');
-  await expect(caption).toHaveValue('Research notes\nSecond line');
+  await checkCaptionExit(caption, 'Research notes\nSecond line');
   await expect.poll(async () => (await caption.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(36);
 
   // Reopening focuses the existing caption without clearing its contents.

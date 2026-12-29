@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CellProps, FormulaCell as FormulaCellType } from '@/application/database-yjs/cell.type';
 import { formatFormulaText, FormulaTextValue, FormulaValue } from '@/application/database-yjs/fields/formula';
+import { formatFormulaIssue } from '@/application/database-yjs/fields/formula/errors';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { DateFormat, TimeFormat } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
@@ -47,6 +48,24 @@ function useFormulaDisplayText(cell?: FormulaCellType): FormulaTextValue {
 export function formulaVisualizationRatio(rawNumeric: number, divisor: number) {
   if (!Number.isFinite(rawNumeric) || rawNumeric <= 0) return 0;
   return Math.min(rawNumeric / (divisor > 0 ? divisor : 100), 1);
+}
+
+// Radix mounts this child when the tooltip opens. A single broken formula can affect every row.
+function FormulaErrorDetails({ cell }: { cell: FormulaCellType }) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      {cell.missingPropertyRef !== undefined ? (
+        <span>
+          {t('grid.formula.missingPropertyDescription', {
+            defaultValue: 'A property used by this formula is missing. It may have been deleted.',
+          })}
+        </span>
+      ) : null}
+      {cell.issue ? formatFormulaIssue(cell.issue, t) : cell.error}
+    </>
+  );
 }
 
 export function FormulaCell({
@@ -102,14 +121,7 @@ export function FormulaCell({
           </span>
         </TooltipTrigger>
         <TooltipContent side={'top'} className={'max-w-[320px] whitespace-pre-wrap break-words'}>
-          {isMissingProperty ? (
-            <span>
-              {t('grid.formula.missingPropertyDescription', {
-                defaultValue: 'A property used by this formula is missing. It may have been deleted.',
-              })}
-            </span>
-          ) : null}
-          {cell.error}
+          <FormulaErrorDetails cell={cell} />
         </TooltipContent>
       </Tooltip>
     );

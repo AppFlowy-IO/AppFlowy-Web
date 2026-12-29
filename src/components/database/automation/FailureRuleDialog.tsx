@@ -2,7 +2,13 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext, useSearchParams } from 'react-router-dom';
 
-import { useDatabase, useDatabaseContext, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
+import {
+  useDatabase,
+  useDatabaseContext,
+  useDatabaseFields,
+  useDatabaseView,
+  usePropertiesSelector,
+} from '@/application/database-yjs';
 import { resolveUserAttributionUid } from '@/application/database-yjs/attribution';
 import { DatabaseRule, ruleApi } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
@@ -85,6 +91,7 @@ function EditableFailure({
   const { t } = useTranslation();
   const { properties } = usePropertiesSelector(false);
   const view = useDatabaseView();
+  const schema = useDatabaseFields();
   const viewerUid = resolveUserAttributionUid(useCurrentUserOptional()) || undefined;
   const saving = useRef(false);
   const [rule, setRule] = useState<DatabaseRule | 'ruleGone' | 'loadError'>();
@@ -136,7 +143,7 @@ function EditableFailure({
                 base={rule}
                 fields={properties}
                 caps={caps}
-                copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters))}
+                copyFilters={() => copyViewFilters(view?.get(YjsDatabaseKey.filters), schema)}
                 onSaving={(busy) => {
                   saving.current = busy;
                 }}

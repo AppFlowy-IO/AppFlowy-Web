@@ -2,6 +2,7 @@ import React from 'react';
 import * as Y from 'yjs';
 
 import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
+import type { FormulaIssue } from '@/application/database-yjs/fields/formula/errors';
 import type { FormulaTextRun, FormulaType, FormulaValue } from '@/application/database-yjs/fields/formula/values';
 import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { RollupVisualizationOption } from '@/application/database-yjs/fields/rollup/rollup.type';
@@ -147,6 +148,7 @@ export interface FormulaCell extends Cell {
   rawDate?: { start: number; end?: number; includeTime: boolean };
   /** Parse/type/evaluation error to surface in the cell. */
   error?: string;
+  issue?: FormulaIssue;
   /** Missing prop() reference, as distinct from other formula errors. */
   missingPropertyRef?: string;
   /** True when the field has no expression yet. */

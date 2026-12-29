@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { Page } from '@playwright/test';
 
+import { checkCaptionExit } from '../../support/block-caption';
 import { asset, block, embed, expect, fixturePath, insert, more, snapshot, test } from '../../support/image';
 
 const photosRoute = '**/api/integrations/unsplash/photos';
@@ -353,6 +354,104 @@ test('Flutter captions preserve typing, middle edits, selection, undo and extern
   await expect(caption).toHaveCount(0);
 });
 
+async function openCaptionedImage(page: Page, origin: string, followingText: string) {
+  await seed(page, origin, { url: `${origin}/fixtures/map.png`, width: 315, caption: 'Trail map' });
+  const editor = page.getByTestId('editor-content');
+  const paragraphs = editor.locator('[data-block-type="paragraph"]');
+  const caption = block(page).getByRole('textbox', { name: 'Image caption' });
+
+  if (followingText) {
+    await paragraphs.click();
+    await page.keyboard.type(followingText);
+    await expect(snapshot(page)).toContainText(followingText);
+    // Start with a fresh history so Undo cannot consume the setup edit.
+    await page.reload();
+    await expect(paragraphs).toHaveText([followingText]);
+  }
+
+  await expect(caption).toHaveValue('Trail map');
+  return { editor, paragraphs, caption };
+}
+
+for (const delay of [16, 32]) {
+  for (const followingText of ['', 'Keep this note.']) {
+    const target = followingText ? 'a new paragraph' : 'the existing empty paragraph';
+
+    test(`Enter ${delay} ms after an image caption click keeps typing in ${target}`, async ({ page, integrationsURL }) => {
+      await page.clock.install();
+      const { editor, paragraphs, caption } = await openCaptionedImage(page, integrationsURL, followingText);
+      const originalId = await paragraphs.getAttribute('data-block-id');
+
+      // Control the first two frames, then let deferred focus callbacks run between keystrokes.
+      await page.clock.pauseAt(Date.now() + 1000);
+      await caption.click();
+      await page.clock.runFor(delay);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('N');
+      await page.clock.runFor(100);
+      await page.keyboard.type('orth');
+      await page.clock.resume();
+
+      await expect(editor).toBeFocused();
+      await expect(caption).toHaveValue('Trail map');
+      await expect(paragraphs).toHaveText(followingText ? ['North', followingText] : ['North']);
+      await expect(paragraphs.last()).toHaveAttribute('data-block-id', originalId!);
+    });
+  }
+}
+
+test('immediate Undo after image caption Enter keeps the caption edit separate', async ({ page, integrationsURL }) => {
+  const note = 'Keep this note.';
+
+  await page.clock.install();
+  const { paragraphs, caption } = await openCaptionedImage(page, integrationsURL, note);
+  const original = JSON.parse((await snapshot(page).textContent())!)[1];
+
+  await caption.click();
+  await page.keyboard.press('End');
+  // Keep the edit and Enter inside one history capture interval, even on a slow worker.
+  await page.clock.pauseAt(Date.now() + 1000);
+  await page.keyboard.type(' v2');
+  await page.keyboard.press('Enter');
+  await expect(paragraphs).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.clock.resume();
+  await expect(paragraphs).toHaveText([note]);
+  await expect(caption).toHaveValue('Trail map v2');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(caption).toHaveValue('Trail map');
+  await expect(paragraphs).toHaveText([note]);
+
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(caption).toHaveValue('Trail map v2');
+  await expect(paragraphs).toHaveText([note]);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(paragraphs).toHaveCount(2);
+  await page.reload();
+  await expect(caption).toHaveValue('Trail map v2');
+  await expect(paragraphs).toHaveCount(2);
+  expect(JSON.parse((await snapshot(page).textContent())!)[2]).toEqual(original);
+});
+
+test('Backspace removes only an empty image caption and leaves the image intact', async ({ page }) => {
+  await embed(page);
+  await (await more(page)).getByRole('button', { name: 'Add caption', exact: true }).click();
+  const caption = block(page).getByRole('textbox', { name: 'Image caption' });
+
+  await caption.pressSequentially('Ocean');
+  await caption.press('Home');
+  await caption.press('Backspace');
+  await expect(caption).toHaveValue('Ocean');
+  await caption.click({ clickCount: 3 });
+  await caption.press('Backspace');
+  await expect(caption).toHaveValue('');
+  await caption.press('Backspace');
+  await expect(caption).toHaveCount(0);
+  await page.reload();
+  await expect(block(page).locator('.image-content > img')).toBeVisible();
+  await expect(caption).toHaveCount(0);
+});
+
 test('Flutter captions retain IME composition and multiline edits', async ({ page }) => {
   await embed(page);
   await (await more(page)).getByRole('button', { name: 'Add caption', exact: true }).click();
@@ -367,9 +466,9 @@ test('Flutter captions retain IME composition and multiline edits', async ({ pag
   await expect(caption).toHaveValue('My nicaption');
   await input.send('Input.imeSetComposition', { text: '你好', selectionStart: 2, selectionEnd: 2 });
   await input.send('Input.insertText', { text: '你好' });
-  await caption.press('Enter');
+  await caption.press('Shift+Enter');
   await caption.pressSequentially('second line ');
-  await expect(caption).toHaveValue('My 你好\nsecond line caption');
+  await checkCaptionExit(caption, 'My 你好\nsecond line caption');
   await input.detach();
   await page.reload();
   await expect(caption).toHaveValue('My 你好\nsecond line caption');

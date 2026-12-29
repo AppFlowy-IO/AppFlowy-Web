@@ -125,7 +125,9 @@ function FormulaDocsPanelContent({
     case 'function':
       title = <span className={'font-mono'}>{item.spec.name}()</span>;
       signature = item.spec.signature;
-      description = item.spec.description;
+      description = item.spec.descriptionKey
+        ? t(item.spec.descriptionKey, { defaultValue: item.spec.description })
+        : item.spec.description;
       examples = item.spec.examples;
       break;
     case 'builtin':
@@ -174,7 +176,9 @@ function FormulaDocsPanelContent({
             onClick={() => onInsert(example.expression)}
           >
             <Snippet source={example.expression} schema={schema} />
-            <span className={'font-mono text-xs text-text-tertiary'}>= {example.result}</span>
+            <span className={'font-mono text-xs text-text-tertiary'}>
+              = {example.resultKey ? t(example.resultKey, { defaultValue: example.result }) : example.result}
+            </span>
           </button>
         ))}
       </div>

@@ -2937,7 +2937,29 @@
       "error": "Error",
       "missingProperty": "Missing property",
       "missingPropertyDescription": "A property used by this formula is missing. It may have been deleted.",
-      "deleteDependencyWarning": "Deleting this property will break the following formulas:"
+      "deleteDependencyWarning": "Deleting this property will break the following formulas:",
+      "help": {
+        "prop": "Reads a property of a related row. Use current inside map or filter to read each row.",
+        "id": "Returns the id of the current row or of a related row.",
+        "totalHours": "total hours of all tasks",
+        "completedTasks": "number of completed tasks",
+        "projectStatus": "status of the first project",
+        "taskIds": "ids of the related tasks"
+      },
+      "dependency": {
+        "invalidFormula": "The formula for \"{{name}}\" is invalid. {{reason}}",
+        "propertyError": "Property \"{{name}}\" has an error. {{reason}}"
+      },
+      "related": {
+        "unknownProperty": "Unknown property \"{{ref}}\" on the related page",
+        "invalidFormula": "The formula for \"{{name}}\" on the related page is invalid. {{reason}}",
+        "circular": "Property \"{{name}}\" of a related page would reference itself",
+        "depth": "Relations can only be followed {{depth}} levels deep",
+        "propertyError": "Property \"{{name}}\" on a related page has an error. {{reason}}",
+        "quotedName": "prop() expects a single property name in quotes",
+        "pageList": "prop() reads one page. For a list of pages, use map(current.prop(\"{{name}}\")) or first()",
+        "pageType": "prop() expects a page, got {{actual}}"
+      }
     },
     "conditionalColor": {
       "name": "Conditional color",
@@ -2958,6 +2980,13 @@
       "onlyInTables": "Colors a single property, so it only shows in tables.",
       "dragToReorder": "Drag to reorder, or press {{key}} with an arrow key",
       "movedTo": "Moved to {{position}} of {{count}}"
+    },
+    "numberFormats": {
+      "mexicanPeso": "Mexican peso",
+      "rand": "Rand",
+      "newTaiwanDollar": "New Taiwan dollar",
+      "chileanPeso": "Chilean peso",
+      "numWithCommas": "Number with commas"
     }
   },
   "document": {
@@ -5082,7 +5111,8 @@
   },
   "form": {
     "menuName": "Form",
-    "builderName": "Form builder"
+    "builderName": "Form builder",
+    "removeCondition": "{{action}} condition {{number}}"
   },
   "invitation": {
     "join": "Join",
@@ -6709,7 +6739,11 @@
       "reuse": "Follow the order of its slides when the topics are similar",
       "sequence": "Detected slide sequence",
       "notes": "Import notes",
-      "use": "Use this template"
+      "use": "Use this template",
+      "fontFallback": "Font files aren’t embedded. If a font is unavailable, review its replacement.",
+      "reviewContent": "Use imported text for reference only. Check the detected design settings, artwork and text placeholders before saving.",
+      "previewUnavailable": "We couldn’t render the template pages. New content will use the sample slides instead.",
+      "previewBusy": "The server was too busy to render the template pages. New content will use the sample slides until you import the file again."
     }
   }
 }

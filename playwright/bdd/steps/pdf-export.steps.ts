@@ -396,23 +396,37 @@ Given('the database has a Gallery tab, which shows only the name field', async (
 
 When('I clear the database page title', async ({ page }) => {
   const title = pageTitleInput(page);
-  const updateName = page.waitForRequest(
-    (req) =>
-      req.method() === 'POST' &&
-      new URL(req.url()).pathname.endsWith('/update-name') &&
-      req.postDataJSON()?.name === ''
-  );
+  const placeholder = title.locator('[data-slate-placeholder]');
 
   await expect(title).toHaveText('New Database', { timeout: 15_000 });
-  await title.click();
-  await title.press('ControlOrMeta+a');
-  await title.press('Backspace');
-  await title.press('Escape');
-  const saved = await (await updateName).response();
 
-  expect(saved?.ok()).toBe(true);
-  // The visible placeholder is a separate Slate node, not part of the saved name.
-  await expect(title.locator('[data-slate-placeholder]')).toHaveText('Untitled');
+  async function clearTitle() {
+    // Give Slate a frame to observe selectionchange. Focus can restore the caret,
+    // so confirm the title is empty before blurring and committing the edit.
+    await expect(async () => {
+      await title.selectText();
+      await title.evaluate(() => new Promise<number>((resolve) => requestAnimationFrame(resolve)));
+      await page.keyboard.press('Backspace');
+      await expect(placeholder).toHaveText('Untitled', { timeout: 500 });
+    }).toPass({ timeout: 5_000 });
+    await title.press('Escape');
+  }
+
+  const [saved] = await Promise.all([
+    page.waitForResponse((response) => {
+      const request = response.request();
+
+      return (
+        request.method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/update-name') &&
+        request.postDataJSON()?.name === ''
+      );
+    }),
+    clearTitle(),
+  ]);
+
+  expect(saved.ok()).toBe(true);
+  await expect(placeholder).toHaveText('Untitled');
   await caption(page, 'The database page title is cleared, so the page shows as "Untitled"');
 });
 

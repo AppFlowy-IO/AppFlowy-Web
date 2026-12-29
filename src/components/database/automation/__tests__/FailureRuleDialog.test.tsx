@@ -14,6 +14,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContext: () => ({ workspaceId: 'workspace' }),
   useDatabase: () => ({ get: () => database }),
+  useDatabaseFields: () => undefined,
   useDatabaseView: () => ({ get: () => ({ toJSON: () => [{ id: 'f', filter_type: 2n, ty: 3n, condition: 0n }] }) }),
   usePropertiesSelector: () => ({ properties: [] }),
 }));

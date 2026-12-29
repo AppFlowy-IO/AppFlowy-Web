@@ -1,14 +1,23 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createInstance } from 'i18next';
 import { useState } from 'react';
 import { DragDropContext, Draggable, Droppable } from 'react-beautiful-dnd';
+import { I18nextProvider, initReactI18next } from 'react-i18next';
 
+import de from '@/@types/translations/de-DE.json';
+import en from '@/@types/translations/en.json';
+import ko from '@/@types/translations/ko-KR.json';
+import tw from '@/@types/translations/zh-TW.json';
 import { readShowWhen, visibleResponse } from '@/application/database-yjs/form-conditions';
 import type { FormAnswerValue, PublicQuestion, ShowWhen, ShowWhenCondition } from '@/application/types/form';
 
 import { ShowWhenEditor, invalidRule } from '../ShowWhenEditor';
 
-// Labels opt into a tooltip only when their text is cut off.
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+beforeAll(async () => {
+  await createInstance()
+    .use(initReactI18next)
+    .init({ lng: 'en', resources: { en: { translation: en } } });
+});
 
 const consent: ShowWhenCondition = { question_id: 'consent', operator: 'checked' };
 const track: ShowWhenCondition = { question_id: 'team', operator: 'equals', option_id: 'eng' };
@@ -102,6 +111,28 @@ it('adds, changes and removes conditions and matches all or any of them', async 
   expect(onChange).toHaveBeenLastCalledWith(undefined);
   expect(toggle().textContent).toBe('Show when');
   expect(screen.queryByRole('button', { name: 'Always show' })).toBeNull();
+});
+
+it.each([
+  ['zh-TW', tw, '刪除條件 2'],
+  ['ko-KR', ko, '조건 2 제거'],
+  ['de-DE', de, 'Entfernen 2'],
+] as const)('includes the visible action and the condition number in the %s accessible name', async (lng, catalog, name) => {
+  const language = createInstance();
+
+  await language.init({ lng, fallbackLng: 'en', resources: { en: { translation: en }, [lng]: { translation: catalog } } });
+  render(
+    <I18nextProvider i18n={language}>
+      <Editor initial={{ mode: 'all', conditions: [consent, track] }} />
+    </I18nextProvider>
+  );
+  fireEvent.click(toggle());
+  const remove = button(name);
+
+  expect(remove.textContent).toBe(language.t('button.remove'));
+  expect(name).toContain(remove.textContent);
+  fireEvent.click(remove);
+  expect(toggle().textContent).toBe('Show when · consent');
 });
 
 it('opens for a missing choice, repairs it in place and closes again', async () => {

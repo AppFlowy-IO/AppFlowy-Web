@@ -49,17 +49,29 @@ const TEMPLATE_COLORS = [
   { key: 'textColor', label: 'text', name: 'textColor', onPicture: false },
 ] as const;
 
-/** The server says this about every file. Any other note names something that the file lost. */
+/** Cloud sends text without codes. Match before translating so file-specific losses stay intact. */
 const GENERAL_NOTES = [
-  'Font files are not embedded; unavailable fonts require a reviewed fallback.',
-  'Imported text is reference content, not evidence for new claims. Review detected tokens, artwork and text slots before saving.',
-];
+  {
+    message: 'Font files are not embedded; unavailable fonts require a reviewed fallback.',
+    key: 'presentation.template.fontFallback',
+  },
+  {
+    message: 'Imported text is reference content, not evidence for new claims. Review detected tokens, artwork and text slots before saving.',
+    key: 'presentation.template.reviewContent',
+  },
+] as const;
 
 /** Why a template has no pages. The server says one of them in the notes, and the settings show it below the name. */
 const NO_PAGES_NOTES = [
-  'The pages of this template could not be drawn. New slides will fill its sample slides instead.',
-  'The server was busy and could not draw the pages of this template. New slides will fill its sample slides until you import the file again.',
-];
+  {
+    message: 'The pages of this template could not be drawn. New slides will fill its sample slides instead.',
+    key: 'presentation.template.previewUnavailable',
+  },
+  {
+    message: 'The server was busy and could not draw the pages of this template. New slides will fill its sample slides until you import the file again.',
+    key: 'presentation.template.previewBusy',
+  },
+] as const;
 
 export default function SlideGenerationSetup({
   props,
@@ -415,9 +427,9 @@ export default function SlideGenerationSetup({
   const unread = !draft && isUnreadTemplate(style);
   const look = review?.serverStyle?.look;
   const warnings = review?.compatibilityWarnings;
-  const noPages = warnings?.find((note) => NO_PAGES_NOTES.includes(note));
-  const notes = warnings?.filter((note) => note !== noPages) ?? [];
-  const losses = notes.filter((note) => !GENERAL_NOTES.includes(note));
+  const noPages = NO_PAGES_NOTES.find(({ message }) => warnings?.includes(message));
+  const notes = warnings?.filter((note) => note !== noPages?.message) ?? [];
+  const losses = notes.filter((note) => !GENERAL_NOTES.some(({ message }) => message === note));
   // An older server cannot read the pages of a file, so another import would not help. It sends the notes only in the answer
   // to the upload.
   const importAgain = !look && !noPages && !!warnings && !review?.justImported;
@@ -616,7 +628,7 @@ export default function SlideGenerationSetup({
                 <div key={review.id} className='ps-ppt-template-review'>
                   {templateHeading}
                   <p className='ps-muted'>
-                    {noPages ?? (look ? t('presentation.template.pages')
+                    {noPages ? t(noPages.key) : (look ? t('presentation.template.pages')
                       : t('presentation.template.layouts', { count: samples.length }))}
                     {importAgain && <span className='mt-1 block'>{t('presentation.template.importAgain')}</span>}
                   </p>
@@ -725,8 +737,9 @@ export default function SlideGenerationSetup({
                     <details open={!!review.requiresReview && !!losses.length}>
                       <summary>{t('presentation.template.notes')}</summary>
                       <ul>
-                        {[...losses, ...GENERAL_NOTES.filter((note) => notes.includes(note))].map((note) => (
-                          <li key={note}>{note}</li>
+                        {losses.map((note) => <li key={note}>{note}</li>)}
+                        {GENERAL_NOTES.filter(({ message }) => notes.includes(message)).map(({ key }) => (
+                          <li key={key}>{t(key)}</li>
                         ))}
                       </ul>
                     </details>

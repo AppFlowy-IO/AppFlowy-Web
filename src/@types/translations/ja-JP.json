@@ -807,7 +807,8 @@
       "responseLimit": "このワークスペースの無料AI回答数が上限に達しました。ワークスペースのオーナーにProプランへのアップグレードを依頼してください。",
       "responseUnavailable": "回答を生成できません。ワークスペースの管理者にお問い合わせください。",
       "emptyMessage": "メッセージを入力してください",
-      "wait": "現在の回答の生成が完了するまでお待ちください"
+      "wait": "現在の回答の生成が完了するまでお待ちください",
+      "serverPromptsUnsupported": "この AI 機能を使うには、より新しいバージョンの AppFlowy サーバーが必要です。管理者に更新を依頼してください。"
     },
     "button": {
       "copyClipboard": "クリップボードにコピー",
@@ -966,7 +967,8 @@
       "isDeleted": "が削除されました",
       "isRestored": "が復元されました"
     },
-    "confirmDeleteTitle": "このページを完全に削除してもよろしいですか？"
+    "confirmDeleteTitle": "このページを完全に削除してもよろしいですか？",
+    "keptRowsInUse": "再び使用されている行のページは、削除せずにゴミ箱から元に戻しました。"
   },
   "deletePagePrompt": {
     "text": "このページはごみ箱にあります",
@@ -1110,7 +1112,9 @@
     "title": "連絡先",
     "whatsHappening": "今週は何が起こっている？",
     "addContact": "連絡先を追加",
-    "editContact": "連絡先を編集"
+    "editContact": "連絡先を編集",
+    "contact": "連絡先",
+    "invitedMember": "メンバー（招待済み）"
   },
   "button": {
     "ok": "OK",
@@ -2923,7 +2927,29 @@
       "error": "エラー",
       "missingProperty": "プロパティが見つかりません",
       "missingPropertyDescription": "この数式で使用しているプロパティが見つかりません。削除された可能性があります。",
-      "deleteDependencyWarning": "このプロパティを削除すると、以下の数式が機能しなくなります。"
+      "deleteDependencyWarning": "このプロパティを削除すると、以下の数式が機能しなくなります。",
+      "help": {
+        "prop": "関連する行のプロパティを読み取ります。各行を読み取るには、map または filter の中で current を使います。",
+        "id": "現在の行または関連する行の ID を返します。",
+        "totalHours": "すべてのタスクの合計時間",
+        "completedTasks": "完了したタスクの数",
+        "projectStatus": "最初のプロジェクトのステータス",
+        "taskIds": "関連するタスクの ID"
+      },
+      "dependency": {
+        "invalidFormula": "プロパティ「{{name}}」の数式が無効です。{{reason}}",
+        "propertyError": "プロパティ「{{name}}」でエラーが発生しました。{{reason}}"
+      },
+      "related": {
+        "unknownProperty": "関連ページにプロパティ「{{ref}}」が見つかりません",
+        "invalidFormula": "関連ページのプロパティ「{{name}}」の数式が無効です。{{reason}}",
+        "circular": "関連ページのプロパティ「{{name}}」が自身を参照しています",
+        "depth": "関連付けをたどれるのは {{depth}} 階層までです",
+        "propertyError": "関連ページのプロパティ「{{name}}」にエラーがあります。{{reason}}",
+        "quotedName": "prop() にはプロパティ名を 1 つだけ引用符で囲んで指定してください",
+        "pageList": "prop() は 1 ページだけを読み取ります。ページのリストには map(current.prop(\"{{name}}\")) または first() を使ってください",
+        "pageType": "prop() にはページを指定してください。指定された型は {{actual}} です"
+      }
     },
     "openPagesIn": {
       "title": "ページの開き方",
@@ -2950,6 +2976,13 @@
       "onlyInTables": "1つのプロパティにだけ色を付けるルールのため、グリッドビューでのみ有効です。",
       "dragToReorder": "ドラッグ、または{{key}}+矢印キーで並べ替え",
       "movedTo": "{{count}}件中{{position}}番目に移動しました"
+    },
+    "numberFormats": {
+      "mexicanPeso": "メキシコペソ",
+      "rand": "南アフリカランド",
+      "newTaiwanDollar": "新台湾ドル",
+      "chileanPeso": "チリペソ",
+      "numWithCommas": "桁区切りの数値"
     }
   },
   "document": {
@@ -3319,7 +3352,10 @@
           "duplicateColumn": "列を複製",
           "textColor": "テキストの色",
           "cellBackgroundColor": "セルの背景色",
-          "duplicateTable": "テーブルを複製"
+          "duplicateTable": "テーブルを複製",
+          "mergeCells": "セルを結合",
+          "unmergeCells": "セルの結合を解除",
+          "unmergeBeforeDelete": "削除する前に、セルの結合を解除し、残したいテキストを別の場所に移動してください。"
         },
         "clickToAddNewRow": "クリックして新しい行を追加します",
         "clickToAddNewColumn": "クリックして新しい列を追加します",
@@ -4013,8 +4049,8 @@
     "referencedCalendarPrefix": "表示元",
     "quickJumpYear": "ジャンプ",
     "duplicateEvent": "イベントを複製",
-    "deleteEventPrompt_one": "これらの予定を削除してもよろしいですか？",
-    "deleteEventPrompt_other": "これらの予定を削除してもよろしいですか？"
+    "deleteEventPrompt_one": "この予定を削除してもよろしいですか？",
+    "deleteEventPrompt_other": "選択した予定を削除してもよろしいですか？"
   },
   "errorDialog": {
     "title": "AppFlowy エラー",
@@ -5097,7 +5133,8 @@
   },
   "form": {
     "menuName": "フォーム",
-    "builderName": "フォームビルダー"
+    "builderName": "フォームビルダー",
+    "removeCondition": "条件 {{number}} を{{action}}"
   },
   "invitation": {
     "join": "参加する",
@@ -6709,7 +6746,11 @@
       "reuse": "トピックが似ている場合は、テンプレートのスライドの順序に合わせる",
       "sequence": "検出されたスライドの順序",
       "notes": "インポートに関する注意",
-      "use": "このテンプレートを使用"
+      "use": "このテンプレートを使用",
+      "fontFallback": "フォントファイルは埋め込まれていません。使用できないフォントがある場合は、代替フォントを確認してください。",
+      "reviewContent": "読み込んだテキストは参考用です。保存する前に、検出されたデザイン設定、画像、テキストのプレースホルダーを確認してください。",
+      "previewUnavailable": "テンプレートのページを描画できなかったため、新しい内容はサンプルスライドに挿入されます。",
+      "previewBusy": "サーバーが混み合っていたため、テンプレートのページを描画できませんでした。ファイルを再度読み込むまで、新しい内容はサンプルスライドに挿入されます。"
     }
   }
 }
