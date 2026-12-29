@@ -226,6 +226,38 @@ describe('CalendarEventDraft persistence boundary', () => {
     await expect(draft.commit(persist)).resolves.toBe(draft.id);
     expect(attempts).toEqual([draft.id, draft.id, draft.id]);
   });
+
+  it('keeps messages until the event is saved, and then sends each once with the final title', async () => {
+    const draft = createDraft(fixture().source);
+    const [alice, bob] = [jest.fn(), jest.fn()];
+    const persist = jest.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(draft.id);
+
+    draft.context.notifyOnceSaved?.('alice', alice);
+    draft.context.notifyOnceSaved?.('bob', bob);
+    draft.context.notifyOnceSaved?.('bob');
+    await expect(draft.commit(persist, true)).rejects.toThrow('Offline');
+    expect(alice).not.toHaveBeenCalled();
+
+    setCell(draft, 'title', 'Kickoff');
+    await draft.commit(persist);
+    await draft.commit(persist);
+    expect(alice.mock.calls).toEqual([['Kickoff']]);
+    expect(bob).not.toHaveBeenCalled();
+  });
+
+  it('sends messages when the event was published before a later step failed', async () => {
+    const { source, orders } = fixture();
+    const draft = createDraft(source);
+    const alice = jest.fn();
+    const persist = async () => {
+      orders.push([{ id: draft.id, height: 36 }]);
+      throw new Error('The other side of a relation could not be updated');
+    };
+
+    draft.context.notifyOnceSaved?.('alice', alice);
+    await expect(draft.commit(persist, true)).rejects.toThrow('could not be updated');
+    expect(alice.mock.calls).toEqual([['']]);
+  });
 });
 
 describe('CalendarEventDraft defaults and properties', () => {

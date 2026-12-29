@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCellSelector, useDatabaseViewId, useFieldSelector, usePrimaryFieldId } from '@/application/database-yjs';
+import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
 import { parsePersonTypeOptions } from '@/application/database-yjs/fields/person/parse';
@@ -40,6 +41,7 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
   const workspaceId = useCurrentWorkspaceId();
   const viewId = useDatabaseViewId();
   const lastingViewId = useLastingViewId();
+  const notifyOnceSaved = useDatabaseContextOptional()?.notifyOnceSaved;
   const primaryFieldId = usePrimaryFieldId();
   const cellSelectorResult = useCellSelector({ rowId, fieldId: primaryFieldId || '' });
   const { t } = useTranslation();
@@ -69,35 +71,45 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
     async (personId: string) => {
       property?.select();
       const isSelected = selectedUserIds.includes(personId);
+      const messageTo = (id: string) => `${fieldId}:${id}`;
 
       if (isSelected) {
+        notifyOnceSaved?.(messageTo(personId));
         const newSelectedIds = selectedUserIds.filter((id) => id !== personId);
 
         void onUpdateCell(JSON.stringify(newSelectedIds));
       } else {
         const newSelectedIds = isSingleSelect ? [personId] : [...selectedUserIds, personId];
 
+        if (isSingleSelect) selectedUserIds.forEach((id) => notifyOnceSaved?.(messageTo(id)));
         void onUpdateCell(JSON.stringify(newSelectedIds));
 
         // Send notification if notifyAssignee is true
         if (!property && notifyAssignee && workspaceId && viewId) {
-          try {
-            await WorkspaceService.updatePageMention(workspaceId, lastingViewId(viewId), {
-              person_id: personId,
-              row_id: rowId,
-              require_notification: true,
-              view_name: rowTitle || 'Untitled',
-              is_row_document: false,
-            });
-          } catch (error) {
-            console.error('Failed to send notification:', error);
-          }
+          const notify = async (title: string) => {
+            try {
+              await WorkspaceService.updatePageMention(workspaceId, lastingViewId(viewId), {
+                person_id: personId,
+                row_id: rowId,
+                require_notification: true,
+                view_name: title || 'Untitled',
+                is_row_document: false,
+              });
+            } catch (error) {
+              console.error('Failed to send notification:', error);
+            }
+          };
+
+          if (notifyOnceSaved) notifyOnceSaved(messageTo(personId), notify);
+          else await notify(rowTitle);
         }
       }
     },
     [
       isSingleSelect,
       lastingViewId,
+      notifyOnceSaved,
+      fieldId,
       onUpdateCell,
       selectedUserIds,
       notifyAssignee,

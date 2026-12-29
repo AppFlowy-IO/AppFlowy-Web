@@ -86,6 +86,12 @@ export interface DatabaseContextState {
    * reciprocal back-links from real rows to the phantom template row.
    */
   templateEditingRowId?: RowId;
+  /**
+   * Set while the row is a calendar event that is not saved yet: nobody else can open it, and it may
+   * be discarded. Keeps a message about it until it is saved, and then sends it with the title.
+   * Without `send`, the message with this key is dropped.
+   */
+  notifyOnceSaved?: (key: string, send?: (rowTitle: string) => void) => void;
   ensureRow?: (rowId: string) => Promise<YDoc | undefined> | void;
   loadRowFromSeed?: (rowId: string) => Promise<YDoc | undefined>;
   /**

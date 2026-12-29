@@ -10,6 +10,7 @@ import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { generateRowMeta } from '@/application/database-yjs/row_meta';
+import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
 import { resolveTemplate, TemplateActor } from '@/application/database-yjs/template/variables';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
@@ -101,6 +102,7 @@ export class CalendarEventDraft {
   private pending?: Promise<string | null>;
   private readonly files = new Map<string, { file: File; remote?: string }>();
   private readonly originalOptions = new Map<string, ReturnType<typeof parseSelectOptionTypeOptions>>();
+  private readonly messages = new Map<string, (rowTitle: string) => void>();
 
   /**
    * `prefillFilters`: the filters the calendar applies right now (in a
@@ -188,6 +190,7 @@ export class CalendarEventDraft {
       rowMap: { [this.id]: this.rowDoc },
       // This existing isolated-row contract also suppresses reciprocal links.
       templateEditingRowId: this.id,
+      notifyOnceSaved: (key, send) => void (send ? this.messages.set(key, send) : this.messages.delete(key)),
       ensureRow: async (id) => (id === this.id ? this.rowDoc : undefined),
       loadRowFromSeed: undefined,
       peekRowDocFromSeed: undefined,
@@ -275,9 +278,18 @@ export class CalendarEventDraft {
         snapshotDoc.destroy();
         this.saving = false;
         this.pending = undefined;
+        if (this.savedId) this.sendMessages();
       }
     })();
     return this.pending;
+  }
+
+  private sendMessages() {
+    const title = this.cells.get(getPrimaryFieldId(this.database) ?? '')?.get(YjsDatabaseKey.data);
+    const messages = [...this.messages.values()];
+
+    this.messages.clear();
+    messages.forEach((send) => send(typeof title === 'string' ? title : ''));
   }
 
   private async resolveUploads(cells: YDatabaseCells) {
