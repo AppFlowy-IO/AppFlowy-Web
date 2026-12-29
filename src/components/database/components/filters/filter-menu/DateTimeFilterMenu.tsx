@@ -118,11 +118,14 @@ function DateTimeFilterMenu ({ filter }: { filter: DateFilter }) {
         nameMaxWidthClassName={'max-w-[120px]'}
         renderConditionSelect={
           <>
-            <DateTimeFilterStartEndDateSelect
-              disabled={compatibilityReadOnly}
-              isStart={selectedStart}
-              onSelect={handleSelectStartOrEnd}
-            />
+            {/* A created or last edited time has no end. An old filter that asks for one can be changed back. */}
+            {(fieldType === FieldType.DateTime || !selectedStart) && (
+              <DateTimeFilterStartEndDateSelect
+                disabled={compatibilityReadOnly}
+                isStart={selectedStart}
+                onSelect={handleSelectStartOrEnd}
+              />
+            )}
             <FilterConditionsSelect
               disabled={compatibilityReadOnly}
               filter={filter}

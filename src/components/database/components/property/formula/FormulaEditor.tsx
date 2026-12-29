@@ -15,11 +15,11 @@ import {
   FormulaFieldSchema,
   FormulaFunctionSpec,
   formulaPropertyReference,
-  formulaTypeOfField,
   parseFormulaTypeOption,
   readFormulaSchemaForVersion,
   typeToString,
 } from '@/application/database-yjs/fields/formula';
+import { formulaTypeOfField } from '@/application/database-yjs/fields/formula/cell-values';
 import { formatFormulaIssue } from '@/application/database-yjs/fields/formula/errors';
 import { useFormulaReadContext } from '@/application/database-yjs/formula/read-context';
 import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';

@@ -28,6 +28,9 @@ function optInSuites(): RegExp | undefined {
     ...(process.env.RUN_CLOUD_TEMPLATE_SELF_RELATIONS === '1' ? [] : ['@cloud-template-self-relations']),
     // Requires the Cloud scheduler to persist multiple weekdays on one weekly rule.
     ...(process.env.RUN_CLOUD_TEMPLATE_WEEKDAYS === '1' ? [] : ['@cloud-template-weekdays']),
+    ...(process.env.RUN_AUTOMATION_WALKTHROUGHS === '1' ? [] : ['@automation-walkthroughs']),
+    // The paired Web and Cloud job turns database automations on for Cloud, and the Worker follows.
+    ...(process.env.APPFLOWY_TEST_REQUIRE_ROW_AUTOMATIONS === 'true' ? [] : ['@database-automations']),
     ...(process.env.RUN_LARGE_DATABASE ? [] : ['@large-database']),
     ...(process.env.RUN_DASHBOARD_PERF ? [] : ['@dashboard-perf']),
     ...(process.env.RUN_NATHAN_EMPLOYEES ? [] : ['@nathan-employees']),

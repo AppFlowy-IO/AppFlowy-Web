@@ -2,6 +2,9 @@ import { AFNotificationListResponse, AFUnreadCountResponse } from '@/components/
 
 import { APIResponse, executeAPIRequest, executeAPIVoidRequest, getAxios } from './core';
 
+// Without a platform, Cloud filters out notification types unknown to older native clients.
+const webInbox = { headers: { 'x-platform': 'web' } };
+
 export async function listNotifications(
   workspaceId: string,
   options?: {
@@ -22,7 +25,7 @@ export async function listNotifications(
   const url = `/api/workspace/${workspaceId}/notifications${query ? `?${query}` : ''}`;
 
   return executeAPIRequest<AFNotificationListResponse>(() =>
-    getAxios()?.get<APIResponse<AFNotificationListResponse>>(url)
+    getAxios()?.get<APIResponse<AFNotificationListResponse>>(url, webInbox)
   );
 }
 
@@ -30,7 +33,7 @@ export async function getUnreadCount(workspaceId: string): Promise<AFUnreadCount
   const url = `/api/workspace/${workspaceId}/notifications/unread-count`;
 
   return executeAPIRequest<AFUnreadCountResponse>(() =>
-    getAxios()?.get<APIResponse<AFUnreadCountResponse>>(url)
+    getAxios()?.get<APIResponse<AFUnreadCountResponse>>(url, webInbox)
   );
 }
 

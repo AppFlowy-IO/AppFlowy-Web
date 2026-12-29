@@ -66,6 +66,24 @@ describe('DatabaseRowModal readonly actions', () => {
     expect(screen.queryByTestId('apply-template')).toBeNull();
   });
 
+  it('keeps an open menu, which can hold the form of an automation, until it is closed', () => {
+    const modal = () => <DatabaseRowModal onOpenChange={jest.fn()} open rowId='row-1' />;
+
+    mockUseReadOnly.mockReturnValue(false);
+    const { rerender } = render(modal());
+
+    fireEvent.keyDown(screen.getByTestId('row-detail-more-actions'), { key: 'Enter' });
+    const menu = screen.getByRole('menu');
+
+    mockUseReadOnly.mockReturnValue(true);
+    rerender(modal());
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(screen.getByTestId('row-detail-duplicate').getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByTestId('row-detail-delete').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByTestId('row-detail-more-actions')).toBeNull();
+  });
+
   it('keeps the row mutation menu available for editable databases', () => {
     mockUseReadOnly.mockReturnValue(false);
 

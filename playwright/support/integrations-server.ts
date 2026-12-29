@@ -33,6 +33,7 @@ export const test = base.extend<object, { integrationsURL: string }>({
           entries: [
             'playwright/support/chat-mentions.fixture.tsx',
             'playwright/support/connections.fixture.tsx',
+            'playwright/support/automation-button.fixture.tsx',
             'playwright/support/integrations.fixture.tsx',
             'playwright/support/math-equation.fixture.tsx',
             'playwright/support/code-block.fixture.tsx',
@@ -75,6 +76,7 @@ export function fixtureHTML(
   entry:
     | 'chat-mentions'
     | 'connections'
+    | 'automation-button'
     | 'integrations'
     | 'math-equation'
     | 'code-block'

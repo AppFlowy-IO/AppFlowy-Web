@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 
 import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import {
+  connectionName,
   IntegrationConnection,
   IntegrationProvider,
   integrationProviders,
   isIntegrationProvider,
+  isAutomationProvider,
 } from '@/application/integrations/types';
 import * as IntegrationService from '@/application/services/domains/integration';
 import { ReactComponent as GoogleCalendarIcon } from '@/assets/icons/google_calendar.svg';
@@ -16,6 +18,7 @@ import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import { CalendarNotifications } from '@/components/app/settings/connections/CalendarNotifications';
 import { useConnections } from '@/components/app/settings/connections/useConnections';
+import { RAW_INTERPOLATION } from '@/components/mcp/rawInterpolation';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
@@ -209,8 +212,12 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
 
       <ConfirmModal
         open={Boolean(disconnectTarget)}
-        title={t('settings.connections.disconnectTitle', { account: disconnectTarget?.email })}
-        description={t('settings.connections.disconnectDescription')}
+        title={t('settings.connections.disconnectTitle', { account: disconnectTarget?.email, ...RAW_INTERPOLATION })}
+        description={t(
+          disconnectTarget && isAutomationProvider(disconnectTarget.connection.provider)
+            ? 'databaseAutomation.disconnectAutomations'
+            : 'settings.connections.disconnectDescription'
+        )}
         confirmText={t('settings.connections.disconnect')}
         loading={disconnecting}
         dialogTestId='disconnect-connection-dialog'
@@ -270,7 +277,7 @@ function ConnectionRow({
   useEffect(() => {
     // Reuse successful lookups (including an empty result), but retry failures
     // after a refresh or when an administrator enables this provider.
-    if (hasEmailResult || !canConnect) return;
+    if (hasEmailResult || !canConnect || !isIntegrationProvider(provider)) return;
     const controller = new AbortController();
 
     void IntegrationService.getConnectionEmail(workspaceId, { id, provider }, controller.signal)
@@ -283,19 +290,31 @@ function ConnectionRow({
     return () => controller.abort();
   }, [id, provider, workspaceId, refreshVersion, emailKey, hasEmailResult, canConnect]);
 
-  if (!isIntegrationProvider(provider)) return null;
+  if (!isIntegrationProvider(provider) && !isAutomationProvider(provider)) return null;
+  const automationName = provider === 'slack' ? 'Slack' : 'Gmail';
   const email = hasEmailResult ? emailResult.email : undefined;
-  const account = email || connection.account_identifier || t(`settings.connections.${providers[provider].name}`);
+  const account =
+    email ||
+    connectionName(connection) ||
+    (isIntegrationProvider(provider) ? t(`settings.connections.${providers[provider].name}`) : automationName);
 
   return (
     <tr className='border-b border-border-primary' data-testid={`connection-${connection.id}`}>
       <td className='py-4 pr-4'>
-        <ProviderLabel provider={provider} />
+        {isIntegrationProvider(provider) ? (
+          <ProviderLabel provider={provider} />
+        ) : (
+          <span className='font-medium'>{automationName}</span>
+        )}
         <p className='mt-1 truncate text-xs text-text-secondary' title={account}>
           {account}
         </p>
       </td>
-      <td className='py-4 pr-3 text-text-primary'>{t(`settings.connections.${providers[provider].access}`)}</td>
+      <td className='py-4 pr-3 text-text-primary'>
+        {isIntegrationProvider(provider)
+          ? t(`settings.connections.${providers[provider].access}`)
+          : t(provider === 'slack' ? 'databaseAutomation.kinds.slack' : 'databaseAutomation.kinds.connected_email')}
+      </td>
       <td>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
@@ -303,15 +322,17 @@ function ConnectionRow({
               variant='ghost'
               size='icon'
               disabled={disabled}
-              aria-label={t('settings.connections.manageAccount', { account })}
+              aria-label={t('settings.connections.manageAccount', { account, ...RAW_INTERPOLATION })}
             >
               <MoreIcon className='h-5 w-5' />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align='end' container={menuContainer}>
-            <DropdownMenuItem onSelect={() => void onConnect(provider)} disabled={disabled || !canConnect}>
-              {t('settings.connections.connectAnotherAccount')}
-            </DropdownMenuItem>
+            {isIntegrationProvider(provider) && (
+              <DropdownMenuItem onSelect={() => void onConnect(provider)} disabled={disabled || !canConnect}>
+                {t('settings.connections.connectAnotherAccount')}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem variant='destructive' onSelect={() => onDisconnect(account)} disabled={disabled}>
               {t('settings.connections.disconnectAccount')}
             </DropdownMenuItem>

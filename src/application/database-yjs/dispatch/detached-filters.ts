@@ -1,5 +1,4 @@
 import { nanoid } from 'nanoid';
-import { createContext, useContext } from 'react';
 
 import { Filter, FieldType, FilterType } from '@/application/database-yjs/database.type';
 import {
@@ -13,31 +12,14 @@ import { YDatabaseFields, YDatabaseFilters, YjsDatabaseKey } from '@/application
 
 import { applyFilterUpdate, UpdateFilterParams } from './filter-update';
 
+export * from './detached-filter-store';
+
 /**
  * A filter rule held outside the document, keyed exactly like the view's
  * stored filters (`id`, `field_id`, `ty`, `filter_type`, `condition`,
  * `content`), so the view's parser, predicates and update rules apply as-is.
  */
 export type DetachedFilter = Record<string, unknown>;
-
-/**
- * Desktop's `FilterEditorBloc.inMemory`: a flat AND list owned by one surface
- * (the chart row popup). While a store is provided, the filter dispatch hooks
- * write to it instead of the view, so the existing filter chips and editors
- * can edit rules that never reach the document.
- */
-export interface DetachedFilterStore {
-  /** Adds the field's default rule, like `useAddFilter`, and returns its id. */
-  addFilter: (fieldId: string) => string | undefined;
-  updateFilter: (params: UpdateFilterParams) => void;
-  removeFilter: (filterId: string) => void;
-}
-
-export const DetachedFilterStoreContext = createContext<DetachedFilterStore | null>(null);
-
-export function useDetachedFilterStore() {
-  return useContext(DetachedFilterStoreContext);
-}
 
 /** The rule `useAddFilter` would store for the field, or null for a field without filters. */
 export function createDetachedFilter(

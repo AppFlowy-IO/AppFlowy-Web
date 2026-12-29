@@ -4,8 +4,8 @@ import { WorkspaceDatabaseCatalogRecord } from '@/application/db/tables/workspac
 import { WorkspaceDatabaseViewItem, WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 import { EventType, on } from '@/application/session/event';
 import { getTokenParsed } from '@/application/session/token';
-import { View, ViewLayout } from '@/application/types';
-import { isDashboardOwnedView } from '@/application/view-utils';
+import { View } from '@/application/types';
+import { isDashboardOwnedView, isQueryableDatabaseView } from '@/application/view-utils';
 import { Log } from '@/utils/log';
 
 import { listWorkspaceDatabases } from './http/view-api';
@@ -213,12 +213,6 @@ export function getDatabaseContainerView(database: WorkspaceDatabaseWithViews): 
  * catalog itself only tells it when the server sends `dashboard_owner`.
  */
 export type IsWidgetView = (viewId: string) => boolean;
-
-// A dashboard shows other views and has no rows of its own, so, as on desktop,
-// it never becomes the view that relations or linked databases target.
-function isQueryableDatabaseView(view: WorkspaceDatabaseViewItem): boolean {
-  return !view.is_container && Number(view.layout) !== ViewLayout.Dashboard;
-}
 
 function findQueryableView(
   database: WorkspaceDatabaseWithViews,

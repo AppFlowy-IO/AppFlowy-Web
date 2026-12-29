@@ -10,6 +10,7 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as CloseIcon } from '@/assets/icons/double_arrow_right.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as ExpandIcon } from '@/assets/icons/full_screen.svg';
+import AutomationButton from '@/components/database/automation/AutomationButton';
 import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -24,6 +25,7 @@ function RecordActions({ rowId, onClose }: { rowId: string; onClose: () => void 
 
   return (
     <RowActionsMenu rowId={rowId}>
+      <AutomationButton key={rowId} rowId={rowId} />
       <DropdownMenuItem
         data-testid='row-detail-duplicate'
         onSelect={async () => {
@@ -142,7 +144,11 @@ export function CenterPeekHeader({ rowId, onClose, openPage }: PeekHeaderProps) 
       {openPage ? (
         <FullPageButton onClose={onClose} openPage={openPage} rowId={rowId} testId='row-detail-open-full-page' />
       ) : null}
-      {!readOnly ? <RecordActions onClose={onClose} rowId={rowId} /> : null}
+      {!readOnly ? (
+        <RecordActions onClose={onClose} rowId={rowId} />
+      ) : (
+        <AutomationButton key={rowId} rowId={rowId} standaloneRow />
+      )}
     </>
   );
 }
@@ -184,7 +190,11 @@ export function SidePeekHeader({ rowId, onClose, openPage, onSwitchToCenter }: S
           </HeaderButton>
         ) : null}
       </div>
-      {!readOnly ? <RecordActions onClose={onClose} rowId={rowId} /> : null}
+      {!readOnly ? (
+        <RecordActions onClose={onClose} rowId={rowId} />
+      ) : (
+        <AutomationButton key={rowId} rowId={rowId} standaloneRow />
+      )}
     </>
   );
 }

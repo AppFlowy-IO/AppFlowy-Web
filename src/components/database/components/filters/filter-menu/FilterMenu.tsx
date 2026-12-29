@@ -8,6 +8,7 @@ import DateTimeFilterMenu from '@/components/database/components/filters/filter-
 
 import CheckboxFilterMenu from './CheckboxFilterMenu';
 import ChecklistFilterMenu from './ChecklistFilterMenu';
+import FieldMenuTitle from './FieldMenuTitle';
 import MultiSelectOptionFilterMenu from './MultiSelectOptionFilterMenu';
 import NumberFilterMenu from './NumberFilterMenu';
 import PersonFilterMenu from './PersonFilterMenu';
@@ -54,7 +55,8 @@ export function FilterMenu({ filter }: { filter: Filter }) {
       case FieldType.LastEditedBy:
         return <PersonFilterMenu filter={filter as PersonFilter} />;
       default:
-        return null;
+        // The property changed to a type without filters. Its old filter can still be deleted.
+        return <FieldMenuTitle fieldId={filter.fieldId} filterId={filter.id} renderConditionSelect={null} />;
     }
   }, [field, fieldType, filter]);
 

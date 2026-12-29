@@ -101,7 +101,11 @@ export function parseAppFlowyPageRoute(input: string, appHostname: string) {
  * reference. A `v` tab target without a row still cannot be represented by a
  * page mention and remains a plain link.
  */
-export function parseAppFlowyPageLink(input: string, appHostname: string): AppFlowyPageLink | undefined {
+export function parseAppFlowyPageLink(
+  input: string,
+  appHostname: string,
+  allowDatabaseTab = false
+): AppFlowyPageLink | undefined {
   const route = parseAppFlowyPageRoute(input, appHostname);
 
   if (!route) return;
@@ -126,6 +130,15 @@ export function parseAppFlowyPageLink(input: string, appHostname: string): AppFl
       rowId,
       ...(databaseViewId ? { databaseViewId } : {}),
     };
+  }
+
+  if (
+    allowDatabaseTab &&
+    databaseViewId &&
+    UUID_VALUE.test(databaseViewId) &&
+    [...searchParams.keys()].every((key) => key === 'v')
+  ) {
+    return { workspaceId, viewId, databaseViewId };
   }
 
   for (const key of searchParams.keys()) {

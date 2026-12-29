@@ -171,7 +171,11 @@ export async function seedPageContextSources(request: APIRequestContext, token: 
 
 export async function setIssueFilter(
   request: APIRequestContext, token: string,
-  fixture: Awaited<ReturnType<typeof seedPageContextSources>>, option: 'issue-open' | 'issue-closed',
+  fixture: Pick<
+    Awaited<ReturnType<typeof seedPageContextSources>>,
+    'workspace' | 'externalDatabase' | 'mountedTab' | 'statusField'
+  >,
+  option: 'issue-open' | 'issue-closed',
   viewId = fixture.mountedTab,
 ) {
   const state = await syncFixtureDatabase(request, token, fixture.workspace, fixture.externalDatabase);

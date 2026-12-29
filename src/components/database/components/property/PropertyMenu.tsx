@@ -16,6 +16,9 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as HideIcon } from '@/assets/icons/hide.svg';
 import { ReactComponent as ShowIcon } from '@/assets/icons/show.svg';
+import { useDialogHost } from '@/components/database/automation/ButtonCell';
+import { ButtonDefaults } from '@/components/database/automation/ButtonDefaults';
+import type { ButtonRuleRequest } from '@/components/database/automation/ButtonRuleDialog';
 import DataTimePropertyMenuContent from '@/components/database/components/property/date/DataTimePropertyMenuContent';
 import DeletePropertyConfirm from '@/components/database/components/property/DeletePropertyConfirm';
 import FormulaPropertyMenuContent from '@/components/database/components/property/formula/FormulaPropertyMenuContent';
@@ -42,6 +45,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Log } from '@/utils/log';
 
+const ButtonRuleDialog = lazy(() => import('@/components/database/automation/ButtonRuleDialog'));
 const FormulaEditorDialog = lazy(() =>
   import('@/components/database/components/property/formula/FormulaEditorDialog').then(
     ({ FormulaEditorDialog: Component }) => ({ default: Component })
@@ -70,6 +74,7 @@ function PropertyMenu({
   const { t } = useTranslation();
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [relationDialogOpen, setRelationDialogOpen] = useState(false);
+  const showDialog = useDialogHost();
   const [formulaDialogOpen, setFormulaDialogOpen] = useState(false);
   const switchType = useSwitchPropertyType();
   const updatePropertyName = useUpdatePropertyNameDispatch(fieldId);
@@ -96,6 +101,20 @@ function PropertyMenu({
     onOpenChangeRef.current?.(false);
     setFormulaDialogOpen(true);
   }, []);
+
+  // This menu goes away while the page is read-only, which happens for a moment each time somebody's permissions
+  // change. The automation that a person edits must not go with it.
+  const handleRequestButtonRule = useCallback(
+    (request: ButtonRuleRequest) => {
+      onOpenChangeRef.current?.(false);
+      showDialog?.((close) => (
+        <Suspense fallback={null}>
+          <ButtonRuleDialog request={request} close={close} />
+        </Suspense>
+      ));
+    },
+    [showDialog]
+  );
 
   const handleCreateRelation = useCallback(
     async (result: RelationCreationResult) => {
@@ -179,12 +198,14 @@ function PropertyMenu({
         return <TranslatePropertyMenuContext {...props} />;
       case FieldType.Rollup:
         return <RollupPropertyMenuContent {...props} />;
+      case FieldType.Button:
+        return <ButtonDefaults {...props} onRequestEditor={handleRequestButtonRule} />;
       case FieldType.Formula:
         return <FormulaPropertyMenuContent {...props} onRequestEditor={handleRequestFormula} />;
       default:
         return null;
     }
-  }, [fieldId, type, handleRequestFormula]);
+  }, [fieldId, type, handleRequestFormula, handleRequestButtonRule]);
 
   if (isEditingDisabled) {
     return children ? <>{children}</> : null;

@@ -30,7 +30,9 @@ export function timelineCardCellClassName(fieldType?: FieldType) {
       '[&_.attribution-name]:text-xs [&_.attribution-name]:leading-[18px]',
     fieldType === FieldType.Rollup && '[&_.rollup-person-name]:text-xs [&_.rollup-person-name]:leading-[18px]',
     // `ChecklistProgressBar` renders its percentage in `textStyle` too.
-    fieldType === FieldType.Checklist && '[&_.checklist-progress-label]:text-text-primary'
+    fieldType === FieldType.Checklist && '[&_.checklist-progress-label]:text-text-primary',
+    // A Button fits into the bar.
+    fieldType === FieldType.Button && '[&_button]:h-5 [&_button]:py-0 [&_button]:text-xs'
   );
 
   classNameByFieldType.set(fieldType, className);

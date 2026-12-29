@@ -11,6 +11,7 @@ import * as ViewService from '@/application/services/domains/view';
 import { View, ViewLayout } from '@/application/types';
 import { AuthInternalContext, AuthInternalContextType } from '@/components/app/contexts/AuthInternalContext';
 import { SyncInternalContext, SyncInternalContextType } from '@/components/app/contexts/SyncInternalContext';
+import { failureRuleSearch } from '@/components/database/automation/failure-link';
 
 import { useViewOperations } from '../useViewOperations';
 
@@ -54,8 +55,8 @@ function serverHas(views: View[], failure: unknown = serverError(ERROR_CODE.RECO
 const auth = { currentWorkspaceId: 'workspace', isAuthenticated: true } as unknown as AuthInternalContextType;
 const sync = { eventEmitter: new EventEmitter(), awarenessMap: {} } as unknown as SyncInternalContextType;
 
-/** A notification, a search result or a source of a chat opens the row. The outline does not know the view. */
-async function openRow(viewId = 'widget', blockId = ROW_ID) {
+/** The outline does not know the view. */
+async function open(viewId: string, blockId?: string, search?: URLSearchParams) {
   const { result } = renderHook(() => useViewOperations(), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <AuthInternalContext.Provider value={auth}>
@@ -65,11 +66,14 @@ async function openRow(viewId = 'widget', blockId = ROW_ID) {
   });
 
   await act(() =>
-    result.current.toView(viewId, blockId, false, async () => {
+    result.current.toView(viewId, blockId, search, async () => {
       throw new ViewMetadataError('in_trash');
     })
   );
 }
+
+/** A notification, a search result or a source of a chat opens the row. */
+const openRow = (viewId = 'widget', blockId = ROW_ID) => open(viewId, blockId);
 
 describe('useViewOperations.toView with a row', () => {
   beforeEach(() => {
@@ -112,6 +116,16 @@ describe('useViewOperations.toView with a row', () => {
     await openRow();
     expect((ViewService.get as jest.Mock).mock.calls).toEqual([['workspace', 'widget']]);
     expect(mockNavigate.mock.calls).toEqual([['/app/workspace/widget']]);
+  });
+
+  it('opens the automation of a failed run through another view of its database when the named view is gone', async () => {
+    const database = 'bcbbf78c-9f95-45a8-b79d-1573a789da37';
+    const search = failureRuleSearch({ database_id: database, automation_id: 'bbdd71d4-01db-44d4-adb4-862f8ef55962' });
+
+    serverHas([view('grid')]);
+    await open('widget', undefined, search);
+    expect(ViewService.getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith('workspace', database, 'widget');
+    expect(mockNavigate.mock.calls).toEqual([[`/app/workspace/grid?${search}`]]);
   });
 
   it('opens the block of a page as before', async () => {

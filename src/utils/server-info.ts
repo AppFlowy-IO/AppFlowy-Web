@@ -12,7 +12,7 @@ const listeners = new Set<() => void>();
 let snapshot: { serverUrl: string; state: ServerInfoState } | undefined;
 let lastAnswer: { serverUrl: string; info: ServerInfo } | undefined;
 
-function configuredServerUrl(): string {
+export function configuredServerUrl(): string {
   return getCloudBaseURL();
 }
 

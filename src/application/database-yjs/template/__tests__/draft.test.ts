@@ -24,7 +24,7 @@ import { setYMapBigInt } from '../../yjs-bigint';
 import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../document';
 import { blankTemplateBody, TemplateDraft } from '../draft';
 import { duplicateTemplateArchive } from '../duplicate';
-import { DraftDatabase, templatePreview } from '../draft-database';
+import { DraftDatabase, isLocalDraft, templatePreview } from '../draft-database';
 import { blankTemplateDatabase } from '../draft-layout';
 import { writeTemplateRecords } from '../storage';
 import { DatabaseRowTemplateStore } from '../store';
@@ -654,6 +654,16 @@ describe('Desktop-compatible template drafts', () => {
       source.destroy();
       doc.destroy();
     }
+  });
+
+  it('is a local draft for a database that a template owns and for the row being edited, not for a linked database', () => {
+    const [owned, linked] = [false, true].map((isLinked) => {
+      return new DraftDatabase(parseArchive(grid.raw_data), 'draft', isLinked, jest.fn()).doc;
+    });
+    const server = new Y.Doc() as YDoc;
+
+    expect([owned, linked, server].map((databaseDoc) => isLocalDraft({ databaseDoc }))).toEqual([true, false, false]);
+    expect(isLocalDraft({ databaseDoc: server, templateEditingRowId: 'draft-row' })).toBe(true);
   });
 
   it('cancels pending row creation when a linked source is destroyed', () => {
