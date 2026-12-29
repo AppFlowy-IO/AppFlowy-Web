@@ -95,6 +95,13 @@ Feature: Share menu group invite
     And I open the share panel
     Then the share panel shows the temporary share-menu group with "Can view"
     And seeded spm0622 "member open" has a separate row and "member closed" has none
+    When I remove the direct invite for seeded spm0622 "member open" from the share panel
+    Then the share panel does not show shared person "spm0622-member-shared@appflowy.local"
+    When I expand the temporary share-menu group in the share panel
+    Then seeded spm0622 "member open" is listed only inside the temporary share-menu group
+    When I sign in as seeded spm0622 "member open" and open the temporary share-menu page
+    Then the temporary share-menu page is readable
+    And the temporary share-menu page is read only
 
   Scenario: Expanding a group at the bottom of a long access list shows its members
     Given I sign in as seeded spm0622 "owner 1"

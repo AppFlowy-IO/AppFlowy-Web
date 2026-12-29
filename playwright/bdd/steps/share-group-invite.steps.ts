@@ -510,6 +510,16 @@ Then('the share panel shows the seeded workspace group with {string}', async ({ 
   await expect(row.getByText(accessText, { exact: true })).toBeVisible();
 });
 
+When(
+  'I remove the direct invite for seeded spm0622 {string} from the share panel',
+  async ({ page }, member: string) => {
+    const row = sharePersonRow(page, spmAccountEmail(member));
+
+    await row.getByRole('button', { name: 'Can view' }).click();
+    await page.getByRole('menuitem', { name: 'Remove access' }).click();
+  }
+);
+
 When('I remove the temporary share-menu group access from the share panel', async ({ page }) => {
   const group = requireTemporaryGroup(page);
   const row = shareGroupRow(page, group.name);
@@ -981,18 +991,7 @@ async function expectTemporaryPageTitle(page: Page, pageTitle: string) {
   const editableTitle = PageSelectors.titleInput(page).first();
   const readOnlyTitle = page.getByRole('heading', { name: pageTitle, exact: true }).first();
 
-  await expect
-    .poll(
-      async () => {
-        const editableText = await editableTitle.textContent().catch(() => undefined);
-
-        if (editableText?.trim() === pageTitle) return pageTitle;
-
-        return (await readOnlyTitle.textContent().catch(() => ''))?.trim();
-      },
-      { timeout: 30000 }
-    )
-    .toBe(pageTitle);
+  await expect(editableTitle.or(readOnlyTitle).first()).toHaveText(pageTitle, { timeout: 30000 });
 }
 
 async function waitForTemporaryPageReadAccess(
@@ -1211,6 +1210,7 @@ async function resetBrowserSession(page: Page) {
     if (!indexedDatabase.databases) return;
 
     const databases = await indexedDatabase.databases();
+
     await Promise.all(
       databases
         .map((database) => database.name)
