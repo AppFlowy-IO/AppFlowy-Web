@@ -86,22 +86,25 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
 
         // Send notification if notifyAssignee is true
         if (!property && notifyAssignee && workspaceId && viewId) {
-          const notify = async (title: string) => {
-            try {
-              await WorkspaceService.updatePageMention(workspaceId, lastingViewId(viewId), {
-                person_id: personId,
-                row_id: rowId,
-                require_notification: true,
-                view_name: title || 'Untitled',
-                is_row_document: false,
-              });
-            } catch (error) {
-              console.error('Failed to send notification:', error);
-            }
-          };
+          const notify = (title: string) =>
+            WorkspaceService.updatePageMention(workspaceId, lastingViewId(viewId), {
+              person_id: personId,
+              row_id: rowId,
+              require_notification: true,
+              view_name: title || 'Untitled',
+              is_row_document: false,
+            });
 
-          if (notifyOnceSaved) notifyOnceSaved(messageTo(personId), notify);
-          else await notify(rowTitle);
+          if (notifyOnceSaved) {
+            notifyOnceSaved(messageTo(personId), notify);
+            return;
+          }
+
+          try {
+            await notify(rowTitle);
+          } catch (error) {
+            console.error('Failed to send notification:', error);
+          }
         }
       }
     },

@@ -260,15 +260,48 @@ describe('CalendarEventDraft persistence boundary', () => {
     expect(alice.mock.calls).toEqual([['']]);
   });
 
-  it('sends messages when the server has the event but this page could not open it', async () => {
-    const draft = createDraft(fixture().source);
+  it.each([
+    ['knows about it', true],
+    ['does not know about it', false],
+  ])('sends messages once when this page could not open the saved event but %s', async (_, isListed) => {
+    const { source, orders } = fixture();
+    const draft = createDraft(source);
     const alice = jest.fn();
-    const persist = jest.fn().mockRejectedValue(new CommittedRowActivationError(draft.id, new Error('Offline')));
+    const persist = async () => {
+      if (isListed) orders.push([{ id: draft.id, height: 36 }]);
+      throw new CommittedRowActivationError(draft.id, new Error('Offline'));
+    };
 
     draft.context.notifyOnceSaved?.('alice', alice);
     await expect(draft.commit(persist, true)).rejects.toThrow('The row was created');
-    await expect(draft.commit(persist, true)).rejects.toThrow('The row was created');
+    await draft.commit(persist, true).catch(() => undefined);
     expect(alice).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a message again with the next save when the page was offline', async () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const draft = createDraft(fixture().source);
+    const [alice, bob] = [jest.fn().mockRejectedValueOnce(new Error('Offline')), jest.fn()];
+    // Carol is removed while her message is on its way.
+    const carol = jest.fn(async () => {
+      draft.context.notifyOnceSaved?.('carol');
+      throw new Error('Offline');
+    });
+    const persist = jest
+      .fn(async (snapshot: CalendarDraftSnapshot) => snapshot.id)
+      .mockRejectedValueOnce(new CommittedRowActivationError(draft.id, new Error('Offline')));
+
+    draft.context.notifyOnceSaved?.('alice', alice);
+    draft.context.notifyOnceSaved?.('bob', bob);
+    draft.context.notifyOnceSaved?.('carol', carol);
+    await expect(draft.commit(persist, true)).rejects.toThrow('The row was created');
+    await draft.commit(persist, true);
+    await draft.commit(persist, true);
+    expect(alice).toHaveBeenCalledTimes(2);
+    expect(bob).toHaveBeenCalledTimes(1);
+    expect(carol).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
   });
 });
 
@@ -471,6 +504,28 @@ describe('CalendarEventDraft defaults and properties', () => {
 
     await expect(draft.commit(persist)).resolves.toBe(draft.id);
     expect(parseSelectOptionTypeOptions(liveField).options).toEqual([renamed, remote, added]);
+  });
+
+  it('publishes option edits once when this page could not open the saved row', async () => {
+    const { source, database } = fixture();
+    const draft = createDraft(source);
+    const liveField = database.get(YjsDatabaseKey.fields).get('tags');
+    const localField = draft.database.get(YjsDatabaseKey.fields).get('tags');
+    const added = { id: 'added', name: 'Added', color: 2 };
+
+    getTypeOptions(localField)!.set(YjsDatabaseKey.content, JSON.stringify({ options: [added] }));
+    setCell(draft, 'tags', added.id);
+    const persist = jest
+      .fn(async (snapshot: CalendarDraftSnapshot) => snapshot.id)
+      .mockRejectedValueOnce(new CommittedRowActivationError(draft.id, new Error('Offline')));
+
+    await expect(draft.commit(persist)).rejects.toThrow('The row was created');
+    expect(parseSelectOptionTypeOptions(liveField).options).toEqual([added]);
+    const remote = { ...added, name: 'Renamed remotely' };
+
+    getTypeOptions(liveField)!.set(YjsDatabaseKey.content, JSON.stringify({ options: [remote] }));
+    await draft.commit(persist);
+    expect(parseSelectOptionTypeOptions(liveField).options).toEqual([remote]);
   });
 
   it('publishes option edits when a reciprocal-link failure happens after the row is published', async () => {

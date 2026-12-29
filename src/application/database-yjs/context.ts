@@ -88,10 +88,11 @@ export interface DatabaseContextState {
   templateEditingRowId?: RowId;
   /**
    * Set while the row is a calendar event that is not saved yet: nobody else can open it, and it may
-   * be discarded. Keeps a message about it until it is saved, and then sends it with the title.
-   * Without `send`, the message with this key is dropped.
+   * be discarded. Keeps a message about it until it is saved, and then sends it with the title. When
+   * `send` fails, the message waits for the next save. Without `send`, the message with this key is
+   * dropped.
    */
-  notifyOnceSaved?: (key: string, send?: (rowTitle: string) => void) => void;
+  notifyOnceSaved?: (key: string, send?: (rowTitle: string) => Promise<void>) => void;
   ensureRow?: (rowId: string) => Promise<YDoc | undefined> | void;
   loadRowFromSeed?: (rowId: string) => Promise<YDoc | undefined>;
   /**

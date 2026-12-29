@@ -103,7 +103,7 @@ export class CalendarEventDraft {
   private pending?: Promise<string | null>;
   private readonly files = new Map<string, { file: File; remote?: string }>();
   private readonly originalOptions = new Map<string, ReturnType<typeof parseSelectOptionTypeOptions>>();
-  private readonly messages = new Map<string, (rowTitle: string) => void>();
+  private readonly messages = new Map<string, { send: (rowTitle: string) => Promise<void>; sending?: boolean }>();
 
   /**
    * `prefillFilters`: the filters the calendar applies right now (in a
@@ -191,7 +191,7 @@ export class CalendarEventDraft {
       rowMap: { [this.id]: this.rowDoc },
       // This existing isolated-row contract also suppresses reciprocal links.
       templateEditingRowId: this.id,
-      notifyOnceSaved: (key, send) => void (send ? this.messages.set(key, send) : this.messages.delete(key)),
+      notifyOnceSaved: (key, send) => void (send ? this.messages.set(key, { send }) : this.messages.delete(key)),
       ensureRow: async (id) => (id === this.id ? this.rowDoc : undefined),
       loadRowFromSeed: undefined,
       peekRowDocFromSeed: undefined,
@@ -275,7 +275,11 @@ export class CalendarEventDraft {
         }
 
         // The server has the event, and only this page could not open it.
-        if (error instanceof CommittedRowActivationError) this.sendMessages();
+        if (error instanceof CommittedRowActivationError) {
+          this.commitOptions();
+          this.sendMessages();
+        }
+
         throw error;
       } finally {
         snapshotDoc.destroy();
@@ -287,12 +291,21 @@ export class CalendarEventDraft {
     return this.pending;
   }
 
+  /** A message that could not be sent waits for the next save, unless it is dropped before. */
   private sendMessages() {
     const title = this.cells.get(getPrimaryFieldId(this.database) ?? '')?.get(YjsDatabaseKey.data);
-    const messages = [...this.messages.values()];
 
-    this.messages.clear();
-    messages.forEach((send) => send(typeof title === 'string' ? title : ''));
+    this.messages.forEach(async (message, key) => {
+      if (message.sending) return;
+      message.sending = true;
+      try {
+        await message.send(typeof title === 'string' ? title : '');
+        if (this.messages.get(key) === message) this.messages.delete(key);
+      } catch (error) {
+        console.error('Failed to send notification:', error);
+        message.sending = false;
+      }
+    });
   }
 
   private async resolveUploads(cells: YDatabaseCells) {
@@ -359,6 +372,8 @@ export class CalendarEventDraft {
           else options[index] = option;
         });
         getTypeOptions(live)?.set(YjsDatabaseKey.content, JSON.stringify({ ...current, options }));
+        // The next save must not write them over newer changes of other people.
+        this.originalOptions.set(id, parseSelectOptionTypeOptions(field));
       });
     });
   }
