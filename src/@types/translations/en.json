@@ -191,6 +191,7 @@
     "leaveWorkspacePrompt": "Are you sure you want to leave {{workspaceName}}?"
   },
   "pageSharing": {
+    "loadFailed": "Unable to load page permissions.",
     "spaceSource": "Inherited from this page’s space",
     "pagePermissions": "Page permissions",
     "inheritFrom": "Inherits from {{parent}}",

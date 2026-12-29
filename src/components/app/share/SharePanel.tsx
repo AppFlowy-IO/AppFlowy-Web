@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   AccessLevel,
@@ -20,6 +21,7 @@ import { PeopleWithAccess } from '@/components/app/share/PeopleWithAccess';
 import { ShareSectionType } from '@/components/app/share/shareSectionType';
 import { UpgradeBanner } from '@/components/app/share/UpgradeBanner';
 import { useCurrentUser } from '@/components/main/app.hooks';
+import { Button } from '@/components/ui/button';
 
 import type { ShareAccessRefreshResult } from './useShareAccessDetails';
 
@@ -47,7 +49,7 @@ function SharePanel({
   groups: WorkspaceGroupViewPermission[];
   editableGroupIds: ReadonlySet<string>;
   isLoadingPeople: boolean;
-  onPeopleChange: () => Promise<ShareAccessRefreshResult | void>;
+  onPeopleChange: (policyChanged?: boolean) => Promise<ShareAccessRefreshResult | void>;
   onPersonRemoved: (email: string) => void;
   updateGroupInAccessList: (groupId: string, accessLevel: AccessLevel | null) => void;
   hasFullAccess: boolean;
@@ -58,6 +60,7 @@ function SharePanel({
   generalAccessLevel?: AccessLevel | null;
   sectionType: ShareSectionType;
 }) {
+  const { t } = useTranslation();
   const userWorkspaceInfo = useUserWorkspaceInfo();
   const currentUser = useCurrentUser();
   const selectedWorkspace = userWorkspaceInfo?.selectedWorkspace;
@@ -69,12 +72,16 @@ function SharePanel({
   const isOwner = role === Role.Owner || isSameUserUid(selectedWorkspace?.owner?.uid, currentUser?.uid);
   const isMember = role === Role.Member;
   const showInviteControls =
-    hasFullAccess || (currentUserAccessLevel !== undefined && currentUserAccessLevel !== AccessLevel.ReadOnly);
+    !disablePersonAccessChanges &&
+    (hasFullAccess || (currentUserAccessLevel !== undefined && currentUserAccessLevel !== AccessLevel.ReadOnly));
   // Only older servers require the workspace role fallback.
-  const canManageGroupAccess = hasFullAccess && (serverCanManageGroupAccess ?? (isOwner || isMember));
+  const canManageGroupAccess =
+    !disablePersonAccessChanges && hasFullAccess && (serverCanManageGroupAccess ?? (isOwner || isMember));
 
   const workspaceId = selectedWorkspace?.id;
-  const { settings, refresh: refreshPolicy } = usePageSharingSettings(workspaceId, viewId, isLoadingPeople);
+  const { settings, failed, showGeneralAccess, refresh: refreshPolicy } = usePageSharingSettings(
+    workspaceId, viewId, isLoadingPeople
+  );
   const spaceDefaultsBlocked = settings?.space_defaults_blocked;
   const sharingSection = spaceDefaultsBlocked ? ShareSectionType.Shared : sectionType;
 
@@ -107,10 +114,10 @@ function SharePanel({
   }, [loadMentionableData, showInviteControls]);
 
   // Refresh people list after invite or other changes
-  const refreshPeople = useCallback(async () => {
+  const refreshPeople = useCallback(async (policyChanged = false) => {
     // Invites and group exceptions advance the version used to confirm a policy change.
     refreshPolicy();
-    const [, accessResult] = await Promise.allSettled([loadMentionableData(), onPeopleChange()]);
+    const [, accessResult] = await Promise.allSettled([loadMentionableData(), onPeopleChange(policyChanged)]);
 
     if (accessResult.status === 'rejected') {
       const error = accessResult.reason;
@@ -134,14 +141,22 @@ function SharePanel({
   return (
     <div className='flex flex-col items-start gap-1 self-stretch py-4'>
       <div className='flex flex-col items-start self-stretch px-2'>
-        {workspaceId && settings && (
+        {failed && (
+          <div role='alert' className='flex w-full items-center justify-between gap-2 px-2 text-sm'>
+            <span>{t('pageSharing.loadFailed')}</span>
+            <Button size='sm' variant='link' onClick={refreshPolicy}>
+              {t('landingPage.error.retry')}
+            </Button>
+          </div>
+        )}
+        {!disablePersonAccessChanges && workspaceId && settings && (
           <PagePermissions
             key={viewId}
             workspaceId={workspaceId}
             viewId={viewId}
             settings={settings}
             onChanged={async () => {
-              await refreshPeople();
+              await refreshPeople(true);
             }}
           />
         )}
@@ -184,8 +199,10 @@ function SharePanel({
           disablePersonAccessChanges={disablePersonAccessChanges}
           sectionType={sharingSection}
         />
-        <GeneralAccess sectionType={sharingSection} accessLevel={spaceDefaultsBlocked ? null : generalAccessLevel} />
-      <CopyLink url={shareUrl} />
+        {showGeneralAccess && (
+          <GeneralAccess sectionType={sharingSection} accessLevel={spaceDefaultsBlocked ? null : generalAccessLevel} />
+        )}
+        <CopyLink url={shareUrl} />
       </div>
     </div>
   );

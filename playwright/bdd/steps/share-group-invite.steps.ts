@@ -1466,3 +1466,50 @@ Then('the Share menu keeps the page unlinked', async ({ page }) => {
   await expect(policy).toContainText('Sharing is unlinked');
   await expect(page.getByTestId('page-sharing-preview')).toHaveCount(0);
 });
+
+When('the direct group list becomes unavailable', async ({ page }) => {
+  const { viewId } = requireTemporaryPage(page);
+
+  await page.route(`**/views/${viewId}/group`, (route) =>
+    route.fulfill({ status: 503, json: { message: 'Group lookup temporarily unavailable' } })
+  );
+});
+
+When('page permission reads are temporarily unavailable', async ({ page }) => {
+  const { viewId } = requireTemporaryPage(page);
+
+  await page.route(`**/views/${viewId}/sharing-policy*`, (route) =>
+    route.fulfill({ status: 503, json: { message: 'Temporary policy failure' } })
+  );
+});
+
+Then('no general audience is shown while permissions are unknown', async ({ page }) => {
+  const panel = ShareSelectors.sharePopover(page);
+
+  await expect(panel.getByText('Unable to load page permissions.')).toBeVisible();
+  await expect(panel.getByText('General access', { exact: true })).toHaveCount(0);
+  await expect(panel.getByTestId('page-sharing-policy')).toHaveCount(0);
+});
+
+When('I retry loading the page permissions', async ({ page }) => {
+  const { viewId } = requireTemporaryPage(page);
+
+  await page.unroute(`**/views/${viewId}/sharing-policy*`);
+  await ShareSelectors.sharePopover(page).getByRole('alert').getByRole('button').click();
+});
+
+Then('the Share menu shows verified page permissions', async ({ page }) => {
+  const panel = ShareSelectors.sharePopover(page);
+
+  await expect(panel.getByTestId('page-sharing-policy')).toContainText('Inherits from');
+  await expect(panel.getByText('General access', { exact: true })).toBeVisible();
+});
+
+Then('I can inspect the row audience without editing the containing database', async ({ page }) => {
+  const panel = ShareSelectors.sharePopover(page);
+
+  await expect(panel.getByText('General access', { exact: true })).toBeVisible();
+  await expect(panel.getByTestId('share-access-list')).toBeVisible();
+  await expect(panel.getByTestId('page-sharing-policy')).toHaveCount(0);
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
+});

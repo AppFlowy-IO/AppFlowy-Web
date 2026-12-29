@@ -117,6 +117,7 @@
     "leaveCurrentWorkspacePrompt": "您确定要离开当前工作区吗？"
   },
   "pageSharing": {
+    "loadFailed": "无法加载页面权限。",
     "spaceSource": "继承自此页面所在的空间",
     "pagePermissions": "页面权限",
     "inheritFrom": "继承自{{parent}}",

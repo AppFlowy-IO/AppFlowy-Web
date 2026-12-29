@@ -939,6 +939,47 @@ describe('useShareAccessDetails', () => {
     expect(result.current.editableGroupIds.has(sharedGroup.group_id)).toBe(true);
   });
 
+  it('forgets a missing group when direct access is unavailable across refreshes', async () => {
+    mockGetSharedGroups
+      .mockResolvedValueOnce([sharedGroup])
+      .mockRejectedValueOnce(new Error('direct list failed'))
+      .mockRejectedValueOnce(new Error('direct list failed'));
+    mockGetShareDetail
+      .mockResolvedValueOnce({ shared_with: [], groups: [sharedGroup] })
+      .mockResolvedValueOnce({ shared_with: [], groups: [] })
+      .mockResolvedValueOnce({ shared_with: [], groups: [{ ...sharedGroup, source: 'ancestor' }] });
+
+    const { result } = renderHook(() => useShareAccessDetails('view-1', true));
+
+    await waitFor(() => expect(result.current.editableGroupIds.has(sharedGroup.group_id)).toBe(true));
+    await act(async () => {
+      await result.current.loadPeople();
+    });
+    expect(result.current.groups).toEqual([]);
+    await act(async () => {
+      await result.current.loadPeople();
+    });
+    expect(result.current.groups).toHaveLength(1);
+    expect(result.current.editableGroupIds.size).toBe(0);
+  });
+
+  it.each([{ groups: [] }, { groups: [sharedGroup] }])('discards pre-restore edit authority on failure (%#)', async ({ groups }) => {
+    mockGetSharedGroups.mockResolvedValueOnce([sharedGroup]).mockRejectedValueOnce(new Error('direct list failed'));
+    mockGetShareDetail
+      .mockResolvedValueOnce({ shared_with: [], groups: [sharedGroup] })
+      .mockResolvedValueOnce({ shared_with: [], groups });
+
+    const { result } = renderHook(() => useShareAccessDetails('view-1', true));
+
+    await waitFor(() => expect(result.current.editableGroupIds.has(sharedGroup.group_id)).toBe(true));
+    await act(async () => {
+      await result.current.loadPeople(undefined, true);
+    });
+
+    expect(result.current.groups).toEqual(groups);
+    expect(result.current.editableGroupIds.size).toBe(0);
+  });
+
   it('does not leak direct editability when switching views and the new direct read fails', async () => {
     const secondViewGroup = {
       ...sharedGroup,

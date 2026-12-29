@@ -258,7 +258,8 @@ Feature: Share menu group invite
     Then the share panel shows the temporary share-menu group with "Can view"
     When I preview restoring inherited permissions
     Then the preview shows seeded spm0622 "member closed" losing access
-    When I confirm restoring inherited permissions
+    When the direct group list becomes unavailable
+    And I confirm restoring inherited permissions
     Then the temporary share-menu group is not shown in the share panel
     When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
 
@@ -281,3 +282,13 @@ Feature: Share menu group invite
     And the preview shows seeded spm0622 "member open" gaining access
     When I cancel restoring the unlinked page
     And I sign in as seeded spm0622 "member open" and cannot open the temporary share-menu page
+
+  Scenario: A temporary policy failure hides the general audience until retry succeeds
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    When I open the temporary share-menu page as owner
+    And page permission reads are temporarily unavailable
+    And I open the share panel
+    Then no general audience is shown while permissions are unknown
+    When I retry loading the page permissions
+    Then the Share menu shows verified page permissions

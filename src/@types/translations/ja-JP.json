@@ -183,6 +183,7 @@
     "leaveWorkspacePrompt": "「{{workspaceName}}」から退出してもよろしいですか？"
   },
   "pageSharing": {
+    "loadFailed": "ページの権限を読み込めませんでした。",
     "spaceSource": "このページのスペースから継承",
     "pagePermissions": "ページの権限",
     "inheritFrom": "{{parent}} から継承",

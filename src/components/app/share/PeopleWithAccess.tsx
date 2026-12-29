@@ -51,7 +51,7 @@ export function PeopleWithAccess({
   updateGroupInAccessList,
   isLoading,
   hasFullAccess,
-  canManageGroupAccess,
+  canManageGroupAccess: groupAuthority,
   canManageFullAccess,
   canGrantFullAccess,
   canExploreGroupMembers = false,
@@ -59,6 +59,7 @@ export function PeopleWithAccess({
   sectionType,
 }: PeopleWithAccessProps) {
   const { t } = useTranslation();
+  const canManageGroupAccess = groupAuthority && !disablePersonAccessChanges;
   const currentUser = useCurrentUser();
   const listRef = useRef<HTMLDivElement>(null);
   const [groupMembersRevision, setGroupMembersRevision] = useState(0);

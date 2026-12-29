@@ -6,6 +6,7 @@ import { AccessLevel, PageSharingMode, PageSharingSettings } from '@/application
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
 import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
+import { isUnsupportedRouteError } from '@/utils/errors';
 
 interface Props {
   workspaceId: string;
@@ -183,31 +184,40 @@ export function PagePermissions({ workspaceId, viewId, settings, onChanged }: Pr
 }
 
 export function usePageSharingSettings(workspaceId: string | undefined, viewId: string, loading: boolean) {
-  const [settings, setSettings] = useState<PageSharingSettings>();
   const [reload, setReload] = useState(0);
+  const [result, setResult] = useState<{
+    scope: string;
+    state: 'ready' | 'unsupported' | 'failed';
+    settings?: PageSharingSettings;
+  }>();
+  const scope = JSON.stringify([workspaceId, viewId, reload]);
+  const current = result?.scope === scope ? result : undefined;
+  const available = Boolean(AccessService?.getPageSharingSettings);
 
   useEffect(() => {
-    setSettings(undefined);
-  }, [workspaceId, viewId]);
-
-  useEffect(() => {
-    if (loading || !workspaceId || !AccessService?.getPageSharingSettings) return;
+    if (loading || !workspaceId || !available) return;
     let active = true;
 
-    // Older servers have no inheritance endpoint. Keep their existing Share menu.
+    // Only an absent route permits the legacy space fallback. A failed read
+    // cannot establish whether this page still inherits the space audience.
     void AccessService.getPageSharingSettings(workspaceId, viewId)
-      .then((value) => {
-        if (active) setSettings(value);
+      .then((settings) => {
+        if (active) setResult({ scope, settings, state: 'ready' });
       })
-      .catch(() => {
-        if (active) setSettings(undefined);
+      .catch((error: unknown) => {
+        if (active) setResult({ scope, state: isUnsupportedRouteError(error) ? 'unsupported' : 'failed' });
       });
     return () => {
       active = false;
     };
-  }, [workspaceId, viewId, loading, reload]);
+  }, [workspaceId, viewId, loading, scope, available]);
 
   const refresh = useCallback(() => setReload((value) => value + 1), []);
 
-  return { settings, refresh };
+  return {
+    settings: current?.settings,
+    failed: current?.state === 'failed',
+    showGeneralAccess: !available || current?.state === 'unsupported' || current?.state === 'ready',
+    refresh,
+  };
 }
