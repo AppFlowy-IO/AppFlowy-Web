@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createInstance, type i18n } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
 import * as Y from 'yjs';
 
+import ja from '@/@types/translations/ja-JP.json';
+import zh from '@/@types/translations/zh-CN.json';
 import {
   flushFormulaEditor,
   formulaInput,
@@ -64,11 +68,15 @@ function website(linked = true) {
   projects.context.loadView = async () => taskDoc;
   projects.context.createRow = async (key) => docs.get(key)!;
 
-  const open = () =>
-    render(
-      <FormulaEditorPanel fieldId={'formula'} rowId={'row'} onClose={jest.fn()} onAutocompleteOpenChange={jest.fn()} />,
-      { wrapper: projects.wrapper }
+  const open = (language?: i18n) => {
+    const editor = (
+      <FormulaEditorPanel fieldId={'formula'} rowId={'row'} onClose={jest.fn()} onAutocompleteOpenChange={jest.fn()} />
     );
+
+    return render(language ? <I18nextProvider i18n={language}>{editor}</I18nextProvider> : editor, {
+      wrapper: projects.wrapper,
+    });
+  };
 
   return { open, projects, tasks, qa: rows[2].row };
 }
@@ -76,6 +84,31 @@ function website(linked = true) {
 const editorType = () => screen.getByTestId('formula-editor-type').textContent;
 
 describe('formulas that read related rows in the editor', () => {
+  it('translates related row help and cached errors without changing the property or position', async () => {
+    const language = createInstance();
+
+    await language.init({
+      lng: 'zh-CN',
+      fallbackLng: false,
+      resources: { 'zh-CN': { translation: zh }, 'ja-JP': { translation: ja } },
+    });
+    website().open(language);
+    await waitFor(() => expect(preview()).toBe('28'));
+    await setFormulaSource('prop("Tasks").filter(current.pro');
+    const help = screen.getByTestId('formula-docs').textContent;
+
+    expect(help).toContain(zh.grid.formula.help.prop);
+    expect(help).toContain(zh.grid.formula.help.totalHours);
+    await setFormulaSource('prop("Tasks").map(current.prop("A&B"))');
+    const message = () => screen.getByTestId('formula-editor-error').textContent;
+
+    await waitFor(() => expect(message()).toContain('找不到属性“A&B” [1,32]'));
+    await act(async () => {
+      await language.changeLanguage('ja-JP');
+    });
+    expect(message()).toContain('「A&B」が見つかりません [1,32]');
+  });
+
   it('allows replacing a formula while the related schema is unavailable', async () => {
     const { open, projects } = website();
 

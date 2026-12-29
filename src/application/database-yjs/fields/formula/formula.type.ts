@@ -1,6 +1,7 @@
 import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { RollupVisualizationOption } from '@/application/database-yjs/fields/rollup/rollup.type';
 
+import type { FormulaIssue } from './errors';
 import { FormulaTextRun, FormulaType, FormulaValue } from './values';
 
 /** Persisted under `type_option["19"]` (stored keys: `expression`, `format`, `__rollup_show_as_*__`). */
@@ -37,6 +38,7 @@ export interface FormulaCellResult {
   pending?: boolean;
   /** A parse, type or evaluation error message; the cell shows an error state. */
   error?: string;
+  issue?: FormulaIssue;
   /** A missing reference, including one reached through another formula. */
   missingPropertyRef?: string;
 }

@@ -1,14 +1,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createInstance } from 'i18next';
 import { useState } from 'react';
 import { DragDropContext, Draggable, Droppable } from 'react-beautiful-dnd';
+import { initReactI18next } from 'react-i18next';
 
+import en from '@/@types/translations/en.json';
 import { readShowWhen, visibleResponse } from '@/application/database-yjs/form-conditions';
 import type { FormAnswerValue, PublicQuestion, ShowWhen, ShowWhenCondition } from '@/application/types/form';
 
 import { ShowWhenEditor, invalidRule } from '../ShowWhenEditor';
 
-// Labels opt into a tooltip only when their text is cut off.
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+beforeAll(async () => {
+  await createInstance()
+    .use(initReactI18next)
+    .init({ lng: 'en', resources: { en: { translation: en } } });
+});
 
 const consent: ShowWhenCondition = { question_id: 'consent', operator: 'checked' };
 const track: ShowWhenCondition = { question_id: 'team', operator: 'equals', option_id: 'eng' };

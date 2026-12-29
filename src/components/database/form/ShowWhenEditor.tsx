@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { MAX_FORM_CONDITIONS } from '@/application/database-yjs/form-conditions';
 import type { ShowWhen, ShowWhenCondition } from '@/application/types/form';
@@ -49,6 +50,7 @@ export function ShowWhenEditor({
   choices: BranchChoice[];
   onChange: (rule?: ShowWhen) => void;
 }) {
+  const { t } = useTranslation();
   const earlier = choices.filter((item) => item.index < index);
   const conditions = rule?.conditions ?? [];
   const available = earlier.filter((item) => !conditions.some((c) => choiceIndex([item], c) === 0));
@@ -128,10 +130,10 @@ export function ShowWhenEditor({
                   type='button'
                   variant='ghost'
                   size='sm'
-                  aria-label={'Remove condition ' + (i + 1)}
+                  aria-label={t('form.removeCondition', { number: i + 1 })}
                   onClick={() => replace(conditions.filter((_, n) => n !== i))}
                 >
-                  Remove
+                  {t('button.remove')}
                 </Button>
               </div>
             );

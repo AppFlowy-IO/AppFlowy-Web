@@ -20,6 +20,7 @@ import {
   readFormulaSchemaForVersion,
   typeToString,
 } from '@/application/database-yjs/fields/formula';
+import { formatFormulaIssue } from '@/application/database-yjs/fields/formula/errors';
 import { useFormulaReadContext } from '@/application/database-yjs/formula/read-context';
 import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';
 import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
@@ -269,7 +270,8 @@ export function FormulaEditor({
     fieldId,
   ]);
 
-  const errorMessage = compiled.error?.displayMessage ?? preview?.error;
+  const issue = compiled.error ? compiled.error.issue : preview?.issue;
+  const errorMessage = issue ? formatFormulaIssue(issue, t) : compiled.error?.displayMessage ?? preview?.error;
   const missingPropertyRef = compiled.error?.missingPropertyRef ?? preview?.missingPropertyRef;
   const loadingLabel = t('button.loading', { defaultValue: 'Loading…' });
 

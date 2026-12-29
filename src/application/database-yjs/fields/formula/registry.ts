@@ -7,6 +7,8 @@ export type FormulaFunctionCategory = 'logic' | 'text' | 'number' | 'date' | 'li
 export interface FormulaFunctionExample {
   expression: string;
   result: string;
+  /** Localize explanations in the editor without changing example values in the formula matrix. */
+  resultKey?: string;
 }
 
 export interface FormulaParam {
@@ -54,6 +56,7 @@ export interface FormulaFunctionSpec {
   /** Signature shown in the editor docs panel, e.g. `if(condition, valueIfTrue, valueIfFalse)`. */
   signature: string;
   description: string;
+  descriptionKey?: string;
   examples: FormulaFunctionExample[];
   /** Parameters checked statically for eager functions. Ignored when `check` is given. */
   params: FormulaParam[];

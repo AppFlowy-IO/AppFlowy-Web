@@ -8,10 +8,23 @@ export const pageFunctions: FormulaFunctionSpec[] = [
     category: 'page',
     signature: 'page.prop(name)',
     description: 'Reads a property of a related row. Use current inside map or filter to read each row.',
+    descriptionKey: 'grid.formula.help.prop',
     examples: [
-      { expression: 'prop("Tasks").map(current.prop("Hours")).sum()', result: 'total hours of all tasks' },
-      { expression: 'prop("Tasks").filter(current.prop("Done")).length()', result: 'number of completed tasks' },
-      { expression: 'prop("Project").first().prop("Status")', result: 'status of the first project' },
+      {
+        expression: 'prop("Tasks").map(current.prop("Hours")).sum()',
+        result: 'total hours of all tasks',
+        resultKey: 'grid.formula.help.totalHours',
+      },
+      {
+        expression: 'prop("Tasks").filter(current.prop("Done")).length()',
+        result: 'number of completed tasks',
+        resultKey: 'grid.formula.help.completedTasks',
+      },
+      {
+        expression: 'prop("Project").first().prop("Status")',
+        result: 'status of the first project',
+        resultKey: 'grid.formula.help.projectStatus',
+      },
     ],
     params: [],
     returnType: 'any',
@@ -20,7 +33,13 @@ export const pageFunctions: FormulaFunctionSpec[] = [
       const [receiver, name] = args;
 
       if (args.length !== 2 || name.kind !== 'string') {
-        throw new FormulaError('prop() expects a single property name in quotes', position);
+        throw new FormulaError(
+          {
+            key: 'grid.formula.related.quotedName',
+            message: 'prop() expects a single property name in quotes',
+          },
+          position
+        );
       }
 
       const type = ctx.infer(receiver);
@@ -40,12 +59,25 @@ export const pageFunctions: FormulaFunctionSpec[] = [
       if (type === 'any' || type === 'empty') return 'any';
       if (isListType(type) && isPageType(type.list)) {
         throw new FormulaError(
-          `prop() reads one page, got a list of pages; use map(current.prop("${name.value}")) or first()`,
+          {
+            key: 'grid.formula.related.pageList',
+            message: `prop() reads one page, got a list of pages; use map(current.prop("${name.value}")) or first()`,
+            args: { name: name.value },
+          },
           receiver.position
         );
       }
 
-      throw new FormulaError(`prop() expects a page, got ${typeToString(type)}`, receiver.position);
+      const actual = typeToString(type);
+
+      throw new FormulaError(
+        {
+          key: 'grid.formula.related.pageType',
+          message: `prop() expects a page, got ${actual}`,
+          args: { actual },
+        },
+        receiver.position
+      );
     },
     impl: (_args, ctx, [receiver, name]) => {
       const page = ctx.evaluate(receiver);
@@ -59,9 +91,14 @@ export const pageFunctions: FormulaFunctionSpec[] = [
     category: 'page',
     signature: 'id(page?)',
     description: 'Returns the id of the current row or of a related row.',
+    descriptionKey: 'grid.formula.help.id',
     examples: [
       { expression: 'id()', result: '"a1b2c3..."' },
-      { expression: 'prop("Tasks").map(current.id())', result: 'ids of the related tasks' },
+      {
+        expression: 'prop("Tasks").map(current.id())',
+        result: 'ids of the related tasks',
+        resultKey: 'grid.formula.help.taskIds',
+      },
     ],
     params: [{ name: 'page', type: pageOf(''), optional: true }],
     returnType: 'text',

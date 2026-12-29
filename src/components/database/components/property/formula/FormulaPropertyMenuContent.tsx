@@ -10,10 +10,10 @@ import {
   readFormulaSchemaForVersion,
   toDisplayExpression,
 } from '@/application/database-yjs/fields/formula';
-import { formats } from '@/application/database-yjs/fields/number/format';
 import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';
 import { useFieldSelector, useFormulaResultType } from '@/application/database-yjs/selector';
 import { ReactComponent as FormulaIcon } from '@/assets/icons/formula.svg';
+import { numberFormatOptions } from '@/components/database/components/property/number/number-format-options';
 import { RollupVisualizationSettings } from '@/components/database/components/property/rollup/RollupVisualizationSettings';
 import {
   DropdownMenuGroup,
@@ -54,6 +54,7 @@ export function FormulaPropertyMenuContent({
   );
   const [formatSearch, setFormatSearch] = useState('');
   const [formatOpen, setFormatOpen] = useState(false);
+  const formats = useMemo(() => numberFormatOptions(t), [t]);
   const selectedFormat = formats.find((item) => item.value === typeOption?.format);
   const formatQuery = formatSearch.toLowerCase();
   const filteredFormats = formats.filter((item) => item.label.toLowerCase().includes(formatQuery));

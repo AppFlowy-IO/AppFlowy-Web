@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CellProps, FormulaCell as FormulaCellType } from '@/application/database-yjs/cell.type';
 import { formatFormulaText, FormulaTextValue, FormulaValue } from '@/application/database-yjs/fields/formula';
+import { formatFormulaIssue } from '@/application/database-yjs/fields/formula/errors';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { DateFormat, TimeFormat } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
@@ -109,7 +110,7 @@ export function FormulaCell({
               })}
             </span>
           ) : null}
-          {cell.error}
+          {cell.issue ? formatFormulaIssue(cell.issue, t) : cell.error}
         </TooltipContent>
       </Tooltip>
     );

@@ -43,6 +43,12 @@ const databaseKeys = [
   'grid.filter.selectProperty',
   'grid.filter.chooseCondition',
   'grid.rollup.filterModeTitle',
+  'databaseViewCreation.dashboardOnlineRequired',
+  'document.slashMenu.name.dashboard',
+  'form.removeCondition',
+  ...Object.keys(en.grid.numberFormats).map((name) => `grid.numberFormats.${name}`),
+  ...Object.keys(en.grid.formula.help).map((name) => `grid.formula.help.${name}`),
+  ...Object.keys(en.grid.formula.related).map((name) => `grid.formula.related.${name}`),
   ...Object.keys(en.grid.conditionalColor).map((name) => `grid.conditionalColor.${name}`),
 ];
 
@@ -84,6 +90,25 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
       'grid.rowTemplate.emptyRow',
       'grid.rowTemplate.newTemplate',
       'document.aiMeeting.import.upload',
+      'document.mention.deleted',
+      'contactsPage.contact',
+      'contactsPage.invitedMember',
+      'chat.errors.serverPromptsUnsupported',
+      'trash.keptRowsInUse',
+      'calendar.deleteEventPrompt_one',
+      'calendar.deleteEventPrompt_other',
+      'document.plugins.simpleTable.moreActions.mergeCells',
+      'document.plugins.simpleTable.moreActions.unmergeCells',
+      'document.plugins.simpleTable.moreActions.unmergeBeforeDelete',
+      'userError.PERMISSION_REQUIRED',
+      'error.generalError',
+      'commandPalette.navigateHint',
+      'search.clear',
+      'searchLabel',
+      'untitled',
+      'settings.billingPage.addons.removeDialog.description',
+      'settings.comparePlanDialog.downgradeDialog.description',
+      'settings.comparePlanDialog.downgradeDialog.downgradeLabel',
       'rowComment.commentPlaceholder',
       'inlineComment.comments',
       'inlineComment.open',
@@ -94,6 +119,10 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
       'importPanel.importingProgress',
       'userError.IMPORT_PDF_NEEDS_OCR',
       'presentation.create',
+      'presentation.template.fontFallback',
+      'presentation.template.reviewContent',
+      'presentation.template.previewUnavailable',
+      'presentation.template.previewBusy',
       'presentation.slides',
       'presentation.characters',
       'presentation.instructionsTooLong',
@@ -122,14 +151,18 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
     }
   });
 
-  it.each([1, 3])('includes the selected count in the warning for %i Board cards', (count) => {
+  it.each([1, 3])('localizes the warnings for %i Board cards or calendar events', (count) => {
     const message = app.t('grid.row.deleteRowPrompt', { count });
 
     expect(message).toContain(String(count));
     expect(message).toMatch(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]/);
+    expect(app.t('calendar.deleteEventPrompt', { count })).toMatch(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]/);
   });
 
   it('substitutes Web names and counts without leaking native format tokens', () => {
+    expect(app.t('grid.relation.linkedRowListLabel', { count: 3 })).toContain('3');
+    expect(app.t('form.removeCondition', { number: 2 })).toContain('2');
+    expect(app.t('settings.billingPage.addons.removeDialog.description').match(/\{plan\}/g)).toHaveLength(2);
     expect(app.t('presentation.instructionsTooLong', { limit: '1,000' })).toContain('1,000');
     expect(app.t('grid.rowTemplate.templatesFor', { databaseName: 'Atlas' })).toContain('Atlas');
     expect(app.t('views.deleteContentTitle', { pageType: 'Board' })).toContain('Board');
