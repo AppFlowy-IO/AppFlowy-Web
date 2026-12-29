@@ -161,6 +161,30 @@ Feature: Conditional color
       | row    | color |
       | Friday | Grass |
 
+  # A percentage is stored as a fraction, like in Notion: 50% is 0.5.
+  Scenario: Newsletters that at least half of the readers open stand out
+    Given a "Newsletters" database with these properties:
+      | property  | type   | options |
+      | Open rate | Number | Percent |
+    And "Newsletters" has these rows:
+      | Name   | Open rate |
+      | Spring | 0.25      |
+      | Summer | 0.5       |
+      | Autumn | 0.75      |
+      | Winter |           |
+    When I open the page "Newsletters" from the sidebar
+    And I open the color rules of the current view
+    And I add these color rules:
+      | property  | condition | value | color |
+      | Open rate | ≥         | 50%   | Grass |
+    And I close the settings
+    Then the "Grid" shows these rule colors:
+      | row    | color |
+      | Spring |       |
+      | Summer | Grass |
+      | Autumn | Grass |
+      | Winter |       |
+
   # "Conditional color is available on the following views": table, calendar, timeline, list, board
   # and feed.
   Scenario: The most popular posts stand out in every layout
