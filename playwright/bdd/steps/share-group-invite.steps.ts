@@ -67,14 +67,6 @@ type WorkspaceMember = {
   email: string;
 };
 
-type ShareAccessDetailsPayload = {
-  shared_with?: Array<{
-    email: string;
-    /** Additive server field; absent on servers that predate group folding. */
-    access_source?: 'direct_share' | 'workspace_group' | 'inherited';
-  }>;
-};
-
 type ScenarioState = {
   viewId?: string;
   privateSpaceId?: string;
@@ -224,41 +216,39 @@ When('I create a temporary structured private-space share-menu page', async ({ p
   state.pageTitle = pageTitle;
 });
 
-When('I create a temporary share-menu group', async ({ page, request }) => {
+async function createShareMenuGroup(page: Page, request: APIRequestContext, memberAliases: string[]) {
   const state = requireState(page);
   const token = await requireAuthToken(page);
-  const workspaceId = await getCurrentWorkspaceId(request, token);
-  const groupName = `${TEMPORARY_GROUP_PREFIX} ${Date.now().toString(36)}`;
+  const workspaceId = state.workspaceId || (await getCurrentWorkspaceId(request, token));
 
   state.ownerToken = token;
   state.workspaceId = workspaceId;
   state.group = await postApi<WorkspaceGroup>(request, token, `/api/workspace/${workspaceId}/groups`, {
-    name: groupName,
+    name: `${TEMPORARY_GROUP_PREFIX} ${Date.now().toString(36)}`,
   });
+
+  for (const alias of memberAliases) {
+    const email = spmAccountEmail(alias);
+    const uid = await findWorkspaceMemberUid(request, token, workspaceId, email);
+
+    if (!uid) throw new Error(`No workspace member UID found for ${email}`);
+
+    await addWorkspaceGroupMember(request, token, workspaceId, state.group.group_id, uid);
+  }
+}
+
+When('I create a temporary share-menu group', async ({ page, request }) => {
+  await createShareMenuGroup(page, request, []);
+});
+
+When('I create a temporary share-menu group with seeded spm0622 {string}', async ({ page, request }, member: string) => {
+  await createShareMenuGroup(page, request, [member]);
 });
 
 When(
-  'I create a temporary share-menu group with seeded spm0622 {string}',
-  async ({ page, request }, accountAliasValue: string) => {
-    const state = requireState(page);
-    const token = await requireAuthToken(page);
-    const workspaceId = state.workspaceId || (await getCurrentWorkspaceId(request, token));
-    const groupName = `${TEMPORARY_GROUP_PREFIX} ${Date.now().toString(36)}`;
-    const memberEmail = spmAccountEmail(accountAliasValue);
-    const group = await postApi<WorkspaceGroup>(request, token, `/api/workspace/${workspaceId}/groups`, {
-      name: groupName,
-    });
-    const memberUid = await findWorkspaceMemberUid(request, token, workspaceId, memberEmail);
-
-    if (!memberUid) {
-      throw new Error(`No workspace member UID found for ${memberEmail}`);
-    }
-
-    await addWorkspaceGroupMember(request, token, workspaceId, group.group_id, memberUid);
-
-    state.ownerToken = token;
-    state.workspaceId = workspaceId;
-    state.group = group;
+  'I create a temporary share-menu group with seeded spm0622 {string} and {string}',
+  async ({ page, request }, first: string, second: string) => {
+    await createShareMenuGroup(page, request, [first, second]);
   }
 );
 
@@ -469,7 +459,7 @@ When('I send the share panel invites', async ({ page }) => {
 Then(
   'the share panel shows shared person {string} with {string}',
   async ({ page }, email: string, accessText: string) => {
-    const row = sharePersonRow(page, email);
+    const row = ShareSelectors.personRow(page, email);
 
     await expect(row).toBeVisible({ timeout: 15000 });
     await expect(row.getByText(accessText, { exact: true }).first()).toBeVisible();
@@ -519,6 +509,16 @@ Then('the share panel shows the seeded workspace group with {string}', async ({ 
   await expect(row.getByText('Group', { exact: true })).toBeVisible();
   await expect(row.getByText(accessText, { exact: true })).toBeVisible();
 });
+
+When(
+  'I remove the direct invite for seeded spm0622 {string} from the share panel',
+  async ({ page }, member: string) => {
+    const row = ShareSelectors.personRow(page, spmAccountEmail(member));
+
+    await row.getByRole('button', { name: 'Can view' }).click();
+    await page.getByRole('menuitem', { name: 'Remove access' }).click();
+  }
+);
 
 When('I remove the temporary share-menu group access from the share panel', async ({ page }) => {
   const group = requireTemporaryGroup(page);
@@ -684,45 +684,33 @@ Then(
 
 Then(
   'seeded spm0622 {string} is listed only inside the temporary share-menu group',
-  async ({ page, request }, accountAliasValue: string) => {
-    const state = requireState(page);
+  async ({ page }, accountAliasValue: string) => {
     const group = requireTemporaryGroup(page);
     const email = spmAccountEmail(accountAliasValue);
-    const token = await requireAuthToken(page);
-    const workspaceId = state.workspaceId || (await getCurrentWorkspaceId(request, token));
 
-    if (!state.viewId) {
-      throw new Error('No temporary share-menu page has been created for this scenario');
+    await expect(ShareSelectors.groupMemberRows(page, group.group_id).filter({ hasText: email })).toBeVisible();
+    await expect(ShareSelectors.personRow(page, email)).toHaveCount(0);
+  }
+);
+
+Then(
+  'the expanded temporary share-menu group lists both seeded spm0622 {string} and {string}',
+  async ({ page }, first: string, second: string) => {
+    const group = requireTemporaryGroup(page);
+    const rows = ShareSelectors.groupMemberRows(page, group.group_id);
+
+    await expect(rows).toHaveCount(2, { timeout: 15000 });
+    for (const alias of [first, second]) {
+      await expect(rows.filter({ hasText: spmAccountEmail(alias) })).toBeVisible();
     }
+  }
+);
 
-    await expect(
-      ShareSelectors.groupMembersList(page, group.group_id).getByText(email, { exact: true }).first()
-    ).toBeVisible({ timeout: 15000 });
-
-    const details = await getApi<ShareAccessDetailsPayload>(
-      request,
-      token,
-      `/api/sharing/workspace/${workspaceId}/access-details/v2?type=page&page_id=${state.viewId}`
-    );
-    const memberDetails = details.shared_with?.find((user) => user.email.toLowerCase() === email.toLowerCase());
-    const standalonePersonRows = ShareSelectors.sharePopover(page).locator('.group').filter({ hasText: email });
-
-    if (memberDetails !== undefined && memberDetails.access_source === undefined) {
-      // Servers without `access_source` cannot tell the web which rows are group-only, so a
-      // member the server lists is still rendered individually. The folded layout below is
-      // asserted once the server reports the field.
-      console.warn(`Server did not report access_source for ${email}; expecting the legacy standalone row`);
-      await expect(standalonePersonRows).toHaveCount(1, { timeout: 15000 });
-      return;
-    }
-
-    // Either the server never listed the group member as a person (legacy private spaces) or
-    // it marked the row as group-only; both must fold into the group row.
-    if (memberDetails !== undefined) {
-      expect(memberDetails.access_source).toBe('workspace_group');
-    }
-
-    await expect(standalonePersonRows).toHaveCount(0, { timeout: 15000 });
+Then(
+  'seeded spm0622 {string} has a separate row and {string} has none',
+  async ({ page }, direct: string, groupOnly: string) => {
+    await expect(ShareSelectors.personRow(page, spmAccountEmail(direct))).toBeVisible({ timeout: 15000 });
+    await expect(ShareSelectors.personRow(page, spmAccountEmail(groupOnly))).toHaveCount(0);
   }
 );
 
@@ -930,11 +918,9 @@ function inviteInput(page: Page) {
 }
 
 function shareGroupRow(page: Page, groupName: string) {
-  return ShareSelectors.sharePopover(page).locator('.group').filter({ hasText: groupName }).first();
-}
-
-function sharePersonRow(page: Page, email: string) {
-  return ShareSelectors.sharePopover(page).locator('.group').filter({ hasText: email }).first();
+  return ShareSelectors.sharePopover(page)
+    .getByTestId(/^share-group-row-/)
+    .filter({ has: page.getByText(groupName, { exact: true }) });
 }
 
 /**
@@ -1003,18 +989,7 @@ async function expectTemporaryPageTitle(page: Page, pageTitle: string) {
   const editableTitle = PageSelectors.titleInput(page).first();
   const readOnlyTitle = page.getByRole('heading', { name: pageTitle, exact: true }).first();
 
-  await expect
-    .poll(
-      async () => {
-        const editableText = await editableTitle.textContent().catch(() => undefined);
-
-        if (editableText?.trim() === pageTitle) return pageTitle;
-
-        return (await readOnlyTitle.textContent().catch(() => ''))?.trim();
-      },
-      { timeout: 30000 }
-    )
-    .toBe(pageTitle);
+  await expect(editableTitle.or(readOnlyTitle).first()).toHaveText(pageTitle, { timeout: 30000 });
 }
 
 async function waitForTemporaryPageReadAccess(
@@ -1233,6 +1208,7 @@ async function resetBrowserSession(page: Page) {
     if (!indexedDatabase.databases) return;
 
     const databases = await indexedDatabase.databases();
+
     await Promise.all(
       databases
         .map((database) => database.name)
