@@ -136,22 +136,8 @@
       visibility: visible;
     }
   }
-  .code-block-caption {
-    width: 100%;
-    display: block;
-    margin-top: 8px;
-    resize: none;
+  .block-caption {
     padding: 0 2px;
-    min-height: 18px;
-    font: inherit;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--text-secondary);
-    background: none;
-    outline: none;
-  }
-  .code-block-caption::placeholder {
-    color: var(--text-tertiary);
   }
   .token {
     text-shadow: none;

@@ -1,0 +1,18 @@
+.block-caption {
+  display: block;
+  width: 100%;
+  min-height: 18px;
+  margin-top: 8px;
+  padding: 0;
+  resize: none;
+  background: none;
+  outline: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+  text-align: left;
+}
+.block-caption::placeholder {
+  color: var(--text-tertiary);
+}

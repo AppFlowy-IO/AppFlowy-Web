@@ -19,7 +19,7 @@ import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { resolveFileUrl } from '@/utils/file-storage-url';
 
-import { DriveCaption } from '../google-drive/DriveCaption';
+import { BlockCaption } from '../BlockCaption';
 import { isImageUploadLimit } from '../image/image-data';
 import { ImageIcon } from '../image/ImageIcons';
 import { PDFUploadLimitDialog } from '../pdf/PDFUploadLimitDialog';
@@ -195,7 +195,8 @@ export const AudioBlock = memo(
             </div>
           )}
           {typeof data.caption === 'string' && (
-            <DriveCaption
+            <BlockCaption
+              blockId={node.blockId}
               ref={caption}
               value={data.caption}
               readOnly={readOnly}

@@ -1,5 +1,4 @@
 import { PopoverOrigin } from '@mui/material';
-import TextareaAutosize from '@mui/material/TextareaAutosize';
 import { forwardRef, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Editor, Node, Transforms } from 'slate';
@@ -11,6 +10,8 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { CodeAIAction, usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { CodeNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useEditorLocalState } from '@/components/editor/EditorContext';
+
+import { BlockCaption } from '../BlockCaption';
 
 import { pointAt } from './code-keyboard';
 import { useCodeBlock } from './Code.hooks';
@@ -45,15 +46,17 @@ export const CodeBlock = forwardRef<HTMLDivElement, EditorElementProps<CodeNode>
     const { codeBlockAction, closeCodeBlockAction } = usePopoverContext();
     const action = codeBlockAction?.blockId === node.blockId ? codeBlockAction : undefined;
     const caption = useRef<HTMLTextAreaElement>(null);
-    const showCaption = (node.data.caption !== null && node.data.caption !== undefined) || action?.action === 'caption';
+    const showCaption = typeof node.data.caption === 'string';
     const isMermaid = language === 'mermaid';
     const mode = node.data.mermaid_display_mode ?? 'split';
     const isAI = action && !['caption', 'expand'].includes(action.action);
     const selected = selectedBlockIds?.includes(node.blockId);
 
     useEffect(() => {
-      if (action?.action === 'caption' && !readOnly) caption.current?.focus();
-    }, [action, readOnly]);
+      if (action?.action !== 'caption' || !showCaption) return;
+      if (!readOnly) caption.current?.focus();
+      closeCodeBlockAction?.();
+    }, [action, showCaption, readOnly, closeCodeBlockAction]);
 
     const openMenu = (view: CodeMenuView, anchor: HTMLElement) => {
       if (readOnly) return;
@@ -149,54 +152,36 @@ export const CodeBlock = forwardRef<HTMLDivElement, EditorElementProps<CodeNode>
           <CodeToolbar node={node} readOnly={readOnly} onOpen={openMenu} />
         </div>
         {showCaption && (
-          <TextareaAutosize
+          <BlockCaption
+            blockId={node.blockId}
             ref={caption}
-            contentEditable={false}
             readOnly={readOnly}
-            minRows={1}
-            className='code-block-caption'
-            aria-label={t('document.plugins.codeBlock.caption', { defaultValue: 'Caption' })}
+            label={t('document.plugins.codeBlock.caption', { defaultValue: 'Caption' })}
             placeholder={t('document.plugins.codeBlock.captionPlaceholder', { defaultValue: 'Write a caption…' })}
             value={node.data.caption ?? ''}
-            onChange={(event) => {
-              if (!readOnly && !editor.readOnly)
-                CustomEditor.setBlockData(editor, node.blockId, { caption: event.target.value });
+            onChange={(caption) => {
+              if (!editor.readOnly) CustomEditor.setBlockData(editor, node.blockId, { caption });
             }}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.nativeEvent.isComposing || readOnly || editor.readOnly) return;
-              if (
-                event.key === 'Backspace' &&
-                event.currentTarget.selectionStart === 0 &&
-                event.currentTarget.selectionEnd === 0
-              ) {
-                event.preventDefault();
-                const text = event.currentTarget.value;
-                const path = ReactEditor.findPath(editor, node).concat(0);
+            onBackspaceAtStart={(text) => {
+              if (editor.readOnly) return;
+              const path = ReactEditor.findPath(editor, node).concat(0);
 
-                // Flutter joins a caption at its start without discarding any remaining text.
-                // Keep the join separate from caption typing and subsequent code edits in undo.
-                editor.flushLocalChanges();
-                if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-                Editor.withoutNormalizing(editor, () => {
-                  CustomEditor.setBlockData(editor, node.blockId, {
-                    caption: null,
-                    ...(isMermaid && mode === 'preview' ? { mermaid_display_mode: 'split' } : {}),
-                  });
-                  if (text) Transforms.insertText(editor, text, { at: Editor.end(editor, path) });
-                  Transforms.select(editor, Editor.end(editor, path));
+              // Flutter joins a caption at its start without discarding any remaining text.
+              // Keep the join separate from caption typing and subsequent code edits in undo.
+              editor.flushLocalChanges();
+              if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+              Editor.withoutNormalizing(editor, () => {
+                CustomEditor.setBlockData(editor, node.blockId, {
+                  caption: null,
+                  ...(isMermaid && mode === 'preview' ? { mermaid_display_mode: 'split' } : {}),
                 });
-                editor.flushLocalChanges();
-                if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-                if (action?.action === 'caption') closeCodeBlockAction?.();
-                ReactEditor.focus(editor);
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                event.currentTarget.blur();
-                closeCodeBlockAction?.();
-              }
+                if (text) Transforms.insertText(editor, text, { at: Editor.end(editor, path) });
+                Transforms.select(editor, Editor.end(editor, path));
+              });
+              editor.flushLocalChanges();
+              if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+              ReactEditor.focus(editor);
             }}
-            onClick={(event) => event.stopPropagation()}
           />
         )}
         {menu && !readOnly && (

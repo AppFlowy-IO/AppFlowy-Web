@@ -1,4 +1,3 @@
-import TextareaAutosize from '@mui/material/TextareaAutosize';
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReadOnly, useSlateStatic } from 'slate-react';
@@ -8,6 +7,8 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { ImageBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { openUrl } from '@/utils/url';
+
+import { BlockCaption } from '../BlockCaption';
 
 import { imageLink, imageURL } from './image-data';
 import { writableImage } from './image-upload';
@@ -34,11 +35,6 @@ export default function ImageRender({
   const [loadedUrl, setLoadedUrl] = useState<string>();
   const [width, setWidth] = useState(node.data.width);
   const [maxWidth, setMaxWidth] = useState(1000);
-  // Slate publishes changes after the input event. Keep the immediate draft
-  // controlled locally so React cannot restore the old value/caret.
-  const [caption, setCaption] = useState(node.data.caption ?? '');
-
-  useEffect(() => setCaption(node.data.caption ?? ''), [node.data.caption]);
   const url = localUrl || node.data.url;
   const rendered = loadedUrl === url;
   const link = imageLink(node.data.link);
@@ -107,32 +103,16 @@ export default function ImageRender({
         )}
       </div>
       {typeof node.data.caption === 'string' && (
-        <TextareaAutosize
+        <BlockCaption
+          blockId={node.blockId}
           ref={captionRef}
           readOnly={readOnly}
-          className='image-caption'
-          aria-label={t('web.imageBlock.caption')}
+          label={t('web.imageBlock.caption')}
           placeholder={t('document.plugins.pdf.captionPlaceholder')}
-          value={caption}
-          onChange={(event) => {
-            setCaption(event.target.value);
-            change({ caption: event.target.value });
-          }}
-          onCompositionStart={(event) => event.stopPropagation()}
-          onCompositionEnd={(event) => event.stopPropagation()}
-          onPointerDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-
-            if (event.key === 'Backspace' && !event.currentTarget.value) {
-              event.preventDefault();
-              change({ caption: undefined });
-            }
+          value={node.data.caption}
+          onChange={(caption) => change({ caption })}
+          onBackspaceAtStart={(text) => {
+            if (!text) change({ caption: undefined });
           }}
         />
       )}

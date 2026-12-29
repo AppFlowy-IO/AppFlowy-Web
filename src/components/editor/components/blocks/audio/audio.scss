@@ -178,22 +178,6 @@
   color: white;
   background: rgb(255 255 255 / 15%);
 }
-.audio-block .drive-caption {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  padding: 0;
-  resize: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 18px;
-  text-align: left;
-}
-.audio-block .drive-caption::placeholder {
-  color: var(--text-tertiary);
-}
 .audio-empty .image-block-icon {
   display: inline-block;
   width: 20px;

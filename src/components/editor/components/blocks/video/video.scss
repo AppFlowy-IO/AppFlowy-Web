@@ -13,22 +13,6 @@
   .video-icon-volume {
     mask-size: 14.4821px 12.0003px;
   }
-  .drive-caption {
-    display: block;
-    width: 100%;
-    margin-top: 8px;
-    padding: 0;
-    resize: none;
-    outline: none;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 12px;
-    line-height: 18px;
-    text-align: left;
-    &::placeholder {
-      color: var(--text-tertiary);
-    }
-  }
 }
 .video-selection-surface {
   position: relative;

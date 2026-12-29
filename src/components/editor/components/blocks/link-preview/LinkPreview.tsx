@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
 import { parseAppFlowyPageRoute } from '@/utils/url';
 
-import { DriveCaption } from '../google-drive/DriveCaption';
+import { BlockCaption } from '../BlockCaption';
 import { ImageIcon } from '../image/ImageIcons';
 
 import { BOOKMARK_ACTION_EVENT, BookmarkAction, bookmarkUrl, writableBookmark } from './bookmark-actions';
@@ -211,7 +211,8 @@ export const LinkPreview = memo(
         </div>
         {typeof node.data.caption === 'string' && (
           <div contentEditable={false}>
-            <DriveCaption
+            <BlockCaption
+              blockId={node.blockId}
               ref={caption}
               value={node.data.caption}
               readOnly={readOnly}
