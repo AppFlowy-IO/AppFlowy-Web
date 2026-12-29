@@ -4,7 +4,7 @@ import { YDatabaseField, YDatabaseRow } from '@/application/types';
 import { FormulaEvaluationBudget } from './budget';
 import { PENDING, readFieldFormulaValue, ReadFieldValueContext } from './cell-values';
 import { compileFormula } from './compile';
-import { FormulaError, SourcePosition } from './errors';
+import { FormulaError, SourcePosition, unknownRelatedProperty } from './errors';
 import { evaluateFormula } from './evaluator';
 import { formatFormulaText, FormulaFormatOptions } from './format';
 import { FORMULA_MAX_DEPTH, FormulaCellResult } from './formula.type';
@@ -132,6 +132,7 @@ function evaluateFormulaExpressionWithCache(
       resultType: 'any',
       text: '',
       error: compiled.error.displayMessage,
+      issue: compiled.error.issue,
       missingPropertyRef: compiled.error.missingPropertyRef,
     };
   }
@@ -195,7 +196,12 @@ function evaluateFormulaExpressionWithCache(
     if (nested.pending) throw PENDING;
     if (nested.error) {
       throw new FormulaError(
-        `Property "${entry.name}" has an error: ${nested.error}`,
+        {
+          key: 'grid.formula.dependency.propertyError',
+          message: `Property "${entry.name}" has an error: ${nested.error}`,
+          args: { name: entry.name, reason: nested.error },
+          cause: nested.issue,
+        },
         position,
         nested.missingPropertyRef
       );
@@ -219,6 +225,7 @@ function evaluateFormulaExpressionWithCache(
       resultType: compiled.resultType,
       text: '',
       error: describeError(error),
+      issue: error instanceof FormulaError ? error.issue : undefined,
       missingPropertyRef: error instanceof FormulaError ? error.missingPropertyRef : undefined,
     };
   }
@@ -249,7 +256,7 @@ function readRelatedProperty(
 
   const entry = resolveFormulaField(target, ref);
 
-  if (!entry) throw new FormulaError(`Unknown property "${ref}" on the related page`, position);
+  if (!entry) throw unknownRelatedProperty(ref, position);
   let cache = session.relatedValues.get(targetRow);
 
   if (!cache) {
@@ -278,11 +285,25 @@ function readRelatedProperty(
   const key = JSON.stringify([databaseId, targetId, entry.id]);
 
   if (session.relatedChain.has(key)) {
-    throw new FormulaError(`Property "${entry.name}" of a related page would reference itself`, position);
+    throw new FormulaError(
+      {
+        key: 'grid.formula.related.circular',
+        message: `Property "${entry.name}" of a related page would reference itself`,
+        args: { name: entry.name },
+      },
+      position
+    );
   }
 
   if (session.relatedChain.size >= FORMULA_MAX_DEPTH) {
-    throw new FormulaError(`Relations can only be followed ${FORMULA_MAX_DEPTH} levels deep`, position);
+    throw new FormulaError(
+      {
+        key: 'grid.formula.related.depth',
+        message: `Relations can only be followed ${FORMULA_MAX_DEPTH} levels deep`,
+        args: { depth: FORMULA_MAX_DEPTH },
+      },
+      position
+    );
   }
 
   session.relatedChain.add(key);
@@ -305,7 +326,15 @@ function readRelatedProperty(
 
     if (nested.pending) throw PENDING;
     if (nested.error) {
-      throw new FormulaError(`Property "${entry.name}" of a related page has an error: ${nested.error}`, position);
+      throw new FormulaError(
+        {
+          key: 'grid.formula.related.propertyError',
+          message: `Property "${entry.name}" of a related page has an error: ${nested.error}`,
+          args: { name: entry.name, reason: nested.error },
+          cause: nested.issue,
+        },
+        position
+      );
     }
 
     cache.set(entry.id, nested.value);

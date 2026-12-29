@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { formats, NumberFormat, parseNumberTypeOptions, useFieldSelector } from '@/application/database-yjs';
+import { NumberFormat, parseNumberTypeOptions, useFieldSelector } from '@/application/database-yjs';
 import { useUpdateNumberTypeOption } from '@/application/database-yjs/dispatch';
 import { focusMenuInput } from '@/components/database/components/property/focusMenuInput';
 import {
@@ -17,6 +17,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SearchInput } from '@/components/ui/search-input';
 
+import { numberFormatOptions } from './number-format-options';
+
 function NumberPropertyMenuContent({ fieldId }: { fieldId: string }) {
   const { field } = useFieldSelector(fieldId);
   const { t } = useTranslation();
@@ -24,17 +26,11 @@ function NumberPropertyMenuContent({ fieldId }: { fieldId: string }) {
 
   const format = useMemo(() => (field ? parseNumberTypeOptions(field).format : NumberFormat.Num), [field]);
 
-  const selectFormatValue = useMemo(() => {
-    return formats.find((item) => item.value === format);
-  }, [format]);
-
+  const formats = useMemo(() => numberFormatOptions(t), [t]);
+  const selectFormatValue = formats.find((item) => item.value === format);
   const [searchValue, setSearchValue] = useState('');
-
-  const filteredOptions = useMemo(() => {
-    return formats.filter((item) => {
-      return item.label.toLowerCase().includes(searchValue.toLowerCase());
-    });
-  }, [searchValue]);
+  const query = searchValue.toLowerCase();
+  const filteredOptions = formats.filter((item) => item.label.toLowerCase().includes(query));
 
   const [open, setOpen] = useState(false);
 

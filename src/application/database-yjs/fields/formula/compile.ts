@@ -4,7 +4,7 @@ import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/
 import { FormulaNode } from './ast';
 import { FormulaRelatedContext, formulaTypeOfField } from './cell-values';
 import { inferFormulaType } from './checker';
-import { FormulaError, SourcePosition } from './errors';
+import { FormulaError, SourcePosition, unknownRelatedProperty } from './errors';
 import { FORMULA_MAX_DEPTH } from './formula.type';
 import { parseFormulaTypeOption } from './parse';
 import { parseFormula } from './parser';
@@ -197,7 +197,7 @@ export function compileFormula(
       if (!target) return 'any';
       const entry = resolveFormulaField(target, ref);
 
-      if (!entry) throw new FormulaError(`Unknown property "${ref}" on the related page`, position);
+      if (!entry) throw unknownRelatedProperty(ref, position);
       if (entry.type !== FieldType.Formula) return fieldType(entry, path);
       const id = formulaScope(databaseId, entry.id);
 
@@ -215,7 +215,12 @@ export function compileFormula(
         includeAccesses(nested, id);
         if (nested.result.error) {
           throw new FormulaError(
-            `Property "${entry.name}" of the related page has an invalid formula: ${nested.result.error.message}`,
+            {
+              key: 'grid.formula.related.invalidFormula',
+              message: `Property "${entry.name}" of the related page has an invalid formula: ${nested.result.error.message}`,
+              args: { name: entry.name, reason: nested.result.error.message },
+              cause: nested.result.error.issue,
+            },
             position
           );
         }
@@ -261,7 +266,12 @@ export function compileFormula(
       depth = Math.max(depth, 1 + nested.depth);
       if (nested.result.error) {
         throw new FormulaError(
-          `Property "${entry.name}" has an invalid formula: ${nested.result.error.message}`,
+          {
+            key: 'grid.formula.dependency.invalidFormula',
+            message: `Property "${entry.name}" has an invalid formula: ${nested.result.error.message}`,
+            args: { name: entry.name, reason: nested.result.error.message },
+            cause: nested.result.error.issue,
+          },
           position,
           nested.result.error.missingPropertyRef
         );

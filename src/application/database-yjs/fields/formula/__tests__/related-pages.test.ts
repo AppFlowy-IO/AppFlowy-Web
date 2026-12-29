@@ -205,6 +205,26 @@ describe('formulas on related rows', () => {
     expect(compile('prop("Tasks").filter(current.prop("Hours"))').error?.message).toContain('boolean');
   });
 
+  it('keeps the related property and both source positions through a local formula reference', () => {
+    const { tasks, compile } = fixture();
+
+    tasks.delete('hours');
+    const cause = compile(doneHours).error?.issue;
+    const error = compile('prop("Completed hours")').error;
+
+    expect(cause).toMatchObject({
+      key: 'grid.formula.related.unknownProperty',
+      args: { ref: 'Hours' },
+      position: { line: 1, column: doneHours.indexOf('"Hours"') + 1 },
+    });
+    expect(error?.issue).toMatchObject({
+      key: 'grid.formula.dependency.invalidFormula',
+      args: { name: 'Completed hours' },
+      position: { line: 1, column: 1 },
+      cause,
+    });
+  });
+
   it('invalidates cached types when a schema loads, changes or disappears', () => {
     const { tasks, schemas, compile, run } = fixture();
     const expression = 'prop("Tasks").first().prop("Hours")';
@@ -298,7 +318,17 @@ describe('formulas on related rows', () => {
   it('detects cycles across related rows without rejecting a finite path through the same fields', () => {
     const { rows, run } = fixture();
 
-    expect(run('prop("Loop")').error).toContain('would reference itself');
+    const cycle = run('prop("Loop")');
+
+    expect(cycle.error).toContain('would reference itself');
+    expect(cycle.issue).toMatchObject({
+      key: 'grid.formula.dependency.propertyError',
+      args: { name: 'Loop' },
+      cause: {
+        key: 'grid.formula.related.propertyError',
+        cause: { cause: { key: 'grid.formula.related.circular' } },
+      },
+    });
     rows.set('website', createRow('website', { tasks: links() }).row);
     expect(run('prop("Loop")').error).toBeUndefined();
   });

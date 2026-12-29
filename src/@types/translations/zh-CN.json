@@ -331,7 +331,10 @@
     "indexingFile": "正在索引 {}",
     "referenceSource": "找到 {} 个来源",
     "referenceSources": "找到 {} 个来源",
-    "questionTitle": "想法"
+    "questionTitle": "想法",
+    "errors": {
+      "serverPromptsUnsupported": "此 AI 功能需要更新版本的 AppFlowy 服务器。请联系管理员进行更新。"
+    }
   },
   "trash": {
     "text": "回收站",
@@ -362,7 +365,8 @@
       "isDeleted": "已删除",
       "isRestored": "已恢复"
     },
-    "confirmDeleteTitle": "您确定要永久删除此页面吗？"
+    "confirmDeleteTitle": "您确定要永久删除此页面吗？",
+    "keptRowsInUse": "部分行已恢复使用，其页面已移出回收站并保留。"
   },
   "deletePagePrompt": {
     "text": "此页面已被移动至垃圾桶",
@@ -482,7 +486,9 @@
     "title": "联系人",
     "whatsHappening": "这周发生了哪些事",
     "addContact": "添加联系人",
-    "editContact": "编辑联系人"
+    "editContact": "编辑联系人",
+    "contact": "联系人",
+    "invitedMember": "成员（已邀请）"
   },
   "button": {
     "ok": "OK",
@@ -810,6 +816,10 @@
         "itemFive": "是",
         "itemSix": "无限",
         "itemFileUpload": "无限"
+      },
+      "downgradeDialog": {
+        "description": "降级方案会将你恢复到免费版。成员可能会失去对此工作区的访问权限，你也可能需要释放空间以满足免费版的存储限制。",
+        "downgradeLabel": "降级方案"
       }
     },
     "cancelSurveyDialog": {
@@ -1101,6 +1111,13 @@
         "textAlignRight": "右对齐文本",
         "codeBlockDeleteTwoSpaces": "删除代码块中行首的两个空格"
       }
+    },
+    "billingPage": {
+      "addons": {
+        "removeDialog": {
+          "description": "确定要移除 {plan} 吗？你将立即失去对 {plan} 功能和权益的访问权限。"
+        }
+      }
     }
   },
   "grid": {
@@ -1347,7 +1364,8 @@
     },
     "relation": {
       "rowSearchTextFieldPlaceholder": "搜索",
-      "emptySearchResult": "未找到记录"
+      "emptySearchResult": "未找到记录",
+      "linkedRowListLabel": "已关联 {{count}} 行"
     },
     "menuName": "网格",
     "defaultFields": {
@@ -1510,6 +1528,37 @@
       "onlyInTables": "此规则仅对单个属性着色，因此只在网格视图中生效。",
       "dragToReorder": "拖动以重新排序，或按 {{key}}+方向键",
       "movedTo": "已移至第 {{position}} 位，共 {{count}} 条规则"
+    },
+    "numberFormats": {
+      "mexicanPeso": "墨西哥比索",
+      "rand": "南非兰特",
+      "newTaiwanDollar": "新台币",
+      "chileanPeso": "智利比索",
+      "numWithCommas": "带千位分隔符的数字"
+    },
+    "formula": {
+      "help": {
+        "prop": "读取关联行的属性。在 map 或 filter 中使用 current 可逐行读取。",
+        "id": "返回当前行或关联行的 ID。",
+        "totalHours": "所有任务的总工时",
+        "completedTasks": "已完成的任务数",
+        "projectStatus": "首个项目的状态",
+        "taskIds": "关联任务的 ID"
+      },
+      "dependency": {
+        "invalidFormula": "属性“{{name}}”的公式无效。{{reason}}",
+        "propertyError": "属性“{{name}}”有错误。{{reason}}"
+      },
+      "related": {
+        "unknownProperty": "关联页面中找不到属性“{{ref}}”",
+        "invalidFormula": "关联页面中属性“{{name}}”的公式无效。{{reason}}",
+        "circular": "关联页面的属性“{{name}}”会引用自身",
+        "depth": "最多可追溯 {{depth}} 层关联关系",
+        "propertyError": "关联页面的属性“{{name}}”有错误。{{reason}}",
+        "quotedName": "prop() 需要一个用引号括起来的属性名",
+        "pageList": "prop() 只能读取单个页面。对于页面列表，请使用 map(current.prop(\"{{name}}\")) 或 first()",
+        "pageType": "prop() 需要一个页面，收到的类型为 {{actual}}"
+      }
     }
   },
   "document": {
@@ -1636,6 +1685,9 @@
       },
       "document": {
         "selectADocumentToLinkTo": "选择要链接到的文档"
+      },
+      "name": {
+        "dashboard": "仪表板"
       }
     },
     "selectionMenu": {
@@ -1766,6 +1818,13 @@
         "placeholder": "粘贴视频链接",
         "copiedToPasteBoard": "视频链接已复制到剪贴板",
         "insertVideo": "添加视频"
+      },
+      "simpleTable": {
+        "moreActions": {
+          "mergeCells": "合并单元格",
+          "unmergeCells": "取消合并单元格",
+          "unmergeBeforeDelete": "删除前，请先取消合并单元格，并将需要保留的文本移到其他位置。"
+        }
       }
     },
     "outlineBlock": {
@@ -1848,7 +1907,8 @@
       "page": {
         "label": "链接到页面",
         "tooltip": "点击打开页面"
-      }
+      },
+      "deleted": "已删除"
     },
     "toolbar": {
       "resetToDefaultFont": "重置为默认"
@@ -1958,7 +2018,9 @@
       "noDateHint": "计划外事件将显示在此处"
     },
     "referencedCalendarPrefix": "视图",
-    "quickJumpYear": "跳转到"
+    "quickJumpYear": "跳转到",
+    "deleteEventPrompt_one": "确定要删除此日程吗？",
+    "deleteEventPrompt_other": "确定要删除所选日程吗？"
   },
   "errorDialog": {
     "title": "@:appName 错误",
@@ -1969,7 +2031,8 @@
     "label": "搜索",
     "placeholder": {
       "actions": "搜索操作..."
-    }
+    },
+    "clear": "清除搜索"
   },
   "message": {
     "copy": {
@@ -2111,7 +2174,8 @@
   },
   "error": {
     "weAreSorry": "我们很抱歉",
-    "loadingViewError": "我们在加载此视图时遇到问题。请检查您的互联网连接，刷新应用程序，如果问题仍然存在，请随时联系开发团队。"
+    "loadingViewError": "我们在加载此视图时遇到问题。请检查您的互联网连接，刷新应用程序，如果问题仍然存在，请随时联系开发团队。",
+    "generalError": "出现错误，请稍后重试。"
   },
   "editor": {
     "bold": "加粗",
@@ -2293,7 +2357,8 @@
   "commandPalette": {
     "recentOverviews": "最近的 AI 概览",
     "overviewGeneratedAt": "生成于 {{time}}",
-    "placeholder": "输入你要搜索的内容..."
+    "placeholder": "输入你要搜索的内容...",
+    "navigateHint": "切换选项"
   },
   "space": {
     "defaultSpaceName": "一般"
@@ -2828,7 +2893,8 @@
   },
   "form": {
     "menuName": "表单",
-    "builderName": "表单编辑器"
+    "builderName": "表单编辑器",
+    "removeCondition": "{{action}}条件 {{number}}"
   },
   "list": {
     "menuName": "列表"
@@ -2943,7 +3009,8 @@
   "userError": {
     "CONTENT_UNAVAILABLE": "无法找到该内容。",
     "SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。",
-    "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。"
+    "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。",
+    "PERMISSION_REQUIRED": "你没有权限执行此操作。"
   },
   "presentation": {
     "present": "演示",
@@ -3216,7 +3283,11 @@
       "reuse": "主题相似时沿用模板的幻灯片顺序",
       "sequence": "检测到的幻灯片顺序",
       "notes": "导入说明",
-      "use": "使用此模板"
+      "use": "使用此模板",
+      "fontFallback": "模板未嵌入字体文件。如果某种字体不可用，请检查替代字体。",
+      "reviewContent": "导入的文字仅供参考。保存前，请检查识别出的设计设置、图形和文本占位符。",
+      "previewUnavailable": "无法渲染模板页面。新内容将填入示例幻灯片。",
+      "previewBusy": "服务器繁忙，无法渲染模板页面。重新导入文件前，新内容将填入示例幻灯片。"
     }
   },
   "inlineComment": {
@@ -3249,5 +3320,10 @@
     "writeComment": "撰写评论…",
     "loading": "正在加载评论…",
     "anonymous": "匿名"
-  }
+  },
+  "databaseViewCreation": {
+    "dashboardOnlineRequired": "请连接网络后再为仪表板组件创建视图。"
+  },
+  "searchLabel": "搜索",
+  "untitled": "无标题"
 }
