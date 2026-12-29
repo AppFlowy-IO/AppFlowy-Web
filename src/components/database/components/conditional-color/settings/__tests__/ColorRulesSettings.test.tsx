@@ -20,7 +20,7 @@ import {
 } from '@/application/database-yjs/conditional-color/__tests__/fake-settings';
 import { ShownRule } from '@/application/database-yjs/conditional-color/settings-store';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
-import { CalculationType, FieldType } from '@/application/database-yjs/database.type';
+import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { SelectOptionColor } from '@/application/database-yjs/fields';
 import { rememberRollupTarget } from '@/application/database-yjs/rollup/filter';
 import { ColorSettingsControl, getColorSettings } from '@/application/services/js-services/http/conditional-color-api';
@@ -102,6 +102,20 @@ const fields = {
         relation_field_id: 'project',
         target_field_id: 'done',
         calculation_type: CalculationType.PercentChecked,
+      },
+    },
+  },
+  rates: {
+    id: 'rates',
+    name: 'Open rates',
+    ty: FieldType.Rollup,
+    type_option: {
+      [FieldType.Rollup]: {
+        relation_field_id: 'project',
+        target_field_id: 'rate',
+        show_as: RollupDisplayMode.OriginalList,
+        // It showed "Percent not empty" before.
+        calculation_type: CalculationType.PercentNotEmpty,
       },
     },
   },
@@ -194,6 +208,7 @@ describe('the color rules in the settings of a view', () => {
       priority: 'options',
       stage: 'options',
       finished: 'number',
+      rates: 'number',
       owner: 'people',
       author: 'authors',
       project: 'rows',
@@ -539,6 +554,14 @@ describe('the color rules in the settings of a view', () => {
         { id: 'a', content: '0.5' },
         { id: 'b', content: '50' },
       ]);
+    });
+
+    it('reads 50% as 0.5 for a rollup that lists values, whatever it calculated before', async () => {
+      await open({ a: { field: 'rates', content: '8' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Value' }), { target: { value: '50%' } });
+      click('color-rules-back');
+      await settled();
+      expect(server.edits).toMatchObject([{ id: 'a', content: '0.5' }]);
     });
 
     it('stores what was typed when the page is left before the pause', async () => {
