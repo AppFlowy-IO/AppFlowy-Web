@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, Locator, Page } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
+import { pasteBlockLinkAsMention } from '../../support/paste-as-mention';
 
 const nativeFixtures: {
   delta: { insert: string; attributes: { mention: { type: string; page_id: string; block_id: string } } }[];
@@ -35,10 +36,7 @@ async function paste(page: Page) {
 }
 
 async function pasteMentionAtCaret(page: Page) {
-  await page.keyboard.press('ControlOrMeta+V');
-  await expect(page.getByTestId('paste-as-mention')).toHaveAttribute('aria-current', 'true');
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('paste-as-panel')).toBeHidden();
+  await pasteBlockLinkAsMention(page);
   await expect(mention(page)).toBeVisible();
 }
 

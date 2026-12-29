@@ -5,6 +5,7 @@ const fixtures: { name: string; data: string; flutterEditedData: string }[] = JS
 );
 
 import { test, expect, insert, block, more, snapshot, url, fixturePath } from '../../support/bookmark';
+import { pasteBlockLinkAsMention } from '../../support/paste-as-mention';
 
 for (const multiline of [false, true]) {
   test(`caption triple-click selects all text, multiline=${multiline}`, async ({ page }) => {
@@ -20,6 +21,7 @@ for (const multiline of [false, true]) {
       await caption.press('Shift+Enter');
       await caption.pressSequentially('Second caption line');
     }
+
     await expect(caption).toHaveValue(text);
     await expect(snapshot(page)).toContainText('First caption line');
     await caption.click({ position: { x: 12, y: 18 } });
@@ -376,7 +378,7 @@ test('copied bookmark mention visibly highlights the destination and then clears
 
   await editor.click({ position: { x: 20, y: bounds.height - 200 } });
   await editor.locator('[data-block-type="paragraph"]').last().click();
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+  await pasteBlockLinkAsMention(page);
   const mention = page.getByTestId('editor-content').locator('.mention-inline');
 
   await expect(mention).toContainText('example.com/article');

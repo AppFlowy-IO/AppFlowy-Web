@@ -253,6 +253,8 @@ test.describe('Internal bookmark layouts', () => {
     const replace = (url: string) =>
       page.evaluate((url) => document.dispatchEvent(new CustomEvent('test-image-update', { detail: { url } })), url);
 
+    let gridPath = '';
+
     for (const [index, [, type, name]] of variants.entries()) {
       const href = seed.data.url.slice(0, -2) + String(index + 3).padStart(2, '0');
 
@@ -267,6 +269,7 @@ test.describe('Internal bookmark layouts', () => {
         range.selectNodeContents(el.lastChild!);
         return range.getBoundingClientRect().width <= el.clientWidth;
       })).toBe(true);
+      if (type === 'grid') gridPath = await trail.innerText();
       await expect(card.locator('.bookmark-description, .bookmark-url')).toHaveCount(0);
       await expect(card).not.toContainText('http');
       await expect(card).toHaveAttribute('href', href);
@@ -298,7 +301,15 @@ test.describe('Internal bookmark layouts', () => {
 
     await replace(seed.data.url.slice(0, -2) + '05?v=' + tabId);
     await expect(card.locator('.bookmark-title')).toHaveText('Research library');
-    await expect(card.locator('.bookmark-breadcrumb')).toHaveText('Design workspace / Knowledge Base / Product / Research library');
+    // A tab changes the illustration, while the parent database path keeps
+    // the same width-dependent collapse as the original grid.
+    const trail = card.locator('.bookmark-breadcrumb');
+
+    await expect(trail).toHaveText(gridPath);
+    await expect(trail.locator('[data-path]')).toHaveAttribute(
+      'data-path',
+      'Design workspace / Knowledge Base / Product / Research library'
+    );
     await expect(artwork).toHaveCSS('background-image', /bookmarks\/board.png/);
     expect(requests).toEqual([]);
   });
