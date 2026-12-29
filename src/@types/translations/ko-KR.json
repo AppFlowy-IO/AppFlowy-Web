@@ -1857,6 +1857,10 @@
         "projectStatus": "첫 번째 프로젝트의 상태",
         "taskIds": "연결된 작업의 ID"
       },
+      "dependency": {
+        "invalidFormula": "‘{{name}}’ 속성에 잘못된 수식이 있습니다. {{reason}}",
+        "propertyError": "‘{{name}}’ 속성에 오류가 있습니다. {{reason}}"
+      },
       "related": {
         "unknownProperty": "연결된 페이지에서 ‘{{ref}}’ 속성을 찾을 수 없습니다",
         "invalidFormula": "연결된 페이지의 ‘{{name}}’ 속성에 잘못된 수식이 있습니다. {{reason}}",
@@ -3850,7 +3854,7 @@
   "form": {
     "menuName": "폼",
     "builderName": "폼 빌더",
-    "removeCondition": "조건 {{number}} 삭제"
+    "removeCondition": "조건 {{number}} {{action}}"
   },
   "list": {
     "menuName": "목록"

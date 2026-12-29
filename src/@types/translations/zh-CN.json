@@ -1545,6 +1545,10 @@
         "projectStatus": "首个项目的状态",
         "taskIds": "关联任务的 ID"
       },
+      "dependency": {
+        "invalidFormula": "属性“{{name}}”的公式无效。{{reason}}",
+        "propertyError": "属性“{{name}}”有错误。{{reason}}"
+      },
       "related": {
         "unknownProperty": "关联页面中找不到属性“{{ref}}”",
         "invalidFormula": "关联页面中属性“{{name}}”的公式无效。{{reason}}",
@@ -2890,7 +2894,7 @@
   "form": {
     "menuName": "表单",
     "builderName": "表单编辑器",
-    "removeCondition": "移除条件 {{number}}"
+    "removeCondition": "{{action}}条件 {{number}}"
   },
   "list": {
     "menuName": "列表"

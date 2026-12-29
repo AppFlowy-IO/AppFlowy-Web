@@ -2560,6 +2560,10 @@
         "projectStatus": "最初のプロジェクトのステータス",
         "taskIds": "関連するタスクの ID"
       },
+      "dependency": {
+        "invalidFormula": "プロパティ「{{name}}」の数式が無効です。{{reason}}",
+        "propertyError": "プロパティ「{{name}}」でエラーが発生しました。{{reason}}"
+      },
       "related": {
         "unknownProperty": "関連ページにプロパティ「{{ref}}」が見つかりません",
         "invalidFormula": "関連ページのプロパティ「{{name}}」の数式が無効です。{{reason}}",
@@ -4754,7 +4758,7 @@
   "form": {
     "menuName": "フォーム",
     "builderName": "フォームビルダー",
-    "removeCondition": "条件 {{number}} を削除"
+    "removeCondition": "条件 {{number}} を{{action}}"
   },
   "invitation": {
     "join": "参加する",

@@ -266,7 +266,12 @@ export function compileFormula(
       depth = Math.max(depth, 1 + nested.depth);
       if (nested.result.error) {
         throw new FormulaError(
-          `Property "${entry.name}" has an invalid formula: ${nested.result.error.message}`,
+          {
+            key: 'grid.formula.dependency.invalidFormula',
+            message: `Property "${entry.name}" has an invalid formula: ${nested.result.error.message}`,
+            args: { name: entry.name, reason: nested.result.error.message },
+            cause: nested.result.error.issue,
+          },
           position,
           nested.result.error.missingPropertyRef
         );

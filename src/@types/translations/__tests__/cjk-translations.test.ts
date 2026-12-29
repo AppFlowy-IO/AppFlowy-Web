@@ -11,6 +11,7 @@ const catalogs = { 'zh-CN': simplified, 'zh-TW': traditional, 'ja-JP': ja, 'ko-K
 // Database screens pass English defaults inline, so a missing entry shows English without an error.
 const databaseKeys = [
   'button.loading',
+  'button.remove',
   'button.undo',
   'board.numberGrouping.invalidNumber',
   ...[
@@ -48,6 +49,7 @@ const databaseKeys = [
   'form.removeCondition',
   ...Object.keys(en.grid.numberFormats).map((name) => `grid.numberFormats.${name}`),
   ...Object.keys(en.grid.formula.help).map((name) => `grid.formula.help.${name}`),
+  ...Object.keys(en.grid.formula.dependency).map((name) => `grid.formula.dependency.${name}`),
   ...Object.keys(en.grid.formula.related).map((name) => `grid.formula.related.${name}`),
   ...Object.keys(en.grid.conditionalColor).map((name) => `grid.conditionalColor.${name}`),
 ];
@@ -160,8 +162,12 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
   });
 
   it('substitutes Web names and counts without leaking native format tokens', () => {
+    const action = app.t('button.remove');
+    const removeCondition = app.t('form.removeCondition', { action, number: 2 });
+
     expect(app.t('grid.relation.linkedRowListLabel', { count: 3 })).toContain('3');
-    expect(app.t('form.removeCondition', { number: 2 })).toContain('2');
+    expect(removeCondition).toContain(action);
+    expect(removeCondition).toContain('2');
     expect(app.t('settings.billingPage.addons.removeDialog.description').match(/\{plan\}/g)).toHaveLength(2);
     expect(app.t('presentation.instructionsTooLong', { limit: '1,000' })).toContain('1,000');
     expect(app.t('grid.rowTemplate.templatesFor', { databaseName: 'Atlas' })).toContain('Atlas');

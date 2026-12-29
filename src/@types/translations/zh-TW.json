@@ -1178,6 +1178,10 @@
         "projectStatus": "第一個專案的狀態",
         "taskIds": "關聯任務的 ID"
       },
+      "dependency": {
+        "invalidFormula": "屬性「{{name}}」的公式無效。{{reason}}",
+        "propertyError": "屬性「{{name}}」發生錯誤。{{reason}}"
+      },
       "related": {
         "unknownProperty": "在關聯頁面中找不到屬性「{{ref}}」",
         "invalidFormula": "關聯頁面中屬性「{{name}}」的公式無效。{{reason}}",
@@ -2456,7 +2460,7 @@
   "form": {
     "menuName": "表單",
     "builderName": "表單編輯器",
-    "removeCondition": "移除條件 {{number}}"
+    "removeCondition": "{{action}}條件 {{number}}"
   },
   "list": {
     "menuName": "清單"

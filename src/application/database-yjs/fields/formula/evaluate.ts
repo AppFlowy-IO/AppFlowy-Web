@@ -196,7 +196,12 @@ function evaluateFormulaExpressionWithCache(
     if (nested.pending) throw PENDING;
     if (nested.error) {
       throw new FormulaError(
-        `Property "${entry.name}" has an error: ${nested.error}`,
+        {
+          key: 'grid.formula.dependency.propertyError',
+          message: `Property "${entry.name}" has an error: ${nested.error}`,
+          args: { name: entry.name, reason: nested.error },
+          cause: nested.issue,
+        },
         position,
         nested.missingPropertyRef
       );

@@ -2570,6 +2570,10 @@
         "projectStatus": "status of the first project",
         "taskIds": "ids of the related tasks"
       },
+      "dependency": {
+        "invalidFormula": "The formula for \"{{name}}\" is invalid. {{reason}}",
+        "propertyError": "Property \"{{name}}\" has an error. {{reason}}"
+      },
       "related": {
         "unknownProperty": "Unknown property \"{{ref}}\" on the related page",
         "invalidFormula": "The formula for \"{{name}}\" on the related page is invalid. {{reason}}",
@@ -4732,7 +4736,7 @@
   "form": {
     "menuName": "Form",
     "builderName": "Form builder",
-    "removeCondition": "Remove condition {{number}}"
+    "removeCondition": "{{action}} condition {{number}}"
   },
   "invitation": {
     "join": "Join",

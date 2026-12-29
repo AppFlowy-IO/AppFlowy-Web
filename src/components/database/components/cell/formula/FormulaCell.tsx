@@ -50,6 +50,24 @@ export function formulaVisualizationRatio(rawNumeric: number, divisor: number) {
   return Math.min(rawNumeric / (divisor > 0 ? divisor : 100), 1);
 }
 
+// Radix mounts this child when the tooltip opens. A single broken formula can affect every row.
+function FormulaErrorDetails({ cell }: { cell: FormulaCellType }) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      {cell.missingPropertyRef !== undefined ? (
+        <span>
+          {t('grid.formula.missingPropertyDescription', {
+            defaultValue: 'A property used by this formula is missing. It may have been deleted.',
+          })}
+        </span>
+      ) : null}
+      {cell.issue ? formatFormulaIssue(cell.issue, t) : cell.error}
+    </>
+  );
+}
+
 export function FormulaCell({
   cell,
   style,
@@ -103,14 +121,7 @@ export function FormulaCell({
           </span>
         </TooltipTrigger>
         <TooltipContent side={'top'} className={'max-w-[320px] whitespace-pre-wrap break-words'}>
-          {isMissingProperty ? (
-            <span>
-              {t('grid.formula.missingPropertyDescription', {
-                defaultValue: 'A property used by this formula is missing. It may have been deleted.',
-              })}
-            </span>
-          ) : null}
-          {cell.issue ? formatFormulaIssue(cell.issue, t) : cell.error}
+          <FormulaErrorDetails cell={cell} />
         </TooltipContent>
       </Tooltip>
     );
