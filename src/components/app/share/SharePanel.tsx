@@ -15,6 +15,7 @@ import { useWorkspaceSubscriptionPlan } from '@/components/app/hooks/useWorkspac
 import { CopyLink } from '@/components/app/share/CopyLink';
 import { GeneralAccess } from '@/components/app/share/GeneralAccess';
 import { InviteGuest } from '@/components/app/share/InviteGuest';
+import { PagePermissions, usePageSharingSettings } from '@/components/app/share/PagePermissions';
 import { PeopleWithAccess } from '@/components/app/share/PeopleWithAccess';
 import { ShareSectionType } from '@/components/app/share/shareSectionType';
 import { UpgradeBanner } from '@/components/app/share/UpgradeBanner';
@@ -72,6 +73,11 @@ function SharePanel({
   // Only older servers require the workspace role fallback.
   const canManageGroupAccess = hasFullAccess && (serverCanManageGroupAccess ?? (isOwner || isMember));
 
+  const workspaceId = selectedWorkspace?.id;
+  const policy = usePageSharingSettings(workspaceId, viewId, isLoadingPeople);
+  const independent = policy.settings?.space_defaults_blocked;
+  const sharingSection = independent ? ShareSectionType.Shared : sectionType;
+
   // Load mentionable users
   const loadMentionableData = useCallback(async () => {
     if (!showInviteControls || !loadMentionableUsers) return;
@@ -126,6 +132,18 @@ function SharePanel({
   return (
     <div className='flex flex-col items-start gap-1 self-stretch py-4'>
       <div className='flex flex-col items-start self-stretch px-2'>
+        {workspaceId && policy.settings && (
+          <PagePermissions
+            key={viewId}
+            workspaceId={workspaceId}
+            viewId={viewId}
+            settings={policy.settings}
+            onChanged={async () => {
+              policy.refresh();
+              await refreshPeople();
+            }}
+          />
+        )}
         {showInviteControls && (
           <>
             <InviteGuest
@@ -163,9 +181,9 @@ function SharePanel({
           // Listing a group's members is a workspace-owner capability on the server.
           canExploreGroupMembers={isOwner}
           disablePersonAccessChanges={disablePersonAccessChanges}
-          sectionType={sectionType}
+          sectionType={sharingSection}
         />
-        <GeneralAccess sectionType={sectionType} accessLevel={generalAccessLevel} />
+        <GeneralAccess sectionType={sharingSection} accessLevel={independent ? null : generalAccessLevel} />
       <CopyLink url={shareUrl} />
       </div>
     </div>

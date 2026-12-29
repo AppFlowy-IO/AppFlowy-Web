@@ -2032,6 +2032,18 @@ export interface WorkspaceGroupSpacePermission {
   source: string;
 }
 
+export type PageSharingMode = 'inherit' | 'copy' | 'restricted';
+
+export interface PageSharingSettings {
+  mode: PageSharingMode;
+  parent_name: string | null;
+  version: string;
+  can_manage: boolean;
+  has_exceptions: boolean;
+  space_defaults_blocked: boolean;
+  changes?: Array<{ name: string; email: string; before: AccessLevel | null; after: AccessLevel | null }>;
+}
+
 export interface WorkspaceGroupViewPermission {
   /** Only present for a removable group inherited from a Custom space. */
   inherited_space_id?: string;

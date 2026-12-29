@@ -1310,3 +1310,37 @@ async function getAuthToken(page: Page): Promise<string> {
     }
   });
 }
+
+When('I cancel customizing page permissions', async ({ page }) => {
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await policy.getByRole('button', { name: 'Customize permissions' }).click();
+  await policy.getByRole('button', { name: 'Cancel' }).click();
+  await expect(policy).toContainText('Inherits from');
+});
+
+When('I unlink this page using {string}', async ({ page }, option: string) => {
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await policy.getByRole('button', { name: 'Customize permissions' }).click();
+  await policy.getByRole('radio', { name: option }).check();
+  await policy.getByRole('button', { name: 'Change and unlink' }).click();
+  await expect(policy).toContainText('Sharing is unlinked', { timeout: 15000 });
+});
+
+When('I preview restoring inherited permissions', async ({ page }) => {
+  await page.getByTestId('page-sharing-policy').getByRole('button', { name: 'Restore inherited permissions' }).click();
+});
+
+Then('the preview shows seeded spm0622 {string} gaining access', async ({ page }, member: string) => {
+  const preview = page.getByTestId('page-sharing-preview');
+
+  await expect(preview.getByTitle(spmAccountEmail(member)).locator('..')).toContainText('Gains access');
+});
+
+When('I confirm restoring inherited permissions', async ({ page }) => {
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await policy.getByRole('button', { name: 'Restore permissions' }).click();
+  await expect(policy).toContainText('Inherits from', { timeout: 15000 });
+});

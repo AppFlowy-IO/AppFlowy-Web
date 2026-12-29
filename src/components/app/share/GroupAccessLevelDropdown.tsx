@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next';
 
 import { AccessLevel, WorkspaceGroupViewPermission } from '@/application/types';
 import { ReactComponent as ArrowDownIcon } from '@/assets/icons/alt_arrow_down.svg';
-import { ReactComponent as CommentIcon } from '@/assets/icons/titlebar_comment.svg';
 import { ReactComponent as CrownIcon } from '@/assets/icons/crown.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
 import { ReactComponent as ViewIcon } from '@/assets/icons/show.svg';
+import { ReactComponent as CommentIcon } from '@/assets/icons/titlebar_comment.svg';
 import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 import {
@@ -113,7 +113,11 @@ export function GroupAccessLevelDropdown({
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant='ghost' className='flex items-center justify-center gap-1.5'>
+        <Button
+          variant='ghost'
+          className='flex items-center justify-center gap-1.5'
+          title={group.inherited_space_id ? t('pageSharing.spaceSource') : undefined}
+        >
           {getAccessLevelText(group.access_level)}
           <ArrowDownIcon className='text-icon-secondary' />
         </Button>

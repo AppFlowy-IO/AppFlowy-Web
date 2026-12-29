@@ -10,6 +10,8 @@ import {
   CollabObjectPermission,
   GetRequestAccessInfoResponse,
   Invitation,
+  PageSharingMode,
+  PageSharingSettings,
   RequestAccessInfoStatus,
   Role,
   ShareAccessDetails,
@@ -392,6 +394,27 @@ export async function sharePageToGroups(
   accessLevel?: AccessLevel
 ) {
   await Promise.all(groupIds.map((groupId) => sharePageToGroup(workspaceId, viewId, groupId, accessLevel)));
+}
+
+export async function getPageSharingSettings(workspaceId: string, viewId: string, preview = false) {
+  const url = '/api/workspace/' + workspaceId + '/views/' + viewId + '/sharing-policy';
+
+  return executeAPIRequest<PageSharingSettings>(() =>
+    getAxios()?.get<APIResponse<PageSharingSettings>>(url, { params: { preview } })
+  );
+}
+
+export async function updatePageSharingSettings(
+  workspaceId: string,
+  viewId: string,
+  mode: PageSharingMode,
+  version: string
+) {
+  const url = '/api/workspace/' + workspaceId + '/views/' + viewId + '/sharing-policy';
+
+  await executeAPIVoidRequest(() => getAxios()?.post<APIResponse>(url, { mode, version }));
+  invalidateShareDetailCache(workspaceId);
+  invalidateObjectPermissionRequests(workspaceId);
 }
 
 export async function revokeGroupAccess(
