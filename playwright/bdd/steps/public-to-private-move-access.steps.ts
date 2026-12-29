@@ -266,19 +266,15 @@ Then('typing in the temporary public-to-private movable page editor has no effec
 Then('the public-to-private share panel only shows {string}', async ({ page }, aliasesValue: string) => {
   const expectedEmails = parseAccountAliases(aliasesValue).map(accountEmail);
   const popover = ShareSelectors.sharePopover(page);
-  const peopleRows = sharePeopleRows(page);
+  const peopleRows = ShareSelectors.personRows(page);
 
   await expect(peopleRows).toHaveCount(expectedEmails.length);
-
-  for (const email of expectedEmails) {
-    await expect(sharePersonRow(page, email)).toBeVisible({ timeout: 15000 });
-  }
 
   for (const email of Object.values(SEEDED_ACCOUNTS)) {
     const expected = expectedEmails.includes(email);
 
     if (expected) {
-      await expect(sharePersonRow(page, email)).toBeVisible();
+      await expect(ShareSelectors.personRow(page, email)).toBeVisible();
     } else {
       await expect(popover.getByText(email, { exact: true })).toHaveCount(0);
     }
@@ -289,7 +285,7 @@ Then(
   'the public-to-private share panel shows {string} with {string}',
   async ({ page }, aliasValue: string, accessText: string) => {
     const email = accountEmail(aliasValue);
-    const row = sharePersonRow(page, email);
+    const row = ShareSelectors.personRow(page, email);
 
     await expect(row).toBeVisible({ timeout: 15000 });
     await expect(row.getByText(email, { exact: true }).first()).toBeVisible();
@@ -369,16 +365,6 @@ function requirePrivateTarget(state: ScenarioState): TemporaryView {
   }
 
   return state.privateTarget;
-}
-
-function sharePersonRow(page: Page, email: string) {
-  return ShareSelectors.sharePopover(page).locator('.group').filter({ hasText: email }).first();
-}
-
-function sharePeopleRows(page: Page) {
-  return ShareSelectors.sharePopover(page)
-    .locator('.group')
-    .filter({ hasText: /@appflowy\.local/ });
 }
 
 function parseAccountAliases(aliasesValue: string): SeededAccountAlias[] {
@@ -582,6 +568,7 @@ async function resetBrowserSession(page: Page) {
     if (!indexedDatabase.databases) return;
 
     const databases = await indexedDatabase.databases();
+
     await Promise.all(
       databases
         .map((database) => database.name)

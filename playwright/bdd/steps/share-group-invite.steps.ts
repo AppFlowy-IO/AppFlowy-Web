@@ -459,7 +459,7 @@ When('I send the share panel invites', async ({ page }) => {
 Then(
   'the share panel shows shared person {string} with {string}',
   async ({ page }, email: string, accessText: string) => {
-    const row = sharePersonRow(page, email);
+    const row = ShareSelectors.personRow(page, email);
 
     await expect(row).toBeVisible({ timeout: 15000 });
     await expect(row.getByText(accessText, { exact: true }).first()).toBeVisible();
@@ -513,7 +513,7 @@ Then('the share panel shows the seeded workspace group with {string}', async ({ 
 When(
   'I remove the direct invite for seeded spm0622 {string} from the share panel',
   async ({ page }, member: string) => {
-    const row = sharePersonRow(page, spmAccountEmail(member));
+    const row = ShareSelectors.personRow(page, spmAccountEmail(member));
 
     await row.getByRole('button', { name: 'Can view' }).click();
     await page.getByRole('menuitem', { name: 'Remove access' }).click();
@@ -689,7 +689,7 @@ Then(
     const email = spmAccountEmail(accountAliasValue);
 
     await expect(ShareSelectors.groupMemberRows(page, group.group_id).filter({ hasText: email })).toBeVisible();
-    await expect(sharePersonRow(page, email)).toHaveCount(0);
+    await expect(ShareSelectors.personRow(page, email)).toHaveCount(0);
   }
 );
 
@@ -709,8 +709,8 @@ Then(
 Then(
   'seeded spm0622 {string} has a separate row and {string} has none',
   async ({ page }, direct: string, groupOnly: string) => {
-    await expect(sharePersonRow(page, spmAccountEmail(direct))).toBeVisible({ timeout: 15000 });
-    await expect(sharePersonRow(page, spmAccountEmail(groupOnly))).toHaveCount(0);
+    await expect(ShareSelectors.personRow(page, spmAccountEmail(direct))).toBeVisible({ timeout: 15000 });
+    await expect(ShareSelectors.personRow(page, spmAccountEmail(groupOnly))).toHaveCount(0);
   }
 );
 
@@ -918,11 +918,9 @@ function inviteInput(page: Page) {
 }
 
 function shareGroupRow(page: Page, groupName: string) {
-  return ShareSelectors.sharePopover(page).locator('.group').filter({ hasText: groupName }).first();
-}
-
-function sharePersonRow(page: Page, email: string) {
-  return ShareSelectors.sharePopover(page).getByTestId('share-person-row').filter({ hasText: email });
+  return ShareSelectors.sharePopover(page)
+    .getByTestId(/^share-group-row-/)
+    .filter({ has: page.getByText(groupName, { exact: true }) });
 }
 
 /**

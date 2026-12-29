@@ -99,7 +99,7 @@ Then(
   'the full access share panel shows seeded {string} with {string}',
   async ({ page }, accountAliasValue: string, accessText: string) => {
     const email = accountEmail(accountAliasValue);
-    const row = sharePersonRow(page, email);
+    const row = ShareSelectors.personRow(page, email);
 
     await expect(row).toBeVisible({ timeout: 15000 });
     await expect(row.getByText(email, { exact: true }).first()).toBeVisible();
@@ -118,21 +118,40 @@ Then('the full access share panel can prepare an invite', async ({ page }) => {
   await expect(ShareSelectors.inviteButton(page)).toBeEnabled({ timeout: 15000 });
 });
 
-Then('the full access invite access selector offers {string}', async ({ page }, accessText: string) => {
+Then('the invite selector allows grants up to {string}', async ({ page }, highestLevel: string) => {
   const inviteAccessSelector = ShareSelectors.emailTagInput(page)
     .getByRole('button', { name: /Can view|Can edit|Full access/ })
     .first();
 
   await expect(inviteAccessSelector).toBeVisible({ timeout: 15000 });
-  await inviteAccessSelector.click({ force: true });
-  await expect(page.getByText(accessText, { exact: true }).last()).toBeVisible({ timeout: 15000 });
+  await inviteAccessSelector.click();
 
-  if (accessText === 'Full access') {
-    await expect(page.getByText('Can edit and share with others', { exact: true })).toBeVisible({ timeout: 15000 });
+  // The Share panel itself also contains the owner's "Full access" label.
+  const menu = page.getByRole('dialog').filter({ has: page.getByText('Can comment', { exact: true }) });
+
+  for (const level of ['Can view', 'Can comment', 'Can edit']) {
+    await expect(menu.getByText(level, { exact: true })).toBeVisible();
+  }
+
+  const fullAccess = menu.getByText('Full access', { exact: true });
+
+  if (highestLevel === 'Full access') {
+    await expect(fullAccess).toBeVisible();
+    await expect(menu.getByText('Can edit and share with others', { exact: true })).toBeVisible();
+  } else {
+    expect(highestLevel).toBe('Can edit');
+    await expect(fullAccess).toHaveCount(0);
   }
 });
 
-Then('the full access share panel invite controls are read-only', async ({ page }) => {
+Then('the full access share panel invite controls are {string}', async ({ page }, state: string) => {
+  if (state === 'hidden') {
+    await expect(ShareSelectors.emailTagInput(page)).toHaveCount(0);
+    await expect(ShareSelectors.sharePopover(page).getByRole('button', { name: 'Invite' })).toHaveCount(0);
+    return;
+  }
+
+  expect(state).toBe('disabled');
   const input = inviteInput(page);
 
   await expect(input).toBeVisible({ timeout: 15000 });
@@ -210,21 +229,12 @@ Then('the full access page title is {string}', async ({ page }, expectedTitle: s
 });
 
 Then(
-  'the full access seeded {string} access menu only allows removing self',
+  'the full access seeded {string} has no permission menu on their own row',
   async ({ page }, accountAliasValue: string) => {
-    const row = sharePersonRow(page, accountEmail(accountAliasValue));
-    const accessButton = row.getByRole('button', { name: /Can view|Can edit|Can comment/ }).first();
+    const row = ShareSelectors.personRow(page, accountEmail(accountAliasValue));
 
-    await expect(accessButton).toBeVisible({ timeout: 15000 });
-    await accessButton.click({ force: true });
-
-    const menu = page.locator('[role="menu"]').last();
-
-    await expect(menu).toBeVisible({ timeout: 15000 });
-    await expect(menu.getByText('Remove access', { exact: true })).toBeVisible();
-    await expect(menu.getByText('Full access', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Can edit', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Can view', { exact: true })).toHaveCount(0);
+    await expect(row.getByText('(You)', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button')).toHaveCount(0);
   }
 );
 
@@ -277,10 +287,6 @@ function requireCurrentPage(state: ScenarioState): FullAccessPage {
 
 function inviteInput(page: Page) {
   return ShareSelectors.emailTagInput(page).locator('input[type="text"]');
-}
-
-function sharePersonRow(page: Page, email: string) {
-  return ShareSelectors.sharePopover(page).locator('.group').filter({ hasText: email }).first();
 }
 
 async function restoreFullAccessSeededPageTitle(request: APIRequestContext, page: Page, seededPage: FullAccessPage) {

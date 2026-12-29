@@ -33,6 +33,7 @@ export function viewIdFromPageTestId(testId: string | null | undefined): string 
   if (!testId || !testId.startsWith('page-')) {
     throw new Error(`Expected data-testid to start with "page-" but got: ${String(testId)}`);
   }
+
   return testId.slice('page-'.length);
 }
 
@@ -79,6 +80,7 @@ export const PageSelectors = {
     if (pageName) {
       return PageSelectors.itemByName(page, pageName).getByTestId('page-more-actions').first();
     }
+
     return page.getByTestId('page-more-actions');
   },
   newPageButton: (page: Page) => page.getByTestId('new-page-button'),
@@ -188,6 +190,9 @@ export const ShareSelectors = {
   editNamespaceButton: (page: Page) => page.getByTestId('edit-namespace-button'),
   homePageSetting: (page: Page) => page.getByTestId('homepage-setting'),
   homePageUpgradeButton: (page: Page) => page.getByTestId('homepage-upgrade-button'),
+  personRows: (page: Page): Locator => ShareSelectors.sharePopover(page).getByTestId('share-person-row'),
+  personRow: (page: Page, email: string): Locator =>
+    ShareSelectors.personRows(page).filter({ has: page.getByText(email, { exact: true }) }),
   groupRow: (page: Page, groupId: string) => page.getByTestId(`share-group-row-${groupId}`),
   groupMembersToggle: (page: Page, groupId: string) => page.getByTestId(`share-group-toggle-${groupId}`),
   groupMembersList: (page: Page, groupId: string) => page.getByTestId(`share-group-members-${groupId}`),
@@ -909,12 +914,15 @@ export const SlashCommandSelectors = {
   /** Select a database from the linked database picker popover */
   selectDatabase: async (page: Page, dbName: string) => {
     const popover = page.locator('.MuiPopover-paper').last();
+
     await popover.waitFor({ state: 'visible', timeout: 10000 });
     const searchInput = popover.locator('input[placeholder*="Search"]');
+
     if ((await searchInput.count()) > 0) {
       await searchInput.clear();
       await searchInput.fill(dbName);
     }
+
     await page.waitForTimeout(2000);
     await popover.locator('span').filter({ hasText: dbName }).first().click({ force: true });
   },

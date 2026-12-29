@@ -2,13 +2,7 @@ import { APIRequestContext, expect, Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
-import {
-  ModalSelectors,
-  PageSelectors,
-  ShareSelectors,
-  SidebarSelectors,
-  SpaceSelectors,
-} from '../../support/selectors';
+import { PageSelectors, ShareSelectors, SidebarSelectors, SpaceSelectors } from '../../support/selectors';
 import { setupPageErrorHandling, TestConfig } from '../../support/test-config';
 
 const { Given, When, Then, Before, After } = createBdd();
@@ -172,17 +166,19 @@ When('I change the temporary seeded space permission to {string}', async ({ page
   await spaceItem.getByTestId('inline-more-actions').click({ force: true });
   await page.getByTestId('space-action-manage').click();
 
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Manage Space' }).last();
+  const dialog = page.getByTestId('manage-space-modal');
+  const privateOption = dialog.getByTestId('manage-space-visibility-option-private');
+  const confirm = page.getByTestId('manage-space-confirm-ok');
 
-  await expect(dialog).toBeVisible({ timeout: 15000 });
-  await dialog.getByRole('button', { name: /Public/ }).click();
-  await page
-    .getByRole('button', { name: /Private/ })
-    .last()
-    .click();
-  await ModalSelectors.okButton(page).click();
+  await expect(dialog.getByTestId('manage-space-visibility-option-public')).toHaveAttribute('data-selected', 'true');
+  await privateOption.click();
+  await expect(confirm).toHaveText('Make Private');
+  await confirm.click();
+  await expect(page.getByTestId('manage-space-confirm-dialog')).toHaveCount(0, { timeout: 15000 });
+  await expect(privateOption).toHaveAttribute('data-selected', 'true');
+  await expect(dialog.getByTestId('manage-space-private-access-card')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 15000 });
-  await page.waitForTimeout(1500);
 });
 
 When('I open the share panel', async ({ page }) => {
@@ -262,7 +258,7 @@ Then(
   'the share panel shows seeded {string} with {string}',
   async ({ page }, accountAliasValue: string, accessText: string) => {
     const email = accountEmail(accountAliasValue);
-    const row = sharePersonRow(page, email);
+    const row = ShareSelectors.personRow(page, email);
 
     await expect(row).toBeVisible({ timeout: 15000 });
     await expect(row.getByText(email, { exact: true }).first()).toBeVisible();
@@ -335,10 +331,6 @@ function requireTemporarySpacePage(state: ScenarioState): TemporarySpacePage {
   }
 
   return state.temporarySpacePage;
-}
-
-function sharePersonRow(page: Page, email: string) {
-  return ShareSelectors.sharePopover(page).locator('.group').filter({ hasText: email }).first();
 }
 
 async function restoreSeededPageTitle(request: APIRequestContext, page: Page, seededPage: SeededPage) {
@@ -428,6 +420,7 @@ async function resetBrowserSession(page: Page) {
     if (!indexedDatabase.databases) return;
 
     const databases = await indexedDatabase.databases();
+
     await Promise.all(
       databases
         .map((database) => database.name)
