@@ -178,6 +178,35 @@ async function upcomingEvents(
   return events;
 }
 
+/** The Meetings list is independent of reminder ownership and dismissal state. */
+export async function loadUpcomingMeetings(workspaceId: string, signal: AbortSignal) {
+  const connections = await calendarConnections(workspaceId, signal);
+  const start = Date.now();
+  const windowMs = 7 * 24 * 60 * 60_000;
+  const responses = await Promise.allSettled(
+    connections.map(({ id }) => upcomingEvents(workspaceId, id, signal, start, windowMs))
+  );
+
+  checkCalendarRequest(signal);
+  const events = new Map<string, CalendarEvent>();
+
+  for (const result of responses) {
+    if (result.status !== 'fulfilled') continue;
+    for (const event of result.value) {
+      if ((event.end ?? event.start) < start || event.start >= start + windowMs) continue;
+      const key = calendarReminderKey(event);
+
+      if (!events.has(key)) events.set(key, event);
+    }
+  }
+
+  return {
+    connected: connections.length > 0,
+    incomplete: responses.some((result) => result.status === 'rejected'),
+    events: Array.from(events.values()).sort((a, b) => a.start - b.start),
+  };
+}
+
 /** Fetch the longer filing-rule window only when the user asks to choose a series. */
 export async function loadMeetingSeries(workspaceId: string, signal: AbortSignal): Promise<MeetingSeries[]> {
   try {

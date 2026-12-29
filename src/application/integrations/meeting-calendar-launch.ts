@@ -3,19 +3,24 @@ import { v4 as uuid, v5 as uuidv5, validate } from 'uuid';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
+import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
+import { isUnsupportedRouteError } from '@/utils/errors';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import { type CalendarEvent, calendarReminderKey } from './google-calendar';
 import { shouldCoordinateMeeting } from './meeting-coordination';
 
-type MeetingPage = { viewId: string; documentId: string; rowId?: string };
+import type { MeetingPage } from './meeting-history';
+
+type Create = (beforeCreate: () => void, refreshCoordination?: () => Promise<void>) => Promise<MeetingPage>;
 type Launch = { status: 'created' | 'existing' | 'unpublished'; page: MeetingPage } | { status: 'busy' };
 
 export async function openCalendarMeeting(
   event: CalendarEvent,
   signal: AbortSignal,
-  create: (beforeCreate: () => void, refreshCoordination?: () => Promise<void>) => Promise<MeetingPage>
+  create: Create,
+  operations?: AppOperationsContextType
 ): Promise<Launch> {
   const account = captureTokenSession();
   const server = getCloudBaseURL();
@@ -25,6 +30,56 @@ export async function openCalendarMeeting(
     if (!current()) throw new Error('Meeting account changed');
   };
 
+  const coordinate = () => coordinateLaunch(event, signal, create, current, checkLaunch);
+
+  if (!operations || !getServerInfoSnapshot().info?.supports_meeting_notes) {
+    return coordinate();
+  }
+
+  const { resolveOccurrence, publishMeeting } = await import('./meeting-history');
+
+  checkLaunch();
+  try {
+    const existing = await resolveOccurrence(event, signal);
+
+    checkLaunch();
+    if (existing) return { status: 'existing', page: existing };
+  } catch (error) {
+    // During rolling upgrades an older replica can still serve coordination.
+    // A failed lookup on a supported route must never create a second note.
+    if (!signal.aborted && isUnsupportedRouteError(error)) return coordinate();
+    throw error;
+  }
+
+  const launch = await coordinate();
+
+  if (launch.status === 'busy') return launch;
+  checkLaunch();
+  try {
+    const saved = await publishMeeting(operations, event.workspaceId, launch.page, signal);
+
+    checkLaunch();
+
+    const winner = await resolveOccurrence(event, signal, saved.meeting_id);
+
+    checkLaunch();
+
+    if (winner && winner.documentId !== launch.page.documentId) return { status: 'existing', page: winner };
+    return winner ? launch : { status: 'unpublished', page: launch.page };
+  } catch {
+    checkLaunch();
+    // The note was committed already. Open it even when indexing failed.
+    return { status: 'unpublished', page: launch.page };
+  }
+}
+
+async function coordinateLaunch(
+  event: CalendarEvent,
+  signal: AbortSignal,
+  create: Create,
+  current: () => boolean,
+  checkLaunch: () => void
+): Promise<Launch> {
   checkLaunch();
   const supported = getServerInfoSnapshot().info?.enable_meeting_coordination !== undefined;
   const coordinate = await shouldCoordinateMeeting(signal);
@@ -68,10 +123,12 @@ export async function openCalendarMeeting(
     const tick = performance.now();
     // Let the bounded request finish after navigation so a late grant can
     // be returned. A lost response may also have reserved this occurrence.
-    const decision = await coordinateMeeting(workspaceId, session, { action: 'reserve', occurrence_id }).catch((error) => {
-      cancelReservation();
-      throw error;
-    });
+    const decision = await coordinateMeeting(workspaceId, session, { action: 'reserve', occurrence_id }).catch(
+      (error) => {
+        cancelReservation();
+        throw error;
+      }
+    );
 
     if (decision.status === 'busy') continue;
     if (decision.status === 'existing') {

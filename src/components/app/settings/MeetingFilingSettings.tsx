@@ -123,13 +123,11 @@ export function MeetingFilingSettings({
         <div className='flex flex-wrap items-center justify-between gap-4'>
           <div className='min-w-48 flex-1'>
             <p className='break-words font-medium'>{selected.title || t('document.aiMeeting.titleDefault')}</p>
-            <p id='meeting-destination' className='mt-1 text-xs text-text-secondary'>
-              {t('settings.meetingNotes.destination')}
-            </p>
+            <p className='mt-1 text-xs text-text-secondary'>{t('settings.meetingNotes.destination')}</p>
             <p className='mt-1 text-xs text-text-secondary'>{t('settings.meetingNotes.ruleAccess')}</p>
           </div>
           <MeetingDestinationPicker
-            forRule
+            label={t('settings.meetingNotes.ruleDestination')}
             value={existing?.destination}
             disabled={disabled}
             container={container}
@@ -150,7 +148,7 @@ export function MeetingFilingSettings({
         <ul className='flex flex-col gap-3'>
           {rules.map((rule) => (
             <li key={JSON.stringify([rule.connectionId, rule.seriesId])} className='flex flex-wrap items-center gap-2'>
-              <CalendarIcon className='h-5 w-5 text-icon-secondary' aria-hidden='true' />
+              <CalendarIcon className='h-5 w-5 text-text-secondary' aria-hidden='true' />
               <div className='min-w-24 flex-1 break-words'>
                 <p className='font-medium'>{rule.title || t('document.aiMeeting.titleDefault')}</p>
                 <p className='mt-1 text-xs text-text-secondary'>

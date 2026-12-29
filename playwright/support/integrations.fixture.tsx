@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import { createEditor, Element } from 'slate';
 import { Slate, withReact } from 'slate-react';
 
@@ -16,6 +17,7 @@ import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { useServerInfo } from '@/components/app/hooks/useServerInfo';
 import { GoogleCalendarIntegration } from '@/components/app/integrations/GoogleCalendarIntegration';
+import { Meetings } from '@/components/app/meetings/Meetings';
 import MeetingNotesPanel from '@/components/app/settings/MeetingNotesPanel';
 import { AIMeetingRecording } from '@/components/editor/components/blocks/ai-meeting/AIMeetingRecording';
 import { GoogleDriveBrowser } from '@/components/editor/components/blocks/google-drive/GoogleDriveBrowser';
@@ -126,7 +128,16 @@ function Fixture() {
         ) => {
           setPayload(value.initial_page);
           setPrivateSpace(value.space_permission);
+          if (location.pathname === '/meetings-fixture') {
+            return { space: { view_id: 'private-space' }, page: { view_id: '00000000-0000-4000-8000-000000000001' } };
+          }
           return { space: { view_id: 'private-space' }, page: { view_id: 'meeting-page' } };
+        },
+        loadView: async (id: string) => {
+          const doc = withTestingYDoc(id);
+
+          slateContentInsertToYData(id, 0, [toSlate({ type: BlockType.AIMeetingBlock })], doc);
+          return doc;
         },
         toView: async (viewId: string, rowId?: string) => {
           setOpened({ viewId, rowId });
@@ -140,6 +151,14 @@ function Fixture() {
       <AppOutlineContext.Provider value={{ outline: [] }}>
         <AppOperationsContext.Provider value={operations}>
           <main className='mx-auto max-w-3xl p-8'>
+            {location.pathname === '/meetings-fixture' ? (
+              <MemoryRouter>
+                <aside className='w-56 bg-surface-container-layer-00'>
+                  <Meetings workspaceId={workspace.id} userId='test-user' />
+                </aside>
+                {opened && <output data-testid='opened'>{[opened.viewId, opened.rowId].join('/')}</output>}
+              </MemoryRouter>
+            ) : <>
             <h1 className='mb-4 text-2xl'>Connected accounts</h1>
             <GoogleDriveBrowser
               workspaceId='workspace'
@@ -156,6 +175,7 @@ function Fixture() {
                 <output data-testid='meeting-parent'>{parent}</output>
               </section>
             )}
+            </>}
           </main>
         </AppOperationsContext.Provider>
       </AppOutlineContext.Provider>
@@ -179,12 +199,28 @@ if (location.pathname === '/meeting-preferences-fixture') {
           extra: { database_id: 'database', is_space: false }, children: [], icon: null, is_private: false, is_published: false,
         }],
       }, {
-        view_id: 'long-destination', layout: ViewLayout.Document, name: 'Planning' + 'a'.repeat(240),
+        view_id: 'second-database', layout: ViewLayout.Grid, name: 'Planning' + 'a'.repeat(240),
+        extra: { database_id: 'second', is_space: false }, children: [], icon: null, is_private: false, is_published: false,
+      }, {
+        view_id: 'revoked-folder', layout: ViewLayout.Grid, name: 'Revoked meetings', has_children: true,
+        extra: { is_database_container: true, is_space: false }, children: [], icon: null, is_private: false, is_published: false,
+      }, {
+        view_id: 'locked-folder', layout: ViewLayout.Grid, name: 'Locked meetings', is_locked: true,
+        extra: { is_database_container: true, is_space: false }, children: [], icon: null, is_private: false, is_published: false,
+      }, {
+        view_id: 'long-destination', layout: ViewLayout.Document, name: 'Existing page',
         extra: { is_space: false }, children: [], icon: null, is_private: false, is_published: false,
       }] }}>
-        <section className='mx-auto max-w-3xl bg-surface-primary'>
-          <MeetingNotesPanel workspaceId='workspace' />
-        </section>
+        <AppOperationsContext.Provider value={{
+          loadViewMeta: (viewId, _, options) => {
+            if (!options?.authoritative) throw new Error('Expected a fresh permission check');
+            return getView(workspace.id, viewId);
+          },
+        } as AppOperationsContextType}>
+          <section className='mx-auto max-w-3xl bg-surface-primary'>
+            <MeetingNotesPanel workspaceId='workspace' isOwner={location.search === '?owner'} />
+          </section>
+        </AppOperationsContext.Provider>
       </AppOutlineContext.Provider>
       </AuthInternalContext.Provider>
     </AFConfigContext.Provider>

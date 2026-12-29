@@ -46,6 +46,7 @@ async function openPreferences(page: Page) {
     }
 
     await dialog.getByTestId('settings-menu-meeting_notes').click(attempt);
+    await dialog.getByRole('tab', { name: 'Preferences' }).click(attempt);
     await expect(speakers(page)).toBeVisible(attempt);
   }).toPass({ timeout: 15_000 });
 }
@@ -122,6 +123,7 @@ Then(
 
 Then('reloading meeting preferences shows Korean with speaker identification off', async ({ page }) => {
   await reload(page).click();
+  await page.getByRole('tab', { name: 'Preferences' }).click();
   await expect(page.getByRole('button', { name: /Default transcription language/ })).toContainText('Korean');
   await expect(speakers(page)).not.toBeChecked();
   await expect(save(page)).toBeDisabled();
@@ -137,12 +139,13 @@ Given('the workspace has a meeting grid and a scheduled Google Meet', async ({ m
 
 When('I choose that grid as the default meeting destination in Web', async ({ meetingCloud, page }) => {
   await openPreferences(page);
+  await page.getByRole('tab', { name: 'Filing' }).click();
   await page.getByRole('button', { name: /Save meeting notes to/ }).click();
-  await page.getByRole('textbox', { name: /Find a page/ }).fill(gridName);
+  await page.getByRole('textbox', { name: 'Search databases' }).fill(gridName);
   await page.getByRole('button', { name: /Product planning meetings · Database/ }).click();
   expect((await submit(page, meetingCloud)).code).toBe(0);
   await page.keyboard.press('Escape');
-  await expect(speakers(page)).toBeHidden();
+  await expect(page.getByTestId('settings-dialog')).toBeHidden();
 });
 
 Then('Cloud stores the concrete meeting grid tab as the destination', async ({ meetingCloud }) => {

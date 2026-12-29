@@ -159,7 +159,12 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
         {selectedItem === SettingMenuItem.MANAGE_DATA && <ManageDataPanel onImport={handleImport} />}
         {editingMeetings && showMeetings && workspaceId && (
           <Suspense fallback={<Progress variant='primary' />}>
-            <MeetingNotesPanel key={meetingScope} workspaceId={workspaceId} paused={checkingMeetings} />
+            <MeetingNotesPanel
+              key={meetingScope}
+              workspaceId={workspaceId}
+              paused={checkingMeetings}
+              isOwner={currentWorkspace?.role === Role.Owner}
+            />
           </Suspense>
         )}
         {open && selectedItem === SettingMenuItem.CONNECTIONS && workspaceId && (

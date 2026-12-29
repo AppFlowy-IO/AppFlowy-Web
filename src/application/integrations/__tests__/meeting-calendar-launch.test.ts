@@ -1,6 +1,8 @@
 import { getServerInfo } from '@/application/services/js-services/http/auth-api';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
 
+import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
+
 import { type CalendarEvent } from '../google-calendar';
 import { openCalendarMeeting } from '../meeting-calendar-launch';
 
@@ -12,10 +14,20 @@ jest.mock('@/application/session/token', () => ({
 }));
 
 let mockEnabled: boolean | undefined = true;
+let mockHistory = false;
+const mockResolve = jest.fn();
+const mockPublish = jest.fn();
+
+jest.mock('../meeting-history', () => ({
+  resolveOccurrence: (...args: unknown[]) => mockResolve(...args),
+  publishMeeting: (...args: unknown[]) => mockPublish(...args),
+}));
 
 jest.mock('@/utils/server-info', () => ({
   getServerInfoSnapshot: () => ({
-    info: mockAvailable ? { enable_meeting: true, enable_meeting_coordination: mockEnabled } : undefined,
+    info: mockAvailable
+      ? { enable_meeting: true, enable_meeting_coordination: mockEnabled, supports_meeting_notes: mockHistory }
+      : undefined,
   }),
 }));
 jest.mock('@/application/services/domains/integration', () => ({}));
@@ -49,6 +61,9 @@ const open = () => openCalendarMeeting(event, controller.signal, create);
 beforeEach(() => {
   jest.useFakeTimers();
   mockEnabled = true;
+  mockHistory = false;
+  mockResolve.mockReset();
+  mockPublish.mockReset();
   mockAvailable = true;
   mockCurrent = true;
   jest.mocked(getServerInfo).mockReset().mockResolvedValue({
@@ -268,4 +283,43 @@ it('blocks a legacy write when server capabilities became unavailable during des
   });
   await expect(open()).rejects.toThrow('Meeting coordination changed');
   expect(request).not.toHaveBeenCalled();
+});
+
+describe('durable calendar links', () => {
+  const operations = {} as AppOperationsContextType;
+  const launch = () => openCalendarMeeting(event, controller.signal, create, operations);
+
+  beforeEach(() => {
+    mockHistory = true;
+  });
+
+  it('reopens a committed occurrence without reserving a new page', async () => {
+    mockResolve.mockResolvedValueOnce(page);
+    await expect(launch()).resolves.toEqual({ status: 'existing', page });
+    expect(create).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('keeps the committed note available when indexing fails', async () => {
+    mockResolve.mockResolvedValueOnce(undefined);
+    mockPublish.mockRejectedValueOnce(new Error('offline'));
+    await expect(launch()).resolves.toEqual({ status: 'unpublished', page });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a changed account during the lookup before creating or opening anything', async () => {
+    mockResolve.mockImplementationOnce(async () => {
+      mockCurrent = false;
+      return page;
+    });
+    await expect(launch()).rejects.toThrow('Meeting account changed');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not create a duplicate after a transient or permission failure', async () => {
+    mockResolve.mockRejectedValueOnce({ httpStatus: 403 });
+    await expect(launch()).rejects.toMatchObject({ httpStatus: 403 });
+    expect(create).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
 });

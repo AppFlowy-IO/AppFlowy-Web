@@ -2,7 +2,17 @@ import type { CalendarEvent } from '@/application/integrations/google-calendar';
 import { BlockType, type CreatePagePayload, SpacePermission, ViewLayout } from '@/application/types';
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
-export function calendarAttendees(event: CalendarEvent) {
+export type MeetingSource =
+  | CalendarEvent
+  | {
+      workspaceId: string;
+      start: number;
+      attendees: [];
+      connectionId?: undefined;
+      seriesId?: undefined;
+    };
+
+export function calendarAttendees(event: MeetingSource) {
   const seen = new Set<string>();
 
   return event.attendees.flatMap((person) => {
@@ -15,7 +25,7 @@ export function calendarAttendees(event: CalendarEvent) {
   });
 }
 
-export function calendarMeetingPage(event: CalendarEvent, title: string, attendeesLabel: string) {
+export function calendarMeetingPage(event: MeetingSource, title: string, attendeesLabel: string) {
   const paragraph = (text = '') => ({
     type: BlockType.Paragraph as const,
     data: { delta: [{ insert: text }] },
@@ -38,10 +48,12 @@ export function calendarMeetingPage(event: CalendarEvent, title: string, attende
             created_at: new Date().toISOString(),
             // Like Flutter's MeetingPageCreator: open on the attendee notes, not the welcome screen.
             show_notes_directly: true,
-            meeting_source: 'google_calendar',
-            meeting_app_name: 'Google Meet',
-            scheduled_start_time: new Date(event.start).toISOString(),
-            ...(event.end ? { scheduled_end_time: new Date(event.end).toISOString() } : {}),
+            ...('meetUrl' in event && {
+              meeting_source: 'google_calendar',
+              meeting_app_name: 'Google Meet',
+              scheduled_start_time: new Date(event.start).toISOString(),
+              ...(event.end ? { scheduled_end_time: new Date(event.end).toISOString() } : {}),
+            }),
           },
           children: [
             // Childless like Flutter's: its Summary tab appears once a summary is written.

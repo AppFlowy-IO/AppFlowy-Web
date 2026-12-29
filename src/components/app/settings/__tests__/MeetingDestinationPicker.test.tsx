@@ -10,6 +10,7 @@ const mockTab = { kind: 'database' as const, id: 'tab', databaseId: 'db', name: 
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/app/app.hooks', () => ({
+  useAppOperations: () => ({ loadViewMeta: jest.fn() }),
   useCurrentWorkspaceId: () => 'work',
   useAppOutline: jest.fn(() => [{ view_id: 'container', name: 'Planning' }]),
 }));
@@ -45,4 +46,21 @@ it('defers outline and catalog work until opened and keeps a saved container sel
   jest.mocked(meetingDestinationForView).mockClear();
   view.rerender(<MeetingDestinationPicker {...props} />);
   expect(meetingDestinationForView).not.toHaveBeenCalled();
+});
+
+it('explains the existing database requirement without replacing a saved page in an empty workspace', async () => {
+  jest.mocked(useAppOutline).mockReturnValue([]);
+  const onChange = jest.fn();
+
+  render(
+    <MeetingDestinationPicker
+      value={{ kind: 'page', id: 'legacy', name: 'Legacy page' }}
+      container={null}
+      disabled={false}
+      onChange={onChange}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Legacy page/ }));
+  expect((await screen.findByRole('status')).textContent).toBe('settings.meetingNotes.noDatabases');
+  expect(onChange).not.toHaveBeenCalled();
 });

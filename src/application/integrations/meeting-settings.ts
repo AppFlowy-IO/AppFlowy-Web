@@ -121,6 +121,21 @@ export async function getMeetingPolicy(workspaceId: string, signal?: AbortSignal
     privateResponse
   );
 
+  return parsePolicy(settings);
+}
+
+export async function saveMeetingPolicy(workspaceId: string, policy: MeetingDatabasePolicy) {
+  const saved = await executeAPIRequest<{ meeting_database?: MeetingDatabasePolicy }>(
+    () => getAxios()?.post(settingsPath(workspaceId), { meeting_database: policy }, { timeout: 15_000 }),
+    privateResponse
+  );
+  const result = parsePolicy(saved);
+
+  if (!result) throw new Error('Workspace meeting policy is unsupported');
+  return result;
+}
+
+function parsePolicy(settings: { meeting_database?: MeetingDatabasePolicy }) {
   // Older servers return workspace settings with ai_model and no meeting
   // policy. A malformed policy must never relax a required filing rule.
   if (!settings || typeof settings !== 'object') throw new Error('Invalid workspace meeting policy');

@@ -1,6 +1,6 @@
 import { getServerInfo } from '@/application/services/js-services/http/auth-api';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
-import { calendarReminderKey, CalendarReminders, loadMeetingSeries, parseCalendarEvent } from '../google-calendar';
+import { calendarReminderKey, CalendarReminders, loadMeetingSeries, loadUpcomingMeetings, parseCalendarEvent } from '../google-calendar';
 import { listConnections, queryIntegration } from '@/application/services/domains/integration';
 
 jest.mock('@/application/services/domains/integration', () => ({
@@ -43,6 +43,25 @@ describe('Google Calendar recurring meeting choices', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('lists seven days of meetings in order, preserving successful calendars when another fails', async () => {
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'unavailable' }]);
+    api.queryIntegration
+      .mockResolvedValueOnce({ items: [event(90), event(7 * 24 * 60)], nextPageToken: 'next' })
+      .mockRejectedValueOnce(new Error('provider error'))
+      .mockResolvedValueOnce({ items: [event(90), event(45), event(-15)] });
+
+    const result = await loadUpcomingMeetings('workspace', controller.signal);
+
+    expect(result.connected).toBe(true);
+    expect(result.incomplete).toBe(true);
+    expect(result.events.map((item) => item.start)).toEqual([now + 45 * 60_000, now + 90 * 60_000]);
+    expect(api.queryIntegration.mock.calls[2][3]).toMatchObject({
+      timeMin: new Date(now).toISOString(),
+      timeMax: new Date(now + 7 * 24 * 60 * 60_000).toISOString(),
+      pageToken: 'next',
+    });
   });
 
   it('reads 30 days on demand and follows empty pages using the same time window', async () => {

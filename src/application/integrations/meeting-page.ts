@@ -1,11 +1,15 @@
-import { CalendarEvent } from '@/application/integrations/google-calendar';
 import { AccessLevel, SpacePermission } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
 import { loadMeetingDestination, meetingFilingView, sameMeetingDestination } from './meeting-filing';
-import { calendarAttendees, calendarMeetingPage, createCalendarMeetingPage } from './meeting-page-payload';
+import {
+  type MeetingSource,
+  calendarAttendees,
+  calendarMeetingPage,
+  createCalendarMeetingPage,
+} from './meeting-page-payload';
 
 export { calendarMeetingPage, createCalendarMeetingPage };
 
@@ -37,7 +41,7 @@ async function ownedPrivateSpace(
 
 export async function fileCalendarMeeting(
   operations: AppOperationsContextType,
-  event: CalendarEvent,
+  event: MeetingSource,
   creatorUid: string | null | undefined,
   page: ReturnType<typeof calendarMeetingPage>,
   spaceName: string,
@@ -54,7 +58,11 @@ export async function fileCalendarMeeting(
     await refreshCoordination?.();
     // Even when the lookup found no usable parent, a mandatory filing rule
     // may have been added while the workspace was loading.
-    if (creatorUid && operations.addPage && !sameMeetingDestination(destination, await loadMeetingDestination(event, signal))) {
+    if (
+      creatorUid &&
+      operations.addPage &&
+      !sameMeetingDestination(destination, await loadMeetingDestination(event, signal))
+    ) {
       throw new Error('Meeting destination changed');
     }
 

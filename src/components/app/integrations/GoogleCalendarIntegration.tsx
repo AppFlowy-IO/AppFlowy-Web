@@ -198,17 +198,21 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
       ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
       if (profile && profile.uuid !== userId) throw new Error('Meeting account changed');
-      const result = await openCalendarMeeting(latest, signal, (beforeCreate, refreshCoordination) =>
-        fileCalendarMeeting(
-          operations,
-          latest,
-          profile?.attributionUid,
-          calendarMeetingPage(latest, title, translate.current('document.aiMeeting.attendees')),
-          translate.current('document.aiMeeting.meetingSpace'),
-          signal,
-          beforeCreate,
-          refreshCoordination
-        )
+      const result = await openCalendarMeeting(
+        latest,
+        signal,
+        (beforeCreate, refreshCoordination) =>
+          fileCalendarMeeting(
+            operations,
+            latest,
+            profile?.attributionUid,
+            calendarMeetingPage(latest, title, translate.current('document.aiMeeting.attendees')),
+            translate.current('document.aiMeeting.meetingSpace'),
+            signal,
+            beforeCreate,
+            refreshCoordination
+          ),
+        operations
       );
 
       if (signal.aborted || !available.current) {

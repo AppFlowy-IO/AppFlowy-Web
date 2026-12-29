@@ -7,7 +7,6 @@ import { AccessLevel, View, ViewLayout } from '@/application/types';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { isDashboardOwnedView, isDatabaseContainer, isEmbeddedView, isSpaceView } from '@/application/view-utils';
 
-import { CalendarEvent } from './google-calendar';
 import {
   getMeetingPolicy,
   getMeetingSettings,
@@ -15,6 +14,8 @@ import {
   MeetingDestination,
   MeetingPreferences,
 } from './meeting-settings';
+
+import type { MeetingSource } from './meeting-page-payload';
 
 const rowLayouts = new Set([
   ViewLayout.Grid,
@@ -140,7 +141,7 @@ export async function meetingFilingView(
 }
 
 export function resolveMeetingDestination(
-  event: Pick<CalendarEvent, 'connectionId' | 'seriesId'>,
+  event: Pick<MeetingSource, 'connectionId' | 'seriesId'>,
   policy: MeetingDatabasePolicy | undefined,
   preferences?: MeetingPreferences
 ): MeetingDestination {
@@ -159,7 +160,7 @@ export function resolveMeetingDestination(
   return (rule && rule.destination) || preferences.defaultDestination || database || { kind: 'privateSpace' };
 }
 
-export async function loadMeetingDestination(event: CalendarEvent, signal: AbortSignal) {
+export async function loadMeetingDestination(event: MeetingSource, signal: AbortSignal) {
   const [policy, personal] = await Promise.all([
     getMeetingPolicy(event.workspaceId, signal),
     getMeetingSettings(event.workspaceId, signal).catch(() => undefined),

@@ -3,6 +3,7 @@ import React, { lazy, Suspense } from 'react';
 import { Role, UIVariant } from '@/application/types';
 import { OutlineDrawer } from '@/components/_shared/outline';
 import { useUserWorkspaceInfo } from '@/components/app/app.hooks';
+import { Meetings } from '@/components/app/meetings/Meetings';
 import NewPage from '@/components/app/view-actions/NewPage';
 import { Workspaces } from '@/components/app/workspaces';
 import { NotificationBell } from '@/components/notifications';
@@ -51,6 +52,13 @@ function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWi
           className={'sticky top-12 z-[1] mx-1 flex-col items-center justify-around gap-2 bg-surface-container-layer-00'}
         >
           <Search />
+          {userWorkspaceInfo?.userId && (role === Role.Owner || role === Role.Member) && (
+            <Meetings
+              key={JSON.stringify([userWorkspaceInfo.selectedWorkspace.id, userWorkspaceInfo.userId])}
+              workspaceId={userWorkspaceInfo.selectedWorkspace.id}
+              userId={userWorkspaceInfo.userId}
+            />
+          )}
           {role === Role.Guest ? null : (
             <div
               style={{

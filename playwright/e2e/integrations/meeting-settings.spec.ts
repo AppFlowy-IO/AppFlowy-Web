@@ -17,17 +17,27 @@ async function openSettings(
   page: Page,
   integrationsURL: string,
   initial = preferences,
-  policy: Record<string, unknown> = { ai_model: '' }
+  policy: Record<string, unknown> = { ai_model: '' },
+  owner = false
 ) {
   const requests: unknown[] = [];
+  const policies: unknown[] = [];
   let settings = { preferences: initial, revision: 'one' };
 
-  await page.route('**/meeting-preferences-fixture', (route) =>
+  await page.route('**/meeting-preferences-fixture*', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('integrations') })
   );
   await page.route('**/api/workspace/workspace/database?**', (route) => {
     const containerId = 'database-container';
     const view = { embedded: false, layout: 1, icon: null };
+
+    const catalog = (id: string, name: string) => ({
+      database_id: id,
+      views: [
+        { ...view, view_id: id + '-folder', parent_view_id: 'space', name, is_container: true },
+        { ...view, view_id: id + '-tab', parent_view_id: id + '-folder', name: 'Grid', is_container: false },
+      ],
+    });
 
     return route.fulfill({
       json: {
@@ -42,12 +52,22 @@ async function openSettings(
                 { ...view, view_id: database.id, parent_view_id: containerId, name: 'Grid', is_container: false },
               ],
             },
+            catalog('reviews', 'Review meetings'),
+            catalog('revoked', 'Revoked meetings'),
+            catalog('locked', 'Locked meetings'),
           ],
         },
       },
     });
   });
-  await page.route('**/api/workspace/workspace/settings', (route) => route.fulfill({ json: { code: 0, data: policy } }));
+  await page.route('**/api/workspace/workspace/settings', (route) => {
+    if (route.request().method() === 'POST') {
+      policy = route.request().postDataJSON();
+      policies.push(policy);
+      settings = { ...settings, revision: 'after-policy' };
+    }
+    return route.fulfill({ json: { code: 0, data: policy } });
+  });
   await page.route('**/api/workspace/workspace/settings/meeting-notes', (route) => {
     const request = route.request();
 
@@ -61,12 +81,22 @@ async function openSettings(
     return route.fulfill({ json: { code: 0, data: settings } });
   });
 
-  await page.goto(new URL('/meeting-preferences-fixture', integrationsURL).href, { waitUntil: 'commit' });
+  await page.goto(
+    new URL(owner ? '/meeting-preferences-fixture?owner' : '/meeting-preferences-fixture', integrationsURL).href,
+    { waitUntil: 'commit' }
+  );
   const speakers = page.getByRole('switch', { name: 'Identify speakers' });
 
-  await expect(speakers).toBeChecked({ timeout: 60_000 });
+  if (owner) {
+    await expect(page.getByRole('tab', { name: 'Workspace' })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 90_000,
+    });
+  } else {
+    await expect(speakers).toBeChecked({ timeout: 90_000 });
+  }
   return {
     requests,
+    policies,
     speakers,
     destination: page.getByRole('button', { name: /Save meeting notes to/ }),
     filing: page.getByRole('tab', { name: 'Filing' }),
@@ -89,8 +119,11 @@ for (const theme of ['light', 'dark']) {
       (dark) => document.documentElement.setAttribute('data-dark-mode', String(dark)),
       theme === 'dark'
     );
+    await filing.click();
     await destination.focus();
     await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Existing page' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Private space' })).toHaveCount(0);
     const longName = page.getByRole('button', { name: /^Planning/ });
 
     await expect(longName).toBeVisible();
@@ -99,8 +132,14 @@ for (const theme of ['light', 'dark']) {
     await expect(destination).toContainText('Planning');
     expect(await destination.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await destination.click();
-    await page.getByRole('textbox', { name: /Find a page/ }).fill('product');
+    const search = page.getByRole('textbox', { name: 'Search databases' });
+
+    await search.fill('Research Calls');
+    await expect(page.getByText('No results', { exact: true })).toBeVisible();
+    await expect(destination).toContainText('Planning');
+    await search.fill('product');
     await page.getByRole('button', { name: /Product meetings/ }).click();
+    await page.getByRole('tab', { name: 'Preferences' }).click();
     await page.getByRole('button', { name: /Default transcription language/ }).click();
     await page.getByRole('menuitemradio', { name: 'Korean' }).click();
     await speakers.focus();
@@ -152,7 +191,8 @@ test('recurring meeting rules are added, edited and removed only on Save', async
     return route.fulfill({ json: { code: 0, data: { data: { items: [event] } } } });
   });
   const initial = { ...preferences, filingRules: [] };
-  const { requests, destination, filing, save } = await openSettings(page, integrationsURL, initial);
+  const { requests, filing, save } = await openSettings(page, integrationsURL, initial);
+  const destination = page.getByRole('button', { name: /Save notes for this series to/ });
   const rule = page.getByRole('listitem').filter({ hasText: title });
 
   await filing.click();
@@ -182,14 +222,18 @@ test('recurring meeting rules are added, edited and removed only on Save', async
 
   await rule.getByRole('button', { name: 'Edit' }).click();
   await destination.click();
-  await page.getByRole('button', { name: 'Private space', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Private space', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Planning/ }).click();
   await expect(save).toBeEnabled();
   expect(requests).toHaveLength(1);
   await save.click();
   await expect(save).toBeDisabled();
-  await expect(rule).toContainText('Private space');
+  await expect(rule).toContainText('Planning');
   await expect.poll(() => requests).toHaveLength(2);
-  expect(requests[1]).toEqual({ revision: 'two', preferences });
+  expect(requests[1]).toMatchObject({
+    revision: 'two',
+    preferences: { filingRules: [{ ...privateRule, destination: { kind: 'database', databaseId: 'second' } }] },
+  });
 
   await rule.getByRole('button', { name: 'Remove' }).click();
   await expect(rule).toHaveCount(0);
@@ -214,11 +258,183 @@ test('a required workspace database hides personal destinations and prevents add
     'The workspace owner requires new meeting notes to be saved in the workspace meeting database.'
   );
 
+  await expect(notice).toBeHidden();
+  await page.getByRole('tab', { name: 'Workspace' }).click();
+  await expect(page.getByRole('switch')).toHaveCount(0);
   await expect(notice).toBeVisible();
-  await expect(destination).toBeHidden();
   await filing.click();
+  await expect(page.getByText('Set by workspace admin')).toBeVisible();
   await expect(filing).toHaveAttribute('aria-selected', 'true');
   await expect(notice).toBeVisible();
+  await expect(destination).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add rule' })).toBeHidden();
+  expect(requests).toHaveLength(0);
+});
+
+test('owners confirm assignments and requirements before resetting personal revisions', async ({
+  page,
+  integrationsURL,
+}, info) => {
+  const { policies, requests, filing, speakers, save } = await openSettings(
+    page,
+    integrationsURL,
+    preferences,
+    { meeting_database: { mode: 'disabled' } },
+    true
+  );
+  const choose = page.getByRole('button', { name: /Workspace meetings database/ });
+
+  await choose.click();
+  await page.getByRole('button', { name: 'Product meetings · Database' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Set Product meetings as the workspace default?');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect(policies).toHaveLength(0);
+  await choose.click();
+  await page.getByRole('button', { name: 'Product meetings · Database' }).click();
+  await page.getByRole('button', { name: 'Set default' }).click();
+  const required = page.getByRole('switch', { name: 'Require this database for all members' });
+  const target = { mode: 'database', database_id: 'database', view_id: 'database-view', required_for_all: false };
+
+  await expect(required).toBeEnabled();
+  expect(policies).toEqual([{ meeting_database: target }]);
+  await expect(choose).toContainText('Product meetings');
+  await page.locator('section').screenshot({ path: info.outputPath('workspace.png') });
+  await filing.click();
+  await expect(page.getByText('Set by workspace admin')).toBeVisible();
+  await page.locator('section').screenshot({ path: info.outputPath('inherited.png') });
+  await page.getByRole('tab', { name: 'Workspace' }).click();
+  await required.click();
+  await expect(page.getByRole('alertdialog')).toContainText('Require this database');
+  expect(policies).toHaveLength(1);
+  await page.getByRole('button', { name: 'Set default' }).click();
+  await expect(required).toBeChecked();
+  expect(policies[1]).toEqual({ meeting_database: { ...target, required_for_all: true } });
+  await page.getByRole('tab', { name: 'Preferences' }).click();
+  await speakers.click();
+  await save.click();
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      {
+        revision: 'after-policy',
+        preferences: { ...preferences, speakerLabels: false },
+      },
+    ]);
+});
+
+test('an existing page stays visible until cleared to inherit the admin database', async ({ page, integrationsURL }) => {
+  const initial = { ...preferences, defaultDestination: { kind: 'page', id: 'old-page', name: 'Design archive' } };
+  const { filing, destination, save, requests } = await openSettings(page, integrationsURL, initial, {
+    meeting_database: { mode: 'database', database_id: 'database', view_id: 'database-view', required_for_all: false },
+  });
+
+  await filing.click();
+  await expect(destination).toContainText('Design archive');
+  await expect(page.getByText('Set by workspace admin')).toHaveCount(0);
+  await destination.click();
+  await page.getByRole('button', { name: 'Use workspace default' }).click();
+  await expect(page.getByText('Set by workspace admin')).toBeVisible();
+  await expect(destination).toContainText('Product meetings');
+  await save.click();
+  await expect.poll(() => requests).toEqual([{ preferences, revision: 'one' }]);
+});
+
+test('collapsed databases check current folder and tab access before choosing an unloaded row tab', async ({
+  page,
+  integrationsURL,
+}) => {
+  const { destination, filing, save, requests } = await openSettings(page, integrationsURL);
+  const reads: string[] = [];
+
+  await page.route('**/api/workspace/workspace/view/*?**', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').pop()!;
+    const databaseId = id.split('-')[0];
+    const tab = {
+      view_id: databaseId + '-tab',
+      parent_view_id: databaseId + '-folder',
+      layout: 1,
+      name: 'Grid',
+      children: [],
+      extra: { database_id: databaseId, is_space: false },
+    };
+    const folder = {
+      view_id: databaseId + '-folder',
+      layout: 1,
+      name: 'Review meetings',
+      extra: { is_database_container: true, is_space: false },
+      children: [tab],
+    };
+
+    reads.push(id);
+    const data = id === tab.view_id ? { ...tab, access_level: databaseId === 'revoked' ? 10 : 30 } : folder;
+
+    return route.fulfill({ json: { code: 0, data } });
+  });
+
+  await filing.click();
+  await destination.click();
+  const choose = page.getByRole('button', { name: 'Review meetings · Database' });
+
+  await expect(choose).toBeVisible();
+  await expect(page.getByRole('button', { name: /Locked meetings/ })).toHaveCount(0);
+  expect(reads).toHaveLength(0);
+  await page.getByRole('button', { name: 'Revoked meetings · Database' }).click();
+  await expect(page.getByRole('alert')).toContainText('Couldn’t verify edit access');
+  await expect(save).toBeDisabled();
+  await choose.click();
+  await expect(destination).toContainText('Review meetings');
+  expect(reads.sort()).toEqual(['reviews-folder', 'reviews-tab', 'revoked-folder', 'revoked-tab']);
+  expect(requests).toHaveLength(0);
+  await save.click();
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      {
+        revision: 'one',
+        preferences: {
+          ...preferences,
+          defaultDestination: { kind: 'database', id: 'reviews-tab', databaseId: 'reviews', name: 'Review meetings' },
+        },
+      },
+    ]);
+});
+
+test('focus refreshes an inherited database and ignores a superseded policy read', async ({ page, integrationsURL }) => {
+  const { destination, filing, requests } = await openSettings(page, integrationsURL, preferences, {
+    meeting_database: { mode: 'database', view_id: 'database-view', database_id: 'database', required_for_all: false },
+  });
+
+  await filing.click();
+  await expect(destination).toContainText('Product meetings');
+  let reads = 0;
+  let release!: () => void;
+  const previous = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await page.route('**/api/workspace/workspace/settings', async (route) => {
+    const stale = ++reads === 1;
+
+    if (stale) await previous;
+    const meeting_database = stale
+      ? { mode: 'disabled' }
+      : {
+          mode: 'database',
+          view_id: 'reviews-tab',
+          database_id: 'reviews',
+          required_for_all: true,
+        };
+
+    await route.fulfill({ json: { code: 0, data: { meeting_database } } });
+  });
+  const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+  await focus();
+  await expect.poll(() => reads).toBe(1);
+  await focus();
+  await expect(page.getByText('Review meetings', { exact: true })).toBeVisible();
+  release();
+  await expect(page.getByText('Set by workspace admin')).toBeVisible();
   await expect(destination).toBeHidden();
   await expect(page.getByRole('button', { name: 'Add rule' })).toBeHidden();
   expect(requests).toHaveLength(0);
