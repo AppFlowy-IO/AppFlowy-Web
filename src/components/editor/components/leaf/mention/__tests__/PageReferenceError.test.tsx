@@ -42,7 +42,7 @@ function setup(error: ReferenceError, loadTrashViews = jest.fn().mockResolvedVal
 }
 
 it.each([
-  ['denied', 'No access', 'Ask the page owner to share it with you.'],
+  ['denied', 'No access', 'Check the link and try again.'],
   ['not_found', 'Page not found', 'Ask the page owner for an updated link.'],
   ['deleted', 'Page not found', 'Ask the page owner for an updated link.'],
 ] as const)('hover explains %s without navigating or reading Trash', async (error, label, explanation) => {
@@ -96,7 +96,7 @@ it('hover offers Retry inside the failure popup and invokes the existing loader 
   fireEvent.mouseEnter(screen.getByRole('button', { name: 'Couldn’t load page' }));
   const dialog = await screen.findByRole('dialog', { name: 'Couldn’t load page' });
 
-  expect(dialog.textContent).toContain('Check your connection and try again.');
+  expect(dialog.textContent).toContain('Check your connection and reload the page.');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
   expect(retry).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -139,6 +139,26 @@ it('retains click activation and Escape dismissal for keyboard users', async () 
   fireEvent.keyDown(dialog, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(document.activeElement).toBe(trigger);
+});
+
+it('Escape cancels a pending missing-page hover until the next entry', async () => {
+  jest.useFakeTimers();
+  try {
+    setup('not_found');
+    const trigger = screen.getByRole('button', { name: 'Page not found' });
+
+    fireEvent.mouseEnter(trigger);
+    await act(async () => { jest.advanceTimersByTime(60); });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await act(async () => { jest.advanceTimersByTime(180); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.mouseLeave(trigger);
+    fireEvent.mouseEnter(trigger);
+    await act(async () => { jest.advanceTimersByTime(120); });
+    expect(screen.getByRole('dialog', { name: 'Page not found' })).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('keeps the popup reachable across the hover gap and closes after leaving it', async () => {

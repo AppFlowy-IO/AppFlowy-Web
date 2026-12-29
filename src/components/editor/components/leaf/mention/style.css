@@ -5,3 +5,86 @@
 .cell-reference-icon {
   --icon-secondary: var(--semantic-icon-secondary);
 }
+
+/* Document links use the entire padded line as the preview anchor. Keep the
+   wrapping text spans used by row titles and properties in their own flow. */
+#body .mention-inline.mention-page-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  line-height: 1.5;
+  padding: 2px 8px 2px 4px;
+  text-decoration: none;
+  --icon-secondary: var(--semantic-icon-secondary);
+}
+
+.mention-page-label .mention-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+  top: auto;
+  transform: none;
+  translate: none;
+}
+
+.mention-page-label .mention-content {
+  margin-left: 0;
+  text-decoration: underline;
+  text-underline-position: auto;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 0.18em;
+}
+
+.mention-inline.mention-reference-status {
+  height: auto;
+  padding: 0;
+  line-height: 1.5;
+  text-decoration: none;
+  overflow: visible;
+  align-items: center;
+}
+
+/* The status popover's stroke is outside its 280px layout frame. */
+#body [data-slot].mention-missing-card {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent),
+    0 4px 20px rgb(0 0 0 / 10%);
+}
+
+#body [data-slot].mention-status-hint {
+  box-shadow: 0 4px 32px rgb(0 0 0 / 12%);
+}
+
+.mention-page-label, .mention-reference-status, .mention-preview-card, .mention-missing-card, .mention-status-hint {
+  font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-optical-sizing: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Let the system choose its small-text face for 12px captions. */
+.mention-preview-card [data-preview-breadcrumb],
+.mention-missing-card .mention-missing-description {
+  font-family: system-ui, sans-serif;
+}
+
+.mention-missing-label {
+  color: var(--text-tertiary);
+}
+
+/* The light Design System 2.0 tertiary differs from the legacy editor color. */
+:root[data-dark-mode='false'] .mention-missing-label {
+  color: #bbbecc;
+}
+
+/* Keep the resting hint compact. Pointer transfer or focus reveals its actions.
+   Touch devices always have direct access to the controls. */
+.mention-reference-actions {
+  margin-top: 8px;
+}
+
+@media (hover: hover) {
+  [data-reference-page-id]:not([data-actions-revealed]) .mention-reference-actions,
+  .mention-reference-retry:not(:focus-visible) {
+    @apply sr-only;
+  }
+}

@@ -5,8 +5,10 @@ import { AppOperationsContext } from '@/components/app/contexts/AppOperationsCon
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 
 import { CellPagePreview } from '../CellMentionPreviews';
+import { PageMentionPreview } from '../PageMentionPreview';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({}) }));
 jest.mock('@/components/_shared/view-icon/PageIcon', () => () => <span data-testid='page-icon' />);
 jest.mock('../style.css', () => ({}));
 
@@ -46,7 +48,9 @@ it('shows where a page is without the hidden view of a dashboard widget', async 
 
   render(
     <AppOutlineContext.Provider value={{ outline }}>
-      <CellPagePreview pageId='page' view={page} error={null} name='Notes' />
+      <PageMentionPreview view={page} parent={{ container: undefined, location: undefined, locationId: undefined }}>
+        <span><CellPagePreview pageId='page' view={page} error={null} name='Notes' /></span>
+      </PageMentionPreview>
     </AppOutlineContext.Provider>
   );
   fireEvent.focus(screen.getByText('Notes'));
