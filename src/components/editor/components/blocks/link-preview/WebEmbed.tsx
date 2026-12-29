@@ -10,8 +10,8 @@ import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
 import errorIcon from '@/assets/icons/google-drive/error.svg';
 import { notify } from '@/components/_shared/notify';
-import { useEditorContext } from '@/components/editor/EditorContext';
 import { LinkPreviewNode } from '@/components/editor/editor.type';
+import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { copyTextToClipboard } from '@/utils/copy';
@@ -127,17 +127,17 @@ export function WebEmbed({
               href={source}
               target='_blank'
               rel='noopener noreferrer'
-              className={`flex shrink-0 items-center gap-3 border-t border-border-primary px-5 ${pageCover ? 'embed-page-footer' : 'h-16'}`}
+              className={`embed-footer flex shrink-0 items-center border-t border-border-primary ${pageCover ? 'embed-page-footer' : 'h-16'}`}
             >
-              {pageCover ? (
-                <span className='flex h-10 w-10 shrink-0 items-center justify-center'>
+              <span className={pageCover ? 'embed-footer-icon h-10 w-10' : 'embed-footer-icon'}>
+                {pageCover ? (
                   <img src='/covers/embeds/appflowy.svg' alt='' className='h-8 w-8' />
-                </span>
-              ) : logo ? (
-                <img src={logo} alt='' className='h-8 w-8 object-contain' />
-              ) : (
-                <EarthIcon className='h-6 w-6 shrink-0 text-text-secondary' />
-              )}
+                ) : logo ? (
+                  <img src={logo} alt='' className='h-8 w-8 object-contain' />
+                ) : (
+                  <EarthIcon className='h-6 w-6 text-text-secondary' />
+                )}
+              </span>
               <div className='min-w-0'>
                 <LinkCardTitle title={title} />
                 {pageCover ? breadcrumb : <div className='bookmark-url'>{url}</div>}

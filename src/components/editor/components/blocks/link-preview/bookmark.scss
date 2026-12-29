@@ -146,6 +146,16 @@
   background-size: 100% 100%;
   background-repeat: no-repeat;
 }
+.embed-footer {
+  gap: 12px;
+  padding-inline: 20px;
+}
+.embed-footer-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
 .embed-page-footer {
   height: 66px;
   padding-bottom: 1px;
@@ -221,6 +231,23 @@
 }
 .bookmark-card-embed {
   flex-direction: column;
+  container-type: inline-size;
+}
+@container (max-width: 260px) {
+  .embed-footer {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+}
+@container (width < 120px) {
+  .embed-footer {
+    padding-inline: 4px;
+
+    // Reserve the remaining space for the title and breadcrumb.
+    .embed-footer-icon {
+      display: none;
+    }
+  }
 }
 // The white stroke sits outside the 6 px grip. Keep this local to Web Embed.
 .bookmark-card-embed .drive-resize {

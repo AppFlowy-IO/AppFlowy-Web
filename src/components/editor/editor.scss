@@ -293,9 +293,8 @@ td[data-block-type="simple_table_cell"] {
     height: auto;
   }
 
-  .bookmark-title,
-  .bookmark-description,
-  .bookmark-url {
+  // Only Bookmarks can grow with their text. Embed footers have a fixed height.
+  .bookmark-details :is(.bookmark-title, .bookmark-description, .bookmark-url) {
     overflow-wrap: anywhere;
     white-space: normal;
   }
@@ -303,10 +302,16 @@ td[data-block-type="simple_table_cell"] {
   .bookmark-card-embed .bookmark-thumbnail {
     max-height: 220px;
   }
+}
 
+// A narrow column needs the same stacked layout as a table cell.
+.block-element[data-block-type="table/cell"],
+td[data-block-type="simple_table_cell"],
+.block-element[data-block-type="simple_column"] {
   @container (max-width: 260px) {
-    .bookmark-card {
+    .bookmark-card:not(.bookmark-card-embed) {
       flex-direction: column;
+      height: auto;
     }
 
     .bookmark-card:not(.bookmark-card-embed) .bookmark-thumbnail {
@@ -314,6 +319,17 @@ td[data-block-type="simple_table_cell"] {
       flex: none;
       max-height: 160px;
       width: 100%;
+    }
+
+    .bookmark-card.bookmark-page:not(.bookmark-card-embed) .bookmark-thumbnail {
+      height: 104px;
+      aspect-ratio: auto;
+    }
+
+    // Crop the white edges of the exported banner even on a wide stacked card.
+    .bookmark-page-cover:has(.bookmark-default-cover) {
+      width: min(150px, 100% - 10px);
+      margin-inline: auto;
     }
 
     .bookmark-details {

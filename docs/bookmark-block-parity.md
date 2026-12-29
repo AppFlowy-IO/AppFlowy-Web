@@ -208,3 +208,14 @@ The Web hover command now survives a closed toolbar. Both clients check the sour
 | `page_link_card_test.dart` and `page_link_row_cover_test.dart` | `bookmark-embed-path.spec.ts` | Both cards use the row cover or default artwork. Flutter follows the primary title and tests cover updates arriving during the initial read. Web live row renames remain tracked in [AppFlowy-Premium #1922](https://github.com/AppFlowy-IO/AppFlowy-Premium/issues/1922). |
 
 Two isolated Web clients in a single signed-in account used separate device IDs and Cloud WebSockets. One converted an Embed to a page mention as the other typed in a separate paragraph. Both received the changes before refresh, and Undo and Redo preserved the concurrent edit. Both reopened the document and a third client with empty local document storage read the same mention and text. This test covered Web devices. Native verification used Flutter widgets and the serialized compatibility fixtures.
+
+## Cards in simple tables and columns
+
+| Flutter desktop | Web | Expected result |
+| --- | --- | --- |
+| `page_link_card_test.dart` converts paragraph links in the editor's table and column widgets. | `bookmark-table.spec.ts` checks a wrapped Bookmark and internal and external Embed footers. | Narrow Bookmarks put their artwork above the details. An Embed has room for one title line and one breadcrumb or address line. At widths under 120 px, the footer gives the icon's space to the text. |
+| An interrupted vertical drag restores the saved height. A completed drag grows the table row and the new height survives a column resize. An external Embed can show its retry action in a cell. | A pointer click on a narrow column's card opens its own menu. Convert to Mention, Undo, Redo and reload keep the adjacent column intact. | Changing a card or its display size leaves the neighboring content in place. |
+
+These tests use local fixtures and the production editor widgets. The layout changes use the existing link attributes. The saved-card fixtures separately check Web and Flutter readers and writers. The nested editor scenarios use controlled metadata and local storage.
+
+[Simple table in light mode](previews/link-cards/simple-table.png) · [Columns in dark mode](previews/link-cards/columns-dark.png)
