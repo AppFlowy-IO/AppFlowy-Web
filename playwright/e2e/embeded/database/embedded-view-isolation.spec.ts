@@ -8,15 +8,13 @@ import { test, expect } from '@playwright/test';
 import { v4 as uuidv4 } from 'uuid';
 import {
   AddPageSelectors,
-  EditorSelectors,
   ModalSelectors,
   PageSelectors,
-  SlashCommandSelectors,
 } from '../../../support/selectors';
 import { generateRandomEmail } from '../../../support/test-config';
 import { signInAndWaitForApp } from '../../../support/auth-flow-helpers';
 import { expandSpaceByName } from '../../../support/page-utils';
-import { getSlashMenuItemName } from '../../../support/i18n-constants';
+import { selectLinkedGridInEmptyDocument } from '../../../support/database-ui-helpers';
 
 test.describe('Embedded Database View Isolation', () => {
   const dbName = 'New Database';
@@ -69,16 +67,7 @@ test.describe('Embedded Database View Isolation', () => {
       await page.waitForTimeout(3000);
     }
 
-    // Wait for editor
-    await expect(EditorSelectors.firstEditor(page)).toBeVisible({ timeout: 15000 });
-
-    // Step 3: Insert linked database via slash menu
-    await EditorSelectors.firstEditor(page).click({ force: true });
-    await page.keyboard.type('/');
-    await page.waitForTimeout(500);
-
-    await expect(SlashCommandSelectors.slashPanel(page)).toBeVisible();
-    await SlashCommandSelectors.slashMenuItem(page, getSlashMenuItemName('linkedGrid')).first().click({ force: true });
+    await selectLinkedGridInEmptyDocument(page);
     await page.waitForTimeout(1000);
 
     // Select database from picker
@@ -146,7 +135,7 @@ test.describe('Embedded Database View Isolation', () => {
     // Select Board view type from dropdown
     const viewMenu = page.locator('[data-slot="dropdown-menu-content"]');
     await expect(viewMenu).toBeVisible({ timeout: 5000 });
-    await viewMenu.locator('[role="menuitem"]').filter({ hasText: 'Board' }).click({ force: true });
+    await viewMenu.locator('[role="menuitem"]').filter({ hasText: /^Board$/ }).click({ force: true });
     await page.waitForTimeout(3000);
 
     // Step 12: Verify second view was created (now 2 tabs in the embedded database)
@@ -187,7 +176,7 @@ test.describe('Embedded Database View Isolation', () => {
     // Select Board view type from dropdown
     const standaloneViewMenu = page.locator('[data-slot="dropdown-menu-content"]');
     await expect(standaloneViewMenu).toBeVisible({ timeout: 5000 });
-    await standaloneViewMenu.locator('[role="menuitem"]').filter({ hasText: 'Board' }).click({ force: true });
+    await standaloneViewMenu.locator('[role="menuitem"]').filter({ hasText: /^Board$/ }).click({ force: true });
     await page.waitForTimeout(3000);
 
     // Step 15: Verify tab count in standalone database (at least 2: original Grid + new Board)

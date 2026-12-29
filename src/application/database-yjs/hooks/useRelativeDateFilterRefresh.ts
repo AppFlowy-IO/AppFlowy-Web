@@ -1,13 +1,13 @@
 import dayjs from 'dayjs';
 import { useEffect } from 'react';
 
-import { YDatabaseFields, YDatabaseFilters } from '@/application/types';
+import { YDatabaseFields } from '@/application/types';
 
-import { isRelativeDateCondition } from '../fields/date/relativeDate';
-import { getEffectiveFiltersSnapshot } from '../filter';
+import { isRelativeDateFilter } from '../fields/date/relativeDate';
+import { type FilterList, getEffectiveFiltersSnapshot } from '../filter';
 
 export function useRelativeDateFilterRefresh(
-  filters: YDatabaseFilters | undefined,
+  filters: FilterList | undefined,
   fields: YDatabaseFields | undefined,
   refresh: () => void
 ) {
@@ -18,7 +18,8 @@ export function useRelativeDateFilterRefresh(
     const hasRelative = (nodes: ReturnType<typeof getEffectiveFiltersSnapshot>): boolean =>
       nodes.some(
         (node) =>
-          (node.condition !== undefined && isRelativeDateCondition(node.condition)) || hasRelative(node.children ?? [])
+          (node.condition !== undefined && isRelativeDateFilter(node.condition, node.content)) ||
+          hasRelative(node.children ?? [])
       );
     const schedule = () => {
       clearTimeout(timer);
@@ -44,10 +45,13 @@ export function useRelativeDateFilterRefresh(
 
     schedule();
     filters.observeDeep(schedule);
+    // A changed property can turn the rules of a group on or off.
+    fields.observeDeep(schedule);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(timer);
       filters.unobserveDeep(schedule);
+      fields.unobserveDeep(schedule);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [filters, fields, refresh]);

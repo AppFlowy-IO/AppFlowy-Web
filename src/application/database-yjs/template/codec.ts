@@ -121,6 +121,9 @@ function parseEmbeddedDatabase(value: unknown): TemplateEmbeddedDatabaseSnapshot
     name: asString(value.name),
     rawData,
     ...(typeof value.is_linked === 'boolean' ? { isLinked: value.is_linked } : {}),
+    ...(typeof value.permission_source_view_id === 'string'
+      ? { permissionSourceViewId: value.permission_source_view_id }
+      : {}),
   };
 }
 
@@ -137,8 +140,8 @@ export function parseDatabaseRowTemplate(value: unknown): DatabaseRowTemplate | 
   // is a valid substitute for doc_view_id.
   if (!templateId || !name || (!docViewId && !documentData)) return null;
 
-  const now = Date.now();
-  const createdAtMs = asSafeInteger(value.created_at_ms, now);
+  // Re-reading an unchanged legacy record must not look like another client's edit.
+  const createdAtMs = asSafeInteger(value.created_at_ms);
   const embeddedDatabases = Array.isArray(value.embedded_databases)
     ? value.embedded_databases
         .map(parseEmbeddedDatabase)
@@ -194,12 +197,14 @@ function serializeEmbeddedDatabase(
     name: snapshot.name,
     raw_data: snapshot.rawData,
     ...(snapshot.isLinked === undefined ? {} : { is_linked: snapshot.isLinked }),
+    ...(snapshot.permissionSourceViewId === undefined
+      ? {}
+      : { permission_source_view_id: snapshot.permissionSourceViewId }),
   };
 }
 
 export function serializeDatabaseRowTemplate(template: DatabaseRowTemplate): PersistedDatabaseRowTemplate {
-  const now = Date.now();
-  const createdAtMs = asSafeInteger(template.createdAtMs, now);
+  const createdAtMs = asSafeInteger(template.createdAtMs);
 
   return {
     template_id: template.templateId,

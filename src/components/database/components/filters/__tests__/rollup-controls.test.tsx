@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 
 import { CalculationType, FieldType, FilterType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { applyFilterUpdate, UpdateFilterParams } from '@/application/database-yjs/dispatch/filter-update';
+import { DateFilterCondition } from '@/application/database-yjs/fields/date/date.type';
 import { PersonFilter } from '@/application/database-yjs/fields/person/person.type';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
@@ -27,6 +28,7 @@ import {
   YjsEditorKey as E,
 } from '@/application/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { updateServerInfo, SERVER_INFO_LOADING } from '@/utils/server-info';
 
 import { FilterPanelRow } from '../advanced/FilterPanelRow';
 import PersonFilterMenu from '../filter-menu/PersonFilterMenu';
@@ -57,7 +59,7 @@ const mockNoop = jest.fn();
 jest.mock('@/application/database-yjs/context', () => ({
   ...jest.requireActual('@/application/database-yjs/context'),
   useDatabase: () => mockDatabase,
-  useReadOnly: () => mockReadOnly,
+  useConditionsReadOnly: () => mockReadOnly,
 }));
 jest.mock('@/application/database-yjs/selector', () => ({
   useFieldSelector: () => ({ field: mockField }),
@@ -72,6 +74,7 @@ jest.mock('@/application/database-yjs/dispatch', () => ({
 }));
 jest.mock('@/application/database-yjs/dispatch/sort-filter', () => ({
   ...jest.requireActual('@/application/database-yjs/dispatch/sort-filter'),
+  useUpdateFilter: () => mockUpdate,
   useUpdateAdvancedFilter: () => mockUpdate,
 }));
 jest.mock('@/components/database/components/property/rollup/useRollupData', () => ({
@@ -227,7 +230,40 @@ beforeEach(() => {
   mockUpdate.mockClear();
   mockRelationData.mockClear();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  updateServerInfo('https://test.appflowy.cloud', SERVER_INFO_LOADING);
+});
+
+test.each([false, true])('preserves received relative rollup filters until rollout is authorized (advanced=%s)', (advanced) => {
+  const node = setup(FieldType.DateTime);
+
+  node.set(K.condition, DateFilterCondition.DateStartsBefore);
+  node.set(K.content, '{"relative_date":"Today"}');
+  const saved = node.toJSON();
+
+  render(<Harness advanced={advanced} />);
+  const controls = [
+    'rollup-filter-mode',
+    'rollup-filter-date-endpoint',
+    'filter-condition-selector',
+    'advanced-filter-date-input',
+  ];
+
+  controls.forEach((id) => expect(screen.getByTestId(id).hasAttribute('disabled')).toBe(true));
+  expect(screen.getByTestId('advanced-filter-date-input').textContent).toBe('relativeDates.today');
+  expect(node.toJSON()).toEqual(saved);
+  act(() =>
+    updateServerInfo('https://test.appflowy.cloud', {
+      status: 'available',
+      info: { enable_page_history: false, enable_relative_date_comparisons: true },
+    })
+  );
+  controls.forEach((id) => expect(screen.getByTestId(id).hasAttribute('disabled')).toBe(false));
+  fireEvent.click(screen.getByTestId('advanced-filter-date-input'));
+  fireEvent.click(screen.getByTestId('date-filter-relative-tomorrow'));
+  expect(node.get(K.content)).toBe('{"relative_date":"Tomorrow"}');
+});
 
 test.each<[boolean, FieldType]>([
   [false, FieldType.RichText],
@@ -251,6 +287,34 @@ test.each<[boolean, FieldType]>([
   render(<Harness advanced={advanced} />);
   expect(screen.getByTestId(inputId).value).toBe(draft);
   expect(screen.getByTestId('rollup-filter-mode').textContent).toBe('Every');
+});
+
+test.each([false, true])('a number filter stores the plain number of an amount (advanced=%s)', (advanced) => {
+  setup(FieldType.Number);
+  const mounted = render(<Harness advanced={advanced} />);
+  const input = screen.getByTestId('advanced-filter-number-input');
+
+  fireEvent.change(input, { target: { value: '$2,500.00 ' } });
+  expect(input.value).toBe('$2,500.00 ');
+  mounted.unmount();
+  expect(mockFilters.get(0).get(K.content)).toBe('2500');
+});
+
+// Percentages are stored as fractions. Only the share that a rollup counts goes to 100.
+test.each<[boolean, CalculationType, string]>([
+  [false, CalculationType.Average, '0.5'],
+  [true, CalculationType.Average, '0.5'],
+  [false, CalculationType.PercentChecked, '50'],
+  [true, CalculationType.PercentChecked, '50'],
+])('a rollup filter saves the number of 50%% (advanced=%s, calculation=%s)', (advanced, calculation, saved) => {
+  const node = setup(FieldType.Number, RollupDisplayMode.Calculated, calculation);
+
+  render(<Harness advanced={advanced} />);
+  const input = screen.getByRole('textbox');
+
+  ['5', '50', '50%'].forEach((value) => fireEvent.change(input, { target: { value } }));
+  fireEvent.blur(input);
+  expect(node.get(K.content)).toBe(saved);
 });
 
 test('compact editor inlines the mode, endpoint and condition in its header above the value', async () => {

@@ -1,11 +1,13 @@
-import { BaseRange, Descendant, Editor, Operation, Transforms } from 'slate';
-import Y, { Transaction, YEvent } from 'yjs';
+import { Descendant, Editor, Element, Operation, Range, Text, Transforms } from 'slate';
+import type { Doc, Transaction, YEvent } from 'yjs';
 
+import type { FirstBodyOwner } from '@/application/row-document/first-body-owner';
 import { translateYEvents } from '@/application/slate-yjs/utils/applyToSlate';
 import { applyToYjs } from '@/application/slate-yjs/utils/applyToYjs';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
-import { findNearestValidSelection, isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
-import { CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { promoteLegacyText } from '@/application/slate-yjs/utils/promoteLegacyText';
+import { ensureValidSelection, isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
+import { BlockData, CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 type LocalChange = {
   op: Operation;
@@ -14,9 +16,11 @@ type LocalChange = {
 
 export interface YjsEditor extends Editor {
   readOnly: boolean;
+  firstBody?: FirstBodyOwner;
   isYjsEditor: (value: unknown) => value is YjsEditor;
   connect: () => void;
   disconnect: () => void;
+  activateFirstBody: (doc: Doc) => void;
   sharedRoot: YSharedRoot;
   applyRemoteEvents: (events: Array<YEvent>, transaction: Transaction) => void;
   flushLocalChanges: (origin?: unknown) => void;
@@ -71,11 +75,38 @@ export const YjsEditor = {
   },
 };
 
+// Legacy blocks render data.delta with the block ID as their temporary textId.
+// Opening or selecting a block must stay read-only.
+function prepareLegacyTextEdit(editor: YjsEditor, op: Operation) {
+  if (editor.readOnly) return;
+  if (op.type === 'insert_node' || op.type === 'remove_node') {
+    if (!Text.isText(op.node) || !op.node.text) return;
+  } else if (op.type === 'split_node') {
+    // A partial mark splits its leaf before set_node. Capture the original
+    // selection while both endpoints still map to the unsplit shared text.
+    if (!Text.isText(Editor.node(editor, op.path)[0])) return;
+  } else if (op.type !== 'insert_text' && op.type !== 'remove_text' && op.type !== 'set_node') {
+    return;
+  }
+
+  if (op.path.length < 3) return;
+  const blockPath = op.path.slice(0, -2);
+  const [block] = Editor.node(editor, blockPath);
+
+  if (!Element.isElement(block) || !block.blockId || !Array.isArray((block.data as BlockData)?.delta)) return;
+  const row = block.children[op.path[op.path.length - 2]];
+
+  if (!Element.isElement(row) || row.textId !== block.blockId) return;
+  editor.flushLocalChanges();
+  promoteLegacyText(editor.sharedRoot, block.blockId, block.data as BlockData);
+}
+
 export function withYjs<T extends Editor>(
   editor: T,
-  doc: Y.Doc,
+  initialDoc: Doc,
   opts?: {
     id?: string;
+    firstBody?: FirstBodyOwner;
     readOnly: boolean;
     localOrigin: CollabOrigin;
     readSummary?: boolean;
@@ -84,6 +115,7 @@ export function withYjs<T extends Editor>(
     onSelectionChange?: (editor: YjsEditor) => void;
   }
 ): T & YjsEditor {
+  let doc = initialDoc;
   const {
     uploadFile,
     localOrigin = CollabOrigin.Local,
@@ -95,6 +127,8 @@ export function withYjs<T extends Editor>(
   const e = editor as T & YjsEditor;
   const { apply, onChange, select } = e;
 
+  e.firstBody = opts?.firstBody;
+  e.firstBody?.attachEditor(e);
   e.interceptLocalChange = false;
   e.readOnly = readOnly;
   e.uploadFile = uploadFile;
@@ -135,7 +169,9 @@ export function withYjs<T extends Editor>(
   };
 
   const applyIntercept = (op: Operation) => {
+    if (op.type !== 'set_selection' && !e.interceptLocalChange && e.firstBody && !e.firstBody.allowSlateMutation()) return;
     if (YjsEditor.connected(e) && !e.interceptLocalChange) {
+      prepareLegacyTextEdit(e, op);
       YjsEditor.storeLocalChange(e, op);
     }
 
@@ -146,53 +182,27 @@ export function withYjs<T extends Editor>(
     console.time('applyRemoteEvents');
     // Flush local changes to ensure all local changes are applied before processing remote events
     YjsEditor.flushLocalChanges(e);
-    // Replace the apply function to avoid storing remote changes as local changes
+
+    // Snapshot updates can insert text before a still-valid offset. Follow the
+    // same content through Slate operations, keeping a caret before a peer's
+    // insertion at the exact same point.
+    const selection = transaction.origin === null && e.selection
+      ? Editor.rangeRef(e, e.selection, { affinity: Range.isCollapsed(e.selection) ? 'backward' : 'inward' })
+      : null;
+
     e.interceptLocalChange = true;
-
-    const myCurrentSelection = editor.selection;
-
-    let newSelection: BaseRange | null = null;
-
-    if (transaction.origin === null) {
-      translateYEvents(e, events);
-      newSelection = myCurrentSelection;
-    } else {
-      translateYEvents(e, events);
-    }
-
-    // Restore the cached cursor. The cached selection's paths may still be
-    // reachable in the new tree while its offsets overshoot the new text
-    // length (e.g. a peer shortened the text under the cursor). Applying it
-    // unchanged would leave editor.selection at offset > text length, which
-    // crashes slate-react's render-time selection sync (`toDOMPoint`). Clamp
-    // via `findNearestValidSelection`, falling back to deselect if no point
-    // can be recovered.
     try {
-      if (newSelection) {
-        if (isValidSelection(editor, newSelection)) {
-          Transforms.select(editor, newSelection);
-        } else {
-          const clamped = findNearestValidSelection(editor, newSelection);
+      translateYEvents(e, events);
+      if (selection?.current) {
+        Transforms.select(e, selection.current);
+      }
 
-          if (clamped) {
-            Transforms.select(editor, clamped);
-          } else {
-            editor.deselect();
-          }
-        }
-      }
-    } catch (error) {
-      console.error(error);
-      try {
-        editor.deselect();
-      } catch {
-        // Selection may already be null.
-      }
+      ensureValidSelection(e);
+    } finally {
+      selection?.unref();
+      e.interceptLocalChange = false;
+      console.timeEnd('applyRemoteEvents');
     }
-
-    // Restore the apply function to store local changes after applying remote changes
-    e.interceptLocalChange = false;
-    console.timeEnd('applyRemoteEvents');
   };
 
   const handleYEvents = (events: Array<YEvent>, transaction: Transaction) => {
@@ -248,6 +258,24 @@ export function withYjs<T extends Editor>(
     connectSet.delete(e);
   };
 
+  e.activateFirstBody = (canonical) => {
+    if (!e.firstBody) throw new Error('This editor does not own a detached row-page body.');
+    const connected = YjsEditor.connected(e);
+
+    doc.off('reset', handleDocReset);
+    if (connected) e.sharedRoot.unobserveDeep(handleYEvents);
+    doc = canonical;
+    e.sharedRoot = canonical.getMap(YjsEditorKey.data_section) as YSharedRoot;
+    e.firstBody = undefined;
+    doc.on('reset', handleDocReset);
+    if (connected) e.sharedRoot.observeDeep(handleYEvents);
+    const content = yDocToSlateContent(canonical);
+
+    // Keeping the same Slate nodes preserves DOM identity, focus and caret for
+    // the common first-writer case. Current peer blocks may require a refresh.
+    if (content && JSON.stringify(content.children) !== JSON.stringify(e.children)) initializeDocumentContent();
+  };
+
   e.storeLocalChange = (op) => {
     const changes = localChanges.get(e) ?? [];
 
@@ -257,6 +285,9 @@ export function withYjs<T extends Editor>(
   e.flushLocalChanges = (origin = localOrigin) => {
     const changes = YjsEditor.localChanges(e);
 
+    // Check before removing the queue: the sealing owner permits its final
+    // authorized flush and refuses all later imperative writes.
+    if (changes.some(({ op }) => op.type !== 'set_selection')) e.firstBody?.assertMutable();
     localChanges.delete(e);
     // parse changes and apply to ydoc
     doc.transact(() => {

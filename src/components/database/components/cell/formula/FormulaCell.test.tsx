@@ -1,8 +1,13 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import dayjs from 'dayjs';
+import { createInstance } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
 
+import ja from '@/@types/translations/ja-JP.json';
+import zh from '@/@types/translations/zh-CN.json';
 import { FormulaCell as FormulaCellType } from '@/application/database-yjs/cell.type';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { unknownRelatedProperty } from '@/application/database-yjs/fields/formula/errors';
 import { date, list } from '@/application/database-yjs/fields/formula/values';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { DateFormat, TimeFormat, User } from '@/application/types';
@@ -111,6 +116,45 @@ describe('FormulaCell', () => {
     );
 
     expect(screen.getByTestId('formula-cell-error-r1-f1').textContent).toContain('Error');
+  });
+
+  it('translates nested errors only when the tooltip opens and follows language changes', async () => {
+    const language = createInstance();
+
+    await language.init({
+      lng: 'zh-CN',
+      fallbackLng: false,
+      resources: { 'zh-CN': { translation: zh }, 'ja-JP': { translation: ja } },
+    });
+    const translate = jest.spyOn(language, 't');
+    const cell = createCell({
+      error: 'Invalid formula',
+      issue: {
+        key: 'grid.formula.dependency.invalidFormula',
+        message: 'Invalid formula',
+        args: { name: 'Hours' },
+        cause: unknownRelatedProperty('A&B', { offset: 31, line: 1, column: 32 }).issue,
+      },
+    });
+
+    render(
+      <I18nextProvider i18n={language}>
+        <FormulaCell cell={cell} rowId='r1' fieldId='f1' wrap={false} />
+      </I18nextProvider>
+    );
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(translate.mock.calls.map(([key]) => key)).not.toContain('grid.formula.related.unknownProperty');
+
+    fireEvent.focus(screen.getByTestId('formula-cell-error-r1-f1'));
+    const tooltip = await screen.findByRole('tooltip');
+
+    expect(tooltip.textContent).toContain('属性“Hours”的公式无效');
+    expect(tooltip.textContent).toContain('找不到属性“A&B” [1,32]');
+    await act(async () => {
+      await language.changeLanguage('ja-JP');
+    });
+    expect(tooltip.textContent).toContain('「Hours」の数式が無効');
+    expect(tooltip.textContent).toContain('「A&B」が見つかりません [1,32]');
   });
 
   it('explains missing references and provides an edit action without triggering the containing row', async () => {
@@ -230,6 +274,40 @@ describe('FormulaCell', () => {
     );
 
     expect(screen.getByTestId('formula-cell-r1-f1').textContent).toBe('$42');
+  });
+
+  it('preserves inline styles around a date formatted for the viewer', () => {
+    const start = dayjs('2024-03-10T09:30:00').valueOf();
+    const cell = createCell({
+      resultType: { list: 'any' },
+      rawNumeric: undefined,
+      data: 'Due, 03/10/2024',
+      value: list([
+        { type: 'text', value: 'Due', runs: [{ text: 'Due', styles: ['b', 'u', 's', 'c'] }] },
+        date({ start, includeTime: false }),
+      ]),
+    });
+
+    render(
+      <AFConfigContext.Provider
+        value={{
+          isAuthenticated: true,
+          currentUser: { metadata: { [MetadataKey.DateFormat]: DateFormat.ISO } } as unknown as User,
+          updateCurrentUser: async () => undefined,
+          openLoginModal: () => undefined,
+        }}
+      >
+        <FormulaCell cell={cell} rowId={'r1'} fieldId={'f1'} wrap={false} />
+      </AFConfigContext.Provider>
+    );
+
+    expect(screen.getByTestId('formula-cell-r1-f1').textContent).toBe('Due, 2024-03-10');
+    const label = screen.getByText('Due');
+
+    expect(label.style.fontWeight).toBe('bold');
+    expect(label.style.textDecorationLine).toBe('underline line-through');
+    expect(label.className).toContain('font-mono');
+    expect(screen.getByText(', 2024-03-10').style.fontWeight).toBe('');
   });
 
   it('mounts the (lazy) editor popover for its row while editing, never the dialog', async () => {

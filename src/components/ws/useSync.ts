@@ -158,8 +158,9 @@ export const useSync = (
   historyOptions?: { enabled?: boolean; capabilityLoaded?: boolean }
 ): SyncContextType => {
   const { sendMessage, lastMessage, readyState } = ws;
-  const { postMessage, lastBroadcastMessage, subscribeCollabMessages } = bc;
+  const { postMessage, lastBroadcastMessage, subscribeCollabMessages, subscribeServerManifests } = bc;
   const currentUser = useCurrentUserOptional();
+  const userId = currentUser?.uuid;
 
   // Extract specific values to use as primitive dependencies.
   // This prevents effect re-runs when unrelated fields of the parent object change.
@@ -172,12 +173,23 @@ export const useSync = (
   // Passed to every sub-hook so they share the same Maps/Sets without prop-drilling
   // 13 individual refs.
   const refs = useSyncRefs();
+  const retryScopeRef = useRef({ workspaceId, userId, readyState });
+
+  useLayoutEffect(() => {
+    retryScopeRef.current = { workspaceId, userId, readyState };
+  }, [workspaceId, userId, readyState]);
+  const canRetry = useCallback(() => {
+    const scope = retryScopeRef.current;
+
+    return scope.workspaceId === workspaceId && scope.userId === userId &&
+      scope.readyState === WS_READY_STATE_OPEN;
+  }, [workspaceId, userId]);
 
   refs.latestUserRef.current = currentUser;
-  const beforeDatabaseSendRef = useRef<(id: string, type: Types, marker?: string, rootVersionChanged?: boolean) => Promise<boolean>>(async () => false);
+  const beforeDatabaseSendRef = useRef<(id: string, type: Types, marker?: string, rootVersionHint?: string) => Promise<boolean>>(async () => false);
   const prepareDatabaseContextRef = useRef<(context: import('./sync/types').RegisterSyncContext) => void>(() => undefined);
-  const beforeDatabaseSend = useCallback((id: string, type: Types, marker?: string, rootVersionChanged?: boolean) =>
-    beforeDatabaseSendRef.current(id, type, marker, rootVersionChanged), []);
+  const beforeDatabaseSend = useCallback((id: string, type: Types, marker?: string, rootVersionHint?: string) =>
+    beforeDatabaseSendRef.current(id, type, marker, rootVersionHint), []);
   const prepareDatabaseContext = useCallback((context: import('./sync/types').RegisterSyncContext) =>
     prepareDatabaseContextRef.current(context), []);
 
@@ -217,7 +229,7 @@ export const useSync = (
   // syncAllToServer: full HTTP batch sync (used before operations like "Duplicate").
   // notifyLocalEdit: debounced HTTP full-sync fallback while WebSocket is reconnecting.
   // notifyManifestSync: clears HTTP fallback markers after a WS manifest/state-vector exchange.
-  const { flushAllSync, syncAllToServer, notifyLocalEdit, notifyManifestSync } = useBatchSync(refs, {
+  const { flushAllSync, syncAllToServer, notifyLocalEdit, notifyManifestSync, needsContextForHttpSync } = useBatchSync(refs, {
     workspaceId,
     wsReadyState: readyState,
     beforeSend: beforeDatabaseSend,
@@ -235,7 +247,9 @@ export const useSync = (
     notifyLocalEdit,
     notifyManifestSync,
     historyOptions ? beforeDatabaseSend : undefined,
-    prepareDatabaseContext
+    prepareDatabaseContext,
+    canRetry,
+    needsContextForHttpSync
   );
   const databaseRestore = useDatabaseHistoryRestoreSync({
     refs, workspaceId, eventEmitter, userId: currentUser?.uuid,
@@ -245,7 +259,7 @@ export const useSync = (
 
   beforeDatabaseSendRef.current = databaseRestore.ensureDatabaseRestoreCurrent;
   prepareDatabaseContextRef.current = databaseRestore.prepareDatabaseContext;
-  const { reloadDatabaseAfterRestore, handleRestoreNotification } = databaseRestore;
+  const { reloadDatabaseAfterRestore, handleRestoreNotification, prepareReconnect } = databaseRestore;
 
   useEffect(() => {
     if (historyOptions?.capabilityLoaded !== true) return;
@@ -286,8 +300,9 @@ export const useSync = (
       return;
     }
 
+    prepareReconnect();
     refs.registeredContexts.current.forEach((context) => bindSyncContext(context));
-  }, [readyState, refs]);
+  }, [readyState, refs, prepareReconnect]);
 
   const rebindSyncContext = useCallback(
     (objectId: string) => {
@@ -318,7 +333,8 @@ export const useSync = (
     registerSyncContext,
     scheduleDeferredCleanup,
     historyOptions ? beforeDatabaseSend : undefined,
-    subscribeCollabMessages
+    subscribeCollabMessages,
+    subscribeServerManifests
   );
 
   const applyHttpFullSyncResult = useCallback(

@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { FieldType, Filter, useFieldSelector, useReadOnly } from '@/application/database-yjs';
+import { FieldType, Filter, useFieldSelector, useConditionsReadOnly } from '@/application/database-yjs';
 import { FilterType } from '@/application/database-yjs/database.type';
 import { predicateFieldTypeForResult } from '@/application/database-yjs/formula/filter';
 import { useFormulaResultType } from '@/application/database-yjs/selector';
@@ -42,7 +42,7 @@ const selectBoxClass =
 
 export function FilterPanelRow({ filter, isFirst, onOperatorChange }: FilterPanelRowProps) {
   const { t } = useTranslation();
-  const readOnly = useReadOnly();
+  const readOnly = useConditionsReadOnly();
   const removeFilter = useRemoveAdvancedFilterAndRebuild();
   const updateFilterValue = useUpdateAdvancedFilter();
   const updateFilterAndRebuild = useUpdateAdvancedFilterAndRebuild();
@@ -54,9 +54,9 @@ export function FilterPanelRow({ filter, isFirst, onOperatorChange }: FilterPane
   // place, so a [field]-keyed memo would go stale after in-place field edits.
   const actualType: FieldType | null = field ? (Number(field.get(YjsDatabaseKey.type)) as FieldType) : null;
   const formulaResultType = useFormulaResultType(filter.fieldId);
-  // A formula uses the conditions and value input of its result type.
-  const fieldType: FieldType | null =
-    actualType === FieldType.Formula ? predicateFieldTypeForResult(formulaResultType) : actualType;
+  const resultType = predicateFieldTypeForResult(formulaResultType);
+  const fieldType = actualType === FieldType.Formula ? filter.rollupTargetFieldType ?? resultType : actualType;
+  const paused = actualType === FieldType.Formula && fieldType !== resultType;
 
   const handleRemove = useCallback(() => {
     removeFilter(filter.id);
@@ -141,6 +141,9 @@ export function FilterPanelRow({ filter, isFirst, onOperatorChange }: FilterPane
         <RollupFilterControls filter={filter} />
       ) : (
         <>
+          {paused && (
+            <span className='text-sm text-text-secondary'>{t('grid.formula.filterPaused', { defaultValue: 'Paused' })}</span>
+          )}
           <ConditionSelector
             filter={filter}
             fieldType={fieldType}

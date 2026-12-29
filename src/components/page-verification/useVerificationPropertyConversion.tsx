@@ -6,9 +6,10 @@ import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
 import { useDatabaseVerification } from '@/application/page-verification/database';
 import { assertFieldMutation, getVerificationPropertyId } from '@/application/page-verification/native';
 import { YjsDatabaseKey } from '@/application/types';
-import UpgradePlan from '@/components/billing/UpgradePlan';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+
+import { VerificationUpgrade } from './VerificationUpgrade';
 
 export function useVerificationPropertyConversion(fieldId: string, onConverted: () => void) {
   const { t } = useTranslation();
@@ -113,7 +114,7 @@ export function useVerificationPropertyConversion(fieldId: string, onConverted: 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {upgradeOpen && <UpgradePlan open onClose={() => setUpgradeOpen(false)} onOpen={() => setUpgradeOpen(true)} />}
+      {upgradeOpen && <VerificationUpgrade onDone={() => setUpgradeOpen(false)} />}
     </>
   );
 

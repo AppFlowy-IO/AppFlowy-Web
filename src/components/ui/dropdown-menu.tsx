@@ -5,6 +5,8 @@ import { forwardRef } from 'react';
 
 import { ReactComponent as ChevronRightIcon } from '@/assets/icons/alt_arrow_right.svg';
 import { ReactComponent as CheckIcon } from '@/assets/icons/tick.svg';
+import { markPopupEntrance } from '@/components/ui/popup-motion';
+import { useMergedRef } from '@/components/ui/use-merged-ref';
 import { cn } from '@/lib/utils';
 
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
@@ -30,6 +32,7 @@ function DropdownMenuContent({ className, sideOffset = 4, container, forceMount,
   return (
     <DropdownMenuPrimitive.Portal container={container} forceMount={forceMount}>
       <DropdownMenuPrimitive.Content
+        ref={markPopupEntrance}
         data-slot='dropdown-menu-content'
         sideOffset={sideOffset}
         avoidCollisions
@@ -39,21 +42,9 @@ function DropdownMenuContent({ className, sideOffset = 4, container, forceMount,
           'z-50 min-w-[240px] rounded-400 p-2 shadow-menu',
 
           // Size constraints and overflow behavior
-          'max-h-(--radix-dropdown-menu-content-available-height)',
-          'origin-(--radix-dropdown-menu-content-transform-origin)',
+          'max-h-[var(--radix-dropdown-menu-content-available-height)]',
           'overflow-y-auto overflow-x-hidden',
-
-          // Enter animation only — no exit animation to avoid blocking
-          // react-remove-scroll unmount (modal menus use RemoveScroll)
-          'data-[state=open]:animate-in',
-          'data-[state=open]:fade-in-0',
-          'data-[state=open]:zoom-in-95',
-
-          // Position-based animations
-          'data-[side=bottom]:slide-in-from-top-2',
-          'data-[side=left]:slide-in-from-right-2',
-          'data-[side=right]:slide-in-from-left-2',
-          'data-[side=top]:slide-in-from-bottom-2',
+          'af-popup origin-[var(--radix-dropdown-menu-content-transform-origin)]',
 
           className
         )}
@@ -235,27 +226,18 @@ function DropdownMenuSubTrigger({
 
 const DropdownMenuSubContent = forwardRef<HTMLDivElement, React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>>(
   ({ className, ...props }, ref) => {
+    const motionRef = useMergedRef<HTMLDivElement, HTMLElement>(ref, markPopupEntrance);
+
     return (
       <DropdownMenuPrimitive.SubContent
-        ref={ref}
+        ref={motionRef}
         data-slot='dropdown-menu-sub-content'
         className={cn(
           // Base colors and appearance
           'bg-surface-primary text-text-primary',
           'z-50 min-w-[240px] rounded-400 p-2 shadow-menu',
-          'origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden',
-
-          // Enter animation only — no exit animation to avoid blocking
-          // react-remove-scroll unmount (modal menus use RemoveScroll)
-          'data-[state=open]:animate-in',
-          'data-[state=open]:fade-in-0',
-          'data-[state=open]:zoom-in-95',
-
-          // Position-based animations
-          'data-[side=bottom]:slide-in-from-top-2',
-          'data-[side=left]:slide-in-from-right-2',
-          'data-[side=right]:ml-2 data-[side=right]:slide-in-from-left-2',
-          'data-[side=top]:slide-in-from-bottom-2',
+          'overflow-hidden data-[side=right]:ml-2',
+          'af-popup origin-[var(--radix-dropdown-menu-content-transform-origin)]',
 
           className
         )}

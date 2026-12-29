@@ -2,7 +2,9 @@ import { ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 import { Text } from 'slate';
 
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
 import { LeafContext } from '@/components/editor/components/leaf/leaf.hooks';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
 
@@ -11,7 +13,9 @@ import { setCachedPageName } from './page-name-cache';
 /**
  * Gives a Text cell's Slate editor the editor context the document's leaf
  * renderers, mention panel and toolbar buttons read, built from the database
- * context the cell lives in (app or publish mode alike).
+ * context the cell lives in (app or publish mode alike). An editable cell's
+ * @ picker also gets the database's rows, which it matches by title
+ * (MEN-WEB-15).
  */
 export function RichTextCellContext({
   rowId,
@@ -24,7 +28,13 @@ export function RichTextCellContext({
 }) {
   const context = useDatabaseContextOptional();
   const getMentionUser = useContext(AppOutlineContext)?.getMentionUser;
-  const viewId = context?.activeViewId ?? context?.databasePageId ?? '';
+  const lastingViewId = useLastingViewId();
+  const currentViewId = context?.activeViewId ?? context?.databasePageId ?? '';
+  // The mentions, notifications and pages that an editable cell creates outlive a widget.
+  const viewId = useMemo(
+    () => (readOnly ? currentViewId : lastingViewId(currentViewId)),
+    [currentViewId, lastingViewId, readOnly]
+  );
   const workspaceId = context?.workspaceId ?? '';
   const onPageMentionNameResolved = useCallback(
     (pageId: string, name: string | undefined) => setCachedPageName(workspaceId, pageId, name),
@@ -40,6 +50,7 @@ export function RichTextCellContext({
     }),
     [context?.mentionContext, rowId, viewId]
   );
+  const mentionLocalRows = useDatabaseMentionLocalRows(context, mentionContext.database_view_id, !readOnly);
 
   const [linkOpen, setLinkOpen] = useState<Text | undefined>(undefined);
   const openLinkPopover = useCallback((text: Text) => setLinkOpen(text), []);
@@ -63,6 +74,7 @@ export function RichTextCellContext({
       addPage={context?.addPage}
       searchMentions={context?.searchMentions}
       mentionContext={mentionContext}
+      mentionLocalRows={mentionLocalRows}
       enableReminderMentions={false}
       getMentionUser={getMentionUser}
       getSubscriptions={context?.getSubscriptions}

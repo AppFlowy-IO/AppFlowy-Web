@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { FieldType, useReadOnly, useSortsSelector } from '@/application/database-yjs';
+import { FieldType, useConditionsReadOnly, useSortsSelector } from '@/application/database-yjs';
 import { useAddSort } from '@/application/database-yjs/dispatch';
 import { ReactComponent as SortIcon } from '@/assets/icons/sort.svg';
 import PropertiesMenu from '@/components/database/components/conditions/PropertiesMenu';
@@ -12,36 +12,36 @@ import { useRollupSortableIds } from '../sorts/utils';
 
 import { useConditionsContext } from './context';
 
-function SortsButton({
-  compact = false,
-  toggleExpanded,
-  expanded,
-}: {
-  compact?: boolean;
-  toggleExpanded?: () => void;
-  expanded?: boolean;
-}) {
+/**
+ * The toolbar's Sort button. It reveals the conditions bar (the state of the
+ * conditions context), or opens the property picker when there is no sort
+ * yet. A dashboard widget has its own tool (`WidgetSortTool`).
+ */
+function SortsButton({ compact = false }: { compact?: boolean }) {
   const sorts = useSortsSelector();
-  const sortCount = sorts.length;
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const readOnly = useReadOnly();
+  const readOnly = useConditionsReadOnly();
   const addSort = useAddSort();
   const conditionsContext = useConditionsContext();
+  const expanded = conditionsContext?.expanded;
+  const toggleExpanded = conditionsContext?.toggleExpanded;
   const setExpanded = conditionsContext?.setExpanded;
-  const prevSortsLengthRef = useRef(sortCount);
+  const setSortMenuOpen = conditionsContext?.setSortMenuOpen;
+  const prevSortsLengthRef = useRef(sorts.length);
+  const active = sorts.length > 0;
 
-  // Auto-expand conditions panel when first sort is added (e.g. synced from desktop)
+  // Auto-expand conditions panel when first sort is added (e.g. synced from desktop).
   useEffect(() => {
     const prevLength = prevSortsLengthRef.current;
-    const currentLength = sortCount;
+    const currentLength = sorts.length;
 
     if (prevLength === 0 && currentLength > 0) {
       setExpanded?.(true);
     }
 
     prevSortsLengthRef.current = currentLength;
-  }, [sortCount, setExpanded]);
+  }, [sorts.length, setExpanded]);
 
   const rollupSortableIds = useRollupSortableIds();
   const propertyFilter = useCallback(
@@ -65,7 +65,7 @@ function SortsButton({
         }
 
         // Desktop parity: adding a sort from the toolbar opens the sort editor.
-        conditionsContext?.setSortMenuOpen?.(true);
+        setSortMenuOpen?.(true);
       }}
       excludedTypes={excludedTypes}
       propertyFilter={propertyFilter}
@@ -79,17 +79,16 @@ function SortsButton({
               variant={'ghost'}
               size={compact ? 'icon-sm' : 'icon'}
               data-testid={'database-actions-sort'}
-              className={'relative'}
               onClick={(e) => {
                 e.stopPropagation();
-                if (readOnly || sortCount > 0) {
+                if (readOnly || sorts.length > 0) {
                   toggleExpanded?.();
                 } else {
                   setOpen(true);
                 }
               }}
               style={{
-                color: sortCount > 0 ? 'var(--icon-info-thick)' : undefined,
+                color: active ? 'var(--icon-info-thick)' : undefined,
               }}
               type='button'
             >

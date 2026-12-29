@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import SpaceItem from '@/components/chat/components/view/space-item';
-import { hasDatabaseViewChild, searchDatabaseViews } from '@/components/chat/lib/views';
+import { filterDatabaseViews, searchViewTree } from '@/components/chat/lib/views';
 import { useViewLoader } from '@/components/chat/provider/view-loader-provider';
 import { View } from '@/components/chat/types';
 
@@ -23,16 +23,6 @@ export function SpaceList({
 
   const [folder, setFolder] = useState<View | null>(null);
 
-  const filterDatabaseViews = useCallback((views: View[]): View[] => {
-    return views
-      .filter((view) => hasDatabaseViewChild(view))
-      .map((view) => ({
-        ...view,
-        children:
-          view.children.length > 0 ? filterDatabaseViews(view.children) : [],
-      }));
-  }, []);
-
   useEffect(() => {
     void (async () => {
       const data = await fetchViews((v) => v);
@@ -40,7 +30,7 @@ export function SpaceList({
       if (!data) return;
       setFolder(data);
     })();
-  }, [fetchViews, filterDatabaseViews]);
+  }, [fetchViews]);
 
   const filteredSpaces = useMemo(() => {
     if (!folder || !folder.children) return [];
@@ -48,8 +38,8 @@ export function SpaceList({
     const spaces = folder.children.filter((view) => view.extra?.is_space);
     const filteredViews = filterDatabaseViews(spaces);
 
-    return searchDatabaseViews(filteredViews, searchValue);
-  }, [filterDatabaseViews, folder, searchValue]);
+    return searchViewTree(filteredViews, searchValue);
+  }, [folder, searchValue]);
 
   if (viewsLoading) {
     return (

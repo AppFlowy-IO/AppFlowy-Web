@@ -7,6 +7,7 @@ import {
   DatabaseContextState,
   FieldType,
   useCalendarEventsSelector,
+  useCellSelector,
   useFieldCellsSelector,
   useRowPrimaryContentSelector,
 } from '@/application/database-yjs';
@@ -92,7 +93,7 @@ function createFixture() {
   return { field, rowDoc, wrapper };
 }
 
-function createCalendarFixture() {
+function createCalendarFixture({ rowDocLoaded = true, date = '2025-01-02', storedType = FieldType.RichText } = {}) {
   const calendarFieldId = 'calendar-field-id';
   const primaryFieldId = 'primary-field-id';
   const databaseDoc = new Y.Doc({ guid: databaseId }) as YDoc;
@@ -140,7 +141,7 @@ function createCalendarFixture() {
   sharedRoot.set(YjsEditorKey.database, database);
 
   const rowDoc = createRowDoc(rowId, databaseId, {
-    [calendarFieldId]: { fieldType: FieldType.RichText, data: '2025-01-02' },
+    [calendarFieldId]: { fieldType: storedType, data: date },
     [primaryFieldId]: { fieldType: FieldType.MultiSelect, data: 'title-option' },
   });
   const contextValue = {
@@ -148,9 +149,11 @@ function createCalendarFixture() {
     databaseDoc,
     databasePageId: viewId,
     activeViewId: viewId,
-    rowMap: { [rowId]: rowDoc },
+    // A row document still on its way is asked for (`ensureRow`) and waited for.
+    rowMap: rowDocLoaded ? { [rowId]: rowDoc } : {},
+    ensureRow: jest.fn(() => new Promise<void>(() => undefined)),
     workspaceId: 'workspace-id',
-  } as DatabaseContextState;
+  } as unknown as DatabaseContextState & { ensureRow: jest.Mock; rowMap: Record<string, YDoc> };
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <AFConfigContext.Provider
       value={{
@@ -159,14 +162,43 @@ function createCalendarFixture() {
         openLoginModal: () => undefined,
       }}
     >
-      <DatabaseContext.Provider value={contextValue}>{children}</DatabaseContext.Provider>
+      <DatabaseContext.Provider value={{ ...contextValue }}>{children}</DatabaseContext.Provider>
     </AFConfigContext.Provider>
   );
 
-  return { calendarField, wrapper };
+  return { calendarField, contextValue, rowDoc, wrapper };
 }
 
 describe('field-schema-aware selectors', () => {
+  it('refreshes an open multi-select cell and aggregate when only a remote row flag changes', async () => {
+    const { rowDoc, wrapper } = createFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row);
+    const cell = row.get(YjsDatabaseKey.cells).get(fieldId);
+
+    cell.set('_ms_data', 'option-a,option-b');
+    const { result } = renderHook(
+      () => ({
+        value: useCellSelector({ rowId, fieldId })?.data,
+        cells: useFieldCellsSelector(fieldId).cells,
+      }),
+      { wrapper }
+    );
+
+    await waitFor(() => expect(result.current.value).toBe('option-a,option-b'));
+    const remote = new Y.Doc();
+
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(rowDoc));
+    const peer = remote.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    peer.set('ms1:["field-id","option-a"]', false);
+    act(() => Y.applyUpdate(rowDoc, Y.encodeStateAsUpdate(remote)));
+    await waitFor(() => {
+      expect(result.current.value).toBe('option-b');
+      expect(result.current.cells?.get(rowId)).toBe('option-b');
+    });
+    expect(cell.get(YjsDatabaseKey.data)).toBe('option-a,option-b');
+  });
+
   it('recomputes aggregate and primary content without rewriting the stored cell', async () => {
     const { field, rowDoc, wrapper } = createFixture();
     const { result } = renderHook(
@@ -192,11 +224,109 @@ describe('field-schema-aware selectors', () => {
     });
   });
 
+  it('keeps a dated event visible even when the row has no timestamps', async () => {
+    const { rowDoc, wrapper } = createCalendarFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    row.delete(YjsDatabaseKey.created_at);
+    row.delete(YjsDatabaseKey.last_modified);
+    const before = Y.encodeStateAsUpdate(rowDoc);
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.events[0]?.start).toEqual(new Date('2025-01-02T00:00:00')));
+    expect(result.current.emptyEvents).toEqual([]);
+    expect(Y.encodeStateAsUpdate(rowDoc)).toEqual(before);
+  });
+
+  it.each([
+    [FieldType.CreatedTime, YjsDatabaseKey.created_at],
+    [FieldType.LastEditedTime, YjsDatabaseKey.last_modified],
+  ] as const)('keeps an event undated until its %s timestamp arrives', async (fieldType, key) => {
+    const { calendarField, rowDoc, wrapper } = createCalendarFixture();
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as Y.Map<unknown>;
+
+    calendarField.set(YjsDatabaseKey.type, fieldType);
+    row.delete(key);
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.emptyEvents[0]?.rowId).toBe(rowId));
+    expect(result.current.events).toEqual([]);
+    act(() => {
+      row.set(key, 1735776000);
+    });
+    await waitFor(() => expect(result.current.events[0]?.start).toEqual(new Date(1735776000000)));
+    expect(result.current.emptyEvents).toEqual([]);
+  });
+
+  it('says the calendar loads while a row document has not arrived, and settles once it has', async () => {
+    const { contextValue, rowDoc, wrapper } = createCalendarFixture({ rowDocLoaded: false });
+    const { result, rerender } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    // The row is known from the view but cannot be placed: not "No date", loading.
+    await waitFor(() => {
+      expect(result.current.loading).toBe(true);
+    });
+    expect(result.current.events).toEqual([]);
+    expect(contextValue.ensureRow).toHaveBeenCalledWith(rowId);
+
+    contextValue.rowMap = { [rowId]: rowDoc };
+    rerender();
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+      expect(result.current.events).toHaveLength(1);
+    });
+  });
+
+  it('retries a failed calendar read without showing a phantom undated row', async () => {
+    const { contextValue, rowDoc, wrapper } = createCalendarFixture({ rowDocLoaded: false });
+
+    contextValue.ensureRow.mockRejectedValueOnce(new Error('offline'));
+    const { result, rerender } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.emptyEvents).toEqual([]);
+    expect(result.current.loading).toBe(false);
+    act(() => result.current.retry());
+    expect(result.current.loading).toBe(true);
+    expect(contextValue.ensureRow).toHaveBeenCalledTimes(2);
+    contextValue.rowMap = { [rowId]: rowDoc };
+    rerender();
+    await waitFor(() => expect(result.current.events).toHaveLength(1));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.emptyEvents).toEqual([]);
+  });
+
+  it.each(['2025-03-09', 'Nov 2, 2025', '1999-12-31'])(
+    'keeps the wall date of a converted date-only value (%s) without rewriting the row',
+    async (date) => {
+      const { wrapper, rowDoc } = createCalendarFixture({ date });
+      const before = Y.encodeStateAsUpdate(rowDoc);
+      const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+      const expected = new Date(date.includes('-') ? date + 'T00:00:00' : date);
+
+      await waitFor(() => expect(result.current.events[0]?.start).toEqual(expected));
+      expect(Y.encodeStateAsUpdate(rowDoc)).toEqual(before);
+    }
+  );
+
+  it.each([
+    [FieldType.RichText, '2025-01-02 00:00:00'],
+    [FieldType.RichText, '1735776000'],
+    [FieldType.DateTime, '1735776000'],
+  ] as const)('keeps an explicit instant from field %s with value %s', async (storedType, date) => {
+    const { wrapper } = createCalendarFixture({ date, storedType });
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.events[0]?.start?.getTime()).toBe(1735776000000));
+  });
+
   it('recomputes lazy calendar values and clears stale events for an incompatible target type', async () => {
     const { calendarField, wrapper } = createCalendarFixture();
     const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
 
     await waitFor(() => {
+      expect(result.current.loading).toBe(false);
       expect(result.current.events).toHaveLength(1);
       expect(result.current.events[0]?.title).toBe('Experiment Alpha');
       expect(result.current.events[0]?.start?.getFullYear()).toBe(2025);

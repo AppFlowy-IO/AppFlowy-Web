@@ -5,7 +5,7 @@
  * must resolve them through this map so obsolete fixture identities cannot drift
  * independently between tests.
  */
-export const SPM0622_PASSWORD = 'AppFlowy!@123';
+export { DEFAULT_LOCAL_FIXTURE_PASSWORD as SPM0622_PASSWORD } from './auth-utils';
 
 export const SPM0622_ACCOUNTS = {
   'owner 1': 'spm0622-owner1@appflowy.local',

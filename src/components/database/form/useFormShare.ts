@@ -13,6 +13,7 @@ import {
 import { YjsDatabaseKey } from '@/application/types';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
+import { getErrorDiagnostic } from '@/utils/errors';
 
 /**
  * Errors that warrant a retry rather than a final-state UI commit.
@@ -143,8 +144,7 @@ function refreshMutationAuthority(scope: FormShareMutationScope) {
   if (scope.owners.size === 0) return;
 
   const canPersistMutations =
-    !scope.authorityDenied &&
-    Array.from(scope.owners).some((owner) => scope.ownerCanUpdateSettings.get(owner) === true);
+    !scope.authorityDenied && Array.from(scope.owners).some((owner) => scope.ownerCanUpdateSettings.get(owner) === true);
 
   if (scope.canPersistMutations === canPersistMutations) return;
   scope.canPersistMutations = canPersistMutations;
@@ -293,7 +293,7 @@ function validatedShareUrl(info: FormShareInfo | null): string {
 }
 
 function isBootstrapRetryableError(err: unknown): boolean {
-  const e = err as { code?: number; message?: string } | null | undefined;
+  const e = err as { code?: number } | null | undefined;
 
   // The server asks us to retry when a permission generation changes during
   // its checks. Start again with GET so every attempt rechecks authorization.
@@ -306,12 +306,9 @@ function isBootstrapRetryableError(err: unknown): boolean {
   if (e?.code === ERROR_CODE.RECORD_NOT_FOUND) return true;
 
   // Older cloud builds did not consistently attach the canonical code. Keep a
-  // narrow message fallback that requires the error to identify the view.
-  if (e?.message && /view.*(?:not found|does not exist)|(?:not found|does not exist).*view/i.test(e.message)) {
-    return true;
-  }
-
-  return false;
+  // narrow diagnostic fallback that requires the error to identify the view.
+  // Display messages may be localized or replaced by public server metadata.
+  return /view.*(?:not found|does not exist)|(?:not found|does not exist).*view/i.test(getErrorDiagnostic(err));
 }
 
 function coerceSubmissionAccess(
@@ -344,6 +341,8 @@ export interface FormShareState {
   canUpdateSettings: boolean;
   info: FormShareInfo | null;
   isLoading: boolean;
+  /** An existing share link has settings waiting for server acceptance. */
+  isSaving?: boolean;
   error: string | null;
   /** Re-runs bootstrap for the current form after a terminal load failure. */
   retryBootstrap: () => void;
@@ -379,6 +378,7 @@ export function useFormShare({ canUpdateSettings = true }: { canUpdateSettings?:
 
   const [info, setInfo] = useState<FormShareInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authorityDenied, setAuthorityDenied] = useState(false);
   const [stateScopeKey, setStateScopeKey] = useState(scopeKey);
@@ -404,6 +404,7 @@ export function useFormShare({ canUpdateSettings = true }: { canUpdateSettings?:
       setInfo(canUpdateSettings ? scope.desired : scope.confirmed);
       setError(canUpdateSettings ? scope.mutationError?.message ?? null : null);
       setAuthorityDenied(scope.authorityDenied);
+      setIsSaving(Boolean(scope.draining));
       if (bootstrapSettled) setIsLoading(false);
     },
     [canUpdateSettings]
@@ -436,12 +437,7 @@ export function useFormShare({ canUpdateSettings = true }: { canUpdateSettings?:
       // a revoke loop cannot spin forever.
       let recoveredMissingToken = false;
 
-      while (
-        scope.canPersistMutations &&
-        scope.confirmed &&
-        scope.desired &&
-        hasFormShareDelta(scope.pendingRequest)
-      ) {
+      while (scope.canPersistMutations && scope.confirmed && scope.desired && hasFormShareDelta(scope.pendingRequest)) {
         const revision = scope.revision;
         const request = scope.pendingRequest;
         const optimistic = scope.pendingOptimistic;
@@ -553,8 +549,10 @@ export function useFormShare({ canUpdateSettings = true }: { canUpdateSettings?:
     })();
 
     scope.draining = drainPromise;
+    notifyFormShareMutationScope(scope);
     void drainPromise.finally(() => {
       if (scope.draining === drainPromise) scope.draining = null;
+      notifyFormShareMutationScope(scope);
       releaseFormShareMutationScope(scope);
     });
     return drainPromise;
@@ -921,6 +919,7 @@ export function useFormShare({ canUpdateSettings = true }: { canUpdateSettings?:
       canUpdateSettings: canUpdateSettings && !scopedAuthorityDenied,
       info: scopedInfo,
       isLoading: scopedIsLoading,
+      isSaving: stateMatchesScope && isSaving,
       error: scopedError,
       retryBootstrap,
       retryMutation,
@@ -934,6 +933,8 @@ export function useFormShare({ canUpdateSettings = true }: { canUpdateSettings?:
       scopedAuthorityDenied,
       scopedInfo,
       scopedIsLoading,
+      stateMatchesScope,
+      isSaving,
       scopedError,
       retryBootstrap,
       retryMutation,

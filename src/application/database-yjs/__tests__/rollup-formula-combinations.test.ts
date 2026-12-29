@@ -141,6 +141,27 @@ describe('typed formula targets combined with rollup calculations', () => {
     expect(await evaluateRollupCell(f.context)).toMatchObject({ value, rawNumeric });
   });
 
+  it('counts linked IDs immediately even when a selected title field is still loading', async () => {
+    const f = fixture(F.RichText, '', ['A', 'B', 'C', 'D', 'E', 'F'], C.Count);
+    const lastId = f.targetRows[5].row.get(K.id);
+    const createRow = jest.fn(f.context.createRow);
+    const context = { ...f.context, createRow };
+
+    f.target.fields.get('source').set(K.is_primary, true);
+    f.option.set(K.target_field_id, 'source');
+    f.rows.set(getRowKey(f.target.doc.guid, lastId), new Y.Doc() as YDoc);
+
+    expect(await evaluateRollupCell(context)).toMatchObject({ value: '6', rawNumeric: 6, targetFieldType: F.RichText });
+    expect(await evaluateRollupCell({ ...context, isRowDenied: (_, id) => id === lastId })).toMatchObject({
+      value: '5',
+      rawNumeric: 5,
+    });
+    expect(createRow).not.toHaveBeenCalled();
+
+    f.option.set(K.calculation_type, C.CountNonEmpty);
+    expect(await evaluateRollupCell(context)).toMatchObject({ value: '', pending: true });
+  });
+
   it('preserves raw formula numbers independently of percent display formatting', async () => {
     const f = fixture(F.Number, 'prop("source")', ['0.25', '0.5'], C.Sum);
     f.target.fields.get('formula')!.get(K.type_option).get(String(F.Formula)).set('format', 1);
@@ -166,7 +187,9 @@ describe('typed formula targets combined with rollup calculations', () => {
 
   it('calculates earliest formula date from timestamps', async () => {
     const f = fixture(F.RichText, 'parseDate(prop("source"))', ['2026-09-26', '2026-09-24'], C.DateEarliest);
-    expect((await evaluateRollupCell(f.context)).rawDate?.data).toBe(String(Date.parse('2026-09-24') / 1000));
+    // Date-only formula values use the local calendar day, like Date cells.
+    // Date.parse('YYYY-MM-DD') instead assumes UTC and fails outside UTC.
+    expect((await evaluateRollupCell(f.context)).rawDate?.data).toBe(String(new Date(2026, 8, 24).getTime() / 1000));
   });
 
   it.each([
@@ -383,6 +406,115 @@ describe('computed dependency lifecycle', () => {
     }
     return { ...f, child, childRow, nestedOption: option };
   }
+
+  it('waits for every related property before summing a formula with a dynamically resolved numeric type', async () => {
+    const f = nested();
+    const second = row('second', f.child.doc.guid, { amount: [F.Number, '7'] });
+    const shell = new Y.Doc() as YDoc;
+    const view = new Y.Map();
+    const views = new Y.Map();
+
+    view.set(K.is_inline, true);
+    view.set(K.row_orders, Y.Array.from([{ id: f.childRow.row.get(K.id) }, { id: 'second' }]));
+    views.set(f.child.doc.guid, view);
+    f.child.db.set(K.views, views);
+    f.rows.set(getRowKey(f.child.doc.guid, 'second'), shell);
+    f.targetRows[1].row.get(K.cells).get('nestedRelation')!.set(K.data, ['second']);
+    f.target.fields
+      .get('formula')!
+      .get(K.type_option)
+      .get(String(F.Formula))
+      .set('expression', 'prop("nestedRelation").first().prop("amount")');
+
+    const pending = await evaluateRollupCell(f.context);
+
+    expect(pending.pending).toBe(true);
+    expect(pending.value).toBe('');
+    expect(pending.rawNumeric).toBeUndefined();
+    Y.applyUpdate(shell, Y.encodeStateAsUpdate(second.doc));
+    expect(await evaluateRollupCell(f.context)).toMatchObject({ rawNumeric: 10, targetFieldType: F.Number });
+  });
+
+  it('follows recursive formulas through distinct rows and opens each row only once', async () => {
+    const f = nested();
+    const id = f.child.doc.guid;
+    const view = new Y.Map();
+    const views = new Y.Map();
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+
+    view.set(K.is_inline, true);
+    view.set(K.row_orders, Y.Array.from(ids.map((id) => ({ id }))));
+    views.set(id, view);
+    f.child.db.set(K.views, views);
+    f.child.fields.set('next', createRelationField('next', { database_id: id }));
+    f.child.fields.set('depth', field('depth', F.Formula, '1 + prop("next").map(current.prop("depth")).sum()'));
+    ids.forEach((key, i) => {
+      const next = i + 1 < ids.length ? [ids[i + 1]] : [];
+
+      f.rows.set(getRowKey(id, key), row(key, id, { next: [F.Relation, next] }).doc);
+    });
+    f.owner.row.get(K.cells).get('relation')!.set(K.data, [f.targetRows[0].row.get(K.id)]);
+    f.targetRows[0].row.get(K.cells).get('nestedRelation')!.set(K.data, ['a', 'b']);
+    f.target.fields
+      .get('formula')!
+      .get(K.type_option)
+      .get(String(F.Formula))
+      .set('expression', 'prop("nestedRelation").map(current.prop("depth")).sum()');
+    const createRow = jest.fn(f.context.createRow);
+
+    expect((await evaluateRollupCell({ ...f.context, createRow })).rawNumeric).toBe(9);
+    expect(createRow).toHaveBeenCalledTimes(1 + ids.length);
+  });
+
+  it('waits for nested relation titles and excludes denied IDs from lists and filters', async () => {
+    const f = nested();
+    const id = f.child.doc.guid;
+    const key = getRowKey(id, 'second');
+    const first = f.childRow.row.get(K.id);
+
+    f.child.fields.get('amount')!.set(K.is_primary, true);
+    f.rows.set(key, new Y.Doc() as YDoc);
+    f.option.set(K.target_field_id, 'nestedRelation');
+    f.option.set(K.show_as, D.OriginalList);
+    f.targetRows[0].row.get(K.cells).get('nestedRelation')!.set(K.data, [first, 'second']);
+    expect(await evaluateRollupCell(f.context)).toMatchObject({ value: '', pending: true });
+    const createRow = jest.fn(f.context.createRow);
+    const visible = await evaluateRollupCell({
+      ...f.context,
+      createRow,
+      isRowDenied: (databaseId, rowId) => databaseId === id && rowId === 'second',
+    });
+
+    expect(createRow).not.toHaveBeenCalledWith(key);
+    expect(visible.list).toEqual(['3', '3']);
+    expect(visible.filterCells?.[0].data).toEqual([first]);
+  });
+
+  it('propagates an unhydrated rollup through a formula and excludes denied rows before loading', async () => {
+    const f = nested();
+    const shell = new Y.Doc() as YDoc;
+    const key = getRowKey(f.child.doc.guid, 'second');
+
+    f.rows.set(key, shell);
+    f.targetRows[0].row.get(K.cells).get('nestedRelation')!.set(K.data, [f.childRow.row.get(K.id), 'second']);
+    const pending = await evaluateRollupCell(f.context);
+
+    expect(pending).toMatchObject({ value: '', pending: true });
+    expect(pending.rawNumeric).toBeUndefined();
+    const createRow = jest.fn(f.context.createRow);
+    const denied = await evaluateRollupCell({
+      ...f.context,
+      createRow,
+      isRowDenied: (id, rowId) => id === f.child.doc.guid && rowId === 'second',
+    });
+
+    expect(createRow).not.toHaveBeenCalledWith(key);
+    expect(denied.rawNumeric).toBe(12);
+    const second = row('second', f.child.doc.guid, { amount: [F.Number, '7'] });
+
+    Y.applyUpdate(shell, Y.encodeStateAsUpdate(second.doc));
+    expect((await evaluateRollupCell(f.context)).rawNumeric).toBe(26);
+  });
 
   it('resolves nested rollup inputs and refreshes when an external source changes', async () => {
     const f = nested();

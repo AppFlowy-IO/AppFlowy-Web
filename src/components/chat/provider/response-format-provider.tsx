@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatContext } from '@/components/chat/chat/context';
-import { ChatInputMode, OutputContent, OutputLayout, ResponseFormat } from '@/components/chat/types';
+import { ChatInputMode, DEFAULT_CHAT_RESPONSE_FORMAT, ResponseFormat } from '@/components/chat/types';
 
 interface ResponseFormatContextTypes {
   responseFormat: ResponseFormat;
@@ -25,10 +25,7 @@ export function useResponseFormatContext() {
 }
 
 export const ResponseFormatProvider = ({ children }: { children: ReactNode }) => {
-  const [responseFormat, setResponseFormat] = useState<ResponseFormat>({
-    output_layout: OutputLayout.BulletList,
-    output_content: OutputContent.TEXT,
-  });
+  const [responseFormat, setResponseFormat] = useState<ResponseFormat>(DEFAULT_CHAT_RESPONSE_FORMAT);
   const messagesResponseFormat = useRef<Map<number, ResponseFormat>>(new Map());
   const [responseMode, setResponseMode] = useState<ChatInputMode>(ChatInputMode.FormatResponse);
 
@@ -46,10 +43,7 @@ export const ResponseFormatProvider = ({ children }: { children: ReactNode }) =>
 
   useEffect(() => {
     return () => {
-      setResponseFormat({
-        output_layout: OutputLayout.BulletList,
-        output_content: OutputContent.TEXT,
-      });
+      setResponseFormat(DEFAULT_CHAT_RESPONSE_FORMAT);
       setResponseMode(ChatInputMode.FormatResponse);
     };
   }, [chatId]);

@@ -4,7 +4,7 @@ import { Calendar } from '../FullCalendar';
 
 jest.mock('@/application/database-yjs', () => ({ useDatabaseContext: () => ({}) }));
 jest.mock('@/utils/platform', () => ({ getPlatform: () => ({ isMobile: false }) }));
-jest.mock('../CalendarUnsupportedPage', () => ({ CalendarUnsupportedPage: () => null }));
+jest.mock('../MobileCalendar', () => ({ MobileCalendar: () => null }));
 jest.mock('../StickyCalendarToolbar', () => ({ StickyCalendarToolbar: () => null }));
 jest.mock('../StickyWeekHeader', () => ({ StickyWeekHeader: () => null }));
 jest.mock('../CalendarContent', () => ({

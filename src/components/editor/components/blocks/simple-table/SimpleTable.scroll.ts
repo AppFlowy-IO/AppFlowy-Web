@@ -22,7 +22,7 @@ export function revealSimpleTableRow(row: HTMLElement) {
   if (overflow > 0) window.scrollBy({ top: overflow });
 }
 
-// An open MUI menu's backdrop intercepts wheel events above the table.
+// The action overlay and the block menu backdrop intercept wheel events above the table.
 // Forward horizontal gestures over its viewport to the native scroller.
 export function scrollSimpleTableFromMenu(event: WheelEvent, tableElement: Element | null) {
   const delta = event.deltaX || (event.shiftKey ? event.deltaY : 0);

@@ -1,6 +1,8 @@
 import { getMeetingStreamingToken, reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
 
 import audioWorkletUrl from './meeting-audio-worklet?worker&url';
+import { detectedTranscriptLanguage } from './transcription-result';
+import { acquireTranscription, hasActiveTranscription, releaseTranscription } from './transcription-session';
 
 export type MeetingAudioSource = 'microphone' | 'meeting';
 export type TranscriptionState = 'starting' | 'recording' | 'stopping' | 'idle';
@@ -44,8 +46,8 @@ export class MeetingTranscription {
     }
   ) {}
 
-  async start(source: MeetingAudioSource, pendingDuration = 0) {
-    if (MeetingTranscription.activeSession) throw new MeetingRecordingError('alreadyRecording');
+  async start(source: MeetingAudioSource, pendingDuration = 0, language?: string) {
+    if (MeetingTranscription.activeSession || hasActiveTranscription()) throw new MeetingRecordingError('alreadyRecording');
     if (
       !navigator.mediaDevices?.getUserMedia ||
       typeof AudioContext === 'undefined' ||
@@ -53,6 +55,7 @@ export class MeetingTranscription {
     )
       throw new MeetingRecordingError('unsupported');
     MeetingTranscription.activeSession = this;
+    acquireTranscription(this);
     this.callbacks.onState('starting');
     try {
       // Screen capture must be requested directly from the source-selection click.
@@ -78,7 +81,11 @@ export class MeetingTranscription {
 
       this.assertOpen();
       if (!token) throw new MeetingRecordingError('connectionFailed');
-      this.context = new AudioContext({ sampleRate: 24_000 });
+      // Some browsers cannot connect captured audio to a context at a different
+      // sample rate. Keep the device rate and advertise it to the transcriber.
+      this.context = new AudioContext();
+      const sampleRate = this.context.sampleRate;
+
       await this.context.audioWorklet.addModule(audioWorkletUrl);
       this.assertOpen();
       this.processor = new AudioWorkletNode(this.context, 'meeting-audio', {
@@ -86,19 +93,22 @@ export class MeetingTranscription {
         channelCountMode: 'explicit',
       });
       const url = new URL('wss://streaming.assemblyai.com/v3/ws');
+      const code = detectedTranscriptLanguage(language);
 
       url.search = new URLSearchParams({
         token,
-        sample_rate: '24000',
-        speech_model: 'u3-rt-pro',
+        sample_rate: String(sampleRate),
+        speech_model: 'assemblyai-stt-3-7-realtime',
         encoding: 'pcm_s16le',
         language_detection: 'true',
+        ...(code && { language_codes: JSON.stringify([code]) }),
       }).toString();
       await this.connect(url.toString());
       this.assertOpen();
       this.processor.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
         if (this.socket?.readyState === WebSocket.OPEN && !this.stopping) {
-          if (this.socket.bufferedAmount > 240_000) {
+          // Bound queued mono PCM16 audio to five seconds at the capture rate.
+          if (this.socket.bufferedAmount > sampleRate * 2 * 5) {
             this.fail(new MeetingRecordingError('connectionFailed'));
             return;
           }
@@ -282,6 +292,7 @@ export class MeetingTranscription {
       }
 
       if (MeetingTranscription.activeSession === this) MeetingTranscription.activeSession = undefined;
+      releaseTranscription(this);
       this.callbacks.onState('idle');
     })();
     return this.stopping;

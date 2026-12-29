@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Sort, SortCondition as SortDirection } from '@/application/database-yjs';
+import { Sort } from '@/application/database-yjs';
 import { ReactComponent as ArrowDownSvg } from '@/assets/icons/alt_arrow_down.svg';
 import ConditionMenu from '@/components/database/components/sorts/ConditionMenu';
 import { Button } from '@/components/ui/button';
 
-function SortCondition({ sort, onChange, disabled }: { sort: Sort; onChange?: (condition: SortDirection) => void; disabled?: boolean }) {
+function SortCondition ({ sort, disabled }: { sort: Sort; disabled?: boolean }) {
   const condition = sort.condition;
   const { t } = useTranslation();
   const conditionText = useMemo(() => {
@@ -28,17 +28,18 @@ function SortCondition({ sort, onChange, disabled }: { sort: Sort; onChange?: (c
       onClick={() => {
         setOpen(!open);
       }}
-      className={'relative w-[140px] justify-start overflow-hidden rounded-full'}
+      className={
+        'rounded-full w-[140px] justify-start overflow-hidden relative'
+      }
     >
       <span className={'truncate'}>{conditionText}</span>
-      <ArrowDownSvg className={'ml-auto h-5 w-5 text-text-secondary'} />
+      <ArrowDownSvg className={'text-text-secondary ml-auto w-5 h-5'} />
       {open && (
         <ConditionMenu
           sortId={sort.id}
           open={open}
           onOpenChange={setOpen}
           selected={sort.condition}
-          onSelect={onChange}
         />
       )}
     </Button>

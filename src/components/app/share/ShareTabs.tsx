@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { ExportTarget } from '@/components/app/share/ExportPanel';
 import { ReactComponent as SuccessIcon } from '@/assets/icons/success.svg';
 import { ReactComponent as Templates } from '@/assets/icons/template.svg';
 import { useAppView } from '@/components/app/app.hooks';
@@ -28,6 +29,9 @@ function ShareTabs({
   viewId,
   publishViewId = viewId,
   hidePublish = false,
+  hideExport = false,
+  exportTarget,
+  shareUrl,
   onClose,
   onOpenPublishManage,
 }: {
@@ -35,6 +39,9 @@ function ShareTabs({
   viewId: string;
   publishViewId?: string;
   hidePublish?: boolean;
+  hideExport?: boolean;
+  exportTarget?: ExportTarget;
+  shareUrl?: string;
   onClose: () => void;
   onOpenPublishManage?: () => void;
 }) {
@@ -55,7 +62,9 @@ function ShareTabs({
     removePersonFromAccessList,
     updateGroupInAccessList,
     currentUserAccessLevel,
+    canShare: canShareFromDetails,
     canManageFullAccess,
+    canManageGroupAccess,
     generalAccessLevel,
     sectionType,
   } = useShareAccessDetails(viewId, opened);
@@ -64,6 +73,7 @@ function ShareTabs({
     hasLoadedViewActionPermissions,
     isLoadingViewActionPermissions,
   } = useViewActionPermissions(view, opened, viewId);
+  const canManagePageShare = canShare && (canShareFromDetails ?? true);
   const isResolvingSharePermission = isLoadingViewActionPermissions || !hasLoadedViewActionPermissions;
 
   const options = useMemo(() => {
@@ -81,12 +91,13 @@ function ShareTabs({
             icon: view?.is_published ? <SuccessIcon className={'mb-0 h-5 w-5 text-text-action'} /> : undefined,
             Panel: PublishPanel,
           },
-      {
+      !hideExport && {
         value: TabKey.EXPORT_AS,
         label: t('shareAction.exportAsTab'),
         Panel: ExportPanel,
       },
-      currentUser?.email?.endsWith('appflowy.io') &&
+      !hidePublish &&
+        currentUser?.email?.endsWith('appflowy.io') &&
         view?.is_published && {
           value: TabKey.TEMPLATE,
           label: t('template.asTemplate'),
@@ -104,7 +115,7 @@ function ShareTabs({
         onOpenPublishManage?: () => void;
       }>;
     }>;
-  }, [currentUser?.email, hidePublish, t, view?.is_published]);
+  }, [currentUser?.email, hideExport, hidePublish, t, view?.is_published]);
 
   useEffect(() => {
     if (opened) {
@@ -135,6 +146,7 @@ function ShareTabs({
             {option.value === TabKey.SHARE ? (
               <SharePanel
                 viewId={viewId}
+                shareUrl={shareUrl}
                 people={people}
                 groups={groups}
                 editableGroupIds={editableGroupIds}
@@ -142,8 +154,9 @@ function ShareTabs({
                 onPeopleChange={loadPeople}
                 onPersonRemoved={removePersonFromAccessList}
                 updateGroupInAccessList={updateGroupInAccessList}
-                hasFullAccess={canShare}
-                canManageFullAccess={canShare && canManageFullAccess}
+                hasFullAccess={canManagePageShare}
+                canManageFullAccess={canManagePageShare && canManageFullAccess}
+                canManageGroupAccess={canManageGroupAccess}
                 disablePersonAccessChanges={disablePersonAccessChanges}
                 currentUserAccessLevel={currentUserAccessLevel}
                 generalAccessLevel={generalAccessLevel}
@@ -157,8 +170,12 @@ function ShareTabs({
                 opened={opened}
                 onOpenPublishManage={onOpenPublishManage}
                 canShare={canShare}
-                shareDetailsLoading={isLoadingPeople || isResolvingSharePermission}
+                // Publishing needs the canonical share permission, not the
+                // people/group list, which can still be refreshing separately.
+                shareDetailsLoading={isResolvingSharePermission}
               />
+            ) : option.value === TabKey.EXPORT_AS ? (
+              <ExportPanel viewId={viewId} exportTarget={exportTarget} />
             ) : (
               <option.Panel
                 viewId={viewId}

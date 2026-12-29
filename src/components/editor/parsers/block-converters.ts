@@ -3,7 +3,7 @@ import { BlockData, BlockType, HeadingBlockData, ImageBlockData, ImageType } fro
 
 import { extractInlineFormatsFromHAST, extractTextFromHAST } from './inline-converters';
 import { parseHTMLTable } from './table-parser';
-import { ParsedBlock } from './types';
+import { HTMLParseOptions, ParsedBlock } from './types';
 
 import type { Element as HastElement } from 'hast';
 
@@ -434,14 +434,15 @@ export function parseImage(node: HastElement): ParsedBlock {
 /**
  * Converts any HAST element to ParsedBlock
  */
-export function elementToBlock(node: HastElement): ParsedBlock | ParsedBlock[] | null {
+export function elementToBlock(node: HastElement, options?: HTMLParseOptions): ParsedBlock | ParsedBlock[] | null {
   const tag = node.tagName;
 
+  if (tag === 'aside') return parseCallout(node, options);
   if (isHeading(tag)) return parseHeading(node);
   if (isBlockquote(tag)) return parseBlockquote(node);
   if (isCodeBlock(tag)) return parseCodeBlock(node);
   if (isList(tag)) return parseList(node);
-  if (isTable(tag)) return parseHTMLTable(node);
+  if (isTable(tag)) return parseHTMLTable(node, options);
   if (tag === 'img') return parseImage(node);
   if (tag === 'hr') {
     return {
@@ -461,4 +462,39 @@ export function elementToBlock(node: HastElement): ParsedBlock | ParsedBlock[] |
   }
 
   return null;
+}
+
+/** HTML callouts keep their first text line and nested blocks as separate nodes. */
+function parseCallout(node: HastElement, options?: HTMLParseOptions): ParsedBlock {
+  const children: ParsedBlock[] = [];
+  let inline: HastElement['children'] = [];
+  const flushInline = () => {
+    if (!inline.length) return;
+    const paragraphs = parseParagraph({ type: 'element', tagName: 'p', properties: {}, children: inline });
+
+    children.push(...(Array.isArray(paragraphs) ? paragraphs : [paragraphs]));
+    inline = [];
+  };
+
+  for (const child of node.children) {
+    if (child.type === 'element' && (PARAGRAPH_BOUNDARY_TAGS.has(child.tagName) || child.tagName === 'img')) {
+      flushInline();
+      const converted = elementToBlock(child, options);
+
+      if (converted) children.push(...(Array.isArray(converted) ? converted : [converted]));
+    } else if (child.type === 'element' || (child.type === 'text' && (inline.length || child.value.trim()))) {
+      inline.push(child);
+    }
+  }
+
+  flushInline();
+  const first = children[0]?.type === BlockType.Paragraph ? children.shift() : undefined;
+
+  return {
+    type: BlockType.CalloutBlock,
+    data: {},
+    text: first?.text || '',
+    formats: first?.formats || [],
+    children: [...(first?.children || []), ...children],
+  };
 }

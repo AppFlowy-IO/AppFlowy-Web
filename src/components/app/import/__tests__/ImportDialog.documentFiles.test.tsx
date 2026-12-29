@@ -1,15 +1,23 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 
-import { importCsvFilesAsDatabases, importDocumentFiles } from '@/components/app/import/import-service';
+import { ViewLayout } from '@/application/types';
+import {
+  importCsvFilesAsDatabases,
+  importDocumentFiles,
+  importHtmlFiles,
+  populateDocumentWithTextFile,
+} from '@/components/app/import/import-service';
 import ImportDialog from '@/components/app/import/ImportDialog';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
 
 const toView = jest.fn();
+const addPage = jest.fn();
+const deletePage = jest.fn();
 
 jest.mock('@/components/app/app.hooks', () => ({
-  useAppOperations: () => ({ addPage: jest.fn() }),
+  useAppOperations: () => ({ addPage, deletePage }),
   useCurrentWorkspaceId: () => 'workspace-1',
   useOpenPageModal: () => jest.fn(),
   useToView: () => toView,
@@ -30,11 +38,13 @@ jest.mock('@/components/app/import/import-service', () => ({
   importNotionZipToView: jest.fn(),
   importCsvFilesAsDatabases: jest.fn(),
   importDocumentFiles: jest.fn(),
-  populateDocumentWithMarkdown: jest.fn(),
+  importHtmlFiles: jest.fn(),
+  populateDocumentWithTextFile: jest.fn(),
   stripFileExtension: (name: string) => name,
 }));
 
 const importDocs = importDocumentFiles as jest.MockedFunction<typeof importDocumentFiles>;
+const importHtml = jest.mocked(importHtmlFiles);
 
 function renderDialog() {
   const onOpenChange = jest.fn();
@@ -51,6 +61,7 @@ describe('ImportDialog document file tiles', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     importDocs.mockReset();
+    importHtml.mockReset();
     updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
       status: 'available', info: { enable_page_history: true, self_hosted: false },
     });
@@ -102,6 +113,117 @@ describe('ImportDialog document file tiles', () => {
     expect(toView).toHaveBeenCalledWith('view-a');
   });
 
+  it('imports HTML through browser parsing and ordinary page creation', async () => {
+    importHtml.mockResolvedValue({ items: [{ fileName: 'article.html', viewId: 'html-view' }], aborted: false });
+    addPage.mockResolvedValue({ view_id: 'html-view' });
+    const { onOpenChange } = renderDialog();
+    const files = [new File(['<p>Article</p>'], 'article.html')];
+
+    pick('import-html-input', files);
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(importDocs).not.toHaveBeenCalled();
+    expect(importHtml).toHaveBeenCalledWith({
+      workspaceId: 'workspace-1',
+      files,
+      signal: expect.any(AbortSignal),
+      onFileStart: expect.any(Function),
+      createPage: expect.any(Function),
+      removePage: deletePage,
+    });
+    await importHtml.mock.calls[0][0].createPage('article');
+    expect(addPage).toHaveBeenCalledWith('parent-1', expect.objectContaining({ name: 'article', layout: ViewLayout.Document }));
+    expect(toView).toHaveBeenCalledWith('html-view');
+  });
+
+  it('removes the new page and says why when a Markdown file cannot be saved', async () => {
+    addPage.mockResolvedValue({ view_id: 'markdown-view' });
+    deletePage.mockRejectedValue(new Error('Offline'));
+    jest.mocked(populateDocumentWithTextFile).mockRejectedValue(new Error('Connection lost'));
+    renderDialog();
+
+    pick('import-markdown-input', [new File(['# Notes'], 'notes.md')]);
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Connection lost'));
+    expect(deletePage).toHaveBeenCalledTimes(1);
+    expect(deletePage).toHaveBeenCalledWith('markdown-view');
+  });
+
+  it('shows every converter warning for a Word document in one notification', async () => {
+    const warnings = [
+      { code: 'tracked_deletions', count: 1, message: 'Tracked deletions were omitted.' },
+      { code: 'text_box', count: 1, message: 'Text boxes were omitted.' },
+      { code: 'comments', count: 1, message: 'Comments were omitted.' },
+    ];
+
+    importDocs.mockResolvedValue({ items: [{ fileName: 'offer.docx', viewId: 'view-a', warnings }], aborted: false });
+    const { onOpenChange } = renderDialog();
+
+    pick('import-docx-input', [new File(['a'], 'offer.docx')]);
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const message = jest.mocked(toast.warning).mock.calls[0][0];
+
+    expect(message).toContain('offer.docx');
+    for (const warning of warnings) expect(message).toContain(warning.message);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toView).toHaveBeenCalledWith('view-a');
+  });
+
+  it('keeps warnings from multiple imported files together with the total', async () => {
+    const items = ['First & Last.docx', 'Second.docx'].map((fileName, index) => ({
+      fileName,
+      viewId: `view-${index}`,
+      warnings: [{ code: 'comments', count: 1, message: `Comment ${index} was omitted.` }],
+    }));
+
+    importDocs.mockResolvedValue({ items, aborted: false });
+    const { onOpenChange } = renderDialog();
+
+    pick('import-docx-input', items.map(({ fileName }) => new File(['a'], fileName)));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const message = jest.mocked(toast.warning).mock.calls[0][0];
+
+    expect(message).toContain('importPanel.successCount:{"count":2}');
+    expect(message).toContain('"name":"First & Last.docx","summary":"Comment 0 was omitted."');
+    expect(message).toContain('"name":"Second.docx","summary":"Comment 1 was omitted."');
+    expect(toView).toHaveBeenCalledWith('view-0');
+  });
+
+  it.each([true, false])('keeps a partial PDF result in one notification (warnings: %s)', async (withWarnings) => {
+    const warning = { code: 'pdf_images_not_imported', count: 1, message: 'Images were not imported.' };
+
+    importDocs.mockResolvedValue({
+      items: [
+        { fileName: 'scan.pdf', error: 'Run OCR before importing' },
+        { fileName: 'itinerary.pdf', viewId: 'view-i', warnings: withWarnings ? [warning] : [] },
+      ],
+      aborted: false,
+    });
+    const { onOpenChange } = renderDialog();
+
+    pick('import-pdf-input', [new File(['s'], 'scan.pdf'), new File(['i'], 'itinerary.pdf')]);
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    const message = jest.mocked(toast.error).mock.calls[0][0];
+
+    expect(message).toContain('importPanel.partialSuccess:{"success":1,"count":2}');
+    expect(message).toContain('scan.pdf');
+    expect(message).toContain('Run OCR before importing');
+    if (withWarnings) {
+      expect(message).toContain('itinerary.pdf');
+      expect(message).toContain(warning.message);
+    }
+
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(toView).toHaveBeenCalledWith('view-i');
+  });
+
   it('reports converter warnings and failed files, and stays open when files remain', async () => {
     importDocs.mockResolvedValue({
       items: [
@@ -122,16 +244,15 @@ describe('ImportDialog document file tiles', () => {
     pick('import-pdf-input', [new File(['s'], 'scan.pdf'), new File(['r'], 'report.pdf'), new File(['t'], 'third.pdf')]);
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'importPanel.failedFile:{"name":"scan.pdf","reason":"this PDF has no selectable text; run OCR on it before importing"'
-      )
+    const message = jest.mocked(toast.error).mock.calls[0][0];
+
+    expect(message).toContain('importPanel.successCount:{"count":1}');
+    expect(message).not.toContain('partialSuccess');
+    expect(message).toContain(
+      'importPanel.failedFile:{"name":"scan.pdf","reason":"this PDF has no selectable text; run OCR on it before importing"'
     );
-    expect(toast.success).toHaveBeenCalledWith('importPanel.success');
-    expect(toast.warning).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'importPanel.importedWithWarnings:{"name":"report.pdf","summary":"Images were not imported"'
-      )
+    expect(message).toContain(
+      'importPanel.importedWithWarnings:{"name":"report.pdf","summary":"Images were not imported"'
     );
     // Cancelled mid-batch: the dialog stays open so the third file can be retried.
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
@@ -141,7 +262,6 @@ describe('ImportDialog document file tiles', () => {
   it.each([
     ['pdf', 30],
     ['docx', 60],
-    ['html', 60],
   ] as const)('sends all %s files for server size validation', async (format, sizeMiB) => {
     const small = new File(['s'], `small.${format}`);
     const big = new File(['b'], `big.${format}`);
@@ -206,8 +326,11 @@ describe('ImportDialog document file tiles', () => {
         new File(['x'], 'next.pdf'),
       ]);
 
-      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('importPanel.storageLimitExceeded'));
-      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Run OCR before importing'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+      const message = jest.mocked(toast.error).mock.calls[0][0];
+
+      expect(message).toContain('importPanel.storageLimitExceeded');
+      expect(message).toContain('Run OCR before importing');
       expect(onOpenChange).not.toHaveBeenCalledWith(false);
       expect(toView).not.toHaveBeenCalled();
     }
@@ -242,8 +365,11 @@ describe('ImportDialog document file tiles', () => {
 
     pick('import-docx-input', [new File(['x'], 'first.docx'), new File(['x'], 'second.docx')]);
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('importPanel.storageLimitExceeded'));
-    expect(toast.success).toHaveBeenCalled();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const message = jest.mocked(toast.error).mock.calls[0][0];
+
+    expect(message).toContain('importPanel.storageLimitExceeded');
+    expect(message).toContain('importPanel.partialSuccess:{"success":1,"count":2}');
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(toView).not.toHaveBeenCalled();
   });
@@ -265,7 +391,7 @@ describe('ImportDialog document file tiles', () => {
   it('shows the batch counter and lets the close button cancel the batch', async () => {
     let resolveBatch: (value: { items: []; aborted: boolean }) => void = () => undefined;
 
-    importDocs.mockImplementation(
+    importHtml.mockImplementation(
       ({ onFileStart, signal }) =>
         new Promise((resolve) => {
           onFileStart?.(1, 3);
@@ -287,7 +413,7 @@ describe('ImportDialog document file tiles', () => {
     fireEvent.click(close);
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(importDocs.mock.calls[0][0].signal?.aborted).toBe(true);
+    expect(importHtml.mock.calls[0][0].signal?.aborted).toBe(true);
     resolveBatch({ items: [], aborted: true });
   });
 });

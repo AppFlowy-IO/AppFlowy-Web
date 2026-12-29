@@ -79,6 +79,6 @@ describe('ExportPanel hosting', () => {
         SubscriptionInterval.Month
       )
     );
-    expect(open).toHaveBeenCalledWith('https://checkout.example.com', '_blank');
+    expect(open).toHaveBeenCalledWith('https://checkout.example.com', '_blank', 'noopener,noreferrer');
   });
 });

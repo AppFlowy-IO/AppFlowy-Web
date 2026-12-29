@@ -1,14 +1,25 @@
-import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { defaultRangeExtractor, measureElement, type Range, useVirtualizer } from '@tanstack/react-virtual';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { PADDING_END, useDatabaseContext } from '@/application/database-yjs';
 import { RenderColumn } from '@/components/database/components/grid/grid-column';
 import { GridColumnType } from '@/components/database/components/grid/grid-column/useRenderFields';
 import { getRenderRowKey, RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row';
+import {
+  DEFAULT_GRID_COLUMN_OVERSCAN,
+  DEFAULT_GRID_ROW_OVERSCAN,
+  useGridOptions,
+} from '@/components/database/grid/useGridContext';
 import { getScrollParent } from '@/components/global-comment/utils';
 import { getPlatform } from '@/utils/platform';
 
 const MIN_HEIGHT = 36;
+/**
+ * A data row measured with its 1px divider (`rowMeasure: 'row'`, a dashboard
+ * widget): a one-line row is 37px, so its measurement matches the estimate and
+ * changes nothing, instead of re-laying out the widget for every row it mounts.
+ */
+const ROW_PITCH_WITH_DIVIDER = MIN_HEIGHT + 1;
 
 export const PADDING_INLINE = getPlatform().isMobile ? 21 : 96;
 
@@ -16,14 +27,49 @@ const logDebug = (..._args: Parameters<typeof console.debug>) => {
   // console.debug(..._args);
 };
 
+/** Locate the focused draft by row key and field id, even after sorting or resizing. */
+function getUnsavedCell(grid: HTMLElement | null, composing: Node | null) {
+  if (!grid) return undefined;
+  const editor = document.activeElement;
+
+  if (!editor || !grid.contains(editor)) return undefined;
+  if (editor.getAttribute('data-unsaved') !== 'true' && !editor.contains(composing)) return undefined;
+  return editor.closest<HTMLElement>('[data-row-key]')?.dataset;
+}
+
 export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[]; data: RenderRow[] }) {
-  const { isDocumentBlock, paddingStart, paddingEnd } = useDatabaseContext();
+  const { isDocumentBlock, isDashboardWidget, paddingStart, paddingEnd } = useDatabaseContext();
+  const {
+    rowMeasure,
+    rowOverscan = DEFAULT_GRID_ROW_OVERSCAN,
+    columnOverscan = DEFAULT_GRID_COLUMN_OVERSCAN,
+  } = useGridOptions();
   const parentRef = useRef<HTMLDivElement | null>(null);
   const parentOffsetRef = useRef<number | null>(null);
   const [parentOffset, setParentOffset] = useState(0);
   const rafIdRef = useRef<number>();
   const isInitialMountRef = useRef(true);
   const [isReady, setIsReady] = useState(false);
+  // Where an input method composes text. An editor learns of this text only when the composition ends.
+  const composingRef = useRef<Node | null>(null);
+
+  useEffect(() => {
+    const grid = parentRef.current;
+    const onStart = (event: CompositionEvent) => {
+      composingRef.current = event.target as Node;
+    };
+
+    const onEnd = () => {
+      composingRef.current = null;
+    };
+
+    grid?.addEventListener('compositionstart', onStart);
+    grid?.addEventListener('compositionend', onEnd);
+    return () => {
+      grid?.removeEventListener('compositionstart', onStart);
+      grid?.removeEventListener('compositionend', onEnd);
+    };
+  }, []);
 
   const getScrollElement = useCallback(() => {
     if (!parentRef.current) return null;
@@ -56,10 +102,7 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
       cancelAnimationFrame(rafIdRef.current);
     }
 
-    // For embedded databases, measure offset more carefully
-    const first = measureParentOffset();
-
-    if (first === null) {
+    if (!parentRef.current || !getScrollElement()) {
       logDebug('[GridVirtualizer] skip parent offset update; missing refs', {
         hasParent: !!parentRef.current,
         hasScrollElement: !!getScrollElement(),
@@ -80,8 +123,11 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
         return;
       }
 
-      const measured = measureParentOffset();
-      const nextOffset = measured ?? first;
+      // Read after the pending render instead of forcing layout both in the
+      // layout effect and again here. Detached grids no longer need an offset.
+      const nextOffset = measureParentOffset();
+
+      if (nextOffset === null) return;
 
       // If this is the first measurement, always accept it without threshold check
       // This prevents rejecting valid initial offsets (e.g., 955px) that would fail
@@ -143,17 +189,62 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
     updateParentOffset();
   }, [updateParentOffset, data.length]); // Watch data.length for view changes
 
+  // The virtualizer rebuilds every item when `getItemKey` is a new function, and
+  // a new item re-renders its row: keep both key getters stable between renders.
+  const getRowKey = useCallback((index: number) => getRenderRowKey(data[index]), [data]);
+  // Keep one real header in the card's scrollable content so CSS can pin it.
+  // Grouped streams begin with a group header and keep their existing layout.
+  const pinColumnHeader = Boolean(isDashboardWidget && data[0]?.type === RenderRowType.Header);
+  // A row with unsaved input stays rendered, also when it moves or the user scrolls away: its editor holds the only
+  // copy of what was typed.
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const indexes = defaultRangeExtractor(range);
+      const draft = getUnsavedCell(parentRef.current, composingRef.current);
+
+      if (pinColumnHeader && indexes[0] !== 0) indexes.unshift(0);
+      if (!draft?.rowKey) return indexes;
+      // Scrolling leaves the index unchanged. Search only when the row moved.
+      let index = Number(draft.gridRow);
+
+      if (!data[index] || getRenderRowKey(data[index]) !== draft.rowKey) {
+        index = data.findIndex((row) => getRenderRowKey(row) === draft.rowKey);
+      }
+
+      if (index >= 0 && !indexes.includes(index)) {
+        const after = indexes.findIndex((i) => i > index);
+
+        indexes.splice(after === -1 ? indexes.length : after, 0, index);
+      }
+
+      return indexes;
+    },
+    [data, pinColumnHeader]
+  );
   const virtualizer = useVirtualizer({
     count: data.length,
     estimateSize: (index) => {
-      if (data[index]?.type === RenderRowType.GroupHeader) return 44;
-      if (data[index]?.type === RenderRowType.GroupSeparator) return 12;
+      const type = data[index]?.type;
+
+      if (type === RenderRowType.GroupHeader) return 44;
+      if (type === RenderRowType.GroupSeparator) return 12;
+      // Index 0 is the header or a group header: a data row always has its divider.
+      if (rowMeasure === 'row' && type === RenderRowType.Row && index > 0) return ROW_PITCH_WITH_DIVIDER;
       return MIN_HEIGHT;
     },
-    overscan: 10,
+    overscan: rowOverscan,
     scrollMargin: parentOffset,
     getScrollElement,
-    getItemKey: (index) => getRenderRowKey(data[index]),
+    getItemKey: getRowKey,
+    rangeExtractor,
+    measureElement: (element, entry, instance) => {
+      // The ref runs while React is mutating the grid. Reading offsetHeight
+      // here forces layout for each mounted row. Keep the cached size (or its
+      // estimate) until ResizeObserver supplies the border box before paint.
+      if (!entry) return instance.measurementsCache[instance.indexFromElement(element)]?.size ?? MIN_HEIGHT;
+
+      return measureElement(element, entry, instance);
+    },
     paddingStart: 0,
     paddingEnd: isDocumentBlock ? 0 : PADDING_END,
   });
@@ -198,32 +289,38 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
     };
   }, [getScrollElement, updateParentOffset, isDocumentBlock]);
 
+  const lastColumn = columns[columns.length - 1];
+  const isLastColumnNewProperty = lastColumn?.type === GridColumnType.NewProperty;
   const [containerWidth, setContainerWidth] = useState(0);
 
+  // Only the New property column's fill reads the grid's width; other grids
+  // skip this forced layout. Whole pixels, so the fill never overflows the grid
+  // by a fraction and a sub-pixel change re-renders nothing. The scroller has no
+  // padding, border or visible scrollbar, so its bounding width is the content
+  // box the observer reports and its first report matches the seed (unlike
+  // `clientWidth`, which rounds); a scaled ancestor, e.g. a dialog zooming in,
+  // skews the seed until that report.
   useLayoutEffect(() => {
     const el = parentRef.current;
 
-    if (!el) return;
+    if (!el || !isLastColumnNewProperty) return;
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
 
       if (entry) {
-        setContainerWidth(entry.contentRect.width);
+        setContainerWidth(Math.floor(entry.contentRect.width));
       }
     });
 
     observer.observe(el);
-    setContainerWidth(el.clientWidth);
+    setContainerWidth(Math.floor(el.getBoundingClientRect().width));
 
     return () => observer.disconnect();
-  }, []);
+  }, [isLastColumnNewProperty]);
 
   const effectivePaddingStart = paddingStart || PADDING_INLINE;
   const effectivePaddingEnd = paddingEnd || PADDING_INLINE;
-
-  const lastColumn = columns[columns.length - 1];
-  const isLastColumnNewProperty = lastColumn?.type === GridColumnType.NewProperty;
 
   const { shouldFill, fillWidth } = useMemo(() => {
     if (!isLastColumnNewProperty || containerWidth <= 0) {
@@ -253,22 +350,27 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
     [getColumn, shouldFill, fillWidth, lastIndex]
   );
 
+  const getColumnKey = useCallback((index: number) => columns[index].fieldId || columns[index].type, [columns]);
   const columnVirtualizer = useVirtualizer({
     horizontal: true,
     count: columns.length,
     getScrollElement: () => parentRef.current,
     estimateSize: getColumnWidth,
-    overscan: 5,
+    overscan: columnOverscan,
     paddingStart: effectivePaddingStart,
     paddingEnd: effectivePaddingEnd,
-    getItemKey: (index) => columns[index].fieldId || columns[index].type,
+    getItemKey: getColumnKey,
   });
 
   return {
     parentRef,
+    unsavedCell: getUnsavedCell(parentRef.current, composingRef.current),
     virtualizer,
     columnVirtualizer,
+    // The columns' `estimateSize`: a new function whenever a column's width may change.
+    getColumnWidth,
     scrollMarginTop: parentOffset,
     isReady,
+    pinColumnHeader,
   };
 }

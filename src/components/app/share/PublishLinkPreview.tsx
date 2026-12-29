@@ -15,8 +15,7 @@ function PublishLinkPreview({
   onUnPublish,
   updatePublishConfig,
   url,
-  isOwner,
-  isPublisher,
+  canManage,
   onClose,
   onOpenPublishManage,
 }: {
@@ -25,8 +24,7 @@ function PublishLinkPreview({
   onUnPublish: () => Promise<void>;
   updatePublishConfig: (payload: UpdatePublishConfigPayload) => Promise<boolean>;
   url: string;
-  isOwner: boolean;
-  isPublisher: boolean;
+  canManage: boolean;
   onClose?: () => void;
   onOpenPublishManage?: () => void;
 }) {
@@ -40,7 +38,7 @@ function PublishLinkPreview({
   }, [publishInfo.publishName]);
 
   const handleUpdatePublishName = async (newName: string) => {
-    if (loading) return;
+    if (loading || !canManage) return;
     if (newName === publishInfo.publishName) return;
     setLoading(true);
     setPublishName(newName);
@@ -99,7 +97,7 @@ function PublishLinkPreview({
           >
             <Tooltip placement={'top'} title={publishName}>
               <InputBase
-                disabled={!isOwner && !isPublisher}
+                disabled={!canManage}
                 inputProps={{
                   className: 'pb-0',
                   'data-testid': 'publish-name-input',
@@ -120,7 +118,7 @@ function PublishLinkPreview({
                 className={'flex-1 truncate'}
               />
             </Tooltip>
-            {(isOwner || isPublisher) && (
+            {canManage && (
               <Tooltip placement={'top'} title={t('settings.sites.customUrl')}>
                 <IconButton
                   size={'small'}
@@ -152,7 +150,7 @@ function PublishLinkPreview({
             </IconButton>
           </Tooltip>
         </div>
-        {renameOpen && (
+        {canManage && renameOpen && (
           <PublishNameSetting
             defaultName={publishInfo.publishName}
             onClose={() => {

@@ -82,43 +82,10 @@ describe('HTTP API - Auth & User Operations', () => {
             expect(result).toHaveProperty('is_new');
         }, 30000);
 
-        it('should handle sign in with URL', async () => {
-            // Test with invalid URL (no hash)
-            try {
-                await APIService.signInWithUrl('http://example.com/callback');
-                expect(true).toBe(false); // Should not reach here
-            } catch (error: any) {
-                // Should reject with proper error format
-                expect(error).toBeDefined();
-                if (typeof error === 'string') {
-                    // signInWithUrl can reject with string for "No hash found"
-                    expect(error).toBe('No hash found');
-                } else {
-                    expect(error.code).toBeDefined();
-                }
-            }
-        }, 30000);
-
-        it('should handle sign in with URL containing tokens', async () => {
-            if (!testAccessToken) {
-                console.log('Skipping test: No access token available');
-                return;
-            }
-            // Test with URL containing tokens in hash
-            const testUrl = `http://example.com/callback#access_token=${testAccessToken}&refresh_token=test-refresh-token`;
-            try {
-                await APIService.signInWithUrl(testUrl);
-                // May succeed or fail depending on token validity
-            } catch (error: any) {
-                // Should have proper error format
-                expect(error).toBeDefined();
-                if (typeof error === 'string') {
-                    expect(error).toBeDefined();
-                } else {
-                    expect(error.code).toBeDefined();
-                }
-            }
-        }, 30000);
+        it('requires a pending code exchange for browser callback login', async () => {
+            await expect(APIService.signInWithUrl('http://example.com/callback')).rejects.toThrow();
+            await expect(APIService.signInWithUrl('http://example.com/callback#access_token=a&refresh_token=b')).rejects.toThrow();
+        });
     });
 
     describe('Workspace Member & Profile Endpoints', () => {

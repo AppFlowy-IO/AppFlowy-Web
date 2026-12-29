@@ -9,19 +9,14 @@ import {
 } from 'react-beautiful-dnd';
 import { createPortal } from 'react-dom';
 
-import {
-  useDatabaseFields,
-  useDatabaseFieldsVersion,
-  useFormLayoutSnapshot,
-  useFormWriter,
-} from '@/application/database-yjs';
+import { useFormWriter } from '@/application/database-yjs';
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useAddSelectOptionDispatch } from '@/application/database-yjs/dispatch';
-import { isFormQuestionFieldType } from '@/application/database-yjs/form-field-types';
 import type { FormWriter } from '@/application/database-yjs/form-writer';
 import { YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import type { YDatabaseField } from '@/application/types';
+import type { ShowWhen } from '@/application/types/form';
 
 import { FormAccessBanner } from './FormAccessBanner';
 import { FormAutoCreate } from './FormAutoCreate';
@@ -32,49 +27,39 @@ import { FormQuestionCardReadOnly } from './FormQuestionCardReadOnly';
 import { FormQuestionTypePicker } from './FormQuestionTypePicker';
 import { FormRespondentTitle } from './FormRespondentTitle';
 import { FormShareButton } from './FormShareButton';
-import { FormShareProvider } from './FormShareContext';
+import { FormShareProvider, useFormShareContextOptional } from './FormShareContext';
+import { ShowWhenEditor, type BranchChoice } from './ShowWhenEditor';
+import { useFormQuestions } from './useFormQuestions';
 
 import type { AddFormSelectOption } from './FormSelectOptionsEditor';
 
 /**
- * Top-level form-builder view. Mirrors the desktop's `FormBuilderPage`:
- *
- *   ┌─ toolbar ──────────────────── Preview · Share form ┐
- *   │  Form title                                        │
- *   │  Description                                       │
- *   │  ┌─ access banner ────────────────────── Change ─┐ │
- *   │  │ 🔒 Only members at <ws> can fill out this form │
- *   │  └────────────────────────────────────────────────┘ │
- *   │  ┌─ question 1 ───────────────────────────── ⋮ ─┐  │
- *   │  ┌─ question 2 ──────────────────────────────────┐ │
- *   │             + Add question                        │
- *   └────────────────────────────────────────────────────┘
- *
- * The auto-create helper is mounted for every unresolved Form, including a
- * fresh view whose legacy projection temporarily exposes existing fields. It
- * removes its hydration subscription as soon as that one-time branch resolves.
+ * The scrolling authoring column. Database page actions live in the tab bar;
+ * standalone widget bodies own a fallback scope and toolbar. Unresolved forms
+ * hydrate before the one-time auto-create decision.
  */
 export function FormBuilderView() {
   const ctx = useDatabaseContextOptional();
   const readOnly = ctx?.readOnly ?? false;
+  const share = useFormShareContextOptional();
 
   if (ctx?.dataSource?.type === 'history') {
     return <FormBuilderBody readOnly />;
   }
 
+  if (share) return <FormBuilderBody readOnly={readOnly} />;
+
   return (
     <FormShareProvider canUpdateSettings={ctx?.canShare === true}>
-      <FormBuilderBody readOnly={readOnly} />
+      <FormBuilderBody readOnly={readOnly} standalone />
     </FormShareProvider>
   );
 }
 
-function FormBuilderBody({ readOnly }: { readOnly: boolean }) {
+function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; standalone?: boolean }) {
   const ctx = useDatabaseContextOptional();
   const isHistory = ctx?.dataSource?.type === 'history';
-  const snapshot = useFormLayoutSnapshot();
-  const fields = useDatabaseFields();
-  const fieldsVersion = useDatabaseFieldsVersion();
+  const { snapshot, fields, fieldsVersion, resolved, choices, brokenQuestion } = useFormQuestions();
   const writer = useFormWriter();
   const addSelectOption = useAddSelectOptionDispatch();
   const databaseId = ctx?.databaseDoc
@@ -114,49 +99,6 @@ function FormBuilderBody({ readOnly }: { readOnly: boolean }) {
   }, [activeViewId, databaseId, loadView]);
   const autoCreateDismissed = dismissedHydrationRequest === ensureFormHydrated;
   const autoCreatePending = !readOnly && !snapshot.decided && !autoCreateDismissed;
-
-  // Resolve every `field_id` in the projection to its on-disk field.
-  // Orphans (entries whose underlying field was deleted from a Grid
-  // tab) are skipped in render; the next mutation prunes them via
-  // the rust orphan-removal pass on the server side. We don't auto-
-  // purge here because that would race with concurrent writes from
-  // other clients.
-  //
-  // `fieldsVersion` is included in the deps because the `fields` Y.Map
-  // identity is stable across mutations — without the version bump,
-  // renaming or retyping an off-form field would never refresh the
-  // resolved name surfaced on the question card.
-  const resolved = useMemo(() => {
-    if (!fields) return [];
-    return snapshot.questions
-      .map((q) => {
-        const field = fields.get(q.fieldId);
-
-        if (!field) return null;
-        const fieldType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
-
-        // The legacy opt-out snapshot contains every field-order entry, while
-        // the cloud exposes only respondent-editable field kinds. Apply the
-        // shared cloud/desktop type allow-list before rendering authoring
-        // cards so computed fields and the Form respondent field stay hidden.
-        if (!isFormQuestionFieldType(fieldType)) return null;
-
-        return {
-          questionId: q.fieldId,
-          name: field.get(YjsDatabaseKey.name) || 'Untitled question',
-          fieldType,
-          required: q.required,
-          description: q.description,
-          descriptionVisible: q.descriptionVisible,
-          longAnswer: q.longAnswer,
-          isRichText: fieldType === FieldType.RichText,
-          selectField: fieldType === FieldType.SingleSelect || fieldType === FieldType.MultiSelect ? field : undefined,
-        };
-      })
-      .filter((v): v is NonNullable<typeof v> => v !== null);
-    // `fieldsVersion` is an invalidation token (see useDatabaseFieldsVersion).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, fields, fieldsVersion]);
 
   // Drag-to-reorder hook. `react-beautiful-dnd` passes the source +
   // destination as zero-based indices into the visible item list; we
@@ -201,20 +143,20 @@ function FormBuilderBody({ readOnly }: { readOnly: boolean }) {
       data-testid='form-builder-scroll-container'
       className='appflowy-scroller h-full min-h-0 w-full flex-1 overflow-y-auto overflow-x-hidden'
     >
-      <div className='mx-auto flex min-h-full w-full max-w-2xl flex-col gap-4 px-6 py-10'>
+      <div className='mx-auto flex min-h-full w-full max-w-[632px] flex-col gap-3 px-4 py-5'>
         {/*
         Preview, share-link inspection, and the access banner remain visible
         to view-only members, matching Desktop. The provider and popovers use
         page permission to disable every mutation. Auto-create and question
         editing remain author-only.
       */}
-        {!isHistory && (
+        {!isHistory && standalone && (
           <header className='flex items-center justify-end gap-2'>
             <FormPreviewButton snapshot={snapshot} fieldsMap={fields} fieldsVersion={fieldsVersion} />
-            <FormShareButton />
+            <FormShareButton brokenQuestion={brokenQuestion} />
           </header>
         )}
-        <section data-testid='form-respondent-copy' className='flex flex-col gap-1'>
+        <section data-testid='form-respondent-copy' className='flex flex-col gap-1 py-2'>
           <FormRespondentTitle
             key={`respondent-title-${activeViewId ?? ''}`}
             title={snapshot.respondentTitle}
@@ -228,7 +170,7 @@ function FormBuilderBody({ readOnly }: { readOnly: boolean }) {
             onChange={writer.setFormDescription}
           />
         </section>
-        {!isHistory && <FormAccessBanner />}
+        {!isHistory && <FormAccessBanner brokenQuestion={brokenQuestion} />}
         {autoCreatePending && (
           <FormAutoCreate
             snapshot={snapshot}
@@ -252,12 +194,14 @@ function FormBuilderBody({ readOnly }: { readOnly: boolean }) {
                 required={q.required}
                 description={q.descriptionVisible ? q.description : ''}
                 longAnswer={q.longAnswer}
+                selectField={q.selectField}
               />
             ))}
           </div>
         ) : (
           <DraggableQuestionList
             questions={resolved}
+            choices={choices}
             onReorder={handleReorder}
             writer={writer}
             addSelectOption={addSelectOption}
@@ -265,9 +209,7 @@ function FormBuilderBody({ readOnly }: { readOnly: boolean }) {
           />
         )}
 
-        {!readOnly && !autoCreatePending && (
-          <FormQuestionTypePicker fieldsMap={fields} fieldsVersion={fieldsVersion} snapshot={snapshot} writer={writer} />
-        )}
+        {!readOnly && !autoCreatePending && <FormQuestionTypePicker />}
       </div>
     </div>
   );
@@ -275,6 +217,7 @@ function FormBuilderBody({ readOnly }: { readOnly: boolean }) {
 
 type ResolvedQuestion = {
   questionId: string;
+  showWhen?: ShowWhen;
   name: string;
   fieldType: FieldType;
   required: boolean;
@@ -304,12 +247,14 @@ type ResolvedQuestion = {
  */
 function DraggableQuestionList({
   questions,
+  choices,
   onReorder,
   writer,
   addSelectOption,
   canWriteRef,
 }: {
   questions: ResolvedQuestion[];
+  choices: BranchChoice[];
   onReorder: (result: DropResult) => void;
   writer: FormWriter;
   addSelectOption: AddFormSelectOption;
@@ -348,6 +293,9 @@ function DraggableQuestionList({
                       writer={writer}
                       canWriteRef={canWriteRef}
                     />
+                    <ShowWhenEditor index={idx} rule={q.showWhen} choices={choices} onChange={(rule) => {
+                      if (canWriteRef.current) writer.setShowWhen(q.questionId, rule);
+                    }} />
                   </PortaledDraggable>
                 )}
               </Draggable>
@@ -368,13 +316,9 @@ function EmptyState({ decided, readOnly }: { decided: boolean; readOnly: boolean
     ? 'This form hasn’t been set up yet.'
     : readOnly
     ? 'No questions yet.'
-    : 'No questions yet. Use “+ Add question” to pick from existing properties.';
+    : 'No questions yet. Use “Add question” to create a question.';
 
-  return (
-    <div className='rounded-md border border-dashed border-line-divider px-4 py-8 text-center text-sm text-text-caption'>
-      {copy}
-    </div>
-  );
+  return <div className='py-4 text-xs text-text-tertiary'>{copy}</div>;
 }
 
 /**

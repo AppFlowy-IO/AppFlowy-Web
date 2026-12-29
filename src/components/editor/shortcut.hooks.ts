@@ -1,3 +1,4 @@
+import { isHotkey } from 'is-hotkey';
 import { KeyboardEvent, useCallback } from 'react';
 import { BasePoint, Editor, Element, NodeEntry, Path, Range, Text, Transforms } from 'slate';
 import { ReactEditor, useReadOnly } from 'slate-react';
@@ -9,9 +10,36 @@ import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import { AlignType, BlockType } from '@/application/types';
+import { handleCodeKeyDown } from '@/components/editor/components/blocks/code/code-keyboard';
+import { openLinkPreviewAtCaret } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { useEditorContext } from '@/components/editor/EditorContext';
-import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+import { toggleInlineEquation } from '@/components/editor/utils/math-equation';
+import { createHotkey, HOT_KEY_NAME, isNativeCharacterSelection } from '@/utils/hotkeys';
 import { openUrl } from '@/utils/url';
+
+/** The sticky page header and the toolbar over a selection cover this much at the top of a page. */
+const COVERED_HEIGHT = 80;
+
+/** Chromium and WebKit scroll along with a selection that a key extends, but not with `modify`. */
+function scrollFocusIntoView({ focusNode, focusOffset }: globalThis.Selection) {
+  const text = focusNode?.parentElement;
+
+  if (!text || focusNode.nodeType !== Node.TEXT_NODE) return;
+  const range = text.ownerDocument.createRange();
+
+  // Chromium has no rect for a caret on a blank line of code, but it has one for the next character.
+  range.setStart(focusNode, focusOffset);
+  range.setEnd(focusNode, Math.min(focusOffset + 1, focusNode.textContent?.length ?? 0));
+  const rects = range.getClientRects?.();
+
+  if (!rects?.length) return;
+  const { x, y, width, height } = rects[rects.length - 1];
+
+  // The text can be larger than the window, so only the end of the selection counts.
+  text.getBoundingClientRect = () => new DOMRect(x, y - COVERED_HEIGHT, width, height + COVERED_HEIGHT);
+  void smoothScrollIntoViewIfNeeded(text, { behavior: 'auto', block: 'nearest', inline: 'nearest' });
+  Reflect.deleteProperty(text, 'getBoundingClientRect');
+}
 
 export function useShortcuts(editor: ReactEditor) {
   const yjsEditor = editor as YjsEditor;
@@ -45,7 +73,73 @@ export function useShortcuts(editor: ReactEditor) {
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       const e = event.nativeEvent;
+
+      if ((event.target as HTMLElement).closest('[contenteditable="false"]')) return;
+      if (!readOnly && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && openLinkPreviewAtCaret(editor)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (!readOnly && isHotkey('mod+shift+e', e)) {
+        // Keyboard selection can reach the DOM before Slate's selectionchange
+        // handler. Use the current browser range for this formatting command.
+        const domSelection = window.getSelection();
+        const range = domSelection?.rangeCount
+          ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
+          : null;
+
+        if (range) editor.select(range);
+        if (toggleInlineEquation(editor)) {
+          event.preventDefault();
+          return;
+        }
+      }
+
+      if (!readOnly && !e.isComposing) {
+        // Native Home/End or a click can move the caret before Slate receives
+        // selectionchange. Navigation and deletion both use Slate's selection.
+        const domSelection = event.currentTarget.ownerDocument.getSelection();
+
+        if (isNativeCharacterSelection(e)) {
+          // Let the browser choose the next character (including emoji and RTL text),
+          // then commit that range before Slate can restore the previous one.
+          if (e.defaultPrevented || !domSelection?.modify || !domSelection.rangeCount ||
+              !event.currentTarget.contains(domSelection.anchorNode) ||
+              !event.currentTarget.contains(domSelection.focusNode)) return;
+          event.preventDefault();
+          domSelection.modify('extend', e.key === 'ArrowRight' ? 'right' : 'left', 'character');
+          scrollFocusIntoView(domSelection);
+        }
+
+        const range = domSelection?.rangeCount
+          ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
+          : null;
+
+        if (range && !(editor.selection && Range.equals(range, editor.selection))) {
+          const block = getBlockEntry(yjsEditor, range.anchor);
+          const inCodeBlock =
+            block?.[0].type === BlockType.CodeBlock && block[0] === getBlockEntry(yjsEditor, range.focus)?.[0];
+
+          if (inCodeBlock || ['ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'].includes(e.key)) {
+            editor.select(range);
+          }
+        }
+      }
+
       const { selection } = editor;
+
+      if (
+        !readOnly &&
+        handleCodeKeyDown(
+          yjsEditor,
+          e,
+          /Mac|iPhone|iPad/.test(navigator.platform) ? 'mac' : /Win/.test(navigator.platform) ? 'windows' : 'linux'
+        )
+      ) {
+        if (e.defaultPrevented) event.preventDefault();
+        return;
+      }
 
       // Add more cases here for general shortcuts
       switch (true) {

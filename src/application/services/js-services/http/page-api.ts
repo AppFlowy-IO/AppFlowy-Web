@@ -1,7 +1,9 @@
 import { omit } from 'lodash-es';
 import { v4 as uuidv4 } from 'uuid';
 
+import { AtomicCreationPendingError } from '@/application/atomic-creation';
 import { ERROR_CODE } from '@/application/constants';
+import { serializeVideoDocumentRequest } from '@/application/slate-yjs/utils/serialize-block-data';
 import {
   AccessLevel,
   CreateDatabaseViewPayload,
@@ -23,12 +25,15 @@ import {
   UpgradeDatabaseContainerResponse,
   ViewIconType,
   View,
+  ViewLayout,
 } from '@/application/types';
+import { assertViewCreationOnline } from '@/application/view-online-policy';
 import { getErrorMessage, isUnsupportedRouteError } from '@/utils/errors';
 import { Log } from '@/utils/log';
-import { assertViewCreationOnline } from '@/application/view-online-policy';
 
 import { APIResponse, executeAPIRequest, executeAPIVoidRequest, getAxios } from './core';
+import { createDefaultPage, PageCreationActivation, usesDefaultPageCreation } from './page-default-creation';
+import { executeRetryLaterRequest } from './retry-later';
 import { getView } from './view-api';
 
 function isLosslessLegacyPermission(permission: SpacePermissionSettings): boolean {
@@ -145,25 +150,36 @@ function assertClientGeneratedId(resource: 'space' | 'page', expected: string, a
 export async function addAppPage(
   workspaceId: string,
   parentViewId: string,
-  { layout, name, page_data, view_id, prev_view_id }: CreatePagePayload
+  payload: CreatePagePayload,
+  activation?: PageCreationActivation
 ) {
+  if (usesDefaultPageCreation(payload)) return createDefaultPage(workspaceId, parentViewId, payload, activation);
+  const { layout, name, page_data, view_id, prev_view_id } = payload;
+
   assertViewCreationOnline(layout);
   const url = `/api/workspace/${workspaceId}/page-view`;
 
   Log.debug('[addAppPage] request', { url, workspaceId, parentViewId, layout, name, prev_view_id });
 
+  const request = {
+    parent_view_id: parentViewId,
+    layout,
+    name,
+    page_data,
+    // The backend otherwise generates a different document-collab ID from
+    // an explicitly supplied folder-view ID. Keep both identities aligned
+    // so opening the returned view loads the document that was just created.
+    ...(view_id ? { view_id, collab_id: view_id } : {}),
+    prev_view_id,
+  };
+  const videoRequest = serializeVideoDocumentRequest(request);
   const response = await executeAPIRequest<CreatePageResponse>(() =>
-    getAxios()?.post<APIResponse<CreatePageResponse>>(url, {
-      parent_view_id: parentViewId,
-      layout,
-      name,
-      page_data,
-      // The backend otherwise generates a different document-collab ID from
-      // an explicitly supplied folder-view ID. Keep both identities aligned
-      // so opening the returned view loads the document that was just created.
-      ...(view_id ? { view_id, collab_id: view_id } : {}),
-      prev_view_id,
-    })
+    videoRequest === undefined
+      ? getAxios()?.post<APIResponse<CreatePageResponse>>(url, request)
+      : getAxios()?.post<APIResponse<CreatePageResponse>>(url, videoRequest, {
+          headers: { 'Content-Type': 'application/json' },
+          transformRequest: [(body: string) => body],
+        })
   );
 
   if (view_id) assertClientGeneratedId('page', view_id, response.view_id);
@@ -228,7 +244,8 @@ export async function duplicatePage(
 
   // Older servers return no duplicate ID. Snapshot both possible parents before
   // the request so the compatibility path never picks an existing sibling.
-  const source = onDuplicated ? await getView(workspaceId, viewId) : undefined;
+  const source = await getView(workspaceId, viewId, options.includeChildren === false ? 0 : 50);
+
   const parentIds = [...new Set([source?.parent_view_id, options.parentViewId].filter((id): id is string => !!id))];
   const before = onDuplicated ? await Promise.all(parentIds.map((id) => getView(workspaceId, id, 1))) : [];
   const existingIds = new Set(before.flatMap((view) => view.children?.map((child) => child.view_id) ?? []));
@@ -379,7 +396,11 @@ export async function createSpace(workspaceId: string, payload: CreateSpacePaylo
   }
 }
 
-export async function createSpaceWithInitialPage(workspaceId: string, payload: CreateSpaceWithInitialPagePayload) {
+export async function createSpaceWithInitialPage(
+  workspaceId: string,
+  payload: CreateSpaceWithInitialPagePayload,
+  activation?: PageCreationActivation
+) {
   if (payload.permission) {
     // The atomic /v2/space endpoint accepts only the binary permission model;
     // it does not persist a structured ACL or a creator-owner row. Compose the
@@ -393,11 +414,13 @@ export async function createSpaceWithInitialPage(workspaceId: string, payload: C
     let spaceId: string;
 
     try {
+      activation?.assertCurrent?.();
       spaceId = await createSpace(workspaceId, {
         ...spacePayload,
         view_id: requestedSpaceId,
       });
     } catch (error) {
+      activation?.assertCurrent?.();
       // A transport failure can happen after the server commits. Because the
       // client generated a fresh ID, a best-effort trash operation also covers
       // that ambiguous outcome without risking a caller-owned existing space.
@@ -411,13 +434,21 @@ export async function createSpaceWithInitialPage(workspaceId: string, payload: C
     }
 
     try {
-      const page = await addAppPage(workspaceId, spaceId, initial_page);
+      activation?.assertCurrent?.();
+      const page = await addAppPage(workspaceId, spaceId, initial_page, activation);
+
+      activation?.assertCurrent?.();
 
       return {
         space: { view_id: spaceId },
         page,
       };
     } catch (error) {
+      // An atomic command may already be committed. Retain its parent and exact
+      // journaled request so current-state hydration can finish on explicit retry.
+      if (error instanceof AtomicCreationPendingError) throw error;
+      activation?.assertCurrent?.();
+
       // The Create Space draft supplies fresh stable IDs for both resources.
       // If the initial-page response was lost, an AlreadyExists retry confirms
       // that the exact requested page was committed.
@@ -519,21 +550,40 @@ export async function updateSpace(workspaceId: string, payload: UpdateSpacePaylo
   return executeAPIVoidRequest(() => getAxios()?.patch<APIResponse>(url, data));
 }
 
+/**
+ * The server answers a new chart with RetryLater while it is still saving the database's last
+ * change, as when a copied dashboard creates one view after another. Up to 11 s of waiting.
+ */
+const CHART_CREATION_RETRY = { attempts: 10, maxDelayMs: 2_000 };
+
 export async function createDatabaseView(workspaceId: string, viewId: string, payload: CreateDatabaseViewPayload) {
   assertViewCreationOnline(payload.layout);
   const url = `/api/workspace/${workspaceId}/page-view/${viewId}/database-view`;
+  const request = {
+    parent_view_id: payload.parent_view_id,
+    prev_view_id: payload.prev_view_id,
+    database_id: payload.database_id,
+    layout: payload.layout,
+    name: payload.name,
+    embedded: payload.embedded ?? false,
+  };
 
   Log.debug('[createDatabaseView]', { url, workspaceId, viewId, payload });
 
+  if (payload.layout === ViewLayout.Chart) {
+    // The hosted service refuses a new chart that has no id of the client's. The id also makes
+    // a repeat safe, as it names the chart being created. A server that does not need one may
+    // still pick its own, so use the id it returns.
+    const chart = { ...request, view_id: uuidv4() };
+
+    return executeRetryLaterRequest<CreateDatabaseViewResponse>(
+      () => getAxios()?.post<APIResponse<CreateDatabaseViewResponse>>(url, chart),
+      CHART_CREATION_RETRY
+    );
+  }
+
   return executeAPIRequest<CreateDatabaseViewResponse>(() =>
-    getAxios()?.post<APIResponse<CreateDatabaseViewResponse>>(url, {
-      parent_view_id: payload.parent_view_id,
-      prev_view_id: payload.prev_view_id,
-      database_id: payload.database_id,
-      layout: payload.layout,
-      name: payload.name,
-      embedded: payload.embedded ?? false,
-    })
+    getAxios()?.post<APIResponse<CreateDatabaseViewResponse>>(url, request)
   );
 }
 

@@ -1,0 +1,98 @@
+import { t } from 'i18next';
+
+import { Role } from '@/application/types';
+
+import { presentationMessage } from './presentation-errors';
+
+import type { PresentationStatus } from './server-contract';
+
+const MIB = 1024 * 1024;
+
+/** Keep rollout fallbacks in one place; explicit server capabilities always win. */
+export function presentationCapabilities(status?: PresentationStatus) {
+  if (!status) return undefined;
+  const isPro = status.isPro ?? status.plan === 'paid';
+  const remainingExports = status.remainingExports === undefined
+    ? isPro ? null : Math.max(0, 1 - status.usage.freeExports - status.usage.reservedExports)
+    : status.remainingExports;
+
+  return {
+    isPro,
+    customSlideCount: status.capabilities?.customSlideCount ?? isPro,
+    mindmapStyles: status.capabilities?.mindmapStyles ?? isPro,
+    companyStyles: status.capabilities?.companyStyles ?? isPro,
+    remainingExports,
+    exportAvailable: status.exportAvailable ?? (remainingExports === null || remainingExports > 0),
+    maxExportSlides: status.maxExportSlides ?? (isPro ? 100 : 12),
+  };
+}
+
+/** Permission failures and temporary outages must never be presented as an upgrade fix. */
+export function presentationUpgradeRequired(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('status' in error)) return false;
+  const { status, details } = error as { status?: number; details?: { upgradeRequired?: boolean } };
+
+  return status === 402 ? details?.upgradeRequired !== false : status === 413 && details?.upgradeRequired === true;
+}
+
+/** Durable job failures carry a reason rather than an HTTP denial envelope. */
+export function presentationQuotaReason(reason: string): boolean {
+  return ['SLIDE_GENERATION_LIMIT', 'PPT_EXPORT_LIMIT', 'CUSTOM_SLIDE_COUNT', 'AI_LIMIT', 'AI_RESPONSE_LIMIT', 'MINDMAP_STYLE', 'COMPANY_STYLE'].includes(reason);
+}
+
+export const MINDMAP_STYLE_MESSAGE = 'Left-facing, two-sided, top-down, and curved mind-map branches require Pro. Right-facing maps with rounded branches remain available.';
+
+export function aiMapUpgradeMessage(status?: PresentationStatus): string | undefined {
+  const ai = status?.aiResponses;
+
+  if (ai?.unlimited !== true && ai?.metered !== false && ai?.accountingReady === true && ai.limit !== null && ai.remaining === 0)
+    return 'This workspace has no AI responses left. Upgrade to Pro to generate AI mind maps. You can still open saved maps.';
+}
+
+/** Server allowance is authoritative; the plan fallback supports older Cloud versions. */
+export function templateUploadLimit(status?: Pick<PresentationStatus, 'plan' | 'maxTemplateBytes'>): number | null {
+  const limit = status?.maxTemplateBytes;
+
+  if (limit === null) return null;
+  return typeof limit === 'number' && Number.isFinite(limit) && limit > 0
+    ? limit
+    : (status?.plan === 'paid' ? 50 : 5) * MIB;
+}
+
+/** An explicit null means self-host has no upload-size cap; undefined is legacy/unknown. */
+export function templateUploadHint(maxBytes: number | null): string {
+  return maxBytes === null
+    ? t('presentation.template.formats')
+    : t('presentation.template.formatsUpTo', { size: maxBytes / MIB });
+}
+
+export function templateUploadSizeMessage(maxBytes: number): string {
+  return maxBytes === 5 * MIB
+    ? t('presentation.template.freeSize')
+    : t('presentation.template.maxSize', { size: maxBytes / MIB });
+}
+
+// The server fits the inferred deck length to the available allowance.
+export function slideAllowanceMessage(remainingSlides?: number | null): string | undefined {
+  if (remainingSlides === 0) return presentationMessage('slidesUsedUp');
+}
+
+/**
+ * Why AI mind maps and slides cannot start from this page, known before opening them. The server
+ * allows AI presentation work only to workspace members and owners, so a guest with edit access is
+ * still refused; the studio generates only from a page the user can edit. Unknown permissions do not
+ * block: the presentation checks again when it opens.
+ */
+export function presentationAIAccessReason({
+  role,
+  canWrite,
+  permissionsLoaded,
+}: {
+  role?: Role;
+  canWrite: boolean;
+  permissionsLoaded: boolean;
+}): string | undefined {
+  if (role === Role.Guest) return presentationMessage('guestsExcluded');
+  if (permissionsLoaded && !canWrite) return presentationMessage('editAccessNeeded');
+  return undefined;
+}

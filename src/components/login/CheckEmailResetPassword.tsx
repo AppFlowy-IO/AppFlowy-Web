@@ -1,10 +1,11 @@
+import { getErrorMessage } from '@/utils/errors';
 import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { AuthService } from '@/application/services/domains';
 import { buildLoginUrl } from '@/application/session/sign_in';
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { LOGIN_ACTION } from '@/components/login/const';
+import { LoginStep } from '@/components/login/LoginStep';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
@@ -51,7 +52,7 @@ function CheckEmailResetPassword({ email, redirectTo }: { email: string; redirec
       if (e.code === 403) {
         setError(t('invalidOTPCode'));
       } else {
-        setError(e.message);
+        setError(getErrorMessage(e));
       }
     } finally {
       submittingRef.current = false;
@@ -60,28 +61,18 @@ function CheckEmailResetPassword({ email, redirectTo }: { email: string; redirec
   };
 
   return (
-    <div className={'flex w-[320px] flex-col items-center justify-center gap-5 text-text-primary'}>
-      <div
-        onClick={() => {
-          window.location.href = '/';
-        }}
-        className={'flex cursor-pointer'}
-      >
-        <Logo className={'h-10 w-10'} />
-      </div>
-      <div className={'text-center text-xl font-semibold text-text-primary'}>
-        {isEnter ? t('resetPassword.enterCode') : t('resetPassword.checkYourEmail')}
-      </div>
+    <LoginStep title={isEnter ? t('resetPassword.enterCode') : t('resetPassword.checkYourEmail')}>
       <div className={'w-full text-center text-sm font-normal'}>
         <Trans
           i18nKey={isEnter ? 'resetPassword.checkCodeTip' : 'resetPassword.checkEmailTip'}
-          components={{ email: <span className={'whitespace-nowrap font-semibold'}>{email}</span> }}
+          components={{ email: <span className={'font-semibold'}>{email}</span> }}
         />
       </div>
       {isEnter ? (
         <div className={'flex w-full flex-col gap-3'}>
           <div className={'flex w-full flex-col gap-1'}>
             <Input
+              aria-label={t('resetPassword.enterCode')}
               autoFocus
               size={'md'}
               className={'w-full'}
@@ -129,7 +120,7 @@ function CheckEmailResetPassword({ email, redirectTo }: { email: string; redirec
       >
         {t('backToLogin')}
       </Button>
-    </div>
+    </LoginStep>
   );
 }
 

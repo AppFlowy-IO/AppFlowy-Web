@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next';
 
 import { useDatabaseVerification } from '@/application/page-verification/database';
 import { ReactComponent as VerifyIcon } from '@/assets/icons/verify.svg';
-import UpgradePlan from '@/components/billing/UpgradePlan';
 import PropertyMenu from '@/components/database/components/property/PropertyMenu';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+
+import { VerificationUpgrade } from './VerificationUpgrade';
 
 /** Setup and retry only. Native fields use the same property editor as other types. */
 export function VerificationPropertyControl({ children }: { children?: ReactNode }) {
@@ -99,7 +100,7 @@ export function VerificationPropertyControl({ children }: { children?: ReactNode
           )}
         </PopoverContent>
       </Popover>
-      {upgradeOpen && <UpgradePlan open onClose={() => setUpgradeOpen(false)} onOpen={() => setUpgradeOpen(true)} />}
+      {upgradeOpen && <VerificationUpgrade onDone={() => setUpgradeOpen(false)} />}
     </>
   );
 }

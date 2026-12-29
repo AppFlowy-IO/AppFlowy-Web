@@ -66,6 +66,7 @@ import {
 import {
   BlockData,
   BlockType,
+  MathEquationBlockData,
   Mention,
   MentionType,
   TodoListBlockData,
@@ -151,12 +152,21 @@ export const CustomEditor = {
       return ''; // Prevent infinite recursion
     }
 
+    if (Element.isElement(node) && node.type === BlockType.EquationBlock) {
+      const formula = (node.data as MathEquationBlockData).formula;
+
+      return formula?.trim() ? formula : '';
+    }
+
     return node.children.map((n) => CustomEditor.getBlockTextContent(n, depth - 1)).join('');
   },
 
   setBlockData<T = BlockData>(editor: YjsEditor, blockId: string, updateData: T, select?: boolean) {
     const block = getBlock(blockId, editor.sharedRoot);
-    const oldData = dataStringTOJson(block.get(YjsEditorKey.block_data));
+    const entry = findSlateEntryByBlockId(editor, blockId);
+    const oldData = entry?.[0].type === BlockType.VideoBlock && block.get(YjsEditorKey.block_type) === BlockType.LinkPreview
+      ? entry[0].data as BlockData
+      : dataStringTOJson(block.get(YjsEditorKey.block_data));
     const newData = {
       ...oldData,
       ...updateData,
@@ -165,7 +175,6 @@ export const CustomEditor = {
     const newProperties = {
       data: newData,
     } as Partial<Element>;
-    const entry = findSlateEntryByBlockId(editor, blockId);
 
     if (!entry) {
       Log.error('Block not found');
@@ -1008,16 +1017,17 @@ export const CustomEditor = {
 
     const marks = CustomEditor.getAllMarks(editor);
 
-    marks.forEach((mark) => {
-      if (mark[EditorMarkFormat.BgColor]) {
-        CustomEditor.removeMark(editor, EditorMarkFormat.BgColor);
-      } else {
-        CustomEditor.addMark(editor, {
-          key: EditorMarkFormat.BgColor,
-          value: '#ffeb3b',
-        });
-      }
-    });
+    if (!marks.length) return;
+    // Decide once for the entire selection so the last leaf cannot override earlier ones.
+    if (marks.some((mark) => mark[EditorMarkFormat.BgColor] || mark[EditorMarkFormat.BgToken])) {
+      CustomEditor.removeMark(editor, EditorMarkFormat.BgColor);
+      CustomEditor.removeMark(editor, EditorMarkFormat.BgToken);
+    } else {
+      CustomEditor.addMark(editor, {
+        key: EditorMarkFormat.BgColor,
+        value: '#ffeb3b',
+      });
+    }
   },
 
   // ========================================================================

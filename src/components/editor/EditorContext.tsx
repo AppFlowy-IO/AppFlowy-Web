@@ -33,6 +33,7 @@ import {
   UpdatePagePayload,
   YDoc,
 } from '@/application/types';
+import type { MentionLocalRowsAccess } from '@/components/editor/components/panels/mention-panel/mentionLocalRows';
 
 export interface EditorLayoutStyle {
   fontLayout: FontLayout;
@@ -81,6 +82,8 @@ export interface EditorContextState {
   canComment?: boolean;
   /** Canonical server write permission, independent from editor UI state. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission for embedded databases. */
   canShare?: boolean;
   layoutStyle?: EditorLayoutStyle;
@@ -125,12 +128,17 @@ export interface EditorContextState {
   getMentionUser?: (uuid: string) => Promise<MentionablePerson | undefined>;
   searchMentions?: SearchMentions;
   mentionContext?: MentionSearchContext;
+  /**
+   * The rows of the database a Text cell or row page is in, which the @ picker matches by title
+   * (MEN-WEB-15). Absent outside a database and where the picker cannot open.
+   */
+  mentionLocalRows?: MentionLocalRowsAccess;
   /** Hosts without a reminder scheduler must not offer reminder creation. */
   enableReminderMentions?: boolean;
   awareness?: Awareness;
   getDeviceId?: () => string;
   databaseRelations?: DatabaseRelations;
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
+  getViewIdFromDatabaseId?: (databaseId: string, goneViewId?: string) => Promise<string | null>;
   loadDatabaseRelations?: (options?: { refresh?: boolean }) => Promise<DatabaseRelations | undefined>;
 }
 
@@ -146,6 +154,7 @@ export const EditorContextProvider = ({
   readOnly,
   canComment,
   canWrite,
+  canEditMobileCalendar,
   canShare,
   layoutStyle,
   codeGrammars,
@@ -187,6 +196,7 @@ export const EditorContextProvider = ({
   getMentionUser,
   searchMentions,
   mentionContext,
+  mentionLocalRows,
   enableReminderMentions = true,
   awareness,
   getDeviceId,
@@ -245,6 +255,7 @@ export const EditorContextProvider = ({
       readOnly,
       canComment,
       canWrite,
+      canEditMobileCalendar,
       canShare,
       layoutStyle,
       codeGrammars,
@@ -286,6 +297,7 @@ export const EditorContextProvider = ({
       getMentionUser,
       searchMentions,
       mentionContext,
+      mentionLocalRows,
       enableReminderMentions,
       awareness,
       getDeviceId,
@@ -301,6 +313,7 @@ export const EditorContextProvider = ({
       readOnly,
       canComment,
       canWrite,
+      canEditMobileCalendar,
       canShare,
       layoutStyle,
       codeGrammars,
@@ -342,6 +355,7 @@ export const EditorContextProvider = ({
       getMentionUser,
       searchMentions,
       mentionContext,
+      mentionLocalRows,
       enableReminderMentions,
       awareness,
       getDeviceId,

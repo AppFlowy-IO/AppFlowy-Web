@@ -23,9 +23,10 @@ import {
   ViewLayout,
   YDoc,
 } from '@/application/types';
-import { isDatabaseContainer, isDatabaseLayout } from '@/application/view-utils';
+import { isDatabaseContainer, isDatabaseLayout, resolveActiveDatabaseViewId } from '@/application/view-utils';
 import { notify } from '@/components/_shared/notify';
 import { findAncestors, findParentView, findView } from '@/components/_shared/outline/utils';
+import { useContainerVisibleViewIds } from '@/components/database/hooks/visibleViewIds/useContainerVisibleViewIds';
 import { PublishService, RowService } from '@/application/services/domains';
 
 function publishedViewToViewInfo(view: PublishedView): ViewInfo {
@@ -162,11 +163,8 @@ export const PublishProvider = ({
     return snapshot ? publishedSnapshotToViewMeta(snapshot) : undefined;
   }, [snapshot]);
 
-  const cachedViewMeta = useLiveQuery(async () => {
-    const name = `${namespace}_${publishName}`;
-
-    return db.view_metas.get(name);
-  }, [namespace, publishName]);
+  const publishKey = `${namespace}_${publishName}`;
+  const cachedViewMeta = useLiveQuery(() => db.view_metas.get(publishKey), [publishKey]);
 
   const viewMeta = useMemo(() => {
     const view = snapshotViewMeta ?? cachedViewMeta;
@@ -274,8 +272,6 @@ export const PublishProvider = ({
     };
   }, []);
 
-  const prevViewMeta = useRef(viewMeta);
-
   useEffect(() => {
     const rowKeys = createdRowKeys.current;
 
@@ -336,6 +332,65 @@ export const PublishProvider = ({
   }, [loadPublishInfo, viewId]);
 
   const navigate = useNavigate();
+  const newestChoiceRef = useRef<string>();
+
+  useEffect(() => {
+    const forgetChoice = () => {
+      newestChoiceRef.current = undefined;
+    };
+
+    // Back, Forward and leaving the site are newer than a page that still waits for its address.
+    window.addEventListener('popstate', forgetChoice);
+    return () => {
+      window.removeEventListener('popstate', forgetChoice);
+      forgetChoice();
+    };
+  }, []);
+
+  const openView = useMemo(() => snapshotViewMeta && parseViewInfoToView(snapshotViewMeta), [snapshotViewMeta]);
+  const { containerView } = useContainerVisibleViewIds({
+    view: openView && findView(outline, openView.view_id),
+    outline,
+    databaseId: openView?.extra?.database_id,
+    embedded: openView?.extra?.embedded,
+  });
+
+  const getPageKey = useCallback(
+    (url: string) => {
+      const { pathname, searchParams } = new URL(url, window.location.href);
+      let tabViewId: string | null | undefined = searchParams.get('v');
+
+      // Without ?v= a database opens one of its tabs, so two addresses can show the same one.
+      // Keep this and the container above in line with the tab that DatabaseView opens.
+      if (snapshot?.kind === 'database') {
+        tabViewId = resolveActiveDatabaseViewId({
+          databasePageId: containerView?.view_id ?? snapshot.view.viewId,
+          tabViewId,
+          visibleViewIds: snapshot.database.views.map((view) => view.viewId),
+        });
+      }
+
+      return JSON.stringify([pathname, tabViewId, searchParams.get('r'), searchParams.get('blockId')]);
+    },
+    [containerView, snapshot]
+  );
+
+  const navigateToPage = useCallback(
+    (url: string) => {
+      const { href } = window.location;
+      const target = new URL(url, href);
+
+      if (target.href === href) return;
+
+      // A page that still loads has not shown a tab yet: without ?v= in its address, a chosen tab takes its place.
+      if (!snapshot) target.searchParams.delete('v');
+
+      // Keep each reader navigation in history, but don't add a second entry for the page that is open.
+      if (getPageKey(target.href) === getPageKey(href)) navigate(url, { replace: true });
+      else navigate(url);
+    },
+    [getPageKey, navigate, snapshot]
+  );
 
   const loadViewMeta = useCallback(
     async (viewId: string, callback?: (meta: View | null) => void) => {
@@ -387,6 +442,12 @@ export const PublishProvider = ({
 
   const toView = useCallback(
     async (viewId: string, blockId?: string) => {
+      const choice = `${viewId}/${blockId ?? ''}`;
+      const { href } = window.location;
+      const isNewest = () => newestChoiceRef.current === choice && window.location.href === href;
+
+      newestChoiceRef.current = choice;
+
       const outlineView = findView(outline, viewId);
       const outlineParent = findParentView(outline, viewId);
       let currentOutlineView: View | null | undefined;
@@ -426,13 +487,14 @@ export const PublishProvider = ({
 
         const res = await PublishService.getViewInfo(routeViewId);
 
+        if (!isNewest()) return;
+
         if (!res) {
           throw new Error('View has not been published yet');
         }
 
         const { namespace: viewNamespace, publishName } = res;
 
-        prevViewMeta.current = undefined;
         const searchParams = new URLSearchParams('');
 
         if (blockId) {
@@ -447,6 +509,7 @@ export const PublishProvider = ({
             case ViewLayout.Gallery:
             case ViewLayout.Feed:
             case ViewLayout.Timeline:
+            case ViewLayout.Dashboard:
               searchParams.set('r', blockId);
               break;
             default:
@@ -468,11 +531,11 @@ export const PublishProvider = ({
           url += `?${searchParams.toString()}`;
         }
 
-        navigate(url, {
-          replace: true,
-        });
+        navigateToPage(url);
         return;
       } catch (e) {
+        if (!isNewest()) return;
+
         // A database tab may not have its own published route. If the current
         // published page is already a database, switch tabs in place.
         const targetDatabaseId = targetView?.extra?.database_id;
@@ -483,31 +546,40 @@ export const PublishProvider = ({
           const currentParams = new URLSearchParams(window.location.search);
 
           currentParams.set('v', viewId);
-          navigate(`${window.location.pathname}?${currentParams.toString()}`, {
-            replace: true,
-          });
+          navigateToPage(`${window.location.pathname}?${currentParams.toString()}`);
           return;
         }
 
         throw e;
       }
     },
-    [isTemplate, loadViewMeta, navigate, outline, viewMeta]
+    [isTemplate, loadViewMeta, navigateToPage, outline, viewMeta]
   );
 
-  const loadOutline = useCallback(async () => {
+  useEffect(() => {
     if (!namespace) return;
-    try {
-      const res = await PublishService.getOutline(namespace);
+    let cancelled = false;
 
-      if (!res) {
-        throw new Error('Publish outline not found');
+    const loadOutline = async () => {
+      try {
+        const res = await PublishService.getOutline(namespace);
+
+        if (cancelled) return;
+
+        if (!res) {
+          throw new Error('Publish outline not found');
+        }
+
+        setOutline(res);
+      } catch (e) {
+        if (!cancelled) notify.error('Publish outline not found');
       }
+    };
 
-      setOutline(res);
-    } catch (e) {
-      notify.error('Publish outline not found');
-    }
+    void loadOutline();
+    return () => {
+      cancelled = true;
+    };
   }, [namespace]);
 
   const createRow = useCallback(async (rowKey: string) => {
@@ -589,14 +661,17 @@ export const PublishProvider = ({
     setRendered(true);
   }, []);
 
+  const prevViewMeta = useRef(viewMeta);
+
   useEffect(() => {
-    if (!viewMeta && prevViewMeta.current) {
+    // Back and Forward clear the previous snapshot while the new page loads.
+    // Only reload when metadata disappears from the page we're still on.
+    if (!viewMeta && prevViewMeta.current?.publish_name === publishKey) {
       window.location.reload();
-      return;
     }
 
     prevViewMeta.current = viewMeta;
-  }, [viewMeta]);
+  }, [publishKey, viewMeta]);
 
   const getViewIdFromDatabaseId = useCallback(
     async (databaseId: string) => {
@@ -624,9 +699,6 @@ export const PublishProvider = ({
     [loadViewMeta, viewId, viewMeta]
   );
 
-  useEffect(() => {
-    void loadOutline();
-  }, [loadOutline]);
   const commentEnabled = publishInfo?.viewId === viewId ? publishInfo?.commentEnabled : undefined;
   const duplicateEnabled = publishInfo?.viewId === viewId ? publishInfo?.duplicateEnabled : undefined;
   const contextValue = useMemo(

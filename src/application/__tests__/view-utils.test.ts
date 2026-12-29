@@ -8,6 +8,8 @@ import {
   isReferencedDatabaseView,
   getFirstChildView,
   getDatabaseTabViewIds,
+  getDashboardOwner,
+  isDashboardOwnedView,
   resolveActiveDatabaseViewId,
   isLinkedDatabaseViewUnderDocument,
   canBeMoved,
@@ -72,6 +74,10 @@ describe('view-utils', () => {
 
     it('should return true for Timeline layout', () => {
       expect(isDatabaseLayout(ViewLayout.Timeline)).toBe(true);
+    });
+
+    it('should return true for Dashboard layout', () => {
+      expect(isDatabaseLayout(ViewLayout.Dashboard)).toBe(true);
     });
 
     it('should return false for Document layout', () => {
@@ -277,6 +283,20 @@ describe('view-utils', () => {
       const result = getFirstChildView(containerView);
       expect(result).toBeDefined();
       expect(result?.view_id).toBe('first-child-grid');
+    });
+
+    it('skips a view that belongs to a dashboard, as long as there is another one', () => {
+      const widgetView = createMockView({
+        view_id: 'widget-view',
+        layout: ViewLayout.Grid,
+        extra: { is_space: false, dashboard_owner: 'dashboard' },
+      });
+      const board = createMockView({ view_id: 'board', layout: ViewLayout.Board });
+      const container = (children: View[]) =>
+        createMockView({ view_id: 'container', extra: { is_space: false, is_database_container: true }, children });
+
+      expect(getFirstChildView(container([widgetView, board]))?.view_id).toBe('board');
+      expect(getFirstChildView(container([widgetView]))?.view_id).toBe('widget-view');
     });
 
     it('should return undefined for container with no children', () => {
@@ -607,6 +627,63 @@ describe('view-utils', () => {
           embeddedBoardView.view_id,
         ]);
       });
+
+      describe('dashboard-owned views', () => {
+        const gridView = createMockView({
+          view_id: 'grid-view',
+          layout: ViewLayout.Grid,
+          extra: { is_space: false, database_id: 'db-1' },
+        });
+        const dashboardView = createMockView({
+          view_id: 'dashboard-view',
+          layout: ViewLayout.Dashboard,
+          extra: { is_space: false, database_id: 'db-1' },
+        });
+        const ownedBoardView = createMockView({
+          view_id: 'owned-board-view',
+          layout: ViewLayout.Board,
+          extra: { is_space: false, database_id: 'db-1', dashboard_owner: 'dashboard-view' },
+        });
+        const container = createMockView({
+          view_id: 'container',
+          layout: ViewLayout.Grid,
+          extra: { is_space: false, is_database_container: true, database_id: 'db-1' },
+          children: [gridView, ownedBoardView, dashboardView],
+        });
+
+        it('are never container tabs', () => {
+          expect(getDatabaseTabViewIds(gridView.view_id, container)).toEqual([gridView.view_id, dashboardView.view_id]);
+          expect(getDatabaseTabViewIds(container.view_id, container)).toEqual([gridView.view_id, dashboardView.view_id]);
+        });
+
+        it('show as the only tab when opened directly', () => {
+          expect(getDatabaseTabViewIds(ownedBoardView.view_id, container)).toEqual([ownedBoardView.view_id]);
+        });
+
+        it('fall back to the opened view when every child is owned', () => {
+          const onlyOwned = { ...container, children: [ownedBoardView] };
+
+          expect(getDatabaseTabViewIds(container.view_id, onlyOwned)).toEqual([container.view_id]);
+        });
+      });
+    });
+
+    describe('getDashboardOwner / isDashboardOwnedView', () => {
+      it('read the folder extra marker', () => {
+        const owned = createMockView({ extra: { is_space: false, dashboard_owner: 'dashboard-view' } });
+
+        expect(getDashboardOwner(owned)).toBe('dashboard-view');
+        expect(isDashboardOwnedView(owned)).toBe(true);
+      });
+
+      it('treat a missing, empty or non-string marker as not owned', () => {
+        expect(getDashboardOwner(undefined)).toBeNull();
+        expect(getDashboardOwner(createMockView())).toBeNull();
+        expect(isDashboardOwnedView(createMockView({ extra: { is_space: false, dashboard_owner: '' } }))).toBe(false);
+        expect(
+          isDashboardOwnedView(createMockView({ extra: { is_space: false, dashboard_owner: 7 as unknown as string } }))
+        ).toBe(false);
+      });
     });
 
     describe('resolveActiveDatabaseViewId', () => {
@@ -838,6 +915,7 @@ describe('view-utils', () => {
         ViewLayout.Feed,
         ViewLayout.Form,
         ViewLayout.Timeline,
+        ViewLayout.Dashboard,
       ];
       const parentView = createMockView({
         view_id: 'parent-doc',

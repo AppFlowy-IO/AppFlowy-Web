@@ -5,6 +5,10 @@ import { Row } from '@/application/database-yjs';
 import { useSetBoardColumnRenderedDispatch } from '@/application/database-yjs/dispatch';
 import { ReactComponent as HideIcon } from '@/assets/icons/hide.svg';
 import { ReactComponent as ShowIcon } from '@/assets/icons/show.svg';
+import {
+  StateType as CardDropState,
+  useCardDropTarget,
+} from '@/components/database/components/board/column/useCardsDrag';
 import { useRenderColumn } from '@/components/database/components/board/column/useRenderColumn';
 import DragItem from '@/components/database/components/drag-and-drop/DragItem';
 import { Button } from '@/components/ui/button';
@@ -37,20 +41,26 @@ function HiddenColumnItem({
     return getRows().length;
   }, [getRows]);
 
+  // DragItem handles group reordering. A card needs its own board target
+  // or the last visible column under the pointer keeps the drop.
+  const { columnInnerRef, state } = useCardDropTarget(id);
+  const dropHighlighted = state.type === CardDropState.IS_CARD_OVER;
   const [hover, setHover] = useState(false);
   const setColumnRendered = useSetBoardColumnRenderedDispatch(groupId, fieldId);
 
   return (
     <div
       data-testid={'board-hidden-group'}
+      ref={columnInnerRef}
       data-hidden-column-id={id}
+      data-drop-highlighted={dropHighlighted ? 'true' : undefined}
       onMouseEnter={() => {
         setHover(true);
       }}
       onMouseLeave={() => {
         setHover(false);
       }}
-      className={cn(dropdownMenuItemVariants({ variant: 'default' }))}
+      className={cn(dropdownMenuItemVariants({ variant: 'default' }), dropHighlighted && 'bg-fill-content-hover')}
     >
       <DragItem id={id}>
         <HiddenItemMenu getRows={getRows}>
@@ -73,7 +83,8 @@ function HiddenColumnItem({
                 setColumnRendered(id, shouldShow, automaticallyHidden);
               }}
             >
-              {isShownOnBoard ? <HideIcon className={'h-5 w-5'} /> : <ShowIcon className={'h-5 w-5'} />}
+              {/* Desktop HiddenGroupCard: a 16px hide/show eye inside the 20px icon button. */}
+              {isShownOnBoard ? <HideIcon className={'h-4 w-4'} /> : <ShowIcon className={'h-4 w-4'} />}
             </Button>
           </div>
         </HiddenItemMenu>

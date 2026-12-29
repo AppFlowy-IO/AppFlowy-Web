@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ViewLayout } from '@/application/types';
 import PublishPanel from '@/components/app/share/PublishPanel';
 
+let mockCanPublish: boolean | undefined;
 const mockPublish = jest.fn();
 const mockLoadPublishInfo = jest.fn();
 
@@ -38,21 +39,34 @@ jest.mock('@/components/app/share/publish.hooks', () => ({
     publishInfo: undefined,
     publishInfoViewId: 'view-id',
     loading: false,
-    isOwner: false,
-    isPublisher: false,
+    canPublish: mockCanPublish,
+    canManage: false,
     updatePublishConfig: jest.fn(),
   }),
 }));
 
 describe('PublishPanel object permission', () => {
   beforeEach(() => {
+    mockCanPublish = undefined;
     mockPublish.mockReset();
     mockPublish.mockResolvedValue(undefined);
     mockLoadPublishInfo.mockReset();
     mockLoadPublishInfo.mockResolvedValue(undefined);
   });
 
-  it('uses can_share as the publish capability', async () => {
+  it('uses the explicit publication decision independently of sharing permission', () => {
+    const props = { viewId: 'view-id', opened: true, onClose: jest.fn(), shareDetailsLoading: false };
+
+    mockCanPublish = false;
+    const { rerender } = render(<PublishPanel {...props} canShare />);
+
+    expect((screen.getByTestId('publish-confirm-button')).disabled).toBe(true);
+    mockCanPublish = true;
+    rerender(<PublishPanel {...props} canShare={false} />);
+    expect((screen.getByTestId('publish-confirm-button')).disabled).toBe(false);
+  });
+
+  it('uses can_share on older servers', async () => {
     const props = {
       viewId: 'view-id',
       opened: true,

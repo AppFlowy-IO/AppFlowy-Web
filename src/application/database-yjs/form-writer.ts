@@ -10,10 +10,12 @@ import {
   FORM_LONG_ANSWER,
   FORM_ORDER,
   FORM_REQUIRED,
+  FORM_SHOW_WHEN,
   FORM_TITLE,
 } from '@/application/database-yjs/form-questions';
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { YDatabaseFormFieldSettings, YDatabaseView, YjsDatabaseKey } from '@/application/types';
+import type { ShowWhen } from '@/application/types/form';
 
 /**
  * Mutation primitives for the form-builder projection. All writes go
@@ -146,6 +148,8 @@ export interface FormWriter {
   /// optional visible-id list lets the UI exclude unsupported fields in
   /// addition to the writer's included/orphan filtering.
   reorderQuestion(fieldId: string, newIndex: number, visibleFieldIds?: readonly string[]): void;
+  /// Store each rule atomically so concurrent edits cannot produce a mixed predicate.
+  setShowWhen(fieldId: string, rule?: ShowWhen): void;
   /// Toggle the Required asterisk. No-op if `fieldId` isn't on the form.
   setRequired(fieldId: string, value: boolean): void;
   /// Toggle the description-row visibility. Turning OFF also clears the
@@ -364,6 +368,17 @@ export function createFormWriter(view: YDatabaseView): FormWriter {
           entry.set(FORM_INCLUDED, true);
           entry.set(FORM_ORDER, idx);
         });
+      });
+    },
+
+    setShowWhen(fieldId, rule) {
+      txn('set-show-when', () => {
+        if (!hasQuestion(fieldId)) return;
+        materializeLegacyProjectionForEdit(view);
+        const entry = ensureEntry(view, fieldId);
+
+        if (rule) entry.set(FORM_SHOW_WHEN, JSON.stringify(rule));
+        else entry.delete(FORM_SHOW_WHEN);
       });
     },
 

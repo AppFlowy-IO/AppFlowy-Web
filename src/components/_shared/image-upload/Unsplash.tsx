@@ -1,158 +1,176 @@
 import { CircularProgress } from '@mui/material';
 import Typography from '@mui/material/Typography';
-import debounce from 'lodash-es/debounce';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { createApi } from 'unsplash-js';
 
+import {
+  getUnsplashPhotos,
+  trackUnsplashDownload,
+  UnsplashPhoto,
+} from '@/application/services/js-services/http/unsplash-api';
 import { Input } from '@/components/ui/input';
 
-const unsplash = createApi({
-  accessKey: '1WxD1JpMOUX86lZKKob4Ca0LMZPyO2rUmAgjpWm9Ids',
-});
-
+const REFERRAL = '?utm_source=appflowy&utm_medium=referral';
 const SEARCH_DEBOUNCE_TIME = 500;
+const COLUMNS = 3;
 
 export function Unsplash({ onDone, onEscape }: { onDone?: (value: string) => void; onEscape?: () => void }) {
   const { t } = useTranslation();
-
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>('');
-  const [photos, setPhotos] = useState<
-    {
-      thumb: string;
-      full: string;
-      alt: string | null;
-      id: string;
-      user: {
-        name: string;
-        link: string;
-      };
-    }[]
-  >([]);
+  const [error, setError] = useState(false);
+  const [photos, setPhotos] = useState<UnsplashPhoto[]>([]);
   const [searchValue, setSearchValue] = useState('');
-
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-
-    setSearchValue(value);
-  }, []);
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onEscape?.();
-      }
-    },
-    [onEscape]
-  );
-
-  const loadPhotos = useCallback(async (searchValue: string) => {
-    const pages = 1;
-    const perPage = 18;
-    const requests = Array.from({ length: pages }, (_, i) =>
-      searchValue
-        ? unsplash.search.getPhotos({
-            query: searchValue,
-            perPage,
-            page: i + 1,
-          })
-        : unsplash.photos.list({ perPage, page: i + 1 })
-    );
-
-    setError('');
-    setLoading(true);
-
-    const results = await Promise.all(requests);
-
-    setLoading(false);
-
-    const photos = results.flatMap((result) => {
-      if (result.errors) {
-        setError(result.errors[0]);
-        return [];
-      }
-
-      return result.response.results.map((photo) => ({
-        id: photo.id,
-        thumb: photo.urls.thumb,
-        full: photo.urls.full,
-        alt: photo.alt_description,
-        user: {
-          name: photo.user.name,
-          link: photo.user.links.html,
-        },
-      }));
-    });
-
-    setPhotos(photos);
-
-    return photos;
-  }, []);
-
-  const debounceSearchPhotos = useMemo(() => {
-    return debounce(loadPhotos, SEARCH_DEBOUNCE_TIME);
-  }, [loadPhotos]);
+  const [active, setActive] = useState<number | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const id = useId();
 
   useEffect(() => {
-    void debounceSearchPhotos(searchValue);
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      async () => {
+        setError(false);
+        setLoading(true);
+        try {
+          const result = await getUnsplashPhotos(searchValue, controller.signal);
+
+          if (controller.signal.aborted) return;
+          setPhotos(result);
+          setActive(null);
+        } catch {
+          if (!controller.signal.aborted) setError(true);
+        } finally {
+          if (!controller.signal.aborted) setLoading(false);
+        }
+      },
+      searchValue ? SEARCH_DEBOUNCE_TIME : 0
+    );
+
     return () => {
-      debounceSearchPhotos.cancel();
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [debounceSearchPhotos, searchValue]);
+  }, [searchValue]);
+
+  const select = (photo: UnsplashPhoto) => {
+    // Tracking is best effort and must not delay insertion or depend on the
+    // picker remaining mounted after a selection.
+    void trackUnsplashDownload(photo.download_id).catch(() => undefined);
+    onDone?.(photo.full);
+  };
 
   return (
-    <div tabIndex={0} onKeyDown={handleKeyDown} className={'flex h-fit max-w-[600px] flex-col gap-2'}>
+    <div
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          onEscape?.();
+        }
+      }}
+      className='flex h-fit max-w-[600px] flex-col gap-2'
+    >
       <Input
-        variant={'default'}
+        variant='default'
         autoFocus
-        onKeyDown={handleKeyDown}
         spellCheck={false}
-        onChange={handleChange}
+        maxLength={128}
+        onChange={(event) => setSearchValue(event.target.value)}
+        onFocus={() => setActive(null)}
         value={searchValue}
-        className={'w-full'}
+        className='w-full'
         placeholder={t('document.imageBlock.searchForAnImage')}
+        aria-label={t('document.imageBlock.searchForAnImage')}
       />
-
       {loading ? (
-        <div className={'flex h-[120px] w-full items-center justify-center gap-2 text-xs'}>
+        <div role='status' className='flex h-[120px] w-full items-center justify-center gap-2 text-xs'>
           <CircularProgress size={24} />
-          <div className={'text-xs text-text-secondary'}>{t('editor.loading')}</div>
+          <span>{t('editor.loading')}</span>
         </div>
       ) : error ? (
-        <Typography className={'flex h-[120px] w-full items-center justify-center gap-2 text-xs text-function-error'}>
-          {error}
+        <Typography
+          role='alert'
+          className='flex h-[120px] w-full items-center justify-center gap-2 text-xs text-function-error'
+        >
+          {t('web.imageBlock.unsplashFailed')}
         </Typography>
-      ) : (
-        <div className={'flex flex-col gap-4'}>
-          {photos.length > 0 ? (
-            <>
-              <div className={`grid w-full grid-cols-3 gap-2`}>
-                {photos.map((photo) => (
-                  <div key={photo.id + photo.full} className={'relative pt-[56.25%]'}>
-                    <img
-                      onClick={() => {
-                        onDone?.(photo.full);
-                      }}
-                      src={photo.thumb}
-                      alt={photo.alt ?? ''}
-                      className={`absolute left-0 top-0 h-full w-[128px] cursor-pointer rounded object-cover transition-opacity hover:opacity-80`}
-                    />
-                  </div>
-                ))}
+      ) : photos.length ? (
+        <div className='flex flex-col gap-4'>
+          <div
+            ref={grid}
+            role='listbox'
+            aria-label={t('pageStyle.unsplash')}
+            aria-activedescendant={active === null ? undefined : `${id}-${active}`}
+            tabIndex={0}
+            className='grid w-full grid-cols-3 gap-2 outline-none'
+            onFocus={() => setActive((value) => value ?? 0)}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              const index = active ?? 0;
+              let next = index;
+
+              if (event.key === 'ArrowRight' && index % COLUMNS < COLUMNS - 1 && index + 1 < photos.length) next++;
+              else if (event.key === 'ArrowLeft' && index % COLUMNS > 0) next--;
+              else if (event.key === 'ArrowDown' && index + COLUMNS < photos.length) next += COLUMNS;
+              else if (event.key === 'ArrowUp' && index >= COLUMNS) next -= COLUMNS;
+              else if (event.key === 'Enter' || event.key === ' ') select(photos[index]);
+              else if (!event.key.startsWith('Arrow')) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setActive(next);
+              grid.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+            }}
+          >
+            {photos.map((photo, index) => (
+              <div key={photo.id + photo.full} className='relative min-w-0'>
+                <div
+                  id={`${id}-${index}`}
+                  role='option'
+                  aria-label={photo.alt || t('document.plugins.image.addAnImageDesktop')}
+                  aria-selected={active === index}
+                  onPointerMove={() => setActive(index)}
+                  onClick={() => select(photo)}
+                  className={`relative cursor-pointer rounded pt-[56.25%] ${
+                    active === index ? 'ring-2 ring-border-theme-thick' : ''
+                  }`}
+                >
+                  <img
+                    src={photo.thumb}
+                    alt={photo.alt ?? ''}
+                    className='absolute left-0 top-0 h-full w-full rounded object-cover transition-opacity hover:opacity-80'
+                  />
+                </div>
+                <div className='flex items-center justify-center gap-1 py-1 text-xs text-text-secondary'>
+                  <a
+                    href={`https://unsplash.com/@${encodeURIComponent(photo.username)}${REFERRAL}`}
+                    rel='noopener noreferrer'
+                    target='_blank'
+                    className='truncate hover:underline'
+                  >
+                    {photo.author}
+                  </a>
+                  <span aria-hidden>·</span>
+                  <a
+                    href={`https://unsplash.com/${REFERRAL}`}
+                    rel='noopener noreferrer'
+                    target='_blank'
+                    className='hover:underline'
+                  >
+                    Unsplash
+                  </a>
+                </div>
               </div>
-              <Typography className={'w-full text-center text-xs text-text-secondary'}>
-                {t('findAndReplace.searchMore')}
-              </Typography>
-            </>
-          ) : (
-            <Typography
-              className={'flex h-[120px] w-full items-center justify-center gap-2 text-xs text-text-secondary'}
-            >
-              {t('findAndReplace.noResult')}
-            </Typography>
-          )}
+            ))}
+          </div>
+          <Typography className='w-full text-center text-xs text-text-secondary'>
+            {t('findAndReplace.searchMore')}
+          </Typography>
         </div>
+      ) : (
+        <Typography
+          role='status'
+          className='flex h-[120px] w-full items-center justify-center gap-2 text-xs text-text-secondary'
+        >
+          {t('findAndReplace.noResult')}
+        </Typography>
       )}
     </div>
   );

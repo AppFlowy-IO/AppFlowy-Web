@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 
 import { test, expect, devices, type Page } from '@playwright/test';
+import gt from 'semver/functions/gt.js';
 import inc from 'semver/functions/inc.js';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
@@ -19,13 +20,16 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   test.setTimeout(180_000);
   const policy = JSON.parse(
     readFileSync(new URL('../../../src/application/compatibility/web-server-compatibility.json', import.meta.url), 'utf8')
-  ) as { reviewed_through_client_version: string };
-  const clientVersion = process.env.APPFLOWY_WEB_VERSION || policy.reviewed_through_client_version;
+  ) as { source_build_version: string; max_enforceable_client_floor: string };
+  const clientVersion = process.env.APPFLOWY_WEB_VERSION || policy.source_build_version;
   const firstClientFloor = inc(clientVersion, 'patch')!;
   const secondClientFloor = inc(firstClientFloor, 'patch')!;
+  const requiredServer = '0.23.2';
+  const olderServer = '0.23.1';
+  const serverWarning = `Requires server ${requiredServer} or later. Some features may be unavailable.`;
 
   await page.clock.install();
-  const server = await mockServerInfo(page, { version: '0.18.9', min_web_client_version: '0.0.0' });
+  const server = await mockServerInfo(page, { version: olderServer, min_web_client_version: '0.0.0' });
   let legacyWebProjection = true;
 
   await page.route('**/api/server-info', async (route) => {
@@ -43,7 +47,7 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   const dismiss = page.getByRole('button', { name: 'Dismiss compatibility warning' });
 
   await signInAndWaitForApp(page, request, generateRandomEmail());
-  await expect(banner).toContainText('Requires server 0.18.10 or later. Some features may be unavailable.');
+  await expect(banner).toContainText(serverWarning);
   await expect(reload).toHaveCount(0);
 
   await createDocumentPageAndNavigate(page);
@@ -74,12 +78,12 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   try {
     const mobilePage = await mobileContext.newPage();
 
-    await mockServerInfo(mobilePage, { version: '0.18.9' });
+    await mockServerInfo(mobilePage, { version: olderServer });
     await mobilePage.goto(page.url(), { waitUntil: 'domcontentloaded' });
     await expect(mobilePage.locator('.appflowy-mobile-layout')).toBeVisible();
     const mobileBanner = mobilePage.getByTestId('client-compatibility-banner');
 
-    await expect(mobileBanner).toContainText('Requires server 0.18.10 or later. Some features may be unavailable.');
+    await expect(mobileBanner).toContainText(serverWarning);
     const bounds = await mobileBanner.boundingBox();
 
     expect(bounds).not.toBeNull();
@@ -92,19 +96,27 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
     await mobileContext.close();
   }
 
-  server.setServerInfo({ version: '0.18.10' });
+  server.setServerInfo({ version: requiredServer });
   legacyWebProjection = false;
   await refreshServerInfo(page);
   await expect(banner).toHaveCount(0);
 
   server.setServerInfo({ min_web_client_version: firstClientFloor });
   await refreshServerInfo(page);
+  if (gt(firstClientFloor, policy.max_enforceable_client_floor)) {
+    // A newer build ignores client requirements above the bundled cap.
+    await expect(banner).toHaveCount(0);
+    return;
+  }
+
   await expect(banner).toContainText(`requires AppFlowy Web ${firstClientFloor}`);
   await expect(reload).toBeVisible();
   await dismiss.click();
-  server.setServerInfo({ min_web_client_version: secondClientFloor });
-  await refreshServerInfo(page);
-  await expect(banner).toContainText(`requires AppFlowy Web ${secondClientFloor}`);
+  if (!gt(secondClientFloor, policy.max_enforceable_client_floor)) {
+    server.setServerInfo({ min_web_client_version: secondClientFloor });
+    await refreshServerInfo(page);
+    await expect(banner).toContainText(`requires AppFlowy Web ${secondClientFloor}`);
+  }
 
   server.setServerInfo({ version: '0.17.0' });
   await refreshServerInfo(page);
@@ -115,7 +127,7 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   await refreshServerInfo(page);
   await expect(banner).toHaveCount(0);
 
-  server.setServerInfo({ version: '0.18.10', min_web_client_version: firstClientFloor });
+  server.setServerInfo({ version: requiredServer, min_web_client_version: firstClientFloor });
   await refreshServerInfo(page);
   await expect(reload).toBeVisible();
   // The updated deployment is ready; the action loads it into this tab.

@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
+import { ERROR_CODE } from '@/application/constants';
+import { serverError } from '@/application/database-yjs/__tests__/database-documents';
 import { View, ViewLayout } from '@/application/types';
+import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import MobileFavorite from '@/components/app/favorite/MobileFavorite';
 
 const mockGetView = jest.fn();
@@ -103,7 +106,6 @@ describe('MobileFavorite row navigation', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/start']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <MobileFavorite onClose={onClose} />
         <LocationDisplay />
@@ -119,5 +121,51 @@ describe('MobileFavorite row navigation', () => {
     });
     expect(mockToView).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('when the view of the favorite is gone', () => {
+    const getViewIdFromDatabaseId = jest.fn();
+
+    beforeEach(() => {
+      const getView = mockGetView.getMockImplementation();
+
+      mockGetView.mockImplementation(async (workspaceId: string, viewId: string) => {
+        if (viewId === 'database-view-id') throw serverError(ERROR_CODE.RECORD_NOT_FOUND);
+        if (viewId === 'other-view-id') {
+          return createView({ view_id: viewId, layout: ViewLayout.Grid, parent_view_id: 'database-container-id' });
+        }
+
+        return getView?.(workspaceId, viewId);
+      });
+      render(
+        <MemoryRouter initialEntries={['/app/workspace-1/start']}>
+          <AppOperationsContext.Provider value={{ getViewIdFromDatabaseId } as unknown as AppOperationsContextType}>
+            <MobileFavorite onClose={jest.fn()} />
+          </AppOperationsContext.Provider>
+          <LocationDisplay />
+        </MemoryRouter>
+      );
+    });
+
+    it('opens the row through another view of its database', async () => {
+      getViewIdFromDatabaseId.mockResolvedValue('other-view-id');
+      fireEvent.click(screen.getByTestId('mobile-favorite-row-document-id'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('location').textContent).toBe(
+          '/app/workspace-1/database-container-id?v=other-view-id&r=row-id'
+        );
+      });
+      expect(getViewIdFromDatabaseId).toHaveBeenCalledWith('database-id', 'database-view-id');
+      expect(mockToView).not.toHaveBeenCalled();
+    });
+
+    it('goes to the stored view when the database has no other', async () => {
+      getViewIdFromDatabaseId.mockResolvedValue(null);
+      fireEvent.click(screen.getByTestId('mobile-favorite-row-document-id'));
+
+      await waitFor(() => expect(mockToView).toHaveBeenCalledWith('database-view-id', 'row-id'));
+      expect(screen.getByTestId('location').textContent).toBe('/app/workspace-1/start');
+    });
   });
 });

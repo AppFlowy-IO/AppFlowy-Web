@@ -55,6 +55,19 @@ describe('getViewReadOnlyStatus (lock + access)', () => {
     expect(getViewReadOnlyStatus('view-id', [])).toBe(true);
   });
 
+  it('limits mobile calendar edits to unlocked pages with explicit write access', () => {
+    mockGetPlatform.mockReturnValue({ isMobile: true } as ReturnType<typeof getPlatform>);
+    const permission = { can_read: true, can_write: true, can_comment: true, can_share: false };
+    const locked = createView({ is_locked: true });
+
+    expect(getViewReadOnlyStatus('view-id', [], null, permission)).toBe(true);
+    expect(getViewReadOnlyStatus('view-id', [], null, permission, 'calendar')).toBe(false);
+    expect(getViewReadOnlyStatus('view-id', [], null, undefined, 'calendar')).toBe(true);
+    expect(getViewReadOnlyStatus('view-id', [], locked, permission, 'calendar')).toBe(true);
+    expect(getViewReadOnlyStatus('view-id', [locked], null, permission, 'calendar')).toBe(true);
+    expect(getViewReadOnlyStatus('view-id', [], null, { ...permission, can_write: false }, 'calendar')).toBe(true);
+  });
+
   it('returns true for a locked view in the workspace outline', () => {
     const outline = [createView({ view_id: 'view-id', is_locked: true })];
 

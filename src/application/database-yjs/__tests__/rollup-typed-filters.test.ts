@@ -1,5 +1,7 @@
+import dayjs from 'dayjs';
 import * as Y from 'yjs';
 
+import { searchRows } from '../database-search';
 import { CalculationType, FieldType, FilterType, RollupDisplayMode } from '../database.type';
 import { DateFilterCondition, NumberFilterCondition, NumberFormat, TextFilterCondition } from '../fields';
 import { createRelationField } from '../fields/relation/utils';
@@ -29,6 +31,7 @@ import {
   YjsEditorKey as E,
 } from '@/application/types';
 
+import { loadParityFixture, parseParityNumberFilter } from './dashboard-parity-helpers';
 import { createCell, createRowDoc } from './test-helpers';
 
 let sequence = 0;
@@ -152,6 +155,25 @@ async function visibility(f: ReturnType<typeof fixture>, condition: number, cont
 }
 
 describe('desktop rollup list contract (#1343–#1353)', () => {
+  test.each([FieldType.DateTime, FieldType.CreatedTime, FieldType.LastEditedTime])(
+    'date source %s compares relative operands using cached raw values',
+    async (type) => {
+      const timestamps = [-1, 0, 1].map((offset) => dayjs().startOf('day').add(offset, 'day').unix().toString());
+      const f = fixture(type, timestamps);
+
+      if (type !== FieldType.DateTime) {
+        f.relatedRows.forEach((doc, i) => {
+          const row = doc.getMap(E.data_section).get(E.database_row) as YDatabaseRow;
+
+          row.set(type === FieldType.CreatedTime ? K.created_at : K.last_modified, timestamps[i]);
+        });
+      }
+      expect(await visibility(f, DateFilterCondition.DateStartsBefore, '{"relative_date":"Today"}')).toEqual([true, false, false]);
+      expect(await visibility(f, DateFilterCondition.DateStartsOnOrBefore, '{"relative_date":"Tomorrow"}')).toEqual([true, false, true]);
+      expect(await visibility(f, DateFilterCondition.DateStartsAfter, '{"relative_date":"Tomorrow"}')).toEqual([false, true, false]);
+    }
+  );
+
   test.each([
     [
       ['Alpha', 'Beta'],
@@ -224,11 +246,45 @@ describe('desktop rollup list contract (#1343–#1353)', () => {
     ]);
   });
 
-  test('number lists scale stored percentages once', async () => {
-    const f = fixture(FieldType.Number, ['0.25', '0.75']);
+  test.each(['Percent', 'USD', 'Yen', 'Num'] as const)('number lists compare the stored numbers in %s', async (format) => {
+    const { filtered } = loadParityFixture<{ filtered: { numbers: string[]; kept: Record<string, string[]> } }>(
+      'number-formats.json'
+    );
 
-    f.targetOption.set('format', 36); // NumberFormat.Percent
-    expect(await visibility(f, NumberFilterCondition.GreaterThan, '50')).toEqual([true, false, false]);
+    for (const number of filtered.numbers) {
+      const f = fixture(FieldType.Number, [number]);
+
+      f.targetOption.set('format', NumberFormat[format]);
+      for (const [text, kept] of Object.entries(filtered.kept)) {
+        const { condition, content } = parseParityNumberFilter(text);
+        const isKept = kept.includes(number);
+
+        expect([number, text, await visibility(f, condition, content)]).toEqual([number, text, [isKept, !isKept, isKept]]);
+      }
+    }
+  });
+
+  test.each([
+    [FieldType.CreatedBy, RollupDisplayMode.OriginalList],
+    [FieldType.LastEditedBy, RollupDisplayMode.UniqueList],
+  ] as const)('searches attribution rollup %s by name while filtering by UID', async (type, showAs) => {
+    const f = fixture(type, [undefined, undefined], showAs);
+    const uidKey = type === FieldType.CreatedBy ? K.created_by : K.last_edited_by;
+
+    (f.relatedRows[0].getMap(E.data_section).get(E.database_row) as YDatabaseRow).set(uidKey, '101');
+    (f.relatedRows[1].getMap(E.data_section).get(E.database_row) as YDatabaseRow).set(uidKey, '9007199254740991');
+    expect(await visibility(f, 0, '["101","9007199254740991"]')).toEqual([true, false, true]);
+    const rows = [{ id: f.rowId }];
+    const search = (query: string) =>
+      searchRows(rows, query, f.fields, undefined, { [f.rowId]: f.rowDoc }, {
+        getRollupCellValue: () => readRollupCellSync(f),
+        getUserName: (uid) => uid === '101' ? 'Alice' : undefined,
+      });
+
+    expect(search('appflowy automation')).toEqual(rows);
+    expect(search('Alice, AppFlowy Automation')).toEqual(rows);
+    expect(search('9007199254740991')).toEqual([]);
+    expect(readRollupCellSync(f).value).toBe('101, 9007199254740991');
   });
 
   test.each([FieldType.CreatedBy, FieldType.LastEditedBy])(
@@ -347,14 +403,14 @@ describe('desktop rollup list contract (#1343–#1353)', () => {
     expect(await visibility(f, TextFilterCondition.TextIs, 'Alpha')).toEqual([true, false, false]);
   });
 
-  test('number lists preserve decimal precision, including percent scaling', async () => {
+  test('number lists preserve decimal precision, also of percentages', async () => {
     const f = fixture(FieldType.Number, ['9007199254740993', '9007199254740992']);
 
     expect(await visibility(f, NumberFilterCondition.Equal, '9007199254740993')).toEqual([true, false, false]);
     const percent = fixture(FieldType.Number, ['0.000000000000000000000000001']);
 
     percent.targetOption.set('format', 36);
-    expect(await visibility(percent, NumberFilterCondition.Equal, '0.0000000000000000000000001')).toEqual([
+    expect(await visibility(percent, NumberFilterCondition.Equal, '0.000000000000000000000000001')).toEqual([
       true,
       false,
       true,
@@ -400,8 +456,8 @@ describe('final desktop numeric compatibility (#1360)', () => {
     [NumberFormat.USD, ['-10.25'], NumberFilterCondition.GreaterThan, '0', false],
     [NumberFormat.USD, ['1234.56'], NumberFilterCondition.Equal, '1234.56', true],
     [NumberFormat.EUR, ['1234.56', '7.89'], NumberFilterCondition.Equal, '7.89', true],
-    [NumberFormat.Percent, ['0.25', '0.75'], NumberFilterCondition.GreaterThan, '50', true],
-    [NumberFormat.Percent, ['0.25'], NumberFilterCondition.GreaterThan, '50', false],
+    [NumberFormat.Percent, ['0.25', '0.75'], NumberFilterCondition.GreaterThan, '0.5', true],
+    [NumberFormat.Percent, ['0.25'], NumberFilterCondition.GreaterThan, '0.5', false],
     [NumberFormat.USD, ['9007199254740993'], NumberFilterCondition.Equal, '9007199254740993', true],
     [NumberFormat.USD, ['9007199254740993'], NumberFilterCondition.Equal, '9007199254740992', false],
     [NumberFormat.USD, ['5', '12'], NumberFilterCondition.NotEqual, '5', true],
@@ -427,7 +483,7 @@ describe('final desktop numeric compatibility (#1360)', () => {
     const value = await readRollupCell(f);
     const node = legacyFilter(f, NumberFilterCondition.GreaterThan, '5');
 
-    expect(value.value).toBe('$10');
+    expect(value.value).toBe('$10.00');
     expect(rollupFilterCheck(value, node, f.field)).toBe(true);
     expect(rollupFilterCheck({ ...value, rawNumeric: 1 }, node, f.field)).toBe(false);
     expect(rollupFilterCheck({ ...value, value: '1' }, node, f.field)).toBe(false);
@@ -471,7 +527,7 @@ describe('final desktop numeric compatibility (#1360)', () => {
     const list = fixture(FieldType.Number, values, RollupDisplayMode.UniqueList);
 
     list.targetOption.set('format', NumberFormat.USD);
-    expect((await readRollupCell(list)).list).toEqual(['$1']);
+    expect((await readRollupCell(list)).list).toEqual(['$1.00']);
     expect(await visibility(list, NumberFilterCondition.Equal, '1.004')).toEqual([true, false, false]);
     const aggregate = fixture(FieldType.Number, values, RollupDisplayMode.Calculated, CalculationType.CountUnique);
 
@@ -484,6 +540,57 @@ describe('final desktop numeric compatibility (#1360)', () => {
     expect(rollupFilterCheck(result, aggregate.makeFilter(NumberFilterCondition.Equal, '1'), aggregate.field)).toBe(
       true
     );
+  });
+
+  test('a list of calculated numbers has the texts of the formula cells', async () => {
+    const list = fixture(FieldType.Formula, [undefined]);
+
+    list.targetOption.set('expression', '1 / 3');
+    list.targetOption.set('format', NumberFormat.Percent);
+    const value = await readRollupCell(list);
+
+    expect(value.list).toEqual(['33.33%']);
+    // Filters compare the number itself.
+    expect(Number(value.filterCells?.[0].data)).toBeCloseTo(1 / 3, 10);
+  });
+
+  test.each([
+    [NumberFormat.Percent, ['0.25', '0.25', '0.5'], '33.33%'],
+    [NumberFormat.USD, ['286.26', '280.57'], '$283.42'],
+    [NumberFormat.Num, ['1', '2', '2'], '1.66666666666667'],
+    [NumberFormat.Num, ['0.004', '0.003', '0.002'], '0.003'],
+  ])('writes the average in format %i of %j', async (format, values, expected) => {
+    const average = fixture(FieldType.Number, values, RollupDisplayMode.Calculated, CalculationType.Average);
+
+    average.targetOption.set('format', format);
+    expect((await readRollupCell(average)).value).toBe(expected);
+  });
+
+  test.each([
+    [NumberFormat.Percent, ['0.333', '0.125', '0.125'], '12.5%'],
+    [NumberFormat.Num, ['0.3', '0.30', '0.1'], '0.3'],
+    [NumberFormat.Num, ['1.001', '1.002', '1.003', '7', '7'], '7'],
+    [NumberFormat.Num, ['2', '1', '1', '2'], '2'],
+    [NumberFormat.Num, ['5', '0.30000000000000004', '0.3'], '0.3'],
+    [NumberFormat.Num, ['1234567890123456', '1234567890123457', '1234567890123457'], '1234567890123457'],
+  ])('finds the most frequent number in format %i of %j', async (format, values, expected) => {
+    const mode = fixture(FieldType.Number, values, RollupDisplayMode.Calculated, CalculationType.NumberMode);
+
+    mode.targetOption.set('format', format);
+    expect((await readRollupCell(mode)).value).toBe(expected);
+  });
+
+  test('a filter finds the most frequent number that the rollup shows', async () => {
+    const mode = fixture(
+      FieldType.Number,
+      ['0.30000000000000004', '0.3', '5'],
+      RollupDisplayMode.Calculated,
+      CalculationType.NumberMode
+    );
+    const value = await readRollupCell(mode);
+
+    expect(value).toMatchObject({ value: '0.3', rawNumeric: 0.3 });
+    expect(rollupFilterCheck(value, mode.makeFilter(NumberFilterCondition.Equal, '0.3'), mode.field)).toBe(true);
   });
 
   test('persisted NumberMode calculation filters the mode rather than a matching source item', async () => {

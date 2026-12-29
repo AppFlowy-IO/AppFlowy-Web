@@ -120,6 +120,8 @@ export function Align({ blockId, enabled = true }: { blockId?: string; enabled?:
     }
   }, [enabled]);
 
+  const label = t('document.plugins.optionAction.align');
+
   return (
     <>
       <ActionButton
@@ -129,9 +131,11 @@ export function Align({ blockId, enabled = true }: { blockId?: string; enabled?:
           e.stopPropagation();
           handleOpen();
         }}
-        tooltip={t('document.plugins.optionAction.align')}
+        disabled={!enabled}
+        aria-label={label}
+        tooltip={enabled ? label : undefined}
       >
-        {activeIcon()}
+        {enabled ? activeIcon() : <AlignLeftSvg className='h-4 w-4' />}
       </ActionButton>
 
       <Popover

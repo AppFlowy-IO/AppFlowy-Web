@@ -4,6 +4,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 
 import { APP_EVENTS } from '@/application/constants';
+import { loadStoredRowView } from '@/application/row-document/stored-view';
 import { CollabService, ViewService, WorkspaceService } from '@/application/services/domains';
 import {
   AccessLevel,
@@ -19,10 +20,13 @@ import { openView } from '@/application/view-loader';
 import {
   getDatabaseIdFromExtra,
   getFirstChildView,
+  isDashboardOwnedView,
   isDatabaseContainer,
   isDatabaseLayout,
 } from '@/application/view-utils';
+import { throwIfAborted } from '@/application/utils/shared-request';
 import { findSharedAccessLevel, findView } from '@/components/_shared/outline/utils';
+import { recordMentionViewOpened } from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
 import { CollabDocResetPayload } from '@/components/ws/sync/types';
 import { Log } from '@/utils/log';
 import { getPlatform } from '@/utils/platform';
@@ -47,11 +51,12 @@ export function getViewReadOnlyStatus(
   viewId: string,
   outline?: View[],
   fallbackView?: View | null,
-  permission?: ViewObjectCapabilities
+  permission?: ViewObjectCapabilities,
+  surface: 'editor' | 'calendar' = 'editor'
 ) {
-  const isMobile = getPlatform().isMobile;
-
-  if (isMobile) return true; // Mobile has highest priority - always readonly
+  // Only the touch calendar has mobile write controls. Require an explicit
+  // permission and keep both the direct-URL and outline lock checks below.
+  if (getPlatform().isMobile && (surface !== 'calendar' || !permission?.can_write)) return true;
 
   // Lock check uses the resolved view first, falling back to the outline so
   // direct-URL loads (before outline arrives) still honor the lock.
@@ -197,14 +202,6 @@ export function useViewOperations({
     loadDatabaseRelations,
   });
 
-  // Check if view should be readonly based on access permissions
-  const getViewReadOnlyStatusFromOutline = useCallback(
-    (viewId: string, outline?: View[], fallbackView?: View | null, permission?: ViewObjectCapabilities) => {
-      return getViewReadOnlyStatus(viewId, outline, fallbackView, permission);
-    },
-    []
-  );
-
   /**
    * Load view document WITHOUT binding sync.
    *
@@ -228,6 +225,7 @@ export function useViewOperations({
           throw new Error('Workspace not found');
         }
 
+        throwIfAborted(options?.signal);
         let view = findView(outline || [], viewId);
 
         if (!view && !isSubDocument && !options?.databaseId) {
@@ -247,6 +245,12 @@ export function useViewOperations({
         }
 
         if (loadAwareness) {
+          // The mention picker's local candidates count this open at once.
+          recordMentionViewOpened(currentWorkspaceId, viewId);
+        }
+
+        // The view of a dashboard widget goes away with its widget, so it is no recent page.
+        if (loadAwareness && !isDashboardOwnedView(view)) {
           // Add recent pages when view is loaded (fire and forget)
           void (async () => {
             try {
@@ -268,6 +272,7 @@ export function useViewOperations({
           databaseId: databaseIdHint,
           databaseMetadataOnly: options?.databaseMetadataOnly,
           forceFetch: options?.forceFetch,
+          ...(options?.signal ? { signal: options.signal } : {}),
         });
 
         // Use detected collab type, or override for sub-documents
@@ -291,6 +296,7 @@ export function useViewOperations({
             databaseId: collabObjectId,
             databaseMetadataOnly: options?.databaseMetadataOnly,
             forceFetch: options?.forceFetch,
+            ...(options?.signal ? { signal: options.signal } : {}),
           });
 
           doc = canonical.doc;
@@ -301,22 +307,24 @@ export function useViewOperations({
           });
         }
 
+        throwIfAborted(options?.signal);
         // Store metadata on docs that this load owns so callers can bind sync
-        // after render. Metadata-only database loads are auxiliary reads of the
-        // canonical database Y.Doc, which may already be owned and bound by the
-        // page hosting this linked view. Reassigning its view identity (or
+        // after render. Metadata reads and embedded views share the canonical
+        // database Y.Doc, which may already be owned and bound by the page
+        // hosting this linked view. Reassigning its view identity (or
         // clearing its sync flag) makes AppPage reject the still-current doc and
         // leaves the database behind a permanent transition overlay.
         const docWithMeta = doc as YDocWithMeta;
+        const preserveViewMetadata = options?.databaseMetadataOnly || options?.preserveViewMetadata;
 
         docWithMeta.object_id = collabObjectId;
         docWithMeta._collabType = collabType;
 
-        if (!options?.databaseMetadataOnly || docWithMeta.view_id === undefined) {
+        if (!preserveViewMetadata || docWithMeta.view_id === undefined) {
           docWithMeta.view_id = viewId;
         }
 
-        if (!options?.databaseMetadataOnly || docWithMeta._syncBound === undefined) {
+        if (!preserveViewMetadata || docWithMeta._syncBound === undefined) {
           docWithMeta._syncBound = false;
         }
 
@@ -429,8 +437,13 @@ export function useViewOperations({
       // If meta is unavailable (e.g. outline not loaded yet), fall back to a direct server fetch so we can
       // still resolve database containers and block routing.
       if (!view && currentWorkspaceId) {
+        const loadFromServer = (id: string) => ViewService.get(currentWorkspaceId, id);
+
         try {
-          view = await ViewService.get(currentWorkspaceId, viewId);
+          // `blockId` is a row if the view shows a database, and the row can outlive that view.
+          view = blockId
+            ? await loadStoredRowView({ viewId, rowId: blockId }, { loadView: loadFromServer, getViewIdFromDatabaseId })
+            : await loadFromServer(viewId);
         } catch (e) {
           Log.warn('[toView] Failed to fetch view from server', {
             viewId,
@@ -448,7 +461,7 @@ export function useViewOperations({
 
       // If this is a database container, navigate to the first child view instead
       // This matches Desktop/Flutter behavior where clicking a container opens its first child
-      let targetViewId = viewId;
+      let targetViewId = view?.view_id ?? viewId;
       let targetView = view;
 
       if (isDatabaseContainer(view)) {
@@ -457,7 +470,7 @@ export function useViewOperations({
         // Fallback: fetch the container subtree from server to resolve first child.
         if (!firstChild) {
           try {
-            const remote = await ViewService.get(resolvedWorkspaceId, viewId);
+            const remote = await ViewService.get(resolvedWorkspaceId, targetViewId);
 
             // Update local variable so blockId routing below uses the correct layout.
             view = remote;
@@ -500,6 +513,7 @@ export function useViewOperations({
           case ViewLayout.Gallery:
           case ViewLayout.Feed:
           case ViewLayout.Timeline:
+          case ViewLayout.Dashboard:
             searchParams.set('r', blockId);
             break;
           default:
@@ -522,7 +536,7 @@ export function useViewOperations({
 
       navigate(url);
     },
-    [currentWorkspaceId, navigate]
+    [currentWorkspaceId, getViewIdFromDatabaseId, navigate]
   );
 
   const getCollabHistory = useCallback(
@@ -585,7 +599,7 @@ export function useViewOperations({
     awarenessMap,
     getDatabaseIdForViewId,
     getViewIdFromDatabaseId,
-    getViewReadOnlyStatus: getViewReadOnlyStatusFromOutline,
+    getViewReadOnlyStatus,
     getCollabHistory,
     previewCollabVersion,
   };

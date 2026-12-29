@@ -1,7 +1,6 @@
 import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { reorder } from '@atlaskit/pragmatic-drag-and-drop/reorder';
-import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element';
 import { extractClosestEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge';
 import { getReorderDestinationIndex } from '@atlaskit/pragmatic-drag-and-drop-hitbox/util/get-reorder-destination-index';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +11,7 @@ import {
   useReorderGroupColumnDispatch,
   useReorderRowDispatch,
 } from '@/application/database-yjs/dispatch';
+import { registerSharedAutoScroll } from '@/components/_shared/reorder/sharedAutoScroll';
 import { BoardDragContextValue } from '@/components/database/components/board/drag-and-drop/board-context';
 import { createRegistry } from '@/components/database/components/board/drag-and-drop/registry';
 
@@ -21,7 +21,11 @@ export function useColumnsDrag(
   groupId: string,
   columns: GroupColumn[],
   getCards: (columnId: string) => Row[] | undefined,
-  fieldId: string | null
+  fieldId: string | null,
+  /** The effective view has a sort (WP09 §1.4). */
+  sorted: boolean,
+  // Column reordering uses visible positions. A card can also land in a hidden group.
+  allColumns: GroupColumn[]
 ) {
   const readOnly = useReadOnly();
   const [instanceId] = useState(() => Symbol(`board-dnd-group-${groupId}`));
@@ -100,7 +104,7 @@ export function useColumnsDrag(
       }
 
       const startColumn = stableData.current.find((column) => column.id === startColumnId);
-      const finishColumn = stableData.current.find((column) => column.id === finishColumnId);
+      const finishColumn = allColumns.find((column) => column.id === finishColumnId);
 
       if (!startColumn || !finishColumn) {
         return;
@@ -108,20 +112,19 @@ export function useColumnsDrag(
 
       const startColumnCards = getCards(startColumnId) || [];
       const finishColumnCards = getCards(finishColumnId) || [];
-
-      if (itemIndexInFinishColumn === undefined) {
-        throw new Error('No item index found for column ' + finishColumn);
-      }
-
       const rowId = startColumnCards[itemIndexInStartColumn].id;
 
+      // A drop on the column itself (no card under the pointer) appends. A
+      // sorted board places the card by its sort, so it passes no place.
+      const finishIndex = itemIndexInFinishColumn ?? -1;
       const length = finishColumnCards.length;
-      const beforeId =
-        itemIndexInFinishColumn < 0
-          ? finishColumnCards[length - 1]?.id
-          : itemIndexInFinishColumn === 0
-          ? undefined
-          : finishColumnCards[itemIndexInFinishColumn - 1]?.id;
+      const beforeId = sorted
+        ? undefined
+        : finishIndex < 0
+        ? finishColumnCards[length - 1]?.id
+        : finishIndex === 0
+        ? undefined
+        : finishColumnCards[finishIndex - 1]?.id;
 
       moveColumnCard({
         rowId,
@@ -131,7 +134,7 @@ export function useColumnsDrag(
         finishColumnId,
       });
     },
-    [fieldId, getCards, moveColumnCard]
+    [allColumns, fieldId, getCards, moveColumnCard, sorted]
   );
 
   const contextValue: BoardDragContextValue = useMemo(() => {
@@ -143,8 +146,9 @@ export function useColumnsDrag(
       registerCard: registry.registerCard,
       registerColumn: registry.registerColumn,
       instanceId,
+      sorted,
     };
-  }, [getColumns, reorderColumn, reorderCard, registry, moveCard, instanceId]);
+  }, [getColumns, reorderColumn, reorderCard, registry, moveCard, instanceId, sorted]);
 
   useEffect(() => {
     if (!scrollableRef.current || readOnly) {
@@ -193,8 +197,9 @@ export function useColumnsDrag(
             const itemId = source.data.itemId;
             const targetItemId = location.current.dropTargets[0]?.data?.itemId;
 
+            // The card names its column; a sorted board has no card targets to read it from.
             const [, startColumnRecord] = location.initial.dropTargets;
-            const sourceId = startColumnRecord.data.columnId;
+            const sourceId = (source.data.columnId ?? startColumnRecord?.data.columnId) as string | undefined;
 
             const sourceColumn = columns.find((column) => column.id === sourceId);
 
@@ -218,7 +223,7 @@ export function useColumnsDrag(
               const [destinationColumnRecord] = location.current.dropTargets;
               const destinationId = destinationColumnRecord.data.columnId;
 
-              const destinationColumn = columns.find((column) => column.id === destinationId);
+              const destinationColumn = allColumns.find((column) => column.id === destinationId);
 
               if (!destinationColumn) {
                 throw new Error(`Column with id ${destinationId} not found`);
@@ -226,6 +231,8 @@ export function useColumnsDrag(
 
               // reordering in same column
               if (sourceColumn.id === destinationColumn.id) {
+                // A sorted column keeps its order: the card snaps back to its sorted place.
+                if (sorted) return;
                 const destinationIndex = getReorderDestinationIndex({
                   startIndex: itemIndex,
                   indexOfTarget: sourceColumnsCards.length - 1,
@@ -268,6 +275,7 @@ export function useColumnsDrag(
 
               // case 1: ordering in the same column
               if (sourceColumn === destinationColumn) {
+                if (sorted) return;
                 const destinationIndex = getReorderDestinationIndex({
                   startIndex: itemIndex,
                   indexOfTarget,
@@ -302,12 +310,12 @@ export function useColumnsDrag(
           }
         },
       }),
-      autoScrollForElements({
+      registerSharedAutoScroll({
         element: scrollableRef.current,
         canScroll: canRespond,
       })
     );
-  }, [columns, getCards, instanceId, moveCard, readOnly, reorderCard, reorderColumn]);
+  }, [allColumns, columns, getCards, instanceId, moveCard, readOnly, reorderCard, reorderColumn, sorted]);
 
   return {
     scrollableRef,

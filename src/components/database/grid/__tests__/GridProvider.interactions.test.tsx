@@ -1,13 +1,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import * as Y from 'yjs';
 
 import { DatabaseContext } from '@/application/database-yjs';
 import type { DatabaseContextState, GridGrouping } from '@/application/database-yjs';
 import type { YDoc } from '@/application/types';
-import { useIsDatabaseHistoryScopeActive } from '@/components/database/databaseHistoryScopeCoordinator';
 import { DatabaseHistoryScope } from '@/components/database/DatabaseHistoryScope';
+import { useIsDatabaseHistoryScopeActive } from '@/components/database/databaseHistoryScopeCoordinator';
 import { GridProvider } from '@/components/database/grid/GridProvider';
 import {
   createGridInteractionStore,
@@ -136,7 +135,7 @@ describe('GridProvider interaction isolation', () => {
     }
 
     function Controls() {
-      const { setActiveCell, setHoverRowKey } = useGridInteractionActions();
+      const { setActiveCell, clearActiveCell, setHoverRowKey } = useGridInteractionActions();
 
       return (
         <>
@@ -148,6 +147,12 @@ describe('GridProvider interaction isolation', () => {
           </button>
           <button onClick={() => setActiveCell({ fieldId: 'status', rowId: 'row-b', rowKey: 'row-b' })} type='button'>
             Activate B
+          </button>
+          <button onClick={() => clearActiveCell('row-a', 'status')} type='button'>
+            Close A
+          </button>
+          <button onClick={() => clearActiveCell('row-b', 'status')} type='button'>
+            Close B
           </button>
         </>
       );
@@ -180,10 +185,99 @@ describe('GridProvider interaction isolation', () => {
     expect(screen.getByTestId('activeA').textContent).toBe('false');
     expect(screen.getByTestId('activeB').textContent).toBe('true');
     expect(renders).toEqual({ activeA: 3, activeB: 2, base: 1, hoverA: 2, hoverB: 1 });
+
+    // A's editor finishes saving late: B, which is being edited by now, stays open.
+    fireEvent.click(screen.getByRole('button', { name: 'Close A' }));
+    expect(screen.getByTestId('activeB').textContent).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Close B' }));
+    expect(screen.getByTestId('activeB').textContent).toBe('false');
   });
 
-  it('scopes wheel suppression to the Grid and reports row heights without provider rerenders', () => {
-    const resizeListener = jest.fn();
+  it('listens for focus changes only while a grid has an open cell', () => {
+    const add = jest.spyOn(document, 'addEventListener');
+    const remove = jest.spyOn(document, 'removeEventListener');
+
+    function Cell() {
+      const { setActiveCell } = useGridInteractionActions();
+
+      return (
+        <>
+          <button onClick={() => setActiveCell({ rowId: 'a', rowKey: 'a', fieldId: 'name' })}>Open</button>
+          <button onClick={() => setActiveCell(undefined)}>Close</button>
+        </>
+      );
+    }
+
+    const { unmount } = render(
+      <DatabaseContext.Provider value={createContextValue()}>
+        <GridProvider grouping={grouping}>
+          <Cell />
+        </GridProvider>
+        <GridProvider grouping={grouping}>
+          <div />
+        </GridProvider>
+      </DatabaseContext.Provider>
+    );
+
+    const listeners = () => add.mock.calls.filter(([name]) => name === 'focusin');
+
+    expect(listeners()).toHaveLength(0);
+    fireEvent.click(screen.getByText('Open'));
+    expect(listeners()).toHaveLength(1);
+    fireEvent.click(screen.getByText('Close'));
+    expect(remove).toHaveBeenCalledWith('focusin', listeners()[0][1]);
+    fireEvent.click(screen.getByText('Open'));
+    expect(listeners()).toHaveLength(2);
+    unmount();
+    expect(remove.mock.calls.filter(([name]) => name === 'focusin')).toHaveLength(2);
+  });
+
+  it('forgets an open cell that is off the screen once something else gets the focus', () => {
+    const contextValue = createContextValue();
+
+    function Cell() {
+      const { setActiveCell } = useGridInteractionActions();
+      const active = useIsGridCellActive('row-a', 'status');
+
+      return (
+        <button
+          data-active-cell={active || undefined}
+          onClick={() => setActiveCell({ fieldId: 'status', rowId: 'row-a', rowKey: 'row-a' })}
+          type='button'
+        >
+          {String(active)}
+        </button>
+      );
+    }
+
+    const view = (isOnScreen: boolean) => (
+      <DatabaseContext.Provider value={contextValue}>
+        <input />
+        <GridProvider grouping={grouping}>{isOnScreen && <Cell />}</GridProvider>
+      </DatabaseContext.Provider>
+    );
+    const { rerender } = render(view(true));
+    const input = screen.getByRole('textbox');
+    const isOpen = () => screen.getByRole('button').textContent;
+
+    fireEvent.click(screen.getByRole('button'));
+    act(() => input.focus());
+    // On the screen, only its editor closes it. The user can be in a menu of the cell.
+    expect(isOpen()).toBe('true');
+    input.blur();
+
+    // Its row can be gone for a moment only.
+    rerender(view(false));
+    rerender(view(true));
+    expect(isOpen()).toBe('true');
+
+    rerender(view(false));
+    act(() => input.focus());
+    rerender(view(true));
+    expect(isOpen()).toBe('false');
+  });
+
+  it('scopes wheel suppression to the Grid without provider rerenders', () => {
     let baseRenderCount = 0;
 
     function Probe() {
@@ -193,19 +287,14 @@ describe('GridProvider interaction isolation', () => {
     }
 
     function Controls() {
-      const { rowResizeStore } = useGridContext();
       const { setHoverRowKey } = useGridInteractionActions();
 
       baseRenderCount += 1;
-      useEffect(() => rowResizeStore.subscribe(resizeListener), [rowResizeStore]);
 
       return (
         <>
           <button onClick={() => setHoverRowKey('row-a')} type='button'>
             Hover row
-          </button>
-          <button onClick={() => rowResizeStore.report('row-a', 48)} type='button'>
-            Report height
           </button>
         </>
       );
@@ -230,8 +319,6 @@ describe('GridProvider interaction isolation', () => {
     fireEvent.wheel(gridRoot);
     expect(screen.getByTestId('hover-state').textContent).toBe('false');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Report height' }));
-    expect(resizeListener).toHaveBeenCalledWith('row-a', 48);
     expect(baseRenderCount).toBe(1);
   });
 

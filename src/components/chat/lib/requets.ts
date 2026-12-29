@@ -1,11 +1,13 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
 
-/* Create an axios instance with the default configuration
- * **Note**: This function is used to create the initial instance of axios, it's used in development mode
- */
+import { resolveLocalApiBaseURL } from '@/application/services/js-services/http/local-dev-origins';
+import { isTokenSessionCurrent } from '@/application/session/token';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
+
+/** Editors without an injected API client use this deployment's backend. */
 export function createInitialInstance() {
   return axios.create({
-    baseURL: 'https://beta.appflowy.cloud',
+    baseURL: resolveLocalApiBaseURL(getCloudBaseURL()),
     headers: {
       'Content-Type': 'application/json',
     },
@@ -25,6 +27,9 @@ export function getAccessToken() {
 }
 
 export function requestInterceptor(config: InternalAxiosRequestConfig) {
+  if (config.authSessionWitness && !isTokenSessionCurrent(config.authSessionWitness)) {
+    throw new Error('Request session changed');
+  }
 
   const access_token = getAccessToken();
 

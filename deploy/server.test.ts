@@ -45,6 +45,7 @@ describe('deploy/server', () => {
 
   const makeRequest = (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
+
     headers.set('host', 'appflowy.test');
 
     return new Request(`https://appflowy.test${path}`, {
@@ -63,6 +64,7 @@ describe('deploy/server', () => {
     if (!scriptContent) return undefined;
 
     const match = scriptContent.match(/window.__APPFLOWY_PUBLISH_ERROR__ = (.*);/);
+
     if (!match) return undefined;
 
     return JSON.parse(match[1]);
@@ -93,6 +95,76 @@ describe('deploy/server', () => {
     expect(response.headers.get('Location')).toBe('/app');
     expect(mockBunFetch).not.toHaveBeenCalled();
     expect(mockReadFileSync).not.toHaveBeenCalled();
+  });
+
+  // Bun hands over the URL as text built from the Host header. A host the URL
+  // parser rejects used to throw here, and every path answered 500.
+  it.each(['999.999.999.999', '256.1.1.1', 'wiki.example.123'])(
+    'answers 400, not 500, when the Host header %s makes the request URL unreadable',
+    async (host) => {
+      const request = { url: `http://${host}/llms.txt`, method: 'GET', headers: new Headers({ host }) };
+
+      expect(() => new URL(request.url)).toThrow();
+
+      const response = await createServer(request as unknown as Request);
+
+      expect(response.status).toBe(400);
+      expect(mockBunFetch).not.toHaveBeenCalled();
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+    }
+  );
+
+  it('answers readiness probes without calling the publish API or rendering HTML', async () => {
+    const response = await createServer(makeRequest('/health'));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('healthy\n');
+    expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(mockBunFetch).not.toHaveBeenCalled();
+    expect(mockReadFileSync).not.toHaveBeenCalled();
+  });
+
+  it('uses the first-party preview route in the SSR deployment', async () => {
+    const response = await createServer(makeRequest('/api/link-preview'));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Invalid or blocked URL' });
+    expect(mockBunFetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps form tokens, signed sources and referrers out of request and fallback logs', async () => {
+    const { logger } = await import('./logger');
+    const logs = [logger.info, logger.error, logger.debug, logger.warn].map((level) => jest.mocked(level));
+
+    logs.forEach((level) => level.mockClear());
+    const secret = 'test-only-capability';
+    const requestId = '0123456789abcdef0123456789abcdef';
+
+    mockBunFetch.mockResolvedValue(Response.json({ code: -1, message: secret }) as never);
+    await createServer(makeRequest('/form/' + secret, { headers: { 'x-request-id': requestId } }));
+    await createServer(makeRequest('/api/pdf-proxy?url=' + secret, { headers: { referer: '/form/' + secret } }));
+
+    expect(logger.info).toHaveBeenCalledWith({ requestId, method: 'GET', route: '/form/:token' }, 'Incoming request');
+    expect(JSON.stringify(logs.flatMap((level) => level.mock.calls))).not.toContain(secret);
+  });
+
+  it('routes PDF proxy requests through the public-file handler instead of the app shell', async () => {
+    const response = await createServer(makeRequest('/api/pdf-proxy?url=http%3A%2F%2F127.0.0.1%2Ffile.pdf'));
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe('Invalid PDF request');
+    expect(mockBunFetch).not.toHaveBeenCalled();
+    expect(mockReadFileSync).not.toHaveBeenCalled();
+  });
+
+  it('serves PDF.js support assets from the production static directory', async () => {
+    mockReadFileSync.mockReturnValue(Buffer.from('font-bytes'));
+    const response = await createServer(makeRequest('/pdfjs/standard_fonts/FoxitSans.pfb'));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('font-bytes');
+    expect(mockBunFetch).not.toHaveBeenCalled();
   });
 
   it('renders marketing routes with custom metadata', async () => {
@@ -156,12 +228,9 @@ describe('deploy/server', () => {
   });
 
   it('redirects namespace-only requests when publish info exists', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        data: { info: { namespace: 'space', publish_name: 'hello world' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      data: { info: { namespace: 'space', publish_name: 'hello world' } },
+    }));
 
     const response = await createServer(makeRequest('/space'));
 
@@ -169,7 +238,7 @@ describe('deploy/server', () => {
     expect(response.headers.get('Location')).toBe('/space/hello%20world');
     expect(mockBunFetch).toHaveBeenCalledWith(
       'https://api.example.com/api/workspace/published/space',
-      { verbose: false }
+      { verbose: false, signal: expect.any(AbortSignal) }
     );
     expect(mockReadFileSync).not.toHaveBeenCalled();
   });
@@ -178,27 +247,21 @@ describe('deploy/server', () => {
     const namespace = 'space slug';
     const encodedNamespace = encodeURIComponent(namespace);
 
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        data: { info: { namespace, publish_name: 'home page' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      data: { info: { namespace, publish_name: 'home page' } },
+    }));
 
     const response = await createServer(makeRequest(`/${encodedNamespace}`));
 
     expect(response.status).toBe(302);
     expect(mockBunFetch).toHaveBeenCalledWith(
       `https://api.example.com/api/workspace/published/${encodedNamespace}`,
-      { verbose: false }
+      { verbose: false, signal: expect.any(AbortSignal) }
     );
   });
 
   it('injects error payload when namespace has no default publish page', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: {} }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({ data: {} }));
 
     const encodedNamespace = encodeURIComponent('foo<bar>');
     const response = await createServer(makeRequest(`/${encodedNamespace}`));
@@ -211,24 +274,22 @@ describe('deploy/server', () => {
     });
 
     const scriptText = load(html)('#appflowy-publish-error').html()!;
+
     expect(scriptText).toContain('\\u003cbar\\u003e');
     expect(scriptText).not.toContain('<bar>');
   });
 
   it('renders publish pages when metadata exists', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            icon: { ty: 0, value: '😀' },
-            extra: JSON.stringify({ cover: { type: 'custom', value: 'https://img/pic.png' } }),
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          icon: { ty: 0, value: '😀' },
+          extra: JSON.stringify({ cover: { type: 'custom', value: 'https://img/pic.png' } }),
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -238,7 +299,7 @@ describe('deploy/server', () => {
     expect(extractPublishError(html)).toBeUndefined();
     expect(mockBunFetch).toHaveBeenCalledWith(
       'https://api.example.com/api/workspace/v1/published/space/doc',
-      { verbose: false }
+      { verbose: false, signal: expect.any(AbortSignal) }
     );
   });
 
@@ -248,17 +309,14 @@ describe('deploy/server', () => {
     const encodedNamespace = encodeURIComponent(namespace);
     const encodedPublishName = encodeURIComponent(publishName);
 
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest(`/${encodedNamespace}/${encodedPublishName}`));
     const html = await getHtml(response);
@@ -267,23 +325,20 @@ describe('deploy/server', () => {
     expect(extractPublishError(html)).toBeUndefined();
     expect(mockBunFetch).toHaveBeenCalledWith(
       `https://api.example.com/api/workspace/v1/published/${encodedNamespace}/${encodedPublishName}`,
-      { verbose: false }
+      { verbose: false, signal: expect.any(AbortSignal) }
     );
   });
 
   it('sets emoji favicon when icon ty=0', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            icon: { ty: 0, value: '😀' },
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          icon: { ty: 0, value: '😀' },
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -298,18 +353,15 @@ describe('deploy/server', () => {
       color: '0xFF0000FF',
     });
 
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            icon: { ty: 2, value: iconValue },
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          icon: { ty: 2, value: iconValue },
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -320,18 +372,15 @@ describe('deploy/server', () => {
   });
 
   it('handles invalid icon JSON gracefully', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            icon: { ty: 2, value: 'invalid json' },
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          icon: { ty: 2, value: 'invalid json' },
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -342,18 +391,15 @@ describe('deploy/server', () => {
   });
 
   it('uses built_in cover image path', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            extra: JSON.stringify({ cover: { type: 'built_in', value: '1' } }),
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          extra: JSON.stringify({ cover: { type: 'built_in', value: '1' } }),
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -363,18 +409,15 @@ describe('deploy/server', () => {
   });
 
   it('uses unsplash cover image', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            extra: JSON.stringify({ cover: { type: 'unsplash', value: 'https://unsplash.com/photo.jpg' } }),
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          extra: JSON.stringify({ cover: { type: 'unsplash', value: 'https://unsplash.com/photo.jpg' } }),
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -384,18 +427,15 @@ describe('deploy/server', () => {
   });
 
   it('handles invalid extra JSON gracefully', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            extra: 'not valid json',
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          extra: 'not valid json',
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -407,27 +447,22 @@ describe('deploy/server', () => {
   });
 
   it('captures HTTP errors as FETCH_ERROR', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: false,
-      status: 500,
-    });
+    mockBunFetch.mockResolvedValue(new Response(null, { status: 500 }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
     const payload = extractPublishError(html);
 
     expect(payload?.code).toBe('FETCH_ERROR');
-    expect(payload?.detail).toContain('HTTP error');
+    expect(payload).not.toHaveProperty('detail');
+    expect(html).not.toContain('HTTP error');
   });
 
   it('injects publish view lookup errors when metadata request fails validation', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 404,
-        data: { message: 'not found' },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 404,
+      data: { message: 'upstream-only fixture' },
+    }));
 
     const response = await createServer(makeRequest('/team/home'));
     const html = await getHtml(response);
@@ -438,16 +473,15 @@ describe('deploy/server', () => {
       namespace: 'team',
       publishName: 'home',
     });
+    expect(payload).not.toHaveProperty('response');
+    expect(html).not.toContain('upstream-only fixture');
   });
 
   it('marks fallback renders when metadata payload is empty', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: null,
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: null,
+    }));
 
     const response = await createServer(makeRequest('/org/page'));
     const html = await getHtml(response);
@@ -468,7 +502,8 @@ describe('deploy/server', () => {
     const payload = extractPublishError(html);
 
     expect(payload?.code).toBe('FETCH_ERROR');
-    expect(payload?.detail).toContain('network down');
+    expect(payload).not.toHaveProperty('detail');
+    expect(html).not.toContain('network down');
   });
 
   it('returns 405 for non-GET methods', async () => {
@@ -489,10 +524,12 @@ describe('deploy/server', () => {
 
     expect(serve).toHaveBeenCalledTimes(1);
     const args = serve.mock.calls[0][0];
+
     expect(args.port).toBe(3000);
     expect(args.fetch).toBe(createServer);
 
     const errorResponse = args.error(new Error('boom'));
+
     expect(errorResponse.status).toBe(500);
 
     if (previousBun) {
@@ -533,17 +570,15 @@ describe('deploy/server', () => {
         <body><div id="root"></div></body>
       </html>
     `;
+
     mockReadFileSync.mockReturnValue(minimalTemplate);
 
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: { name: 'Doc' },
-        },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: { name: 'Doc' },
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -555,15 +590,12 @@ describe('deploy/server', () => {
   });
 
   it('handles view without name gracefully', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {},
-        },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {},
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -579,18 +611,15 @@ describe('deploy/server', () => {
       color: '#FF0000',
     });
 
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: {
-          view: {
-            name: 'Doc',
-            icon: { ty: 2, value: iconValue },
-          },
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: {
+        view: {
+          name: 'Doc',
+          icon: { ty: 2, value: iconValue },
         },
-      }),
-    });
+      },
+    }));
 
     const response = await createServer(makeRequest('/space/doc'));
     const html = await getHtml(response);
@@ -626,13 +655,10 @@ describe('deploy/server', () => {
   });
 
   it('returns text/html Content-Type for publish routes', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     const response = await createServer(makeRequest('/space/page'));
 
@@ -641,13 +667,10 @@ describe('deploy/server', () => {
 
   // Canonical URL tests
   it('sets correct canonical URL for publish pages', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     const response = await createServer(makeRequest('/workspace/my-page'));
     const html = await getHtml(response);
@@ -658,13 +681,10 @@ describe('deploy/server', () => {
 
   // OG meta tags tests
   it('sets correct og:url for publish pages', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     const response = await createServer(makeRequest('/workspace/page'));
     const html = await getHtml(response);
@@ -674,13 +694,10 @@ describe('deploy/server', () => {
   });
 
   it('sets og:site_name to AppFlowy', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     const response = await createServer(makeRequest('/workspace/page'));
     const html = await getHtml(response);
@@ -690,13 +707,10 @@ describe('deploy/server', () => {
   });
 
   it('sets og:type to website', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     const response = await createServer(makeRequest('/workspace/page'));
     const html = await getHtml(response);
@@ -707,13 +721,10 @@ describe('deploy/server', () => {
 
   // Twitter card tests
   it('sets twitter:card to summary_large_image', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     const response = await createServer(makeRequest('/workspace/page'));
     const html = await getHtml(response);
@@ -723,13 +734,10 @@ describe('deploy/server', () => {
   });
 
   it('sets twitter:site to @appflowy', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     const response = await createServer(makeRequest('/workspace/page'));
     const html = await getHtml(response);
@@ -740,10 +748,7 @@ describe('deploy/server', () => {
 
   // Edge case tests
   it('handles special characters in namespace', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: {} }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({ data: {} }));
 
     const response = await createServer(makeRequest('/test%2Fnamespace'));
     const html = await getHtml(response);
@@ -753,13 +758,10 @@ describe('deploy/server', () => {
   });
 
   it('handles emoji in publish name', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: '📝 My Notes' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: '📝 My Notes' } },
+    }));
 
     const response = await createServer(makeRequest('/space/%F0%9F%93%9D-notes'));
     const html = await getHtml(response);
@@ -772,13 +774,10 @@ describe('deploy/server', () => {
   it('handles very long page names', async () => {
     const longName = 'A'.repeat(200);
 
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: longName } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: longName } },
+    }));
 
     const response = await createServer(makeRequest('/space/page'));
     const html = await getHtml(response);
@@ -790,33 +789,27 @@ describe('deploy/server', () => {
 
   // API endpoint verification
   it('uses v1 API for publish page lookup', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        code: 0,
-        data: { view: { name: 'Test' } },
-      }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({
+      code: 0,
+      data: { view: { name: 'Test' } },
+    }));
 
     await createServer(makeRequest('/myspace/mypage'));
 
     expect(mockBunFetch).toHaveBeenCalledWith(
       'https://api.example.com/api/workspace/v1/published/myspace/mypage',
-      { verbose: false }
+      { verbose: false, signal: expect.any(AbortSignal) }
     );
   });
 
   it('uses non-v1 API for namespace lookup', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: {} }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({ data: {} }));
 
     await createServer(makeRequest('/myspace'));
 
     expect(mockBunFetch).toHaveBeenCalledWith(
       'https://api.example.com/api/workspace/published/myspace',
-      { verbose: false }
+      { verbose: false, signal: expect.any(AbortSignal) }
     );
   });
 
@@ -824,10 +817,7 @@ describe('deploy/server', () => {
 
   // Error message content tests
   it('includes user-friendly message for NO_DEFAULT_PAGE error', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: {} }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({ data: {} }));
 
     const response = await createServer(makeRequest('/space'));
     const html = await getHtml(response);
@@ -836,10 +826,7 @@ describe('deploy/server', () => {
   });
 
   it('includes user-friendly message for PUBLISH_VIEW_LOOKUP_FAILED error', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ code: 404 }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({ code: 404 }));
 
     const response = await createServer(makeRequest('/space/page'));
     const html = await getHtml(response);
@@ -857,10 +844,7 @@ describe('deploy/server', () => {
   });
 
   it('includes user-friendly message for UNKNOWN_FALLBACK', async () => {
-    mockBunFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ code: 0, data: null }),
-    });
+    mockBunFetch.mockResolvedValue(Response.json({ code: 0, data: null }));
 
     const response = await createServer(makeRequest('/space/page'));
     const html = await getHtml(response);

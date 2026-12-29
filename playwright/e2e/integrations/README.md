@@ -1,4 +1,41 @@
-# Drive and Calendar browser tests
+# Browser integration tests
+
+## Code blocks and Mermaid
+
+Run `pnpm test:e2e:code-block` for the light and dark editor suites. CI allows
+25 minutes for Chromium/system dependency setup, both theme projects, and
+uploading `code-block-browser-results` screenshots and traces.
+
+## PDF Embed
+
+```sh
+pnpm test:e2e:pdf
+# Exercise the same two-worker scheduling used by CI:
+pnpm test:e2e:pdf --workers=2
+```
+
+The PDF suite runs the production editor and PDF.js worker in isolated browser
+contexts, with a separate Vite server per worker. On macOS the PDF config requires
+the dedicated Chrome for Testing executable; it never attaches to an existing
+browser or personal profile. No Cloud account is required.
+
+Both light and dark projects cover upload and replacement, drag-and-drop ordering,
+captions, resizing, selection, menus and hover colors, filename mentions,
+fullscreen/browser previews, password challenges, AI actions, permission changes,
+upload limits, and persistence. CORS fallback tests verify request counts, retained
+original URLs, password retries without refetching, and invalid-file handling.
+Replacing an in-flight source verifies cancellation before accepting the new PDF.
+
+PDF files, uploads, and AI responses are controlled fixtures. These tests exercise
+the real browser UI and parsing, but do not validate Cloud storage or a live public
+host. Server-side proxy policy and streaming have separate unit tests under
+`api/_lib/__tests__`.
+
+CI runs the two theme projects concurrently and retains screenshots and failure
+traces in `pdf-browser-results`. Its job timeout includes browser installation
+and artifact upload as well as test execution.
+
+## Drive and Calendar
 
 Run from the web repository; no running Cloud, Google credentials, or shared test account is required:
 
@@ -27,9 +64,38 @@ Covered cases:
 
 The popup-blocked case overrides `window.open` to return `null`; it checks the UI response rather than a particular browser's popup-blocker policy. Timeout uses Playwright's clock. Other popup cases use real windows and `postMessage`, without synthetic `MessageEvent` objects or arbitrary sleeps.
 
-`connected-features.spec.ts` runs in Chromium and covers Drive account switching/search, Calendar reminders, private meeting notes and microphone transcription. Provider responses and the transcription websocket are controlled; Chromium captures generated audio through the actual Web Audio path.
+### AI Meeting coverage
 
-GitHub Actions runs this suite in the standalone **Connections (Chromium, Firefox, WebKit)** job, with no Cloud container dependency. It typechecks the tests and retains failure screenshots and retry traces.
+Web pauses Calendar meeting reminders and live recording. The connected-features fixture mounts those components directly so their recording and recovery tests can run with generated audio. The editor suite also opens the normal application against Cloud and verifies the behavior users receive.
+
+| Area | Test cases |
+| --- | --- |
+| Connected calendar in the Web app | `editor/ai-meeting/ai-meeting-calendar-disabled.spec.ts` supplies a connected calendar and server meeting support, then checks for calendar reads, reminders, browser capture and streaming requests before and after reload. It creates a first notes page against Cloud, checks the parent space’s privacy and reopens the attendee notes. |
+| Calendar reminder lifecycle | `connected-features.spec.ts` dismisses an event, reloads, starts its rescheduled occurrence, opens Meet, creates private notes and saves the final speech turn. A cancellation after the reminder closes the notification and the reserved Meet window. `google-calendar.test.ts` covers declined invitations, account and workspace changes, polling, rescheduling and duplicate events. |
+| Live audio | `meeting-audio-capture.spec.ts` clicks both audio sources and measures separate microphone and tab tones in the recorder’s outgoing 100 ms PCM16 frames. It mutes the tab during capture and checks that Stop releases the tracks. `meeting-transcription.test.ts`, `meeting-audio-worklet.test.ts` and `AIMeetingRecording.test.tsx` cover missing audio, sample rates, permissions, quotas, streaming errors and cleanup. |
+| Starting and importing AI Transcripts | `meeting-availability.spec.ts` exercises the slash command, server settings and a queued live-recording action. `ai-meeting-imports.spec.ts` uses a file chooser, a direct media URL and a YouTube caption track and reopens the saved text. The audio-file, URL dialog and import-hook unit suites cover validation, progress, cancellation, retries, quota and job resumption. |
+| Reading, editing and presenting | `ai-meeting-notes-first.spec.ts` checks desktop-authored data. The `editor/ai-meeting` suite covers titles, tabs, read-only access, copy, summary templates, retrying generation, reopening the saved summary and following a citation to its transcript paragraph. The AI Meeting block unit suites cover speaker inference, languages, quota, duplicate and undo. `presentation/meeting-lists.spec.ts` covers presenting saved summaries. |
+
+GitHub Actions runs the calendar and import fixtures in Chromium in the standalone **Connections (Chromium, Firefox, WebKit)** job. The **editor** job runs the Cloud-backed AI Meeting cases. To run the latter against a local Web and Cloud environment, use `pnpm exec playwright test playwright/e2e/editor/ai-meeting`.
+
+Cloud requests may include query parameters. Match endpoint paths
+with `new URL(request.url()).pathname`, and inspect meaningful query values through `searchParams`
+instead of depending on parameter order. Route globs ending at an endpoint need an optional query
+suffix, for example `**/api/integrations/connect/google-drive{,?**}`. Keep method, body, request-count,
+and origin assertions intact.
+
+## Editor caret
+
+`editor-caret.spec.ts` runs the document editor from the code-block fixture in Chromium, Firefox and WebKit, in the same job. It covers caret placement, which differs by browser:
+
+- Text typed after pressing ArrowDown on an empty line, or after clicking below it, is saved in the document.
+- The AI writer preview is shown over an empty line but cannot take the caret, and Keep saves its answer.
+
+Firefox moves the caret from an empty line into any editable element that isn't part of the document inside that line's block. Slate cannot map input there, so the browser inserts typed text natively: it appears over the placeholder and is never saved. Chromium and WebKit keep the caret in the line, so only the Firefox project shows this failure.
+
+```sh
+pnpm test:e2e:integrations playwright/e2e/integrations/editor-caret.spec.ts --project=firefox
+```
 
 ## Callback fixture provenance
 

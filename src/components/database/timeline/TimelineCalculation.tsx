@@ -1,11 +1,15 @@
 import { useCallback } from 'react';
 
+import {
+  FieldType,
+  getCell,
+  useFieldCellsByRowsSelector,
+  useFieldSelector,
+  useFormulaColumnEvaluator,
+} from '@/application/database-yjs';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
-import { getCell } from '@/application/database-yjs/const';
-import { FieldType } from '@/application/database-yjs/database.type';
 import { useTimelineRowSource } from '@/application/database-yjs/hooks/TimelineRowValuesProvider';
 import { useTimelineRowValuesSnapshot } from '@/application/database-yjs/hooks/useTimelineRowValues';
-import { useFieldCellsByRowsSelector, useFieldSelector, useFormulaColumnEvaluator } from '@/application/database-yjs/selector';
 import { YDatabaseField, YDatabaseRow, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { GridCalculateRowCellWithValues } from '@/components/database/components/grid/grid-cell/GridCalculateRowCell';
 
@@ -28,7 +32,12 @@ function ExternalTimelineCalculation({ fieldId }: { fieldId: string }) {
   return <GridCalculateRowCellWithValues fieldId={fieldId} cells={cells} ready={cells !== null} />;
 }
 
-function NativeTimelineCalculation({ fieldId, field, clock }: {
+/** Calculations use the same detached/live row source as the timeline bars. */
+function NativeTimelineCalculation({
+  fieldId,
+  field,
+  clock,
+}: {
   fieldId: string;
   field: YDatabaseField | undefined;
   clock: number;
@@ -54,6 +63,16 @@ function NativeTimelineCalculation({ fieldId, field, clock }: {
     [clock, field, fieldId, evaluateFormula]
   );
   const { values, complete } = useTimelineRowValuesSnapshot(parse);
+  // The store omits undefined results. A populated source document can still
+  // be waiting for linked rows, while an empty formula result counts as ''.
+  const ready = complete && Boolean(field) && (!evaluateFormula || values.size === rowSource.rowIds?.length);
 
-  return <GridCalculateRowCellWithValues fieldId={fieldId} cells={values} ready={complete && Boolean(field)} />;
+  return (
+    <GridCalculateRowCellWithValues
+      fieldId={fieldId}
+      cells={values}
+      ready={ready}
+      isFormula={Boolean(evaluateFormula)}
+    />
+  );
 }

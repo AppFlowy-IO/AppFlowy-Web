@@ -66,7 +66,13 @@ export function ManageDataPanel({ onImport }: { onImport: () => void }) {
             </div>
             <p className='mt-1 text-sm text-text-secondary'>{t('settings.manageData.importWorkspace.tooltip')}</p>
           </div>
-          <Button variant='default' size='lg' data-testid='manage-data-import' onClick={onImport}>
+          <Button
+            variant='default'
+            size='default'
+            className='px-4 font-medium'
+            data-testid='manage-data-import'
+            onClick={onImport}
+          >
             {t('settings.manageData.importWorkspace.button')}
           </Button>
         </section>
@@ -86,7 +92,8 @@ export function ManageDataPanel({ onImport }: { onImport: () => void }) {
             </div>
             <Button
               variant='default'
-              size='lg'
+              size='default'
+              className='px-4 font-medium'
               data-testid='manage-data-backup'
               loading={backingUp}
               disabled={backingUp}

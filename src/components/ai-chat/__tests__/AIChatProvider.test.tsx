@@ -2,6 +2,8 @@ import { expect, describe, it, beforeEach } from '@jest/globals';
 import { renderHook, act } from '@testing-library/react';
 import React from 'react';
 
+import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
+
 import { AIChatProvider, useAIChatContext, useAIChatContextOptional } from '../AIChatProvider';
 
 // Mock dependencies
@@ -234,6 +236,46 @@ describe('AIChatProvider', () => {
       });
 
       expect(result.current.drawerOpen).toBe(false);
+    });
+  });
+
+  describe('Source panel', () => {
+    function renderBesideSource() {
+      const closePageModal = jest.fn();
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <AppNavigationContext.Provider value={{ closePageModal }}>
+          <AIChatProvider>{children}</AIChatProvider>
+        </AppNavigationContext.Provider>
+      );
+
+      return { closePageModal, ...renderHook(() => useAIChatContext(), { wrapper }) };
+    }
+
+    it('should give the right side to a page opened in the drawer', () => {
+      const { result, closePageModal } = renderBesideSource();
+
+      expect(closePageModal).not.toHaveBeenCalled();
+      act(() => {
+        result.current.onOpenView('view-123');
+      });
+
+      expect(closePageModal).toHaveBeenCalledTimes(1);
+      expect(result.current.drawerOpen).toBe(true);
+    });
+
+    it('should give the right side to a drawer opened again, and not touch it when the drawer closes', () => {
+      const { result, closePageModal } = renderBesideSource();
+
+      act(() => {
+        result.current.setDrawerOpen(false);
+        result.current.onCloseView();
+      });
+      expect(closePageModal).not.toHaveBeenCalled();
+
+      act(() => {
+        result.current.setDrawerOpen(true);
+      });
+      expect(closePageModal).toHaveBeenCalledTimes(1);
     });
   });
 

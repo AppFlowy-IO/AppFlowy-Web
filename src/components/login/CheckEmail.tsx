@@ -1,10 +1,11 @@
+import { getErrorMessage } from '@/utils/errors';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AuthService } from '@/application/services/domains';
 import { buildLoginUrl } from '@/application/session/sign_in';
 import { Log } from '@/utils/log';
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
+import { LoginStep } from '@/components/login/LoginStep';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
@@ -41,11 +42,11 @@ function CheckEmail({ email, redirectTo, otpType }: { email: string; redirectTo:
       Log.info('[Auth] CheckEmail: signInOTP completed successfully');
       // eslint-disable-next-line
     } catch (e: any) {
-      Log.error('[Auth] CheckEmail: signInOTP failed', e);
+      Log.error('[Auth] CheckEmail: signInOTP failed', { code: e.code });
       if (e.code === 403) {
         setError(t('invalidOTPCode'));
       } else {
-        setError(e.message);
+        setError(getErrorMessage(e));
       }
     } finally {
       submittingRef.current = false;
@@ -54,28 +55,20 @@ function CheckEmail({ email, redirectTo, otpType }: { email: string; redirectTo:
   };
 
   return (
-    <div className={'flex w-full flex-col items-center justify-center gap-5 px-4 text-text-primary'}>
-      <div
-        onClick={() => {
-          window.location.href = '/';
-        }}
-        className={'flex cursor-pointer'}
-      >
-        <Logo className={'h-10 w-10'} />
-      </div>
-      <div className={'text-xl font-semibold text-text-primary'}>{isEnter ? t('enterCode') : t('checkYourEmail')}</div>
-      <div className={'flex w-[320px] flex-col items-center justify-center text-center text-sm'}>
+    <LoginStep title={isEnter ? t('enterCode') : t('checkYourEmail')}>
+      <div className={'flex w-full flex-col items-center justify-center text-center text-sm'}>
         <div className={'font-normal'}>{isEnter ? t('checkCodeTip') : t('checkEmailTip')}</div>
         <div className={'font-semibold'}>{email}</div>
       </div>
       {isEnter ? (
-        <div className={'flex flex-col gap-3'}>
+        <div className='flex w-full flex-col gap-3'>
           <div className={'flex flex-col gap-1'}>
             <Input
+              aria-label={t('enterCode')}
               data-testid='otp-code-input'
               autoFocus
               size={'md'}
-              className={'w-[320px]'}
+              className={'w-full'}
               onChange={(e) => {
                 setError('');
                 setCode(e.target.value);
@@ -98,7 +91,7 @@ function CheckEmail({ email, redirectTo, otpType }: { email: string; redirectTo:
             loading={loading}
             onClick={handleSubmit}
             size={'lg'}
-            className={'w-[320px]'}
+            className={'w-full'}
           >
             {loading ? (
               <>
@@ -114,7 +107,7 @@ function CheckEmail({ email, redirectTo, otpType }: { email: string; redirectTo:
         <Button
           data-testid='enter-code-manually-button'
           size={'lg'}
-          className={'w-[320px]'}
+          className={'w-full'}
           onClick={() => setEnter(true)}
         >
           {t('enterCodeManually')}
@@ -127,11 +120,11 @@ function CheckEmail({ email, redirectTo, otpType }: { email: string; redirectTo:
           window.location.href = buildLoginUrl({ redirectTo });
         }}
         disabled={loading}
-        className={'w-[320px]'}
+        className={'w-full'}
       >
         {t('backToLogin')}
       </Button>
-    </div>
+    </LoginStep>
   );
 }
 

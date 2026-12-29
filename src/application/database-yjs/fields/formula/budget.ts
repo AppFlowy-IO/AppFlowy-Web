@@ -22,9 +22,13 @@ export class FormulaEvaluationBudget {
 
   /** Bound native list operations and recursive formatting before they run. */
   consumeValue(value: FormulaValue, position: SourcePosition): number {
-    const textLength = value.type === 'text' ? value.value.length : 0;
+    const textLength = value.type === 'text' || value.type === 'page' ? value.value.length : 0;
 
     this.consume(Math.max(1, textLength), position);
+    if (value.type === 'text' && value.runs) {
+      for (const run of value.runs) this.consume(1 + run.styles.length, position);
+    }
+
     if (value.type === 'list') {
       let length = Math.max(0, value.items.length - 1) * 2;
 

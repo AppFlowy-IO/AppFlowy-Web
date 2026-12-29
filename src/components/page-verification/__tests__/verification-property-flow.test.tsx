@@ -42,7 +42,7 @@ jest.mock('@/components/database/components/field/FieldLabel', () => ({
   __esModule: true,
   default: ({ type }: { type: number }) => <span>Type {type}</span>,
 }));
-jest.mock('@/components/billing/UpgradePlan', () => ({ __esModule: true, default: () => <div>Upgrade checkout</div> }));
+jest.mock('../VerificationUpgrade', () => ({ VerificationUpgrade: () => <div>Upgrade checkout</div> }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -104,10 +104,10 @@ beforeEach(() => {
 });
 
 it('opens the ordinary Text property editor directly from + New property', () => {
-  render(<GridNewProperty />);
+  render(<GridNewProperty rowKey='header' />);
   fireEvent.click(screen.getByTestId('grid-new-property-button'));
   expect(mockNewProperty).toHaveBeenCalledWith(FieldType.RichText);
-  expect(mockSetActiveProperty).toHaveBeenCalledWith('new-text');
+  expect(mockSetActiveProperty).toHaveBeenCalledWith('new-text', 'header');
   expect(screen.queryByText('New property · Verification')).toBeNull();
   expect(mockCreateVerification).not.toHaveBeenCalled();
 });

@@ -1,4 +1,4 @@
-import React, { forwardRef, memo, Suspense, useCallback, useMemo, useState } from 'react';
+import { forwardRef, lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
@@ -9,25 +9,35 @@ import { ReactComponent as GalleryIcon } from '@/assets/icons/gallery.svg';
 import { GalleryPreview } from '@/components/_shared/gallery-preview';
 import { notify } from '@/components/_shared/notify';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
-import Carousel from '@/components/editor/components/blocks/gallery/Carousel';
 import GalleryToolbar from '@/components/editor/components/blocks/gallery/GalleryToolbar';
 import ImageGallery from '@/components/editor/components/blocks/gallery/ImageGallery';
+import { GalleryPhoto, useDisplayPhotos } from '@/components/editor/components/blocks/gallery/useDisplayPhotos';
 import { EditorElementProps, GalleryBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { copyTextToClipboard } from '@/utils/copy';
-import { resolveFileUrl } from '@/utils/file-storage-url';
+import { downloadFile } from '@/utils/download';
+import {
+  fileNameFromUrl,
+  isAppFlowyAuthenticatedFileUrl,
+  resolveAuthenticatedFileRoute,
+  resolveFileUrl,
+} from '@/utils/file-storage-url';
+
+// Slate needs the selected block and its text leaf on the first render.
+// Only the populated carousel can suspend while its viewer loads.
+const Carousel = lazy(() => import('./Carousel'));
 
 const GalleryBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<GalleryBlockNode>>(({ node, children, ...attributes }, ref) => {
     const { t } = useTranslation();
     const { workspaceId, viewId } = useEditorContext();
     const { images = [], layout = GalleryLayout.Carousel } = useMemo(() => node.data || {}, [node.data]);
-    const [openPreview, setOpenPreview] = React.useState(false);
-    const previewIndexRef = React.useRef(0);
+    const [openPreview, setOpenPreview] = useState(false);
+    const previewIndexRef = useRef(0);
     const [hovered, setHovered] = useState(false);
     const editor = useSlateStatic() as YjsEditor;
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
-    const emptyRef = React.useRef<HTMLDivElement>(null);
+    const emptyRef = useRef<HTMLDivElement>(null);
     const { openPopover } = usePopoverContext();
 
     const className = useMemo(() => {
@@ -37,28 +47,34 @@ const GalleryBlock = memo(
     }, [attributes.className]);
 
     const photos = useMemo(() => {
-      return images
-        .map((image) => {
-          const imageUrl = resolveFileUrl(image.url, workspaceId, viewId);
+      return images.flatMap<GalleryPhoto>((image) => {
+        const src = resolveFileUrl(image.url, workspaceId, viewId);
 
-          if (!imageUrl) return null;
+        if (!src) return [];
+        // Relative upload paths belong to the API origin, which can differ from the page's.
+        const upload = resolveAuthenticatedFileRoute(src);
 
-          const url = new URL(imageUrl);
+        if (upload) return { src: upload.url, thumb: upload.url };
+        if (/^(blob|data):/i.test(src)) return { src, thumb: src };
+        let url: URL;
 
-          url.searchParams.set('auto', 'format');
-          url.searchParams.set('fit', 'crop');
-          return {
-            src: imageUrl,
-            thumb: url.toString() + '&w=240&q=80',
-            responsive: [url.toString() + '&w=480&q=80 480', url.toString() + '&w=800&q=80 800'].join(', '),
-          };
-        })
-        .filter(Boolean) as {
-        src: string;
-        thumb: string;
-        responsive: string;
-      }[];
+        try {
+          url = new URL(src);
+        } catch {
+          // Keep the rest of the gallery usable if a saved link is malformed.
+          return [];
+        }
+
+        url.searchParams.set('auto', 'format');
+        url.searchParams.set('fit', 'crop');
+        return {
+          src,
+          thumb: url.toString() + '&w=240&q=80',
+          responsive: [url.toString() + '&w=480&q=80 480', url.toString() + '&w=800&q=80 800'].join(', '),
+        };
+      });
     }, [images, workspaceId, viewId]);
+    const displayPhotos = useDisplayPhotos(photos);
 
     const handleOpenPreview = useCallback(() => {
       setOpenPreview(true);
@@ -82,7 +98,11 @@ const GalleryBlock = memo(
         return;
       }
 
-      window.open(image.src, '_blank');
+      if (isAppFlowyAuthenticatedFileUrl(image.src)) {
+        void downloadFile(image.src, fileNameFromUrl(image.src));
+      } else {
+        window.open(image.src, '_blank', 'noopener,noreferrer');
+      }
     }, [photos]);
 
     const handlePreviewIndex = useCallback((index: number) => {
@@ -115,18 +135,25 @@ const GalleryBlock = memo(
         </div>
         <div
           contentEditable={false}
-          className={`embed-block p-4 ${photos.length > 0 ? '!rounded-none !border-none !bg-transparent' : ''}`}
+          data-media-placeholder={photos.length === 0}
+          className={`embed-block p-4 ${photos.length > 0 ? '!rounded-none !border-none !bg-transparent !p-0' : ''}`}
         >
           {photos.length > 0 ? (
             layout === GalleryLayout.Carousel ? (
-              <Carousel onPreview={handlePreviewIndex} images={photos} autoplay={!openPreview} />
+              <Suspense fallback={<div className='carousel-container w-full' aria-busy='true' />}>
+                <Carousel
+                  onPreview={handlePreviewIndex}
+                  photos={photos}
+                  images={displayPhotos}
+                />
+              </Suspense>
             ) : (
               <ImageGallery
                 onPreview={(index) => {
                   previewIndexRef.current = index;
                   handleOpenPreview();
                 }}
-                images={photos}
+                images={displayPhotos}
               />
             )
           ) : (

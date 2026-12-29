@@ -1,4 +1,6 @@
-import { DatabaseNodeData } from '@/application/types';
+import { DatabaseNodeData, type LinkedDatabaseSource, View } from '@/application/types';
+import { isDashboardOwnedView, isDatabaseContainer, isDatabaseLayout, isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
+import { getErrorDiagnostic } from '@/utils/errors';
 
 /**
  * Utility functions for database block view_ids operations
@@ -21,6 +23,22 @@ export function getViewIds(data: DatabaseNodeData): string[] {
   }
 
   return [];
+}
+
+export function hasLegacyTabMembership(data: DatabaseNodeData): boolean {
+  return Boolean(data.view_id) && !Array.isArray(data.view_ids);
+}
+
+/** Older Desktop blocks stored one ID and kept their other tabs directly beneath it in Folder order. */
+export function getLegacyTabIds(primary: View, databaseId: string | undefined): string[] {
+  const children = (primary.children ?? []).filter((child) =>
+    child.view_id && (!child.parent_view_id || child.parent_view_id === primary.view_id) &&
+    isDatabaseLayout(child.layout) && !isDashboardOwnedView(child) &&
+    (!isDatabaseContainer(child) || isEmbeddedDatabaseViewWithoutChildren(child)) &&
+    (!databaseId || !child.extra?.database_id || child.extra.database_id === databaseId)
+  );
+
+  return [...new Set([primary.view_id, ...children.map((child) => child.view_id)])];
 }
 
 /**
@@ -69,6 +87,23 @@ export function createDatabaseDuplicatePlaceholderData(parentId?: string): Datab
 
 export function isDatabaseDuplicatePlaceholder(data: DatabaseNodeData): boolean {
   return data.is_database_duplicate_placeholder === true;
+}
+
+/**
+ * Data of a database block whose view is still being made: the block shows a
+ * loading placeholder until it gets its view. Desktop writes exactly this data
+ * for its own loading blocks, so each client shows the other's as loading. No
+ * `database_id`: the block would look for a view to recover.
+ */
+export function createLoadingDatabaseNodeData(parentId: string): DatabaseNodeData {
+  return {
+    parent_id: parentId,
+    is_loading: true,
+  };
+}
+
+export function isLoadingDatabaseBlock(data: DatabaseNodeData): boolean {
+  return data.is_loading === true;
 }
 
 /**
@@ -153,14 +188,53 @@ const VIEW_GONE_MESSAGE_PATTERN = /\b(not\s*found|not\s*exist)\b/i;
 export function isViewGoneError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
 
-  const { code, httpStatus, message } = error as {
+  const { code, httpStatus } = error as {
     code?: number;
     httpStatus?: number;
-    message?: string;
   };
 
   if (httpStatus === 404 || httpStatus === 410) return true;
   if (code === 404 || code === -2 || code === -4) return true;
 
-  return typeof message === 'string' && VIEW_GONE_MESSAGE_PATTERN.test(message);
+  return VIEW_GONE_MESSAGE_PATTERN.test(getErrorDiagnostic(error));
+}
+
+/** Untrusted block data cannot bind one view to two databases. Preserve
+ * object identity so tab edits can update the exact source we rendered. */
+export function getLinkedSources(data: DatabaseNodeData): LinkedDatabaseSource[] {
+  if (!data.database_id || !Array.isArray(data.linked_sources)) return [];
+  const databases = new Set([data.database_id]);
+  const views = new Set(getViewIds(data));
+
+  return data.linked_sources.filter((source) => {
+    if (!source || typeof source.database_id !== 'string' || !source.database_id || databases.has(source.database_id)) return false;
+    const ids = source.view_ids;
+
+    if (!Array.isArray(ids) || !ids.length || ids.some((id) => !id || typeof id !== 'string' || views.has(id))) return false;
+    if (new Set(ids).size !== ids.length) return false;
+    databases.add(source.database_id);
+    ids.forEach((id) => views.add(id));
+    return true;
+  });
+}
+
+/** A re-linked database can have the same ID with new view settings. Only
+ * detach the views in the confirmation, preserving concurrent sibling edits. */
+export function detachLinkedSource(data: DatabaseNodeData, expected: LinkedDatabaseSource): DatabaseNodeData | null {
+  const sources = getLinkedSources(data);
+  const target = sources.find((source) => source.database_id === expected.database_id);
+
+  if (
+    !target ||
+    sources.length !== data.linked_sources?.length ||
+    target.view_ids.length !== expected.view_ids.length ||
+    target.view_ids.some((id, index) => id !== expected.view_ids[index])
+  ) {
+    return null;
+  }
+
+  const next: DatabaseNodeData = { ...data, linked_sources: sources.filter((source) => source !== target) };
+
+  if (!next.linked_sources?.length) delete next.linked_sources;
+  return next;
 }

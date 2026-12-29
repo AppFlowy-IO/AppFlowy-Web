@@ -7,7 +7,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
-import { addFieldWithType } from './field-type-helpers';
+import { addFieldWithType, addRows } from './field-type-helpers';
 import { DatabaseGridSelectors, FieldType, GridFieldSelectors, PropertyMenuSelectors } from './selectors';
 
 export type FormulaInputType =
@@ -202,11 +202,7 @@ export async function ensureRowCount(page: Page, count: number): Promise<void> {
   const rows = DatabaseGridSelectors.dataRows(page);
   const current = await rows.count();
 
-  for (let i = current; i < count; i += 1) {
-    await DatabaseGridSelectors.newRowButton(page).click();
-    await page.waitForTimeout(400);
-  }
-
+  if (current < count) await addRows(page, count - current);
   await expect(rows).toHaveCount(Math.max(count, current), { timeout: 10000 });
 }
 

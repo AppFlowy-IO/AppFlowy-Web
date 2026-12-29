@@ -1,16 +1,31 @@
 import { Page, APIRequestContext, expect } from '@playwright/test';
 import {
   AddPageSelectors,
+  BlockSelectors,
+  SlashCommandSelectors,
   DatabaseGridSelectors,
   BoardSelectors,
   FieldType,
   PropertyMenuSelectors,
   GridFieldSelectors,
 } from './selectors';
+import { getSlashMenuItemName } from './i18n-constants';
 import { signInAndWaitForApp } from './auth-flow-helpers';
 import { expectViewCreationAvailable } from './view-creation-availability';
 
-export type DatabaseViewType = 'Grid' | 'Board' | 'Calendar' | 'Chart' | 'List' | 'Gallery' | 'Feed';
+export async function selectLinkedGridInEmptyDocument(page: Page): Promise<void> {
+  const editor = page.getByTestId('editor-content').last();
+  const paragraph = editor.locator(BlockSelectors.blockSelector('paragraph')).first();
+
+  // The center of an empty editor can sit underneath the Present toolbar.
+  await paragraph.click({ position: { x: 12, y: 10 } });
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('/');
+  await expect(SlashCommandSelectors.slashPanel(page)).toBeVisible();
+  await SlashCommandSelectors.slashMenuItem(page, getSlashMenuItemName('linkedGrid')).first().click();
+}
+
+export type DatabaseViewType = 'Grid' | 'Board' | 'Calendar' | 'Chart' | 'Form' | 'List' | 'Gallery' | 'Feed' | 'Timeline';
 
 interface CreateDatabaseViewOptions {
   appReadyWaitMs?: number;
@@ -96,12 +111,19 @@ export async function createDatabaseView(
   if (viewType === 'Grid') {
     await AddPageSelectors.addGridButton(page).click({ force: true });
   } else if (viewType === 'Board') {
-    await page.locator('[role="menuitem"]').filter({ hasText: 'Board' }).click({ force: true });
+    // Exact match: the "Dashboard" entry also contains "Board".
+    await page.locator('[role="menuitem"]').filter({ hasText: /^Board$/ }).click({ force: true });
   } else if (viewType === 'Calendar') {
     await page.locator('[role="menuitem"]').filter({ hasText: 'Calendar' }).click({ force: true });
+  } else if (viewType === 'Timeline') {
+    await expectViewCreationAvailable(page.getByTestId('add-timeline-page-button'));
+    await page.getByTestId('add-timeline-page-button').click();
   } else if (viewType === 'Chart') {
     await expectViewCreationAvailable(AddPageSelectors.addChartButton(page));
     await AddPageSelectors.addChartButton(page).click({ force: true });
+  } else if (viewType === 'Form') {
+    await expectViewCreationAvailable(page.getByTestId('add-form-button'));
+    await page.getByTestId('add-form-button').click();
   } else if (viewType === 'List') {
     await AddPageSelectors.addListButton(page).click({ force: true });
   } else if (viewType === 'Gallery') {

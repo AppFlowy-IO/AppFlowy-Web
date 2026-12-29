@@ -77,16 +77,20 @@ export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId:
     <DragContext.Provider value={dragContentValue}>
       <div
         ref={setDom}
+        data-read-only={readOnly}
         className={cn(
           'row-properties flex w-full flex-col py-2',
-          readOnly ? 'px-24 max-sm:px-6' : 'px-[70px] max-sm:px-2',
+          readOnly
+            ? 'px-[var(--row-page-inset,96px)] max-sm:px-6'
+            : 'px-[max(8px,calc(var(--row-page-inset,96px)-26px))] max-sm:px-2',
           templateStyle && 'px-0 py-0'
         )}
       >
         {fields.map((field) => {
           return (
             <RowProperty
-              key={field.fieldId}
+              // The page stays in place when the browser goes to another row, but an open editor belongs to its row.
+              key={`${rowId}:${field.fieldId}`}
               rowId={rowId}
               fieldId={field.fieldId}
               isActive={activePropertyId === field.fieldId}
@@ -105,7 +109,7 @@ export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId:
                 setIsFilterHidden((prev) => !prev);
               }}
             />
-            {!templateStyle ? <RowNewProperty setActivePropertyId={setActivePropertyId} /> : null}
+            <RowNewProperty setActivePropertyId={setActivePropertyId} templateStyle={templateStyle} />
           </>
         )}
       </div>

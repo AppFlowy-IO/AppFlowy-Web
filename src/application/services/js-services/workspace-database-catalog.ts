@@ -1,12 +1,15 @@
+import { parseDashboardOwner } from '@/application/database-yjs/dashboard-owned-views';
 import { db } from '@/application/db';
 import { WorkspaceDatabaseCatalogRecord } from '@/application/db/tables/workspace_database_catalog';
 import { WorkspaceDatabaseViewItem, WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 import { EventType, on } from '@/application/session/event';
 import { getTokenParsed } from '@/application/session/token';
-import { View } from '@/application/types';
+import { View, ViewLayout } from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 import { Log } from '@/utils/log';
 
 import { listWorkspaceDatabases } from './http/view-api';
+import { getCachedWorkspaceViewMetadata } from './workspace-view-metadata';
 
 const ANONYMOUS_CATALOG_SCOPE = 'anonymous';
 const refreshRequests = new Map<string, Promise<WorkspaceDatabaseWithViews[]>>();
@@ -164,13 +167,90 @@ async function cachedDatabaseRecords(
   }
 }
 
+function parseCatalogExtra(extra: unknown): Record<string, unknown> | undefined {
+  if (typeof extra === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(extra);
+
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  return extra && typeof extra === 'object' ? (extra as Record<string, unknown>) : undefined;
+}
+
+/**
+ * Read a view's dashboard owner (WP05 §1.1) from the catalog item itself or
+ * from a projected folder `extra` (an object or its JSON string). The server
+ * does not send it yet; parsing it now lets owned views be told apart as soon
+ * as it does. Items without an owner are returned unchanged.
+ */
+export function parseWorkspaceDatabaseViewItem(
+  view: WorkspaceDatabaseViewItem & { extra?: unknown }
+): WorkspaceDatabaseViewItem {
+  const owner =
+    parseDashboardOwner(view.dashboard_owner) ?? parseDashboardOwner(parseCatalogExtra(view.extra)?.dashboard_owner);
+
+  return owner === null || owner === view.dashboard_owner ? view : { ...view, dashboard_owner: owner };
+}
+
+function parseWorkspaceDatabases(databases: WorkspaceDatabaseWithViews[]): WorkspaceDatabaseWithViews[] {
+  return databases.map((database) => {
+    const views = database.views.map(parseWorkspaceDatabaseViewItem);
+
+    return views.every((view, index) => view === database.views[index]) ? database : { ...database, views };
+  });
+}
+
 export function getDatabaseContainerView(database: WorkspaceDatabaseWithViews): WorkspaceDatabaseViewItem | undefined {
   return database.views.find((view) => view.is_container);
 }
 
-export function getDatabasePrimaryView(database: WorkspaceDatabaseWithViews): WorkspaceDatabaseViewItem | undefined {
+/**
+ * Whether the loaded pages know a view as the view of a dashboard widget. The
+ * catalog itself only tells it when the server sends `dashboard_owner`.
+ */
+export type IsWidgetView = (viewId: string) => boolean;
+
+// A dashboard shows other views and has no rows of its own, so, as on desktop,
+// it never becomes the view that relations or linked databases target.
+function isQueryableDatabaseView(view: WorkspaceDatabaseViewItem): boolean {
+  return !view.is_container && Number(view.layout) !== ViewLayout.Dashboard;
+}
+
+function findQueryableView(
+  database: WorkspaceDatabaseWithViews,
+  isListed: (view: WorkspaceDatabaseViewItem) => boolean = () => true
+): WorkspaceDatabaseViewItem | undefined {
+  const matches = (view: WorkspaceDatabaseViewItem) => isQueryableDatabaseView(view) && isListed(view);
+
+  return database.views.find((view) => !view.embedded && matches(view)) ?? database.views.find(matches);
+}
+
+/** The view of a widget goes away with its widget, so it never stands for the database when a tab can. */
+function listedBy(isWidgetView?: IsWidgetView) {
+  return (view: WorkspaceDatabaseViewItem) => !view.dashboard_owner && !isWidgetView?.(view.view_id);
+}
+
+export function getDatabasePrimaryView(
+  database: WorkspaceDatabaseWithViews,
+  isWidgetView?: IsWidgetView
+): WorkspaceDatabaseViewItem | undefined {
+  return findQueryableView(database, listedBy(isWidgetView)) ?? findQueryableView(database);
+}
+
+/** Like desktop's `default_view_id`: a dashboard-only database still resolves to a view. */
+function getDatabaseDefaultView(
+  database: WorkspaceDatabaseWithViews,
+  workspaceId: string
+): WorkspaceDatabaseViewItem | undefined {
+  const isListed = listedBy((viewId) => isDashboardOwnedView(getCachedWorkspaceViewMetadata(workspaceId, viewId)));
+
   return (
-    database.views.find((view) => !view.is_container && !view.embedded) ??
+    findQueryableView(database, isListed) ??
+    database.views.find((view) => !view.is_container && isListed(view)) ??
     database.views.find((view) => !view.is_container)
   );
 }
@@ -184,13 +264,15 @@ export interface DatabaseContainerCatalogEntry {
 /** Return one selectable entry per database, optionally including legacy standalone views. */
 export function getDatabaseContainerEntries(
   databases: WorkspaceDatabaseWithViews[],
-  { includeStandalone = false }: { includeStandalone?: boolean } = {}
+  { includeStandalone = false, isWidgetView }: { includeStandalone?: boolean; isWidgetView?: IsWidgetView } = {}
 ): DatabaseContainerCatalogEntry[] {
+  const isListed = listedBy(isWidgetView);
+
   return databases.flatMap((database) => {
-    const primaryView = getDatabasePrimaryView(database);
+    const primaryView = getDatabasePrimaryView(database, isWidgetView);
     const container =
       getDatabaseContainerView(database) ??
-      (includeStandalone && primaryView && !primaryView.embedded ? primaryView : undefined);
+      (includeStandalone && primaryView && !primaryView.embedded && isListed(primaryView) ? primaryView : undefined);
 
     return container && primaryView ? [{ databaseId: database.database_id, container, primaryView }] : [];
   });
@@ -207,6 +289,7 @@ export function databaseCatalogViewToView(databaseId: string, view: WorkspaceDat
       embedded: view.embedded,
       is_database_container: view.is_container,
       is_space: false,
+      ...(view.dashboard_owner ? { dashboard_owner: view.dashboard_owner } : {}),
     },
     children: [],
     is_published: false,
@@ -244,7 +327,7 @@ export async function refreshWorkspaceDatabaseCatalog(workspaceId: string): Prom
     let databases: WorkspaceDatabaseWithViews[];
 
     try {
-      databases = await listWorkspaceDatabases(workspaceId);
+      databases = parseWorkspaceDatabases(await listWorkspaceDatabases(workspaceId));
     } catch (error) {
       if (!isCurrent()) return useReplacementCatalog();
       throw error;
@@ -335,33 +418,53 @@ export async function getDatabaseIdFromWorkspaceCatalog(workspaceId: string, vie
   return databases.find((database) => database.views.some((view) => view.view_id === viewId))?.database_id ?? null;
 }
 
-/** Resolve the primary, non-container view used to open a database. */
-export async function getViewIdFromWorkspaceCatalog(workspaceId: string, databaseId: string): Promise<string | null> {
+/** The list can be older than the deletion of `goneViewId`, so this view is left out. */
+function findDefaultViewId(
+  databases: WorkspaceDatabaseWithViews[],
+  workspaceId: string,
+  databaseId: string,
+  goneViewId?: string
+): string | null {
+  const database = databases.find((entry) => entry.database_id === databaseId);
+
+  if (!database) return null;
+  const views = database.views.filter((view) => view.view_id !== goneViewId);
+
+  return getDatabaseDefaultView({ ...database, views }, workspaceId)?.view_id ?? null;
+}
+
+/**
+ * Resolve the primary, non-container view used to open a database. The disk cache is outdated when
+ * it still names `goneViewId`, a view that the server does not know any more.
+ */
+export async function getViewIdFromWorkspaceCatalog(
+  workspaceId: string,
+  databaseId: string,
+  goneViewId?: string
+): Promise<string | null> {
   const userId = currentUserId();
   const key = requestKey(userId, workspaceId);
   const requestSessionGeneration = sessionGeneration;
   const requestCatalogGeneration = catalogGenerations.get(key) ?? 0;
   const catalogSnapshot = getSuccessfulRefresh(userId, workspaceId);
 
-  if (catalogSnapshot) {
-    const database = catalogSnapshot.find((entry) => entry.database_id === databaseId);
-
-    return database ? getDatabasePrimaryView(database)?.view_id ?? null : null;
-  }
+  if (catalogSnapshot) return findDefaultViewId(catalogSnapshot, workspaceId, databaseId, goneViewId);
 
   const cached = invalidatedCatalogs.has(key) ? [] : await cachedDatabaseRecords(userId, workspaceId, databaseId);
 
   if (!isSameSession(requestSessionGeneration, userId)) throw sessionChangedError();
 
   const cachedMappingIsCurrent =
-    !invalidatedCatalogs.has(key) && (catalogGenerations.get(key) ?? 0) === requestCatalogGeneration;
+    !invalidatedCatalogs.has(key) &&
+    (catalogGenerations.get(key) ?? 0) === requestCatalogGeneration &&
+    !cached.some(({ view }) => view.view_id === goneViewId);
 
   if (cached.length > 0 && cachedMappingIsCurrent) {
     const cachedDatabase: WorkspaceDatabaseWithViews = {
       database_id: databaseId,
       views: cached.sort((left, right) => left.view_order - right.view_order).map((record) => record.view),
     };
-    const cachedView = getDatabasePrimaryView(cachedDatabase);
+    const cachedView = getDatabaseDefaultView(cachedDatabase, workspaceId);
 
     if (cachedView) return cachedView.view_id;
   }
@@ -369,7 +472,5 @@ export async function getViewIdFromWorkspaceCatalog(workspaceId: string, databas
   const databases = await getWorkspaceDatabaseCatalog(workspaceId);
 
   if (!isSameSession(requestSessionGeneration, userId)) throw sessionChangedError();
-  const database = databases.find((entry) => entry.database_id === databaseId);
-
-  return database ? getDatabasePrimaryView(database)?.view_id ?? null : null;
+  return findDefaultViewId(databases, workspaceId, databaseId, goneViewId);
 }

@@ -8,6 +8,7 @@
   },
   "include": [
     "vite.config.ts",
+    "src/config/public-build-settings.json",
     "src/application/compatibility/web-server-compatibility.json"
   ],
   "exclude": [

@@ -4,16 +4,19 @@ import { useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { BlockType } from '@/application/types';
-import { ReactComponent as ChevronRightIcon } from '@/assets/icons/alt_arrow_right.svg';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
+import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { BlockData, BlockType } from '@/application/types';
+import { ReactComponent as ChevronRightIcon } from '@/assets/icons/block-menu-chevron-right.svg';
 import { ColorTile, ColorTileIcon } from '@/components/_shared/color-picker';
 import { Origins, Popover } from '@/components/_shared/popover';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { BlockNode } from '@/components/editor/editor.type';
-import { useEditorContext } from '@/components/editor/EditorContext';
+import { useEditorSubscriptionPlan } from '@/components/editor/useEditorSubscriptionPlan';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ColorEnum, renderColor } from '@/utils/color';
+
+import { restoreBlockFocus } from './restoreBlockFocus';
 
 const origins: Origins = {
   anchorOrigin: {
@@ -27,17 +30,15 @@ const origins: Origins = {
 };
 
 function Color({ node, onSelectColor }: { node: BlockNode; onSelectColor: () => void }) {
-  const { getSubscriptions } = useEditorContext();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const { t } = useTranslation();
   const editor = useSlateStatic() as YjsEditor;
   const blockId = node.blockId;
   const hasNonTransparentBg = [BlockType.CalloutBlock, BlockType.OutlineBlock].includes(node.type);
-  const [originalColor, setOriginalColor] = useState<string>(node.data?.bgColor || '');
-  const selectedColor = originalColor || (hasNonTransparentBg ? ColorEnum.Tint10 : '');
+  const selectedColor = node.data?.bgColor || (hasNonTransparentBg ? ColorEnum.Tint10 : '');
 
-  const { isPro } = useSubscriptionPlan(getSubscriptions);
+  const { isPro } = useEditorSubscriptionPlan(open);
 
   const builtinColors = useMemo(() => {
     const proPalette = [
@@ -77,20 +78,24 @@ function Color({ node, onSelectColor }: { node: BlockNode; onSelectColor: () => 
 
   const handlePickColor = useCallback(
     (bgColor: string) => {
-      if (bgColor === selectedColor) {
-        CustomEditor.setBlockData(editor, blockId, {
-          bgColor: null,
-        });
-        setOriginalColor('');
-        return;
-      }
+      if (editor.readOnly || !YjsEditor.connected(editor)) return;
+      editor.flushLocalChanges();
+      const current = findSlateEntryByBlockId(editor, blockId)?.[0];
 
+      if (!current || editor.isElementReadOnly(current)) return;
+      const currentColor = (current.data as BlockData)?.bgColor || (hasNonTransparentBg ? ColorEnum.Tint10 : '');
+
+      // A palette choice is one history step, separate from adjacent typing.
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
       CustomEditor.setBlockData(editor, blockId, {
-        bgColor: bgColor || null,
+        bgColor: bgColor === currentColor ? null : bgColor || null,
       });
-      setOriginalColor(bgColor);
+      editor.flushLocalChanges();
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+
+      restoreBlockFocus(editor, blockId, 'preserve');
     },
-    [blockId, editor, selectedColor]
+    [blockId, editor, hasNonTransparentBg]
   );
 
   return (
@@ -105,21 +110,28 @@ function Color({ node, onSelectColor }: { node: BlockNode; onSelectColor: () => 
         }}
       >
         <ColorTileIcon value={renderColor(selectedColor)} />
-        {t('document.plugins.optionAction.color')}
-        <ChevronRightIcon className='ml-auto h-5 w-5 text-icon-tertiary' />
+        {t(node.type === BlockType.CalloutBlock ? 'editor.backgroundColor' : 'document.plugins.table.bgColor')}
+        <ChevronRightIcon className='ml-auto h-5 w-5 shrink-0 text-icon-tertiary [&_path]:stroke-current' />
       </Button>
-      <Popover open={open} anchorEl={ref.current} onClose={() => setOpen(false)} {...origins}>
+      <Popover
+        PaperProps={node.type === BlockType.CalloutBlock ? { className: 'callout-menu-paper' } : undefined}
+        open={open}
+        anchorEl={ref.current}
+        onClose={() => setOpen(false)}
+        {...origins}
+      >
         <div className='flex w-[200px] flex-col py-1.5'>
           <div className={'px-3.5 pb-2 pt-1.5 text-xs font-medium text-text-tertiary'}>
             {t('editor.backgroundColor')}
           </div>
           <div className={'flex flex-wrap gap-2 px-3.5 pb-1.5'}>
-            {builtinColors.map((color, index) => (
-              <Tooltip key={index}>
+            {builtinColors.map((color) => (
+              <Tooltip key={color.color}>
                 <TooltipContent>{color.label}</TooltipContent>
                 <TooltipTrigger asChild>
                   <ColorTile
                     value={renderColor(color.color)}
+                    aria-label={color.label}
                     active={selectedColor === color.color}
                     onClick={() => {
                       handlePickColor(color.color);

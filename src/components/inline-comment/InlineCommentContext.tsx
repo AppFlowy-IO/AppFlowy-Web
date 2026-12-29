@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@/utils/errors';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Editor, Operation, Range, RangeRef, Transforms } from 'slate';
@@ -131,6 +132,8 @@ interface InlineCommentStatusContextValue {
 interface InlineCommentComposeContextValue {
   active: boolean;
   pendingComment: PendingInlineComment | null;
+  /** The document comments are scoped to: its collaborators rank early in the @ picker. */
+  viewId?: string;
   cancelPendingComment: () => void;
   isEditorRegistered: (editor: YjsEditor) => boolean;
   startComment: (editor: YjsEditor, at?: Range) => boolean;
@@ -187,13 +190,6 @@ const InlineCommentLeafContext = createContext<InlineCommentLeafContextValue | n
 const InlineCommentPanelContext = createContext<InlineCommentPanelContextValue | null>(null);
 const InlineCommentStatusContext = createContext<InlineCommentStatusContextValue | null>(null);
 
-function getErrorMessage(error: unknown): string {
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
-    return error.message;
-  }
-
-  return 'The inline comment action failed.';
-}
 
 function getMentionedUserUuids(content: string): string[] {
   const mentioned = new Set<string>();
@@ -1138,8 +1134,9 @@ export function InlineCommentProvider({
       pendingComment,
       startComment,
       submitPendingComment,
+      viewId,
     }),
-    [active, cancelPendingComment, isEditorRegistered, pendingComment, startComment, submitPendingComment]
+    [active, cancelPendingComment, isEditorRegistered, pendingComment, startComment, submitPendingComment, viewId]
   );
 
   return (

@@ -10,6 +10,8 @@ yarn-error.log
 
 # Build outputs
 dist
+# Bun checks this directory before the verified /app/dist.
+deploy/dist
 build
 .next
 .nuxt
@@ -24,9 +26,9 @@ coverage
 .vscode
 .idea
 *.log
-.env.local
-.env.development
-.env.test
+# Local env files (dev.env copied to .env): Vite would bake their values into the image.
+.env
+.env.*
 
 # Documentation
 *.md

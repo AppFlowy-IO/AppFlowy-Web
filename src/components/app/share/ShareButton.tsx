@@ -5,18 +5,28 @@ import { ViewLayout } from '@/application/types';
 import { NormalModal } from '@/components/_shared/modal';
 import { useAppView } from '@/components/app/app.hooks';
 import { PublishManage } from '@/components/app/publish-manage';
+import type { ExportTarget } from '@/components/app/share/ExportPanel';
 import ShareTabs from '@/components/app/share/ShareTabs';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
 
 export function ShareButton({
   viewId,
   publishViewId = viewId,
   hidePublish = false,
+  hideExport = false,
+  exportTarget,
+  shareUrl,
+  className,
 }: {
   viewId: string;
   publishViewId?: string;
   hidePublish?: boolean;
+  hideExport?: boolean;
+  exportTarget?: ExportTarget;
+  shareUrl?: string;
+  className?: string;
 }) {
   const { t } = useTranslation();
 
@@ -32,7 +42,7 @@ export function ShareButton({
     <>
       <Popover modal open={opened} onOpenChange={setOpened}>
         <PopoverTrigger asChild>
-          <Button className={'mx-2'} data-testid={'share-button'} size={'sm'} variant={'default'}>
+          <Button className={cn('mx-2', className)} data-testid={'share-button'} size={'sm'} variant={'default'}>
             {t('shareAction.buttonText')}
           </Button>
         </PopoverTrigger>
@@ -49,6 +59,9 @@ export function ShareButton({
             viewId={viewId}
             publishViewId={publishViewId}
             hidePublish={hidePublish}
+            hideExport={hideExport}
+            exportTarget={exportTarget}
+            shareUrl={shareUrl}
             onClose={() => setOpened(false)}
             onOpenPublishManage={() => {
               setOpened(false);

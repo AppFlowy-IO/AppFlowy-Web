@@ -1,4 +1,3 @@
-import { isVerificationField } from '@/application/page-verification/database';
 /**
  * Row dispatch hooks
  *
@@ -17,7 +16,9 @@ import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
+import { canEditCalendarEvents } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
@@ -31,8 +32,12 @@ import {
   useRowMap,
   useSharedRoot,
 } from '@/application/database-yjs/context';
+import { CommittedRowActivationError, createCloudRow } from '@/application/database-yjs/creation/create-row';
 import { FieldType, isAttributionFieldType, RowMetaKey } from '@/application/database-yjs/database.type';
+import { useEffectiveViewFilters } from '@/application/database-yjs/effective-conditions';
 import { createCheckboxCell } from '@/application/database-yjs/fields/checkbox/utils';
+import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { createSelectOptionCell } from '@/application/database-yjs/fields/select-option/utils';
 import { CellWriteIntent, checkExistingCellWrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -45,20 +50,32 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { createNumberGroupingPolicy } from '@/application/database-yjs/number-grouping';
+import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
+import {
+  databaseOfView,
+  fillDefaultOrder,
+  isAnchoredView,
+  reorderRowInAnchoredView,
+  viewMembershipRowOrders,
+} from '@/application/database-yjs/row-placements-doc';
 import { generateRowMeta, getMetaIdMap, getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { getPrimaryFieldId, useCalendarLayoutSetting, useDatabaseViewLayout } from '@/application/database-yjs/selector';
 import {
   DatabaseRowTemplateStore,
-  initializeTemplateSourceRow,
   mergeTemplateViewDecorations,
   readDatabaseRowTemplateState,
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
-import { decodeTemplateDocumentSnapshot, encodeTemplateDocument } from '@/application/database-yjs/template/document';
+import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
+import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
+import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB, getCachedProviderDoc, openCollabDB } from '@/application/db';
+import { getCachedProviderDoc } from '@/application/db';
+import { ClientValidationError } from '@/application/errors/client-validation-error';
+import { isVerificationField } from '@/application/page-verification/native';
 import {
   ensureRowDocumentView,
   rowDocumentExists,
@@ -67,9 +84,7 @@ import {
 } from '@/application/row-document/lifecycle';
 import { PageService } from '@/application/services/domains';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
-  BlockType,
   DatabaseViewLayout,
   FieldId,
   YDatabaseCell,
@@ -81,12 +96,16 @@ import {
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
+import { isRecordNotFoundError } from '@/application/utils/error-utils';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
+import { writeCellToRow } from './cell';
 import { populateNewRowCells, NewRowCellsData } from './new-row-cells';
 import { applyRelationReciprocalInserts } from './relation';
 import { removeRowsFromDatabase, softDeleteRowsInDatabase } from './row-lifecycle';
+import { moveRowPagesToTrash } from './row-page-trash';
 import { executeOperationWithAllViews } from './utils';
 
 export { collectNewRowPrefillFilters } from './new-row-cells';
@@ -95,6 +114,15 @@ export { collectNewRowPrefillFilters } from './new-row-cells';
  * Helper: Reorder a row within a view's row_orders
  */
 function reorderRow(rowId: string, beforeRowId: string | undefined, view: YDatabaseView) {
+  if (isAnchoredView(view)) {
+    // An anchored view has no row list to move in: the drag writes one placement.
+    reorderRowInAnchoredView(databaseOfView(view), view, rowId, beforeRowId);
+    return;
+  }
+
+  // A view that shows the default order has no entry to move: it gets that order as its list.
+  fillDefaultOrder(databaseOfView(view), view);
+
   const rows = view.get(YjsDatabaseKey.row_orders);
 
   if (!rows) {
@@ -178,6 +206,13 @@ export function useMoveCardDispatch() {
         throw new Error(`Unable to reorder card`);
       }
 
+      // A sorted board (the effective view, a widget's private sorts included)
+      // places cards by their sort (WP09 §1.4): a move within a column changes
+      // nothing, and a move across columns writes only the group cell.
+      const sorted = (view.get(YjsDatabaseKey.sorts)?.length ?? 0) > 0;
+
+      if (sorted && startColumnId === finishColumnId) return;
+
       const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
       if (!field) {
@@ -211,16 +246,44 @@ export function useMoveCardDispatch() {
             }
 
             let refused = false;
+            const row = (rowDoc as YDoc)
+              .getMap(YjsEditorKey.data_section)
+              .get(YjsEditorKey.database_row) as YDatabaseRow;
+
+            if (fieldType === FieldType.MultiSelect) {
+              if (startColumnId !== finishColumnId) {
+                const cells = row.get(YjsDatabaseKey.cells);
+                const cell = cells.get(fieldId);
+                const data = cell && parseYDatabaseCellToCell(cell, field).data;
+                const selected = typeof data === 'string' ? data.split(',').filter(Boolean) : [];
+                const index = selected.indexOf(startColumnId);
+
+                if (index >= 0) selected.splice(index, 1);
+                if (finishColumnId !== fieldId && !selected.includes(finishColumnId)) {
+                  selected.splice(index < 0 ? selected.length : index, 0, finishColumnId);
+                }
+
+                const status = writeCellToRow({
+                  rowDoc: rowDoc as YDoc, row, cells, fieldId, field, fieldType, rowId,
+                  data: selected.join(','), historyOptions: { historyGroup }, actorUid,
+                });
+
+                if (status === 'refused-rich-text-newer') {
+                  notifyRichTextNewer();
+                  return;
+                }
+              }
+
+              if (!sorted) reorderRow(rowId, beforeRowId, view);
+              return;
+            }
 
             runDatabaseRowAction(
               rowDoc as YDoc,
               { type: 'row.move-card-cell', rowId, fieldId, fieldType, historyGroup },
               () => {
-                const row = (rowDoc as YDoc)
-                  .getMap(YjsEditorKey.data_section)
-                  .get(YjsEditorKey.database_row) as YDatabaseRow;
                 const cells = row.get(YjsDatabaseKey.cells);
-                const isSelectOptionField = [FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType);
+                const isSelectOptionField = fieldType === FieldType.SingleSelect;
                 let cellChanged = false;
                 let cell = cells.get(fieldId);
 
@@ -230,7 +293,8 @@ export function useMoveCardDispatch() {
                     ?.toArray()
                     .find((candidate) => candidate.get(YjsDatabaseKey.field_id) === fieldId);
                   const policy = createNumberGroupingPolicy(group?.get(YjsDatabaseKey.content));
-                  const currentGroupId = policy.groupIdForCell(getNumberGroupingCellData(cell)) ?? fieldId;
+                  const { format } = parseNumberTypeOptions(field);
+                  const currentGroupId = policy.groupIdForCell(getNumberGroupingCellData(cell, format)) ?? fieldId;
 
                   // Reordering within a numeric bucket must preserve its actual
                   // value, including values away from the bucket's lower bound.
@@ -253,6 +317,7 @@ export function useMoveCardDispatch() {
                     cells.set(fieldId, cell);
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, value);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
@@ -299,6 +364,7 @@ export function useMoveCardDispatch() {
                     return;
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, newCellData);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
@@ -317,7 +383,8 @@ export function useMoveCardDispatch() {
               return;
             }
 
-            reorderRow(rowId, beforeRowId, view);
+            // Sorted: `row_orders` keeps the card's manual place for when the sort is removed.
+            if (!sorted) reorderRow(rowId, beforeRowId, view);
           },
         ],
         'reorderCard',
@@ -334,30 +401,7 @@ export function useDeleteRowDispatch() {
 
   return useCallback(
     (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        },
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
+      removeRowsFromDatabase(sharedRoot, database, [rowId], { operationName: 'deleteRowDispatch' });
     },
     [sharedRoot, database]
   );
@@ -369,38 +413,7 @@ export function useBulkDeleteRowDispatch() {
 
   return useCallback(
     (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        },
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
+      removeRowsFromDatabase(sharedRoot, database, rowIds, { operationName: 'bulkDeleteRowDispatch', historyGroup });
     },
     [sharedRoot, database]
   );
@@ -436,18 +449,20 @@ function readPrimaryCellText(rowDoc: Y.Doc, database: ReturnType<typeof useDatab
  * - rows without document content are hard-deleted with no trash entry.
  *
  * The tombstone is applied synchronously so the UI updates immediately; the
- * trash HTTP calls run afterwards and never resurrect the row on failure.
+ * trash HTTP calls run afterwards and never resurrect the row on failure. The
+ * pages follow when Undo or Redo changes the tombstones again.
  */
 export function useTrashAwareDeleteRowsDispatch() {
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
   const context = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
   const { rowMap, ensureRow, workspaceId, activeViewId, databasePageId, databaseDoc } = context;
 
   return useCallback(
     async (rowIds: string[]) => {
       const databaseId = (database?.get(YjsDatabaseKey.id) as string | undefined) || databaseDoc.guid;
-      const databaseViewId = activeViewId || databasePageId;
+      const databaseViewId = lastingViewId(activeViewId || databasePageId);
       const softTargets: { rowId: string; documentId: string; title: string }[] = [];
       const hardCandidates: { rowId: string; documentId: string; rowDoc?: Y.Doc }[] = [];
 
@@ -511,9 +526,11 @@ export function useTrashAwareDeleteRowsDispatch() {
         );
 
         if (workspaceId && databaseId && databaseViewId) {
-          void (async () => {
-            for (const { rowId, documentId, title } of softTargets) {
-              try {
+          moveRowPagesToTrash(
+            database,
+            softTargets.map(({ rowId, documentId, title }) => ({
+              rowId,
+              moveToTrash: async () => {
                 await ensureRowDocumentView(workspaceId, documentId, {
                   database_id: databaseId,
                   database_view_id: databaseViewId,
@@ -526,15 +543,10 @@ export function useTrashAwareDeleteRowsDispatch() {
                 }
 
                 await PageService.moveToTrash(workspaceId, documentId);
-              } catch (e) {
-                Log.error('[useTrashAwareDeleteRowsDispatch] move row page to trash failed', {
-                  rowId,
-                  documentId,
-                  error: e,
-                });
-              }
-            }
-          })();
+              },
+              restore: () => PageService.restore(workspaceId, documentId),
+            }))
+          );
         } else {
           Log.error('[useTrashAwareDeleteRowsDispatch] missing ids for trash call', {
             workspaceId,
@@ -548,32 +560,25 @@ export function useTrashAwareDeleteRowsDispatch() {
         removeRowsFromDatabase(sharedRoot, database, hardTargets);
       }
     },
-    [activeViewId, database, databaseDoc.guid, databasePageId, ensureRow, rowMap, sharedRoot, workspaceId]
+    [activeViewId, database, databaseDoc.guid, databasePageId, ensureRow, lastingViewId, rowMap, sharedRoot, workspaceId]
   );
 }
 
-function markRowDocumentNonEmpty(rowDoc: YDoc, rowId: string) {
-  rowDoc.transact(() => {
-    const materializedMeta = generateRowMeta(rowId, {
-      [RowMetaKey.IsDocumentEmpty]: false,
-    });
-    const meta = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.meta) as Y.Map<unknown>;
-
-    Object.entries(materializedMeta).forEach(([key, value]) => meta.set(key, value));
-  }, 'database-row-template-materialized');
-}
-
-export function useNewRowDispatch() {
+export function useNewRowDispatch(action: 'row' | 'calendar-event' = 'row') {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
-  const sharedRoot = useSharedRoot();
   const createRow = useCreateRow();
   const guid = useDocGuid();
   const viewId = useDatabaseViewId();
+  const lastingViewId = useLastingViewId();
   const currentView = useDatabaseView();
   const layout = useDatabaseViewLayout();
   const isCalendar = layout === DatabaseViewLayout.Calendar;
   const calendarSetting = useCalendarLayoutSetting();
-  const filters = currentView?.get(YjsDatabaseKey.filters);
+  // The filters the view applies right now: a widget's private ones and the
+  // dashboard's global filters too, so a new row stays visible (WP07 P0-5).
+  const filters = useEffectiveViewFilters();
+  const context = useDatabaseContext();
   const {
     navigateToRow,
     databaseDoc,
@@ -582,12 +587,25 @@ export function useNewRowDispatch() {
     getViewIdFromDatabaseId,
     bindViewSync,
     loadRowDocument,
-    createRowDocument,
-    duplicateRowDocument,
-  } = useDatabaseContext();
+    workspaceId,
+    canWrite,
+  } = context;
+  // A mobile page stays read-only outside event controls. Recompute this
+  // with each render so a permission change also stops an in-flight create.
+  const readOnly = action === 'calendar-event' ? !canEditCalendarEvents(context, layout) : context.readOnly;
   const rowMap = useRowMap();
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);
+  const ownerRef = useRef({ databaseDoc, viewId, workspaceId, readOnly, canWrite });
+  const mountedRef = useRef(true);
+
+  ownerRef.current = { databaseDoc, viewId, workspaceId, readOnly, canWrite };
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   return useCallback(
     async ({
@@ -617,6 +635,29 @@ export function useNewRowDispatch() {
       openAfterCreate?: boolean;
     }) => {
       if (isDatabaseHistoryDocumentImmutable(databaseDoc)) return null;
+      const version = databaseDoc.version;
+      const restoreId = databaseDoc.databaseRestoreId;
+      const source = linkedRowSource(databaseDoc, viewId);
+      const assertCurrent = () => {
+        source?.assertCurrent();
+        const current = ownerRef.current;
+
+        if (
+          !mountedRef.current ||
+          current.databaseDoc !== databaseDoc ||
+          current.viewId !== viewId ||
+          current.workspaceId !== workspaceId ||
+          current.readOnly ||
+          current.canWrite === false ||
+          databaseDoc.version !== version ||
+          databaseDoc.databaseRestoreId !== restoreId ||
+          isDatabaseHistoryDocumentImmutable(databaseDoc)
+        ) {
+          throw new Error('This database is no longer writable.');
+        }
+      };
+
+      assertCurrent();
 
       if (!currentView) {
         throw new Error('Current view not found');
@@ -626,9 +667,14 @@ export function useNewRowDispatch() {
         throw new Error('No createRow function');
       }
 
-      const templateState = readDatabaseRowTemplateState(database);
+      // The preview keeps its filters. Resolve template IDs on the live database
+      // without copying its catalog or repairing its projection through the draft.
+      const sourceDatabase = source?.database ?? database;
+      const templateState = readDatabaseRowTemplateState(sourceDatabase, undefined, viewId);
       const selectedTemplateId = templateId || (skipDefaultTemplate ? undefined : templateState.defaultTemplateId);
-      const storedTemplate = selectedTemplateId
+      const storedTemplate = source
+        ? templateState.templates.find((item) => item.templateId === selectedTemplateId)
+        : selectedTemplateId
         ? new DatabaseRowTemplateStore(database).prepareForRowCreation(selectedTemplateId)
         : undefined;
 
@@ -636,13 +682,37 @@ export function useNewRowDispatch() {
         throw new Error('templateId does not match any row template');
       }
 
-      // Decode before creating even an unpublished row. Snapshot bytes are
-      // authoritative when legacy isDocumentEmpty metadata is stale.
-      const documentSnapshot = decodeTemplateDocumentSnapshot(storedTemplate?.documentData);
-      const effectiveTemplate =
-        storedTemplate && documentSnapshot
-          ? { ...storedTemplate, isDocumentEmpty: documentSnapshot.isDocumentEmpty }
-          : storedTemplate;
+      const rowId = draft?.id ?? uuidv4();
+      let live: YDoc | undefined;
+
+      if (storedTemplate && !storedTemplate.documentData?.length && !storedTemplate.isDocumentEmpty) {
+        const id = storedTemplate.docViewId;
+        const cached = getCachedRowSubDoc(id) ?? getCachedProviderDoc(id);
+        const loadBody = source ? source.services?.loadRowDocument : loadRowDocument;
+
+        try {
+          live =
+            cached && readTemplateDocumentEmptiness(cached) !== undefined
+              ? cached
+              : (await loadBody?.(id, { maxAttempts: 1 })) ?? undefined;
+        } catch (error) {
+          if (isRecordNotFoundError(error)) throw new ClientValidationError('ROW_TEMPLATE_CONTENT_UNAVAILABLE');
+          throw error;
+        }
+
+        assertCurrent();
+        if (!live) throw new Error('Template document is unavailable');
+      }
+
+      const resolved = storedTemplate
+        ? resolveTemplate(
+            storedTemplate,
+            { documentId: rowDocumentIdFromRowId(rowId), rowId, database: sourceDatabase },
+            currentUser,
+            live
+          )
+        : undefined;
+      const effectiveTemplate = resolved?.template;
       const templatePromise = (async () => {
         if (!effectiveTemplate) return undefined;
 
@@ -653,9 +723,7 @@ export function useNewRowDispatch() {
             const templateView = await loadViewMeta(effectiveTemplate.docViewId);
             const resolvedTemplate = mergeTemplateViewDecorations(effectiveTemplate, templateView);
 
-            return resolvedTemplate === effectiveTemplate
-              ? effectiveTemplate
-              : new DatabaseRowTemplateStore(database).upsert(resolvedTemplate);
+            return resolvedTemplate;
           } catch (error) {
             Log.warn('[useNewRowDispatch] failed to resolve template view decorations', {
               templateId: effectiveTemplate.templateId,
@@ -667,183 +735,157 @@ export function useNewRowDispatch() {
         return effectiveTemplate;
       })();
 
-      const rowId = draft?.id ?? uuidv4();
-
       // A reciprocal-link failure may occur after publication. A retry still
       // applies the latest draft and repairs links, without duplicating the row.
       const alreadyPublished =
         !!draft &&
-        currentView
-          .get(YjsDatabaseKey.row_orders)
-          .toArray()
-          .some((row) => row.id === rowId);
+        (viewMembershipRowOrders(databaseOfView(currentView), currentView)?.toArray() ?? []).some(
+          (row) => row.id === rowId
+        );
       const rowKey = getRowKey(guid, rowId);
-      const [selectedTemplate, rowDoc] = await Promise.all([templatePromise, createRow(rowKey)]);
-      // Snapshot the filter array once: Y.Array.toArray() allocates a fresh
-      // JS array on each call, and we read it twice (length check + forEach).
-      const hasActiveFilters = (filters?.length ?? 0) > 0;
-      // Open the row detail page whenever filters are active so the user can
-      // see and complete the new row (its primary "Name" cell is always empty,
-      // and other cells get pre-filled from filters but still need user input).
-      let shouldOpenRowModal = hasActiveFilters;
-      // Relation prefills are written synchronously in the transact below, but
-      // their reciprocal/back-link updates must run async after the row exists.
-      // Keyed by fieldId so multiple filters on the same relation field don't
-      // queue conflicting backfills — only the LAST filter's IDs survive in
-      // the cell (cells.set overwrites), and the reciprocal updates must
-      // mirror that final state, not every intermediate write.
-      const relationPrefills = new Map<FieldId, string[]>();
+      const selectedTemplate = await templatePromise;
 
-      rowDoc.transact(() => {
-        initialDatabaseRow(rowId, database.get(YjsDatabaseKey.id), rowDoc, actorUid);
-        const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-        const row = rowSharedRoot.get(YjsEditorKey.database_row);
-        const meta = rowSharedRoot.get(YjsEditorKey.meta);
+      assertCurrent();
+      // A new row has no provider, IndexedDB record, or membership until the server commits.
+      // An already published calendar draft is an ordinary edit on retry, not a second create.
+      const rowDoc = alreadyPublished ? await createRow(rowKey) : (new Y.Doc({ guid: rowId }) as YDoc);
+      let activatedRowDoc = alreadyPublished ? rowDoc : undefined;
+      let committed = alreadyPublished;
 
-        const prefill = populateNewRowCells({
-          row,
-          database,
-          filters,
-          template: selectedTemplate,
-          cellsData,
-          initialCells: draft?.cells,
-          calendarFieldId: isCalendar ? calendarSetting?.fieldId : undefined,
-        });
+      try {
+        assertCurrent();
+        // Snapshot the filter array once: Y.Array.toArray() allocates a fresh
+        // JS array on each call, and we read it twice (length check + forEach).
+        const hasActiveFilters = (filters?.length ?? 0) > 0;
+        // Open the row detail page whenever filters are active so the user can
+        // see and complete the new row (its primary "Name" cell is always empty,
+        // and other cells get pre-filled from filters but still need user input).
+        let shouldOpenRowModal = hasActiveFilters;
+        // Relation prefills are written synchronously in the transact below, but
+        // their reciprocal/back-link updates must run async after the row exists.
+        // Keyed by fieldId so multiple filters on the same relation field don't
+        // queue conflicting backfills — only the LAST filter's IDs survive in
+        // the cell (cells.set overwrites), and the reciprocal updates must
+        // mirror that final state, not every intermediate write.
+        const relationPrefills = new Map<FieldId, string[]>();
 
-        shouldOpenRowModal = prefill.shouldOpenRowModal;
-        prefill.relationPrefills.forEach((ids, fieldId) => relationPrefills.set(fieldId, ids));
+        rowDoc.transact(() => {
+          initialDatabaseRow(rowId, database.get(YjsDatabaseKey.id), rowDoc, actorUid);
+          const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+          const row = rowSharedRoot.get(YjsEditorKey.database_row);
+          const meta = rowSharedRoot.get(YjsEditorKey.meta);
 
-        const newMeta = generateRowMeta(rowId, {
-          [RowMetaKey.IsDocumentEmpty]: selectedTemplate?.isDocumentEmpty ?? true,
-          [RowMetaKey.IconId]: selectedTemplate?.icon ?? null,
-          [RowMetaKey.CoverId]: selectedTemplate?.cover ?? null,
-        });
-
-        Object.keys(newMeta).forEach((key) => {
-          const value = newMeta[key];
-
-          if (value !== undefined && value !== null) {
-            meta.set(key, value);
-          }
-        });
-        draft?.meta.forEach((value, key) => meta.set(key, value));
-      });
-
-      if (!alreadyPublished && selectedTemplate && !selectedTemplate.isDocumentEmpty) {
-        if (!duplicateRowDocument) {
-          throw new Error('Template document duplication is unavailable');
-        } else {
-          try {
-            // A template is represented as a hidden row collab. It deliberately
-            // never enters row_orders, but gives the existing cloud duplication
-            // pipeline a stable source identity and preserves inline-vs-linked
-            // database semantics.
-            const cachedSourceDocument =
-              getCachedRowSubDoc(selectedTemplate.docViewId) ?? getCachedProviderDoc(selectedTemplate.docViewId);
-            const sourceDocumentPromise = documentSnapshot
-              ? Promise.resolve(null)
-              : cachedSourceDocument
-              ? Promise.resolve(cachedSourceDocument)
-              : loadRowDocument
-              ? loadRowDocument(selectedTemplate.docViewId)
-              : Promise.resolve(null);
-            const [sourceRowDoc, sourceDocument] = await Promise.all([
-              createRow(getRowKey(guid, selectedTemplate.templateId)),
-              sourceDocumentPromise,
-            ]);
-
-            initializeTemplateSourceRow(sourceRowDoc, database, selectedTemplate);
-
-            const clientDocStateB64 =
-              documentSnapshot?.encodedState ?? (sourceDocument ? encodeTemplateDocument(sourceDocument) : undefined);
-
-            const databaseId = database.get(YjsDatabaseKey.id);
-            const sourceDocumentId = rowDocumentIdFromRowId(selectedTemplate.templateId);
-
-            await duplicateRowDocument(databaseId, selectedTemplate.templateId, rowId, clientDocStateB64, async () => {
-              await createRowDocument?.(sourceDocumentId, {
-                database_id: databaseId,
-                database_view_id: viewId,
-                row_id: selectedTemplate.templateId,
-              });
-            });
-            // Cloud returns after queueing duplication, not after writing the
-            // target. Reassert this after the request so row hydration received
-            // while awaiting it cannot make the target open as an empty document.
-            markRowDocumentNonEmpty(rowDoc, rowId);
-          } catch (error) {
-            Log.error('[useNewRowDispatch] template document duplication failed', error);
-            throw error;
-          }
-        }
-      }
-
-      // Publish only after template setup succeeds. A failed copy must leave
-      // neither a visible partial row nor navigation/reciprocal-link side effects.
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view, id) => {
-          const rowOrders = view.get(YjsDatabaseKey.row_orders);
-
-          if (!rowOrders) {
-            throw new Error(`Row orders not found`);
-          }
-
-          if (draft && rowOrders.toArray().some((row) => row.id === rowId)) return;
-          const row = {
-            id: rowId,
-            height: 36,
-          };
-
-          const index = beforeRowId ? rowOrders.toArray().findIndex((row) => row.id === beforeRowId) + 1 : 0;
-
-          if ((viewId !== id && index === -1) || tailing) {
-            rowOrders.push([row]);
-          } else {
-            rowOrders.insert(index, [row]);
-          }
-        },
-        'newRowDispatch',
-        historyGroup
-      );
-
-      if ((!suppressAutoOpen && shouldOpenRowModal) || openAfterCreate) {
-        navigateToRow?.(rowId);
-      }
-
-      // Backfill reciprocal links for two-way relations seeded from filter prefills.
-      // Done after row creation so related row docs can be loaded asynchronously.
-      // Independent prefills on different fields are processed in parallel.
-      await Promise.all(
-        Array.from(relationPrefills, ([fieldId, rowIds]) =>
-          applyRelationReciprocalInserts({
-            sourceRowId: rowId,
-            sourceFieldId: fieldId,
-            insertedRowIds: rowIds,
+          const prefill = populateNewRowCells({
+            row,
             database,
+            filters,
+            template: selectedTemplate,
+            cellsData,
+            initialCells: draft?.cells,
+            calendarFieldId: isCalendar ? calendarSetting?.fieldId : undefined,
+          });
+
+          shouldOpenRowModal = prefill.shouldOpenRowModal;
+          prefill.relationPrefills.forEach((ids, fieldId) => relationPrefills.set(fieldId, ids));
+
+          const newMeta = generateRowMeta(rowId, {
+            [RowMetaKey.IsDocumentEmpty]: selectedTemplate?.isDocumentEmpty ?? true,
+            [RowMetaKey.IconId]: selectedTemplate?.icon ?? null,
+            [RowMetaKey.CoverId]: selectedTemplate?.cover ?? null,
+          });
+
+          Object.keys(newMeta).forEach((key) => {
+            const value = newMeta[key];
+
+            if (value !== undefined && value !== null) {
+              meta.set(key, value);
+            }
+          });
+          draft?.meta.forEach((value, key) => meta.set(key, value));
+        });
+
+        if (!alreadyPublished) {
+          if (!workspaceId) throw new Error('A workspace is required to create a row');
+          await createCloudRow({
+            workspaceId,
+            databaseId: database.get(YjsDatabaseKey.id),
             databaseDoc,
-            rowMap,
-            createRow,
-            loadView,
-            getViewIdFromDatabaseId,
-            bindViewSync,
-            actorUid,
+            sourceViewId: viewId,
+            pageViewId: lastingViewId(viewId),
+            rowId,
+            rowDoc,
+            rowKey,
+            position: tailing
+              ? { kind: 'end' }
+              : beforeRowId
+              ? { kind: 'after', row_id: beforeRowId }
+              : { kind: 'start' },
+            assertCurrent,
+            registerRow: async () => {
+              activatedRowDoc = await createRow(rowKey);
+              return activatedRowDoc;
+            },
+            template: selectedTemplate,
+            confirmDatabaseViewCreation,
+            documentState: resolved?.documentState,
+            historyGroup,
+          });
+          committed = true;
+        }
+
+        assertCurrent();
+
+        if (openAfterCreate) {
+          navigateToRow?.(rowId, undefined, { source: 'new_row' });
+        } else if (!suppressAutoOpen && shouldOpenRowModal) {
+          navigateToRow?.(rowId);
+        }
+
+        // Related rows can load after the forward link or membership changes.
+        // Recheck both on the activated row and its live database, including on retries.
+        await Promise.all(
+          Array.from(relationPrefills, ([fieldId, rowIds]) => {
+            if (!activatedRowDoc) throw new Error('Created Row was not activated');
+            return applyRelationReciprocalInserts({
+              sourceRowId: rowId,
+              sourceFieldId: fieldId,
+              insertedRowIds: rowIds,
+              sourceRowDoc: activatedRowDoc,
+              database: sourceDatabase,
+              databaseDoc: source?.doc ?? databaseDoc,
+              rowMap,
+              createRow,
+              loadView,
+              getViewIdFromDatabaseId: source ? source.services?.getViewIdFromDatabaseId : getViewIdFromDatabaseId,
+              bindViewSync,
+              actorUid,
+              assertCurrent,
+            });
           })
-        )
-      );
+        );
+        assertCurrent();
 
-      if (isCalendar && shouldOpenRowModal && !suppressAutoOpen) {
-        return null;
+        if (isCalendar && shouldOpenRowModal && !suppressAutoOpen) {
+          return null;
+        }
+
+        return rowId;
+      } catch (error) {
+        // Relation follow-up is an ordinary edit after creation committed. A
+        // failure must not invite a second create with a different row identity.
+        if (error instanceof DatabaseCopyCancelled) return null;
+        if (committed) throw new CommittedRowActivationError(rowId, error);
+        throw error;
+      } finally {
+        if (!alreadyPublished) rowDoc.destroy();
       }
-
-      return rowId;
     },
     [
       bindViewSync,
       calendarSetting,
+      confirmDatabaseViewCreation,
+      currentUser,
       actorUid,
-      createRowDocument,
       createRow,
       currentView,
       database,
@@ -852,243 +894,253 @@ export function useNewRowDispatch() {
       getViewIdFromDatabaseId,
       guid,
       isCalendar,
+      lastingViewId,
       loadView,
       loadViewMeta,
       loadRowDocument,
       navigateToRow,
       rowMap,
-      sharedRoot,
-      duplicateRowDocument,
+      workspaceId,
       viewId,
     ]
   );
 }
 
 export function useDuplicateRowDispatch() {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
   const createRow = useCreateRow();
   const guid = useDocGuid();
   const rowMap = useRowMap();
-  const { duplicateRowDocument } = useDatabaseContext();
+  const {
+    databaseDoc,
+    workspaceId,
+    activeViewId,
+    readOnly,
+    canWrite,
+    loadRowDocument,
+    checkIfRowDocumentExists,
+    loadView,
+    getViewIdFromDatabaseId,
+    bindViewSync,
+  } = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);
+  const ownerRef = useRef({ databaseDoc, workspaceId, activeViewId, readOnly, canWrite });
+  const mounted = useRef(true);
+
+  ownerRef.current = { databaseDoc, workspaceId, activeViewId, readOnly, canWrite };
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   return useCallback(
     async (referenceRowId: string) => {
-      const referenceRowDoc = rowMap?.[referenceRowId];
+      const version = databaseDoc.version;
+      const restoreId = databaseDoc.databaseRestoreId;
+      const assertCurrent = () => {
+        const owner = ownerRef.current;
 
-      if (!referenceRowDoc) {
-        throw new Error(`Row not found`);
-      }
+        if (
+          !mounted.current ||
+          owner.databaseDoc !== databaseDoc ||
+          owner.workspaceId !== workspaceId ||
+          owner.activeViewId !== activeViewId ||
+          owner.readOnly ||
+          owner.canWrite === false ||
+          databaseDoc.version !== version ||
+          databaseDoc.databaseRestoreId !== restoreId ||
+          isDatabaseHistoryDocumentImmutable(databaseDoc)
+        )
+          throw new Error('This database is no longer writable.');
+      };
 
-      if (!createRow) {
-        throw new Error('No createRow function');
-      }
+      assertCurrent();
+      const reference = rowMap?.[referenceRowId];
 
-      const referenceRowSharedRoot = referenceRowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-      const referenceRow = referenceRowSharedRoot.get(YjsEditorKey.database_row);
-      const referenceCells = referenceRow.get(YjsDatabaseKey.cells);
-      const referenceMeta = getMetaJSON(referenceRowId, referenceRowSharedRoot.get(YjsEditorKey.meta));
-
+      if (!reference || !createRow || !workspaceId) throw new Error('Source Row is unavailable');
+      const sourceRoot = reference.getMap(YjsEditorKey.data_section) as YSharedRoot;
+      const referenceCells = sourceRoot.get(YjsEditorKey.database_row).get(YjsDatabaseKey.cells);
+      const sourceMeta = getMetaJSON(referenceRowId, sourceRoot.get(YjsEditorKey.meta));
       const rowId = uuidv4();
-
-      const icon = referenceMeta.icon;
-      const cover = referenceMeta.cover;
-      const sourceDocId = referenceMeta.documentId;
-      const isSourceDocEmpty = referenceMeta.isEmptyDocument === true;
-      const isSourceDocNonEmpty = referenceMeta.isEmptyDocument === false;
-      const shouldDuplicateSourceDoc = Boolean(sourceDocId) && !isSourceDocEmpty;
-      const newMeta = generateRowMeta(rowId, {
-        [RowMetaKey.IsDocumentEmpty]: !isSourceDocNonEmpty,
-        [RowMetaKey.IconId]: icon,
-        [RowMetaKey.CoverId]: cover ? JSON.stringify(cover) : null,
-      });
-
+      const historyGroup = createDatabaseHistoryGroup();
       const rowKey = getRowKey(guid, rowId);
-      const rowDoc = await createRow(rowKey);
+      const rowDoc = new Y.Doc({ guid: rowId }) as YDoc;
+      const databaseId = database.get(YjsDatabaseKey.id);
+      let committed = false;
+      let activatedRowDoc: YDoc | undefined;
 
-      rowDoc.transact(() => {
-        initialDatabaseRow(rowId, database.get(YjsDatabaseKey.id), rowDoc, actorUid);
-
-        const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-
-        const row = rowSharedRoot.get(YjsEditorKey.database_row);
-
-        const meta = rowSharedRoot.get(YjsEditorKey.meta);
-
-        Object.keys(newMeta).forEach((key) => {
-          const value = newMeta[key];
-
-          if (value !== undefined && value !== null) {
-            meta.set(key, value);
-          }
-        });
-
-        const cells = row.get(YjsDatabaseKey.cells);
+      try {
+        initialDatabaseRow(rowId, databaseId, rowDoc, actorUid);
+        const root = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+        const cells = root.get(YjsEditorKey.database_row).get(YjsDatabaseKey.cells);
         const fields = database.get(YjsDatabaseKey.fields);
 
-        Object.keys(referenceCells.toJSON()).forEach((fieldId) => {
-          try {
-            const referenceCell = referenceCells.get(fieldId);
+        referenceCells.forEach((cell, fieldId) => {
+          const field = fields.get(fieldId);
 
-            if (!referenceCell) {
-              throw new Error(`Cell not found`);
-            }
+          if (!field) return;
+          const type = Number(field.get(YjsDatabaseKey.type));
 
-            const fieldType = Number(fields.get(fieldId)?.get(YjsDatabaseKey.type));
-
-            if (isAttributionFieldType(fieldType) || fieldType === FieldType.Verification) return;
-
-            const cell = cloneDatabaseCell(fieldType, referenceCell);
-
-            cells.set(fieldId, cell);
-          } catch (e) {
-            console.error(e);
-          }
+          if (isAttributionFieldType(type) || type === FieldType.Verification) return;
+          cells.set(fieldId, cloneDatabaseCell(type, cell as YDatabaseCell));
         });
-      });
+        let documentState: Uint8Array | undefined;
 
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          const rowOrders = view.get(YjsDatabaseKey.row_orders);
+        const cachedDocument = getCachedRowSubDoc(sourceMeta.documentId) ?? getCachedProviderDoc(sourceMeta.documentId);
+        const hasCachedContent = cachedDocument && readRowDocumentEmptiness(cachedDocument) === false;
+        // Legacy rows may have neither emptiness metadata nor a materialized body.
+        // Only an explicit absence result can skip loading an unknown document.
+        const needsDocument =
+          hasCachedContent ||
+          sourceMeta.isEmptyDocument === false ||
+          (sourceMeta.isEmptyDocument !== true &&
+            (await checkIfRowDocumentExists?.(sourceMeta.documentId)) !== false);
 
-          if (!rowOrders) {
-            throw new Error(`Row orders not found`);
-          }
+        assertCurrent();
+        if (needsDocument) {
+          const sourceDoc = hasCachedContent
+            ? cachedDocument
+            : await loadRowDocument?.(sourceMeta.documentId, {
+                requireServerFetch: true,
+                rowDocumentSource: {
+                  database_id: databaseId,
+                  database_view_id: activeViewId,
+                  row_id: referenceRowId,
+                },
+              });
 
-          duplicateTimelineRowDependencyLinks(view, referenceCells, referenceRowId, rowId);
-          const row = {
-            id: rowId,
-            height: 36,
-          };
+          assertCurrent();
+          if (!sourceDoc) throw new Error('Source Row document is unavailable');
+          const empty = readRowDocumentEmptiness(sourceDoc);
 
-          const referenceIndex = rowOrders.toArray().findIndex((row) => row.id === referenceRowId);
-          const targetIndex = referenceIndex + 1;
-
-          if (targetIndex >= rowOrders.length) {
-            rowOrders.push([row]);
-            return;
-          }
-
-          rowOrders.insert(targetIndex, [row]);
-        },
-        'duplicateRowDispatch'
-      );
-
-      // Ask the server to duplicate the row document with inline database
-      // deep copy. Send the client's current doc state so the worker has
-      // the latest content even if WebSocket sync hasn't persisted yet.
-      if (duplicateRowDocument) {
-        const databaseId = database.get(YjsDatabaseKey.id);
-
-        try {
-          let clientDocStateB64: string | undefined;
-          let hasClientDocumentContent = false;
-
-          if (shouldDuplicateSourceDoc) {
-            // Find a Y.Doc with actual content. Check in priority order:
-            //   1. Dialog sub-doc cache (rowSubDocs) — populated when user
-            //      opens the row in dialog mode.
-            //   2. Provider cache (providerCache) — populated when user opens
-            //      the row in full-page mode.
-            //   3. IndexedDB — durable y-indexeddb store. Survives cache
-            //      eviction and deferred cleanup.
-            // Any of these may be an empty shell (doc structure but no
-            // content) if the user typed in a different mode, so we validate
-            // content at each step and fall through if empty.
-            const hasMeaningfulContent = (doc: YDoc | undefined): boolean => {
-              if (!doc) return false;
-              const root = doc.getMap(YjsEditorKey.data_section);
-              const document = root?.get(YjsEditorKey.document) as Y.Map<unknown> | undefined;
-              const meta = document?.get(YjsEditorKey.meta) as Y.Map<unknown> | undefined;
-              const textMap = meta?.get(YjsEditorKey.text_map) as Y.Map<Y.Text> | undefined;
-
-              if (textMap) {
-                for (const text of textMap.values()) {
-                  if (text?.toString().length) {
-                    return true;
-                  }
-                }
-              }
-
-              const blocks = document?.get(YjsEditorKey.blocks) as Y.Map<unknown> | undefined;
-
-              if (!blocks) return false;
-
-              for (const block of blocks.values()) {
-                if (!(block instanceof Y.Map)) {
-                  return true;
-                }
-
-                const blockType = block.get(YjsEditorKey.block_type);
-
-                if (blockType && blockType !== BlockType.Page && blockType !== BlockType.Paragraph) {
-                  return true;
-                }
-              }
-
-              return false;
-            };
-
-            let cachedDoc: YDoc | undefined = getCachedRowSubDoc(sourceDocId);
-
-            if (!hasMeaningfulContent(cachedDoc)) {
-              cachedDoc = getCachedProviderDoc(sourceDocId);
-            }
-
-            if (!hasMeaningfulContent(cachedDoc)) {
-              try {
-                cachedDoc = await openCollabDB(sourceDocId);
-              } catch (e) {
-                Log.warn('[duplicateRowDocument] openCollabDB fallback failed', { sourceDocId, error: e });
-              }
-            }
-
-            hasClientDocumentContent = hasMeaningfulContent(cachedDoc);
-
-            if (cachedDoc && hasClientDocumentContent) {
-              const docState = Y.encodeStateAsUpdate(cachedDoc);
-              // Convert to base64 for the server (chunked to avoid stack overflow on large docs)
-              const CHUNK = 8192;
-              const chunks: string[] = [];
-
-              for (let i = 0; i < docState.length; i += CHUNK) {
-                chunks.push(String.fromCharCode(...docState.subarray(i, i + CHUNK)));
-              }
-
-              clientDocStateB64 = btoa(chunks.join(''));
-
-              // If we found a cached doc with content, ensure the duplicated
-              // row's meta marks the document as non-empty so the client
-              // fetches from the server when the row is opened.
-              if (!isSourceDocNonEmpty) {
-                rowDoc.transact(() => {
-                  const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-                  const meta = rowSharedRoot.get(YjsEditorKey.meta);
-                  const isEmptyKey = getMetaIdMap(rowId).get(RowMetaKey.IsDocumentEmpty) ?? '';
-
-                  if (isEmptyKey) {
-                    meta.set(isEmptyKey, false);
-                  }
-                });
-              }
-            }
-          }
-
-          if (shouldDuplicateSourceDoc || hasClientDocumentContent) {
-            await duplicateRowDocument(databaseId, referenceRowId, rowId, clientDocStateB64);
-          }
-        } catch (err) {
-          Log.error('[duplicateRowDocument] failed:', err);
+          if (empty === undefined) throw new Error('Source Row document is incomplete');
+          if (empty && sourceMeta.isEmptyDocument === false) throw new Error('Source Row document is still empty');
+          if (!empty) documentState = Y.encodeStateAsUpdate(sourceDoc);
         }
-      }
 
-      return rowId;
+        const metadata = generateRowMeta(rowId, {
+          [RowMetaKey.IsDocumentEmpty]: !documentState,
+          [RowMetaKey.IconId]: sourceMeta.icon,
+          [RowMetaKey.CoverId]: sourceMeta.cover ? JSON.stringify(sourceMeta.cover) : null,
+        });
+
+        Object.entries(metadata).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) root.get(YjsEditorKey.meta).set(key, value);
+        });
+        // The same complete graph builder handles a live source document and its
+        // embedded databases. No local membership or legacy copy is published first.
+        await createCloudRow({
+          workspaceId,
+          databaseId,
+          databaseDoc,
+          sourceViewId: activeViewId,
+          pageViewId: lastingViewId(activeViewId),
+          rowId,
+          rowKey,
+          rowDoc,
+          position: { kind: 'after', row_id: referenceRowId },
+          assertCurrent,
+          registerRow: async () => {
+            activatedRowDoc = await createRow(rowKey);
+            return activatedRowDoc;
+          },
+          documentState,
+          historyGroup,
+          preserveCellStorage: true,
+          confirmDatabaseViewCreation,
+          template: documentState
+            ? {
+                templateId: referenceRowId,
+                name: '',
+                docViewId: sourceMeta.documentId,
+                isDocumentEmpty: false,
+                embeddedDatabases: [],
+                defaultCells: {},
+                createdAtMs: 0,
+                updatedAtMs: 0,
+              }
+            : undefined,
+        });
+        committed = true;
+        assertCurrent();
+        const sourceRowDoc = activatedRowDoc;
+
+        if (!sourceRowDoc) throw new Error('Created Row was not activated');
+
+        // A one-only reciprocal link can unlink the original row. Preserve its
+        // custom dependency metadata before that asynchronous follow-up runs.
+        executeOperationWithAllViews(
+          sharedRoot,
+          database,
+          (view) => duplicateTimelineRowDependencyLinks(view, referenceCells, referenceRowId, rowId),
+          'duplicateRowDispatch',
+          historyGroup
+        );
+
+        // The committed row owns its final cells. Copying their forward values alone
+        // leaves two-way targets unaware of the new row, so reuse the relation writer.
+        const activatedRow = sourceRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+        await Promise.all(
+          Array.from(activatedRow.get(YjsDatabaseKey.cells).entries(), ([fieldId, cell]) => {
+            const field = database.get(YjsDatabaseKey.fields).get(fieldId);
+
+            if (!field || Number(field.get(YjsDatabaseKey.type)) !== FieldType.Relation) return;
+            const rowIds = getRelationRowIdsFromCell(cell);
+
+            if (rowIds.length === 0) return;
+            return applyRelationReciprocalInserts({
+              sourceRowId: rowId,
+              sourceFieldId: fieldId,
+              insertedRowIds: rowIds,
+              sourceRowDoc,
+              historyGroup,
+              database,
+              databaseDoc,
+              rowMap,
+              createRow,
+              loadView,
+              getViewIdFromDatabaseId,
+              bindViewSync,
+              actorUid,
+              assertCurrent,
+            });
+          })
+        );
+        assertCurrent();
+        return rowId;
+      } catch (error) {
+        if (error instanceof DatabaseCopyCancelled) return null;
+        if (committed) throw new CommittedRowActivationError(rowId, error);
+        throw error;
+      } finally {
+        rowDoc.destroy();
+      }
     },
-    [actorUid, createRow, database, guid, rowMap, sharedRoot, duplicateRowDocument]
+    [
+      activeViewId,
+      actorUid,
+      bindViewSync,
+      checkIfRowDocumentExists,
+      confirmDatabaseViewCreation,
+      createRow,
+      database,
+      databaseDoc,
+      guid,
+      getViewIdFromDatabaseId,
+      lastingViewId,
+      loadRowDocument,
+      loadView,
+      rowMap,
+      sharedRoot,
+      workspaceId,
+    ]
   );
 }
 

@@ -9,9 +9,10 @@ export interface InlineFormat {
   /** End offset in the text */
   end: number;
   /** Format type */
-  type: 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'link' | 'color' | 'bgColor';
+  type: 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'link' | 'color' | 'bgColor' | 'formula';
   /** Additional data for specific formats */
   data?: {
+    formula?: string;
     /** For links: the URL */
     href?: string;
     /** For colors: hex color value */
@@ -57,6 +58,12 @@ export interface PasteContext {
  * Options for parsing HTML content
  */
 export interface HTMLParseOptions {
+  /** Called, with nothing parsed, when a table is too large to paste. Without it, tables have no limit. */
+  onTableLimit?: () => void;
+  /** Called for a table that is too large to keep its merged cells, so its values can be in other columns. */
+  onTableFlattened?: () => void;
+  /** Keep blocks nested in saved web-page containers instead of flattening them to text. */
+  preserveBlockStructure?: boolean;
   /** Whether to preserve colors from styles */
   preserveColors?: boolean;
   /** Whether to preserve font families */

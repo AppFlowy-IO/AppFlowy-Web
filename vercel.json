@@ -1,3 +1,18 @@
 {
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/" }]
+  "rewrites": [
+    { "source": "/llms.txt", "destination": "/api/llms-txt" },
+    { "source": "/((?!api/).*)", "destination": "/" }
+  ],
+  "functions": {
+    "api/llms-txt.ts": { "includeFiles": "deploy/llms*.txt" }
+  },
+  "headers": [
+    {
+      "source": "/oauth/(.*)",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" }
+      ]
+    }
+  ]
 }

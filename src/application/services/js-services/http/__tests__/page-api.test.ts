@@ -1,3 +1,7 @@
+import { v4 as uuidv4 } from 'uuid';
+
+import { AtomicCreationPendingError } from '@/application/atomic-creation';
+import { createDefaultPage } from '../page-default-creation';
 import { ERROR_CODE } from '@/application/constants';
 import {
   AccessLevel,
@@ -33,6 +37,11 @@ jest.mock('@/application/services/js-services/http/core', () => ({
   getAxios: jest.fn(),
 }));
 
+jest.mock('../page-default-creation', () => ({
+  ...jest.requireActual('../page-default-creation'),
+  createDefaultPage: jest.fn(),
+}));
+
 const privatePermission: SpacePermissionSettings = {
   visibility: SpaceVisibility.Private,
   owner_access_level: AccessLevel.FullAccess,
@@ -62,7 +71,7 @@ function apiResponse<T>(data: T) {
   };
 }
 
-describe('online Form and Chart creation', () => {
+describe('legacy authored Form and Chart creation', () => {
   beforeEach(() => {
     updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
       status: 'available', info: { enable_page_history: true, self_hosted: false },
@@ -75,7 +84,7 @@ describe('online Form and Chart creation', () => {
     jest.clearAllMocks();
     jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
 
-    await expect(addAppPage('workspace-id', 'parent-id', { layout })).rejects.toThrow(
+    await expect(addAppPage('workspace-id', 'parent-id', { layout, page_data: { authored: true } })).rejects.toThrow(
       'Connect to the internet to create Form or Chart views.'
     );
     await expect(createDatabaseView('workspace-id', 'source-id', {
@@ -95,7 +104,7 @@ describe('online Form and Chart creation', () => {
     // reachable. Self-hosted operations must be allowed to reach that server.
     jest.mocked(executeAPIRequest).mockResolvedValue({ view_id: 'accepted-view-id' });
 
-    await expect(addAppPage('workspace-id', 'parent-id', { layout })).resolves.toEqual({ view_id: 'accepted-view-id' });
+    await expect(addAppPage('workspace-id', 'parent-id', { layout, page_data: { authored: true } })).resolves.toEqual({ view_id: 'accepted-view-id' });
     await expect(createDatabaseView('workspace-id', 'source-id', {
       database_id: 'database-id', parent_view_id: 'parent-id', layout, name: 'View',
     })).resolves.toEqual({ view_id: 'accepted-view-id' });
@@ -104,7 +113,113 @@ describe('online Form and Chart creation', () => {
 
 });
 
-describe('createSpaceWithInitialPage', () => {
+describe('createDatabaseView', () => {
+  const post = jest.fn();
+  const payload = { parent_view_id: 'container-id', prev_view_id: 'sibling-id', database_id: 'database-id', name: 'View' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(getAxios).mockReturnValue({ post } as never);
+    jest.mocked(executeAPIRequest).mockImplementation(async (request) => {
+      const body = (await request())?.data;
+
+      if (body?.code !== 0) throw body;
+      return body.data as never;
+    });
+    post.mockResolvedValue(apiResponse({ view_id: 'created-view-id', database_id: 'database-id' }));
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  // The hosted service refuses a new chart without one: "A stable view_id or request_id is
+  // required for limited operations."
+  it('gives every new chart an id of its own', async () => {
+    jest.mocked(uuidv4).mockReturnValueOnce('chart-1' as never).mockReturnValueOnce('chart-2' as never);
+
+    await createDatabaseView('workspace-id', 'source-id', { ...payload, layout: ViewLayout.Chart });
+    await createDatabaseView('workspace-id', 'source-id', { ...payload, layout: ViewLayout.Chart });
+
+    expect(post.mock.calls.map(([url, body]) => [url, body.view_id])).toEqual([
+      ['/api/workspace/workspace-id/page-view/source-id/database-view', 'chart-1'],
+      ['/api/workspace/workspace-id/page-view/source-id/database-view', 'chart-2'],
+    ]);
+  });
+
+  // A copied dashboard creates one view after another. The server refuses a chart, having
+  // saved nothing, while it is still saving the view before it.
+  it('sends the same chart again while the server is busy', async () => {
+    const busy = { data: { code: ERROR_CODE.RETRY_LATER, message: 'Database view admission changed during creation' } };
+
+    jest.useFakeTimers();
+    post.mockResolvedValueOnce(busy).mockResolvedValueOnce(busy);
+    const created = createDatabaseView('workspace-id', 'source-id', { ...payload, layout: ViewLayout.Chart });
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(created).resolves.toEqual({ view_id: 'created-view-id', database_id: 'database-id' });
+    expect(post).toHaveBeenCalledTimes(3);
+    const [first, ...repeats] = post.mock.calls;
+
+    expect(first[1].view_id).toEqual(expect.any(String));
+    repeats.forEach((call) => expect(call).toEqual(first));
+  });
+
+  it('gives up on a server that stays busy, with its answer', async () => {
+    const busy = { code: ERROR_CODE.RETRY_LATER, message: 'Database view admission changed during creation' };
+
+    jest.useFakeTimers();
+    post.mockResolvedValue({ data: busy });
+    const created = expect(
+      createDatabaseView('workspace-id', 'source-id', { ...payload, layout: ViewLayout.Chart })
+    ).rejects.toEqual(busy);
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    await created;
+    expect(post.mock.calls.length).toBeGreaterThan(1);
+    expect(post.mock.calls.length).toBeLessThanOrEqual(10);
+  });
+
+  it.each([
+    ['a chart that was refused', ViewLayout.Chart, { data: { code: 1008, message: 'refused' } }],
+    // Without an id of the client's, a repeat could create a second view.
+    ['a view without an id', ViewLayout.Gallery, { data: { code: ERROR_CODE.RETRY_LATER, message: 'busy' } }],
+  ])('does not send %s again', async (_, layout, answer) => {
+    post.mockResolvedValue(answer);
+
+    await expect(createDatabaseView('workspace-id', 'source-id', { ...payload, layout })).rejects.toEqual(answer.data);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a chart again when it is unknown whether the first one arrived', async () => {
+    const lost = new Error('Network Error');
+
+    post.mockRejectedValue(lost);
+    await expect(
+      createDatabaseView('workspace-id', 'source-id', { ...payload, layout: ViewLayout.Chart })
+    ).rejects.toBe(lost);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the id of the view the server created, as a server that needs no id picks its own', async () => {
+    await expect(
+      createDatabaseView('workspace-id', 'source-id', { ...payload, layout: ViewLayout.Chart })
+    ).resolves.toEqual({ view_id: 'created-view-id', database_id: 'database-id' });
+  });
+
+  it.each([ViewLayout.Grid, ViewLayout.Gallery, ViewLayout.Form, ViewLayout.Dashboard])(
+    'leaves the id of a view of layout %s to the server',
+    async (layout) => {
+      await createDatabaseView('workspace-id', 'source-id', { ...payload, layout });
+
+      expect(post).toHaveBeenCalledWith('/api/workspace/workspace-id/page-view/source-id/database-view', {
+        ...payload,
+        layout,
+        embedded: false,
+      });
+    }
+  );
+});
+
+describe('createSpaceWithInitialPage with authored content', () => {
   const post = jest.fn();
   const deleteRequest = jest.fn();
 
@@ -197,7 +312,7 @@ describe('createSpaceWithInitialPage', () => {
         space_icon: '',
         space_icon_color: '',
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document },
       })
     ).rejects.toBe(pageError);
 
@@ -229,7 +344,7 @@ describe('createSpaceWithInitialPage', () => {
         space_icon_color: '',
         view_id: 'explicit-space-id',
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document },
       })
     ).rejects.toBe(pageError);
 
@@ -252,7 +367,7 @@ describe('createSpaceWithInitialPage', () => {
         space_icon_color: '',
         view_id: 'requested-space-id',
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document },
       })
     ).rejects.toBe(createError);
 
@@ -277,7 +392,7 @@ describe('createSpaceWithInitialPage', () => {
         space_icon: '',
         space_icon_color: '',
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document },
       })
     ).rejects.toBe(createError);
 
@@ -310,7 +425,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'draft-space-id',
         client_generated_view_id: true,
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'draft-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'draft-page-id' },
       })
     ).rejects.toBe(createError);
 
@@ -337,7 +452,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'draft-space-id',
         client_generated_view_id: true,
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'draft-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'draft-page-id' },
       })
     ).rejects.toBe(createError);
 
@@ -356,7 +471,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'draft-space-id',
         client_generated_view_id: true,
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'draft-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'draft-page-id' },
       })
     ).rejects.toBe(createError);
 
@@ -384,7 +499,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'draft-space-id',
         client_generated_view_id: true,
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'draft-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'draft-page-id' },
       })
     ).rejects.toBe(pageError);
 
@@ -413,7 +528,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'draft-space-id',
         client_generated_view_id: true,
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'draft-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'draft-page-id' },
       })
     ).rejects.toMatchObject({
       code: -1,
@@ -444,7 +559,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'draft-space-id',
         client_generated_view_id: true,
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'draft-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'draft-page-id' },
       })
     ).rejects.toMatchObject({
       code: -1,
@@ -471,7 +586,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'draft-space-id',
         client_generated_view_id: true,
         permission: structuredPrivatePermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'draft-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'draft-page-id' },
       })
     ).resolves.toEqual({
       space: { view_id: 'draft-space-id' },
@@ -487,7 +602,7 @@ describe('createSpaceWithInitialPage', () => {
       parent_view_id: 'draft-space-id',
       layout: ViewLayout.Document,
       name: undefined,
-      page_data: undefined,
+      page_data: { blocks: [] },
       view_id: 'draft-page-id',
       collab_id: 'draft-page-id',
       prev_view_id: undefined,
@@ -508,7 +623,7 @@ describe('createSpaceWithInitialPage', () => {
       space_icon: '',
       space_icon_color: '',
       space_permission: SpacePermission.Private,
-      initial_page: { layout: ViewLayout.Document },
+      initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document },
     };
 
     await expect(createSpaceWithInitialPage('workspace-id', payload)).resolves.toEqual(response);
@@ -534,7 +649,7 @@ describe('createSpaceWithInitialPage', () => {
         view_id: 'legacy-space-id',
         client_generated_view_id: true,
         space_permission: SpacePermission.Private,
-        initial_page: { layout: ViewLayout.Document, view_id: 'legacy-page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'legacy-page-id' },
       })
     ).rejects.toMatchObject({ code: -1 });
   });
@@ -562,7 +677,7 @@ describe('createSpaceWithInitialPage', () => {
         // The structured visibility is authoritative when both forms are
         // present, so a stale compatibility field cannot select a legacy path.
         space_permission: staleLegacyPermission,
-        initial_page: { layout: ViewLayout.Document, view_id: 'page-id' },
+        initial_page: { page_data: { blocks: [] }, layout: ViewLayout.Document, view_id: 'page-id' },
       })
     ).resolves.toEqual({
       space: { view_id: 'space-id' },
@@ -580,7 +695,7 @@ describe('createSpaceWithInitialPage', () => {
       parent_view_id: 'space-id',
       layout: ViewLayout.Document,
       name: undefined,
-      page_data: undefined,
+      page_data: { blocks: [] },
       view_id: 'page-id',
       collab_id: 'page-id',
       prev_view_id: undefined,
@@ -808,4 +923,67 @@ describe('legacy space permission mapping', () => {
   ])('treats %s visibility as legacy-compatible: %s', (visibility, expected) => {
     expect(isLegacyCompatibleSpaceVisibility(visibility)).toBe(expected);
   });
+});
+
+
+describe('default atomic page composition', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each([ViewLayout.Document, ViewLayout.Grid, ViewLayout.Form])('delegates default layout %s without the legacy body endpoint', async (layout) => {
+    jest.mocked(createDefaultPage).mockResolvedValueOnce({ view_id: 'created-page' });
+    const activation = { assertCurrent: jest.fn(), activate: jest.fn() };
+
+    await expect(addAppPage('workspace-id', 'parent-id', { layout }, activation)).resolves.toEqual({ view_id: 'created-page' });
+    expect(createDefaultPage).toHaveBeenCalledWith('workspace-id', 'parent-id', { layout }, activation);
+    expect(executeAPIRequest).not.toHaveBeenCalled();
+  });
+
+  it('retains a newly created space when its atomic initial page has a pending outcome', async () => {
+    const post = jest.fn().mockResolvedValue(apiResponse({ view_id: 'space-id' }));
+    const deleteRequest = jest.fn();
+
+    jest.mocked(getAxios).mockReturnValue({ post, delete: deleteRequest } as never);
+    jest.mocked(executeAPIRequest).mockImplementation(async (request) => (await request()!).data.data);
+    const pending = new AtomicCreationPendingError({ id: 'journal-id', requestId: 'request-id' } as never, new Error('response lost'));
+
+    jest.mocked(createDefaultPage).mockRejectedValueOnce(pending);
+    await expect(createSpaceWithInitialPage('workspace-id', {
+      name: 'New space',
+      permission: structuredPrivatePermission,
+      initial_page: { layout: ViewLayout.Document },
+    })).rejects.toBe(pending);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0]).toBe('/api/workspace/workspace-id/spaces');
+    expect(deleteRequest).not.toHaveBeenCalled();
+  });
+});
+
+it('passes the initial-page activation owner through structured space composition', async () => {
+  jest.clearAllMocks();
+  const post = jest.fn().mockResolvedValue(apiResponse({ view_id: 'space-id' }));
+  const activation = { assertCurrent: jest.fn(), activate: jest.fn(async () => {}) };
+
+  jest.mocked(getAxios).mockReturnValue({ post } as never);
+  jest.mocked(executeAPIRequest).mockImplementation(async (request) => (await request()!).data.data);
+  jest.mocked(createDefaultPage).mockResolvedValueOnce({ view_id: 'page-id' });
+  const initial_page = { layout: ViewLayout.Document, view_id: 'page-id' };
+
+  await createSpaceWithInitialPage('workspace-id', { name: 'Space', permission: structuredPrivatePermission, initial_page }, activation);
+  expect(createDefaultPage).toHaveBeenCalledWith('workspace-id', 'space-id', initial_page, activation);
+  expect(activation.assertCurrent).toHaveBeenCalled();
+});
+
+it('does not issue compensation under a replaced owner after the space response', async () => {
+  jest.clearAllMocks();
+  let replaced = false;
+  const post = jest.fn(async () => { replaced = true; return apiResponse({ view_id: 'space-id' }); });
+  const activation = { assertCurrent: () => { if (replaced) throw new Error('owner replaced'); } };
+
+  jest.mocked(getAxios).mockReturnValue({ post } as never);
+  jest.mocked(executeAPIRequest).mockImplementation(async (request) => (await request()!).data.data);
+  await expect(createSpaceWithInitialPage('workspace-id', {
+    name: 'Space', permission: structuredPrivatePermission, initial_page: { layout: ViewLayout.Document },
+  }, activation)).rejects.toThrow('owner replaced');
+  expect(createDefaultPage).not.toHaveBeenCalled();
+  expect(executeAPIVoidRequest).not.toHaveBeenCalled();
 });

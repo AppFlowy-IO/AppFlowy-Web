@@ -2,6 +2,7 @@ import EventEmitter from 'events';
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Editor, Transforms } from 'slate';
+import { HistoryEditor } from 'slate-history';
 import { ReactEditor, RenderLeafProps } from 'slate-react';
 import * as Y from 'yjs';
 
@@ -14,6 +15,7 @@ import {
 } from '@/application/database-yjs/fields/text/rich-text';
 import { MentionType, View, YDatabaseCell, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import * as selectionToolbarUtils from '@/components/editor/components/toolbar/selection-toolbar/utils';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 
 import { clearPageNameCache, setCachedPageName } from '../page-name-cache';
 import { richTextToSlateValue, slateValueToRichText } from '../rich-text-slate';
@@ -26,6 +28,8 @@ const mockNotifyError = jest.fn();
 const mockNotifyPerson = jest.fn();
 const mockEditors: ReactEditor[] = [];
 let mockPersonPicked: (id: string, requireNotification: boolean) => void;
+// Whether the cell's @ picker may offer to create a page, as it was rendered last.
+let mockCanCreatePages: boolean | undefined;
 let mockContext: Record<string, unknown> = {};
 let fields: Y.Map<Y.Map<unknown>>;
 
@@ -52,8 +56,15 @@ jest.mock('@/components/_shared/notify', () => ({
   notify: { error: (...args: unknown[]) => mockNotifyError(...args) },
 }));
 jest.mock('@/components/editor/components/panels/mention-panel/MentionPanel', () => ({
-  MentionPanel: ({ onPersonPicked }: { onPersonPicked: typeof mockPersonPicked }) => {
+  MentionPanel: ({
+    onPersonPicked,
+    canCreatePages,
+  }: {
+    onPersonPicked: typeof mockPersonPicked;
+    canCreatePages?: boolean;
+  }) => {
     mockPersonPicked = onPersonPicked;
+    mockCanCreatePages = canCreatePages;
     const { usePanelContext } = jest.requireActual('@/components/editor/components/panels/Panels.hooks');
     const { activePanel } = usePanelContext();
 
@@ -119,6 +130,8 @@ async function renderEditor(props: Partial<RichTextCellEditorProps> = {}) {
   const allProps: RichTextCellEditorProps = { rowId: 'row-1', fieldId: 'field-1', value: 'Hello', onExit, ...props };
   const result = render(<RichTextCellEditor {...allProps} />);
   const editor = mockEditors[mockEditors.length - 1];
+
+  if (!HistoryEditor.isHistoryEditor(editor)) throw new Error('Expected the rich text editor to have history');
   const editable = screen.getByTestId(allProps.testId ?? 'rich-text-cell-editor');
 
   Object.defineProperty(editable, 'isContentEditable', { value: true });
@@ -178,6 +191,102 @@ describe('RichTextCellEditor', () => {
     }
 
     mockContext = { workspaceId: 'ws', eventEmitter: new EventEmitter(), databaseDoc };
+  });
+
+  it('saves a copied AppFlowy page link pasted through the row property editor as a page mention', async () => {
+    const workspaceId = '2f8365f8-ce19-4376-8ba0-2b4948ed0f4a';
+    const pageId = 'd996a5f3-0bca-40ed-96b7-5938de6cdd5d';
+    const pageLink = `http://localhost/app/${workspaceId}/${pageId}`;
+    const originalPath = window.location.pathname;
+
+    window.history.replaceState({}, '', `/app/${workspaceId}/${pageId}`);
+    mockContext = { ...mockContext, workspaceId, loadViewMeta: async () => view(pageId, 'Mention target') };
+    try {
+      const { editable } = await renderEditor({ value: '' });
+      const clipboardData = {
+        files: [],
+        types: ['text/plain'],
+        getData: (type: string) => (type === 'text/plain' ? pageLink : ''),
+      };
+
+      await act(async () => {
+        fireEvent.paste(editable, { clipboardData });
+      });
+      await flush();
+      await pressEnter(editable);
+      await flush();
+
+      expect(mockUpdateCell).toHaveBeenCalledTimes(1);
+      const [, , options] = mockUpdateCell.mock.calls[0];
+      const saved = JSON.parse(options.richText);
+
+      expect(saved.delta).toEqual([
+        expect.objectContaining({
+          insert: '@',
+          attributes: expect.objectContaining({
+            mention: expect.objectContaining({ type: MentionType.PageRef, page_id: pageId }),
+          }),
+        }),
+      ]);
+    } finally {
+      window.history.replaceState({}, '', originalPath);
+    }
+  });
+
+  describe.each(['cell', 'title'] as const)('pasted page-link fallback in a %s', (variant) => {
+    it.each(['rejected', 'missing', 'empty', 'unconfigured'] as const)(
+      'preserves the copied URL when the metadata lookup is %s',
+      async (lookup) => {
+        const workspaceId = '2f8365f8-ce19-4376-8ba0-2b4948ed0f4a';
+        const pageId = 'd996a5f3-0bca-40ed-96b7-5938de6cdd5d';
+        const pageLink = `http://localhost/app/${workspaceId}/${pageId}?blockId=block-1`;
+        const originalPath = window.location.pathname;
+
+        window.history.replaceState({}, '', `/app/${workspaceId}/${pageId}`);
+        mockContext = {
+          ...mockContext,
+          workspaceId,
+          loadViewMeta: lookup === 'unconfigured' ? undefined : jest.fn(async () => {
+            if (lookup === 'rejected') throw new Error('Page metadata unavailable');
+            return lookup === 'missing' ? null : view(pageId, '');
+          }),
+        };
+        try {
+          const { editable, unmount } = await renderEditor({ value: '', variant });
+
+          await act(async () => {
+            fireEvent.paste(editable, { clipboardData: {
+              files: [], types: ['text/plain'],
+              getData: (type: string) => (type === 'text/plain' ? pageLink : ''),
+            } });
+          });
+          await flush();
+          await pressEnter(editable);
+          await flush();
+
+          expect(savedTexts()).toEqual([pageLink]);
+          const saved = JSON.parse(mockUpdateCell.mock.calls[0][2].richText);
+
+          expect(saved.delta).toEqual([{
+            insert: '@',
+            attributes: { mention: {
+              type: MentionType.PageRef, page_id: pageId, block_id: 'block-1',
+              data: { title: pageLink }, label: pageLink,
+            } },
+          }]);
+
+          unmount();
+          mockUpdateCell.mockClear();
+          const reopened = await renderEditor({ value: pageLink, richText: saved.delta, variant });
+
+          await typeAtEnd(reopened.editor, '!');
+          await pressEnter(reopened.editable);
+          expect(savedTexts()).toEqual([`${pageLink}!`]);
+        } finally {
+          window.history.replaceState({}, '', originalPath);
+        }
+      }
+    );
   });
 
   it.each(['row', 'field', 'workspace'])('keeps a dirty draft with its original cell when the %s changes', async (identity) => {
@@ -362,6 +471,18 @@ describe('RichTextCellEditor', () => {
       expect(onExit).toHaveBeenCalledTimes(1);
     });
 
+    it('refreshes a mounted title after applying properties without taking focus or writing it back', async () => {
+      const { editor, editable, rerenderWith } = await renderEditor({ variant: 'title' });
+
+      Transforms.deselect(editor);
+      rerenderWith({ value: 'From template' });
+      await flush();
+      expect(editable.textContent).toBe('From template');
+      expect(editor.selection).toBeNull();
+      expect(savedTexts()).toEqual([]);
+      expect(editor.history.undos).toHaveLength(0);
+    });
+
     it('shows a change made elsewhere while the draft is clean', async () => {
       const { editable, rerenderWith } = await renderEditor();
 
@@ -455,6 +576,39 @@ describe('RichTextCellEditor', () => {
       expect(savedTexts()).toEqual(['Xa', 'Xab', 'Xac']);
     });
 
+    it('handles Select All in the cell before the browser can select an enclosing document', async () => {
+      const { editor, editable } = await renderEditor({ value: 'Juniper 831' });
+      const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+
+      await act(async () => {
+        Transforms.select(editor, Editor.end(editor, []));
+        const allowBrowserDefault = fireEvent.keyDown(editable, { key: 'a', keyCode: 65, which: 65, ...modifier });
+
+        expect(allowBrowserDefault).toBe(false);
+      });
+
+      expect(editor.selection).toEqual(Editor.range(editor, []));
+      await act(async () => {
+        editor.insertText('北門 972');
+      });
+      expect(editable.textContent).toBe('北門 972');
+    });
+
+    it('leaves Select All to the IME during composition', async () => {
+      const { editor, editable } = await renderEditor({ value: '初稿' });
+      const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+      const caret = Editor.end(editor, []);
+
+      await act(async () => {
+        Transforms.select(editor, caret);
+        const allowed = fireEvent.keyDown(editable, { key: 'a', keyCode: 65, which: 65, isComposing: true, ...modifier });
+
+        expect(allowed).toBe(true);
+      });
+
+      expect(editor.selection).toEqual({ anchor: caret, focus: caret });
+    });
+
     it('redoes local formatting after undo restores the saved text', async () => {
       const { editor, editable } = await renderEditor();
       const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
@@ -546,6 +700,17 @@ describe('RichTextCellEditor', () => {
       await pressEnter(editable);
       expect(savedTexts()).toEqual(['Hello @か']);
       expect(onExit).toHaveBeenCalledTimes(1);
+    });
+
+    // MEN-WEB-12: a typed @ may offer to create a page, but never in a cell, as on Desktop.
+    it("never lets the cell's mention panel offer to create a page", async () => {
+      jest.spyOn(selectionToolbarUtils, 'getRangeRect').mockReturnValue(null);
+      mockCanCreatePages = undefined;
+      const { editor } = await renderEditor();
+
+      await typeAtEnd(editor, ' @road');
+      expect(screen.queryByTestId('mention-panel')).not.toBeNull();
+      expect(mockCanCreatePages).toBe(false);
     });
 
     it('refuses a draft whose formatting Desktop could not save, and keeps it open', async () => {
@@ -914,6 +1079,25 @@ describe('RichTextCellEditor', () => {
     });
   });
 
+  it.each(['Hello', 'Hello\nthere', ''])('has the cursor behind %j when it gets the focus', async (value) => {
+    const textsBeforeCursor: string[] = [];
+    const onFocus = () => {
+      const selection = window.getSelection();
+      const range = document.createRange();
+
+      if (!selection?.focusNode) return;
+      range.selectNodeContents(screen.getByTestId('rich-text-cell-editor'));
+      range.setEnd(selection.focusNode, selection.focusOffset);
+      textsBeforeCursor.push(range.toString().replace('\uFEFF', ''));
+    };
+
+    document.addEventListener('focusin', onFocus);
+    await renderEditor({ value });
+    document.removeEventListener('focusin', onFocus);
+    // A key pressed at once goes to where the browser has the cursor.
+    expect(textsBeforeCursor).toEqual([value]);
+  });
+
   it('tells end-to-end tests which text Slate holds selected', async () => {
     const { editor, editable } = await renderEditor({ value: 'Hello world' });
 
@@ -941,6 +1125,27 @@ describe('RichTextCellEditor', () => {
     });
   });
 
+  it.each([
+    ['title', true, 1],
+    // A row opened in a panel beside other work leaves the cursor where the user is.
+    ['title', false, 0],
+    ['cell', false, 1],
+  ] as const)('a %s takes the cursor as it opens where titles may (%s): %s', async (variant, allowed, times) => {
+    const focus = jest.spyOn(ReactEditor, 'focus');
+
+    try {
+      render(
+        <TitleAutoFocusContext.Provider value={allowed}>
+          <RichTextCellEditor rowId='row-1' fieldId='field-1' value='Hello' variant={variant} onExit={jest.fn()} />
+        </TitleAutoFocusContext.Provider>
+      );
+      await flush();
+      expect(focus).toHaveBeenCalledTimes(times);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
   describe('title notification bursts', () => {
     const person = {
       insert: '@',
@@ -966,6 +1171,16 @@ describe('RichTextCellEditor', () => {
           });
         } else if (end === 'blur') {
           await act(async () => {
+            ReactEditor.focus(editor);
+            Transforms.select(editor, Editor.start(editor, []));
+          });
+          // Slate suppresses blur during its zero-delay DOM selection update.
+          // Let that user interaction finish without advancing the 1 s idle flush.
+          await act(async () => {
+            await jest.advanceTimersByTimeAsync(0);
+          });
+          expect(mockNotifyPerson).not.toHaveBeenCalled();
+          await act(async () => {
             fireEvent.blur(editable, { relatedTarget: document.body });
           });
         } else {
@@ -982,6 +1197,24 @@ describe('RichTextCellEditor', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+
+    it.each(['grid-view', 'widget-view'])('names a view that stays when %s shows the title', async (activeViewId) => {
+      const root = (mockContext.databaseDoc as Y.Doc).getMap<Y.Map<unknown>>(YjsEditorKey.data_section);
+      const widgetView = new Y.Map([[YjsDatabaseKey.dashboard_owner, 'dashboard']]);
+
+      root.get(YjsEditorKey.database)?.set(
+        YjsDatabaseKey.views,
+        new Y.Map([['widget-view', widgetView], ['grid-view', new Y.Map()]])
+      );
+      mockContext = { ...mockContext, activeViewId, databasePageId: activeViewId };
+      const { editor, editable } = await renderEditor({ variant: 'title', value: '' });
+
+      mockPersonPicked('ada', true);
+      await act(async () => Transforms.insertFragment(editor, richTextToSlateValue([person])));
+      await pressEnter(editable);
+      expect(mockNotifyPerson).toHaveBeenCalledTimes(1);
+      expect(mockNotifyPerson.mock.calls[0]).toContainEqual(expect.objectContaining({ viewId: 'grid-view' }));
     });
 
     it.each(['delete', 'outside undo'])('cancels the notification after %s during the burst', async (remove) => {
@@ -1310,6 +1543,8 @@ describe('RichTextCellEditor', () => {
       expect(mockUpdateCell).not.toHaveBeenCalled();
       expect(onExit).not.toHaveBeenCalled();
       expect(mockNotifyError).toHaveBeenCalledWith('grid.row.textTooLong');
+      expect(editable.getAttribute('aria-invalid')).toBe('true');
+      expect(editable.getAttribute('data-unsaved')).toBe('true');
 
       // Trimming it back under the limit saves.
       await act(async () => {
@@ -1317,8 +1552,10 @@ describe('RichTextCellEditor', () => {
         editor.deleteBackward('character');
         editor.deleteBackward('character');
       });
+      expect(editable.hasAttribute('aria-invalid')).toBe(false);
       await pressEnter(editable);
       expect(savedTexts()).toEqual(['a'.repeat(9_999)]);
+      expect(editable.hasAttribute('data-unsaved')).toBe(false);
     });
 
     it('cleans unpaired surrogates out of what it saves (R21)', async () => {

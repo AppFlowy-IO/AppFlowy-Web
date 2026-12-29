@@ -4,10 +4,12 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import { APP_EVENTS } from '@/application/constants';
-import { Role, SubscriptionInterval, SubscriptionPlan, View, ViewLayout, Workspace } from '@/application/types';
+import { DatabaseViewLayout, Role, SubscriptionInterval, SubscriptionPlan, View, ViewLayout, Workspace } from '@/application/types';
 import { AppEventEmitter, AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import AddPageActions from '@/components/app/view-actions/AddPageActions';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
+import { FeaturePromptProvider } from '@/components/feature-prompts/FeaturePromptProvider';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
@@ -25,10 +27,6 @@ const emitter: AppEventEmitter = new EventEmitter();
 emitter.webSocketReadyState = 1;
 let mockWorkspaceId = '';
 
-jest.mock('@/application/constants', () => ({
-  ...jest.requireActual('@/application/constants'),
-  EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED: true,
-}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key }),
 }));
@@ -86,7 +84,7 @@ function expectPlanComparison() {
 
 function CreationMenu({ surface, showMenu = true }: { surface: 'page' | 'view'; showMenu?: boolean }) {
   return (
-    <MemoryRouter initialEntries={[initialLocation]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[initialLocation]}>
       <LocationProbe />
       <AuthInternalContext.Provider
         value={{
@@ -122,10 +120,10 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     jest.clearAllMocks();
     mockRole = Role.Member;
     emitter.webSocketReadyState = 1;
-    mockGetSubscriptions.mockResolvedValue([]);
+    mockGetSubscriptions.mockReset().mockResolvedValue([]);
     mockAddPage.mockReset().mockResolvedValue({ view_id: 'created-page' });
     mockAddView.mockReset().mockResolvedValue('created-view');
-    mockQuota.mockResolvedValue({ can_create_form: true, can_create_chart: true });
+    mockQuota.mockReset().mockResolvedValue({ can_create_form: true, can_create_chart: true });
     mockCheckout.mockResolvedValue('https://checkout.example/pro');
     updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
       status: 'available',
@@ -155,6 +153,7 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     expect(within(timeline).queryByLabelText('Pro')).toBeNull();
     expect(timeline.getAttribute('aria-disabled')).toBe('true');
     expect(timeline.className).toContain('data-[disabled]:text-text-tertiary');
+
     fireEvent.click(timeline);
     expect(mockAddPage).not.toHaveBeenCalled();
     expect(mockAddView).not.toHaveBeenCalled();
@@ -173,10 +172,75 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     await waitFor(() =>
       expect(screen.getByTestId(`add-timeline-${surface}-button`).hasAttribute('data-disabled')).toBe(false)
     );
+    expect(item('dashboard').hasAttribute('data-disabled')).toBe(false);
+    expect(within(item('dashboard')).queryByLabelText('Pro')).toBeNull();
+
     fireEvent.click(screen.getByTestId(`add-timeline-${surface}-button`));
     await waitFor(() => expect(surface === 'page' ? mockAddPage : mockAddView).toHaveBeenCalledTimes(1));
   });
-  it.each(['timeline', 'chart', 'form'] as const)(
+
+  it('disables offline Cloud Dashboard creation without suggesting an upgrade', async () => {
+    mockWorkspaceId = `${surface}-offline`;
+    mockRole = Role.Owner;
+    emitter.webSocketReadyState = 3;
+    openMenu();
+    const dashboard = item('dashboard');
+
+    expect(dashboard.getAttribute('aria-disabled')).toBe('true');
+    expect(within(dashboard).queryByLabelText('Pro')).toBeNull();
+    fireEvent.pointerMove(dashboard.parentElement!, { pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('databaseViewCreation.connectionRequired'));
+    expect(mockGetSubscriptions).not.toHaveBeenCalled();
+    expect(mockQuota).not.toHaveBeenCalled();
+  });
+
+  if (surface === 'page') {
+    it.each(['disconnect', 'downgrade'])('rechecks Dashboard access after a %s during the desktop reminder', async (change) => {
+      mockWorkspaceId = `page-reminder-${change}`;
+      mockGetSubscriptions.mockResolvedValue([{ plan: SubscriptionPlan.Pro }]);
+      render(<FreshDesktopReminder><CreationMenu surface='page' /></FreshDesktopReminder>);
+
+      await waitFor(() => expect(item('dashboard').hasAttribute('data-disabled')).toBe(false));
+      fireEvent.click(item('dashboard'));
+      const accept = await desktopReminderButton('continue');
+
+      expect(screen.queryByTestId('add-dashboard-page-button')).toBeNull();
+      if (change === 'disconnect') {
+        emitter.webSocketReadyState = 3;
+      } else {
+        // Another menu confirms the new plan after the original menu unmounted.
+        mockGetSubscriptions.mockResolvedValue([]);
+        const refreshed = render(<CreationMenu surface='page' />);
+
+        await within(item('dashboard')).findByLabelText('Pro');
+        refreshed.unmount();
+      }
+
+      await act(async () => { fireEvent.click(accept); });
+      expect(mockAddPage).not.toHaveBeenCalled();
+      expect(mockCheckout).not.toHaveBeenCalled();
+      expect(screen.getByTestId('current-location').textContent).toBe(initialLocation);
+    });
+  }
+
+  it.each([Role.Member, Role.Guest])('shows the Dashboard crown without offering checkout to a Free %s', async (role) => {
+    mockWorkspaceId = `${surface}-dashboard-${role}`;
+    mockRole = role;
+    openMenu();
+    const dashboard = item('dashboard');
+
+    expect(await within(dashboard).findByLabelText('Pro')).toBeTruthy();
+    expect(dashboard.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.pointerMove(dashboard.parentElement!, { pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('databaseViewCreation.askOwner'));
+    fireEvent.click(dashboard);
+    expect(screen.getByTestId('current-location').textContent).toBe(initialLocation);
+    expect(mockCheckout).not.toHaveBeenCalled();
+    expect(mockAddPage).not.toHaveBeenCalled();
+    expect(mockAddView).not.toHaveBeenCalled();
+  });
+
+  it.each(['timeline', 'dashboard', 'chart', 'form'] as const)(
     'offers the owner a %s crown and opens plan comparison before checkout, without creating a view',
     async (layout) => {
       mockWorkspaceId = `${surface}-${layout}-owner`;
@@ -214,6 +278,34 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
   );
 
   if (surface === 'view') {
+    it('reuses the Timeline result immediately while checking billing again on every open', async () => {
+      mockWorkspaceId = 'view-reopen-billing-cache';
+      mockRole = Role.Owner;
+      mockGetSubscriptions.mockResolvedValue([
+        { plan: SubscriptionPlan.Pro, currency: 'USD', price_cents: 1000, recurring_interval: SubscriptionInterval.Month },
+      ]);
+      openMenu();
+      await waitFor(() => expect(item('timeline').hasAttribute('data-disabled')).toBe(false));
+      expect(within(item('timeline')).queryByLabelText('Pro')).toBeNull();
+
+      for (let opening = 2; opening <= 3; opening += 1) {
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        let resolve!: (value: unknown[]) => void;
+
+        mockGetSubscriptions.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+        fireEvent.keyDown(screen.getByTestId('add-view-button'), { key: 'ArrowDown' });
+        expect(item('timeline').hasAttribute('data-disabled')).toBe(false);
+        expect(within(item('timeline')).queryByLabelText('Pro')).toBeNull();
+        expect(screen.queryByText('databaseViewCreation.checking')).toBeNull();
+        await waitFor(() => expect(mockGetSubscriptions).toHaveBeenCalledTimes(opening));
+        await act(async () => resolve(opening === 3 ? [] : [{ plan: SubscriptionPlan.Pro }]));
+      }
+
+      expect(within(item('timeline')).getByLabelText('Pro')).toBeTruthy();
+      expect(mockAddView).not.toHaveBeenCalled();
+    });
+
     it('keeps plan comparison open when the add button unmounts before the handoff settles', async () => {
       mockWorkspaceId = 'view-plan-comparison-unmount';
       mockRole = Role.Owner;
@@ -255,8 +347,8 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     expect(screen.getByTestId('current-location').textContent).toBe(initialLocation);
   });
 
-  function item(layout: 'form' | 'chart' | 'timeline') {
-    if (layout === 'timeline') return screen.getByTestId(`add-timeline-${surface}-button`);
+  function item(layout: 'form' | 'chart' | 'timeline' | 'dashboard') {
+    if (layout === 'timeline' || layout === 'dashboard') return screen.getByTestId(`add-${layout}-${surface}-button`);
     if (layout === 'form') return screen.getByTestId(surface === 'view' ? 'add-form-view-option' : 'add-form-button');
     return surface === 'page' ? screen.getByTestId('add-chart-button') : screen.getByText('chart.menuName');
   }
@@ -308,17 +400,21 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     expect(item('form')).toBe(form);
     expect(within(form).getByLabelText('Pro')).toBeTruthy();
     expect(within(chart).queryByLabelText('Pro')).toBeNull();
+    // Timeline and Dashboard share one plan lookup with Form/Chart. Inventory
+    // refresh must not refetch it.
+    const initialSubscriptionReads = mockGetSubscriptions.mock.calls.length;
+
+    expect(initialSubscriptionReads).toBe(1);
     mockQuota.mockResolvedValue({ can_create_form: true, can_create_chart: false });
     act(() => {
       emitter.emit(APP_EVENTS.FOLDER_OUTLINE_CHANGED);
     });
-    // Desktop parity: the known Form crown survives the refresh, while the stale
-    // Chart allowance stays disabled until the server confirms it again.
+    // Keep the confirmed menu state visible while the new quotas load.
     expect(within(form).getByLabelText('Pro')).toBeTruthy();
-    expect(chart.hasAttribute('data-disabled')).toBe(true);
+    expect(chart.hasAttribute('data-disabled')).toBe(false);
     await waitFor(() => expect(within(chart).getByLabelText('Pro')).toBeTruthy());
     expect(within(form).queryByLabelText('Pro')).toBeNull();
-    expect(mockGetSubscriptions).toHaveBeenCalledTimes(1);
+    expect(mockGetSubscriptions).toHaveBeenCalledTimes(initialSubscriptionReads);
     expect(mockAddPage).not.toHaveBeenCalled();
     expect(mockAddView).not.toHaveBeenCalled();
   });
@@ -335,7 +431,9 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
       info: { enable_page_history: true, self_hosted: true },
     });
     // Repeated real menu clicks exceed all hosted trial allowances.
-    for (const layout of ['form', 'chart', 'timeline', 'form', 'chart', 'timeline'] as const) {
+    const layouts = ['form', 'chart', 'timeline', 'dashboard'] as const;
+
+    for (const layout of [...layouts, ...layouts]) {
       const menu = render(<CreationMenu surface={surface} />);
 
       if (surface === 'view') fireEvent.keyDown(screen.getByTestId('add-view-button'), { key: 'ArrowDown' });
@@ -346,9 +444,80 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
       menu.unmount();
     }
 
-    expect(surface === 'page' ? mockAddPage : mockAddView).toHaveBeenCalledTimes(6);
+    expect(surface === 'page' ? mockAddPage : mockAddView).toHaveBeenCalledTimes(2 * layouts.length);
     expect(mockQuota).not.toHaveBeenCalled();
     expect(mockGetSubscriptions).not.toHaveBeenCalled();
     expect(mockCheckout).not.toHaveBeenCalled();
+  });
+});
+
+
+it('does not spend a desktop reminder on a plain page and cancels database creation before its request', async () => {
+  mockWorkspaceId = 'desktop-reminder-page';
+  mockAddPage.mockReset().mockResolvedValue({ view_id: 'created-page' });
+  const show = () => render(
+    <FeaturePromptProvider userId='desktop-reminder-page'><CreationMenu surface='page' /></FeaturePromptProvider>
+  );
+  const plain = show();
+
+  fireEvent.click(await screen.findByTestId('add-document-button'));
+  await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  plain.unmount();
+
+  const database = show();
+
+  fireEvent.click(await screen.findByTestId('add-grid-button'));
+  fireEvent.click(await screen.findByText('button.cancel'));
+  expect(mockAddPage).toHaveBeenCalledTimes(1);
+  database.unmount();
+
+  show();
+  fireEvent.click(await screen.findByTestId('add-grid-button'));
+  fireEvent.click(await screen.findByText('web.continue'));
+  await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(2));
+  expect(mockAddPage).toHaveBeenLastCalledWith(parent.view_id, expect.objectContaining({ layout: ViewLayout.Grid }));
+});
+
+const databaseMenuLayouts = [
+  ['Grid', 'grid.menuName'],
+  ['Board', 'board.menuName'],
+  ['Calendar', 'calendar.menuName'],
+  ['Timeline', 'Timeline'],
+  ['Chart', 'chart.menuName'],
+  ['Form', 'form.menuName'],
+  ['List', 'list.menuName'],
+  ['Gallery', 'gallery.menuName'],
+  ['Feed', 'feed.menuName'],
+  ['Dashboard', 'Dashboard'],
+] as const;
+
+describe.each(['page', 'view'] as const)('desktop reminder on the %s menu', (surface) => {
+  it.each(databaseMenuLayouts)('waits for confirmation before creating %s', async (layout, label) => {
+    mockWorkspaceId = `reminder-${surface}-${layout}`;
+    mockAddPage.mockReset().mockResolvedValue({ view_id: 'created' });
+    mockAddView.mockReset().mockResolvedValue('created');
+    updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+      status: 'available', info: { enable_page_history: true, self_hosted: true },
+    });
+    render(<FreshDesktopReminder><CreationMenu surface={surface} /></FreshDesktopReminder>);
+
+    const name = layout === 'Form' && surface === 'view' ? 'Form builder' : label;
+
+    if (surface === 'view') fireEvent.keyDown(screen.getByTestId('add-view-button'), { key: 'ArrowDown' });
+    else fireEvent.click(await screen.findByRole('menuitem', { name }));
+    const accept = await desktopReminderButton('continue');
+
+    expect(mockAddPage).not.toHaveBeenCalled();
+    expect(mockAddView).not.toHaveBeenCalled();
+    fireEvent.click(accept);
+    if (surface === 'view') {
+      fireEvent.click(await screen.findByRole('menuitem', { name }));
+      await waitFor(() => expect(mockAddView).toHaveBeenCalledTimes(1));
+      expect(mockAddView).toHaveBeenCalledWith(DatabaseViewLayout[layout], name);
+    } else {
+      await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(1));
+      expect(mockAddPage).toHaveBeenCalledWith(parent.view_id, expect.objectContaining({ layout: ViewLayout[layout] }));
+    }
   });
 });

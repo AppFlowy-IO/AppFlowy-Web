@@ -99,6 +99,8 @@ export class VerificationStore {
   }
 
   private publish(entry: Entry, snapshot: Snapshot) {
+    // Every open view recalculates on a notification, and most polls bring nothing new.
+    if (JSON.stringify(entry.snapshot) === JSON.stringify(snapshot)) return;
     const previous = entry.snapshot.data;
     const current = snapshot.data;
 

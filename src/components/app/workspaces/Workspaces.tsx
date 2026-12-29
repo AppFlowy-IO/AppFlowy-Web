@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
 import { WorkspaceService } from '@/application/services/domains';
-import { Workspace } from '@/application/types';
+import { SubscriptionPlan, Workspace } from '@/application/types';
 import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as TipIcon } from '@/assets/icons/help.svg';
 import { ReactComponent as AddIcon } from '@/assets/icons/plus.svg';
@@ -15,10 +15,12 @@ import { notify } from '@/components/_shared/notify';
 import {
   useAppOperations,
   useCurrentWorkspaceId,
+  useGetSubscriptions,
   useIsOfficialHosted,
   useRefreshUserWorkspaceInfo,
   useUserWorkspaceInfo,
 } from '@/components/app/app.hooks';
+import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { SettingsDialog } from '@/components/app/settings';
 import CurrentWorkspace from '@/components/app/workspaces/CurrentWorkspace';
 import DeleteWorkspace from '@/components/app/workspaces/DeleteWorkspace';
@@ -32,7 +34,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  dropdownMenuItemVariants,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -51,10 +52,7 @@ export function Workspaces() {
   const currentWorkspaceId = useCurrentWorkspaceId();
   const currentUser = useCurrentUser();
   const isHosted = useIsOfficialHosted();
-  const [openUpgradePlan, setOpenUpgradePlan] = useState(false);
   const [open, setOpen] = useState(false);
-  const [hoveredHeader, setHoveredHeader] = useState<boolean>(false);
-  const ref = useRef<HTMLDivElement | null>(null);
   const workspaceListScrollRef = useRef<HTMLDivElement | null>(null);
   const [changeLoading, setChangeLoading] = useState<string | null>(null);
   const { onChangeWorkspace: handleSelectedWorkspace } = useAppOperations();
@@ -65,7 +63,9 @@ export function Workspaces() {
   const [openLeaveWorkspace, setOpenLeaveWorkspace] = useState<Workspace | null>(null);
   const [openSettings, setOpenSettings] = useState(false);
 
-  const canManageBilling = canManageWorkspaceBilling(currentWorkspace, currentUser?.uid, isHosted);
+  const canManageBilling =
+    currentWorkspace?.id === currentWorkspaceId &&
+    canManageWorkspaceBilling(currentWorkspace, currentUser?.uid, isHosted);
 
   useEffect(() => {
     setCurrentWorkspace(userWorkspaceInfo?.workspaces.find((workspace) => workspace.id === currentWorkspaceId));
@@ -136,31 +136,18 @@ export function Workspaces() {
     <>
       <div className='mx-1 flex-1 overflow-hidden' data-testid='sidebar-page-header'>
         <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
-          <DropdownMenuTrigger asChild>
-            <div
-              ref={ref}
-              data-testid='workspace-dropdown-trigger'
-              onMouseLeave={() => setHoveredHeader(false)}
-              onMouseEnter={() => setHoveredHeader(true)}
-              className={dropdownMenuItemVariants({ variant: 'default', className: 'w-full overflow-hidden' })}
-            >
-              <CurrentWorkspace
-                userWorkspaceInfo={userWorkspaceInfo}
-                selectedWorkspace={currentWorkspace}
-                onChangeWorkspace={handleChange}
-                avatarSize='sm'
-                changeLoading={changeLoading ? true : false}
-              />
-
-              <div
-                className='ml-auto transition-opacity duration-300'
-                style={{
-                  opacity: hoveredHeader ? 1 : 0,
-                }}
-              >
-                <ChevronDownIcon className='h-5 w-5' />
-              </div>
-            </div>
+          <DropdownMenuTrigger
+            data-testid='workspace-dropdown-trigger'
+            className='flex h-9 w-full items-center gap-1 overflow-hidden rounded-[10px] px-2 text-left text-sm text-text-primary hover:bg-fill-content-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick data-[state=open]:bg-fill-content-hover'
+          >
+            <CurrentWorkspace
+              userWorkspaceInfo={userWorkspaceInfo}
+              selectedWorkspace={currentWorkspace}
+              onChangeWorkspace={handleChange}
+              avatarSize='sm'
+              changeLoading={Boolean(changeLoading)}
+            />
+            <ChevronDownIcon className='h-4 w-4 shrink-0 text-icon-secondary' />
           </DropdownMenuTrigger>
 
           <DropdownMenuContent
@@ -174,7 +161,7 @@ export function Workspaces() {
               <div
                 ref={workspaceListScrollRef}
                 data-testid='workspace-list'
-                className={'appflowy-scroller max-h-[200px] flex-1 overflow-y-auto overflow-x-hidden'}
+                className={'appflowy-visible-scrollbar max-h-[320px] flex-1 overflow-y-auto overflow-x-hidden'}
               >
                 <WorkspaceList
                   defaultWorkspaces={userWorkspaceInfo?.workspaces}
@@ -240,38 +227,30 @@ export function Workspaces() {
                 <div className={'flex-1 text-left'}>{t('web.settings')}</div>
               </DropdownMenuItem>
             </DropdownMenuGroup>
-            {canManageBilling && (
-              <DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => {
-                    setOpenUpgradePlan(true);
-                    setOpen(false);
-                  }}
-                >
-                  <UpgradeIcon />
-                  {t('subscribe.changePlan')}
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
+            {open && canManageBilling && (
+              <WorkspaceUpgradeMenuItem
+                onSelect={() => {
+                  setSearchParams((previous) => {
+                    const next = new URLSearchParams(previous);
+
+                    next.set('action', 'change_plan');
+                    return next;
+                  });
+                  setOpen(false);
+                }}
+              />
             )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
 
-      {canManageBilling && (
-        <UpgradePlan
-          onOpen={() => {
-            setOpenUpgradePlan(true);
-          }}
-          open={openUpgradePlan}
-          onClose={() => setOpenUpgradePlan(false)}
-        />
-      )}
+      {canManageBilling && <UpgradePlan />}
 
       <Import />
       {openCreateWorkspace && (
         <EditWorkspace
           onOk={handleCreateWorkspace}
+          permissionDeniedMessage={t('workspace.creationRestricted')}
           okText={t('button.create')}
           defaultName={`${currentUser?.name}'s Workspace`}
           open={openCreateWorkspace}
@@ -314,6 +293,25 @@ export function Workspaces() {
         onRequestOpen={() => setOpenSettings(true)}
       />
     </>
+  );
+}
+
+// Mount on each menu opening to refresh the plan after returning from checkout.
+function WorkspaceUpgradeMenuItem({ onSelect }: { onSelect: () => void }) {
+  const { t } = useTranslation();
+  const getSubscriptions = useGetSubscriptions();
+  const { activeSubscriptionPlan } = useSubscriptionPlan(getSubscriptions);
+
+  if (!getSubscriptions || activeSubscriptionPlan !== SubscriptionPlan.Free) return null;
+
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={onSelect}>
+        <UpgradeIcon />
+        {t('subscribe.changePlan')}
+      </DropdownMenuItem>
+    </DropdownMenuGroup>
   );
 }
 

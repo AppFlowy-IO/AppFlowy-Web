@@ -3,8 +3,9 @@ import dayjs from 'dayjs';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isMissingPublicationRoute } from '@/application/publication-access';
+import { PublishService } from '@/application/services/domains';
 import { View } from '@/application/types';
-import { isSameUserUid } from '@/application/user-uid';
 import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
 import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as GlobalIcon } from '@/assets/icons/earth.svg';
@@ -15,16 +16,15 @@ import { Popover } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useToView, useUserWorkspaceInfo } from '@/components/app/app.hooks';
 import { PublishNameSetting } from '@/components/app/publish-manage/PublishNameSetting';
-import { PublishService } from '@/application/services/domains';
-import { useCurrentUser } from '@/components/main/app.hooks';
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
 
-function PublishedPageItem({ namespace, onClose, view, onUnPublish }: {
+function PublishedPageItem({ namespace, onClose, view, canManage: decision, legacyOwner, onUnPublish }: {
   view: View,
   onClose?: () => void;
   onUnPublish: (viewId: string) => Promise<void>;
-  onPublish: (view: View, publishName: string) => Promise<void>;
+  canManage: boolean | null;
+  legacyOwner: boolean;
   namespace: string;
 }) {
   const { t } = useTranslation();
@@ -34,10 +34,23 @@ function PublishedPageItem({ namespace, onClose, view, onUnPublish }: {
   const toView = useToView();
   const [unPublishLoading, setUnPublishLoading] = React.useState<boolean>(false);
   const userWorkspaceInfo = useUserWorkspaceInfo();
-  const currentUser = useCurrentUser();
-  const isOwner = isSameUserUid(userWorkspaceInfo?.selectedWorkspace?.owner?.uid, currentUser?.uid);
   const workspaceId = userWorkspaceInfo?.selectedWorkspace?.id;
-  const isPublisher = view?.publisher_email === currentUser?.email;
+  // Both reads must report an absent route (null) to fall back to ownership.
+  const [configAccess, setConfigAccess] = React.useState<boolean | null>(false);
+  const canManage = decision ?? configAccess ?? legacyOwner;
+
+  // Only older servers lack publish-access. Ask for authorized settings on menu
+  // open so a site with many pages doesn't issue one request per row.
+  useEffect(() => {
+    if (decision !== null || !anchorEl || !workspaceId) return;
+    let current = true;
+
+    void PublishService.getConfig(workspaceId, view.view_id).then(
+      () => { if (current) setConfigAccess(true); },
+      (error) => { if (current) setConfigAccess(isMissingPublicationRoute(error) ? null : false); }
+    );
+    return () => { current = false; };
+  }, [anchorEl, decision, view.view_id, workspaceId]);
 
   useEffect(() => {
     setPublishName(view.publish_name || '');
@@ -68,12 +81,12 @@ function PublishedPageItem({ namespace, onClose, view, onUnPublish }: {
       },
       {
         value: 'unpublish',
-        disabled: unPublishLoading,
+        disabled: !canManage || unPublishLoading,
         label: t('shareAction.unPublish'),
-        tooltip: !(isOwner || isPublisher) ? t('settings.sites.error.unPublishPermissionDenied') : undefined,
+        tooltip: !canManage ? t('settings.sites.error.unPublishPermissionDenied') : undefined,
         IconComponent: unPublishLoading ? CircularProgress : TrashIcon,
         onClick: async () => {
-          if (!(isOwner || isPublisher)) {
+          if (!canManage) {
             return;
           }
 
@@ -89,33 +102,36 @@ function PublishedPageItem({ namespace, onClose, view, onUnPublish }: {
       },
       {
         value: 'setting',
+        disabled: !canManage,
         label: t('settings.title'),
-        tooltip: !(isOwner || isPublisher) ? t('settings.sites.error.publishPermissionDenied') : undefined,
+        tooltip: !canManage ? t('settings.sites.error.publishPermissionDenied') : undefined,
 
         IconComponent: SettingIcon,
         onClick: () => {
-          if (!(isOwner || isPublisher)) return;
+          if (!canManage) return;
           setAnchorEl(null);
           setOpenSetting(true);
         },
       },
 
     ];
-  }, [t, isOwner, isPublisher, unPublishLoading, url, onUnPublish, view.view_id]);
+  }, [t, canManage, unPublishLoading, url, onUnPublish, view.view_id]);
 
   const updatePublishName = useCallback(async (newPublishName: string) => {
-    if (!workspaceId || !view) return;
+    if (!workspaceId || !canManage) return;
     try {
       await PublishService.updateConfig(workspaceId, {
         view_id: view.view_id,
         publish_name: newPublishName,
       });
+      setPublishName(newPublishName);
+      setOpenSetting(false);
       // eslint-disable-next-line
     } catch (e: any) {
       notify.error(e.message);
     }
 
-  }, [view, workspaceId]);
+  }, [canManage, view, workspaceId]);
 
   return (
     <div
@@ -180,6 +196,7 @@ function PublishedPageItem({ namespace, onClose, view, onUnPublish }: {
         {view?.publish_timestamp ? dayjs(view.publish_timestamp).format('MMM D, YYYY') : ''}
         <IconButton
           onClick={(e) => {
+            setConfigAccess(false);
             setAnchorEl(e.currentTarget);
           }}
           size={'small'}
@@ -202,27 +219,26 @@ function PublishedPageItem({ namespace, onClose, view, onUnPublish }: {
               title={action.tooltip}
               disableInteractive={true}
             >
-              <Button
-                disabled={action.disabled}
-                onClick={action.onClick}
-                size={'small'}
-                className={'justify-start'}
-                startIcon={<action.IconComponent />}
-                color={'inherit'}
-                data-testid={`published-item-action-${action.value}`}
-              >{action.label}</Button>
+              <span className="flex">
+                <Button
+                  disabled={action.disabled}
+                  onClick={action.onClick}
+                  size={'small'}
+                  className={'w-full justify-start'}
+                  startIcon={<action.IconComponent />}
+                  color={'inherit'}
+                  data-testid={`published-item-action-${action.value}`}
+                >{action.label}</Button>
+              </span>
             </Tooltip>;
           })}
         </div>
       </Popover>
-      {openSetting && <PublishNameSetting
+      {canManage && openSetting && <PublishNameSetting
         onUnPublish={() => {
           return onUnPublish(view.view_id);
         }}
-        updatePublishName={async (publishName: string) => {
-          await updatePublishName(publishName);
-          setPublishName(publishName);
-        }}
+        updatePublishName={updatePublishName}
         onClose={() => {
           setOpenSetting(false);
         }}

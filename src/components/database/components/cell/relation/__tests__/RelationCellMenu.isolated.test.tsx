@@ -1,4 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Doc } from 'yjs';
+
+import { FieldType } from '@/application/database-yjs/database.type';
 
 import RelationCellMenu from '../RelationCellMenu';
 
@@ -37,8 +40,17 @@ jest.mock('@/components/database/components/cell/relation/NoDatabaseSelectedCont
 
 jest.mock('@/components/database/components/cell/relation/RelationCellMenuContent', () => ({
   __esModule: true,
-  default: ({ onAddRelationRowId }: { onAddRelationRowId: (id: string) => void }) => (
-    <button onClick={() => onAddRelationRowId('existing-task')}>Existing task</button>
+  default: ({
+    onAddRelationRowId,
+    relationRowIds,
+  }: {
+    onAddRelationRowId: (id: string) => void;
+    relationRowIds: string[];
+  }) => (
+    <>
+      <output>{relationRowIds.join(',')}</output>
+      <button onClick={() => onAddRelationRowId('existing-task')}>Existing task</button>
+    </>
   ),
 }));
 
@@ -64,6 +76,36 @@ describe('RelationCellMenu isolated editing', () => {
       jest.advanceTimersByTime(100);
     });
   }
+
+  it('reflects additions and removals on the same Yjs array without closing the picker', () => {
+    mockContext.templateEditingRowId = undefined;
+    mockRelationData.relatedDatabaseId = 'related-database';
+    const doc = new Doc();
+    const data = doc.getArray<string>('links');
+    const menu = () => (
+      <RelationCellMenu
+        open
+        rowId='customer'
+        fieldId='orders'
+        cell={{ data, fieldType: FieldType.Relation, createdAt: 1, lastModified: 1 }}
+      />
+    );
+
+    data.push(['order-a']);
+    const { rerender } = render(menu());
+
+    act(() => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(screen.getByRole('status').textContent).toBe('order-a');
+    data.push(['order-b']);
+    rerender(menu());
+    expect(screen.getByRole('status').textContent).toBe('order-a,order-b');
+    data.delete(0, 1);
+    rerender(menu());
+    expect(screen.getByRole('status').textContent).toBe('order-b');
+    doc.destroy();
+  });
 
   it('blocks target schema configuration until the isolated row is saved', () => {
     openMenu();

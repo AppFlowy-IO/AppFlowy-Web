@@ -34,7 +34,7 @@ test.describe('OTP Login Flow', () => {
       const encodedRedirectTo = encodeURIComponent(`${baseUrl}${redirectToUrl}`);
 
       // Mock the magic link request endpoint
-      await page.route(`${gotrueUrl}/magiclink`, (route) =>
+      await page.route(`${gotrueUrl}/magiclink?*`, (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
       );
 
@@ -93,7 +93,7 @@ test.describe('OTP Login Flow', () => {
       await page.waitForTimeout(500);
 
       // Step 3: Click sign in with email (magic link)
-      const magicLinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink`);
+      const magicLinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink?*`);
       await AuthSelectors.magicLinkButton(page).click();
 
       // Step 4: Wait for magic link request
@@ -155,7 +155,7 @@ test.describe('OTP Login Flow', () => {
       const encodedRedirectTo = encodeURIComponent(`${baseUrl}${redirectToUrl}`);
 
       // Mock endpoints
-      await page.route(`${gotrueUrl}/magiclink`, (route) =>
+      await page.route(`${gotrueUrl}/magiclink?*`, (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
       );
 
@@ -202,7 +202,7 @@ test.describe('OTP Login Flow', () => {
 
       // Enter email and request magic link
       await AuthSelectors.emailInput(page).fill(testEmail);
-      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink`);
+      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink?*`);
       await AuthSelectors.magicLinkButton(page).click();
       await magiclinkPromise;
       await page.waitForTimeout(1000);
@@ -237,7 +237,7 @@ test.describe('OTP Login Flow', () => {
       const encodedRedirectTo = encodeURIComponent(`${baseUrl}${redirectToUrl}`);
 
       // Mock endpoints
-      await page.route(`${gotrueUrl}/magiclink`, (route) =>
+      await page.route(`${gotrueUrl}/magiclink?*`, (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
       );
 
@@ -254,7 +254,7 @@ test.describe('OTP Login Flow', () => {
 
       // Enter email and request magic link
       await AuthSelectors.emailInput(page).fill(testEmail);
-      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink`);
+      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink?*`);
       await AuthSelectors.magicLinkButton(page).click();
       await magiclinkPromise;
       await page.waitForTimeout(1000);
@@ -285,7 +285,7 @@ test.describe('OTP Login Flow', () => {
       const encodedRedirectTo = encodeURIComponent(`${baseUrl}${redirectToUrl}`);
 
       // Mock endpoints
-      await page.route(`${gotrueUrl}/magiclink`, (route) =>
+      await page.route(`${gotrueUrl}/magiclink?*`, (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
       );
 
@@ -294,7 +294,7 @@ test.describe('OTP Login Flow', () => {
 
       // Enter email and request magic link
       await AuthSelectors.emailInput(page).fill(testEmail);
-      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink`);
+      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink?*`);
       await AuthSelectors.magicLinkButton(page).click();
       await magiclinkPromise;
       await page.waitForTimeout(1000);
@@ -327,7 +327,7 @@ test.describe('OTP Login Flow', () => {
       const encodedRedirectTo = encodeURIComponent(`${baseUrl}${userARedirectUrl}`);
 
       // Mock endpoints
-      await page.route(`${gotrueUrl}/magiclink`, (route) =>
+      await page.route(`${gotrueUrl}/magiclink?*`, (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
       );
 
@@ -391,7 +391,7 @@ test.describe('OTP Login Flow', () => {
       await page.waitForTimeout(500);
 
       // Click sign in with email (magic link)
-      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink`);
+      const magiclinkPromise = page.waitForResponse(`${gotrueUrl}/magiclink?*`);
       await AuthSelectors.magicLinkButton(page).click();
       await magiclinkPromise;
       await page.waitForTimeout(1000);

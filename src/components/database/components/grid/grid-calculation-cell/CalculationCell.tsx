@@ -1,9 +1,7 @@
-import { isNaN } from 'lodash-es';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  currencyFormaterMap,
   FieldType,
   parseFormulaTypeOption,
   parseNumberTypeOptions,
@@ -11,6 +9,7 @@ import {
 } from '@/application/database-yjs';
 import { CalculationType } from '@/application/database-yjs/database.type';
 import EnhancedBigStats from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { useCalculationFieldType } from '@/application/database-yjs/selector';
 import { YjsDatabaseKey } from '@/application/types';
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@/components/ui/tooltip';
@@ -26,7 +25,7 @@ export interface CalculationCellProps {
   cell?: ICalculationCell;
 }
 
-export function CalculationCell({ cell }: CalculationCellProps) {
+export function CalculationCell ({ cell }: CalculationCellProps) {
   const { t } = useTranslation();
 
   const fieldId = cell?.fieldId || '';
@@ -46,10 +45,8 @@ export function CalculationCell({ cell }: CalculationCellProps) {
       return undefined;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [field, fieldType, clock]
+    [field, fieldType, clock],
   );
-  const [num, setNum] = useState<string>();
-
   const prefix = useMemo(() => {
     if (!cell) return '';
 
@@ -108,60 +105,25 @@ export function CalculationCell({ cell }: CalculationCellProps) {
       cell.type === CalculationType.Count ||
       cell.type === CalculationType.CountEmpty ||
       cell.type === CalculationType.CountUnique ||
-      cell.type === CalculationType.PercentEmpty ||
-      cell.type === CalculationType.PercentNotEmpty ||
       cell.type === CalculationType.CountNonEmpty
     );
   }, [cell]);
+  const isPercent = cell?.type === CalculationType.PercentEmpty || cell?.type === CalculationType.PercentNotEmpty;
 
-  useEffect(() => {
-    if (!prefix) return;
-    const readValue = () => {
-      const value = cell?.value;
+  const num = useMemo(() => {
+    if (!prefix || !cell?.value) return '';
+    // The value is in points (66.67), but the percent format expects a fraction.
+    if (isPercent) return EnhancedBigStats.formatCalculation(String(Number(cell.value) / 100), NumberFormat.Percent);
 
-      if (value === undefined || isNaN(parseInt(value))) return '0';
-
-      const data = EnhancedBigStats.parse(value) || '0';
-
-      const isInteger = Number.isInteger(data);
-
-      if (isInteger) {
-        if (format && currencyFormaterMap[format] && !isCount) {
-          return currencyFormaterMap[format](BigInt(data));
-        }
-
-        return data.toString();
-      }
-
-      const res = parseFloat(data)
-        .toFixed(2)
-        .replace(/(\.[0-9]*[1-9])0+$/, '$1')
-        .replace(/\.0+$/, '');
-
-      if (format && currencyFormaterMap[format] && !isCount) {
-        return currencyFormaterMap[format](parseFloat(res));
-      }
-
-      return res;
-    };
-
-    const value = readValue();
-
-    setNum(
-      cell?.type === CalculationType.PercentEmpty || cell?.type === CalculationType.PercentNotEmpty ? `${value}%` : value
-    );
-  }, [cell?.value, cell?.type, format, prefix, isCount]);
+    return EnhancedBigStats.formatCalculation(cell.value, isCount ? undefined : format);
+  }, [cell?.value, format, prefix, isCount, isPercent]);
 
   return (
     <Tooltip delayDuration={1500}>
       <TooltipTrigger asChild>
-        <div
-          className={
-            'flex h-full w-full items-center gap-[10px] overflow-hidden px-2 text-right text-sm uppercase leading-[36px] text-text-secondary'
-          }
-        >
+        <div className={'h-full text-sm w-full overflow-hidden items-center px-2 text-right flex gap-[10px] uppercase leading-[36px] text-text-secondary'}>
           <span className={'flex-1 text-xs'}>{prefix}</span>
-          <span className={'truncate font-medium text-text-primary'}>{num}</span>
+          <span className={'font-medium text-text-primary truncate'}>{num}</span>
         </div>
       </TooltipTrigger>
       <TooltipContent>

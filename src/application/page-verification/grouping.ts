@@ -15,6 +15,11 @@ export const verificationGroupLabels: Record<string, string> = {
   verified: 'Verified', expired: 'Expired', unverified: 'Unverified',
 };
 
+/** A new row has no verification, so of these groups only one can take it. */
+export function groupTakesNewRows(fieldType: FieldType | undefined, groupId: string) {
+  return fieldType !== FieldType.Verification || groupId === 'unverified';
+}
+
 export function verificationGroupOrder(settings: VerificationGroupSettings) {
   return [...new Set([...(settings.order ?? []), ...verificationGroupStatuses])];
 }

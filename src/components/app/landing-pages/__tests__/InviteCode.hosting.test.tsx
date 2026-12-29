@@ -58,7 +58,7 @@ describe('InviteCode hosting', () => {
 
   it.each([
     [false, 'landingPage.inviteCode.memberLimitDescription: Test workspace'],
-    [true, 'landingPage.error.administratorLimitDescription'],
+    [true, 'This workspace has reached its member limit. landingPage.error.contactAdministrator'],
   ])('loads standalone invitation guidance with self_hosted=%s', async (selfHosted, expectedDescription) => {
     let resolveServerInfo!: (info: ServerInfo) => void;
 
@@ -70,7 +70,6 @@ describe('InviteCode hosting', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/invited/code-1']}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route path='/app/invited/:code' element={<InviteCode />} />

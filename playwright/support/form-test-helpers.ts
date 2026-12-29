@@ -75,12 +75,6 @@ export async function addFormViewToTabBar(page: Page): Promise<void> {
  * Same as `addFormViewToTabBar` but does NOT dismiss the auto-create
  * modal — exposes the same posture the desktop's
  * `form_from_tab_bar.feature` asserts on.
- *
- * NOTE: the `Form` option is only rendered while
- * `EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED` (src/application/constants.ts) is `true`.
- * Normal web builds keep it disabled for compatibility with Desktop versions
- * before 0.14.4. CI builds enable it explicitly. For local browser tests, start
- * or build the app with `EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED=true`.
  */
 export async function addFormViewToTabBarRaw(page: Page): Promise<void> {
   const addBtn = DatabaseViewSelectors.addViewButton(page);
@@ -111,7 +105,7 @@ export async function addFormViewToTabBarRaw(page: Page): Promise<void> {
  * `useEffect`) usually settles within a single frame, but slow CI
  * machines may need a moment longer.
  */
-async function dismissAutoCreateDialogIfPresent(page: Page): Promise<void> {
+export async function dismissAutoCreateDialogIfPresent(page: Page): Promise<void> {
   const dialog = FormSelectors.autoCreateDialog(page);
 
   try {
@@ -202,7 +196,7 @@ export async function toggleQuestionMenuItem(page: Page, questionIndex: number, 
  * skeleton can't navigate to actual controls. After the popover
  * mounts, wait until the share controls land before returning.
  */
-export async function openSharePopover(page: Page): Promise<void> {
+export async function openSharePopover(page: Page, loadingTimeout = 60000): Promise<void> {
   await FormSelectors.shareButton(page).click();
   // First wait — popover surface exists at all.
   await expect(page.locator('[data-slot="popover-content"]').first()).toBeVisible({
@@ -211,7 +205,7 @@ export async function openSharePopover(page: Page): Promise<void> {
   // Cloud can spend ~14s checking permissions before returning a retryable
   // 1054 during form creation. Give the controller's bootstrap retry time to
   // finish, while still checking the actual controls (or failure) below.
-  await expect(page.getByTestId('form-share-popover-loading')).toBeHidden({ timeout: 60000 });
+  await expect(page.getByTestId('form-share-popover-loading')).toBeHidden({ timeout: loadingTimeout });
   // The loading skeleton is not a settled state. The Anonymous toggle
   // is mounted only after the share bootstrap has completed.
   await expect(page.getByTestId('form-share-anonymous-toggle')).toBeVisible({

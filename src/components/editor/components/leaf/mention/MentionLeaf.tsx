@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, useContext, useMemo, useRef } from 'react';
 import { Element, Text } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
 
@@ -10,7 +10,10 @@ import MentionExternalLink from '@/components/editor/components/leaf/mention/Men
 import MentionPage from '@/components/editor/components/leaf/mention/MentionPage';
 import { MentionPerson } from '@/components/editor/components/leaf/mention/MentionPerson';
 
+import { CellMentionContext } from './CellMentionContext';
+
 export function MentionLeaf({ mention, text, children }: { mention: Mention; text: Text; children: ReactNode }) {
+  const cell = useContext(CellMentionContext);
   const editor = useSlateStatic();
   const readonly = useReadOnly() || editor.isElementReadOnly(text as unknown as Element);
   const {
@@ -43,7 +46,12 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
     return reminder_id ? { id: reminder_id ?? '', option: reminder_option ?? '' } : undefined;
   }, [reminder_id, reminder_option]);
 
+  const variable = 'template_when' in mention ? mention.template_when : undefined;
   const content = useMemo(() => {
+    if (typeof variable === 'string' && ['@today', '@today+7', '@now', '@me'].includes(variable)) {
+      return <span className='text-text-action'>{variable}</span>;
+    }
+
     // New database mentions include their selected display title. Keep legacy
     // title-less database references on MentionPage so they can still resolve
     // their label from the outline.
@@ -68,13 +76,14 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
     }
 
     if (type === MentionType.externalLink && url) {
-      return <MentionExternalLink url={url} />;
+      return <MentionExternalLink url={url} text={text} />;
     }
 
     if (type === MentionType.Person && person_id) {
       return <MentionPerson type={type} personId={person_id} person_name={person_name} />;
     }
   }, [
+    variable,
     type,
     page_id,
     date,
@@ -96,14 +105,14 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
   // check if the mention is selected
   const { isSelected, select, isCursorBefore } = useLeafSelected(text);
   const className = useMemo(() => {
-    const classList = ['w-fit mention', 'relative', 'rounded-[2px]', 'py-0.5  px-1'];
+    const classList = ['w-fit mention', 'relative', 'rounded-[2px]', cell ? 'py-0.5' : 'py-0.5 px-1'];
 
     if (readonly) classList.push('cursor-default');
     else classList.push('cursor-pointer');
 
     if (isSelected) classList.push('selected');
     return classList.join(' ');
-  }, [readonly, isSelected]);
+  }, [cell, readonly, isSelected]);
 
   const ref = useRef<HTMLSpanElement>(null);
 

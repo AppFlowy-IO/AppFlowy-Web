@@ -85,8 +85,8 @@ export interface AppOperationsContextType {
   updatePageName?: (viewId: string, name: string) => Promise<void>;
   /** Move a page to a new parent, optionally before a sibling. */
   movePage?: (viewId: string, parentId: string, prevViewId?: string) => Promise<void>;
-  /** Permanently delete a trashed page (or all trash if viewId is omitted). */
-  deleteTrash?: (viewId?: string) => Promise<void>;
+  /** Permanently delete these trashed pages, and nothing else that is in trash. Each list waits for the one before it. */
+  deleteTrash?: (...viewIds: (readonly string[])[]) => Promise<void>;
   /** Restore a page from trash. */
   restorePage?: (viewId?: string) => Promise<void>;
   /** Load current trash metadata without relying on the rendered sidebar state. */
@@ -142,7 +142,7 @@ export interface AppOperationsContextType {
   /** Fire-and-forget: ask the server to duplicate the row document with inline DB deep copy. */
   duplicateRowDocument?: import('@/application/types').DuplicateRowDocument;
   /** Resolve a database ID to its primary view ID. */
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
+  getViewIdFromDatabaseId?: (databaseId: string, goneViewId?: string) => Promise<string | null>;
 
   // ── Word count ─────────────────────────────────────────────────────
   /** Get the cached word/character count for a document. */

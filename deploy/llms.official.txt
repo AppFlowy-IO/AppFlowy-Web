@@ -1,0 +1,45 @@
+# AppFlowy
+
+> AppFlowy is a self-hosted AI workspace for enterprise teams to manage projects, wikis, and data with private AI, flexible databases, and full data control.
+
+AppFlowy runs as desktop apps (macOS, Windows, Linux), mobile apps (iOS, Android) and a web app at https://appflowy.com/app. Teams use it on AppFlowy Cloud or host it themselves.
+
+- Product documentation, self-hosting guides and contributor docs are on https://docs.appflowy.io, which publishes its own index at https://docs.appflowy.io/llms.txt with a Markdown version of each page.
+- Plans and limits change. Read the pricing page for current plans instead of relying on older summaries.
+- Source code: https://github.com/AppFlowy-IO/AppFlowy
+
+## Product
+
+- [Home](https://appflowy.com/): Overview of the workspace for projects, wikis and databases with private AI
+- [Pricing](https://appflowy.com/pricing): Cloud and self-hosted plans
+- [Download](https://appflowy.com/download): Apps for Mac, Windows, Linux, iOS and Android
+- [What's new](https://appflowy.com/what-is-new): Latest releases and updates
+- [Templates](https://appflowy.com/templates): Free templates for documents, team wikis, project boards and databases
+- [AppFlowy Blocks](https://appflowy.com/appflowy-blocks): Editor and Kanban board for Flutter
+
+## Documentation
+
+- [Documentation index](https://docs.appflowy.io/llms.txt): Every documentation page, as Markdown links
+- [Start here](https://docs.appflowy.io/docs/appflowy/readme.md)
+- [Install AppFlowy](https://docs.appflowy.io/docs/appflowy/install-appflowy.md)
+- [AppFlowy Cloud](https://docs.appflowy.io/docs/documentation/appflowy-cloud.md): The server behind sync, collaboration and self-hosting
+- [Self-hosting deployment](https://docs.appflowy.io/docs/documentation/appflowy-cloud/deployment.md)
+- [Cloud architecture](https://docs.appflowy.io/docs/documentation/appflowy-cloud/architecture.md)
+- [Roadmap](https://docs.appflowy.io/docs/appflowy/roadmap.md)
+
+## Comparisons
+
+- [Notion vs AppFlowy](https://appflowy.com/compare/notion-vs-appflowy)
+- [AppFlowy vs Confluence](https://appflowy.com/compare/appflowy-vs-confluence)
+- [AppFlowy vs AFFiNE](https://appflowy.com/compare/appflowy-vs-affine)
+- [AppFlowy vs Outline](https://appflowy.com/compare/appflowy-vs-outline)
+- [AppFlowy vs Docmost](https://appflowy.com/compare/appflowy-vs-docmost)
+
+## Company
+
+- [About](https://appflowy.com/about): Mission, values and team
+- [Blog](https://appflowy.com/blog): Product updates, engineering stories and guides
+- [Contributors](https://appflowy.com/contributors): The open source contributors who build AppFlowy
+- [Contact](https://appflowy.com/contact): Sales, enterprise plans and self-hosting enquiries
+- [Privacy](https://appflowy.com/privacy)
+- [Terms](https://appflowy.com/terms)

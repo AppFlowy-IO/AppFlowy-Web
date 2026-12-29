@@ -72,7 +72,6 @@ function renderManageData() {
   render(
     <MemoryRouter
       initialEntries={['/app/current-workspace/current-page?keep=first&keep=second&source=old-source']}
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <SettingsWithWorkspaceImport />
     </MemoryRouter>

@@ -30,6 +30,28 @@ function createContainer(children: View[]): View {
 }
 
 describe('generic Form deep-duplicate safety', () => {
+  it('blocks known owned descendants offline before preflight but leaves ordinary pages eligible', async () => {
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const ordinary = createView('ordinary');
+    const loadFreshView = jest.fn().mockResolvedValue(ordinary);
+
+    try {
+      await expect(assertGenericDeepDuplicateIsSafe({
+        workspaceId: 'ws', viewId: 'parent', loadFreshView,
+        knownView: createView('parent', { children: [createView('owned', {
+          layout: ViewLayout.Grid, extra: { dashboard_owner: 'dashboard' },
+        })] }),
+      })).rejects.toThrow('Connect to the internet to create dashboard widget views.');
+      expect(loadFreshView).not.toHaveBeenCalled();
+      await expect(assertGenericDeepDuplicateIsSafe({
+        workspaceId: 'ws', viewId: 'ordinary', knownView: ordinary, loadFreshView,
+      })).resolves.toBe(ordinary);
+      expect(loadFreshView).toHaveBeenCalledTimes(1);
+    } finally {
+      online.mockRestore();
+    }
+  });
+
   it('identifies both a Form page and a database container with a Form child', () => {
     const form = createView('form-id', { layout: ViewLayout.Form });
     const document = createView('document-id', {
@@ -94,13 +116,32 @@ describe('generic Form deep-duplicate safety', () => {
     expect(loadFreshView).toHaveBeenCalledWith('workspace-id', staleDocument.view_id, 50);
   });
 
+  it.each([createView('document'), createContainer([])])(
+    'gives a retryable message when the duplicate check for $view_id fails',
+    async (knownView) => {
+      await expect(
+        assertGenericDeepDuplicateIsSafe({
+          workspaceId: 'workspace-id',
+          viewId: knownView.view_id,
+          knownView,
+          loadFreshView: jest.fn().mockRejectedValue(new Error('offline')),
+        })
+      ).rejects.toMatchObject({
+        user_error: {
+          reason: 'FORM_DEEP_DUPLICATE_CHECK_FAILED',
+          message: 'Could not check whether this item can be duplicated. Refresh the page and try again.',
+        },
+      });
+    }
+  );
+
   it('fails closed when database child metadata cannot be verified', async () => {
     await expect(
       assertGenericDeepDuplicateIsSafe({
         workspaceId: 'workspace-id',
         viewId: 'container-id',
         knownView: createContainer([createView('grid-id', { layout: ViewLayout.Grid })]),
-        loadFreshView: jest.fn().mockRejectedValue(new Error('offline')),
+        loadFreshView: jest.fn().mockResolvedValue(createContainer([])),
       })
     ).rejects.toThrow(FORM_DEEP_DUPLICATE_CHECK_FAILED_MESSAGE);
   });

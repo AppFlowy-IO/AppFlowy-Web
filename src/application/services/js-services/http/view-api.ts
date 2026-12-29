@@ -6,6 +6,7 @@ import {
 import { CreateOrphanedViewPayload, View } from '@/application/types';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
+import { executeRetryLaterRequest } from './retry-later';
 
 const MAX_WORKSPACE_VIEW_SUBTREES_GET_URL_BYTES = 4096;
 const WORKSPACE_VIEW_SUBTREES_BATCH_CHUNK_SIZE = 50;
@@ -185,12 +186,24 @@ export async function getAppRecent(workspaceId: string) {
   );
 }
 
+/** How many times a trash read is sent while the server answers it with RetryLater. */
+export const TRASH_READ_ATTEMPTS = 6;
+
+/**
+ * The workspace's trash. A read that overlaps a permission change, as right after a view moves
+ * to the trash, is answered with RetryLater: the server will not serve trash it listed under
+ * superseded permissions. That answer is sent again after 100 ms, doubling to 1.6 s; any other
+ * failure, an ambiguous transport outcome among them, is returned at once.
+ */
 export async function getAppTrash(workspaceId: string) {
   const url = `/api/workspace/${workspaceId}/trash`;
 
-  return executeAPIRequest<{ views: View[] }>(() => getAxios()?.get<APIResponse<{ views: View[] }>>(url)).then(
-    (data) => data.views
+  const data = await executeRetryLaterRequest<{ views: View[] }>(
+    () => getAxios()?.get<APIResponse<{ views: View[] }>>(url),
+    { attempts: TRASH_READ_ATTEMPTS }
   );
+
+  return data.views;
 }
 
 export async function createOrphanedView(workspaceId: string, payload: CreateOrphanedViewPayload): Promise<Uint8Array> {

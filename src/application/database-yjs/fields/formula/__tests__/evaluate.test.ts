@@ -322,7 +322,7 @@ describe('formula evaluation over database rows', () => {
       { numberFormat: NumberFormat.USD }
     );
 
-    expect(evaluate('f-total').text).toBe('$50');
+    expect(evaluate('f-total').text).toBe('$50.00');
     const next = evaluate('f-next');
 
     expect(next.resultType).toBe('date');
@@ -412,7 +412,9 @@ describe('formula evaluation over database rows', () => {
       ]);
       const schema = readFormulaSchema(fields);
 
-      for (const cells of [{}, { title: { type: FieldType.RichText, data: '' } }]) {
+      const variants: Record<string, CellSpec>[] = [{}, { title: { type: FieldType.RichText, data: '' } }];
+
+      for (const cells of variants) {
         const { row } = createRow('blank', cells);
 
         expect(

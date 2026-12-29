@@ -3,6 +3,7 @@ import { memo, PointerEvent as ReactPointerEvent, ReactNode, useLayoutEffect, us
 import { useTranslation } from 'react-i18next';
 
 import { Column } from '@/application/database-yjs';
+import { RowTint } from '@/components/database/components/conditional-color/row-tint';
 import { CardField } from '@/components/database/components/field/CardField';
 import { EventIconButton } from '@/components/database/fullcalendar/event/components/EventIconButton';
 import {
@@ -12,6 +13,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
+import { timelineCardCellClassName } from './card-cell-style';
 import { TIMELINE_BAR_INSET, TIMELINE_ROW_HEIGHT } from './constants';
 import { TimelineDragMode } from './hooks/useTimelineDrag';
 import { TimelineRowModel } from './hooks/useTimelineRows';
@@ -39,6 +41,8 @@ export interface TimelineBarDragLabel {
 interface TimelineBarProps {
   row: TimelineRowModel;
   rect: BarRect;
+  /** The color that a rule of the view gives the row. */
+  tint?: RowTint;
   /** Non-primary properties shown as chips after the title. */
   propertyFields: Column[];
   editable: boolean;
@@ -117,6 +121,7 @@ function BarHoverCard({ row, progress }: { row: TimelineRowModel; progress?: num
       : `${start.format('MMM D')} – ${lastDay.format('MMM D, YYYY')}`
     : `${start.format('MMM D, h:mm A')} – ${dayjs(span.endExclusive).format('h:mm A')}`;
   const days = row.allDay ? calendarDaysBetween(span.start, span.endExclusive) : undefined;
+  const percent = progress === undefined ? undefined : Math.round(progress);
 
   return (
     <div className='flex max-w-[280px] flex-col gap-0.5' data-testid='timeline-bar-hover-card'>
@@ -125,9 +130,9 @@ function BarHoverCard({ row, progress }: { row: TimelineRowModel; progress?: num
         {dates}
         {days !== undefined ? ` · ${t('timeline.popup.duration', { count: days, defaultValue: `${days} days` })}` : ''}
       </span>
-      {progress !== undefined ? (
+      {percent !== undefined ? (
         <span className='text-text-secondary'>
-          {t('timeline.popup.progress', { percent: progress, defaultValue: `${progress}% complete` })}
+          {t('timeline.popup.progress', { percent, defaultValue: `${percent}% complete` })}
         </span>
       ) : null}
     </div>
@@ -143,6 +148,7 @@ export const TimelineBar = memo(
   ({
     row,
     rect,
+    tint: rowTint,
     propertyFields,
     editable,
     dateEditable = editable,
@@ -170,6 +176,8 @@ export const TimelineBar = memo(
     const shownProgress = progressPreview ?? progress;
     const showProgress = shownProgress !== undefined;
     const highlighted = dragging || following || selected;
+    // Moved or resized, a bar has the accent color, like every other one.
+    const tint = dragging && progressPreview === undefined ? undefined : rowTint;
     // Like calendar cards, a bar whose span has ended fades unless it is being handled.
     const isPast = useCalendarEventPast(
       calendarEventCompletionTime({ start: row.start, end: row.end, allDay: row.allDay, isRange: row.isRange })
@@ -212,12 +220,15 @@ export const TimelineBar = memo(
           row.allDay
             ? 'bg-other-colors-filled-event text-other-colors-text-event hover:bg-other-colors-filled-event-hover'
             : 'time-event-content text-text-primary hover:bg-fill-content-hover',
+          tint && 'text-text-primary hover:[--row-tint-hover:var(--fill-content-hover)]',
+          tint && highlighted && '[--row-tint-hover:var(--fill-content-hover)]',
           'transition-shadow duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-theme-thick',
           editable && dateEditable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
           highlighted && (row.allDay ? 'bg-other-colors-filled-event-hover' : 'bg-fill-content-hover'),
           (highlighted || linkTarget) && 'ring-1 ring-fill-theme-thick',
           'py-0 pl-1 pr-1'
         )}
+        {...tint?.props}
       >
         {showProgress ? (
           <div
@@ -252,7 +263,12 @@ export const TimelineBar = memo(
                       <span
                         key={field.fieldId}
                         data-timeline-control
-                        className='flex shrink-0 items-center whitespace-nowrap'
+                        data-field-type={field.fieldType}
+                        data-testid={`timeline-bar-chip-${rowId}-${field.fieldId}`}
+                        className={cn(
+                          'flex shrink-0 items-center whitespace-nowrap',
+                          timelineCardCellClassName(field.fieldType)
+                        )}
                       >
                         <CardField rowId={rowId} fieldId={field.fieldId} />
                       </span>

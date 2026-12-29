@@ -1,19 +1,30 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useCallback, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBreadcrumbVerificationTarget } from '@/application/page-verification/breadcrumb';
-import { CoverType, ViewIconType, ViewLayout, ViewMetaCover, ViewMetaIcon, ViewMetaProps } from '@/application/types';
+import {
+  CoverType,
+  ViewComponentProps,
+  ViewIconType,
+  ViewLayout,
+  ViewMetaCover,
+  ViewMetaIcon,
+  ViewMetaProps,
+} from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useBreadcrumb } from '@/components/app/app.hooks';
 import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import TitleEditable from '@/components/view-meta/TitleEditable';
 import { useHeaderHover } from '@/components/view-meta/useHeaderHover';
 import ViewCover from '@/components/view-meta/ViewCover';
 import { ColorEnum } from '@/utils/color';
-import { clampCoverOffset } from '@/utils/cover';
+import { clampCoverOffset, resolveViewCover } from '@/utils/cover';
 
+const DatabaseTitle = lazy(() => import('./DatabaseTitle'));
 const AddIconCover = lazy(() => import('@/components/view-meta/AddIconCover'));
 
 const normalizeCover = (cover?: ViewMetaCover | null): ViewMetaCover | null => {
@@ -42,12 +53,15 @@ export function ViewMetaPreview({
   onFocus,
   updatePageIcon,
   updatePageName,
-}: ViewMetaProps) {
-  const crumbs = useBreadcrumb();
+  databaseTitleContext,
+}: ViewMetaProps & { databaseTitleContext?: ViewComponentProps }) {
+  // The breadcrumb leaves out the view of a dashboard widget, and so shows no status for it.
+  const crumbs = useBreadcrumb()?.filter((view) => !isDashboardOwnedView(view));
   const hasBreadcrumbStatus = !!viewId && getBreadcrumbVerificationTarget(crumbs)?.view_id === viewId;
   const [cover, setCover] = React.useState<ViewMetaCover | null>(normalizeCover(coverProp));
   const [icon, setIcon] = React.useState<ViewMetaIcon | null>(iconProp || null);
   const [focusedTitleViewId, setFocusedTitleViewId] = React.useState<string>();
+  const autoFocusTitle = useContext(TitleAutoFocusContext);
 
   const handleTitleFocus = useCallback(() => {
     setFocusedTitleViewId(viewId);
@@ -62,34 +76,7 @@ export function ViewMetaPreview({
     setIcon(iconProp || null);
   }, [iconProp]);
 
-  const coverType = useMemo(() => {
-    if (cover && [CoverType.NormalColor, CoverType.GradientColor].includes(cover.type)) {
-      return 'color';
-    }
-
-    if (CoverType.BuildInImage === cover?.type) {
-      return 'built_in';
-    }
-
-    if (cover && [CoverType.CustomImage, CoverType.UpsplashImage].includes(cover.type)) {
-      return 'custom';
-    }
-  }, [cover]);
-
-  const coverValue = useMemo(() => {
-    if (coverType === CoverType.BuildInImage) {
-      return {
-        1: '/covers/m_cover_image_1.png',
-        2: '/covers/m_cover_image_2.png',
-        3: '/covers/m_cover_image_3.png',
-        4: '/covers/m_cover_image_4.png',
-        5: '/covers/m_cover_image_5.png',
-        6: '/covers/m_cover_image_6.png',
-      }[cover?.value as string];
-    }
-
-    return cover?.value;
-  }, [coverType, cover?.value]);
+  const resolvedCover = resolveViewCover(cover);
   const { t } = useTranslation();
 
   const { ref, isHover } = useHeaderHover();
@@ -162,8 +149,8 @@ export function ViewMetaPreview({
       {cover && (
         <ViewCover
           onUpdateCover={handleUpdateCover}
-          coverType={coverType}
-          coverValue={coverValue}
+          coverType={resolvedCover?.coverType}
+          coverValue={resolvedCover?.coverValue}
           onRemoveCover={handleUpdateCover}
           readOnly={readOnly}
           layout={layout}
@@ -264,12 +251,28 @@ export function ViewMetaPreview({
                 </div>
               </CustomIconPopover>
             ) : null}
-            {!readOnly && viewId ? (
+            {databaseTitleContext && viewId && (updatePage || extra?.title_rich_text) ? (
+              <Suspense fallback={<span>{name}</span>}>
+                <DatabaseTitle
+                  key={JSON.stringify([databaseTitleContext.workspaceId, viewId])}
+                  context={databaseTitleContext}
+                  viewId={viewId}
+                  name={name || ''}
+                  extra={extra}
+                  icon={icon}
+                  updatePage={updatePage}
+                  updatePageName={updatePageName}
+                  readOnly={readOnly || databaseTitleContext.canWrite === false || !updatePage}
+                  autoFocus={autoFocusTitle && focusedTitleViewId !== viewId}
+                  onFocus={handleTitleFocus}
+                />
+              </Suspense>
+            ) : !readOnly && viewId ? (
               <>
                 <TitleEditable
                   // Permission revalidation temporarily mounts the read-only
                   // title. Restoring edit access must not steal focus or scroll.
-                  autoFocus={focusedTitleViewId !== viewId}
+                  autoFocus={autoFocusTitle && focusedTitleViewId !== viewId}
                   onFocus={handleTitleFocus}
                   viewId={viewId}
                   name={name || ''}

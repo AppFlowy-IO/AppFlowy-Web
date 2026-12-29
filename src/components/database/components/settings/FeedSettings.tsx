@@ -1,5 +1,6 @@
 import { usePrimaryFieldId } from '@/application/database-yjs';
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import Layout from '@/components/database/components/settings/Layout';
 import Properties from '@/components/database/components/settings/Properties';
 import {
@@ -11,9 +12,20 @@ import {
 
 import type { ReactNode } from 'react';
 
-function FeedSettings({ children }: { children: ReactNode }) {
+/** The Feed settings rows (the title property is not listed); also rendered by a dashboard widget's settings host. */
+export function FeedSettingsItems() {
   const primaryFieldId = usePrimaryFieldId();
 
+  return (
+    <>
+      <Properties excludeFieldId={primaryFieldId ?? undefined} />
+      <Layout currentLayout={DatabaseViewLayout.Feed} />
+      <ColorRulesSettings />
+    </>
+  );
+}
+
+function FeedSettings({ children }: { children: ReactNode }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -27,8 +39,7 @@ function FeedSettings({ children }: { children: ReactNode }) {
         side='bottom'
       >
         <DropdownMenuGroup>
-          <Properties excludeFieldId={primaryFieldId ?? undefined} />
-          <Layout currentLayout={DatabaseViewLayout.Feed} />
+          <FeedSettingsItems />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

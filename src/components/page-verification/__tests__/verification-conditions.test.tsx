@@ -14,7 +14,7 @@ import { VerificationFilterMenu, VerificationFilterValue } from '../Verification
 const mockUpdate = jest.fn();
 let mockReadOnly = false;
 
-jest.mock('@/application/database-yjs', () => ({ useReadOnly: () => mockReadOnly }));
+jest.mock('@/application/database-yjs', () => ({ useConditionsReadOnly: () => mockReadOnly }));
 jest.mock('@/components/database/components/filters/filter-menu/FilterEditorContext', () => ({
   useFilterValueUpdater: () => mockUpdate,
 }));

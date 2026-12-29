@@ -1,4 +1,5 @@
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import Layout from '@/components/database/components/settings/Layout';
 import ListSettingGroup from '@/components/database/components/settings/ListSettingGroup';
 import Properties from '@/components/database/components/settings/Properties';
@@ -10,6 +11,18 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import type { ReactNode } from 'react';
+
+/** The List settings rows; also rendered by a dashboard widget's settings host. */
+export function ListSettingsItems() {
+  return (
+    <>
+      <Properties />
+      <Layout currentLayout={DatabaseViewLayout.List} />
+      <ListSettingGroup />
+      <ColorRulesSettings />
+    </>
+  );
+}
 
 function ListSettings({ children }: { children: ReactNode }) {
   return (
@@ -24,9 +37,7 @@ function ListSettings({ children }: { children: ReactNode }) {
         side='bottom'
       >
         <DropdownMenuGroup>
-          <Properties />
-          <Layout currentLayout={DatabaseViewLayout.List} />
-          <ListSettingGroup />
+          <ListSettingsItems />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

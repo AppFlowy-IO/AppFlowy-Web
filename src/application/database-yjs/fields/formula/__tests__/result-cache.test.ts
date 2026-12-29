@@ -15,6 +15,7 @@ import { evaluateFormulaCell, evaluateFormulaExpression, EvaluateFormulaCellOpti
 import * as evaluator from '../evaluator';
 import { FORMULA_RESULT_CACHE_LIMITS } from '../result-cache';
 import { readFormulaSchema } from '../schema';
+import { isListType } from '../values';
 
 interface FieldSpec {
   id: string;
@@ -98,6 +99,101 @@ describe('saved formula result cache', () => {
     expect(evaluateAst).toHaveBeenCalledTimes(1);
   });
 
+  it('isolates styled runs in cached results and nested values from caller mutation', () => {
+    const f = fixture('[[style("A", "red")]]');
+    const first = f.evaluate();
+
+    expect(first.runs).toEqual([{ text: 'A', styles: ['red'] }]);
+    first.runs![0].text = 'changed';
+    first.runs![0].styles[0] = 'blue';
+    if (first.value.type !== 'list' || first.value.items[0].type !== 'list') throw new Error('Expected nested lists');
+    const nested = first.value.items[0].items[0];
+
+    if (nested.type !== 'text') throw new Error('Expected styled text');
+    nested.runs![0].styles.push('b');
+    const second = f.evaluate();
+
+    expect(second).toMatchObject({
+      text: 'A',
+      runs: [{ text: 'A', styles: ['red'] }],
+      value: {
+        type: 'list',
+        items: [{ type: 'list', items: [{ type: 'text', value: 'A', runs: [{ text: 'A', styles: ['red'] }] }] }],
+      },
+    });
+    second.runs![0].styles.pop();
+    expect(f.evaluate().runs).toEqual([{ text: 'A', styles: ['red'] }]);
+    expect(evaluateAst).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes style-only changes through nested formula dependencies', () => {
+    const f = fixture('prop("nested") + "!"');
+
+    addField(f.fields, {
+      id: 'nested',
+      type: FieldType.Formula,
+      option: { expression: 'style("A", if(prop("input") > 0, "red", "blue"))' },
+    });
+    expect(f.evaluate().runs).toEqual([
+      { text: 'A', styles: ['red'] },
+      { text: '!', styles: [] },
+    ]);
+    expect(f.evaluate().text).toBe('A!');
+    f.cell.set(YjsDatabaseKey.data, '-1');
+    expect(f.evaluate().runs).toEqual([
+      { text: 'A', styles: ['blue'] },
+      { text: '!', styles: [] },
+    ]);
+    expect(f.evaluate().text).toBe('A!');
+    expect(evaluateAst).toHaveBeenCalledTimes(4);
+  });
+
+  it('recomputes desktop styled list results after a persisted Yjs round trip', () => {
+    const f = fixture('[style("91", "red"), "90"]');
+    const result = f.evaluate();
+    const database = new Y.Doc();
+    const row = new Y.Doc();
+
+    Y.applyUpdate(database, Y.encodeStateAsUpdate(f.databaseDoc));
+    Y.applyUpdate(row, Y.encodeStateAsUpdate(f.doc));
+    const fields = database.getMap('fields') as YDatabaseFields;
+    const restored = evaluateFormulaCell({
+      schema: readFormulaSchema(fields),
+      field: fields.get('result')!,
+      fieldId: 'result',
+      row: row.getMap('row') as YDatabaseRow,
+      rowId: 'row-1',
+    });
+
+    expect(restored).toEqual(result);
+    expect(restored).toMatchObject({
+      text: '91, 90',
+      runs: [
+        { text: '91', styles: ['red'] },
+        { text: ', 90', styles: [] },
+      ],
+      value: {
+        type: 'list',
+        items: [
+          { type: 'text', value: '91', runs: [{ text: '91', styles: ['red'] }] },
+          { type: 'text', value: '90' },
+        ],
+      },
+    });
+    database.destroy();
+    row.destroy();
+    f.databaseDoc.destroy();
+    f.doc.destroy();
+  });
+
+  it('accounts for styled-run storage before caching a compact text result', () => {
+    const f = fixture('("A".style("red") + "B".style("blue")).repeat(1000)');
+
+    expect(f.evaluate().error).toBeUndefined();
+    expect(f.evaluate().text.length).toBe(2000);
+    expect(evaluateAst).toHaveBeenCalledTimes(2);
+  });
+
   it('does not cache caller-built schema arrays without a live source', () => {
     const f = fixture('prop("nested")');
     const nested = addField(f.fields, { id: 'nested', type: FieldType.Formula, option: { expression: '1' } });
@@ -178,7 +274,9 @@ describe('saved formula result cache', () => {
     const f = fixture('prop("input")', FieldType.Number, '$1,234.50');
 
     f.cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
-    expect(f.evaluate().rawNumeric).toBe(1);
+    // A display format change invalidates the cache without changing the amount.
+    expect(f.evaluate().rawNumeric).toBe(1234.5);
+    expect(evaluateAst).toHaveBeenCalledTimes(1);
     option(f.fields.get('input')!, FieldType.Number).set('format', NumberFormat.USD);
     expect(f.evaluate().rawNumeric).toBe(1234.5);
     expect(f.evaluate().rawNumeric).toBe(1234.5);
@@ -209,10 +307,10 @@ describe('saved formula result cache', () => {
     const f = fixture();
 
     expect(f.evaluate().text).toBe('6');
-    expect(f.evaluate({ format: { numberFormat: NumberFormat.USD } }).text).toBe('$6');
+    expect(f.evaluate({ format: { numberFormat: NumberFormat.USD } }).text).toBe('$6.00');
     option(f.options.field).set('format', NumberFormat.EUR);
-    expect(f.evaluate().text).toBe('€6');
-    expect(f.evaluate().text).toBe('€6');
+    expect(f.evaluate().text).toBe('€6.00');
+    expect(f.evaluate().text).toBe('€6.00');
     expect(evaluateAst).toHaveBeenCalledTimes(3);
     expect(f.evaluate({ format: { numberFormat: undefined } }).text).toBe('6');
     expect(evaluateAst).toHaveBeenCalledTimes(4);
@@ -238,7 +336,7 @@ describe('saved formula result cache', () => {
 
     if (first.value.type !== 'list') throw new Error('expected list');
     first.value.items.length = 0;
-    if (typeof first.resultType !== 'string') first.resultType.list = 'text';
+    if (isListType(first.resultType)) first.resultType.list = 'text';
     first.text = 'poisoned';
     const cached = f.evaluate();
 

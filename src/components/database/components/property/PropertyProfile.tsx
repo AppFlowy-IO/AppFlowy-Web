@@ -1,16 +1,16 @@
-import React, { useRef } from 'react';
-
 import { useFieldSelector } from '@/application/database-yjs';
 import { useUpdatePropertyIconDispatch, useUpdatePropertyNameDispatch } from '@/application/database-yjs/dispatch';
 import { YjsDatabaseKey } from '@/application/types';
+import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
+import { selectNameOnMount } from '@/components/database/components/property/focusMenuInput';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
 
-import CustomIconPopover from 'src/components/_shared/cutsom-icon/CustomIconPopover';
+import type { HTMLAttributes, ReactNode } from 'react';
 
 function PropertyProfile({
   fieldId,
@@ -21,7 +21,7 @@ function PropertyProfile({
   fieldId: string;
   onNext?: () => void;
   onEnter?: () => void;
-} & React.HTMLAttributes<HTMLDivElement>) {
+} & HTMLAttributes<HTMLDivElement>) {
   const { field } = useFieldSelector(fieldId);
   const name = field?.get(YjsDatabaseKey.name);
   const updateDispatch = useUpdatePropertyNameDispatch(fieldId);
@@ -70,13 +70,11 @@ export function PropertyProfileContent({
   ...props
 }: {
   name: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   onNameChange?: (name: string) => void;
   onNext?: () => void;
   onEnter?: () => void;
-} & React.HTMLAttributes<HTMLDivElement>) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
+} & HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...props}
@@ -90,16 +88,7 @@ export function PropertyProfileContent({
         data-testid={'property-name-input'}
         aria-label='Property name'
         readOnly={!onNameChange}
-        ref={(input: HTMLInputElement) => {
-          if (!input) return;
-          if (!inputRef.current) {
-            setTimeout(() => {
-              input.setSelectionRange(0, input.value.length);
-            }, 100);
-            inputRef.current = input;
-          }
-        }}
-        autoFocus={true}
+        ref={selectNameOnMount}
         value={name}
         className={'flex-1'}
         onInput={(e) => {
@@ -111,7 +100,7 @@ export function PropertyProfileContent({
           e.stopPropagation();
           if (createHotkey(HOT_KEY_NAME.DOWN)(e.nativeEvent)) {
             e.preventDefault();
-            inputRef.current?.blur();
+            e.currentTarget.blur();
             onNext?.();
             return;
           }

@@ -1,0 +1,26 @@
+# AppFlowy
+
+> This site ({{origin}}) runs AppFlowy, an AI workspace where teams keep their projects, wikis and databases.
+
+The workspace is private: its web app at {{origin}}/app needs a sign-in. Pages that members publish are public at `{{origin}}/<namespace>/<page-name>`, and there is no public list of them.
+
+- Documentation for AppFlowy is on https://docs.appflowy.io, which publishes its own index at https://docs.appflowy.io/llms.txt with a Markdown version of each page.
+- AppFlowy also runs as desktop apps (macOS, Windows, Linux) and mobile apps (iOS, Android).
+
+## This site
+
+- [Web app]({{origin}}/app): The workspace, after sign-in
+- [Sign in]({{origin}}/login)
+
+## Documentation
+
+- [Documentation index](https://docs.appflowy.io/llms.txt): Every documentation page, as Markdown links
+- [Start here](https://docs.appflowy.io/docs/appflowy/readme.md)
+- [Install AppFlowy](https://docs.appflowy.io/docs/appflowy/install-appflowy.md)
+- [AppFlowy Cloud](https://docs.appflowy.io/docs/documentation/appflowy-cloud.md): The server behind sync, collaboration and self-hosting
+
+## About AppFlowy
+
+- [AppFlowy](https://appflowy.com/): The product this site runs
+- [Download](https://appflowy.com/download): Apps for Mac, Windows, Linux, iOS and Android
+- [Source code](https://github.com/AppFlowy-IO/AppFlowy)

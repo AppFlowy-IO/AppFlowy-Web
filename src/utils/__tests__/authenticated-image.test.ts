@@ -1,7 +1,7 @@
 import { getTokenParsed } from '@/application/session/token';
 import { getConfigValue } from '@/utils/runtime-config';
 
-import { getImageUrl } from '../authenticated-image';
+import { fetchAuthenticatedImage, getImageUrl } from '../authenticated-image';
 
 jest.mock('@/application/session/token', () => ({ getTokenParsed: jest.fn() }));
 jest.mock('@/utils/runtime-config', () => ({ getConfigValue: jest.fn() }));
@@ -30,6 +30,31 @@ describe('authenticated image access policy', () => {
     global.fetch = originalFetch;
     jest.restoreAllMocks();
   });
+
+  it('uses the configured API origin exactly once for a prefixed, root-relative file route', async () => {
+    mockGetConfigValue.mockReturnValue('https://files.example/cloud');
+    mockGetTokenParsed.mockReturnValue({ access_token: 'fixture-token' } as never);
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403 });
+
+    const resource = '/cloud/api/file_storage/workspace/file?id=42';
+
+    await expect(getImageUrl(resource)).resolves.toBe(`https://files.example${resource}`);
+    expect(global.fetch).toHaveBeenCalledWith(`https://files.example${resource}`, {
+      headers: { Authorization: 'Bearer fixture-token', 'x-platform': 'web-app' },
+    });
+  });
+
+  it.each(['photo/../api/file_storage/example', 'https://other.example/api/file_storage/example'])(
+    'rejects non-API input at the credentialed transport: %s',
+    async (resource) => {
+      mockGetTokenParsed.mockReturnValue({ access_token: 'fixture-token' } as never);
+      global.fetch = jest.fn();
+
+      await expect(fetchAuthenticatedImage(resource)).resolves.toBeNull();
+      await expect(getImageUrl(resource)).resolves.toBe(resource);
+      expect(global.fetch).not.toHaveBeenCalled();
+    }
+  );
 
   it('leaves a regular published image available to an anonymous browser', async () => {
     const fetchMock = jest.fn();

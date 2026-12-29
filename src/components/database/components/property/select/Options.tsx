@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import { useImperativeHandle, useState, type Ref } from 'react';
 
 import { SelectOption } from '@/application/database-yjs';
 import Option from '@/components/database/components/property/select/Option';
@@ -7,13 +7,14 @@ import {
   useOptionDragContextValue,
 } from '@/components/database/components/property/select/useOptionDragContext';
 
-function Options ({
+function Options({
   fieldId,
   selectedOptionIds,
   onSelectOption,
   hoveredId,
   onHover,
   options,
+  revealRef,
 }: {
   fieldId: string;
   selectedOptionIds?: string[];
@@ -21,42 +22,38 @@ function Options ({
   hoveredId?: string;
   onHover?: (id: string) => void;
   options: SelectOption[];
+  revealRef?: Ref<(index: number) => void>;
 }) {
-  const [container, setContainer] = React.useState<HTMLDivElement | null>(null);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
 
   const contextValue = useOptionDragContextValue(fieldId, options, container);
 
-  const isScrollingRef = useRef(false);
-  const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // Use layout coordinates so an opening scale animation cannot skew the
+  // measured row. Only the option list should move, never the page behind it.
+  useImperativeHandle(
+    revealRef,
+    () => (index) => {
+      const row = container?.children[index];
 
-  const handleHovered = useCallback((id: string) => {
-    const isScrolling = isScrollingRef.current;
+      if (!container || !(row instanceof HTMLElement)) return;
 
-    if (isScrolling) return;
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
 
-    if (onHover) {
-      onHover(id);
-    }
-  }, [onHover]);
-
-  const handleScroll = useCallback(() => {
-    if (scrollTimeoutRef.current) {
-      clearTimeout(scrollTimeoutRef.current);
-    }
-
-    isScrollingRef.current = true;
-
-    scrollTimeoutRef.current = setTimeout(() => {
-      isScrollingRef.current = false;
-    }, 100);
-  }, []);
+      if (top < container.scrollTop) {
+        container.scrollTop = top;
+      } else if (bottom > container.scrollTop + container.clientHeight) {
+        container.scrollTop = bottom - container.clientHeight;
+      }
+    },
+    [container]
+  );
 
   return (
     <OptionDragContext.Provider value={contextValue}>
       <div
         ref={setContainer}
-        onScroll={handleScroll}
-        className={'pt-1 w-full overflow-hidden max-h-[260px] appflowy-scroller overflow-y-auto'}
+        className={'appflowy-scroller relative max-h-[260px] min-h-0 w-full overflow-hidden overflow-y-auto pt-1'}
       >
         {options.map((option) => (
           <Option
@@ -66,7 +63,7 @@ function Options ({
             isSelected={selectedOptionIds?.includes(option.id)}
             onSelect={onSelectOption}
             isHovered={hoveredId === option.id}
-            onHover={handleHovered}
+            onHover={onHover}
           />
         ))}
       </div>

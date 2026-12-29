@@ -2,17 +2,18 @@ import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { AuthService } from '@/application/services/domains';
 import { buildLoginUrl } from '@/application/session/sign_in';
 import { LOGIN_ACTION } from '@/components/login/const';
+import { LoginStep } from '@/components/login/LoginStep';
+import { getPasswordErrors } from '@/components/login/password-validation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import { getPasswordErrors } from '@/components/login/password-validation';
+import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
 export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
@@ -111,7 +112,7 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
       toast.success(t('signUp.signUpSuccess'));
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-      if (error.message === 'confirmation_email_sent') {
+      if (error.message === 'confirmation_email_sent' || error.errorCode === 'email_exists' || error.errorCode === 'user_already_exists') {
         // Email confirmation is required — redirect to check email page
         window.location.href = buildLoginUrl({
           action: LOGIN_ACTION.CHECK_EMAIL,
@@ -120,12 +121,11 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
           type: 'signup',
         });
         return;
-      } else if (error.code === 422) {
-        setEmailError(t('signUp.emailAlreadyRegistered'));
+
       } else if (error.code === 429) {
         toast.error(t('tooManyRequests'));
       } else {
-        setError(error.message || t('signUp.signUpFailed'));
+        setError(getErrorMessage(error, t('signUp.signUpFailed')));
       }
     } finally {
       submittingRef.current = false;
@@ -144,27 +144,18 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
   };
 
   const hasPasswordErrors = passwordErrors.length > 0;
-  const hasConfirmError = error?.includes('match');
+  const hasConfirmError = Boolean(error) && password !== confirmPassword;
   const hasEmailError = !!emailError;
   const isFormValid =
     email && password && confirmPassword && !hasPasswordErrors && !hasEmailError && password === confirmPassword;
 
   return (
-    <div className={'flex w-[320px] flex-col items-center justify-center gap-5 text-text-primary'}>
-      <div
-        onClick={() => {
-          window.location.href = '/';
-        }}
-        className={'flex cursor-pointer'}
-      >
-        <Logo className={'h-10 w-10'} />
-      </div>
-      <div className={'text-xl font-semibold text-text-primary'}>{t('signUp.title')}</div>
-
+    <LoginStep title={t('signUp.title')}>
       <div className={'flex w-full flex-col gap-3'}>
         <div className={'flex flex-col gap-1'}>
-          <Label>{t('signUp.emailHint')}</Label>
+          <Label htmlFor='signup-email'>{t('signUp.emailHint')}</Label>
           <Input
+            id='signup-email'
             autoFocus
             size={'md'}
             className={'w-full'}
@@ -180,8 +171,9 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
         </div>
 
         <div className={'flex flex-col gap-1'}>
-          <Label>{t('signUp.passwordHint')}</Label>
+          <Label htmlFor='signup-password'>{t('signUp.passwordHint')}</Label>
           <PasswordInput
+            id='signup-password'
             size={'md'}
             className={'w-full'}
             onChange={(e) => handlePasswordChange(e.target.value)}
@@ -207,8 +199,9 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
         </div>
 
         <div className={'flex flex-col gap-1'}>
-          <Label>{t('signUp.repeatPasswordHint')}</Label>
+          <Label htmlFor='signup-confirm-password'>{t('signUp.repeatPasswordHint')}</Label>
           <PasswordInput
+            id='signup-confirm-password'
             size={'md'}
             className={'w-full'}
             onChange={(e) => {
@@ -252,24 +245,24 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
       </Button>
 
       <div className={'flex flex-col items-center gap-2 text-sm text-text-secondary'}>
-        <div className={'flex items-center gap-1'}>
+        <div className='flex flex-wrap items-center justify-center gap-x-1 text-center'>
           <span>{t('signUp.alreadyHaveAnAccount')}</span>
           <Button
             variant={'link'}
             onClick={goBackToLogin}
-            className={'px-0 text-text-secondary underline'}
+            className='p-0 font-medium'
             data-testid='signup-back-to-login-button'
             disabled={loading}
           >
             {t('signIn.loginButtonText')}
           </Button>
         </div>
-        <div className={'flex items-center gap-1'}>
+        <div className='flex flex-wrap items-center justify-center gap-x-1 text-center'>
           <span>{t('signUp.preferMagicLink')}</span>
           <Button
             variant={'link'}
             onClick={goBackToLogin}
-            className={'px-0 text-text-secondary underline'}
+            className='p-0 font-medium'
             data-testid='signup-go-back-button'
             disabled={loading}
           >
@@ -277,7 +270,7 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
           </Button>
         </div>
       </div>
-    </div>
+    </LoginStep>
   );
 }
 

@@ -20,6 +20,8 @@ import {
   PageSelectors,
   ViewActionSelectors,
 } from '../../support/selectors';
+import { setDesktopReminderHistory } from '../../support/auth-utils';
+import { openCopiedPage } from '../../support/duplicate-test-helpers';
 import { expandSpaceByName } from '../../support/page-utils';
 import { testLog } from '../../support/test-helpers';
 
@@ -132,6 +134,7 @@ test.describe('Cloud Database Duplication', () => {
     testLog.info('[STEP 9] Waiting for data sync');
     await expect(PageSelectors.names(page).first()).toBeAttached({ timeout: 60000 });
     await page.waitForTimeout(5000);
+    await setDesktopReminderHistory(page, 'upgraded');
 
     // And: any existing duplicate databases are cleaned up
     testLog.info('[STEP 10] Cleaning up existing duplicate databases');
@@ -191,7 +194,9 @@ test.describe('Cloud Database Duplication', () => {
 
     // And: the duplicate has the same row count as the original
     testLog.info('[STEP 16] Opening the duplicated database');
-    await PageSelectors.nameContaining(page, duplicatePrefix).first().click({ force: true });
+    // The copy is appended to a long sidebar where a forced click can land on
+    // the footer; this helper falls back to the copy's own route.
+    await openCopiedPage(page, _testDatabaseName);
     await page.waitForTimeout(3000);
 
     testLog.info('[STEP 17] Waiting for duplicated database grid to load');

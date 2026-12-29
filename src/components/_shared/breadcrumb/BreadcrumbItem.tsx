@@ -1,13 +1,17 @@
 import { Tooltip } from '@mui/material';
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
+import { usePublishContext } from '@/application/publish';
 import { UIVariant, View } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import PublishIcon from '@/components/_shared/view-icon/PublishIcon';
 import SpaceIcon from '@/components/_shared/view-icon/SpaceIcon';
+import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
+
+import { useBreadcrumbTitle } from './useBreadcrumbTitle';
 
 function BreadcrumbItem({
   crumb,
@@ -20,7 +24,8 @@ function BreadcrumbItem({
   toView?: (viewId: string) => Promise<void>;
   variant?: UIVariant;
 }) {
-  const { view_id, name, extra, is_published } = crumb;
+  const { view_id, extra, is_published } = crumb;
+  const name = useBreadcrumbTitle(crumb, variant);
 
   const { t } = useTranslation();
 
@@ -39,6 +44,9 @@ function BreadcrumbItem({
   }, [disableClick, extra?.is_space, is_published, variant]);
 
   const [search] = useSearchParams();
+  const publishedViewId = usePublishContext()?.viewMeta?.view_id;
+  const appViewId = useContext(AppNavigationContext)?.viewId;
+  const openViewId = variant === UIVariant.Publish ? publishedViewId : appViewId;
 
   return (
     <div
@@ -46,7 +54,8 @@ function BreadcrumbItem({
       className={className}
       onClick={async () => {
         if (disableClick || extra?.is_space || (!is_published && variant === 'publish')) return;
-        const subviewId = search.get('v');
+        // Keep the tab when returning from a row to its database. Ancestors have their own routes.
+        const subviewId = view_id === openViewId ? search.get('v') : null;
 
         try {
           await toView?.(subviewId || view_id);

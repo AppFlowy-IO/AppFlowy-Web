@@ -190,8 +190,8 @@ function Fixture() {
             <main className='mx-auto max-w-5xl p-8'>
               <h1>Verification browser fixture</h1>
               <div className='flex'>
-                <FiltersButton expanded={expanded} toggleExpanded={() => setExpanded((value) => !value)} />
-                <SortsButton expanded={expanded} toggleExpanded={() => setExpanded((value) => !value)} />
+                <FiltersButton />
+                <SortsButton />
                 <PropertyMenu fieldId='verification'>
                   <button>Verification property</button>
                 </PropertyMenu>

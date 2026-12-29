@@ -8,8 +8,10 @@ const mockSharePanelProps = jest.fn();
 const mockPublishPanelProps = jest.fn();
 const mockUseViewActionPermissions = jest.fn();
 let mockCanShare = true;
+let mockCanShareFromDetails: boolean | undefined;
 let mockHasLoadedPermission = true;
 let mockIsLoadingPermission = false;
+let mockIsLoadingPeople = false;
 let mockOutlineViewAvailable = true;
 
 jest.mock('react-i18next', () => ({
@@ -39,12 +41,14 @@ jest.mock('@/components/app/share/useShareAccessDetails', () => ({
   useShareAccessDetails: () => ({
     people: [],
     groups: [],
-    isLoadingPeople: false,
+    isLoadingPeople: mockIsLoadingPeople,
     loadPeople: jest.fn(),
     removePersonFromAccessList: jest.fn(),
     updateGroupInAccessList: mockUpdateGroupInAccessList,
     currentUserAccessLevel: undefined,
     hasFullAccess: true,
+    canShare: mockCanShareFromDetails,
+    canManageGroupAccess: false,
     canManageFullAccess: false,
     generalAccessLevel: AccessLevel.ReadOnly,
     sectionType: undefined,
@@ -88,8 +92,10 @@ describe('ShareTabs publish availability', () => {
     mockPublishPanelProps.mockClear();
     mockUseViewActionPermissions.mockClear();
     mockCanShare = true;
+    mockCanShareFromDetails = undefined;
     mockHasLoadedPermission = true;
     mockIsLoadingPermission = false;
+    mockIsLoadingPeople = false;
     mockOutlineViewAvailable = true;
   });
 
@@ -111,6 +117,24 @@ describe('ShareTabs publish availability', () => {
       true,
       'database-view'
     );
+  });
+
+  it('passes the row URL and omits actions that would publish or export the containing database', () => {
+    const shareUrl = 'https://app.test/app/workspace/database?v=board&r=row';
+
+    render(
+      <ShareTabs
+        opened
+        viewId='database-container'
+        hidePublish
+        hideExport
+        shareUrl={shareUrl}
+        onClose={() => undefined}
+      />
+    );
+    expect(screen.queryByTestId('publish-tab')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'shareAction.exportAsTab' })).toBeNull();
+    expect(mockSharePanelProps).toHaveBeenCalledWith(expect.objectContaining({ shareUrl }));
   });
 
   it('keeps access on the container while publishing the active database child', () => {
@@ -163,6 +187,18 @@ describe('ShareTabs publish availability', () => {
     );
   });
 
+  it('disables sharing when access details withdraw can_share while view actions are still cached', () => {
+    mockCanShareFromDetails = false;
+    renderShareTabs(false);
+
+    expect(mockSharePanelProps).toHaveBeenCalledWith(
+      expect.objectContaining({ hasFullAccess: false, canManageFullAccess: false, canManageGroupAccess: false })
+    );
+
+    fireEvent.mouseDown(screen.getByTestId('publish-tab'), { button: 0, ctrlKey: false });
+    expect(mockPublishPanelProps).toHaveBeenCalledWith(expect.objectContaining({ canShare: true }));
+  });
+
   it('uses canonical can_share instead of the legacy access-level result', () => {
     mockCanShare = false;
 
@@ -192,6 +228,18 @@ describe('ShareTabs publish availability', () => {
         canShare: false,
         shareDetailsLoading: true,
       })
+    );
+  });
+
+  it('allows publishing with canonical permission while the people and group list is still loading', () => {
+    mockIsLoadingPeople = true;
+
+    renderShareTabs(false);
+    expect(mockSharePanelProps).toHaveBeenCalledWith(expect.objectContaining({ isLoadingPeople: true }));
+    fireEvent.mouseDown(screen.getByTestId('publish-tab'), { button: 0, ctrlKey: false });
+
+    expect(mockPublishPanelProps).toHaveBeenCalledWith(
+      expect.objectContaining({ canShare: true, shareDetailsLoading: false })
     );
   });
 });

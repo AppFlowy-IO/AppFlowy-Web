@@ -2,13 +2,11 @@ import { ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED } from '@/application/constants';
-import { createDatabaseFeedPageViaGrid } from '@/application/database-yjs/feed-layout';
-import { createDatabaseGalleryPageViaGrid } from '@/application/database-yjs/gallery-layout';
-import { createDatabaseListPageViaGrid } from '@/application/database-yjs/list-layout';
 import { View, ViewLayout } from '@/application/types';
+import { isDatabaseLayout } from '@/application/view-utils';
 import { ReactComponent as UploadIcon } from '@/assets/icons/upload.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { buildInitialAIChatSettings } from '@/components/ai-chat/chat-settings';
 import { isSpaceView } from '@/components/ai-chat/rag-scope';
@@ -17,118 +15,62 @@ import {
   useAppOperations,
   useCurrentWorkspaceId,
   useOpenPageModal,
-  useScheduleDeferredCleanup,
   useToView,
 } from '@/components/app/app.hooks';
+import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup } from '@/components/ui/dropdown-menu';
 import { getErrorMessage } from '@/utils/errors';
 
-function AddPageActions({ view, onImportClick, onClose }: {
+function AddPageActions({
+  view,
+  onImportClick,
+  onClose,
+}: {
   view: View;
   onImportClick?: (view: View) => void;
   onClose?: () => void;
 }) {
   const { t } = useTranslation();
-  const {
-    addPage,
-    bindViewSync,
-    createDatabaseView,
-    deletePage,
-    deleteTrash,
-    getSubscriptions,
-    loadView,
-    loadViewMeta,
-    updatePage,
-  } = useAppOperations();
+  const { addPage, getSubscriptions } = useAppOperations();
   const openPageModal = useOpenPageModal();
-  const scheduleDeferredCleanup = useScheduleDeferredCleanup();
   const toView = useToView();
   const aiEnabled = useAIEnabled();
+  const { available: canCreateDashboard } = useDashboardCreationGate();
   const currentWorkspaceId = useCurrentWorkspaceId();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const { getAction, checkCreation } = useDatabaseViewCreation({
     getSubscriptions,
     workspaceId: currentWorkspaceId,
   });
+  const checkCreationRef = useLatest(checkCreation);
   const lastChildViewId = view.children?.[view.children.length - 1]?.view_id;
   const handleAddPage = useCallback(
     async (layout: ViewLayout, name?: string) => {
       if (!addPage) return;
       if (layout === ViewLayout.AIChat && !aiEnabled) return;
-      if (!checkCreation(layout, onClose)) return;
+      if (!checkCreationRef.current(layout, onClose)) return;
+      if (isDatabaseLayout(layout)) {
+        const confirmation = confirmViewCreation();
+
+        if (!(await confirmation)) return;
+        // The reminder can outlive the menu and the connection that allowed the click.
+        if (typeof confirmation !== 'boolean' && !checkCreationRef.current(layout)) return;
+      }
+
       const loadingToastId = toast.loading(t('document.creating'));
 
       try {
         // Append after the last child so the new page appears at the bottom.
         // When prev_view_id is omitted the backend prepends (inserts at index 0).
-        const response =
-          layout === ViewLayout.List
-            ? await (() => {
-                if (!bindViewSync || !createDatabaseView || !deletePage || !deleteTrash || !scheduleDeferredCleanup) {
-                  throw new Error('List creation is not available right now');
-                }
-
-                return createDatabaseListPageViaGrid({
-                  parentViewId: view.view_id,
-                  name,
-                  prevViewId: lastChildViewId,
-                  standalone: true,
-                  addPage,
-                  createDatabaseView,
-                  deletePage,
-                  deleteTrash,
-                  loadViewMeta,
-                  loadView,
-                  bindViewSync,
-                  scheduleDeferredCleanup,
-                  updatePage,
-                });
-              })()
-            : layout === ViewLayout.Gallery
-            ? await (() => {
-                if (!bindViewSync || !createDatabaseView || !deletePage || !deleteTrash || !scheduleDeferredCleanup) {
-                  throw new Error('Gallery creation is not available right now');
-                }
-
-                return createDatabaseGalleryPageViaGrid({
-                  parentViewId: view.view_id,
-                  name,
-                  prevViewId: lastChildViewId,
-                  standalone: true,
-                  addPage,
-                  createDatabaseView,
-                  deletePage,
-                  deleteTrash,
-                  loadViewMeta,
-                  loadView,
-                  bindViewSync,
-                  scheduleDeferredCleanup,
-                  updatePage,
-                });
-              })()
-            : layout === ViewLayout.Feed
-            ? await (() => {
-                if (!bindViewSync || !createDatabaseView || !deletePage || !deleteTrash || !scheduleDeferredCleanup) {
-                  throw new Error('Feed creation is not available right now');
-                }
-
-                return createDatabaseFeedPageViaGrid({
-                  parentViewId: view.view_id,
-                  name,
-                  prevViewId: lastChildViewId,
-                  standalone: true,
-                  addPage,
-                  createDatabaseView,
-                  deletePage,
-                  deleteTrash,
-                  loadViewMeta,
-                  loadView,
-                  bindViewSync,
-                  scheduleDeferredCleanup,
-                  updatePage,
-                });
-              })()
-            : await addPage(view.view_id, { layout, name, prev_view_id: lastChildViewId });
+        const response = await addPage(view.view_id, {
+          layout,
+          name,
+          prev_view_id: lastChildViewId,
+          // A sidebar child is a full page even when the parent is a document.
+          ...(layout === ViewLayout.Dashboard ? { is_embedded: false } : {}),
+        });
 
         if (layout === ViewLayout.AIChat && currentWorkspaceId) {
           try {
@@ -147,7 +89,7 @@ function AddPageActions({ view, onImportClick, onClose }: {
             const initialSettings = buildInitialAIChatSettings({ parent: scopedParent });
 
             if (Object.keys(initialSettings).length > 0) {
-              await request.updateChatSettings(initialSettings);
+              await request.initializeChatSettings(initialSettings);
             }
           } catch {
             toast.error(
@@ -170,26 +112,7 @@ function AddPageActions({ view, onImportClick, onClose }: {
         toast.error(getErrorMessage(e, 'Failed to create page'));
       }
     },
-    [
-      addPage,
-      aiEnabled,
-      bindViewSync,
-      createDatabaseView,
-      currentWorkspaceId,
-      deletePage,
-      deleteTrash,
-      lastChildViewId,
-      loadView,
-      loadViewMeta,
-      openPageModal,
-      scheduleDeferredCleanup,
-      t,
-      checkCreation,
-      onClose,
-      toView,
-      updatePage,
-      view,
-    ]
+    [addPage, confirmViewCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreationRef, onClose, toView, view]
   );
 
   const actions: {
@@ -230,16 +153,23 @@ function AddPageActions({ view, onImportClick, onClose }: {
           void handleAddPage(ViewLayout.Calendar, t('document.plugins.database.newDatabase'));
         },
       },
-      ...(EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED
+      {
+        label: t('timeline.menuName', { defaultValue: 'Timeline' }),
+        icon: <ViewIcon layout={ViewLayout.Timeline} size={'medium'} />,
+        testId: 'add-timeline-page-button',
+        layout: ViewLayout.Timeline,
+        onSelect: () => {
+          void handleAddPage(ViewLayout.Timeline, t('document.plugins.database.newDatabase'));
+        },
+      },
+      ...(canCreateDashboard
         ? [
             {
-              label: t('timeline.menuName', { defaultValue: 'Timeline' }),
-              icon: <ViewIcon layout={ViewLayout.Timeline} size={'medium'} />,
-              testId: 'add-timeline-page-button',
-              layout: ViewLayout.Timeline,
-              onSelect: () => {
-                void handleAddPage(ViewLayout.Timeline, t('document.plugins.database.newDatabase'));
-              },
+              label: t('dashboard.menuName', { defaultValue: 'Dashboard' }),
+              icon: <ViewIcon layout={ViewLayout.Dashboard} size={'medium'} />,
+              testId: 'add-dashboard-page-button',
+              layout: ViewLayout.Dashboard,
+              onSelect: () => handleAddPage(ViewLayout.Dashboard, t('document.plugins.database.newDatabase')),
             },
           ]
         : []),
@@ -264,17 +194,13 @@ function AddPageActions({ view, onImportClick, onClose }: {
           void handleAddPage(ViewLayout.Chart, t('document.plugins.database.newDatabase'));
         },
       },
-      ...(EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED
-        ? [
-            {
-              label: t('form.menuName'),
-              icon: <ViewIcon layout={ViewLayout.Form} size={'small'} />,
-              testId: 'add-form-button',
-              layout: ViewLayout.Form,
-              onSelect: () => handleAddPage(ViewLayout.Form, t('document.plugins.database.newDatabase')),
-            },
-          ]
-        : []),
+      {
+        label: t('form.menuName'),
+        icon: <ViewIcon layout={ViewLayout.Form} size={'small'} />,
+        testId: 'add-form-button',
+        layout: ViewLayout.Form,
+        onSelect: () => handleAddPage(ViewLayout.Form, t('document.plugins.database.newDatabase')),
+      },
       {
         label: t('list.menuName'),
         icon: <ViewIcon layout={ViewLayout.List} size={'small'} />,
@@ -308,7 +234,7 @@ function AddPageActions({ view, onImportClick, onClose }: {
         },
       },
     ],
-    [aiEnabled, handleAddPage, t, onImportClick, view]
+    [aiEnabled, canCreateDashboard, handleAddPage, t, onImportClick, view]
   );
 
   return (

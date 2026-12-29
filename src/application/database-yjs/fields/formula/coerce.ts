@@ -1,7 +1,8 @@
 import dayjs from 'dayjs';
 
 import { FormulaError, SourcePosition } from './errors';
-import { FormulaDate, FormulaValue } from './values';
+import { joinText, textWork } from './styled-text';
+import { FormulaDate, FormulaTextValue, FormulaValue, text } from './values';
 
 /**
  * Runtime coercions. The type checker rejects mismatched types before
@@ -17,6 +18,7 @@ export function asNumber(value: FormulaValue, position?: SourcePosition): number
       return 0;
     case 'boolean':
       return value.value ? 1 : 0;
+    case 'page':
     case 'text': {
       const parsed = Number(value.value.trim());
 
@@ -36,6 +38,7 @@ export function asNumber(value: FormulaValue, position?: SourcePosition): number
 
 export function asText(value: FormulaValue): string {
   switch (value.type) {
+    case 'page':
     case 'text':
       return value.value;
     case 'number':
@@ -52,17 +55,16 @@ export function asText(value: FormulaValue): string {
 }
 
 /** Charge string growth before joining nested lists or copying existing text. */
-export function asTextWithBudget(value: FormulaValue, consumeWork: (amount: number) => void): string {
+export function asTextValueWithBudget(value: FormulaValue, consumeWork: (amount: number) => void): FormulaTextValue {
   if (value.type === 'list') {
-    const parts = value.items.map((item) => asTextWithBudget(item, consumeWork));
+    const parts = value.items.map((item) => asTextValueWithBudget(item, consumeWork));
 
-    consumeWork(parts.reduce((length, part) => length + part.length, Math.max(0, parts.length - 1) * 2));
-    return parts.join(', ');
+    return joinText(parts, text(', '), consumeWork);
   }
 
-  const result = asText(value);
+  const result = value.type === 'text' ? value : text(asText(value));
 
-  consumeWork(result.length);
+  consumeWork(textWork(result));
   return result;
 }
 
@@ -74,6 +76,7 @@ export function asBoolean(value: FormulaValue): boolean {
       return false;
     case 'number':
       return value.value !== 0;
+    case 'page':
     case 'text':
       return value.value !== '';
     case 'list':
@@ -91,6 +94,7 @@ export function asDate(value: FormulaValue, position?: SourcePosition): FormulaD
       return null;
     case 'number':
       return { start: value.value, includeTime: true };
+    case 'page':
     case 'text': {
       const parsed = dayjs(value.value);
 

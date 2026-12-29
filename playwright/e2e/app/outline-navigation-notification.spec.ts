@@ -279,12 +279,17 @@ test.describe('Outline navigation from notification', () => {
     });
     await expect(PageSelectors.nameContaining(page, 'Mention target')).toHaveCount(0);
 
-    await page
-      .getByRole('button', {
-        name: /notifications|settings\.notifications\.titles\.notifications/i,
-      })
-      .click();
+    const bell = page.getByRole('button', {
+      name: /notifications|settings\.notifications\.titles\.notifications/i,
+    });
+
+    await page.mouse.move(600, 400);
+    await expect(bell).toBeVisible();
+    const left = await bell.evaluate((element) => element.getBoundingClientRect().left);
+
+    await bell.click();
     await expect(page.getByText('Mentioned You')).toBeVisible({ timeout: 30000 });
+    expect(await bell.evaluate((element) => element.getBoundingClientRect().left)).toBe(left);
 
     const navigationRequest = page.waitForRequest((request) => {
       const url = new URL(request.url());

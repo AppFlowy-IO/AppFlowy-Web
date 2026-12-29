@@ -1,28 +1,40 @@
-import { BasePoint, Editor, Element, Range, Text, Transforms } from 'slate';
+import { BasePoint, Editor, Path, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
+import { ERROR_CODE } from '@/application/constants';
 import { YjsEditor } from '@/application/slate-yjs';
-import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
 import {
+  beforePasted,
   getBlockEntry,
   getSharedRoot,
   getParentSimpleTableCellBlockId,
   isInsideSimpleTableCell,
+  pastesIntoCode,
 } from '@/application/slate-yjs/utils/editor';
-import { assertDocExists, getBlock, getChildrenArray, getText } from '@/application/slate-yjs/utils/yjs';
+import { pasteTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
+import { mergedTextRanges, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { assertDocExists, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, MentionType, YjsEditorKey } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
+import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
+import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
+import { tableTextRuns } from '@/components/editor/clipboard/table-fragment';
+import { visibleTableCells } from '@/components/editor/components/blocks/simple-table/SimpleTable.merge';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 import type { PasteAsMenuPayload } from '@/components/editor/components/panels/paste-as-panel/constants';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
 import { parseHTML } from '@/components/editor/parsers/html-parser';
 import { parseMarkdown } from '@/components/editor/parsers/markdown-parser';
+import { parsedBlockToSlateElement, parsedBlockToTextNodes } from '@/components/editor/parsers/parsed-block-to-slate';
 import { parsePlainTextFragments } from '@/components/editor/parsers/paste-fragment-detectors';
 import { parseTSVTable } from '@/components/editor/parsers/table-parser';
 import { ParsedBlock } from '@/components/editor/parsers/types';
 import { insertBlocksAtCaret } from '@/components/editor/utils/insert-blocks-at-caret';
 import { detectMarkdown, detectTSV } from '@/components/editor/utils/markdown-detector';
+import { getErrorMessage } from '@/utils/errors';
+import { getServerInfoSnapshot } from '@/utils/server-info';
 import { isSingleURLText, parseAppFlowyPageLink, processUrl, workspaceIdFromAppPathname } from '@/utils/url';
 
 /**
@@ -39,25 +51,16 @@ export const withPasted = (editor: ReactEditor) => {
    * Main paste handler - processes clipboard data
    */
   editor.insertTextData = (data: DataTransfer) => {
-    // Code blocks (and other soft-break types) accept only plain text.
-    // Insert directly so the content goes inside the block, not below it.
     const entry = getBlockEntry(editor as YjsEditor);
-
-    if (entry) {
-      const [node] = entry;
-
-      if (SOFT_BREAK_TYPES.includes(node.type as BlockType)) {
-        const text = data.getData('text/plain');
-
-        if (text) {
-          editor.insertText(text);
-          return true;
-        }
-      }
-    }
-
     const html = data.getData('text/html');
     const text = data.getData('text/plain');
+
+    // Code blocks (and other soft-break types) accept only plain text.
+    // Insert directly so the content goes inside the block, not below it.
+    if (text && pastesIntoCode(editor as YjsEditor)) {
+      editor.insertText(text);
+      return true;
+    }
 
     // Priority 0: If pasting tabular content (TSV/multi-cell) inside a table cell,
     // fill adjacent cells instead of inserting as blocks
@@ -67,20 +70,37 @@ export const withPasted = (editor: ReactEditor) => {
       if (blockId && isInsideSimpleTableCell(editor as YjsEditor, blockId)) {
         const plainText = text?.trim();
 
-        // Check for tab-separated content (copied table cells / spreadsheet data)
-        if (plainText && plainText.includes('\t')) {
-          return handlePasteIntoTableCells(editor as YjsEditor, blockId, plainText);
+        const fragment = extractAppFlowyClipboardFragment(data)?.fragment;
+        const richRows = fragment && tableTextRuns(stripInlineCommentIds(fragment));
+        const rows: (string | Text[])[][] | null = richRows ?? (/<(table|tr)\b/i.test(html) ? extractTableCells(html) : []);
+
+        if (!rows) return true;
+        if (!rows.length && text.includes('\t')) {
+          // Ignore only a spreadsheet's final record separator. Blank rows, edge
+          // cells and whitespace inside a value all have positional meaning.
+          for (const line of text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')) rows.push(line.split('\t'));
         }
 
-        // Check for HTML table content — extract cell texts and fill adjacent cells
-        if (html && (html.includes('<table') || html.includes('<tr'))) {
-          const cellTexts = extractCellTextsFromHTML(html);
+        if (rows.length) {
+          const range = tableRange(editor);
+          const anchor = range?.[0][0];
+          const cellId = anchor?.node.blockId ?? getParentSimpleTableCellBlockId(editor as YjsEditor, blockId);
 
-          if (cellTexts.length > 0) {
-            const tsvText = cellTexts.map((row) => row.join('\t')).join('\n');
+          if (!cellId) return false;
+          const handled = pasteTableCells(editor as YjsEditor, cellId, rows, !!anchor);
 
-            return handlePasteIntoTableCells(editor as YjsEditor, blockId, tsvText);
+          if (handled === 'too-large') {
+            notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+            return true;
           }
+
+          if (handled && range) {
+            const first = visibleTableCells(editor, range)[0];
+
+            if (first) Transforms.select(editor, Editor.end(editor, first.path));
+          }
+
+          return handled;
         }
 
         if (plainText && isSingleURLText(plainText)) {
@@ -107,166 +127,27 @@ export const withPasted = (editor: ReactEditor) => {
   return editor;
 };
 
-/**
- * Extracts cell text values from an HTML table fragment.
- * Returns a 2D array of strings (rows × columns).
- */
-function extractCellTextsFromHTML(html: string): string[][] {
-  try {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
-    const rows = doc.querySelectorAll('tr');
+// A rejected grid must consume the paste, including any lossy TSV fallback.
+function parseClipboardHTML(html: string, preserveBlockStructure = false) {
+  let rejected = false;
+  const blocks = parseHTML(html, { preserveBlockStructure, onTableLimit: () => { rejected = true; } });
 
-    if (rows.length === 0) return [];
-
-    const result: string[][] = [];
-
-    rows.forEach((row) => {
-      const cells = row.querySelectorAll('td, th');
-      const rowTexts: string[] = [];
-
-      cells.forEach((cell) => {
-        rowTexts.push(cell.textContent?.trim() ?? '');
-      });
-
-      if (rowTexts.length > 0) {
-        result.push(rowTexts);
-      }
-    });
-
-    return result;
-  } catch {
-    return [];
-  }
+  if (!rejected) return blocks;
+  notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+  return null;
 }
 
-/**
- * Handles pasting tab-separated content into table cells.
- * Distributes each tab-separated value into adjacent cells of the same row.
- */
-function handlePasteIntoTableCells(editor: YjsEditor, blockId: string, text: string): boolean {
-  try {
-    const sharedRoot = getSharedRoot(editor);
+// Use the same sanitized HTML and inline marks as a paste outside a table.
+// Keep empty cells in place so later values land in their original columns.
+function extractTableCells(html: string): Text[][][] | null {
+  const blocks = parseClipboardHTML(html, true);
 
-    // Find which cell we're in
-    const cellBlockId = getParentSimpleTableCellBlockId(editor, blockId);
-
-    if (!cellBlockId) return false;
-
-    const cellBlock = getBlock(cellBlockId, sharedRoot);
-
-    if (!cellBlock) return false;
-
-    // Find the row
-    const rowId = cellBlock.get(YjsEditorKey.block_parent);
-    const rowBlock = getBlock(rowId, sharedRoot);
-
-    if (!rowBlock) return false;
-
-    const rowChildren = getChildrenArray(rowBlock.get(YjsEditorKey.block_children), sharedRoot);
-
-    if (!rowChildren) return false;
-
-    // Find current cell's index in the row
-    const cellIds = rowChildren.toArray();
-    const cellIndex = cellIds.indexOf(cellBlockId);
-
-    if (cellIndex === -1) return false;
-
-    // Parse TSV: split by tabs for columns, newlines for rows
-    const rows = text.split('\n').filter((line) => line.length > 0);
-
-    if (rows.length === 0) return false;
-
-    // For each row of pasted data
-    const doc = assertDocExists(sharedRoot);
-
-    doc.transact(() => {
-      for (let rowOffset = 0; rowOffset < rows.length; rowOffset++) {
-        const values = rows[rowOffset].split('\t');
-
-        // Find the target row (current row + offset)
-        const tableId = rowBlock.get(YjsEditorKey.block_parent);
-        const tableBlock = getBlock(tableId, sharedRoot);
-
-        if (!tableBlock) continue;
-
-        const tableChildren = getChildrenArray(tableBlock.get(YjsEditorKey.block_children), sharedRoot);
-
-        if (!tableChildren) continue;
-
-        const rowIds = tableChildren.toArray();
-        const currentRowIndex = rowIds.indexOf(rowId);
-        const targetRowIndex = currentRowIndex + rowOffset;
-
-        if (targetRowIndex >= rowIds.length) continue;
-
-        const targetRowBlock = getBlock(rowIds[targetRowIndex], sharedRoot);
-
-        if (!targetRowBlock) continue;
-
-        const targetRowCells = getChildrenArray(targetRowBlock.get(YjsEditorKey.block_children), sharedRoot);
-
-        if (!targetRowCells) continue;
-
-        // Fill each value into the corresponding cell
-        for (let colOffset = 0; colOffset < values.length; colOffset++) {
-          const targetCellIndex = cellIndex + colOffset;
-
-          if (targetCellIndex >= targetRowCells.length) continue;
-
-          const targetCellId = targetRowCells.get(targetCellIndex);
-          const targetCell = getBlock(targetCellId, sharedRoot);
-
-          if (!targetCell) continue;
-
-          // Get the first paragraph in the cell
-          const cellChildren = getChildrenArray(targetCell.get(YjsEditorKey.block_children), sharedRoot);
-
-          if (!cellChildren || cellChildren.length === 0) continue;
-
-          const paragraphId = cellChildren.get(0);
-          const paragraph = getBlock(paragraphId, sharedRoot);
-
-          if (!paragraph) continue;
-
-          const textId = paragraph.get(YjsEditorKey.block_external_id);
-
-          if (!textId) continue;
-
-          const yText = getText(textId, sharedRoot);
-
-          if (!yText) continue;
-
-          // Only fill if it's the first cell (where cursor is) and first row — insert text there
-          // For other cells, clear and set the value
-          if (rowOffset === 0 && colOffset === 0) {
-            // First cell: insert at cursor position (handled by Slate default)
-            continue;
-          }
-
-          // Clear existing text and insert new value
-          if (yText.length > 0) {
-            yText.delete(0, yText.length);
-          }
-
-          yText.insert(0, values[colOffset].trim());
-        }
-      }
-    });
-
-    // For the first cell (cursor position), insert text normally via Slate
-    const firstRowValues = rows[0].split('\t');
-
-    if (firstRowValues.length > 0) {
-      editor.insertText(firstRowValues[0].trim());
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Error pasting into table cells:', error);
-    return false;
-  }
+  if (!blocks) return null;
+  return blocks
+    .filter((block) => block.type === BlockType.SimpleTableBlock)
+    .flatMap((table) => table.children.map((row) =>
+      row.children.map((cell) => cell.children.flatMap(parsedBlockToTextNodes))
+    ));
 }
 
 /**
@@ -275,7 +156,9 @@ function handlePasteIntoTableCells(editor: YjsEditor, blockId: string, text: str
 function handleHTMLPaste(editor: ReactEditor, html: string, fallbackText?: string): boolean {
   try {
     // Parse HTML to structured blocks
-    const blocks = parseHTML(html);
+    const blocks = parseClipboardHTML(html);
+
+    if (!blocks) return true;
 
     console.log('[AppFlowy] Parsed HTML blocks:', JSON.stringify(blocks, null, 2));
 
@@ -317,15 +200,17 @@ function handlePlainTextPaste(editor: ReactEditor, text: string): boolean {
       return handleMarkdownPaste(editor, text);
     }
 
-    // If not URL and not Markdown, insert as plain text
-    const point = editor.selection?.anchor as BasePoint;
+    if (!editor.selection) return false;
 
-    if (point) {
-      Transforms.insertNodes(editor, { text }, { at: point, select: true, voids: false });
-      return true;
+    const { anchor, focus } = editor.selection;
+
+    if (!Path.equals(Path.parent(anchor.path), Path.parent(focus.path))) {
+      beforePasted(editor);
+      if (!editor.selection) return false;
     }
 
-    return false;
+    Transforms.insertNodes(editor, { text }, { at: editor.selection, select: true, voids: false });
+    return true;
   }
 
   const fragmentBlocks = parsePlainTextFragments(text);
@@ -407,6 +292,7 @@ function handleURLPaste(editor: ReactEditor, url: string): boolean {
     currentWorkspaceId &&
     appFlowyPageLink.workspaceId.toLowerCase() === currentWorkspaceId.toLowerCase()
   ) {
+    if (mergedTextRanges(editor) || tableRange(editor)) Transforms.delete(editor);
     const point = editor.selection?.anchor as BasePoint;
 
     if (point) {
@@ -538,127 +424,51 @@ function insertLinkedURLTextAndShowPasteAsMenu(editor: ReactEditor, url: string)
   return true;
 }
 
-/**
- * Handles multi-line plain text (no Markdown)
- */
+// A paragraph creates a Y.Map. Its field names alone give a lower bound on
+// the bytes in the uncompressed Yjs update, without allocating all the blocks.
+const paragraphKeyBytes = [
+  YjsEditorKey.block_id,
+  YjsEditorKey.block_type,
+  YjsEditorKey.block_data,
+  YjsEditorKey.block_children,
+  YjsEditorKey.block_external_id,
+  YjsEditorKey.block_external_type,
+].join('').length;
+
+function exceedsParagraphPasteLimit(lines: string[]): boolean {
+  const info = getServerInfoSnapshot().info;
+
+  if (!info?.max_update_bytes) return false;
+
+  // The first paragraph can merge into the current block. All remaining
+  // paragraphs share one transaction, which can also use HTTP slow sync.
+  const limit = Math.max(info.max_update_bytes, info.max_slow_sync_update_bytes ?? 0);
+  const remaining = limit - (lines.length - 1) * paragraphKeyBytes;
+  const units = lines.reduce((total, line) => total + line.length, 0);
+
+  if (units > remaining) return true;
+  if (units * 3 <= remaining) return false;
+
+  return new TextEncoder().encode(lines.join('')).byteLength > remaining;
+}
+
 function handleMultiLinePlainText(editor: ReactEditor, lines: string[]): boolean {
-  const blocks = lines
-    .map((line) => line.replace(/\uFEFF/g, ''))
-    .filter((line) => line.trim().length > 0)
-    .map((line) => ({
-      type: BlockType.Paragraph,
-      data: {},
-      text: line,
-      formats: [],
-      children: [],
-    }));
+  const paragraphs = lines.map((line) => line.replace(/\uFEFF/g, '')).filter((line) => line.trim().length > 0);
+
+  if (exceedsParagraphPasteLimit(paragraphs)) {
+    notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+    return true;
+  }
+
+  const blocks = paragraphs.map((line) => ({
+    type: BlockType.Paragraph,
+    data: {},
+    text: line,
+    formats: [],
+    children: [],
+  }));
 
   return insertParsedBlocks(editor, blocks);
-}
-
-/**
- * Converts ParsedBlock to Slate Element with proper text wrapper
- */
-function parsedBlockToSlateElement(block: ParsedBlock): Element {
-  const { type, data, children } = block;
-
-  if (SIMPLE_TABLE_CONTAINER_BLOCK_TYPES.includes(type)) {
-    return {
-      type,
-      data,
-      children: children.map(parsedBlockToSlateElement),
-    } as Element;
-  }
-
-  // Convert text + formats to Slate text nodes
-  const textNodes = parsedBlockToTextNodes(block);
-
-  // Create children - text wrapper + any nested blocks
-  const slateChildren: (Element | Text)[] = [
-    { type: YjsEditorKey.text, children: textNodes } as Element,
-    ...children.map(parsedBlockToSlateElement),
-  ];
-
-  return {
-    type,
-    data,
-    children: slateChildren,
-  } as Element;
-}
-
-const SIMPLE_TABLE_CONTAINER_BLOCK_TYPES = [
-  BlockType.SimpleTableBlock,
-  BlockType.SimpleTableRowBlock,
-  BlockType.SimpleTableCellBlock,
-];
-
-/**
- * Converts ParsedBlock text to Slate text nodes with formats
- */
-function parsedBlockToTextNodes(block: ParsedBlock): Text[] {
-  const { text, formats } = block;
-
-  if (formats.length === 0) {
-    return [{ text }];
-  }
-
-  // Create segments based on format boundaries
-  const boundaries = new Set<number>([0, text.length]);
-
-  formats.forEach((format) => {
-    boundaries.add(format.start);
-    boundaries.add(format.end);
-  });
-
-  const positions = Array.from(boundaries).sort((a, b) => a - b);
-  const nodes: Text[] = [];
-
-  for (let i = 0; i < positions.length - 1; i++) {
-    const start = positions[i];
-    const end = positions[i + 1];
-    const segment = text.slice(start, end);
-
-    if (segment.length === 0) continue;
-
-    // Find all formats that apply to this segment
-    const activeFormats = formats.filter((format) => format.start <= start && format.end >= end);
-
-    // Build attributes object
-    const attributes: Record<string, unknown> = {};
-
-    activeFormats.forEach((format) => {
-      switch (format.type) {
-        case 'bold':
-          attributes.bold = true;
-          break;
-        case 'italic':
-          attributes.italic = true;
-          break;
-        case 'underline':
-          attributes.underline = true;
-          break;
-        case 'strikethrough':
-          attributes.strikethrough = true;
-          break;
-        case 'code':
-          attributes.code = true;
-          break;
-        case 'link':
-          attributes.href = format.data?.href;
-          break;
-        case 'color':
-          attributes.font_color = format.data?.color;
-          break;
-        case 'bgColor':
-          attributes.bg_color = format.data?.bgColor;
-          break;
-      }
-    });
-
-    nodes.push({ text: segment, ...attributes } as Text);
-  }
-
-  return nodes;
 }
 
 /**
@@ -701,6 +511,8 @@ function insertParsedBlocks(editor: ReactEditor, blocks: ParsedBlock[]): boolean
 
     if (insideTable) {
       const sharedRoot = getSharedRoot(editor as YjsEditor);
+      // The text can take the place of the selected block, but the cell stays.
+      const cellId = getParentSimpleTableCellBlockId(editor as YjsEditor, blockId);
 
       // Split blocks: text-like blocks go inside the cell, table blocks go after the parent table
       const cellBlocks = blocks.filter((b) => !TABLE_BLOCK_TYPES.includes(b.type));
@@ -716,7 +528,7 @@ function insertParsedBlocks(editor: ReactEditor, blocks: ParsedBlock[]): boolean
       // Insert table blocks after the parent SimpleTable
       if (tableBlocks.length > 0) {
         // Walk up to find the SimpleTableBlock ancestor
-        let currentId: string | undefined = blockId;
+        let currentId: string | undefined = cellId;
         let tableAncestorId: string | undefined;
 
         while (currentId) {

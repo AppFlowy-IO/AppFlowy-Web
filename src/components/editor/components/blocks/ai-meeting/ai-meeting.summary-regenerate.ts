@@ -1,4 +1,3 @@
-import type { AxiosInstance } from 'axios';
 import { Element, Text } from 'slate';
 
 import { YjsEditor } from '@/application/slate-yjs';
@@ -9,11 +8,14 @@ import { createInitialInstance, requestInterceptor } from '@/components/chat/lib
 import { parseMarkdown } from '@/components/editor/parsers/markdown-parser';
 import { ParsedBlock } from '@/components/editor/parsers/types';
 
+import { parseSummaryReferences } from './ai-meeting.references';
+
+import type { AxiosInstance } from 'axios';
+
 export interface SummaryTemplateOption {
   id: string;
   labelKey?: string;
   defaultLabel: string;
-  prompt: string;
   icon?: string;
 }
 
@@ -21,7 +23,6 @@ export interface SummaryDetailOption {
   id: string;
   labelKey?: string;
   defaultLabel: string;
-  prompt: string;
 }
 
 export interface SummaryLanguageOption {
@@ -39,29 +40,21 @@ export const SUMMARY_TEMPLATE_OPTIONS: SummaryTemplateOption[] = [
     id: 'auto',
     labelKey: 'document.aiMeeting.regenerate.template.auto',
     defaultLabel: 'Auto',
-    prompt:
-      'Create a structured meeting summary with key outcomes, rationale, and practical follow-ups. Prefer clear headings and bullet lists.',
   },
   {
     id: 'meeting_minutes',
     labelKey: 'document.aiMeeting.regenerate.template.meetingMinutes',
     defaultLabel: 'Meeting minutes',
-    prompt:
-      'Write formal meeting minutes. Focus on chronology, decisions, attendees mentioned in context, and action ownership.',
   },
   {
     id: 'action_focused',
     labelKey: 'document.aiMeeting.regenerate.template.actionFocused',
     defaultLabel: 'Action focused',
-    prompt:
-      'Prioritize actionable outcomes. Emphasize next steps, owners, deadlines, and risks that can block execution.',
   },
   {
     id: 'executive',
     labelKey: 'document.aiMeeting.regenerate.template.executive',
     defaultLabel: 'Executive',
-    prompt:
-      'Write an executive-level summary with concise business impact, major decisions, and strategic implications.',
   },
 ];
 
@@ -70,19 +63,16 @@ export const SUMMARY_DETAIL_OPTIONS: SummaryDetailOption[] = [
     id: 'concise',
     labelKey: 'document.aiMeeting.regenerate.detail.concise',
     defaultLabel: 'Concise',
-    prompt: 'Keep it short and high-signal. Minimize wording and avoid repetition.',
   },
   {
     id: 'balanced',
     labelKey: 'document.aiMeeting.regenerate.detail.balanced',
     defaultLabel: 'Balanced',
-    prompt: 'Keep a balanced level of detail suitable for cross-functional collaboration.',
   },
   {
     id: 'detailed',
     labelKey: 'document.aiMeeting.regenerate.detail.detailed',
     defaultLabel: 'Detailed',
-    prompt: 'Provide comprehensive detail, including context, tradeoffs, and nuanced decisions.',
   },
 ];
 
@@ -117,7 +107,8 @@ export interface SummaryRegenerateTemplateConfig {
   templateSections: SummaryTemplateSection[];
   templateOptions: SummaryTemplateOption[];
   detailOptions: SummaryDetailOption[];
-  fixedPrompt: string;
+  /** Whether the server supplied the options, rather than the built-in list shown offline. */
+  isRemote: boolean;
 }
 
 interface APIResponse<T> {
@@ -128,7 +119,6 @@ interface APIResponse<T> {
 
 interface RemoteSummaryTemplateItem {
   prompt_name?: string;
-  prompt?: string;
   icon?: string;
 }
 
@@ -143,7 +133,6 @@ type RemoteSummaryInstruction = Record<string, string>;
 interface RemoteSummaryTemplatePayload {
   sections?: Array<RemoteSummaryTemplateSectionV1 | RemoteSummaryTemplateSectionV2>;
   instructions?: RemoteSummaryInstruction[];
-  fixed_prompt?: string;
 }
 
 const FALLBACK_TEMPLATE_SECTION_TITLE = 'AI Template';
@@ -158,7 +147,7 @@ export const FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG: SummaryRegenerateTempl
   ],
   templateOptions: SUMMARY_TEMPLATE_OPTIONS,
   detailOptions: SUMMARY_DETAIL_OPTIONS,
-  fixedPrompt: '',
+  isRemote: false,
 };
 
 const TEMPLATE_CONFIG_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -172,11 +161,6 @@ export const clearSummaryRegenerateTemplateConfigCache = () => {
   remoteTemplateConfigCacheTime = 0;
   remoteTemplateConfigRequest = null;
 };
-
-const languageNameByCode = SUMMARY_LANGUAGE_OPTIONS.reduce<Record<string, string>>((acc, language) => {
-  acc[language.code.toLowerCase()] = language.defaultLabel;
-  return acc;
-}, {});
 
 const normalizeOptionId = (value: string) => value.trim().toLowerCase().replace(/\s+/g, '_');
 
@@ -219,14 +203,12 @@ const normalizeRemoteTemplateSections = (
       const options = templates
         .map((template) => {
           const defaultLabel = typeof template?.prompt_name === 'string' ? template.prompt_name.trim() : '';
-          const prompt = typeof template?.prompt === 'string' ? template.prompt.trim() : '';
 
-          if (!defaultLabel || !prompt) return null;
+          if (!defaultLabel) return null;
 
           return {
             id: normalizeOptionId(defaultLabel),
             defaultLabel,
-            prompt,
             icon: typeof template?.icon === 'string' ? template.icon : undefined,
           } as SummaryTemplateOption;
         })
@@ -251,18 +233,13 @@ const normalizeRemoteDetailOptions = (
   return instructions
     .map((instruction) => {
       if (!instruction || typeof instruction !== 'object') return null;
-      const [label, prompt] = Object.entries(instruction)[0] ?? [];
+      const defaultLabel = Object.keys(instruction)[0]?.trim();
 
-      if (typeof label !== 'string' || typeof prompt !== 'string') return null;
-      const defaultLabel = label.trim();
-      const promptText = prompt.trim();
-
-      if (!defaultLabel || !promptText) return null;
+      if (!defaultLabel) return null;
 
       return {
         id: normalizeOptionId(defaultLabel),
         defaultLabel,
-        prompt: promptText,
       } as SummaryDetailOption;
     })
     .filter((option): option is SummaryDetailOption => Boolean(option));
@@ -280,13 +257,12 @@ const normalizeRemoteTemplateConfig = (
   if (templateSections.length === 0 || detailOptions.length === 0) return null;
 
   const templateOptions = templateSections.flatMap((section) => section.options);
-  const fixedPrompt = typeof templatePayload.fixed_prompt === 'string' ? templatePayload.fixed_prompt.trim() : '';
 
   return {
     templateSections,
     templateOptions,
     detailOptions,
-    fixedPrompt,
+    isRemote: true,
   };
 };
 
@@ -301,7 +277,11 @@ export const fetchSummaryRegenerateTemplateConfig = async (
   remoteTemplateConfigRequest = (async () => {
     try {
       const axiosInstance = createTemplateRequestInstance(requestInstance);
-      const response = await axiosInstance.get<APIResponse<unknown> | unknown>('/api/meeting/summary_templates');
+      const response = await axiosInstance.get<APIResponse<unknown> | unknown>('/api/meeting/summary_templates', {
+        // The server writes the prompts; the menu needs only the option names.
+        params: { include_prompts: false },
+        timeout: 10_000,
+      });
       const responseData = response.data;
       const payload =
         responseData &&
@@ -370,89 +350,20 @@ export const getSummaryLanguageCode = (raw: unknown) => {
     (option) => option.code.toLowerCase() === normalized.toLowerCase()
   );
 
-  return matched?.code ?? DEFAULT_SUMMARY_LANGUAGE;
+  if (matched) return matched.code;
+  const base = normalized.toLowerCase().split('-')[0];
+
+  if (base === 'zh') return /^zh-(?:hant|tw|hk|mo)(?:-|$)/i.test(normalized) ? 'zh-TW' : 'zh-CN';
+  return SUMMARY_LANGUAGE_OPTIONS.find((option) => option.code === base)?.code ?? DEFAULT_SUMMARY_LANGUAGE;
 };
 
-export const buildSummaryRegeneratePrompt = ({
-  templateId,
-  detailId,
-  languageCode,
-  templateConfig,
-  speakerInfoMap,
-}: {
-  templateId: string;
-  detailId: string;
-  languageCode: string;
-  templateConfig?: SummaryRegenerateTemplateConfig | null;
-  speakerInfoMap?: Record<string, Record<string, unknown>> | null;
-}) => {
-  const activeTemplateConfig = templateConfig ?? FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG;
-  const templateOptions = activeTemplateConfig.templateOptions.length
-    ? activeTemplateConfig.templateOptions
-    : FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG.templateOptions;
-  const detailOptions = activeTemplateConfig.detailOptions.length
-    ? activeTemplateConfig.detailOptions
-    : FALLBACK_SUMMARY_REGENERATE_TEMPLATE_CONFIG.detailOptions;
-  const effectiveTemplateId = getSummaryTemplateId(templateId, templateOptions);
-  const effectiveDetailId = getSummaryDetailId(detailId, detailOptions);
-  const templatePrompt =
-    templateOptions.find((option) => option.id === effectiveTemplateId)?.prompt ||
-    templateOptions[0]?.prompt ||
-    '';
-  const detailPrompt =
-    detailOptions.find((option) => option.id === effectiveDetailId)?.prompt ||
-    detailOptions[0]?.prompt ||
-    '';
-  const normalizedLanguage = getSummaryLanguageCode(languageCode);
-  const languageLabel = languageNameByCode[normalizedLanguage.toLowerCase()] || 'English';
-  const hasFixedPrompt = Boolean(activeTemplateConfig.fixedPrompt.trim());
+export const meetingParticipants = (speakerInfoMap?: Record<string, Record<string, unknown>> | null) =>
+  Object.values(speakerInfoMap ?? {}).flatMap((participant) => {
+    const name = typeof participant?.name === 'string' ? participant.name.trim() : '';
+    const email = typeof participant?.email === 'string' ? participant.email.trim() : '';
 
-  if (hasFixedPrompt) {
-    const participants = Object.values(speakerInfoMap ?? {})
-      .map((participant) => {
-        const name = typeof participant?.name === 'string' ? participant.name.trim() : '';
-        const email = typeof participant?.email === 'string' ? participant.email.trim() : '';
-
-        if (!name || !email) return '';
-        return `- ${name} (email: ${email})`;
-      })
-      .filter((line) => line.length > 0);
-    const participantsSection =
-      participants.length > 0
-        ? ['Meeting Participants:', ...participants].join('\n')
-        : '';
-    const prompt = [
-      activeTemplateConfig.fixedPrompt,
-      '',
-      `Detail Instruction: ${detailPrompt}`,
-      '',
-      `Meeting Type Template Prompt: ${templatePrompt}`,
-      participantsSection ? `\n${participantsSection}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    return prompt.replace(/\$\{LANGUAGE_CODE\}/g, normalizedLanguage.toUpperCase());
-  }
-
-  return [
-    'You are generating a meeting summary in markdown format.',
-    `Output language: ${languageLabel} (${normalizedLanguage}).`,
-    `Template style requirement: ${templatePrompt}`,
-    `Detail requirement: ${detailPrompt}`,
-    'Use markdown headings and bullet lists to keep the summary scannable.',
-    'Do not use fenced code blocks in the output.',
-    'Do not output citation markers like ^1, [1], or similar.',
-    'Suggested section structure:',
-    '1. OVERVIEW',
-    '2. DISCUSSION SUMMARY',
-    '3. NEXT STEPS OR FUTURE CONSIDERATIONS',
-    '4. DECISIONS / RECOMMENDATIONS / CONCLUSIONS',
-    '5. ACTION ITEMS',
-    'For action items, use bullet points and include owner/deadline only if clearly present in source content.',
-    'Do not invent facts, attendees, or deadlines.',
-  ].join('\n');
-};
+    return name && email ? [{ name, email }] : [];
+  });
 
 const parsedBlockToTextNodes = (block: ParsedBlock): Text[] => {
   const { text, formats } = block;
@@ -516,11 +427,12 @@ const parsedBlockToTextNodes = (block: ParsedBlock): Text[] => {
   return nodes;
 };
 
-const parsedBlockToSlateElement = (block: ParsedBlock): Element => {
-  const textNodes = parsedBlockToTextNodes(block);
+const parsedBlockToSlateElement = (block: ParsedBlock, references?: { blockIds: ReadonlySet<string>; counter: Map<string, number> }): Element => {
+  const formattedNodes = parsedBlockToTextNodes(block);
+  const textNodes = references ? parseSummaryReferences(formattedNodes, references.blockIds, references.counter) : formattedNodes;
   const slateChildren: Element[] = [
     { type: YjsEditorKey.text, children: textNodes } as Element,
-    ...block.children.map(parsedBlockToSlateElement),
+    ...block.children.map((child) => parsedBlockToSlateElement(child, references)),
   ];
 
   return {
@@ -555,13 +467,16 @@ export const replaceBlockChildrenWithMarkdown = ({
   editor,
   blockId,
   markdown,
+  referenceBlockIds,
 }: {
   editor: YjsEditor;
   blockId: string;
   markdown: string;
+  referenceBlockIds?: ReadonlySet<string>;
 }) => {
   const parsedBlocks = parseMarkdown(markdown);
-  const slateNodes = parsedBlocks.map(parsedBlockToSlateElement);
+  const references = referenceBlockIds ? { blockIds: referenceBlockIds, counter: new Map<string, number>() } : undefined;
+  const slateNodes = parsedBlocks.map((block) => parsedBlockToSlateElement(block, references));
   const nodesToInsert = slateNodes.length > 0 ? slateNodes : [buildFallbackParagraph()];
 
   const parentBlock = getBlock(blockId, editor.sharedRoot);

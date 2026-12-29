@@ -3,8 +3,7 @@ import { useEffect, useRef } from 'react';
 import { CellProps, CheckboxCell as CheckboxCellType } from '@/application/database-yjs/cell.type';
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
 import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
-import { ReactComponent as CheckboxCheckSvg } from '@/assets/icons/check_filled.svg';
-import { ReactComponent as CheckboxUncheckSvg } from '@/assets/icons/uncheck.svg';
+import { CheckboxIndicator } from '@/components/ui/checkbox-indicator';
 import { cn } from '@/lib/utils';
 
 export function CheckboxCell({
@@ -43,14 +42,7 @@ export function CheckboxCell({
       data-checked={checked}
       className={cn('relative flex h-full w-full text-lg text-text-action', readOnly ? '' : 'cursor-pointer')}
     >
-      {checked ? (
-        <CheckboxCheckSvg className={'h-5 w-5'} data-testid='checkbox-checked-icon' />
-      ) : (
-        <CheckboxUncheckSvg
-          className={'h-5 w-5 text-border-primary hover:text-border-primary-hover'}
-          data-testid='checkbox-unchecked-icon'
-        />
-      )}
+      <CheckboxIndicator checked={checked} />
     </div>
   );
 }

@@ -19,8 +19,15 @@ RUN corepack enable && \
 # Copy source code
 COPY . .
 
-# Build the application
-RUN APPFLOWY_WEB_VERSION="${VERSION}" pnpm run build
+# Optional Google Drive Picker settings. .dockerignore keeps .env files out of
+# the build, so pass these as build args; unset, the build uses its defaults.
+ARG APPFLOWY_GOOGLE_DRIVE_PICKER_APP_ID
+ARG APPFLOWY_GOOGLE_DRIVE_PICKER_API_KEY
+ARG APPFLOWY_PUBLIC_GOOGLE_DRIVE_PICKER_APP_ID
+ARG APPFLOWY_PUBLIC_GOOGLE_DRIVE_PICKER_API_KEY
+
+# Match the CI web build's heap budget for the full application graph.
+RUN NODE_OPTIONS="--max-old-space-size=8192" APPFLOWY_WEB_VERSION="${VERSION}" pnpm run build
 
 # Production stage
 FROM nginx:1.25-alpine
@@ -30,6 +37,9 @@ RUN apk add --no-cache tini
 
 # Copy built application
 COPY --from=builder /app/dist /usr/share/nginx/html/
+
+# llms.txt templates, outside the web root: docker/nginx.conf fills in the site's address
+COPY --from=builder /app/deploy/llms.txt /app/deploy/llms.official.txt /usr/share/nginx/llms/
 
 # Copy configuration files
 COPY --from=builder /app/docker/nginx.conf /etc/nginx/nginx.conf

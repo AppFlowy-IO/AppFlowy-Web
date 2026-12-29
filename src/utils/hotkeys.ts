@@ -4,6 +4,13 @@ export const isMac = () => {
   return navigator.userAgent.includes('Mac OS X');
 };
 
+// The browser extends this range after keydown. Selecting the pre-keydown
+// range in Slate can overwrite the new selection on its next render.
+export function isNativeCharacterSelection(event: KeyboardEvent) {
+  return event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
+    (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
+}
+
 const MODIFIERS = {
   control: 'Ctrl',
   meta: '⌘',

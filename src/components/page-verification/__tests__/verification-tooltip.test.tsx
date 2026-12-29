@@ -44,7 +44,7 @@ jest.mock('@/application/services/js-services/http/page-verification-api', () =>
 }));
 jest.mock('@/components/app/app.hooks', () => ({ useCurrentWorkspaceIdOptional: () => mockWorkspaceId }));
 jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => mockUserId }));
-jest.mock('@/components/billing/UpgradePlan', () => ({ __esModule: true, default: () => null }));
+jest.mock('../VerificationUpgrade', () => ({ VerificationUpgrade: () => null }));
 jest.mock('@/components/editor/components/leaf/mention/MentionDatePicker', () => ({
   __esModule: true,
   default: () => null,

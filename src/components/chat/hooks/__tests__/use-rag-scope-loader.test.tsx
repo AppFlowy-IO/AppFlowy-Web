@@ -50,7 +50,32 @@ function deferredValue<T>() {
 }
 
 describe('useRagScopeLoader', () => {
-  it('uses the second setup barrier and persists migration once in React Strict Mode', async () => {
+  it.each(['inherited_parent', 'workspace', 'none', 'selected'] as const)(
+    'keeps a persisted %s selection when a changed parent is opened',
+    async (mode) => {
+      const parent = view({ children: [view({ view_id: 'new-child' })] });
+      const requestInstance = {
+        fetchCurrentChatParentScope: jest.fn().mockResolvedValue(parent),
+        getViewNavigation: jest.fn(),
+      } as unknown as ChatRequest;
+      const fetchChatSettings = jest.fn().mockResolvedValue(settings({
+        source_mode: mode, full_workspace: mode === 'workspace', rag_ids: ['old-child'],
+      }));
+      const persistChatSettings = jest.fn();
+      const { result } = renderHook(() => useRagScopeLoader({
+        chatId: 'chat', requestInstance, fetchChatSettings, persistChatSettings,
+      }));
+
+      await waitFor(() => expect(result.current.state.status).toBe('ready'));
+      expect(persistChatSettings).not.toHaveBeenCalled();
+      expect(requestInstance.getViewNavigation).not.toHaveBeenCalled();
+      const selected = result.current.state.scopedSettings?.selectedRagIds;
+
+      expect(selected).toEqual([]);
+    }
+  );
+
+  it('preserves workspace search when a legacy chat reopens in Strict Mode', async () => {
     const parent = view({ children: [view({ view_id: 'child-id' })] });
     const requestInstance = {
       fetchCurrentChatParentScope: jest.fn().mockResolvedValue(parent),
@@ -72,14 +97,11 @@ describe('useRagScopeLoader', () => {
     await waitFor(() => expect(result.current.state.status).toBe('ready'));
 
     await expect(result.current.waitUntilReady()).resolves.toBe(true);
-    expect(persistChatSettings).toHaveBeenCalledTimes(1);
-    expect(persistChatSettings).toHaveBeenCalledWith({
-      full_workspace: false,
-      rag_ids: ['parent-id', 'child-id'],
-    });
+    expect(persistChatSettings).not.toHaveBeenCalled();
+    expect(result.current.state.scopedSettings?.selectedRagIds).toEqual([]);
   });
 
-  it('keeps readiness blocked until full-workspace migration is persisted', async () => {
+  it('keeps readiness blocked until stale legacy selection metadata is repaired', async () => {
     const migration = deferred();
     const parent = view({ children: [view({ view_id: 'child-id' })] });
     const requestInstance = {
@@ -88,8 +110,7 @@ describe('useRagScopeLoader', () => {
     } as unknown as ChatRequest;
     const fetchChatSettings = jest.fn().mockResolvedValue(
       settings({
-        full_workspace: true,
-        rag_ids: [],
+        rag_ids: ['child-id', 'child-id'],
       })
     );
     const persistChatSettings = jest.fn(() => migration.promise);
@@ -119,7 +140,7 @@ describe('useRagScopeLoader', () => {
     expect(ready).toBe(true);
     expect(persistChatSettings).toHaveBeenCalledWith({
       full_workspace: false,
-      rag_ids: ['parent-id', 'child-id'],
+      rag_ids: ['child-id'],
     });
   });
 
@@ -163,6 +184,31 @@ describe('useRagScopeLoader', () => {
     expect(refreshedReady).toBe(true);
   });
 
+  it('keeps the loaded scope on screen while it is read again, and drops it for another chat', async () => {
+    const parent = view();
+    const pending = deferredValue<View>();
+    const requestInstance = {
+      fetchCurrentChatParentScope: jest.fn().mockResolvedValueOnce(parent).mockReturnValue(pending.promise),
+      getViewNavigation: jest.fn(),
+    } as unknown as ChatRequest;
+    const fetchChatSettings = jest.fn().mockResolvedValue(settings({ rag_ids: ['parent-id'] }));
+    const persistChatSettings = jest.fn();
+    const { result, rerender } = renderHook(
+      ({ chatId }) => useRagScopeLoader({ chatId, requestInstance, fetchChatSettings, persistChatSettings }),
+      { initialProps: { chatId: 'chat-id' } }
+    );
+
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    const { parentView, scopedSettings } = result.current.state;
+
+    expect(parentView).toBe(parent);
+    act(() => result.current.refresh());
+    expect(result.current.state).toMatchObject({ status: 'loading', parentView, scopedSettings });
+
+    rerender({ chatId: 'another-chat' });
+    expect(result.current.state).toEqual({ status: 'loading', parentView: null, scopedSettings: null });
+  });
+
   it('fails closed when the authoritative parent scope cannot be loaded', async () => {
     const requestInstance = {
       fetchCurrentChatParentScope: jest.fn().mockRejectedValue(new Error('scope unavailable')),
@@ -191,8 +237,7 @@ describe('useRagScopeLoader', () => {
     } as unknown as ChatRequest;
     const fetchChatSettings = jest.fn().mockResolvedValue(
       settings({
-        full_workspace: true,
-        rag_ids: [],
+        rag_ids: ['child-id', 'child-id'],
       })
     );
     const persistenceError = new Error('settings unavailable');
@@ -210,7 +255,7 @@ describe('useRagScopeLoader', () => {
 
     expect(persistChatSettings).toHaveBeenCalledWith({
       full_workspace: false,
-      rag_ids: ['parent-id', 'child-id'],
+      rag_ids: ['child-id'],
     });
     expect(result.current.state.error).toBe(persistenceError);
     await expect(result.current.waitUntilReady()).resolves.toBe(false);

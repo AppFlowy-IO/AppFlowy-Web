@@ -1,11 +1,12 @@
 const { compilerOptions } = require('./tsconfig.json');
 const { pathsToModuleNameMapper } = require('ts-jest');
-const esModules = ['lodash-es', 'nanoid', 'uuid', 'unified', 'rehype-parse', 'remark-parse', 'remark-gfm', 'hast-.*', 'mdast-.*', 'unist-.*', 'vfile', 'bail', 'is-plain-obj', 'trough', 'micromark', 'decode-named-character-reference', 'character-entities', 'mdast-util-.*', 'micromark-.*', 'ccount', 'escape-string-regexp', 'markdown-table', 'devlop', 'zwitch', 'longest-streak', 'trim-lines'].join('|');
+const esModules = ['lodash-es', 'nanoid', 'uuid', 'unified', 'rehype-parse', 'remark-parse', 'remark-gfm', 'remark-math', 'mdast-util-math', 'micromark-extension-math', 'hast-.*', 'hastscript', 'web-namespaces', 'vfile-location', 'property-information', 'space-separated-tokens', 'comma-separated-tokens', 'mdast-.*', 'unist-.*', 'vfile', 'bail', 'is-plain-obj', 'trough', 'micromark', 'decode-named-character-reference', 'character-entities', 'mdast-util-.*', 'micromark-.*', 'ccount', 'escape-string-regexp', 'markdown-table', 'devlop', 'zwitch', 'longest-streak', 'trim-lines'].join('|');
 
 /** @type {import('ts-jest').JestConfigWithTsJest} */
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'jsdom',
+  setupFiles: ['<rootDir>/jest.setup.cjs'],
   roots: ['<rootDir>'],
   modulePaths: [compilerOptions.baseUrl],
   moduleNameMapper: {
@@ -37,7 +38,9 @@ module.exports = {
   modulePathIgnorePatterns: ['<rootDir>/\\.claude/'],
   coverageDirectory: '<rootDir>/coverage/jest',
   collectCoverage: true,
-  coverageProvider: 'v8',
+  // Merge coverage after each suite instead of retaining every suite's V8 source maps.
+  coverageProvider: 'babel',
+  workerIdleMemoryLimit: '1GB',
   coveragePathIgnorePatterns: [
     '/cypress/',
     '/coverage/',

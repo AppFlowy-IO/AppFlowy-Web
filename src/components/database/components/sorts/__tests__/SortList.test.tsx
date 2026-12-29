@@ -7,7 +7,7 @@ let mockSortIds = ['verification-sort', 'owner', 'date'];
 let mockReadOnly = false;
 
 jest.mock('@/application/database-yjs', () => ({
-  useReadOnly: () => mockReadOnly,
+  useConditionsReadOnly: () => mockReadOnly,
   useSortsSelector: () => mockSortIds.map((id) => ({ id })),
 }));
 jest.mock('@/application/database-yjs/dispatch', () => ({ useReorderSorts: () => mockReorder }));

@@ -27,12 +27,18 @@ jest.mock('@/application/services/domains/integration', () => ({
 const api = jest.mocked(IntegrationService);
 const onClose = jest.fn();
 const renderSettings = (open = true) => (
-  <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+  <MemoryRouter>
     <SettingsDialog open={open} onClose={onClose} />
   </MemoryRouter>
 );
 
 describe('Connections settings lifecycle', () => {
+  beforeAll(async () => {
+    // Keep cold module transformation outside RTL's short query timeout under coverage.
+    // The real lazy panel still mounts only when Connections is selected.
+    await import('../ConnectionsPanel');
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockWorkspaceId = 'workspace-1';

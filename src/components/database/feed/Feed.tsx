@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useDatabaseContext, useFieldsSelector, usePrimaryFieldId, useReadOnly } from '@/application/database-yjs';
 import type { Row } from '@/application/database-yjs';
+import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import { useDatabaseSearch } from '@/components/database/components/conditions/DatabaseSearchContext';
+import { useHoldWidgetView } from '@/components/database/dashboard/WidgetContext';
 import { cn } from '@/lib/utils';
 
 import { FEED_DESKTOP_INLINE_PADDING, FEED_INITIAL_ROW_LIMIT, FEED_LOAD_MORE_INCREMENT } from './feed.constants';
@@ -24,6 +26,10 @@ export function Feed() {
   const { rowOrders, cachedRowDocs } = useFeedRowData(Boolean(query.trim()));
   const matchingRows = useFeedSearch({ rows: rowOrders, fields, primaryFieldId, cachedRowDocs, query });
   const { activeViewId, isDocumentBlock, onRendered, paddingEnd, paddingStart } = useDatabaseContext();
+
+  // The row peek's previous/next follow the cards as shown: newest-first and
+  // narrowed by the search, not the raw view order.
+  usePublishRowOrders(matchingRows, true, { layout: 'feed', query });
   const paginationScope = JSON.stringify([activeViewId, isDocumentBlock, query]);
   const [pagination, setPagination] = useState({ scope: paginationScope, limit: FEED_INITIAL_ROW_LIMIT });
 
@@ -39,8 +45,6 @@ export function Feed() {
     if (rowOrders !== undefined) onRendered?.();
   }, [onRendered, rowOrders]);
 
-  const visibleRows = useMemo(() => matchingRows?.slice(0, visibleRowLimit), [matchingRows, visibleRowLimit]);
-  const remainingRowCount = Math.max((matchingRows?.length ?? 0) - visibleRowLimit, 0);
   const loadMoreRows = useCallback(() => {
     setPagination((current) => ({ ...current, limit: current.limit + FEED_LOAD_MORE_INCREMENT }));
   }, []);
@@ -73,16 +77,16 @@ export function Feed() {
   return (
     <div className={containerClassName} data-testid='database-feed'>
       <FeedMembersProvider>
-        <div className='w-full py-2' data-testid='feed-list' style={contentStyle}>
+        <div className='flex w-full flex-col gap-4 py-4' data-testid='feed-list' style={contentStyle}>
           <FeedCards
             fields={fields}
             key={`${activeViewId}:${isDocumentBlock}`}
+            limit={visibleRowLimit}
+            matchingRows={matchingRows ?? []}
+            onLoadMore={loadMoreRows}
             primaryFieldId={primaryFieldId}
             rows={rowOrders}
-            visibleRows={visibleRows ?? []}
           />
-
-          {remainingRowCount > 0 ? <FeedLoadMore onLoadMore={loadMoreRows} remainingCount={remainingRowCount} /> : null}
           {!readOnly ? <FeedNewRow /> : null}
         </div>
       </FeedMembersProvider>
@@ -92,19 +96,23 @@ export function Feed() {
 
 export default Feed;
 
-/** Retain only cards with drafts/uploads when a search hides their result. */
-function FeedCards({
-  fields,
-  primaryFieldId,
-  rows,
-  visibleRows,
-}: {
+interface FeedCardsProps {
   fields: React.ComponentProps<typeof FeedCard>['fields'];
+  limit: number;
+  matchingRows: Row[];
+  onLoadMore: () => void;
   primaryFieldId: string;
   rows: Row[];
-  visibleRows: Row[];
-}) {
+}
+
+/**
+ * New posts push older cards over the limit. A card with an unsent comment stays on the screen, and so does the one
+ * that had the focus last: its comment field can still be empty, or its comment has just been sent.
+ * A search hides cards, but retains the ones with drafts/uploads.
+ */
+function FeedCards({ fields, limit, matchingRows, onLoadMore, primaryFieldId, rows }: FeedCardsProps) {
   const [draftIds, setDraftIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [focusedId, setFocusedId] = useState<string>();
   const handleDraftChange = useCallback((rowId: string, hasDraft: boolean) => {
     setDraftIds((current) => {
       if (current.has(rowId) === hasDraft) return current;
@@ -115,9 +123,12 @@ function FeedCards({
       return next;
     });
   }, []);
+  const visibleRows = matchingRows.filter(({ id }, index) => index < limit || draftIds.has(id) || id === focusedId);
   const visibleIds = new Set(visibleRows.map(({ id }) => id));
   const mountedRows = rows.filter(({ id }) => visibleIds.has(id) || draftIds.has(id));
+  const remainingCount = matchingRows.length - visibleRows.length;
 
+  useHoldWidgetView(draftIds.size > 0);
   return (
     <>
       {mountedRows.map(({ id }) => (
@@ -126,10 +137,12 @@ function FeedCards({
           hidden={!visibleIds.has(id)}
           key={id}
           onDraftChange={handleDraftChange}
+          onFocusWithin={setFocusedId}
           primaryFieldId={primaryFieldId}
           rowId={id}
         />
       ))}
+      {remainingCount > 0 ? <FeedLoadMore onLoadMore={onLoadMore} remainingCount={remainingCount} /> : null}
     </>
   );
 }

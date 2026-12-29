@@ -3,7 +3,7 @@ import { YDatabase, YDatabaseField, YDatabaseFilter, YjsDatabaseKey } from '@/ap
 
 import { CalculationType, FieldType, RollupDisplayMode } from '../database.type';
 import { ChecklistFilterCondition } from '../fields/checklist/checklist.type';
-import { DateFilterCondition } from '../fields/date/date.type';
+import { isEndDateCondition as isExplicitEndDateCondition } from '../fields/date/relativeDate';
 import { RelationFilterCondition } from '../fields/relation/relation.type';
 import { parseRollupTypeOption } from '../fields/rollup/parse';
 import { RollupFilterMetadata, RollupFilterMode, RollupTypeOption } from '../fields/rollup/rollup.type';
@@ -50,7 +50,10 @@ export function rememberRollupTarget(field: YDatabaseField, target: YDatabaseFie
     (_key, value) => (typeof value === 'bigint' ? value.toString() : value)
   );
 
-  if (resolvedTargets.get(field)?.signature === signature) return;
+  const before = resolvedTargets.get(field);
+
+  // A property that was restored looks the same, but it is another object.
+  if (before?.field === target && before.signature === signature) return;
   resolvedTargets.set(field, {
     relationId: option?.relation_field_id,
     targetId: option?.target_field_id,
@@ -65,6 +68,7 @@ export function resolvedRollupTarget(field?: YDatabaseField) {
   const cached = resolvedTargets.get(field);
   const option = parseRollupTypeOption(field);
 
+  if (cached?.field._item?.deleted) return undefined;
   return cached && cached.relationId === option?.relation_field_id && cached.targetId === option?.target_field_id
     ? cached.field
     : undefined;
@@ -207,11 +211,9 @@ export function rollupHasEndDate(meta?: RollupFilterMetadata) {
     : meta?.target_field_type === FieldType.DateTime;
 }
 
+/** End-date conditions (an explicit set: 28 is a start condition, 29 an end one). */
 export function isEndDateCondition(condition: number) {
-  return (
-    (condition >= DateFilterCondition.DateEndsOn && condition <= DateFilterCondition.DateEndIsNotEmpty) ||
-    condition >= DateFilterCondition.DateEndsToday
-  );
+  return isExplicitEndDateCondition(condition);
 }
 
 export function rollupConfigurationMatches(a?: RollupFilterMetadata, b?: RollupFilterMetadata) {

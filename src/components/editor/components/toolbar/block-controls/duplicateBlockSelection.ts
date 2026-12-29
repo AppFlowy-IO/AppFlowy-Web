@@ -1,4 +1,4 @@
-import { Editor, Element, Transforms } from 'slate';
+import { Element } from 'slate';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -6,34 +6,24 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { getBlock, getBlockIndex } from '@/application/slate-yjs/utils/yjs';
-import { BlockData, CollabOrigin, YjsEditorKey } from '@/application/types';
+import { BlockData, CollabOrigin, DatabaseCopyConfirmation, YjsEditorKey } from '@/application/types';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
+import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { EditorContextState } from '@/components/editor/EditorContext';
 import { containsSubpage, prepareSubpageFragment } from '@/components/editor/subpage/subpage-operations';
 import { convertSlateFragmentTo } from '@/components/editor/utils/fragment';
+import { fillPlaceholderBlock } from '@/components/editor/utils/placeholder-block';
 
 // Resolving a placeholder completes its insertion; it is not another user edit.
-const duplicateResolutionOrigin = {};
-
-export function finalizeDuplicatedBlockData(editor: YjsEditor, blockId: string, data: BlockData): boolean {
-  if (editor.readOnly || !YjsEditor.connected(editor)) return false;
-  editor.flushLocalChanges();
-  const entry = findSlateEntryByBlockId(editor, blockId);
-
-  if (!entry) return false;
-  Editor.withoutNormalizing(editor, () => {
-    Transforms.setNodes(editor, { data }, { at: entry[1] });
-    editor.flushLocalChanges(duplicateResolutionOrigin);
-  });
-  return true;
-}
+export const finalizeDuplicatedBlockData = fillPlaceholderBlock;
 
 /** Prepare asynchronous page copies before opening the menu action's history batch. */
 export async function duplicateBlockSelection(
   editor: YjsEditor,
   blockIds: string[],
   context: EditorContextState,
-  getData?: (source: Element) => BlockData | undefined
+  getData?: (source: Element) => BlockData | undefined,
+  databaseCopyConfirmation?: DatabaseCopyConfirmation
 ): Promise<{ source: Element; blockId: string }[]> {
   if (editor.readOnly || context.readOnly || !YjsEditor.connected(editor)) return [];
   editor.flushLocalChanges();
@@ -43,10 +33,12 @@ export async function duplicateBlockSelection(
     return entry ? [{ source: entry[0], blockId }] : [];
   });
 
-  if (selected.length === 0) return [];
+  if (selected.length === 0 || selected.some(({ source }) => hasUnfinishedImageUpload(editor, source))) return [];
   const prepared = await prepareSubpageFragment(
     selected.map(({ source }) => source),
-    context
+    context,
+    false,
+    databaseCopyConfirmation
   );
   let inserted = false;
 
@@ -54,6 +46,14 @@ export async function duplicateBlockSelection(
     if (editor.readOnly || !YjsEditor.connected(editor)) return [];
     editor.flushLocalChanges();
     if (selected.some(({ blockId }) => !getBlock(blockId, editor.sharedRoot))) return [];
+    if (
+      selected.some(({ blockId }) => {
+        const live = findSlateEntryByBlockId(editor, blockId)?.[0];
+
+        return live && hasUnfinishedImageUpload(editor, live);
+      })
+    )
+      return [];
     const fragments = prepared.fragment.map((node, index) =>
       containsSubpage([selected[index].source]) ? convertSlateFragmentTo(stripInlineCommentIds([node])) : undefined
     );

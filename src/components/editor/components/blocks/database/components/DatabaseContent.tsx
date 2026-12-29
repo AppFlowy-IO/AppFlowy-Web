@@ -1,10 +1,13 @@
 import CircularProgress from '@mui/material/CircularProgress';
 import { useTranslation } from 'react-i18next';
 
-import { DatabaseContextState } from '@/application/database-yjs';
+import { DatabaseContextState, DatabaseRowPeekSource } from '@/application/database-yjs';
 import { getPublishedDatabaseRenderRowMap } from '@/application/publish-snapshot/database-yjs-render-bridge';
 import { LoadView, LoadViewMeta, UIVariant, YDoc } from '@/application/types';
 import { Database } from '@/components/database';
+import { Button } from '@/components/ui/button';
+
+import type { EmbeddedDatabasePermissionsStatus } from '../hooks/useEmbeddedDatabasePermissions';
 
 const EMBEDDED_DATABASE_FIXED_HEIGHT = 600;
 
@@ -22,6 +25,7 @@ interface DatabaseContentProps {
   hasDatabase: boolean;
   notFound: boolean;
   noAccess?: boolean;
+  access?: EmbeddedDatabasePermissionsStatus;
   deletionStatus?: 'none' | 'inTrash' | 'deleted' | null;
   paddingStart: number;
   paddingEnd: number;
@@ -32,6 +36,7 @@ interface DatabaseContentProps {
   loadView?: LoadView;
   navigateToView?: (viewId: string, rowId?: string) => Promise<void>;
   onOpenRowPage: (rowId: string) => Promise<void>;
+  openRowInHostPeek?: DatabaseContextState['openRowInHostPeek'];
   loadViewMeta: LoadViewMeta;
   databaseName: string;
   visibleViewIds: string[];
@@ -39,8 +44,10 @@ interface DatabaseContentProps {
   onViewAdded?: (viewId: string) => void;
   onViewIdsChanged?: (viewIds: string[]) => void;
   context: DatabaseContextState;
+  permissionSource?: DatabaseRowPeekSource['permissionSource'];
   databaseReadOnly: boolean;
   databaseCanWrite: boolean;
+  canEditMobileCalendar?: boolean;
   databaseCanShare: boolean;
   fixedHeight?: number;
   onRendered?: () => void;
@@ -52,6 +59,7 @@ export const DatabaseContent = ({
   hasDatabase,
   notFound,
   noAccess,
+  access,
   deletionStatus,
   paddingStart,
   paddingEnd,
@@ -62,6 +70,7 @@ export const DatabaseContent = ({
   loadView,
   navigateToView,
   onOpenRowPage,
+  openRowInHostPeek,
   loadViewMeta,
   databaseName,
   visibleViewIds,
@@ -69,17 +78,28 @@ export const DatabaseContent = ({
   onViewAdded,
   onViewIdsChanged,
   context,
+  permissionSource,
   databaseReadOnly,
   databaseCanWrite,
+  canEditMobileCalendar,
   databaseCanShare,
   fixedHeight = EMBEDDED_DATABASE_FIXED_HEIGHT,
   onRendered,
 }: DatabaseContentProps) => {
   const { t } = useTranslation();
   const isPublishVariant = context?.variant === UIVariant.Publish;
-  const initialRowMap = isPublishVariant ? getPublishedDatabaseRenderRowMap(doc) : undefined;
+  // A permission change can arrive while a valid local doc is still in
+  // memory. Unmount its rows, previews and editors immediately on denial.
+  const denied = noAccess || (access?.settled && access.canRead === false);
+  // A deleted source also fails its permission lookup. Once the view probe
+  // confirms deletion, keep its explanation without ever mounting the rows.
+  const removed = deletionStatus === 'inTrash' || deletionStatus === 'deleted';
+  const retryPermission = !denied && !isPublishVariant && !removed ? access?.retryPermission : undefined;
+  const canRender = !denied && !retryPermission && access?.settled !== false;
 
-  if (selectedViewId && doc && hasDatabase && !notFound && deletionStatus === 'none') {
+  if (canRender && selectedViewId && doc && hasDatabase && !notFound && deletionStatus === 'none') {
+    const initialRowMap = isPublishVariant ? getPublishedDatabaseRenderRowMap(doc) : undefined;
+
     return (
       <div
         className={'relative'}
@@ -90,8 +110,10 @@ export const DatabaseContent = ({
       >
         <Database
           {...context}
+          embeddedPermissionSource={permissionSource}
           readOnly={databaseReadOnly}
           canWrite={databaseCanWrite}
+          canEditMobileCalendar={databaseCanWrite && canEditMobileCalendar}
           canShare={databaseCanShare}
           workspaceId={workspaceId}
           doc={doc}
@@ -102,12 +124,14 @@ export const DatabaseContent = ({
           loadView={loadView}
           navigateToView={navigateToView}
           onOpenRowPage={onOpenRowPage}
+          openRowInHostPeek={openRowInHostPeek}
           loadViewMeta={loadViewMeta}
           databaseName={databaseName}
           visibleViewIds={visibleViewIds}
           onChangeView={onChangeView}
           onViewAdded={onViewAdded}
           onViewIdsChanged={onViewIdsChanged}
+          tabStructureReadOnly={!onViewIdsChanged}
           showActions={true}
           paddingStart={paddingStart}
           paddingEnd={paddingEnd}
@@ -128,18 +152,30 @@ export const DatabaseContent = ({
       case 'deleted':
         return t('document.inlineDatabase.viewDeleted', 'This referenced database was permanently deleted');
       default:
-        if (noAccess) {
-          return t('document.inlineDatabase.noAccess', "You don't have permission to view this database");
-        }
-
-        return t('error.generalError');
+        return denied
+          ? t('document.inlineDatabase.noAccess', "You don't have permission to view this database")
+          : t('error.generalError');
     }
   };
 
-  const showError = notFound || noAccess || deletionStatus === 'inTrash' || deletionStatus === 'deleted';
+  if (retryPermission) {
+    return (
+      <div role='alert' className='flex items-center justify-center gap-2 py-10 text-text-secondary'>
+        {t('document.inlineDatabase.permissionCheckFailed', 'Could not check access to this database.')}
+        <Button type='button' variant='outline' size='sm' onClick={retryPermission}>
+          {t('button.retry', 'Retry')}
+        </Button>
+      </div>
+    );
+  }
+
+  const showError = notFound || denied || removed;
 
   return (
-    <div className='flex h-full w-full flex-col items-center justify-center gap-2 rounded bg-background-primary px-16 py-10 text-text-secondary max-md:px-4'>
+    <div
+      className='flex h-full w-full flex-col items-center justify-center gap-2 rounded bg-background-primary px-16 py-10 text-text-secondary max-md:px-4'
+      style={showError ? undefined : { height: fixedHeight }}
+    >
       {showError ? <div className='text-base font-medium'>{getNotFoundMessage()}</div> : <CircularProgress size={20} />}
     </div>
   );

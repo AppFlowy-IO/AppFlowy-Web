@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { SubscriptionInterval, SubscriptionPlan, WorkspaceUsageAndLimit } from '@/application/types';
 import { ReactComponent as CheckCircleIcon } from '@/assets/icons/check_circle.svg';
 import { usePricingCatalog } from '@/components/app/hooks/usePricingCatalog';
+import { useIsOfficialHosted } from '@/components/app/hooks/useServerInfo';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
@@ -22,7 +23,7 @@ import { useWorkspaceBilling } from './billing/useWorkspaceBilling';
 const PRO_BADGE_CLASS =
   'bg-[#E8E2EE] text-[#653E8C] [[data-dark-mode=true]_&]:bg-[#653E8C] [[data-dark-mode=true]_&]:text-[#E8E2EE]';
 const PROGRESS_TRACK_CLASS =
-  'border border-[#DDF1F7] bg-fill-secondary [[data-dark-mode=true]_&]:border-[rgba(221,241,247,0.1)]';
+  'border border-[#DDF1F7] bg-[#E1FBFF] [[data-dark-mode=true]_&]:border-[rgba(221,241,247,0.1)] [[data-dark-mode=true]_&]:bg-[#363D49]';
 const GRADIENT_BUTTON_CLASS =
   'bg-[linear-gradient(135deg,#44326B,#7547C0)] hover:bg-[linear-gradient(135deg,#39285C,#6035A4)]';
 
@@ -127,6 +128,7 @@ function usageRatio(used: number, limit: number): number {
 
 /** Settings > Plan: usage summary, Pro upgrade toggles and the current plan, mirroring the desktop page. */
 export function PlanPanel({ workspaceId }: { workspaceId: string }) {
+  const isHosted = useIsOfficialHosted();
   const { t } = useTranslation();
   const [, setSearch] = useSearchParams();
   const currentUser = useCurrentUserOptional();
@@ -215,9 +217,9 @@ export function PlanPanel({ workspaceId }: { workspaceId: string }) {
         {usage ? renderUsage(usage) : usageStatus === 'error' ? (
           <div data-testid='plan-usage-error'>
             <SettingsPanelError
-              error={{ message: t('settings.planPage.planUsage.usageUnavailable', {
+              message={t('settings.planPage.planUsage.usageUnavailable', {
                 defaultValue: 'Usage is temporarily unavailable.',
-              }) }}
+              })}
               onRetry={() => void reload()}
             />
           </div>
@@ -278,6 +280,8 @@ export function PlanPanel({ workspaceId }: { workspaceId: string }) {
       </div>
     );
   };
+
+  if (!isHosted) return null;
 
   return (
     <SettingsPanelShell title={t('settings.planPage.title')} testId='plan-panel'>

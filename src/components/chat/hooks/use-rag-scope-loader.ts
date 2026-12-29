@@ -4,7 +4,7 @@ import { ERROR_CODE } from '@/application/constants';
 import {
   areSameRagIds,
   areSameRagSourceOwners,
-  collectScopedRagIds,
+  collectScopedDocumentIds,
   getRagSourceOwners,
   isSpaceView,
   RAG_SOURCE_OWNERS_METADATA_KEY,
@@ -22,6 +22,13 @@ export interface RagScopeLoadState {
   parentView: View | null;
   scopedSettings: ScopedRagState | null;
   error?: unknown;
+}
+
+const INITIAL_STATE: RagScopeLoadState = { status: 'loading', parentView: null, scopedSettings: null };
+
+/** Reading the scope again keeps the one on screen until its replacement arrives. */
+function reloading(current: RagScopeLoadState): RagScopeLoadState {
+  return { ...current, status: 'loading', error: undefined };
 }
 
 interface ReadinessBarrier {
@@ -59,6 +66,7 @@ function isMissingViewError(error: unknown): boolean {
   return value.code === ERROR_CODE.RECORD_NOT_FOUND || value.code === 404 || value.response?.status === 404;
 }
 
+/** For servers without source modes only. */
 async function findKnownOutsideViewIds(
   requestInstance: ChatRequest,
   parentView: View,
@@ -72,7 +80,7 @@ async function findKnownOutsideViewIds(
 
   if (opaqueIds.length === 0) return new Set();
 
-  const selectableIds = new Set(collectScopedRagIds([parentView]));
+  const selectableIds = new Set(collectScopedDocumentIds([parentView]));
   const knownOutsideIds = new Set<string>();
 
   await Promise.all(
@@ -119,7 +127,7 @@ function buildScopedSettingsUpdate(settings: ChatSettings, scoped: ScopedRagStat
   const ragIdsChanged = !areSameRagIds(settings.rag_ids || [], scoped.ragIds);
   const ownersChanged = !areSameRagSourceOwners(currentOwners, scoped.sourceOwners);
 
-  if (!settings.full_workspace && !ragIdsChanged && !ownersChanged) return null;
+  if (settings.full_workspace || (!ragIdsChanged && !ownersChanged)) return null;
 
   return {
     full_workspace: false,
@@ -146,13 +154,10 @@ export function useRagScopeLoader({
   persistChatSettings: (payload: Partial<ChatSettings>) => Promise<void>;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<RagScopeLoadState>({
-    status: 'loading',
-    parentView: null,
-    scopedSettings: null,
-  });
+  const [state, setState] = useState(INITIAL_STATE);
   const [initialBarrier] = useState(createReadinessBarrier);
   const attemptRef = useRef(0);
+  const loadedChatId = useRef<string>();
   const barrierRef = useRef({ attempt: 0, barrier: initialBarrier });
 
   useEffect(() => {
@@ -169,7 +174,8 @@ export function useRagScopeLoader({
 
     const { barrier } = barrierEntry;
 
-    setState({ status: 'loading', parentView: null, scopedSettings: null });
+    setState(loadedChatId.current === chatId ? reloading : INITIAL_STATE);
+    loadedChatId.current = chatId;
 
     void (async () => {
       try {
@@ -180,9 +186,13 @@ export function useRagScopeLoader({
 
         if (!settings) throw new Error('Unable to load AI chat settings');
 
-        const knownOutsideViewIds = await findKnownOutsideViewIds(requestInstance, parentView, settings);
+        // Only old servers need the legacy document-snapshot migration. Reopening a chat,
+        // moving its parent or toggling an unrelated preference must preserve its source mode.
+        const knownOutsideViewIds = settings.source_mode
+          ? new Set<string>()
+          : await findKnownOutsideViewIds(requestInstance, parentView, settings);
         const scopedSettings = resolveScopedRagState([parentView], settings, knownOutsideViewIds);
-        const update = buildScopedSettingsUpdate(settings, scopedSettings);
+        const update = settings.source_mode ? null : buildScopedSettingsUpdate(settings, scopedSettings);
 
         if (!active) return;
         if (update) await persistChatSettings(update);
@@ -211,7 +221,7 @@ export function useRagScopeLoader({
     attemptRef.current = nextAttempt;
     barrierRef.current.barrier.resolve(false);
     barrierRef.current = { attempt: nextAttempt, barrier: createReadinessBarrier() };
-    setState({ status: 'loading', parentView: null, scopedSettings: null });
+    setState(reloading);
     setAttempt(nextAttempt);
   }, []);
 

@@ -28,6 +28,14 @@ describe('slash-menu-options', () => {
   });
 
   describe('filterSlashMenuOptions', () => {
+    it('keeps page references and databases available in a row template without offering Subpage', () => {
+      const options = ['document', 'linkedDoc', 'grid', 'fullPageDashboard'].map((key) => option({ key }));
+      const draft = filterSlashMenuOptions(options, { isTemplateDocument: true });
+
+      expect(draft.map((item) => item.key)).toEqual(['linkedDoc', 'grid']);
+      expect(filterSlashMenuOptions(options, { isTemplateDocument: false })).toEqual(options);
+    });
+
     it('keeps subpages outside simple table cells', () => {
       const options = [option({ key: 'document', label: 'Subpage' }), option({ key: 'text' })];
 
@@ -46,6 +54,7 @@ describe('slash-menu-options', () => {
       option({ key: 'linkedChart' }),
       option({ key: 'outline' }),
       option({ key: 'askAIAnything' }),
+      option({ key: 'aiTranscript', label: 'AI transcript', keywords: ['transcription', 'meeting', 'audio', 'video'] }),
       option({ key: 'video' }),
       option({ key: 'pdf' }),
       option({ key: 'dateOrReminder', keywords: ['date', 'reminder'] }),
@@ -55,6 +64,12 @@ describe('slash-menu-options', () => {
       const result = filterSlashMenuOptions(options, { isInsideSimpleTableCell: true });
 
       expect(result.map((item) => item.key)).toEqual(['text', 'video', 'pdf', 'dateOrReminder']);
+    });
+
+    it('finds AI transcript from its media and meeting keywords outside nested blocks', () => {
+      ['transcript', 'transcription', 'meeting', 'audio'].forEach((searchText) => {
+        expect(filterSlashMenuOptions(options, { searchText }).map((item) => item.key)).toEqual(['aiTranscript']);
+      });
     });
 
     it('hides desktop-excluded commands inside AI meeting blocks', () => {
@@ -70,6 +85,28 @@ describe('slash-menu-options', () => {
       });
 
       expect(result.map((item) => item.key)).toEqual(['dateOrReminder']);
+    });
+
+    it('hides dashboard and linked dashboard inside simple table cells and AI meeting blocks', () => {
+      const dashboardOptions = [
+        option({ key: 'text' }),
+        option({ key: 'dashboard', group: SlashMenuGroupKey.Database }),
+        option({ key: 'fullPageDashboard', group: SlashMenuGroupKey.Database }),
+        option({ key: 'linkedDashboard', group: SlashMenuGroupKey.Database }),
+      ];
+
+      expect(filterSlashMenuOptions(dashboardOptions, {}).map((item) => item.key)).toEqual([
+        'text',
+        'dashboard',
+        'fullPageDashboard',
+        'linkedDashboard',
+      ]);
+      expect(
+        filterSlashMenuOptions(dashboardOptions, { isInsideSimpleTableCell: true }).map((item) => item.key)
+      ).toEqual(['text']);
+      expect(filterSlashMenuOptions(dashboardOptions, { isInsideAIMeeting: true }).map((item) => item.key)).toEqual([
+        'text',
+      ]);
     });
   });
 

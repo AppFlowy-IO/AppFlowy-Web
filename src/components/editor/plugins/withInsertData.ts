@@ -1,14 +1,32 @@
+import { t } from 'i18next';
 import { Element, Node } from 'slate';
 import { ReactEditor } from 'slate-react';
 
+import { isDatabaseBlockType } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
-import { findSlateEntryByBlockId, getBlockEntry, isInsideSimpleTableCell } from '@/application/slate-yjs/utils/editor';
-import { BlockType, FieldURLType, FileBlockData, ImageBlockData, ImageType, YjsEditorKey } from '@/application/types';
+import {
+  findSlateEntryByBlockId,
+  getBlockEntry,
+  isInsideSimpleTableCell,
+  pastesIntoCode,
+} from '@/application/slate-yjs/utils/editor';
+import { BlockType, FieldURLType, FileBlockData, YjsEditorKey } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
-import { containsSimpleTableBlocks, extractTSVFromTableFragment } from '@/components/editor/clipboard/table-fragment';
+import {
+  containsSimpleTableBlocks,
+  extractTSVFromTableFragment,
+  hasTabSeparatedCells,
+} from '@/components/editor/clipboard/table-fragment';
+import { uploadFileBlock } from '@/components/editor/components/blocks/file/file-upload';
+import { uploadImageBlocks } from '@/components/editor/components/blocks/image/image-upload';
+import { reportImageUploadError } from '@/components/editor/components/blocks/image/image-upload-state';
+import { reportPDFUploadError } from '@/components/editor/components/blocks/pdf/pdf-block-state';
+import { uploadVideoBlocks } from '@/components/editor/components/blocks/video/video-upload';
+import { reportVideoUploadError } from '@/components/editor/components/blocks/video/video-upload-state';
+import { insertFirstBodyFiles } from '@/components/editor/plugins/insert-first-body-files';
 import { convertSlateFragmentTo } from '@/components/editor/utils/fragment';
 import {
   insertBlocksAtCaret,
@@ -18,8 +36,17 @@ import { FileHandler } from '@/utils/file';
 import { Log } from '@/utils/log';
 import { createPendingUploadId } from '@/utils/pending-upload';
 import { isSingleURLText } from '@/utils/url';
+import { isVideoFile } from '@/utils/video-file';
 
 type BlockElement = Element & { blockId?: string };
+
+function containsOwnedPage(nodes: Node[]): boolean {
+  return nodes.some(
+    (node) =>
+      Element.isElement(node) &&
+      (isDatabaseBlockType(node.type) || node.type === BlockType.SubpageBlock || containsOwnedPage(node.children))
+  );
+}
 
 export const withInsertData = (editor: ReactEditor) => {
   const { insertData } = editor;
@@ -27,11 +54,14 @@ export const withInsertData = (editor: ReactEditor) => {
   const e = editor as YjsEditor;
 
   editor.insertData = (data: DataTransfer) => {
+    if (!editor.selection) return;
+    if (e.firstBody && !e.firstBody.allowSlateMutation()) return;
+    if (e.firstBody && insertFirstBodyFiles(editor, Array.from(data.files ?? []))) return;
     const entry = getBlockEntry(e);
 
     // Internal copies also carry rich fragments. Code blocks must consume the
     // plain text first so those fragments cannot replace the block or create siblings.
-    if (entry && SOFT_BREAK_TYPES.includes(entry[0].type as BlockType) && data.getData('text/plain')) {
+    if (pastesIntoCode(e) && data.getData('text/plain')) {
       editor.insertTextData(data);
       return;
     }
@@ -44,10 +74,10 @@ export const withInsertData = (editor: ReactEditor) => {
 
     if (tableCheckBlockId && isInsideSimpleTableCell(e, tableCheckBlockId)) {
       // Check plain text for TSV (tab-separated values)
-      const plainText = data.getData('text/plain')?.trim();
+      const plainText = data.getData('text/plain');
       const singleURLText = getSingleURLTextFromClipboard(data);
 
-      if (plainText && plainText.includes('\t')) {
+      if (hasTabSeparatedCells(plainText, richFragment?.fragment) || /<(table|tr)\b/i.test(data.getData('text/html'))) {
         // Delegate to insertTextData which has our TSV handler
         const handled = editor.insertTextData(data);
 
@@ -96,6 +126,11 @@ export const withInsertData = (editor: ReactEditor) => {
     }
 
     if (richFragment) {
+      if (e.firstBody && containsOwnedPage(richFragment.fragment)) {
+        notify.error(t('atomicCreation.finishRowPageFirst'));
+        return;
+      }
+
       const newFragment = convertSlateFragmentTo(stripInlineCommentIds(richFragment.fragment));
 
       if (insertFragmentAsSiblings(e, newFragment)) return;
@@ -110,6 +145,11 @@ export const withInsertData = (editor: ReactEditor) => {
       const parsed = decodeSlateFragment(rawFragment);
 
       if (parsed) {
+        if (e.firstBody && containsOwnedPage(parsed)) {
+          notify.error(t('atomicCreation.finishRowPageFirst'));
+          return;
+        }
+
         const newFragment = convertSlateFragmentTo(stripInlineCommentIds(parsed));
 
         // Slate's default insertFragment nests pasted blocks under the current
@@ -135,7 +175,9 @@ export const withInsertData = (editor: ReactEditor) => {
 
     const blockId = node.blockId;
 
-    insertData(data);
+    // A browser clipboard can carry both a file and its HTML <img>. The file
+    // handler below owns that paste; parsing the HTML as well inserts a duplicate.
+    if (!fileArray.length) insertData(data);
 
     if (blockId && fileArray.length > 0 && selection) {
       void (async () => {
@@ -153,6 +195,7 @@ export const withInsertData = (editor: ReactEditor) => {
         // scales with the slowest IDB write, not the sum.
         const fileIds = await Promise.all(
           fileArray.map(async (file) => {
+            if (file.type.startsWith('image/') || isVideoFile(file)) return '';
             try {
               const res = await fileHandler.handleFileUpload(file);
 
@@ -174,18 +217,34 @@ export const withInsertData = (editor: ReactEditor) => {
           const fileId = fileIds[i];
           const pendingUploadId = createPendingUploadId();
           const isImage = file.type.startsWith('image/');
+          const isVideo = isVideoFile(file);
+          const isPDF = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
           let insertedBlockId: string | undefined;
 
-          if (isImage) {
-            const data = {
-              url: '',
-              image_type: undefined,
-              retry_local_url: fileId,
-              pending_upload_id: pendingUploadId,
-            } as ImageBlockData;
-
-            insertedBlockId = CustomEditor.addBelowBlock(e, newBlockId, BlockType.ImageBlock, data);
+          if (isImage || isVideo) {
+            insertedBlockId = CustomEditor.addBelowBlock(
+              e,
+              newBlockId,
+              isImage ? BlockType.ImageBlock : BlockType.VideoBlock,
+              {}
+            );
             newBlockId = insertedBlockId || newBlockId;
+            if (insertedBlockId) {
+              const mediaId = insertedBlockId;
+              const upload = isImage ? uploadImageBlocks : uploadVideoBlocks;
+
+              pendingUploads.push(
+                upload({
+                  editor: e,
+                  blockId: mediaId,
+                  files: [file],
+                  uploadFile: e.uploadFile,
+                  onError: (error) => (isImage ? reportImageUploadError : reportVideoUploadError)(e, mediaId, error),
+                })
+              );
+            }
+
+            continue;
           } else {
             const data = {
               url: '',
@@ -196,22 +255,52 @@ export const withInsertData = (editor: ReactEditor) => {
               pending_upload_id: pendingUploadId,
             } as FileBlockData;
 
-            insertedBlockId = CustomEditor.addBelowBlock(e, newBlockId, BlockType.FileBlock, data);
+            insertedBlockId = CustomEditor.addBelowBlock(
+              e,
+              newBlockId,
+              isPDF ? BlockType.PDFBlock : BlockType.FileBlock,
+              data
+            );
             newBlockId = insertedBlockId || newBlockId;
           }
 
-          if (insertedBlockId) {
+          if (insertedBlockId && !isPDF) {
+            pendingUploads.push(
+              uploadFileBlock(e, insertedBlockId, file, {
+                pending_upload_id: pendingUploadId,
+                retry_local_url: fileId,
+              }, e.uploadFile, fileHandler)
+            );
+          } else if (insertedBlockId) {
             pendingUploads.push(
               (async () => {
                 let url: string | undefined;
+                let uploadError: unknown;
 
                 try {
                   url = await e.uploadFile?.(file);
-                } catch {
-                  return;
+                } catch (error) {
+                  uploadError = error;
+                  // PDF placeholders retain their local file for retry.
                 }
 
-                if (!url) return;
+                if (!url) {
+                  const entry = findSlateEntryByBlockId(e, insertedBlockId);
+
+                  if (
+                    entry &&
+                    entry[0].type === BlockType.PDFBlock &&
+                    (entry[0].data as FileBlockData)?.pending_upload_id === pendingUploadId
+                  ) {
+                    CustomEditor.setBlockData(e, insertedBlockId, {
+                      pending_upload_id: '',
+                      upload_error: true,
+                    } as FileBlockData);
+                    if (uploadError) reportPDFUploadError(e, insertedBlockId, uploadError);
+                  }
+
+                  return;
+                }
 
                 if (fileId) {
                   await fileHandler.cleanup(fileId).catch(() => undefined);
@@ -236,23 +325,14 @@ export const withInsertData = (editor: ReactEditor) => {
                 if (currentData.url) return;
                 if (currentData.pending_upload_id !== pendingUploadId) return;
 
-                if (isImage) {
-                  CustomEditor.setBlockData(e, insertedBlockId, {
-                    url,
-                    image_type: ImageType.External,
-                    retry_local_url: '',
-                    pending_upload_id: '',
-                  } as ImageBlockData);
-                } else {
-                  CustomEditor.setBlockData(e, insertedBlockId, {
-                    url,
-                    name: file.name,
-                    uploaded_at: Date.now(),
-                    url_type: FieldURLType.Upload,
-                    retry_local_url: '',
-                    pending_upload_id: '',
-                  } as FileBlockData);
-                }
+                CustomEditor.setBlockData(e, insertedBlockId, {
+                  url,
+                  name: file.name,
+                  uploaded_at: Date.now(),
+                  url_type: FieldURLType.Upload,
+                  retry_local_url: '',
+                  pending_upload_id: '',
+                } as FileBlockData);
               })()
             );
           }
@@ -262,9 +342,9 @@ export const withInsertData = (editor: ReactEditor) => {
           CustomEditor.deleteBlock(e, blockId);
         }
 
-        const firstIsImage = fileArray[0].type.startsWith('image/');
+        const firstIsMedia = fileArray[0].type.startsWith('image/') || isVideoFile(fileArray[0]);
 
-        if (newBlockId && firstIsImage) {
+        if (newBlockId && firstIsMedia) {
           const id = CustomEditor.addBelowBlock(e, newBlockId, BlockType.Paragraph, {});
 
           if (!id) return;

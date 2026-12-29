@@ -1,126 +1,197 @@
+import { nanoid } from 'nanoid';
 
+import { exceedsTablePasteLimit } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockData, BlockType } from '@/application/types';
 
-import { extractInlineFormatsFromHAST, extractTextFromHAST } from './inline-converters';
+import { extractInlineContentFromHAST } from './inline-converters';
 import { extractInlineFormatsFromMDAST, extractTextFromMDAST } from './mdast-utils';
-import { ParsedBlock } from './types';
+import { HTMLParseOptions, ParsedBlock } from './types';
 
 import type { Element as HastElement } from 'hast';
 import type { Table as MdastTable, TableRow, TableCell } from 'mdast';
+
+export class TablePasteLimitError extends Error {}
+
+// The most columns that a browser lets one cell cover.
+const MAX_COLSPAN = 1000;
+
+// A page with more table cells than this hardly opens.
+const MAX_IMPORTED_CELLS = 25_000;
+
+interface PlacedCell {
+  element: HastElement;
+  column: number;
+  width: number;
+  height: number;
+}
+
+interface PlacedRow {
+  cells: PlacedCell[];
+  /** The first column after the row. */
+  end: number;
+}
 
 /**
  * Parses HTML table element to SimpleTable structure
  * @param node HAST table element
  * @returns Parsed table block
  */
-export function parseHTMLTable(node: HastElement): ParsedBlock | null {
+export function parseHTMLTable(
+  node: HastElement,
+  { onTableLimit, onTableFlattened }: HTMLParseOptions = {}
+): ParsedBlock | null {
   if (node.tagName !== 'table') return null;
 
-  const rows: ParsedBlock[] = [];
+  const groups: { rows: HastElement[]; header: boolean }[] = [];
+  const direct: HastElement[] = [];
 
-  // Find tbody or process table children directly
-  const tbody = node.children.find((child) => {
-    return child.type === 'element' && (child).tagName === 'tbody';
-  }) as HastElement | undefined;
-
-  const thead = node.children.find((child) => {
-    return child.type === 'element' && (child).tagName === 'thead';
-  }) as HastElement | undefined;
-
-  // Process header rows first
-  if (thead) {
-    processTableSection(thead, rows, true);
+  // A rowspan ends at its row group, even when another tbody follows.
+  for (const child of node.children) {
+    if (child.type !== 'element') continue;
+    if (child.tagName === 'tr') {
+      direct.push(child);
+    } else if (['thead', 'tbody', 'tfoot'].includes(child.tagName)) {
+      groups.push({ rows: direct.splice(0), header: false }, {
+        rows: child.children.filter((row): row is HastElement => row.type === 'element' && row.tagName === 'tr'),
+        header: child.tagName === 'thead',
+      });
+    }
   }
 
-  // Process body rows
-  if (tbody) {
-    processTableSection(tbody, rows, false);
-  } else {
-    // No tbody, process tr directly under table
-    node.children.forEach((child) => {
-      if (child.type === 'element') {
-        const elem = child;
+  groups.push({ rows: direct, header: false });
 
-        if (elem.tagName === 'tr') {
-          const row = parseHTMLTableRow(elem, false);
+  const height = groups.reduce((count, { rows }) => count + rows.length, 0);
+  let placed = groups.map(({ rows }) => placeCells(rows));
+  let width = countColumns(placed.flat());
 
-          if (row) {
-            rows.push(row);
-          }
-        }
-      }
-    });
+  if (exceedsTablePasteLimit(width, height)) {
+    if (onTableLimit) throw new TablePasteLimitError();
+    const cells = placed.flat().flatMap((row) => row.cells);
+
+    width = dropSpareColumns(cells, width);
+    // Merged cells can make a table many times larger than its values. If that is too large to open,
+    // every value gets a single cell instead.
+    if (width * height > Math.max(MAX_IMPORTED_CELLS, cells.length * 4)) {
+      placed = groups.map(({ rows }) => placeCells(rows, false));
+      width = countColumns(placed.flat());
+      onTableFlattened?.();
+    }
   }
 
-  if (rows.length === 0) return null;
+  const rows = groups.flatMap(({ header }, index) => expandRows(placed[index], width, header));
 
+  // A table shows as many columns as its first row has. Pasted rows can go into another table, where
+  // more blank cells would clear existing ones.
+  if (!onTableLimit && rows.length) {
+    while (rows[0].children.length < width) rows[0].children.push(tableCell({}));
+  }
+
+  return rows.length ? { type: BlockType.SimpleTableBlock, data: {}, text: '', formats: [], children: rows } : null;
+}
+
+function tableCell(data: BlockData, element?: HastElement): ParsedBlock {
   return {
-    type: BlockType.SimpleTableBlock,
-    data: {},
-    text: '',
-    formats: [],
-    children: rows,
+    type: BlockType.SimpleTableCellBlock, data, text: '', formats: [],
+    children: [{
+      type: BlockType.Paragraph, data: {}, children: [],
+      ...(element ? extractInlineContentFromHAST(element) : { text: '', formats: [] }),
+    }],
   };
 }
 
-/**
- * Processes a table section (thead or tbody)
- */
-function processTableSection(section: HastElement, rows: ParsedBlock[], isHeader: boolean): void {
-  section.children.forEach((child) => {
-    if (child.type === 'element') {
-      const elem = child;
+// Start each cell after the cells before it and the ones that reach down from the rows above.
+function placeCells(rows: HastElement[], withSpans = true): PlacedRow[] {
+  // The first row in which a column is free again.
+  const freeFrom: number[] = [];
 
-      if (elem.tagName === 'tr') {
-        const row = parseHTMLTableRow(elem, isHeader);
+  return rows.map((row, y) => {
+    const cells: PlacedCell[] = [];
+    let column = 0;
 
-        if (row) {
-          rows.push(row);
-        }
-      }
+    for (const element of row.children) {
+      if (element.type !== 'element' || !['td', 'th'].includes(element.tagName)) continue;
+      while (freeFrom[column] > y) column++;
+
+      const rowSpan = Number(element.properties.rowSpan ?? 1);
+      const colSpan = Number(element.properties.colSpan ?? 1);
+      let height = Number.isSafeInteger(rowSpan) && rowSpan >= 0 ? Math.min(rowSpan || rows.length, rows.length - y) : 1;
+      let width = Number.isSafeInteger(colSpan) && colSpan > 0 ? Math.min(colSpan, MAX_COLSPAN) : 1;
+
+      if (!withSpans || freeFrom.slice(column, column + width).some((free) => free > y)) height = width = 1;
+      cells.push({ element, column, width, height });
+      for (const end = column + width; column < end; column++) freeFrom[column] = y + height;
     }
+
+    let end = freeFrom.length;
+
+    while (freeFrom[end - 1] <= y) end--;
+    return { cells, end };
   });
 }
 
-/**
- * Parses a single table row
- */
-function parseHTMLTableRow(node: HastElement, isHeader: boolean): ParsedBlock | null {
-  const cells: ParsedBlock[] = [];
+// A cell can claim more columns than its table has. The narrowest row that still has a column for
+// every cell tells how many there are, so no value moves to another column. A merged range that
+// was copied alone keeps its size, because all of its rows have the same width.
+function countColumns(rows: PlacedRow[]): number {
+  let used = 0;
+  let narrowest = Infinity;
 
-  node.children.forEach((child) => {
-    if (child.type === 'element') {
-      const elem = child;
+  for (const { cells } of rows) {
+    for (const { column } of cells) used = Math.max(used, column + 1);
+  }
 
-      if (elem.tagName === 'td' || elem.tagName === 'th') {
-        cells.push({
-          type: BlockType.SimpleTableCellBlock,
-          data: { isHeader: isHeader || elem.tagName === 'th' } as BlockData,
-          text: '',
-          formats: [],
-          children: [
-            {
-              type: BlockType.Paragraph,
-              data: {},
-              text: extractTextFromHAST(elem),
-              formats: extractInlineFormatsFromHAST(elem),
-              children: [],
-            },
-          ],
-        });
+  for (const { cells, end } of rows) {
+    // The largest colspan means "all columns", not a number of them.
+    if (end >= used && cells.every(({ width }) => width < MAX_COLSPAN)) narrowest = Math.min(narrowest, end);
+  }
+
+  return Number.isFinite(narrowest) ? narrowest : used;
+}
+
+// A timetable can have a column for every minute. The ones in which a cell starts are enough to keep
+// each value under its header. Returns how many are left.
+function dropSpareColumns(cells: PlacedCell[], columns: number): number {
+  const starts = new Set(cells.map(({ column }) => column));
+  const position = [0];
+
+  for (let column = 0; column < columns; column++) position.push(position[column] + Number(starts.has(column)));
+
+  for (const cell of cells) {
+    cell.width = position[Math.min(cell.column + cell.width, columns)] - position[cell.column];
+    cell.column = position[cell.column];
+  }
+
+  return position[columns];
+}
+
+// Both the document importer and paste into an existing grid use this logical grid.
+function expandRows(rows: PlacedRow[], columns: number, header: boolean): ParsedBlock[] {
+  const grid = rows.map((): ParsedBlock[] => []);
+
+  rows.forEach(({ cells }, y) => cells.forEach(({ element, column, width, height }) => {
+    const span = Math.min(width, columns - column);
+    const data = { isHeader: header || element.tagName === 'th' };
+
+    if (height * span === 1) {
+      grid[y][column] = tableCell(data as BlockData, element);
+      return;
+    }
+
+    const merge_id = nanoid(8);
+
+    for (let r = y; r < y + height; r++) {
+      for (let c = column; c < column + span; c++) {
+        grid[r][c] = r === y && c === column
+          ? tableCell({ ...data, merge_id, row_span: height, column_span: span } as BlockData, element)
+          : tableCell({ merge_id } as BlockData);
       }
     }
-  });
+  }));
 
-  if (cells.length === 0) return null;
-
-  return {
-    type: BlockType.SimpleTableRowBlock,
-    data: {},
-    text: '',
-    formats: [],
-    children: cells,
-  };
+  return grid.filter((cells) => cells.length).map((cells) => ({
+    type: BlockType.SimpleTableRowBlock, data: {}, text: '', formats: [],
+    children: Array.from(cells, (cell) => cell ?? tableCell({})),
+  }));
 }
 
 /**

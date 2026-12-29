@@ -1,12 +1,12 @@
-import React, { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { APP_EVENTS } from '@/application/constants';
 import { ViewService, WorkspaceService } from '@/application/services/domains';
 import { getAxiosInstance } from '@/application/services/js-services/http';
 import {
+  MentionSearchOptions,
   MentionSearchRequest,
-  Types,
   UIVariant,
   View,
   ViewLayout,
@@ -46,10 +46,11 @@ import {
   getViewCanWriteStatus,
   getViewReadOnlyStatus,
 } from '@/components/app/hooks/useViewOperations';
-import { RevertedDialog } from '@/components/app/RevertedDialog';
+import { PageRestoreNotice } from '@/components/app/PageRestoreNotice';
 import { Document } from '@/components/document';
+import { recordMentionViewOpened } from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
 import RecordNotFound from '@/components/error/RecordNotFound';
-import { useCurrentUser } from '@/components/main/app.hooks';
+import { useAuthenticatedUserIdOptional, useCurrentUser } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
 const ViewHelmet = lazy(() => import('@/components/_shared/helmet/ViewHelmet'));
@@ -58,7 +59,7 @@ function AppPage() {
   const viewId = useAppViewId();
   const objectPermission = useViewObjectPermission(viewId) ?? INITIAL_VIEW_OBJECT_CAPABILITIES;
   const outline = useAppOutline();
-  const ref = React.useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const workspaceId = useCurrentWorkspaceId();
   const aiEnabled = useAIEnabled();
   const operations = useAppOperations();
@@ -83,17 +84,18 @@ function AppPage() {
   const getMentionUser = useGetMentionUser();
   const loadDatabaseRelations = useLoadDatabaseRelations();
   const searchMentions = useCallback(
-    (request: MentionSearchRequest) => {
+    (request: MentionSearchRequest, options?: MentionSearchOptions) => {
       if (!workspaceId) {
         return Promise.reject(new Error('workspaceId is required'));
       }
 
-      return WorkspaceService.searchMentions(workspaceId, request);
+      return WorkspaceService.searchMentions(workspaceId, request, options);
     },
     [workspaceId]
   );
 
   const currentUser = useCurrentUser();
+  const accountId = useAuthenticatedUserIdOptional();
 
   // View from outline (may be undefined if outline hasn't updated yet)
   const outlineView = useMemo(() => {
@@ -102,7 +104,7 @@ function AppPage() {
   }, [outline, viewId]);
 
   // Fallback view fetched from server when not in outline
-  const [fallbackView, setFallbackView] = React.useState<View | null>(null);
+  const [fallbackView, setFallbackView] = useState<View | null>(null);
 
   // Fetch view metadata when not found in outline (handles race condition after creating new view)
   useEffect(() => {
@@ -154,8 +156,13 @@ function AppPage() {
       </Suspense>
     ) : null;
   }, [rendered, view]);
-  const [doc, setDoc] = React.useState<YDoc | undefined>(undefined);
-  const [error, setError] = React.useState<AppError | null>(null);
+  const [doc, setDoc] = useState<YDoc | undefined>(undefined);
+  // Every view of a database shares the canonical database Y.Doc, and loadView
+  // relabels it (`view_id`) in place. Opening another view of the database this
+  // page already shows (a dashboard widget's own view) hands back the doc held
+  // here, so `setDoc` bails out. This tick re-renders the page with the new label.
+  const [, setDocRelabelTick] = useState(0);
+  const [error, setError] = useState<AppError | null>(null);
 
   // Clear stale error when navigating to a different view so a failed load
   // for the previous page doesn't show "Page not found" for the new one.
@@ -171,13 +178,9 @@ function AppPage() {
 
   // Track whether sync has been bound for the current doc
   const [syncBound, setSyncBound] = useState(false);
-  // Track viewIds that were externally reverted (by another device); show dialog when user opens them
-  const [pendingExternalReverts, setPendingExternalReverts] = useState<ReadonlySet<string>>(() => new Set());
-  // Derived: show dialog when current view was reverted externally (Vercel rule: derive during render, not in effect)
-  const showRevertedDialog = !!viewId && pendingExternalReverts.has(viewId);
 
   // Track in-progress loads to prevent duplicate requests and enable recovery.
-  const loadAttemptRef = useRef<{ viewId: string; timestamp: number } | null>(null);
+  const loadAttemptRef = useRef<{ viewId: string; timestamp: number; controller: AbortController } | null>(null);
   // Ref to access current doc in timer callbacks without stale closures.
   const docRef = useRef<YDoc | undefined>(undefined);
   // Track the previous doc so we can schedule deferred cleanup when navigating away.
@@ -194,9 +197,17 @@ function AppPage() {
     docRef.current = doc;
   }, [doc]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     currentViewIdRef.current = viewId;
-  }, [viewId]);
+
+    // A cached destination can reuse the current doc without starting another load.
+    // Retire the previous attempt as soon as navigation commits, even in that case.
+    return () => {
+      currentViewIdRef.current = undefined;
+      loadAttemptRef.current?.controller.abort();
+      loadAttemptRef.current = null;
+    };
+  }, [viewId, workspaceId]);
 
   // Manage prevDocRef lifecycle in a single effect to avoid fragile
   // cross-effect ordering on the shared mutable ref.
@@ -223,7 +234,12 @@ function AppPage() {
 
   const loadPageDoc = useCallback(
     async (targetViewId: string) => {
-      loadAttemptRef.current = { viewId: targetViewId, timestamp: Date.now() };
+      if (currentViewIdRef.current !== targetViewId) return;
+
+      loadAttemptRef.current?.controller.abort();
+      const attempt = { viewId: targetViewId, timestamp: Date.now(), controller: new AbortController() };
+
+      loadAttemptRef.current = attempt;
       setError(null);
 
       try {
@@ -231,7 +247,9 @@ function AppPage() {
         // 1. Opens from IndexedDB cache if available (instant)
         // 2. Fetches from server only if not cached
         // 3. Does NOT bind sync - that happens after render
-        const loadedDoc = await loadView(targetViewId, false, true);
+        const loadedDoc = await loadView(targetViewId, false, true, { signal: attempt.controller.signal });
+
+        if (loadAttemptRef.current !== attempt) return;
 
         Log.debug('[AppPage] loadPageDoc complete, setting doc state', {
           viewId: targetViewId,
@@ -241,21 +259,17 @@ function AppPage() {
 
         // Set doc state - sync binding happens in separate effect after render
         // No flushSync needed since WebSocket sync starts AFTER render
+        const relabelled = loadedDoc === docRef.current;
+
         setDoc(loadedDoc);
-
-        // Clear the attempt after successful load
-        if (loadAttemptRef.current?.viewId === targetViewId) {
-          loadAttemptRef.current = null;
-        }
+        if (relabelled) setDocRelabelTick((tick) => tick + 1);
       } catch (e) {
-        const appError = determineErrorType(e);
+        if (loadAttemptRef.current !== attempt) return;
 
-        setError(appError);
+        setError(determineErrorType(e));
         console.error('[AppPage] Error loading view:', formatErrorForLogging(e));
-        // Clear the attempt on error
-        if (loadAttemptRef.current?.viewId === targetViewId) {
-          loadAttemptRef.current = null;
-        }
+      } finally {
+        if (loadAttemptRef.current === attempt) loadAttemptRef.current = null;
       }
     },
     [loadView]
@@ -338,6 +352,14 @@ function AppPage() {
     return () => clearTimeout(recoveryTimer);
   }, [viewId, layout, view, doc, loadPageDoc, getDocViewId]);
 
+  // An AI chat opens here, never through loadView, which records every other open. The mention
+  // picker's local candidates count this one too, so a bare @ lifts a chat this tab created as an
+  // open, not for 15 minutes as a creation the user has not opened (MEN-WEB-09).
+  useEffect(() => {
+    if (!workspaceId || !viewId || layout !== ViewLayout.AIChat || !aiEnabled) return;
+    recordMentionViewOpened(workspaceId, viewId);
+  }, [aiEnabled, layout, viewId, workspaceId]);
+
   useEffect(() => {
     if (layout === ViewLayout.AIChat) {
       setDoc(undefined);
@@ -405,22 +427,6 @@ function AppPage() {
         isExternalRevert,
         currentViewId: currentViewIdRef.current,
       });
-      // Track external reverts so we can show the dialog when user opens the affected view.
-      // Database roots are shared across view IDs and rows belong to that aggregate.
-      // Their completed restore is announced once by DatabaseRestoreNoticeProvider.
-      const collabType = (nextDoc as YDocWithMeta)._collabType;
-
-      if (isExternalRevert && collabType !== Types.Database && collabType !== Types.DatabaseRow) {
-        const targetViewId = resetViewId ?? objectId;
-
-        Log.debug('[Version] AppPage adding to pendingExternalReverts:', { targetViewId });
-        setPendingExternalReverts((prev) => {
-          const next = new Set(prev);
-
-          next.add(targetViewId);
-          return next;
-        });
-      }
 
       setDoc((currentDoc) => {
         if (!currentDoc || currentDoc.guid !== objectId) {
@@ -513,11 +519,16 @@ function AppPage() {
     if (!viewId) return false;
     return getViewCanWriteStatus(viewId, outline, view, objectPermission);
   }, [objectPermission, outline, view, viewId]);
+  const canEditMobileCalendar =
+    isReadOnly && !!viewId && canWrite && !getViewReadOnlyStatus(viewId, outline, view, objectPermission, 'calendar');
   const canShare = objectPermission.can_share;
+
+  // The doc's label is read on every render: a shared database doc can be relabelled in place.
+  const docViewId = getDocViewId(doc);
 
   const viewDom = useMemo(() => {
     // Check if doc belongs to current viewId (handles race condition when doc from old view arrives after navigation)
-    const docForCurrentView = doc && getDocViewId(doc) === viewId ? doc : undefined;
+    const docForCurrentView = doc && docViewId === viewId ? doc : undefined;
 
     if (layout === ViewLayout.AIChat && !aiEnabled) {
       return <div data-testid='ai-chat-disabled-view' className='h-full w-full' />;
@@ -547,6 +558,7 @@ function AppPage() {
           readOnly={isReadOnly}
           canComment={canComment}
           canWrite={canWrite}
+          canEditMobileCalendar={canEditMobileCalendar}
           canShare={canShare}
           viewMeta={viewMeta}
           navigateToView={toView}
@@ -600,6 +612,7 @@ function AppPage() {
         readOnly={isReadOnly}
         canComment={canComment}
         canWrite={canWrite}
+        canEditMobileCalendar={canEditMobileCalendar}
         canShare={canShare}
         viewMeta={viewMeta}
         navigateToView={toView}
@@ -643,12 +656,14 @@ function AppPage() {
     );
   }, [
     doc,
+    docViewId,
     layout,
     viewId,
     viewMeta,
     workspaceId,
     requestInstance,
     isReadOnly,
+    canEditMobileCalendar,
     canComment,
     canWrite,
     canShare,
@@ -667,7 +682,6 @@ function AppPage() {
     setWordCount,
     handleUploadFile,
     scheduleDeferredCleanup,
-    getDocViewId,
     aiEnabled,
     operations,
     getMentionUser,
@@ -678,7 +692,7 @@ function AppPage() {
 
   // Keep current view content visible during same-view transitions, but do not
   // show stale content after navigating to a different view.
-  const viewDomRef = useRef<{ viewId: string; node: React.ReactNode } | null>(null);
+  const viewDomRef = useRef<{ viewId: string; node: ReactNode } | null>(null);
 
   // Cache the latest non-null viewDom in an effect (not during render)
   // to keep the render function pure per React concurrent mode rules.
@@ -707,7 +721,11 @@ function AppPage() {
     // Use workspace and user specific key to avoid cross-user/workspace conflicts
     const key = `last_view_id_${workspaceId}_${currentUser.uuid}`;
 
-    localStorage.setItem(key, viewId);
+    try {
+      localStorage.setItem(key, viewId);
+    } catch {
+      // A blocked or full store should not unmount the editor and its in-memory notices.
+    }
   }, [viewId, workspaceId, currentUser?.uuid]);
 
   useEffect(() => {
@@ -755,20 +773,6 @@ function AppPage() {
     await loadPageDoc(retryViewId);
   }, [viewId, outlineView, workspaceId, loadPageDoc]);
 
-  // Use currentViewIdRef (advanced-use-latest pattern) so this callback is stable
-  // across navigations — no viewId dependency needed.
-  const handleDismissRevertedDialog = useCallback(() => {
-    const currentViewId = currentViewIdRef.current;
-
-    if (!currentViewId) return;
-    setPendingExternalReverts((prev) => {
-      const next = new Set(prev);
-
-      next.delete(currentViewId);
-      return next;
-    });
-  }, []);
-
   if (!viewId) return null;
   return (
     <div ref={ref} className={'relative h-full w-full'}>
@@ -787,7 +791,13 @@ function AppPage() {
         </div>
       )}
       {view && <Help />}
-      <RevertedDialog open={showRevertedDialog} onDismiss={handleDismissRevertedDialog} />
+      <PageRestoreNotice
+        workspaceId={workspaceId}
+        userId={accountId}
+        viewId={viewId}
+        doc={!error && layout === ViewLayout.Document && docViewId === viewId ? doc : undefined}
+        eventEmitter={eventEmitter}
+      />
     </div>
   );
 }

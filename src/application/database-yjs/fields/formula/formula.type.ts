@@ -1,7 +1,8 @@
 import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { RollupVisualizationOption } from '@/application/database-yjs/fields/rollup/rollup.type';
 
-import { FormulaType, FormulaValue } from './values';
+import type { FormulaIssue } from './errors';
+import { FormulaTextRun, FormulaType, FormulaValue } from './values';
 
 /** Persisted under `type_option["19"]` (stored keys: `expression`, `format`, `__rollup_show_as_*__`). */
 export interface FormulaTypeOption {
@@ -26,13 +27,18 @@ export interface FormulaCellResult {
   resultType: FormulaType;
   /** Display text with number/date formatting applied. */
   text: string;
+  /** Styled runs using the same display formatting as text, including nested lists. */
+  runs?: FormulaTextRun[];
   /** Number for numeric results (used by sorts, filters, Show as and Calculate). */
   rawNumeric?: number;
   /** Unix seconds start/end for date results (used by sorts and filters). */
   rawDate?: { start: number; end?: number; includeTime: boolean };
   rawBoolean?: boolean;
+  /** A linked row or its schema is still loading. Do not present a partial aggregate. */
+  pending?: boolean;
   /** A parse, type or evaluation error message; the cell shows an error state. */
   error?: string;
+  issue?: FormulaIssue;
   /** A missing reference, including one reached through another formula. */
   missingPropertyRef?: string;
 }

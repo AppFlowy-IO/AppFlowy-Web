@@ -1,11 +1,17 @@
-import { type MouseEvent, useCallback, useEffect, useState } from 'react';
+import { type MouseEvent, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
+import { loadStoredRowView } from '@/application/row-document/stored-view';
 import { ViewService } from '@/application/services/domains';
+import { UIVariant } from '@/application/types';
 import { ReactComponent as RefPageIcon } from '@/assets/icons/ref_page.svg';
 import { notify } from '@/components/_shared/notify';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { cn } from '@/lib/utils';
+
+import { CellMentionContext } from './CellMentionContext';
+import './style.css';
 
 interface MentionDatabaseProps {
   databaseId?: string;
@@ -16,7 +22,8 @@ interface MentionDatabaseProps {
 }
 
 function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, title }: MentionDatabaseProps) {
-  const { navigateToView, getViewIdFromDatabaseId, workspaceId } = useEditorContext();
+  const cell = useContext(CellMentionContext);
+  const { navigateToView, loadViewMeta, getViewIdFromDatabaseId, variant, workspaceId } = useEditorContext();
   const { t } = useTranslation();
   // Keyed by the fallback inputs so a stale fetch result is never applied to
   // a different mention's ids.
@@ -68,31 +75,54 @@ function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, tit
     };
   }, [databaseId, databaseViewId, fallbackKey, getViewIdFromDatabaseId, rowDocumentId, workspaceId]);
 
+  const openView = useCallback(
+    async (viewId: string) => {
+      let targetViewId = viewId;
+
+      // The view of a mention can be gone while its row is still in the database.
+      if (rowId && loadViewMeta && getViewIdFromDatabaseId && variant !== UIVariant.Publish) {
+        const lookup = { loadView: loadViewMeta, getViewIdFromDatabaseId };
+        const view = await loadStoredRowView({ viewId, rowId, databaseId }, lookup).catch(() => null);
+
+        if (view) targetViewId = view.view_id;
+      }
+
+      await navigateToView?.(targetViewId, rowId);
+    },
+    [databaseId, getViewIdFromDatabaseId, loadViewMeta, navigateToView, rowId, variant]
+  );
+
   const handleClick = useCallback(
     (event: MouseEvent<HTMLSpanElement>) => {
       event.stopPropagation();
       if (!resolvedViewId) return;
 
       setTimeout(() => {
-        void Promise.resolve(navigateToView?.(resolvedViewId, rowId)).catch(() => {
+        void openView(resolvedViewId).catch(() => {
           notify.error(t('chat.openPagePreviewFailedToast'));
         });
       }, 0);
     },
-    [navigateToView, resolvedViewId, rowId, t]
+    [openView, resolvedViewId, t]
   );
 
   return (
     <span
       onClick={handleClick}
-      className={`mention-inline select-none pr-1 underline ${canNavigate ? 'cursor-pointer' : 'cursor-default'}`}
+      className={cn(
+        'mention-inline select-none pr-1 underline',
+        canNavigate ? 'cursor-pointer' : 'cursor-default',
+        cell && 'text-text-primary'
+      )}
       contentEditable={false}
       data-mention-id={rowId ?? databaseId}
     >
       <span className={'mention-icon'}>
-        <RefPageIcon className={'h-[1.25em] w-[1.25em] text-text-primary'} />
+        <RefPageIcon
+          className={cn('h-[1.25em] w-[1.25em]', cell ? 'cell-reference-icon text-icon-secondary' : 'text-text-primary')}
+        />
       </span>
-      <span className={'mention-content max-w-[330px] truncate opacity-80'}>{content}</span>
+      <span className={cn('mention-content max-w-[330px] truncate', !cell && 'opacity-80')}>{content}</span>
     </span>
   );
 }

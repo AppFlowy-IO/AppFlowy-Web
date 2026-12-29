@@ -53,8 +53,8 @@ jest.mock('@/components/app/share/publish.hooks', () => ({
     publishConfig: mockPublishConfig,
     publishInfoViewId: mockPublishInfoViewId,
     loading: false,
-    isOwner: true,
-    isPublisher: true,
+    canManage: true,
+    canPublish: true,
     updatePublishConfig: mockUpdatePublishConfig,
   }),
 }));

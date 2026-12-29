@@ -14,13 +14,18 @@ import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
+// Hide the choice between text and images for now: answers are text.
+const IMAGE_FORMATS_ENABLED = false;
+
 export function FormatGroup({
   outputContent,
+  textOnly = false,
   outputLayout,
   setOutputContent,
   setOutputLayout,
 }: {
   outputContent?: OutputContent;
+  textOnly?: boolean;
   outputLayout?: OutputLayout;
   setOutputContent: (content: OutputContent) => void;
   setOutputLayout: (layout: OutputLayout) => void;
@@ -84,6 +89,9 @@ export function FormatGroup({
             onMouseDown={e => {
               e.preventDefault();
             }}
+            disabled={textOnly && !isLayout && key !== OutputContent.TEXT}
+            aria-label={title}
+            aria-pressed={isLayout ? outputLayout === key : outputContent === key}
             variant={'ghost'}
             size={'icon'}
             onClick={onClick}
@@ -112,16 +120,20 @@ export function FormatGroup({
 
   return (
     <div className={'flex gap-2 items-center'} data-testid='chat-format-group'>
-      <div className={'flex gap-1'}>
-        {renderGroup(actions, false)}
-      </div>
+      {IMAGE_FORMATS_ENABLED && (
+        <div className={'flex gap-1'}>
+          {renderGroup(actions, false)}
+        </div>
+      )}
       {
         outputContent !== OutputContent.IMAGE && (
           <>
-            <Separator
-              orientation={'vertical'}
-              className={'!h-4'}
-            />
+            {IMAGE_FORMATS_ENABLED && (
+              <Separator
+                orientation={'vertical'}
+                className={'!h-4'}
+              />
+            )}
             <div className={'flex gap-1'}>
               {renderGroup(textFormats, true)}
             </div>

@@ -2,16 +2,17 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useDatabaseOptional, useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import { usePublishContext } from '@/application/publish';
 import * as api from '@/application/services/js-services/http/page-verification-api';
 import { YjsDatabaseKey } from '@/application/types';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 
 import { assertFieldMutation, bindVerificationField, createNativeVerificationField, deleteNativeVerificationField, ensureVerificationFieldAvailable, findVerificationField, getVerificationPropertyId } from './native';
-
-export { isVerificationField } from './native';
 import { verificationStore } from './store';
 import { VerificationPropertyState, VerificationViewSettings } from './types';
+
+export { isVerificationField } from './native';
 
 const emptySettings: VerificationViewSettings = Object.freeze({});
 
@@ -54,6 +55,8 @@ class PropertyStore {
             verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId, !value.property);
           }
 
+          // A poll that brings nothing new must not regroup or recalculate the open views.
+          if (JSON.stringify(this.value) === JSON.stringify(value)) return;
           this.value = value;
           this.listeners.forEach((listener) => listener());
         })
@@ -109,7 +112,11 @@ export function useDatabaseVerification() {
   const userId = useAuthenticatedUserIdOptional();
   const databaseId = database?.get(YjsDatabaseKey.id);
   const workspaceId = context?.workspaceId;
-  const enabled = !published && context && !context.dataSource && workspaceId && databaseId && userId;
+  const draft = context && templatePreview(context.databaseDoc);
+  // The server does not know a template's own draft database.
+  const isOwnedDraft = !!draft && !draft.linked;
+  const enabled =
+    !published && context && !context.dataSource && !isOwnedDraft && workspaceId && databaseId && userId;
   let store: PropertyStore | undefined;
 
   if (enabled) {

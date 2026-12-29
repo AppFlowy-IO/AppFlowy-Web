@@ -3,7 +3,6 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NormalModal } from '@/components/_shared/modal';
-import { notify } from '@/components/_shared/notify';
 import { openUrl } from '@/utils/url';
 
 export function PublishNameSetting({
@@ -25,27 +24,10 @@ export function PublishNameSetting({
   const { t } = useTranslation();
   const [publishLoading, setPublishLoading] = React.useState<boolean>(false);
   const [unPublishLoading, setUnPublishLoading] = React.useState<boolean>(false);
+  const canSave = value !== '' && value !== defaultName && !publishLoading && !unPublishLoading;
 
   const handlePublish = async () => {
-    if (!value) {
-      notify.error(t('settings.sites.error.publishNameCannotBeEmpty'));
-      return;
-    }
-
-    if (value.length > 100) {
-      notify.error(t('settings.sites.error.publishNameTooLong'));
-      return;
-    }
-
-    if (value.includes(' ') || value.includes('/')) {
-      notify.error(t('settings.sites.error.publishNameContainsInvalidCharacters'));
-      return;
-    }
-
-    if (value === defaultName) {
-      notify.error(t('settings.sites.error.publishNameAlreadyInUse'));
-      return;
-    }
+    if (!canSave) return;
 
     setPublishLoading(true);
 
@@ -72,14 +54,14 @@ export function PublishNameSetting({
           onClose?.();
         }
 
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement && !e.nativeEvent.isComposing) {
           void handlePublish();
         }
       }}
       cancelText={unPublishLoading ? <CircularProgress size={14} /> : t('shareAction.unPublish')}
       okText={t('shareAction.visitSite')}
       cancelButtonProps={{
-        disabled: unPublishLoading,
+        disabled: unPublishLoading || publishLoading,
       }}
       onCancel={handleUnPublish}
       onOk={() => {
@@ -107,7 +89,7 @@ export function PublishNameSetting({
           <Button
             onClick={handlePublish}
             variant={'outlined'}
-            disabled={!value || publishLoading}
+            disabled={!canSave}
             color={'inherit'}
             className={'h-[33px]'}
           >

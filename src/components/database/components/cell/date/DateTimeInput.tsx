@@ -1,10 +1,12 @@
 import { format, isValid, parse, setHours, setMinutes, setSeconds } from 'date-fns';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { baseInputStyles, inputVariants } from '@/components/ui/search-input';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import { Log } from '@/utils/log';
+
+export type DateTimeInputChange = (date: Date, source: 'date' | 'time') => void;
 
 function DateTimeInput({
   date,
@@ -12,10 +14,13 @@ function DateTimeInput({
   dateFormat,
   timeFormat,
   onDateChange,
+  saveTimeRef,
   autoFocus,
 }: {
   date?: Date;
-  onDateChange?: (date?: Date) => void;
+  onDateChange?: DateTimeInputChange;
+  /** Receives a function that saves the time being typed. An input that is removed reports no blur. */
+  saveTimeRef?: MutableRefObject<(() => void) | undefined>;
   includeTime?: boolean;
   dateFormat: string;
   timeFormat: string;
@@ -66,7 +71,10 @@ function DateTimeInput({
     return '';
   });
 
+  const isTimeTyped = useRef(false);
+
   useEffect(() => {
+    isTimeTyped.current = false;
     if (date) {
       setDateValue(format(date, replacedDateFormat));
       if (includeTime) {
@@ -78,7 +86,7 @@ function DateTimeInput({
     }
   }, [date, includeTime, replacedDateFormat, replacedTimeFormat]);
 
-  const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDateChange = (e: ChangeEvent<HTMLInputElement>) => {
     const inputValue = e.target.value;
 
     setDateValue(inputValue);
@@ -96,19 +104,19 @@ function DateTimeInput({
 
       const newDate = new Date(date || Date.now());
 
-      newDate.setFullYear(parsedDate.getFullYear());
-      newDate.setMonth(parsedDate.getMonth());
-      newDate.setDate(parsedDate.getDate());
+      // Set all three at once: setting the month first on a 31st rolls over to the next month.
+      newDate.setFullYear(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate());
 
-      onDateChange?.(newDate);
+      onDateChange?.(newDate, 'date');
     } catch (error) {
       Log.debug(error);
     }
   };
 
-  const handleTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleTimeChange = (e: ChangeEvent<HTMLInputElement>) => {
     const inputValue = e.target.value;
 
+    isTimeTyped.current = true;
     setTimeValue(inputValue);
   };
 
@@ -125,6 +133,7 @@ function DateTimeInput({
   const handleTimeBlur = (inputValue: string) => {
     const isAM = inputValue.toLowerCase().includes('am');
 
+    isTimeTyped.current = false;
     try {
       let parsedTime = parse(inputValue, replacedTimeFormat, new Date());
 
@@ -152,11 +161,19 @@ function DateTimeInput({
         }
       }
 
-      onDateChange?.(updatedDate);
+      onDateChange?.(updatedDate, 'time');
     } catch (error) {
       Log.debug(error);
     }
   };
+
+  if (saveTimeRef) {
+    saveTimeRef.current = () => {
+      if (!isTimeTyped.current || !includeTime || (date && timeValue === format(date, replacedTimeFormat))) return;
+      // Leaving the field turns any other text into the current time. Nobody would see that here.
+      if (isValid(parse(timeValue, replacedTimeFormat, new Date()))) handleTimeBlur(timeValue);
+    };
+  }
 
   return (
     <div

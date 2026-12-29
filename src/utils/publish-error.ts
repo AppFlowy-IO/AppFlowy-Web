@@ -1,11 +1,6 @@
-export type PublishErrorPayload = {
-  code: 'NO_DEFAULT_PAGE' | 'PUBLISH_VIEW_LOOKUP_FAILED' | 'FETCH_ERROR' | 'UNKNOWN_FALLBACK';
-  message: string;
-  namespace?: string;
-  publishName?: string;
-  response?: unknown;
-  detail?: string;
-};
+import type { PublishErrorPayload } from '../../deploy/publish-error';
+
+export type { PublishErrorPayload };
 
 declare global {
   interface Window {

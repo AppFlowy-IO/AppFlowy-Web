@@ -2,7 +2,7 @@ import { endOfDay, startOfDay } from 'date-fns';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Filter, useReadOnly } from '@/application/database-yjs';
+import { Filter, useConditionsReadOnly } from '@/application/database-yjs';
 import {
   parseVerificationFilter,
   serializeVerificationFilter,
@@ -51,7 +51,7 @@ export function VerificationFilterMenu({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const readOnly = useReadOnly();
+  const readOnly = useConditionsReadOnly();
   const updateFilter = useFilterValueUpdater();
   const value = parseVerificationFilter(filter.condition, filter.content ?? '');
   const cannotEdit = readOnly || disabled;

@@ -1,0 +1,40 @@
+name: Chat regressions
+on:
+  pull_request:
+    branches: [main, develop, 'release/*']
+    paths:
+      - '.github/workflows/chat-regressions.yml'
+      - 'src/components/ai-chat/**'
+      - 'src/components/chat/**'
+      - 'src/components/app/**'
+      - 'src/pages/AppPage*'
+      - 'src/pages/__tests__/AppPage.aiChatMentionOpen.test.tsx'
+      - 'playwright/bdd/**/chat/**'
+      - 'playwright/bdd/steps/*chat*.ts'
+      - 'playwright/bdd/steps/database-source-navigation.steps.ts'
+      - 'playwright/bdd/steps/page-starter-questions.steps.ts'
+      - 'playwright/support/page*'
+      - 'playwright/support/test_page_context_model_recorder.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: chat-regressions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  chat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Test chat, streamed replies and source navigation
+        run: pnpm exec jest --ci --runInBand --no-coverage src/components/ai-chat src/components/chat AppPage.aiChatMentionOpen
+      - name: Test the browser fixture's model and streaming responses
+        run: python3 -B -m unittest discover -s playwright/support -p test_page_context_model_recorder.py

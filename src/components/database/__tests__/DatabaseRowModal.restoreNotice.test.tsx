@@ -4,11 +4,14 @@ import { Dialog as MuiDialog } from '@mui/material';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import translations from '@/@types/translations/en.json';
+import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import { APP_EVENTS } from '@/application/constants';
 import { Types, YDocWithMeta } from '@/application/types';
 import { DatabaseRestoreNoticeProvider, useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice';
 import { RevertedDialog } from '@/components/app/RevertedDialog';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
+
+mockResizeObserver();
 
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContextOptional: () => ({
@@ -16,6 +19,10 @@ jest.mock('@/application/database-yjs', () => ({
     databaseDoc: { guid: 'related-database' },
   }),
   useReadOnly: () => false,
+  useDatabase: () => undefined,
+  useDatabaseView: () => undefined,
+  useRowOrdersSelector: () => [],
+  useNavigateToRow: () => undefined,
 }));
 
 jest.mock('@/application/database-yjs/dispatch', () => ({
@@ -53,15 +60,15 @@ function DatabasePageModal() {
 }
 
 describe('DatabaseRowModal restore notification', () => {
-  it('preserves the existing document notice copy and acknowledgement by default', () => {
+  it('keeps the document notice neutral when the reason is unknown', () => {
     const onDismiss = jest.fn();
 
     render(<RevertedDialog open onDismiss={onDismiss} />);
 
-    const dialog = screen.getByRole('dialog', { name: 'Page Restored' });
+    const dialog = screen.getByRole('dialog', { name: 'Page Updated' });
     const confirm = screen.getByRole('button', { name: 'Got it' });
 
-    expect(dialog.textContent).toContain('This page was restored to a previous version from another device.');
+    expect(dialog.textContent).toContain('This page was updated. You’re now viewing the current version.');
     expect(screen.queryByRole('heading', { name: 'Database restored' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
     expect(confirm.className).toContain('bg-fill-theme-thick');

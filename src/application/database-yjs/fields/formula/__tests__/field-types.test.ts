@@ -13,6 +13,7 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
+import { registerExternalDatabaseFields } from '@/application/database-yjs/external-fields';
 import { filterBy } from '@/application/database-yjs/filter';
 import { memberNames } from '@/application/database-yjs/formula/read-context';
 import { Row } from '@/application/database-yjs/selector';
@@ -125,6 +126,7 @@ const FIELDS: FieldSpec[] = [
   },
   { id: 'f-created-by', name: 'Author', type: FieldType.CreatedBy },
   { id: 'f-edited-by', name: 'Editor', type: FieldType.LastEditedBy },
+  { id: 'f-verification', name: 'Verification', type: FieldType.Verification },
 ];
 
 function buildDatabase(formulas: Record<string, string>) {
@@ -257,7 +259,7 @@ describe('formula field type coverage', () => {
     ['Steps', 'number'],
     ['Edited', 'date'],
     ['Created', 'date'],
-    ['Projects', 'list<text>'],
+    ['Projects', 'list<page>'],
     ['Summary', 'text'],
     ['Translation', 'text'],
     ['Duration', 'number'],
@@ -334,6 +336,38 @@ describe('Number', () => {
 });
 
 describe('Date', () => {
+  it.each([false, true])('compares dates with Include time set to %s', (includeTime) => {
+    const row = createRow('same-day', {
+      'f-date': {
+        type: FieldType.DateTime,
+        data: String(dayjs(NOW).hour(16).unix()),
+        extra: { include_time: includeTime },
+      },
+    }).row;
+
+    expect(run('today() == prop("Due")', row).rawBoolean).toBe(!includeTime);
+    expect(run('today() != prop("Due")', row).rawBoolean).toBe(includeTime);
+    expect(run('today() < prop("Due")', row).rawBoolean).toBe(includeTime);
+    expect(run('today() >= prop("Due")', row).rawBoolean).toBe(!includeTime);
+    expect(run('prop("Due") < dateAdd(today(), 1, "days")', row).rawBoolean).toBe(true);
+    expect(run('now() < prop("Due")', row).rawBoolean).toBe(true);
+  });
+
+  it('compares both calendar dates of a range', () => {
+    const row = createRow('same-days', {
+      'f-date': {
+        type: FieldType.DateTime,
+        data: String(JOINED.hour(14).unix()),
+        extra: { is_range: true, end_timestamp: String(TRIP_END.hour(19).unix()), include_time: false },
+      },
+    }).row;
+
+    expect(run('prop("Due") == dateRange(parseDate("2024-03-10"), parseDate("2024-03-17"))', row).rawBoolean).toBe(true);
+    expect(run('prop("Due") == dateRange(parseDate("2024-03-10"), parseDate("2024-03-18"))', row).rawBoolean).toBe(
+      false
+    );
+  });
+
   it('reads a date range and its parts', () => {
     expect(run('formatDate(dateStart(prop("Due")), "YYYY-MM-DD")').text).toBe('2024-03-10');
     expect(run('formatDate(dateEnd(prop("Due")), "YYYY-MM-DD")').text).toBe('2024-03-17');
@@ -553,6 +587,21 @@ describe('Rollup', () => {
     }
   );
 
+  it.each([FieldType.CreatedBy, FieldType.LastEditedBy])('counts authors who have no name, target %s', (type) => {
+    const context: ReadFieldValueContext = {
+      getUserName: () => null,
+      getRollupValue: () => ({ value: '', list: ['101', '303', '101', '9007199254740991'], targetFieldType: type }),
+    };
+
+    expect(run('prop("Project names").length()', filledRow(), context).text).toBe('4');
+    expect(run('prop("Project names").unique().length()', filledRow(), context).text).toBe('3');
+    expect(run('prop("Project names").includes(prop("Author").first())', filledRow(), context).rawBoolean).toBe(true);
+    expect(run('prop("Project names").includes(prop("Editor").first())', filledRow(), context).rawBoolean).toBe(false);
+    // They leave no gap between the names.
+    expect(run('prop("Project names")', filledRow(), context).text).toBe('AppFlowy Automation');
+    expect(run('prop("Project names").join(" + ")', filledRow(), context).text).toBe('AppFlowy Automation');
+  });
+
   it.each([RollupDisplayMode.OriginalList, RollupDisplayMode.UniqueList])(
     'loads members through list rollup mode %s',
     (showAs) => {
@@ -652,6 +701,13 @@ describe('persisted formula input boundaries', () => {
 });
 
 describe('Created by and Last edited by', () => {
+  it('resolves the automation name without loading the workspace roster', () => {
+    const row = createRow('scheduled', {}, { createdBy: '9007199254740991', lastEditedBy: 101 }).row;
+
+    expect(run('prop("Author")', row, {}).text).toBe('AppFlowy Automation');
+    expect(run('prop("Editor")', row, {}).text).toBe('User 101');
+  });
+
   it('read member names', () => {
     expect(run('prop("Author")').text).toBe('Ada Lovelace');
     expect(run('prop("Editor").first()').text).toBe('Grace Hopper');
@@ -662,9 +718,54 @@ describe('Created by and Last edited by', () => {
     expect(run('prop("Author")', filledRow(), {}).text).toBe('User 101');
   });
 
+  it('are somebody, but without a text, where nobody has a name', () => {
+    const context = { getUserName: () => null };
+    const untouched = createRow('untouched', {}, { createdBy: 101, lastEditedBy: 101 }).row;
+    const automated = createRow('scheduled', {}, { createdBy: '9007199254740991', lastEditedBy: 101 }).row;
+
+    expect(run('prop("Author")', filledRow(), context).text).toBe('');
+    expect(run('"by " + prop("Editor").join(", ")', filledRow(), context).text).toBe('by ');
+    expect(run('prop("Author").length()', filledRow(), context).text).toBe('1');
+    expect(run('empty(prop("Author"))', filledRow(), context).rawBoolean).toBe(false);
+    expect(run('empty(prop("Author").first())', filledRow(), context).rawBoolean).toBe(false);
+    expect(run('prop("Author") == prop("Editor")', filledRow(), context).rawBoolean).toBe(false);
+    expect(run('prop("Author") == prop("Editor")', untouched, context).rawBoolean).toBe(true);
+    expect(run('prop("Author").first() != prop("Editor").first()', filledRow(), context).rawBoolean).toBe(true);
+    expect(run('prop("Author").first() == ""', filledRow(), context).rawBoolean).toBe(false);
+    expect(run('prop("Author")', automated, context).text).toBe('AppFlowy Automation');
+    expect(run('prop("Author") == prop("Editor")', automated, context).rawBoolean).toBe(false);
+  });
+
   it('are empty lists without an actor', () => {
     expect(run('prop("Author").length()', emptyRow()).text).toBe('0');
     expect(run('empty(prop("Editor"))', emptyRow()).rawBoolean).toBe(true);
+  });
+});
+
+describe('Verification', () => {
+  it('reads the status that Cloud reports and never a row cell', () => {
+    const { fields, schema } = buildDatabase({ probe: 'if(prop("Verification") == "Verified", "trusted", "check")' });
+    const statuses: Record<string, string> = { trusted: 'Verified', blank: '' };
+    // A cell can only hold what the property had before its type was changed.
+    const read = (rowId: string) =>
+      evaluateFormulaCell({
+        ...LOADED,
+        schema,
+        field: fields.get('formula-probe'),
+        fieldId: 'formula-probe',
+        row: createRow(rowId, { 'f-verification': { type: FieldType.RichText, data: 'Verified' } }).row,
+        rowId,
+        now: () => NOW,
+      });
+    const unregister = registerExternalDatabaseFields(fields, [
+      { field: fields.get('f-verification'), readValue: (rowId) => statuses[rowId] },
+    ]);
+
+    expect(read('trusted').text).toBe('trusted');
+    expect(read('blank').text).toBe('check');
+    expect(read('unknown').error).toBe('Verification is unavailable or still loading.');
+    unregister();
+    expect(read('trusted').error).toBe('Verification is unavailable or still loading.');
   });
 });
 

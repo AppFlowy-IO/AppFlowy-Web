@@ -6,8 +6,11 @@ import { useReadOnly, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
+import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType, FieldURLType, FileBlockData } from '@/application/types';
-import { ReactComponent as FileIcon } from '@/assets/icons/file.svg';
+import { ReactComponent as FileIcon } from '@/assets/icons/file_block_doc.svg';
+import { ReactComponent as UploadedFileIcon } from '@/assets/icons/file_block_uploaded_doc.svg';
+import { ReactComponent as LinkedFileIcon } from '@/assets/icons/file_block_uploaded_doc_by_link.svg';
 import { ReactComponent as ReloadIcon } from '@/assets/icons/regenerate.svg';
 import { notify } from '@/components/_shared/notify';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
@@ -16,26 +19,33 @@ import { EditorElementProps, FileNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { constructFileUrl } from '@/components/editor/utils/file-url';
 import { FileHandler } from '@/utils/file';
+import { createPendingUploadId } from '@/utils/pending-upload';
 import { openUrl } from '@/utils/url';
+
+import { isFileUploading, uploadFileBlock } from './file-upload';
 
 export const FileBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<FileNode>>(({ node, children, ...attributes }, ref) => {
     const { blockId, data } = node;
     const { uploadFile, workspaceId, viewId } = useEditorContext();
     const editor = useSlateStatic() as YjsEditor;
-    const [needRetry, setNeedRetry] = useState(false);
     const fileHandler = useMemo(() => new FileHandler(), []);
-    const [localUrl, setLocalUrl] = useState<string | undefined>(undefined);
-    const [loading, setLoading] = useState(false);
+    const [snapshot, setSnapshot] = useState<{ id: string; file: File; url: string }>();
+    const [retrying, setRetrying] = useState(false);
     const { url: dataUrl, name, retry_local_url } = useMemo(() => data || {}, [data]);
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
     const emptyRef = useRef<HTMLDivElement>(null);
-    const [showToolbar, setShowToolbar] = useState(false);
 
     const url = useMemo(() => constructFileUrl(dataUrl, workspaceId, viewId), [dataUrl, workspaceId, viewId]);
 
+    const uploading = !url && (retrying || isFileUploading(data.pending_upload_id));
+    const failed = !url && !uploading && !!(data.upload_error || retry_local_url || data.pending_upload_id);
+    const retry = failed && !readOnly && snapshot?.id === retry_local_url ? snapshot : undefined;
+
+    const Icon = url ? (data.url_type === FieldURLType.Upload ? UploadedFileIcon : LinkedFileIcon) : FileIcon;
+
     const className = useMemo(() => {
-      const classList = ['w-full'];
+      const classList = ['file-block group relative w-full'];
 
       if (url) {
         classList.push('cursor-pointer');
@@ -59,7 +69,8 @@ export const FileBlock = memo(
 
     const handleClick = useCallback(async () => {
       try {
-        if (!url && !needRetry) {
+        if (uploading) return;
+        if (!url && !retry) {
           if (emptyRef.current && !readOnly) {
             openPopover(blockId, BlockType.FileBlock, emptyRef.current);
           }
@@ -67,7 +78,7 @@ export const FileBlock = memo(
           return;
         }
 
-        const link = url || localUrl;
+        const link = url || retry?.url;
 
         if (link) {
           void openUrl(link, '_blank');
@@ -76,110 +87,76 @@ export const FileBlock = memo(
       } catch (e: any) {
         notify.error(e.message);
       }
-    }, [url, needRetry, localUrl, readOnly, openPopover, blockId]);
+    }, [url, uploading, retry, readOnly, openPopover, blockId]);
 
     useEffect(() => {
-      if (readOnly) return;
-      void (async () => {
-        if (retry_local_url) {
-          const fileData = await fileHandler.getStoredFile(retry_local_url);
+      if (readOnly || uploading || url || !retry_local_url) return;
+      let cancelled = false;
 
-          setLocalUrl(fileData?.url);
-          setNeedRetry(!!fileData);
-        } else {
-          setNeedRetry(false);
+      void fileHandler.getStoredFile(retry_local_url).then((stored) => {
+        if (cancelled) {
+          fileHandler.releaseUrl(retry_local_url);
+        } else if (stored) {
+          setSnapshot({ id: retry_local_url, file: stored.file, url: stored.url });
         }
-      })();
-    }, [readOnly, retry_local_url, fileHandler]);
+      }).catch(() => setSnapshot(undefined));
 
-    const uploadFileRemote = useCallback(
-      async (file: File) => {
-        try {
-          if (uploadFile) {
-            return await uploadFile(file);
-          }
-          // eslint-disable-next-line
-        } catch (e: any) {
-          return;
-        }
-      },
-      [uploadFile]
-    );
+      return () => {
+        cancelled = true;
+        fileHandler.releaseUrl(retry_local_url);
+        setSnapshot(undefined);
+      };
+    }, [readOnly, uploading, url, retry_local_url, fileHandler]);
 
     const handleRetry = useCallback(
       async (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!retry_local_url) return;
-        const fileData = await fileHandler.getStoredFile(retry_local_url);
-        const file = fileData?.file;
+        if (!retry || !uploadFile) return;
+        const current = findSlateEntryByBlockId(editor, blockId)?.[0]?.data as FileBlockData | undefined;
 
-        if (!file) return;
+        if (current?.url || current?.retry_local_url !== retry.id || isFileUploading(current.pending_upload_id)) return;
+        const pending = { pending_upload_id: createPendingUploadId(), retry_local_url: retry.id };
 
-        const url = await uploadFileRemote(file);
-
-        if (!url) {
-          return;
-        }
-
-        setLoading(true);
+        setRetrying(true);
         try {
-          await fileHandler.cleanup(retry_local_url);
-          CustomEditor.setBlockData(editor, blockId, {
-            url,
-            name,
-            uploaded_at: Date.now(),
-            url_type: FieldURLType.Upload,
-            retry_local_url: '',
-            pending_upload_id: '',
-          } as FileBlockData);
-        } catch (e) {
-          // do nothing
+          CustomEditor.setBlockData(editor, blockId, pending);
+          await uploadFileBlock(editor, blockId, retry.file, pending, uploadFile, fileHandler);
         } finally {
-          setLoading(false);
+          setRetrying(false);
         }
       },
-      [blockId, editor, fileHandler, name, retry_local_url, uploadFileRemote]
+      [blockId, editor, fileHandler, retry, uploadFile]
     );
 
     return (
-      <div
-        {...attributes}
-        contentEditable={readOnly ? false : undefined}
-        className={className}
-        onMouseEnter={() => {
-          if (!url) return;
-          setShowToolbar(true);
-        }}
-        onMouseLeave={() => setShowToolbar(false)}
-        onClick={handleClick}
-      >
-        <div contentEditable={false} className={`embed-block items-center p-4`}>
-          <div className={'flex h-full items-start'}>
-            <FileIcon className={'h-6 w-6'} />
-          </div>
+      <div {...attributes} contentEditable={readOnly ? false : undefined} className={className} onClick={handleClick}>
+        <div contentEditable={false} data-file-row className={`embed-block items-center p-4`}>
+          <Icon className={'h-5 w-5 shrink-0 text-text-tertiary'} />
 
-          <div ref={emptyRef} className={'flex flex-1 flex-col gap-2 overflow-hidden text-base font-medium'}>
-            {url || needRetry ? (
+          <div
+            ref={emptyRef}
+            className={'file-block-label min-w-0 flex-1 overflow-hidden text-left text-sm font-medium leading-5'}
+          >
+            {url || uploading || failed ? (
               <div className={'flex flex-col gap-2'}>
                 <div className={'w-full truncate'}>{name?.trim() || t('document.title.placeholder')}</div>
-                {needRetry && <div className={'font-normal text-function-error'}>{t('web.fileBlock.uploadFailed')}</div>}
+                {failed && <div className={'font-normal text-function-error'}>{t('web.fileBlock.uploadFailed')}</div>}
               </div>
             ) : (
-              <div className={'text-text-secondary'}>{t('web.fileBlock.empty')}</div>
+              <div className={'truncate font-normal text-text-tertiary'}>{t('web.fileBlock.empty')}</div>
             )}
           </div>
 
-          {needRetry &&
-            (loading ? (
-              <CircularProgress size={16} />
-            ) : (
-              <Tooltip placement={'top'} title={t('web.fileBlock.retry')}>
-                <IconButton onClick={handleRetry} size={'small'} color={'error'}>
-                  <ReloadIcon />
-                </IconButton>
-              </Tooltip>
-            ))}
-          {showToolbar && url && (
+          {uploading ? (
+            <CircularProgress size={16} aria-label={t('fileDropzone.uploading')} />
+          ) : retry && uploadFile ? (
+            <Tooltip placement={'top'} title={t('web.fileBlock.retry')}>
+              <IconButton onClick={handleRetry} size={'small'} color={'error'}>
+                <ReloadIcon />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          {url && (
             <FileToolbar
               node={{
                 ...node,

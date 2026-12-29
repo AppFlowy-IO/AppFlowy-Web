@@ -3,9 +3,14 @@ import * as Y from 'yjs';
 
 import { DatabaseContext, DatabaseContextState, FieldType } from '@/application/database-yjs';
 import { getCellDataText, parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
-import { useDeletePropertyDispatch, useDuplicatePropertyDispatch, useSwitchPropertyType } from '@/application/database-yjs/dispatch';
+import {
+  useDeleteGroupColumnDispatch,
+  useDeletePropertyDispatch,
+  useDuplicatePropertyDispatch,
+  useSwitchPropertyType,
+} from '@/application/database-yjs/dispatch';
 import * as relationDispatch from '@/application/database-yjs/dispatch/relation';
-import { parseSelectOptionTypeOptions, SelectOptionColor } from '@/application/database-yjs/fields';
+import { NumberFormat, parseSelectOptionTypeOptions, SelectOptionColor } from '@/application/database-yjs/fields';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { useCellSelector } from '@/application/database-yjs/selector';
 import {
@@ -14,6 +19,7 @@ import {
   YDatabaseField,
   YDatabaseFields,
   YDatabaseRow,
+  YDatabaseRowOrders,
   YDatabaseView,
   YDatabaseViews,
   YDoc,
@@ -120,6 +126,64 @@ function setup() {
 
   return { databaseDoc, rowDoc, result, switchType: result.current.switchType };
 }
+
+describe('Person field conversion', () => {
+  it.each(['absent', 'empty'])('initializes an %s Person option when converting a text field', (state) => {
+    const { databaseDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      void switchType(fieldId, FieldType.RichText);
+    });
+
+    const options = field.get(YjsDatabaseKey.type_option);
+    const text = options.get(String(FieldType.RichText));
+
+    if (state === 'empty') {
+      act(() => {
+        options.set(String(FieldType.Person), new Y.Map());
+      });
+    }
+
+    act(() => {
+      void switchType(fieldId, FieldType.Person);
+    });
+
+    expect(field.get(YjsDatabaseKey.type)).toBe(FieldType.Person);
+    expect(options.get(String(FieldType.RichText))).toBe(text);
+    expect(options.get(String(FieldType.Person))?.toJSON()).toEqual({
+      is_single_select: false,
+      fill_with_creator: false,
+      disable_notification: false,
+      persons: '[]',
+    });
+  });
+
+  it('preserves saved settings and people when switching back to Person', () => {
+    const { databaseDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const options = field.get(YjsDatabaseKey.type_option);
+    const saved = new Y.Map();
+    const people = JSON.stringify([{ id: 'member-a', name: 'Row reviewer' }]);
+
+    act(() => {
+      saved.set(YjsDatabaseKey.is_single_select, true);
+      saved.set(YjsDatabaseKey.fill_with_creator, true);
+      saved.set(YjsDatabaseKey.disable_notification, true);
+      saved.set(YjsDatabaseKey.persons, people);
+      options.set(String(FieldType.Person), saved);
+      void switchType(fieldId, FieldType.Person);
+    });
+
+    expect(options.get(String(FieldType.Person))).toBe(saved);
+    expect(saved.toJSON()).toEqual({
+      is_single_select: true,
+      fill_with_creator: true,
+      disable_notification: true,
+      persons: people,
+    });
+  });
+});
 
 describe('Bug B (fixed) — field-type conversion preserves select values', () => {
   it('baseline: MultiSelect cell renders its option names', () => {
@@ -335,6 +399,50 @@ describe('Bug B (fixed) — field-type conversion preserves select values', () =
     expect(options.slice(0, OPTIONS.length)).toEqual(OPTIONS);
     expect(options.filter(({ name }) => name === 'New option')).toHaveLength(1);
     expect(getCellDataText(cell, field)).toBe('New option');
+  });
+
+  it('makes one option of an amount that a former Number property holds', () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      const euro = new Y.Map();
+
+      euro.set(YjsDatabaseKey.format, NumberFormat.EUR);
+      field.get(YjsDatabaseKey.type_option).set(String(FieldType.Number), euro);
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      getCell(rowDoc).set(YjsDatabaseKey.field_type, FieldType.Number);
+      getCell(rowDoc).set(YjsDatabaseKey.data, '2500');
+    });
+    act(() => {
+      void switchType(fieldId, FieldType.SingleSelect);
+    });
+
+    // The comma of €2,500.00 does not separate two options.
+    expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['€2,500.00']);
+  });
+
+  it('takes an option whose name ends with a space for the text without it', () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const cell = getCell(rowDoc);
+    const red = { id: 'red', name: 'Red ', color: SelectOptionColor.OptionColor1 };
+
+    act(() => {
+      field
+        .get(YjsDatabaseKey.type_option)
+        .get(String(FieldType.MultiSelect))
+        .set(YjsDatabaseKey.content, JSON.stringify({ disable_color: false, options: [red] }));
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.data, 'Red, Blue');
+    });
+    act(() => {
+      void switchType(fieldId, FieldType.MultiSelect);
+    });
+
+    expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['Red ', 'Blue']);
+    expect(getCellDataText(cell, field)).toBe('Red ,Blue');
   });
 
   it('merges Checklist values without duplicating preserved select options', () => {
@@ -778,6 +886,30 @@ describe('native Verification conversion', () => {
     expect(getCellDataText(cell, field)).toBe('Red,Blue');
   });
 
+  it('makes one option of an amount that a former Number property holds, also through Verification', async () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      const euro = new Y.Map();
+
+      euro.set(YjsDatabaseKey.format, NumberFormat.EUR);
+      field.get(YjsDatabaseKey.type_option).set(String(FieldType.Number), euro);
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      getCell(rowDoc).set(YjsDatabaseKey.field_type, FieldType.Number);
+      getCell(rowDoc).set(YjsDatabaseKey.data, '2500');
+    });
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.RichText, verificationPropertyId: 'a' });
+      await switchType(fieldId, FieldType.SingleSelect, {
+        expectedFieldType: FieldType.Verification,
+        expectedVerificationPropertyId: 'a',
+      });
+    });
+
+    expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['€2,500.00']);
+  });
+
   it('rejects unguarded and stale-generation switches, including a stale ordinary editor', async () => {
     const { databaseDoc, switchType } = setup();
 
@@ -861,6 +993,27 @@ describe('Verification conversion asynchronous safety', () => {
     expect(() => result.current.remove(fieldId)).toThrow('changed');
     expect(() => result.current.duplicate(fieldId)).toThrow('cannot be duplicated');
     expect(getField(databaseDoc).get(YjsDatabaseKey.id)).toBe(fieldId);
+  });
+
+  it('keeps the pages of a Verification group, where deleting an ordinary group deletes them', async () => {
+    const { databaseDoc, switchType } = setup();
+    const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const rowOrders = new Y.Array() as YDatabaseRowOrders;
+    const context = { databaseDoc, databasePageId: viewId, activeViewId: viewId, readOnly: false, workspaceId: 'workspace', rowMap: {} } as DatabaseContextState;
+    const wrapper = ({ children }: { children: React.ReactNode }) => <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>;
+
+    database.get(YjsDatabaseKey.views).get(viewId).set(YjsDatabaseKey.row_orders, rowOrders);
+    rowOrders.push([{ id: rowId, height: 36 }]);
+    await act(async () => { await switchType(fieldId, FieldType.Checkbox); });
+    await act(async () => { await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.Checkbox, verificationPropertyId: 'a' }); });
+    const { result } = renderHook(() => useDeleteGroupColumnDispatch(fieldId, 'verified', fieldId), { wrapper });
+
+    act(() => result.current([rowId]));
+    expect(rowOrders.toArray().map(({ id }) => id)).toEqual([rowId]);
+
+    await act(async () => { await switchType(fieldId, FieldType.Checkbox, { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: 'a' }); });
+    act(() => result.current([rowId]));
+    expect(rowOrders.toArray()).toEqual([]);
   });
 });
 

@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
 
-import ts from 'typescript';
+import * as ts from 'typescript';
 
 /**
  * Every web write to an existing cell must go through the rich text guard
@@ -24,7 +24,6 @@ const WRITE_PATTERN =
 const ALLOWED: Record<string, string> = {
   // Guarded helpers: they call checkExistingCellWrite in the writing transaction.
   'application/database-yjs/dispatch/cell.ts:writeCellToRow': 'guarded',
-  'application/database-yjs/dispatch/cell.ts:updateDateCell': 'called only by guarded writers',
   'application/database-yjs/dispatch/cell.ts:useUpdateStartEndTimeCells': 'guarded (whole drag)',
   'application/database-yjs/dispatch/row.ts:useMoveCardDispatch': 'guarded (board card move)',
   'application/database-yjs/dispatch/relation.ts:setRelationCellRowIds': 'guarded',
@@ -35,6 +34,12 @@ const ALLOWED: Record<string, string> = {
   'application/database-yjs/dispatch.ts:materializeFormulaResult': 'skips newer cells',
   'application/database-yjs/cell.field-type.ts:normalizeLegacyCellFieldType': 'skips newer cells',
   'application/database-yjs/cell.field-type.ts:setCellStoredType': 'the primitive; its callers are listed',
+  'application/database-yjs/fields/select-option/multi-select.ts:prepareMultiSelect':
+    'skips newer cells and bootstraps only the initial map and undo baseline',
+  'application/database-yjs/fields/select-option/multi-select.ts:writeMultiSelect':
+    'called only by guarded cell and board writers',
+  'application/database-yjs/cell-history.ts:restoreCompetingCellValue':
+    'restores only a competing scalar map over a locally owned creation after the history replay guard',
   // Copies into cells that do not exist yet (R47).
   'application/database-yjs/cell.clone.ts:cloneDatabaseCell': 'builds a new cell (verbatim copy)',
   'application/database-yjs/dispatch.ts:useDuplicatePropertyDispatch': 'new field: no existing cell',
@@ -42,12 +47,16 @@ const ALLOWED: Record<string, string> = {
   // New-cell builders.
   'application/database-yjs/dispatch/new-row-cells.ts:populateNewRowCells': 'new row',
   'application/database-yjs/dispatch/relation.ts:createRowInRelatedDatabase': 'new related row',
+  'application/database-yjs/creation/row-template-graph-data.ts:archivedRowDocument':
+    'new detached row copied from an archive',
   'application/database-yjs/template/cell.ts:createTemplateCell': 'new cell',
   'application/database-yjs/template/cell.ts:applyTemplateCellsToRow': 'new row from a template',
   'application/database-yjs/fields/checkbox/utils.ts:createCheckboxCell': 'new cell',
   'application/database-yjs/fields/select-option/utils.ts:createSelectOptionCell': 'new cell',
   // Not Text-written cells.
   'application/database-yjs/migrations/rollup_fieldtype.ts:migrateRowCells': 'touches Rollup cells only',
+  'components/database/chart/hooks/chartSeries.ts:buildChartSeriesWithGroups':
+    'local native Map of aggregation row indexes; no stored cell mutation',
 };
 
 function sourceFiles(dir: string): string[] {

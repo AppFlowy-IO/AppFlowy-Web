@@ -2,28 +2,30 @@ import { act, render, screen } from '@testing-library/react';
 
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { parseRollupPersonIds } from '@/application/database-yjs/fields/rollup/person';
-import { MentionablePerson } from '@/application/types';
+import { MentionablePerson, UIVariant } from '@/application/types';
 
 import { RollupCell } from './RollupCell';
 import { RollupPersonList } from './RollupPersonList';
 
 let mockUsers: MentionablePerson[] = [];
+let mockContext: { variant: UIVariant } | null = null;
 const mockFetchUsers = jest.fn();
 const anonymousId = '00000000-0000-0000-0000-000000000000';
 
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => ({
   useMentionableUsersWithAutoFetch: (enabled: boolean) => {
     mockFetchUsers(enabled);
-    return { users: mockUsers };
+    return { users: mockUsers, usersByUid: new Map(mockUsers.map((user) => [String(user.uid), user])) };
   },
 }));
-jest.mock('@/application/database-yjs/context', () => ({ useDatabaseContextOptional: () => null }));
+jest.mock('@/application/database-yjs/context', () => ({ useDatabaseContextOptional: () => mockContext }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => (key === 'signIn.anonymous' ? 'Anonymous' : 'Unknown user') }),
 }));
 
 beforeEach(() => {
   mockUsers = [];
+  mockContext = null;
   mockFetchUsers.mockClear();
 });
 
@@ -63,6 +65,21 @@ test.each([FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy])(
   }
 );
 
+test('person rollups index a shared member list once across cells', () => {
+  const readId = jest.fn(() => 'alice');
+
+  mockUsers = [{ get person_id() { return readId(); }, name: 'Alice' }] as MentionablePerson[];
+  render(
+    <>
+      {Array.from({ length: 20 }, (_, index) => (
+        <RollupPersonList key={index} value='["alice"]' type={FieldType.Person} />
+      ))}
+    </>
+  );
+  expect(screen.getAllByText('Alice')).toHaveLength(20);
+  expect(readId).toHaveBeenCalledTimes(1);
+});
+
 test('people rollup cells flatten multi-person source cells and retain bounded tags', () => {
   mockUsers = [
     { person_id: 'alice', name: 'Alice' },
@@ -88,6 +105,18 @@ test('people rollup cells flatten multi-person source cells and retain bounded t
     true
   );
 });
+
+test.each([FieldType.CreatedBy, FieldType.LastEditedBy])(
+  'rollup of %s recognizes automation without a directory request',
+  (type) => {
+    const view = render(<RollupPersonList value='9007199254740991' type={type} />);
+
+    expect(screen.getByText('AppFlowy Automation')).toBeTruthy();
+    expect(mockFetchUsers).toHaveBeenLastCalledWith(false);
+    view.rerender(<RollupPersonList value='9007199254740991' type={FieldType.Person} />);
+    expect(screen.getByText('9007199254740991')).toBeTruthy();
+  }
+);
 
 test('anonymous-only Person rollups show Anonymous without a member-directory request', () => {
   render(<RollupPersonList value={`["${anonymousId}"]`} type={FieldType.Person} />);
@@ -129,4 +158,22 @@ test.each([
 
   expect(screen.getAllByText(label)).toHaveLength(occurrences);
   expect(screen.queryByText('Unknown user')).toBeNull();
+});
+
+test.each([
+  [FieldType.CreatedBy, '612839201736192001, 9007199254740991, 612839201736192002', ['AppFlowy Automation']],
+  [FieldType.LastEditedBy, '612839201736192001', []],
+  [FieldType.Person, `["alice", "${anonymousId}"]`, ['Anonymous']],
+])('a published page, which has no members, shows no id in their place for source %s', (type, value, names) => {
+  mockContext = { variant: UIVariant.Publish };
+  const { container } = render(<RollupPersonList value={value} type={type} />);
+
+  expect(Array.from(container.querySelectorAll('.rollup-person-name'), (name) => name.textContent)).toEqual(names);
+});
+
+test('names carry the rollup-person-name hook the list and timeline card styles resize', () => {
+  mockUsers = [{ person_id: 'alice', uid: '1', name: 'Alice', avatar_url: '' }] as MentionablePerson[];
+  const { container } = render(<RollupPersonList value='["alice"]' type={FieldType.Person} />);
+
+  expect(container.querySelector('.rollup-person-name')?.textContent).toBe('Alice');
 });

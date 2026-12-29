@@ -101,6 +101,12 @@ Feature: Document inline comments
     Then the inline comment sidebar is visible
     And the inline comment "Comment on a locked page" is visible in the sidebar
 
+  Scenario: The open comments panel leaves the page menu and its width options accessible
+    Given I have created and opened a document for inline comments
+    When I open the comments panel from the page header
+    Then the inline comment sidebar is visible
+    And the page menu and document width options fit beside the comments panel
+
   Scenario: Opening the comments panel on a newly created page reports no missing record
     Given inline comment loading is paused
     And I have created and opened a document for inline comments

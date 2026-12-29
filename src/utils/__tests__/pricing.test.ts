@@ -1,4 +1,5 @@
 import { FeatureValue, PricingCatalog, PricingPlan, SubscriptionInterval, SubscriptionPlan } from '@/application/types';
+import { presentationRows } from '@/components/billing/__tests__/fixtures/presentation-pricing';
 import {
   PricingTranslate,
   findPlan,
@@ -8,6 +9,7 @@ import {
   getPlanPrice,
   isFreePlan,
   localizeFeatureLabel,
+  localizeFeatureTooltip,
   localizeFeatureValue,
   splitPriceTemplate,
   toSubscriptionPlan,
@@ -73,11 +75,11 @@ const aiMax: PricingPlan = {
   features: [],
 };
 
-const vault: PricingPlan = {
-  id: 'vault_workspace',
+const accountAddOn: PricingPlan = {
+  id: 'unsupported_account_add_on',
   kind: 'account_add_on',
-  name: 'Vault Workspace',
-  description: 'Server vault description',
+  name: 'Unsupported account add-on',
+  description: 'Server account add-on description',
   prices: [{ interval: SubscriptionInterval.Month, price_cents: 750 }],
   features: [],
 };
@@ -86,7 +88,7 @@ const catalog: PricingCatalog = {
   version: 1,
   currency: 'USD',
   annual_discount_percent: 20,
-  plans: [free, pro, aiMax, vault],
+  plans: [free, pro, aiMax, accountAddOn],
   comparison: [],
 };
 
@@ -137,12 +139,18 @@ describe('plan lookup helpers', () => {
   it('maps catalog ids onto the checkout enum only when checkout knows them', () => {
     expect(toSubscriptionPlan('pro')).toBe(SubscriptionPlan.Pro);
     expect(toSubscriptionPlan('ai_max')).toBe(SubscriptionPlan.AIMax);
-    expect(toSubscriptionPlan('vault_workspace')).toBeUndefined();
+    expect(toSubscriptionPlan(accountAddOn.id)).toBeUndefined();
     expect(toSubscriptionPlan('')).toBeUndefined();
   });
 });
 
 describe('localization helpers', () => {
+  it.each(presentationRows)('keeps the server benefit and tooltip for $key on older clients', (row) => {
+    expect(localizeFeatureLabel(t, row.key, row.label)).toBe(row.label);
+    expect(localizeFeatureTooltip(t, row.key, row.tooltip)).toBe(row.tooltip);
+    expect(localizeFeatureValue(t, row.values.free)).toBe(row.values.free.display);
+    expect(formatFeatureBullet(t, { key: row.key, label: row.label, value: row.values.pro })).toBe(row.label);
+  });
   it('localizes feature labels with the server label as fallback', () => {
     expect(localizeFeatureLabel(t, 'storage', 'Storage (server)')).toBe('Storage');
     expect(localizeFeatureLabel(t, 'quantum_sync', 'Quantum sync')).toBe('Quantum sync');

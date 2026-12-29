@@ -7,6 +7,7 @@ import {
 } from '@/application/services/domains/view';
 import { WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 import { DatabaseRelations, View } from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 
 /** A database that a relation field can point at. */
 export interface RelationDatabaseCandidate {
@@ -33,7 +34,8 @@ export interface RelationDatabaseCandidatesResult {
   databases: WorkspaceDatabaseWithViews[];
 }
 
-function indexViews(views: View[]): Map<string, IndexedView> {
+/** Every page with the path that leads to it. A page listed twice keeps its first path. */
+export function indexViews(views: View[]): Map<string, IndexedView> {
   const index = new Map<string, IndexedView>();
   const ancestry: View[] = [];
 
@@ -52,6 +54,11 @@ function indexViews(views: View[]): Map<string, IndexedView> {
 
   walk(views);
   return index;
+}
+
+/** Desktop elides the middle of a deep path: `first / ... / last`. */
+export function formatCandidatePath(path: string[]) {
+  return (path.length > 2 ? [path[0], '...', path[path.length - 1]] : path).join(' / ');
 }
 
 function candidatePath(entry: IndexedView | undefined, primaryViewId: string, container: View): string[] {
@@ -100,12 +107,13 @@ export function buildRelationDatabaseCandidates(
   outline: View[]
 ): RelationDatabaseCandidatesResult {
   const viewIndex = indexViews(outline);
-  const candidates = getDatabaseContainerEntries(databases).map((database) =>
+  const isWidgetView = (viewId: string) => isDashboardOwnedView(viewIndex.get(viewId)?.view);
+  const candidates = getDatabaseContainerEntries(databases, { isWidgetView }).map((database) =>
     candidateFromDatabase(database, viewIndex)
   );
   const relations = Object.fromEntries(
     databases.flatMap((database) => {
-      const primaryView = getDatabasePrimaryView(database);
+      const primaryView = getDatabasePrimaryView(database, isWidgetView);
 
       return primaryView ? [[database.database_id, primaryView.view_id]] : [];
     })

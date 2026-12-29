@@ -122,16 +122,6 @@ export function useCalendarStickyWeekHeader(
   // since it should match the toolbar sticky state
 
   /**
-   * Check if current view should show sticky week header
-   */
-  const shouldShowForCurrentView = useCallback(() => {
-    if (!currentView) return true;
-    
-    // Show for all views
-    return true;
-  }, [currentView]);
-
-  /**
    * Handle horizontal scroll synchronization
    */
   const handleHorizontalScroll = useCallback(() => {
@@ -148,7 +138,7 @@ export function useCalendarStickyWeekHeader(
   useEffect(() => {
     const scrollElement = getScrollElement();
 
-    if (!scrollElement || !shouldShowForCurrentView()) return;
+    if (!scrollElement) return;
 
     scrollElement.addEventListener('scroll', handleHorizontalScroll);
     
@@ -158,14 +148,14 @@ export function useCalendarStickyWeekHeader(
     return () => {
       scrollElement.removeEventListener('scroll', handleHorizontalScroll);
     };
-  }, [getScrollElement, handleHorizontalScroll, shouldShowForCurrentView]);
+  }, [getScrollElement, handleHorizontalScroll]);
 
   /**
    * Initialize header generation when calendar API is available
    * and when calendar dates change
    */
   useEffect(() => {
-    if (!calendarApi || !shouldShowForCurrentView()) return;
+    if (!calendarApi) return;
 
     // Generate header cells when calendar is ready
     updateHeaderCells();
@@ -175,7 +165,7 @@ export function useCalendarStickyWeekHeader(
     return () => {
       calendarApi.off('datesSet', updateHeaderCells);
     };
-  }, [calendarApi, updateHeaderCells, shouldShowForCurrentView]);
+  }, [calendarApi, updateHeaderCells]);
 
 
 
@@ -183,7 +173,7 @@ export function useCalendarStickyWeekHeader(
     parentRef,
     headerCells,
     scrollLeft,
-    shouldShowWeekHeader: shouldShowForCurrentView() && headerCells.length > 0,
+    shouldShowWeekHeader: headerCells.length > 0,
     updateHeaderCells,
   };
 }

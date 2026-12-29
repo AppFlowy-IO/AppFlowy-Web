@@ -15,6 +15,7 @@ import {
 import { generateRandomEmail } from './test-config';
 import { signInAndWaitForApp } from './auth-flow-helpers';
 import { waitForGridReady, createDatabaseView } from './database-ui-helpers';
+import { closeRowDetail } from './row-detail-helpers';
 
 // Re-export for convenience
 export { generateRandomEmail, FieldType };
@@ -156,7 +157,7 @@ export async function addFieldWithType(page: Page, fieldType: FieldType): Promis
 
 /**
  * Type text into a cell at the specified index
- * NOTE: Uses Enter to save the value, not Escape.
+ * NOTE: Uses Enter to save the value.
  */
 export async function typeTextIntoCell(page: Page, fieldId: string, cellIndex: number, text: string): Promise<void> {
   // Close any open popover from previous operations
@@ -236,9 +237,25 @@ export async function toggleCheckbox(page: Page, fieldId: string, rowIndex: numb
  * events directly to the element like Cypress does.
  */
 export async function addRows(page: Page, count: number): Promise<void> {
+  const button = DatabaseGridSelectors.newRowButton(page);
+
   for (let i = 0; i < count; i++) {
-    await DatabaseGridSelectors.newRowButton(page).click();
-    await page.waitForTimeout(500);
+    // A pending source can require retries; wait for the committed row before the next click.
+    const created = page.waitForResponse(async (response) => {
+      if (
+        response.request().method() !== 'POST' ||
+        !/\/v2\/database\/[^/]+\/row\/(default|seeded)$/.test(new URL(response.url()).pathname)
+      ) {
+        return false;
+      }
+
+      return (await response.json()).code === 0;
+    });
+
+    await button.click();
+    await created;
+    await expect(button).toBeEnabled();
+    await closeRowDetail(page);
   }
 }
 

@@ -1,13 +1,13 @@
 import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { reorder } from '@atlaskit/pragmatic-drag-and-drop/reorder';
-import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element';
 import { Edge, extractClosestEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge';
 import { getReorderDestinationIndex } from '@atlaskit/pragmatic-drag-and-drop-hitbox/util/get-reorder-destination-index';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useDatabaseViewId, useReadOnly } from '@/application/database-yjs';
 import { useReorderPropertiesDispatch } from '@/application/database-yjs/dispatch/property-order';
+import { registerSharedAutoScroll } from '@/components/_shared/reorder/sharedAutoScroll';
 import { Log } from '@/utils/log';
 
 import type { CleanupFn } from '@atlaskit/pragmatic-drag-and-drop/types';
@@ -112,7 +112,10 @@ export function usePropertyDragContextValue(
         throw new Error('No property id provided');
       }
 
-      onReorderProperty(id, newProperties.map((property) => property.id));
+      onReorderProperty(
+        id,
+        newProperties.map((property) => property.id)
+      );
     },
     [onReorderProperty]
   );
@@ -161,7 +164,7 @@ export function usePropertyDragContextValue(
           });
         },
       }),
-      autoScrollForElements({
+      registerSharedAutoScroll({
         canScroll: canRespond,
         element: scrollContainer,
       })

@@ -3,7 +3,7 @@
  * AUTO-GENERATED FILE - DO NOT EDIT DIRECTLY
  * 
  * Generated from: semantic.light.json
- * Generated time: 2025-10-28T03:13:52.614Z
+ * Generated time: 2026-12-23T06:51:39.865Z
  * 
  * To modify these values, edit the source JSON files and run the token conversion script:
  * node scripts/system-token/convert-tokens.cjs
@@ -38,6 +38,7 @@
   --text-featured-on-fill: #9327ff;
   --icon-primary: #21232a;
   --icon-secondary: #6f748c;
+  --semantic-icon-secondary: #6f748c;
   --icon-tertiary: #b5bbd3;
   --icon-quaternary: #e4e8f5;
   --icon-info-thick: #0092d6;
@@ -96,6 +97,8 @@
   --fill-success-thick-hover: #248569;
   --fill-warning-light: #fff3d5;
   --fill-warning-light-hover: #ffe4ab;
+  --fill-warning-thick: #db7e21;
+  --fill-warning-thick-hover: #b75f17;
   --fill-error-light: #ffe6ec;
   --fill-error-light-hover: #ffa5b4;
   --fill-error-thick: #e71d32;
@@ -117,6 +120,7 @@
   --surface-layer-04-hover: #f8faff;
   --surface-inverse: #21232a;
   --surface-overlay: #00000099;
+  --surface-layer-02-gradient: #ffffff00;
   --surface-container-layer-00: #f8faff;
   --surface-container-layer-01: #f8faff;
   --surface-container-layer-02: #e4e8f5;

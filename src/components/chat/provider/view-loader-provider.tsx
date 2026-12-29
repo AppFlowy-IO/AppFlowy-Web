@@ -7,7 +7,7 @@ import { View } from '@/components/chat/types/request';
 interface ViewLoaderProviderProps {
   viewsLoading: boolean;
   fetchViews: (filter?: (v: View[]) => View[]) => Promise<View | undefined>;
-  getView: (viewId: string, forceRefresh?: boolean) => Promise<View | undefined>;
+  getView: (viewId: string, forceRefresh?: boolean, errors?: 'notify' | 'silent') => Promise<View | undefined>;
 }
 
 export const ViewLoaderContext = createContext<ViewLoaderProviderProps | undefined>(undefined);
@@ -55,12 +55,12 @@ export const ViewLoaderProvider = ({
   );
 
   const getViewImpl = useCallback(
-    async (viewId: string, forceRefresh = true) => {
+    async (viewId: string, forceRefresh = true, errors: 'notify' | 'silent' = 'notify') => {
       try {
         return await getView(viewId, forceRefresh);
         // eslint-disable-next-line
       } catch (e: any) {
-        toast.error(e.message);
+        if (errors === 'notify') toast.error(e.message);
       }
     },
     [getView]

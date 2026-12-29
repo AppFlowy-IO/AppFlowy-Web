@@ -36,10 +36,11 @@ function PublishPanel({
     publishConfig,
     publishInfoViewId,
     loading,
-    isOwner,
-    isPublisher,
+    canPublish,
+    canManage,
     updatePublishConfig,
   } = useLoadPublishInfo(viewId, fallbackViewId);
+  const publishAllowed = canPublish ?? (canShare && !shareDetailsLoading);
   const savedCommentEnabled = publishConfig?.comments_enabled ?? publishInfo?.commentEnabled;
   const savedDuplicateEnabled = publishConfig?.duplicate_enabled ?? publishInfo?.duplicateEnabled;
   const [unpublishLoading, setUnpublishLoading] = React.useState<boolean>(false);
@@ -81,7 +82,8 @@ function PublishPanel({
       });
     };
 
-    refresh();
+    // useLoadPublishInfo owns the initial load. Lifecycle events join that
+    // pending request instead of starting another pair of publication reads.
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
@@ -92,7 +94,7 @@ function PublishPanel({
 
   const handlePublish = useCallback(
     async (publishName?: string) => {
-      if (!publish || !view) return;
+      if (!publish || !view || !publishAllowed) return;
 
       setPublishLoading(true);
       const newPublishName = publishName || publishInfo?.publishName || undefined;
@@ -100,7 +102,7 @@ function PublishPanel({
       try {
         await publish(view, newPublishName);
         setPublishedOverride(true);
-        await loadPublishInfo();
+        await loadPublishInfo({ force: true });
         notify.success(t('publish.publishSuccessfully'));
         // eslint-disable-next-line
       } catch (e: any) {
@@ -109,12 +111,12 @@ function PublishPanel({
         setPublishLoading(false);
       }
     },
-    [loadPublishInfo, publish, t, view, publishInfo]
+    [loadPublishInfo, publish, t, view, publishInfo, publishAllowed]
   );
 
   const handleUnpublish = useCallback(async () => {
     if (!view || !unpublish) return;
-    if (!isOwner && !isPublisher) {
+    if (!canManage) {
       notify.error(t('settings.sites.error.unPublishPermissionDenied'));
       return;
     }
@@ -124,7 +126,7 @@ function PublishPanel({
     try {
       await unpublish(publishInfoViewId);
       setPublishedOverride(false);
-      await loadPublishInfo();
+      await loadPublishInfo({ force: true });
       notify.success(t('publish.unpublishSuccessfully'));
       // eslint-disable-next-line
     } catch (e: any) {
@@ -132,7 +134,7 @@ function PublishPanel({
     } finally {
       setUnpublishLoading(false);
     }
-  }, [isOwner, isPublisher, loadPublishInfo, publishInfoViewId, t, unpublish, view]);
+  }, [canManage, loadPublishInfo, publishInfoViewId, t, unpublish, view]);
 
   const scopedPublishInfo = publishInfo;
 
@@ -146,8 +148,7 @@ function PublishPanel({
           url={url}
           updatePublishConfig={updatePublishConfig}
           onUnPublish={handleUnpublish}
-          isOwner={isOwner}
-          isPublisher={isPublisher}
+          canManage={canManage}
           onClose={onClose}
           onOpenPublishManage={onOpenPublishManage}
         />
@@ -161,6 +162,7 @@ function PublishPanel({
             variant={'outlined'}
             startIcon={unpublishLoading ? <CircularProgress size={16} /> : undefined}
             data-testid={'unpublish-button'}
+            disabled={!canManage || unpublishLoading}
           >
             {t('shareAction.unPublish')}
           </Button>
@@ -180,7 +182,7 @@ function PublishPanel({
             <span>{t('comments')}</span>
             <Switch
               checked={commentEnabled}
-              disabled={commentUpdatePending}
+              disabled={!canManage || commentUpdatePending}
               onChange={(e) => {
                 const enabled = e.target.checked;
 
@@ -199,7 +201,7 @@ function PublishPanel({
             <span>{t('duplicateAsTemplate')}</span>
             <Switch
               checked={duplicateEnabled}
-              disabled={duplicateUpdatePending}
+              disabled={!canManage || duplicateUpdatePending}
               onChange={(e) => {
                 const enabled = e.target.checked;
 
@@ -221,8 +223,7 @@ function PublishPanel({
     view,
     url,
     handleUnpublish,
-    isOwner,
-    isPublisher,
+    canManage,
     onClose,
     unpublishLoading,
     t,
@@ -245,11 +246,10 @@ function PublishPanel({
 
   const renderUnpublished = useCallback(() => {
     if (!view) return null;
-    const publishDisabled = !canShare || shareDetailsLoading || publishLoading;
+    const publishDisabled = !publishAllowed || publishLoading;
     const publishButton = (
       <Button
         onClick={() => {
-          if (!canShare) return;
           void handlePublish();
         }}
         variant={'contained'}
@@ -265,12 +265,12 @@ function PublishPanel({
 
     return (
       <div className={'flex w-full flex-col gap-4'}>
-        <Tooltip disableHoverListener={canShare} title={!canShare ? t('shareAction.readOnlyPublishTooltip') : ''}>
+        <Tooltip disableHoverListener={publishAllowed} title={!publishAllowed ? t('shareAction.readOnlyPublishTooltip') : ''}>
           <span className={'w-full'}>{publishButton}</span>
         </Tooltip>
       </div>
     );
-  }, [canShare, handlePublish, publishLoading, shareDetailsLoading, t, view]);
+  }, [publishAllowed, handlePublish, publishLoading, t, view]);
 
   return (
     <div className='flex flex-col items-start gap-1 self-stretch px-3 py-4'>

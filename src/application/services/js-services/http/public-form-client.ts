@@ -5,6 +5,7 @@ const GET_RETRY_COUNT = 3;
 const GET_RETRY_BASE_DELAY_MS = 1_000;
 
 interface StoredRequestToken {
+  sessionId?: string;
   accessToken: string;
   expiresAt: number;
   refreshToken: string;
@@ -92,23 +93,23 @@ async function request<T>(
     // A concurrent request or another tab can rotate the refresh token while
     // this request is waiting. If our refresh loses that race, use the token
     // currently in storage instead of falling back to anonymous traffic.
-    token = await refreshStoredToken(token).catch(() => readStoredRequestToken());
+    token = await refreshStoredToken(token);
   }
 
-  let response = await sendRequestWithRetry(path, method, body, options, token?.accessToken);
+  let response = await sendRequestWithRetry(path, method, body, options, token);
 
   if (response.status === 401) {
     const currentToken = readStoredRequestToken();
 
-    if (currentToken) {
+    if (currentToken && token && belongsToSession(currentToken, token)) {
       const storedTokenChanged = !sameStoredToken(currentToken, token);
       const retryToken =
         storedTokenChanged && !isExpired(currentToken)
           ? currentToken
-          : await refreshStoredToken(currentToken).catch(() => readStoredRequestToken());
+          : await refreshStoredToken(currentToken);
 
       if (retryToken) {
-        response = await sendRequestWithRetry(path, method, body, options, retryToken.accessToken);
+        response = await sendRequestWithRetry(path, method, body, options, retryToken);
       }
     }
   }
@@ -128,11 +129,17 @@ async function sendRequestWithRetry(
   method: 'GET' | 'POST',
   body: unknown,
   options: PublicFormRequestOptions | undefined,
-  accessToken: string | undefined
+  token: StoredRequestToken | null
 ): Promise<Response> {
   for (let retryCount = 0; retryCount <= GET_RETRY_COUNT; retryCount += 1) {
+    const current = readStoredRequestToken();
+
+    if ((token || current) && !(token && current && belongsToSession(current, token))) {
+      throw new Error('The signed-in account changed. Submit the form again.');
+    }
+
     try {
-      const response = await sendRequest(path, method, body, options, accessToken);
+      const response = await sendRequest(path, method, body, options, current?.accessToken);
 
       if (method !== 'GET' || !isRetryableStatus(response.status) || retryCount >= GET_RETRY_COUNT) {
         return response;
@@ -258,6 +265,7 @@ function readStoredRequestToken(): StoredRequestToken | null {
   }
 
   return {
+    sessionId: readSessionId(value.access_token),
     accessToken: value.access_token,
     expiresAt: value.expires_at,
     refreshToken: value.refresh_token,
@@ -291,14 +299,31 @@ function isExpired(token: StoredRequestToken): boolean {
   return Date.now() >= token.expiresAt * 1000;
 }
 
+// Compare GoTrue's stable session claim only to correlate local credentials
+// across rotation. The server still verifies the bearer on every request.
+function readSessionId(accessToken: string): string | undefined {
+  try {
+    const payload: unknown = JSON.parse(atob(accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+
+    return isRecord(payload) && isNonEmptyString(payload.session_id) ? payload.session_id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function belongsToSession(left: StoredRequestToken, right: StoredRequestToken): boolean {
+  return sameStoredToken(left, right) || Boolean(left.sessionId && left.sessionId === right.sessionId);
+}
+
 function sameStoredToken(left: StoredRequestToken | null, right: StoredRequestToken | null): boolean {
   return Boolean(left && right && left.accessToken === right.accessToken && left.refreshToken === right.refreshToken);
 }
 
 async function refreshStoredToken(token: StoredRequestToken): Promise<StoredRequestToken> {
-  const [{ initGrantService, refreshToken }, { invalidToken }] = await Promise.all([
+  const [{ initGrantService, refreshToken }, { invalidToken }, { isAuthRefreshFailure }] = await Promise.all([
     import('./gotrue'),
     import('@/application/session/token'),
+    import('./auth-refresh-error'),
   ]);
 
   initGrantService(defaultConfig.gotrueURL);
@@ -307,6 +332,7 @@ async function refreshStoredToken(token: StoredRequestToken): Promise<StoredRequ
     const refreshed = await refreshToken(token.refreshToken);
 
     return {
+      sessionId: readSessionId(refreshed.access_token),
       accessToken: refreshed.access_token,
       expiresAt: refreshed.expires_at,
       refreshToken: refreshed.refresh_token,
@@ -315,7 +341,12 @@ async function refreshStoredToken(token: StoredRequestToken): Promise<StoredRequ
     // Rotating refresh tokens are single-use. A failure for token A is
     // expected if another request/tab already saved token B; never let that
     // stale failure delete B or purge its account-scoped outbox.
-    if (sameStoredToken(readStoredRequestToken(), token)) invalidToken();
+    const current = readStoredRequestToken();
+
+    if (current && belongsToSession(current, token) && !sameStoredToken(current, token) && !isExpired(current)) return current;
+    if (isAuthRefreshFailure(error) && sameStoredToken(current, token)) invalidToken();
+    // A temporary failure must stay a temporary failure, rather than sending
+    // an expired bearer or silently submitting as an anonymous visitor.
     throw error;
   }
 }

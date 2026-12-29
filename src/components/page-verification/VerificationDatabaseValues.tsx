@@ -5,8 +5,9 @@ import {
   publishExternalDatabaseFields,
   registerExternalDatabaseFields,
 } from '@/application/database-yjs/external-fields';
-import { useDatabaseVerification } from '@/application/page-verification/database';
 import { getInlineViewRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { observeViewRowOrders, viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
+import { useDatabaseVerification } from '@/application/page-verification/database';
 import { verificationFieldSnapshot, verificationSnapshotText } from '@/application/page-verification/snapshot';
 import { verificationStore } from '@/application/page-verification/store';
 import { YjsDatabaseKey } from '@/application/types';
@@ -27,19 +28,20 @@ export function VerificationDatabaseValues() {
     const refresh = () =>
       setRowIds(
         [...new Set([
-          ...(view.get(YjsDatabaseKey.row_orders)?.toArray() ?? []),
+          ...(viewMembershipRowOrders(database, view)?.toArray() ?? []),
           ...(inlineRows?.toArray() ?? []),
         ].map((row) => row.id))]
       );
 
     refresh();
-    view.observeDeep(refresh);
+    const stopRows = observeViewRowOrders(database, view, refresh);
+
     inlineRows?.observeDeep(refresh);
     return () => {
-      view.unobserveDeep(refresh);
+      stopRows();
       inlineRows?.unobserveDeep(refresh);
     };
-  }, [field, view, inlineRows]);
+  }, [field, database, view, inlineRows]);
 
   useEffect(() => {
     if (!fields || !field || !store || !property) return;

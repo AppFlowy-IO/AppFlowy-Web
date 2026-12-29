@@ -1,0 +1,605 @@
+{
+  "before": {
+    "login": {
+      "zh-Hans": {
+        "catalog": "en",
+        "emailButton": "Continue with email",
+        "labelsInExpectedLocale": 0,
+        "html": "en",
+        "inherited": "en"
+      },
+      "zh-Hant": {
+        "catalog": "en",
+        "emailButton": "Continue with email",
+        "labelsInExpectedLocale": 0,
+        "html": "en",
+        "inherited": "en"
+      },
+      "zh-HK": {
+        "catalog": "en",
+        "emailButton": "Continue with email",
+        "labelsInExpectedLocale": 0,
+        "html": "en",
+        "inherited": "en"
+      },
+      "ja": {
+        "catalog": "en",
+        "emailButton": "Continue with email",
+        "labelsInExpectedLocale": 0,
+        "html": "en",
+        "inherited": "en"
+      },
+      "ko": {
+        "catalog": "en",
+        "emailButton": "Continue with email",
+        "labelsInExpectedLocale": 0,
+        "html": "en",
+        "inherited": "en"
+      },
+      "zh-CN": {
+        "catalog": "zh-CN",
+        "emailButton": "使用邮箱登录",
+        "labelsInExpectedLocale": 5,
+        "html": "en",
+        "inherited": "en"
+      },
+      "zh-TW": {
+        "catalog": "zh-TW",
+        "emailButton": "使用電子郵件登入",
+        "labelsInExpectedLocale": 5,
+        "html": "en",
+        "inherited": "en"
+      },
+      "ko-KR": {
+        "catalog": "ko-KR",
+        "emailButton": "이메일로 계속",
+        "labelsInExpectedLocale": 8,
+        "html": "en",
+        "inherited": "en"
+      },
+      "ja-JP": {
+        "catalog": "ja-JP",
+        "emailButton": "メールで続行",
+        "labelsInExpectedLocale": 9,
+        "html": "en",
+        "inherited": "en"
+      },
+      "en-US": {
+        "catalog": "en",
+        "emailButton": "Continue with email",
+        "labelsInExpectedLocale": 9,
+        "html": "en",
+        "inherited": "en"
+      }
+    },
+    "accountLang": {
+      "zh-CN": "en",
+      "zh-TW": "en",
+      "ko-KR": "en",
+      "ja-JP": "en"
+    },
+    "formula": {
+      "Asia/Singapore": [
+        "a-text/missing + b-date/epoch: expected {\"type\":\"text\",\"value\":\"Jan 1, 1970 12:00 AM\"}, got {\"type\":\"text\",\"value\":\"Jan 1, 1970 7:30 AM\"}",
+        "Tests:       1 failed, 1 passed, 2 total"
+      ],
+      "Asia/Tokyo": [
+        "a-text/missing + b-date/epoch: expected {\"type\":\"text\",\"value\":\"Jan 1, 1970 12:00 AM\"}, got {\"type\":\"text\",\"value\":\"Jan 1, 1970 9:00 AM\"}",
+        "Tests:       1 failed, 1 passed, 2 total"
+      ],
+      "America/New_York": [
+        "a-text/missing + b-date/epoch: expected {\"type\":\"text\",\"value\":\"Jan 1, 1970 12:00 AM\"}, got {\"type\":\"text\",\"value\":\"Dec 31, 1969 7:00 PM\"}",
+        "Tests:       1 failed, 1 passed, 2 total"
+      ],
+      "UTC": [
+        "Tests:       2 passed, 2 total"
+      ]
+    }
+  },
+  "after": {
+    "login": {
+      "zh-Hans": {
+        "catalog": "zh-CN",
+        "emailButton": "使用邮箱登录",
+        "labelsInExpectedLocale": 9,
+        "html": "zh-CN",
+        "inherited": "zh-CN"
+      },
+      "zh-Hant": {
+        "catalog": "zh-TW",
+        "emailButton": "使用電子郵件登入",
+        "labelsInExpectedLocale": 9,
+        "html": "zh-TW",
+        "inherited": "zh-TW"
+      },
+      "zh-HK": {
+        "catalog": "zh-TW",
+        "emailButton": "使用電子郵件登入",
+        "labelsInExpectedLocale": 9,
+        "html": "zh-TW",
+        "inherited": "zh-TW"
+      },
+      "ja": {
+        "catalog": "ja-JP",
+        "emailButton": "メールで続行",
+        "labelsInExpectedLocale": 9,
+        "html": "ja-JP",
+        "inherited": "ja-JP"
+      },
+      "ko": {
+        "catalog": "ko-KR",
+        "emailButton": "이메일로 계속",
+        "labelsInExpectedLocale": 9,
+        "html": "ko-KR",
+        "inherited": "ko-KR"
+      },
+      "zh-CN": {
+        "catalog": "zh-CN",
+        "emailButton": "使用邮箱登录",
+        "labelsInExpectedLocale": 9,
+        "html": "zh-CN",
+        "inherited": "zh-CN"
+      },
+      "zh-TW": {
+        "catalog": "zh-TW",
+        "emailButton": "使用電子郵件登入",
+        "labelsInExpectedLocale": 9,
+        "html": "zh-TW",
+        "inherited": "zh-TW"
+      },
+      "ko-KR": {
+        "catalog": "ko-KR",
+        "emailButton": "이메일로 계속",
+        "labelsInExpectedLocale": 9,
+        "html": "ko-KR",
+        "inherited": "ko-KR"
+      },
+      "ja-JP": {
+        "catalog": "ja-JP",
+        "emailButton": "メールで続行",
+        "labelsInExpectedLocale": 9,
+        "html": "ja-JP",
+        "inherited": "ja-JP"
+      },
+      "en-US": {
+        "catalog": "en",
+        "emailButton": "Continue with email",
+        "labelsInExpectedLocale": 9,
+        "html": "en",
+        "inherited": "en"
+      }
+    },
+    "accountLang": {
+      "zh-CN": "zh-CN",
+      "zh-TW": "zh-TW",
+      "ko-KR": "ko-KR",
+      "ja-JP": "ja-JP"
+    },
+    "formula": {
+      "Asia/Singapore": [
+        "Tests:       2 passed, 2 total"
+      ],
+      "Asia/Tokyo": [
+        "Tests:       2 passed, 2 total"
+      ],
+      "America/New_York": [
+        "Tests:       2 passed, 2 total"
+      ],
+      "UTC": [
+        "Tests:       2 passed, 2 total"
+      ]
+    }
+  },
+  "locales": {
+    "zh-CN": {
+      "fallbackCounts": {
+        "visibleBefore": 16,
+        "visibleAfter": 0,
+        "lookupBefore": 24,
+        "lookupAfter": 0
+      },
+      "profile": {
+        "browser": "en-US",
+        "saved": "zh-CN",
+        "resolved": "zh-CN",
+        "html": "zh-CN",
+        "weekdays": [
+          "星期日",
+          "星期一"
+        ]
+      },
+      "visible": {
+        "settings.accountPage.language.title": "语言",
+        "settings.accountPage.deleteAccount.title": "删除账户",
+        "settings.accountPage.password.title": "密码",
+        "web.startWeekOn": "每周开始于",
+        "document.aiMeeting.import.upload": "转录音频文件",
+        "grid.menuName": "网格",
+        "calendar.menuName": "日历",
+        "board.menuName": "看板",
+        "timeline.menuName": "时间线",
+        "dashboard.menuName": "仪表板",
+        "chart.menuName": "图表",
+        "form.builderName": "表单编辑器",
+        "list.menuName": "列表",
+        "gallery.menuName": "画廊",
+        "feed.menuName": "动态",
+        "versionHistory.versionHistory": "版本历史",
+        "disclosureAction.lockPage": "锁定页面",
+        "shareAction.findAndReplace": "查找和替换",
+        "grid.rowTemplate.noTemplatesYet": "暂无模板",
+        "grid.rowTemplate.emptyRow": "空白行",
+        "grid.rowTemplate.newTemplate": "新建模板"
+      },
+      "additionalLookups": {
+        "settings.accountPage.accountAndApp": "账户与应用",
+        "settings.accountPage.login.description": "退出当前登录的账户。",
+        "grid.rowTemplate.templatesFor": "Atlas 的模板",
+        "views.deleteContentTitle": "您确定要删除 ABC 吗？",
+        "views.deleteContentCaption": "如果您删除此ABC，您可以从回收站中将其恢复。",
+        "chat.inputMessageHint": "问 AppFlowy AI",
+        "settings.appearance.members.membersCount": "3 名成员",
+        "document.aiMeeting.tab.transcript": "转录",
+        "userError.SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。",
+        "grid.row.deleteRowPrompt": "确定要删除 3 行吗？此操作无法撤销。",
+        "shareAction.groupMembersCount": "3 名成员",
+        "importPanel.successCount": "已导入 3 个文件",
+        "web.signInAgreement": "继续即表示你同意 AppFlowy 的"
+      },
+      "feedPlaceholder": "输入评论或用 @ 提及他人…",
+      "grid": {
+        "created": {
+          "columns": [
+            "名称",
+            "类型",
+            "完成"
+          ],
+          "tab": "网格",
+          "rows": 3
+        },
+        "englishReopen": {
+          "columns": [
+            "名称",
+            "类型",
+            "完成"
+          ],
+          "tab": "网格",
+          "rows": 3
+        }
+      },
+      "historyWith821": {
+        "forcedResponse": {
+          "http": 200,
+          "code": -2
+        },
+        "message": "无法找到该内容。",
+        "retry": "重试",
+        "visibleAt10s": true,
+        "recovered": true
+      }
+    },
+    "zh-TW": {
+      "fallbackCounts": {
+        "visibleBefore": 16,
+        "visibleAfter": 0,
+        "lookupBefore": 26,
+        "lookupAfter": 0
+      },
+      "profile": {
+        "browser": "en-US",
+        "saved": "zh-TW",
+        "resolved": "zh-TW",
+        "html": "zh-TW",
+        "weekdays": [
+          "星期日",
+          "星期一"
+        ]
+      },
+      "visible": {
+        "settings.accountPage.language.title": "語言",
+        "settings.accountPage.deleteAccount.title": "刪除帳號",
+        "settings.accountPage.password.title": "密碼",
+        "web.startWeekOn": "每週開始於",
+        "document.aiMeeting.import.upload": "轉錄音訊檔案",
+        "grid.menuName": "網格",
+        "calendar.menuName": "日曆",
+        "board.menuName": "看板",
+        "timeline.menuName": "時間軸",
+        "dashboard.menuName": "儀表板",
+        "chart.menuName": "圖表",
+        "form.builderName": "表單編輯器",
+        "list.menuName": "清單",
+        "gallery.menuName": "圖庫",
+        "feed.menuName": "動態",
+        "versionHistory.versionHistory": "版本記錄",
+        "disclosureAction.lockPage": "鎖定頁面",
+        "shareAction.findAndReplace": "尋找與取代",
+        "grid.rowTemplate.noTemplatesYet": "尚無範本",
+        "grid.rowTemplate.emptyRow": "空白列",
+        "grid.rowTemplate.newTemplate": "新增範本"
+      },
+      "additionalLookups": {
+        "settings.accountPage.accountAndApp": "帳號與應用程式",
+        "settings.accountPage.login.description": "登出目前的帳號。",
+        "grid.rowTemplate.templatesFor": "Atlas 的範本",
+        "views.deleteContentTitle": "您確定要刪除 ABC 嗎？",
+        "views.deleteContentCaption": "如果您刪除此 ABC，您可以從垃圾桶中將其復原。",
+        "chat.inputMessageHint": "詢問 AppFlowy AI",
+        "settings.appearance.members.membersCount": "3 位成員",
+        "document.aiMeeting.tab.transcript": "逐字稿",
+        "userError.SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。",
+        "grid.row.deleteRowPrompt": "確定要刪除 3 列嗎？此操作無法復原。",
+        "shareAction.groupMembersCount": "3 位成員",
+        "importPanel.successCount": "已匯入 3 個檔案",
+        "web.signInAgreement": "繼續即表示你同意 AppFlowy 的"
+      },
+      "feedPlaceholder": "輸入留言或用 @ 提及他人…",
+      "grid": {
+        "created": {
+          "columns": [
+            "名稱",
+            "類型",
+            "完成"
+          ],
+          "tab": "網格",
+          "rows": 3
+        },
+        "englishReopen": {
+          "columns": [
+            "名稱",
+            "類型",
+            "完成"
+          ],
+          "tab": "網格",
+          "rows": 3
+        }
+      },
+      "historyWith821": {
+        "forcedResponse": {
+          "http": 200,
+          "code": -2
+        },
+        "message": "無法找到該內容。",
+        "retry": "重試",
+        "visibleAt10s": true,
+        "recovered": true
+      }
+    },
+    "ko-KR": {
+      "fallbackCounts": {
+        "visibleBefore": 16,
+        "visibleAfter": 0,
+        "lookupBefore": 23,
+        "lookupAfter": 0
+      },
+      "profile": {
+        "browser": "en-US",
+        "saved": "ko-KR",
+        "resolved": "ko-KR",
+        "html": "ko-KR",
+        "weekdays": [
+          "일요일",
+          "월요일"
+        ]
+      },
+      "visible": {
+        "settings.accountPage.language.title": "언어",
+        "settings.accountPage.deleteAccount.title": "계정 삭제",
+        "settings.accountPage.password.title": "비밀번호",
+        "web.startWeekOn": "한 주의 시작 요일",
+        "document.aiMeeting.import.upload": "오디오 파일 전사",
+        "grid.menuName": "그리드",
+        "calendar.menuName": "캘린더",
+        "board.menuName": "보드",
+        "timeline.menuName": "타임라인",
+        "dashboard.menuName": "대시보드",
+        "chart.menuName": "차트",
+        "form.builderName": "폼 빌더",
+        "list.menuName": "목록",
+        "gallery.menuName": "갤러리",
+        "feed.menuName": "피드",
+        "versionHistory.versionHistory": "버전 기록",
+        "disclosureAction.lockPage": "페이지 잠금",
+        "shareAction.findAndReplace": "찾기 및 바꾸기",
+        "grid.rowTemplate.noTemplatesYet": "아직 템플릿이 없습니다",
+        "grid.rowTemplate.emptyRow": "빈 행",
+        "grid.rowTemplate.newTemplate": "새 템플릿"
+      },
+      "additionalLookups": {
+        "settings.accountPage.accountAndApp": "계정 및 앱",
+        "settings.accountPage.login.description": "현재 세션에서 로그아웃합니다.",
+        "grid.rowTemplate.templatesFor": "Atlas용 템플릿",
+        "views.deleteContentTitle": "ABC을(를) 삭제하시겠습니까?",
+        "views.deleteContentCaption": "이 ABC을(를) 삭제하면 휴지통에서 복원할 수 있습니다.",
+        "chat.inputMessageHint": "AppFlowy AI에게 물어보세요",
+        "settings.appearance.members.membersCount": "3명의 멤버",
+        "document.aiMeeting.tab.transcript": "스크립트",
+        "userError.SIGN_UP_RESTRICTED": "이 이메일 주소에 대한 회원가입은 허용되지 않습니다. 액세스를 요청하기 위해 관리자에게 문의하세요.",
+        "grid.row.deleteRowPrompt": "행 3개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+        "shareAction.groupMembersCount": "멤버 3명",
+        "importPanel.successCount": "파일 3개를 가져왔습니다",
+        "web.signInAgreement": "\"계속\"을 클릭하면 AppFlowy의"
+      },
+      "feedPlaceholder": "댓글을 입력하거나 @로 멘션하세요…",
+      "grid": {
+        "created": {
+          "columns": [
+            "이름",
+            "유형",
+            "완료"
+          ],
+          "tab": "그리드",
+          "rows": 3
+        },
+        "englishReopen": {
+          "columns": [
+            "이름",
+            "유형",
+            "완료"
+          ],
+          "tab": "그리드",
+          "rows": 3
+        }
+      },
+      "historyWith821": {
+        "forcedResponse": {
+          "http": 200,
+          "code": -2
+        },
+        "message": "이 콘텐츠를 찾을 수 없습니다.",
+        "retry": "다시 시도",
+        "visibleAt10s": true,
+        "recovered": true
+      }
+    },
+    "ja-JP": {
+      "fallbackCounts": {
+        "visibleBefore": 0,
+        "visibleAfter": 0,
+        "lookupBefore": 0,
+        "lookupAfter": 0
+      },
+      "profile": {
+        "browser": "en-US",
+        "saved": "ja-JP",
+        "resolved": "ja-JP",
+        "html": "ja-JP",
+        "weekdays": [
+          "日曜日",
+          "月曜日"
+        ]
+      },
+      "visible": {
+        "settings.accountPage.language.title": "言語",
+        "settings.accountPage.deleteAccount.title": "アカウントを削除",
+        "settings.accountPage.password.title": "パスワード",
+        "web.startWeekOn": "週の開始日",
+        "document.aiMeeting.import.upload": "音声ファイルを文字起こし",
+        "grid.menuName": "グリッド",
+        "calendar.menuName": "カレンダー",
+        "board.menuName": "ボード",
+        "timeline.menuName": "タイムライン",
+        "dashboard.menuName": "ダッシュボード",
+        "chart.menuName": "グラフ",
+        "form.builderName": "フォームビルダー",
+        "list.menuName": "リスト",
+        "gallery.menuName": "ギャラリー",
+        "feed.menuName": "フィード",
+        "versionHistory.versionHistory": "バージョン履歴",
+        "disclosureAction.lockPage": "ページをロック",
+        "shareAction.findAndReplace": "検索と置換",
+        "grid.rowTemplate.noTemplatesYet": "テンプレートはまだありません",
+        "grid.rowTemplate.emptyRow": "空の行",
+        "grid.rowTemplate.newTemplate": "新しいテンプレート"
+      },
+      "additionalLookups": {
+        "settings.accountPage.accountAndApp": "アカウントとアプリ",
+        "settings.accountPage.login.description": "現在のセッションからログアウトします。",
+        "grid.rowTemplate.templatesFor": "Atlasのテンプレート",
+        "views.deleteContentTitle": "ABCを削除してもよろしいですか？",
+        "views.deleteContentCaption": "このABCは削除しても、ゴミ箱から復元できます。",
+        "chat.inputMessageHint": "AppFlowy AIに質問",
+        "settings.appearance.members.membersCount": "メンバー3人",
+        "document.aiMeeting.tab.transcript": "文字起こし",
+        "userError.SIGN_UP_RESTRICTED": "このメールアドレスでは登録できません。アクセスを希望する場合は管理者にお問い合わせください。",
+        "grid.row.deleteRowPrompt": "3行を削除してもよろしいですか？この操作は元に戻せません。",
+        "shareAction.groupMembersCount": "メンバー3人",
+        "importPanel.successCount": "3件のファイルをインポートしました",
+        "web.signInAgreement": "「続行」をクリックすると、以下に同意したものとみなされます。\nAppFlowyの"
+      },
+      "feedPlaceholder": "コメントを入力するか、@ でメンション…",
+      "grid": {
+        "created": {
+          "columns": [
+            "名前",
+            "種類",
+            "完了"
+          ],
+          "tab": "グリッド",
+          "rows": 3
+        },
+        "englishReopen": {
+          "columns": [
+            "名前",
+            "種類",
+            "完了"
+          ],
+          "tab": "グリッド",
+          "rows": 3
+        }
+      },
+      "historyWith821": {
+        "forcedResponse": {
+          "http": 200,
+          "code": -2
+        },
+        "message": "このコンテンツが見つかりません。",
+        "retry": "リトライ",
+        "visibleAt10s": true,
+        "recovered": true
+      }
+    }
+  },
+  "board": {
+    "zh-CN-board-3": {
+      "selected": 3,
+      "before": "您确定要删除此行吗？此操作无法撤消",
+      "after": "确定要删除 3 行吗？此操作无法撤销。",
+      "sameCardsAfterCancel": true
+    },
+    "zh-CN-board-1": {
+      "selected": 1,
+      "before": "您确定要删除此行吗？此操作无法撤消",
+      "after": "确定要删除 1 行吗？此操作无法撤销。",
+      "sameCardsAfterCancel": true
+    },
+    "ko-KR-board-3": {
+      "selected": 3,
+      "before": "이 행을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "after": "행 3개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "sameCardsAfterCancel": true
+    },
+    "ko-KR-board-1": {
+      "selected": 1,
+      "before": "이 행을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "after": "행 1개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "sameCardsAfterCancel": true
+    },
+    "ja-JP-board-3": {
+      "selected": 3,
+      "before": "3行を削除してもよろしいですか？この操作は元に戻せません。",
+      "after": "3行を削除してもよろしいですか？この操作は元に戻せません。",
+      "sameCardsAfterCancel": true
+    },
+    "ja-JP-board-1": {
+      "selected": 1,
+      "before": "1行を削除してもよろしいですか？この操作は元に戻せません。",
+      "after": "1行を削除してもよろしいですか？この操作は元に戻せません。",
+      "sameCardsAfterCancel": true
+    },
+    "zh-TW-board-3": {
+      "selected": 3,
+      "before": "Are you sure you want to delete 3 rows? This action cannot be undone.",
+      "after": "確定要刪除 3 列嗎？此操作無法復原。",
+      "sameCardsAfterCancel": true
+    },
+    "zh-TW-board-1": {
+      "selected": 1,
+      "before": "Are you sure you want to delete 1 row? This action cannot be undone.",
+      "after": "確定要刪除 1 列嗎？此操作無法復原。",
+      "sameCardsAfterCancel": true
+    },
+    "en-board-3": {
+      "selected": 3,
+      "before": "Are you sure you want to delete 3 rows? This action cannot be undone.",
+      "after": "Are you sure you want to delete 3 rows? This action cannot be undone.",
+      "sameCardsAfterCancel": true
+    },
+    "en-board-1": {
+      "selected": 1,
+      "before": "Are you sure you want to delete 1 row? This action cannot be undone.",
+      "after": "Are you sure you want to delete 1 row? This action cannot be undone.",
+      "sameCardsAfterCancel": true
+    }
+  }
+}

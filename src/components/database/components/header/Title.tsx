@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 
@@ -11,13 +12,17 @@ import { RowCoverType, ViewIconType } from '@/application/types';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import { RichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
 import RichTextCellContent from '@/components/database/components/cell/text/rich-text/RichTextCellContent';
+import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
+import { useRowPeekBannerActions } from '@/components/database/row-peek/RowPeekBannerActions';
+import { CellMentionContext } from '@/components/editor/components/leaf/mention/CellMentionContext';
 import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
-import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import AddIconCover from '@/components/view-meta/AddIconCover';
 import { useHeaderHover } from '@/components/view-meta/useHeaderHover';
 import { cn } from '@/lib/utils';
 import { isFlagEmoji } from '@/utils/emoji';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+
+const titleMentions = {};
 
 export function Title({
   icon,
@@ -53,6 +58,9 @@ export function Title({
 
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
   const { ref: headerRef, isHover } = useHeaderHover();
+  const bannerActions = useRowPeekBannerActions();
+  const headerSlot = !icon && !hasCover && !templateStyle ? bannerActions?.slot : null;
+  const showActions = !!headerSlot || isHover;
 
   const handleUpdateIcon = useCallback(
     ({ value }: { value: string; ty: ViewIconType }) => {
@@ -104,20 +112,21 @@ export function Title({
   };
 
   const titleClassName = cn(
-    'h-full w-full rounded-none px-0 text-3xl font-semibold',
-    templateStyle && 'text-[28px] font-normal leading-[34px]'
+    'row-page-title h-full w-full rounded-none px-0 text-3xl font-semibold',
+    templateStyle && 'row-template-title'
   );
 
   const renderPlainTextEditor = ({ ariaLabel, autoFocus }: { ariaLabel: string; autoFocus: boolean }) => (
-    <TextareaAutosize
+    <DatabaseTextInput
+      templateStyle={templateStyle}
       autoFocus={autoFocus}
       aria-label={ariaLabel}
       placeholder={'Untitled'}
       value={value}
       data-testid='row-title-input'
-      onChange={(e) => {
-        void updateCell(e.target.value);
-        onEdited?.(e.target.value);
+      onValueChange={(value) => {
+        void updateCell(value);
+        onEdited?.(value);
       }}
       onKeyDown={(e) => {
         if (createHotkey(HOT_KEY_NAME.ESCAPE)(e.nativeEvent)) return;
@@ -127,6 +136,43 @@ export function Title({
       className={titleClassName}
     />
   );
+
+  const actions =
+    !readOnly || showVerification ? (
+      <AddIconCover
+        variant={bannerActions ? 'peek' : 'default'}
+        iconTabs={['emoji']}
+        defaultIconTab={'emoji'}
+        visible={showActions}
+        hasIcon={!!icon}
+        hasCover={hasCover}
+        onUpdateIcon={handleUpdateIcon}
+        onAddCover={() => {
+          updateRowMeta(
+            RowMetaKey.CoverId,
+            JSON.stringify({
+              cover_type: RowCoverType.AssetCover,
+              data: 1,
+            })
+          );
+        }}
+        onUploadFile={onUploadFile}
+        contentClassName={
+          headerSlot ? 'px-0' : templateStyle ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6'
+        }
+        readOnly={readOnly}
+      >
+        {showVerification && (
+          <PageVerificationControl
+            targetId={rowId}
+            workspaceId={workspaceId}
+            showAction={showActions}
+            readOnly={readOnly}
+            displayMode='action'
+          />
+        )}
+      </AddIconCover>
+    ) : null;
 
   const toolbarHeight = templateStyle
     ? icon
@@ -141,102 +187,81 @@ export function Title({
   return (
     <div
       ref={headerRef}
-      className={'flex w-full flex-col'}
+      className={'row-banner relative flex w-full flex-col'}
+      data-has-icon={!!icon}
+      data-has-cover={hasCover}
+      data-actions-in-header={!!headerSlot}
     >
-      <div className={cn('relative flex w-full justify-center', toolbarHeight)}>
-        {!readOnly || showVerification ? (
-          <AddIconCover
-            iconTabs={['emoji']}
-            defaultIconTab={'emoji'}
-            visible={isHover}
-            hasIcon={!!icon}
-            hasCover={hasCover}
-            onUpdateIcon={handleUpdateIcon}
-            onAddCover={() => {
-              updateRowMeta(
-                RowMetaKey.CoverId,
-                JSON.stringify({
-                  cover_type: RowCoverType.AssetCover,
-                  data: 1,
-                })
-              );
-            }}
-            onUploadFile={onUploadFile}
-            contentClassName={templateStyle ? 'px-[60px] max-sm:px-6' : undefined}
-            readOnly={readOnly}
-          >
-            {showVerification && (
-              <PageVerificationControl
-                targetId={rowId}
-                workspaceId={workspaceId}
-                showAction={isHover}
-                readOnly={readOnly}
-                displayMode='action'
-              />
-            )}
-          </AddIconCover>
-        ) : null}
+      <div className={cn('row-banner-toolbar relative flex w-full justify-center', toolbarHeight)}>
+        {headerSlot ? createPortal(actions, headerSlot) : actions}
         {templateStyle && icon ? (
           <div className={cn('absolute left-[60px] z-10 max-sm:left-6', hasCover ? 'bottom-0' : 'bottom-10')}>
             {renderIcon(true)}
           </div>
         ) : null}
       </div>
-      <div className={cn('flex w-full items-center px-24 max-sm:px-6', templateStyle && 'px-[60px] max-sm:px-6')}>
-        <div className={'flex w-full gap-2'}>
+      <div
+        className={cn(
+          'flex w-full items-center px-[var(--row-page-inset,96px)] max-sm:px-6',
+          templateStyle && 'px-[60px] max-sm:px-6'
+        )}
+      >
+        <div className={'flex min-w-0 w-full gap-2'}>
           {!templateStyle ? renderIcon() : null}
-          <div className={cn('w-full py-2', templateStyle && 'pb-0 pt-2')}>
-            {templateStyle && !readOnly && !richTextReadOnly ? (
-              // Row templates store plain values, so the template title is
-              // edited as plain text (formatting there would be dropped when
-              // the template is applied).
-              renderPlainTextEditor({ ariaLabel: 'Template name', autoFocus: true })
-            ) : readOnly || richTextReadOnly ? (
-              <>
-                {/* The page's heading, named by its own text (as a document's
-                    title is). A role rather than an <h1>: formatted titles
-                    render block elements inside it. */}
-                <div
-                  data-testid='row-title-input'
-                  role={'heading'}
-                  aria-level={1}
-                  className={titleClassName}
-                  // A title formatted by a newer version is never edited: a
-                  // click shows the update notice (rich text spec R53).
-                  onClick={!readOnly && richTextReadOnly ? notifyRichTextNewer : undefined}
-                >
-                  {richText ? (
-                    <RichTextCellContent rowId={rowId} delta={richText} text={value} wrap />
-                  ) : (
-                    value || <span className={'text-text-tertiary'}>{'Untitled'}</span>
-                  )}
-                </div>
-                {!readOnly && richTextReadOnly ? (
-                  <div data-testid='row-title-read-only-hint' className={'text-xs text-text-tertiary'}>
-                    {t('grid.row.richTextRequiresNewerVersion')}
+          <CellMentionContext.Provider value={titleMentions}>
+            <div className={cn('row-title-content min-w-0 w-full py-2', templateStyle && 'pb-0 pt-2')}>
+              {templateStyle && !readOnly && !richTextReadOnly ? (
+                // Row templates store plain values, so the template title is
+                // edited as plain text (formatting there would be dropped when
+                // the template is applied).
+                renderPlainTextEditor({ ariaLabel: 'Template name', autoFocus: true })
+              ) : readOnly || richTextReadOnly ? (
+                <>
+                  {/* The page's heading, named by its own text (as a document's
+                      title is). A role rather than an <h1>: formatted titles
+                      render block elements inside it. */}
+                  <div
+                    data-testid='row-title-input'
+                    role={'heading'}
+                    aria-level={1}
+                    className={titleClassName}
+                    // A title formatted by a newer version is never edited: a
+                    // click shows the update notice (rich text spec R53).
+                    onClick={!readOnly && richTextReadOnly ? notifyRichTextNewer : undefined}
+                  >
+                    {richText ? (
+                      <RichTextCellContent rowId={rowId} delta={richText} text={value} wrap />
+                    ) : (
+                      value || <span className={'text-text-tertiary'}>{'Untitled'}</span>
+                    )}
                   </div>
-                ) : null}
-              </>
-            ) : (
-              <ErrorBoundary
-                key={JSON.stringify([workspaceId, rowId, fieldId])}
-                fallback={renderPlainTextEditor({ ariaLabel: 'Row title', autoFocus: false })}
-              >
-                <RichTextCellEditor
-                  variant={'title'}
-                  testId={'row-title-input'}
-                  ariaLabel={templateStyle ? 'Template name' : 'Row title'}
-                  rowId={rowId}
-                  fieldId={fieldId}
-                  value={value}
-                  richText={richText}
-                  placeholder={'Untitled'}
-                  className={titleClassName}
-                  onSaved={onEdited}
-                />
-              </ErrorBoundary>
-            )}
-          </div>
+                  {!readOnly && richTextReadOnly ? (
+                    <div data-testid='row-title-read-only-hint' className={'text-xs text-text-tertiary'}>
+                      {t('grid.row.richTextRequiresNewerVersion')}
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <ErrorBoundary
+                  key={JSON.stringify([workspaceId, rowId, fieldId])}
+                  fallback={renderPlainTextEditor({ ariaLabel: 'Row title', autoFocus: false })}
+                >
+                  <RichTextCellEditor
+                    variant={'title'}
+                    testId={'row-title-input'}
+                    ariaLabel={templateStyle ? 'Template name' : 'Row title'}
+                    rowId={rowId}
+                    fieldId={fieldId}
+                    value={value}
+                    richText={richText}
+                    placeholder={'Untitled'}
+                    className={titleClassName}
+                    onSaved={onEdited}
+                  />
+                </ErrorBoundary>
+              )}
+            </div>
+          </CellMentionContext.Provider>
         </div>
       </div>
     </div>

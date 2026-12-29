@@ -88,7 +88,16 @@ describe('useDatabaseIdentity', () => {
     const { result } = renderDatabaseIdentity();
 
     await expect(result.current.getViewIdFromDatabaseId(DATABASE_ID)).resolves.toBe(PRIMARY_VIEW_ID);
-    expect(getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith(WORKSPACE_ID, DATABASE_ID);
+    expect(getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith(WORKSPACE_ID, DATABASE_ID, undefined);
+  });
+
+  it('looks for another view when the one of the template mappings is gone', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(DATABASE_MAPPINGS));
+    jest.mocked(getViewIdFromWorkspaceCatalog).mockResolvedValue(SECONDARY_VIEW_ID);
+    const { result } = renderDatabaseIdentity();
+
+    await expect(result.current.getViewIdFromDatabaseId(DATABASE_ID, PRIMARY_VIEW_ID)).resolves.toBe(SECONDARY_VIEW_ID);
+    expect(getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith(WORKSPACE_ID, DATABASE_ID, PRIMARY_VIEW_ID);
   });
 
   it('falls back to refreshed workspace relation metadata when the catalog misses a legacy database', async () => {
@@ -100,7 +109,7 @@ describe('useDatabaseIdentity', () => {
 
     await expect(result.current.getViewIdFromDatabaseId(DATABASE_ID)).resolves.toBe(PRIMARY_VIEW_ID);
 
-    expect(getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith(WORKSPACE_ID, DATABASE_ID);
+    expect(getViewIdFromWorkspaceCatalog).toHaveBeenCalledWith(WORKSPACE_ID, DATABASE_ID, undefined);
     expect(loadDatabaseRelations).toHaveBeenNthCalledWith(1);
     expect(loadDatabaseRelations).toHaveBeenNthCalledWith(2, { refresh: true });
   });

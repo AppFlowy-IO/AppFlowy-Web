@@ -16,7 +16,6 @@ import { ReactComponent as ClockIcon } from '@/assets/icons/clock_alarm.svg';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/date.svg';
 import { ReactComponent as VerifyIcon } from '@/assets/icons/verify.svg';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
-import UpgradePlan from '@/components/billing/UpgradePlan';
 import MentionDatePicker from '@/components/editor/components/leaf/mention/MentionDatePicker';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
@@ -24,6 +23,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import HeaderToolbarButton from '@/components/view-meta/HeaderToolbarButton';
 import { cn } from '@/lib/utils';
+
+import { VerificationUpgrade } from './VerificationUpgrade';
 
 const expirationOptions = [
   { kind: 'ninety_days', label: 'For 90 days', days: 90 },
@@ -538,7 +539,7 @@ export function PageVerificationControl({
           )}
         </PopoverContent>
       </Popover>
-      {upgradeOpen && <UpgradePlan open onClose={() => setUpgradeOpen(false)} onOpen={() => setUpgradeOpen(true)} />}
+      {upgradeOpen && <VerificationUpgrade onDone={() => setUpgradeOpen(false)} />}
     </>
   );
 }

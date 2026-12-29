@@ -6,12 +6,15 @@ import {
   FieldVisibility,
   isAIFieldType,
   useDatabaseContext,
+  useDatabaseSearchQuery,
   useFieldsSelector,
   useReadOnly,
 } from '@/application/database-yjs';
 import type { Row } from '@/application/database-yjs';
 import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import { useAIEnabled } from '@/components/app/app.hooks';
+import { DatabaseSearchEmptyState } from '@/components/database/components/conditions/DatabaseSearchEmptyState';
 import { cn } from '@/lib/utils';
 
 import {
@@ -26,6 +29,7 @@ import { ListLoadMore, ListLoadMoreIndicator, ListLoadingIndicator, ListNewRow }
 import { ListGroupFooter, ListGroupHeader, ListGroupSeparator } from './ListGroup';
 import { useListGrouping } from './ListGroupingContext';
 import { ListRow } from './ListRow';
+import { ListRowLayoutScope } from './ListRowLayout';
 import { ListSortSubscription } from './ListSortState';
 
 import type { Edge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge';
@@ -59,6 +63,7 @@ function ListContent() {
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const reorderRow = useReorderRowDispatch();
+  const searchQuery = useDatabaseSearchQuery();
 
   useEffect(() => {
     setVisibleRowLimit(LIST_INITIAL_ROW_LIMIT);
@@ -163,6 +168,15 @@ function ListContent() {
     );
   }
 
+  // A settled search with no match replaces the rows and the new row (WP09 §1.2).
+  if (searchQuery !== '' && rowOrders.length === 0) {
+    return (
+      <div className={containerClassName} data-testid='database-list' ref={scrollContainerRef}>
+        <DatabaseSearchEmptyState />
+      </div>
+    );
+  }
+
   let remainingGroupedRowBudget = visibleRowLimit;
   const rowsContent = useGroupedView ? (
     grouping.visibleGroups.map((group) => {
@@ -211,7 +225,9 @@ function ListContent() {
                   remainingCount={groupRemainingRowCount}
                 />
               ) : null}
-              {!readOnly ? <ListGroupFooter fieldId={grouping.fieldId} groupId={group.id} /> : null}
+              {!readOnly && groupTakesNewRows(grouping.fieldType, group.id) ? (
+                <ListGroupFooter fieldId={grouping.fieldId} groupId={group.id} />
+              ) : null}
             </>
           ) : null}
 
@@ -242,9 +258,9 @@ function ListContent() {
 
   return (
     <div className={containerClassName} data-testid='database-list' ref={scrollContainerRef}>
-      <div className='w-full py-2' style={contentStyle}>
+      <ListRowLayoutScope className='w-full py-2' style={contentStyle}>
         {readOnly ? rowsContent : <ListSortSubscription>{rowsContent}</ListSortSubscription>}
-      </div>
+      </ListRowLayoutScope>
     </div>
   );
 }

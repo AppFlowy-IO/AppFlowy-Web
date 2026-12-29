@@ -1,9 +1,9 @@
 import { AxiosInstance } from 'axios';
+import { t } from 'i18next';
 
 import {
   createInitialInstance,
   getAccessToken,
-  readableStreamToAsyncIterator,
   requestInterceptor,
 } from '@/components/chat/lib/requets';
 import {
@@ -16,7 +16,34 @@ import {
   View,
 } from '@/components/chat/types';
 import { AvailableModel } from '@/components/chat/types/ai-model';
-import { extractNextJsonObject } from './stream-json-parser';
+import { getServerInfoSnapshot } from '@/utils/server-info';
+
+import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
+
+type MeetingPrompt = { language_code: string } & (
+  | {
+    operation: 'summary';
+    template_id: string;
+    detail_id: string;
+    participants: { name: string; email: string }[];
+    speaker_labels: string[];
+  }
+  | { operation: 'speakers_and_title'; speakers: Record<string, string>; workspace_members: string[]; notes?: string }
+  | { operation: 'title' }
+);
+
+/** The code and equation menus name an action; the server owns its instructions. */
+type EditorPrompt =
+  | { block: 'code'; action: 'generate' | 'explain' | 'check' | 'comments' }
+  | { block: 'equation'; action: 'generate' | 'explain' | 'check' };
+
+/** A server that ignores the action would answer without instructions, so stop before asking it. */
+function assertServerPrompts() {
+  const { status, info } = getServerInfoSnapshot();
+
+  if (status === 'unsupported' || (status === 'available' && info?.enable_server_prompts !== true))
+    throw new Error(t('chat.errors.serverPromptsUnsupported'));
+}
 
 export class WriterRequest {
   private axiosInstance: AxiosInstance = createInitialInstance();
@@ -44,22 +71,30 @@ export class WriterRequest {
     completionHistory: CompletionResult[];
     promptId?: string;
     customPrompt?: string;
+    meetingPrompt?: MeetingPrompt;
+    editorPrompt?: EditorPrompt;
     modelName?: string;
+    webSearchEnabled?: boolean;
+    signal?: AbortSignal;
   }, onMessage: (text: string, comment: string, done?: boolean) => void) => {
+    if (payload.meetingPrompt || payload.editorPrompt) assertServerPrompts();
     const baseUrl = this.axiosInstance.defaults.baseURL;
     const url = `${baseUrl}/api/ai/${this.workspaceId}/v2/complete/stream`;
 
     const token = getAccessToken(); // Assume this function returns a valid token
 
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined = undefined;
+    let cancelled = false;
 
     const cancel = () => {
-      void reader?.cancel();
-      reader?.releaseLock();
+      cancelled = true;
+      // Release the reader in the stream's finally block, after its pending read settles.
+      void reader?.cancel().catch(() => undefined);
     };
 
     const response = await fetch(url, {
       method: 'POST',
+      signal: payload.signal,
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`,
@@ -69,6 +104,8 @@ export class WriterRequest {
       body: JSON.stringify({
         text: payload.inputText,
         completion_type: payload.assistantType,
+        meeting_prompt_v1: payload.meetingPrompt,
+        editor_prompt_v1: payload.editorPrompt,
         format: payload.format || {
           output_content: OutputContent.TEXT,
           output_layout: OutputLayout.Paragraph,
@@ -80,86 +117,108 @@ export class WriterRequest {
           completion_history: payload.completionHistory,
           prompt_id: payload.promptId,
           custom_prompt: payload.customPrompt ? { system: payload.customPrompt } : undefined,
+          web_search_enabled: payload.webSearchEnabled,
         },
       }),
     });
 
     if(!response.ok) {
+      const data: unknown = await response.json().catch(() => undefined);
+      const error = getAIStreamError(data);
+
+      if (error) throw error;
       throw new Error(`HTTP error! status: ${response.status}`);
     }
 
     const streamPromise = (async() => {
       const contentType = response.headers.get('Content-Type');
-
-      if(contentType?.includes('application/json')) {
-        const json = await response.json();
-
-        if(json.code !== 0) {
-          return Promise.reject(json);
-        }
-
-        return;
-      }
-
-      reader = response.body?.getReader();
-
-      if(!reader) {
-        throw new Error('Failed to get reader');
-      }
-
-      const decoder = new TextDecoder();
-      let buffer = '';
       let text = '';
       let comment = '';
+      let finished = false;
 
-      try {
-        for await (const chunk of readableStreamToAsyncIterator(reader)) {
-          buffer += decoder.decode(chunk, { stream: true });
+      const assertActive = () => {
+        if (cancelled || payload.signal?.aborted) throw new DOMException('AI request cancelled', 'AbortError');
+      };
 
-          while(buffer.length > 0) {
-            const extracted = extractNextJsonObject(buffer);
+      const append = (value: unknown) => {
+        assertActive();
+        const error = getAIStreamError(value);
 
-            if(!extracted) break;
-
-            try {
-              const data = JSON.parse(extracted.jsonStr);
-
-              Object.entries(data).forEach(([key, value]) => {
-                if(key === StreamType.COMMENT) {
-                  comment += value;
-                  return;
-                }
-
-                // Only append known content types to the answer text
-                if(key === StreamType.TEXT || key === StreamType.IMAGE) {
-                  text += value;
-                }
-              });
-
-              onMessage(text, comment, false);
-            } catch(e) {
-              console.error('Failed to parse JSON:', e);
-            }
-
-            buffer = buffer.slice(extracted.nextIndex);
-          }
+        if (error) throw error;
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          throw new Error('The AI service returned an invalid response. Please try again.');
         }
 
+        let changed = false;
+
+        Object.entries(value).forEach(([key, content]) => {
+          if (key !== StreamType.COMMENT && key !== StreamType.TEXT && key !== StreamType.IMAGE) return;
+          if (typeof content !== 'string') {
+            throw new Error('The AI service returned an invalid response. Please try again.');
+          }
+
+          if (key === StreamType.COMMENT) comment += content;
+          else text += content;
+          changed = changed || content.length > 0;
+        });
+
+        if (changed) onMessage(text, comment, false);
+      };
+
+      try {
+        if (contentType?.includes('application/json')) {
+          append(await response.json());
+        } else {
+          reader = response.body?.getReader();
+          if (!reader) throw new Error('The AI service returned no content. Please try again.');
+          const decoder = new TextDecoder();
+          let buffer = '';
+          const consumeBuffer = () => {
+            while (buffer.length > 0) {
+              const extracted = extractNextJsonObject(buffer);
+
+              if (!extracted) break;
+              let data: unknown;
+
+              try {
+                data = JSON.parse(extracted.jsonStr);
+              } catch {
+                throw new Error('The AI service returned an invalid response. Please try again.');
+              }
+
+              buffer = buffer.slice(extracted.nextIndex);
+              append(data);
+            }
+          };
+
+          while (!cancelled) {
+            const { done, value } = await reader.read();
+
+            if (done) {
+              finished = true;
+              break;
+            }
+
+            buffer += decoder.decode(value, { stream: true });
+            consumeBuffer();
+          }
+
+          assertActive();
+          buffer += decoder.decode();
+          consumeBuffer();
+          if (buffer.trim()) throw new Error('The AI response was interrupted. Please try again.');
+        }
+
+        assertActive();
         if(!text.trim() && !comment.trim()) {
-          throw new Error('Empty AI summary result from stream');
+          throw new Error('The AI service returned no content. Please try again.');
         }
 
         onMessage(text, comment, true);
-
-      } catch(error) {
-        console.error('Stream reading error:', error);
-        throw error;
       } finally {
-        reader.releaseLock();
-        try {
-          await response.body?.cancel();
-        } catch(error) {
-          console.error('Error canceling stream:', error);
+        if (reader) {
+          if (!finished) await reader.cancel().catch(() => undefined);
+          reader.releaseLock();
         }
       }
     })();

@@ -1,9 +1,10 @@
+import { attributionName, AttributionNameLookup } from '@/application/database-yjs/attribution';
+import { FieldType, RollupDisplayMode, SortCondition } from '@/application/database-yjs/database.type';
 import {
   ConditionSortValue,
   getConditionSortValue,
   getRowConditionSnapshot,
 } from '@/application/database-yjs/condition-value-cache';
-import { FieldType, RollupDisplayMode, SortCondition } from '@/application/database-yjs/database.type';
 import { readVerificationFieldSnapshot } from '@/application/database-yjs/external-fields';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields';
 import { FormulaFieldSchema, ReadFieldValueContext, readFormulaSchema } from '@/application/database-yjs/fields/formula';
@@ -19,7 +20,7 @@ type SortableValue = ConditionSortValue | VerificationSnapshot;
 type SortOptions = {
   getRelationCellText?: (rowId: string, fieldId: string) => string;
   getRollupCellValue?: (rowId: string, fieldId: string) => { value: string; rawNumeric?: number };
-  getAttributionName?: (uid: string) => string | undefined;
+  getAttributionName?: AttributionNameLookup;
   /** Member names, related titles and rollup results for formula sorts. */
   getFormulaContext?: (rowId: string) => ReadFieldValueContext;
 };
@@ -115,9 +116,7 @@ export function sortBy(
 
         switch (predicateType) {
           case FieldType.Number:
-            return result.rawNumeric !== undefined && Number.isFinite(result.rawNumeric)
-              ? result.rawNumeric
-              : defaultData;
+            return result.rawNumeric !== undefined && Number.isFinite(result.rawNumeric) ? result.rawNumeric : defaultData;
           case FieldType.DateTime:
             return result.rawDate ? result.rawDate.start : defaultData;
           case FieldType.Checkbox:
@@ -160,7 +159,9 @@ export function sortBy(
 
         if (uid === null) return defaultData;
 
-        return options?.getAttributionName?.(uid)?.trim() || `User ${uid}`;
+        const name = attributionName(uid, options?.getAttributionName);
+
+        return name === null ? defaultData : name?.trim() || `User ${uid}`;
       }
 
       if (fieldType === FieldType.Relation && options?.getRelationCellText) {

@@ -211,6 +211,20 @@ test.each([CalendarViewType.TIME_GRID_2_DAYS, CalendarViewType.TIME_GRID_8_DAYS]
   }
 );
 
+test.each(Object.values(CalendarViewType))(
+  'sticky week header generates cells for %s; no view is gated out',
+  (view) => {
+    act(() => calendar.changeView(view, new Date(2026, 11, 29)));
+
+    const header = renderHook(() =>
+      useCalendarStickyWeekHeader(calendar, { currentView: view, firstDayOfWeek: 1 })
+    );
+
+    expect(header.result.current.headerCells.length).toBeGreaterThan(0);
+    expect(header.result.current.shouldShowWeekHeader).toBe(true);
+  }
+);
+
 test('custom ranges show the current-time label only when their dates include today', () => {
   calendar.changeView(CalendarViewType.TIME_GRID_4_DAYS, today);
   const timeGrid = document.createElement('div');

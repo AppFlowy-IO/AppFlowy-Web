@@ -1,16 +1,19 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
-import { useDatabaseFields } from '@/application/database-yjs/context';
+import { useDatabaseSelector } from '@/application/database-yjs/context';
 import { subscribeExternalDatabaseFields } from '@/application/database-yjs/external-fields';
-import type { YDatabaseFields } from '@/application/types';
+import { YDatabaseFields, YjsDatabaseKey } from '@/application/types';
 
 type FieldsVersionStore = {
   getSnapshot: () => number;
+  /** The version at the last change of the fields themselves. */
+  getSchemaSnapshot: () => number;
   subscribe: (onStoreChange: () => void) => () => void;
 };
 
 const EMPTY_STORE: FieldsVersionStore = {
   getSnapshot: () => 0,
+  getSchemaSnapshot: () => 0,
   subscribe: () => () => undefined,
 };
 
@@ -19,6 +22,7 @@ const stores = new WeakMap<YDatabaseFields, FieldsVersionStore>();
 function createFieldsVersionStore(fields: YDatabaseFields): FieldsVersionStore {
   const subscribers = new Set<() => void>();
   let version = 0;
+  let schemaVersion = 0;
   let observing = false;
   let stopExternal: (() => void) | undefined;
 
@@ -27,24 +31,31 @@ function createFieldsVersionStore(fields: YDatabaseFields): FieldsVersionStore {
     subscribers.forEach((subscriber) => subscriber());
   };
 
+  const publishSchema = () => {
+    schemaVersion = version + 1;
+    publish();
+  };
+
   return {
     getSnapshot: () => version,
+    getSchemaSnapshot: () => schemaVersion,
     subscribe: (onStoreChange) => {
       subscribers.add(onStoreChange);
       if (!observing) {
         observing = true;
-        fields.observeDeep(publish);
+        fields.observeDeep(publishSchema);
         stopExternal = subscribeExternalDatabaseFields(fields, publish);
         // Close the render-to-subscribe gap and force the first subscriber to
         // reread the identity-stable Y.Map after the observer is attached.
         version += 1;
+        schemaVersion = version;
       }
 
       return () => {
         subscribers.delete(onStoreChange);
         if (subscribers.size === 0 && observing) {
           observing = false;
-          fields.unobserveDeep(publish);
+          fields.unobserveDeep(publishSchema);
           stopExternal?.();
         }
       };
@@ -75,10 +86,17 @@ function getFieldsVersionStore(fields: YDatabaseFields | undefined): FieldsVersi
  * Pass `enabled = false` from hooks mounted for every cell that only need
  * the version in some cases (e.g. formula fields); they then neither
  * subscribe nor re-render on unrelated field edits and read 0.
+ *
+ * It also bumps when the values of Verification arrive or change on the Cloud
+ * server. Pass `external: false` where only the fields themselves matter: the
+ * values are published again by every poll.
  */
-export function useDatabaseFieldsVersion(enabled = true): number {
-  const fields = useDatabaseFields();
+export function useDatabaseFieldsVersion(enabled = true, { external = true }: { external?: boolean } = {}): number {
+  const fields = useDatabaseSelector(
+    useCallback((database) => (enabled ? database?.get(YjsDatabaseKey.fields) : undefined), [enabled])
+  );
   const store = enabled ? getFieldsVersionStore(fields) : EMPTY_STORE;
+  const getSnapshot = external ? store.getSnapshot : store.getSchemaSnapshot;
 
-  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }

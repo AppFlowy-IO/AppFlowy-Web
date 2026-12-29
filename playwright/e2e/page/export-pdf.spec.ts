@@ -49,21 +49,29 @@ test.describe('Feature: Export to PDF', () => {
 
   test('Scenario: Open share popover and switch to Export as tab', async ({ page, request }) => {
     await test.step('Given a signed-in user with the default workspace loaded', async () => {
+      await mockServerInfo(page, { self_hosted: false, ai_enabled: true });
       await signInAndWaitForApp(page, request, testEmail);
       await expect(SidebarSelectors.pageHeader(page)).toBeVisible({ timeout: 30000 });
       await expect(PageSelectors.names(page).first()).toBeVisible({ timeout: 30000 });
     });
 
-    await test.step('When the user opens the Share popover', async () => {
-      await openSharePopover(page);
+    await test.step('AI slides are available in the Present menu', async () => {
+      await page.getByTestId('present-button').click();
+      await expect(page.getByRole('menuitem', { name: 'Generate AI ppt', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
     });
 
-    await test.step('Then the Share, Publish, and Export as tabs are visible', async () => {
+    await test.step('When the user opens the Share popover', async () => {
+      await ShareSelectors.shareButton(page).click();
+    });
+
+    await test.step('Then the document offers only Share, Publish, and Export as', async () => {
       const popover = ShareSelectors.sharePopover(page);
 
-      await expect(popover.getByText('Share', { exact: true })).toBeVisible();
-      await expect(popover.getByText('Publish', { exact: true })).toBeVisible();
-      await expect(popover.getByText('Export as', { exact: true })).toBeVisible();
+      await expect(popover.getByRole('tab')).toHaveText(['Share', 'Publish', 'Export as']);
+      await expect(popover.getByRole('tab', { name: 'Share', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await popover.getByRole('tab', { name: 'Publish', exact: true }).click();
+      await expect(popover.getByRole('tabpanel', { name: 'Publish' })).toBeVisible();
     });
 
     await test.step('When switching to Export as', async () => {

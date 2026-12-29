@@ -1,5 +1,10 @@
+import axios from 'axios';
+
+import * as runtimeConfig from '@/utils/runtime-config';
+
 import {
-  buildSummaryRegeneratePrompt,
+  clearSummaryRegenerateTemplateConfigCache,
+  fetchSummaryRegenerateTemplateConfig,
   DEFAULT_SUMMARY_DETAIL,
   DEFAULT_SUMMARY_LANGUAGE,
   DEFAULT_SUMMARY_TEMPLATE,
@@ -10,6 +15,61 @@ import {
 } from '../ai-meeting.summary-regenerate';
 
 describe('ai-meeting.summary-regenerate', () => {
+  it('requests history-preview templates from the configured backend when no client is injected', async () => {
+    const config = jest.spyOn(runtimeConfig, 'getConfigValue').mockReturnValue('https://workspace.example/cloud');
+    const adapter = axios.defaults.adapter;
+    const recorded: string[] = [];
+
+    axios.defaults.adapter = async (request) => {
+      recorded.push(axios.getUri(request));
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config: request };
+    };
+
+    try {
+      clearSummaryRegenerateTemplateConfigCache();
+      await fetchSummaryRegenerateTemplateConfig();
+      expect(recorded).toEqual(['https://workspace.example/cloud/api/meeting/summary_templates?include_prompts=false']);
+    } finally {
+      config.mockRestore();
+      axios.defaults.adapter = adapter;
+      clearSummaryRegenerateTemplateConfigCache();
+    }
+  });
+
+  it.each([
+    ['a server that leaves the wording out', ''],
+    ['an older server that still sends it', 'Private wording'],
+  ])('lists option names from %s without keeping instructions', async (_server, prompt) => {
+    const adapter = axios.defaults.adapter;
+
+    axios.defaults.adapter = async (request) => ({
+      data: {
+        code: 0,
+        data: {
+          sections: [{ Meetings: [{ prompt_name: 'Team Sync', prompt, icon: 'sync' }] }],
+          instructions: [{ Brief: prompt }],
+          fixed_prompt: prompt,
+        },
+      },
+      status: 200, statusText: 'OK', headers: {}, config: request,
+    });
+
+    try {
+      clearSummaryRegenerateTemplateConfigCache();
+      const option = { id: 'team_sync', defaultLabel: 'Team Sync', icon: 'sync' };
+
+      await expect(fetchSummaryRegenerateTemplateConfig()).resolves.toEqual({
+        templateSections: [{ id: 'remote-section-0', title: 'Meetings', options: [option] }],
+        templateOptions: [option],
+        detailOptions: [{ id: 'brief', defaultLabel: 'Brief' }],
+        isRemote: true,
+      });
+    } finally {
+      axios.defaults.adapter = adapter;
+      clearSummaryRegenerateTemplateConfigCache();
+    }
+  });
+
   describe('getSummaryTemplateId', () => {
     it('falls back to default for invalid values', () => {
       expect(getSummaryTemplateId(undefined)).toBe(DEFAULT_SUMMARY_TEMPLATE);
@@ -42,8 +102,8 @@ describe('ai-meeting.summary-regenerate', () => {
       expect(getSummaryDetailId('BALANCED')).toBe('balanced');
       expect(
         getSummaryDetailId('Brief', [
-          { id: 'brief', defaultLabel: 'Brief', prompt: 'brief prompt' },
-          { id: 'balanced', defaultLabel: 'Balanced', prompt: 'balanced prompt' },
+          { id: 'brief', defaultLabel: 'Brief' },
+          { id: 'balanced', defaultLabel: 'Balanced' },
         ])
       ).toBe('brief');
     });
@@ -64,60 +124,6 @@ describe('ai-meeting.summary-regenerate', () => {
     it('supports flutter parity languages', () => {
       expect(getSummaryLanguageCode('da')).toBe('da');
       expect(getSummaryLanguageCode('sv')).toBe('sv');
-    });
-  });
-
-  describe('buildSummaryRegeneratePrompt', () => {
-    it('includes selected language and summary constraints', () => {
-      const prompt = buildSummaryRegeneratePrompt({
-        templateId: 'action_focused',
-        detailId: 'concise',
-        languageCode: 'zh-CN',
-      });
-
-      expect(prompt).toContain('Output language: Chinese (Simplified) (zh-CN).');
-      expect(prompt).toContain('Do not output citation markers like ^1, [1], or similar.');
-      expect(prompt).toContain('1. OVERVIEW');
-      expect(prompt).toContain('5. ACTION ITEMS');
-    });
-
-    it('falls back to defaults when options are invalid', () => {
-      const prompt = buildSummaryRegeneratePrompt({
-        templateId: 'invalid_template',
-        detailId: 'invalid_detail',
-        languageCode: 'invalid_language',
-      });
-
-      expect(prompt).toContain('Output language: English (en).');
-    });
-
-    it('uses remote fixed prompt when template config is provided', () => {
-      const prompt = buildSummaryRegeneratePrompt({
-        templateId: 'auto',
-        detailId: 'brief',
-        languageCode: 'zh-CN',
-        templateConfig: {
-          fixedPrompt: 'Language Code: ${LANGUAGE_CODE}',
-          templateOptions: [
-            { id: 'auto', defaultLabel: 'Auto', prompt: 'Template prompt text' },
-          ],
-          detailOptions: [
-            { id: 'brief', defaultLabel: 'Brief', prompt: 'Detail prompt text' },
-          ],
-          templateSections: [
-            { id: 's1', title: 'AI Template', options: [{ id: 'auto', defaultLabel: 'Auto', prompt: 'Template prompt text' }] },
-          ],
-        },
-        speakerInfoMap: {
-          s1: { name: 'Lucas Xu', email: 'lucas.xu@appflowy.io' },
-        },
-      });
-
-      expect(prompt).toContain('Language Code: ZH-CN');
-      expect(prompt).toContain('Detail Instruction: Detail prompt text');
-      expect(prompt).toContain('Meeting Type Template Prompt: Template prompt text');
-      expect(prompt).toContain('Meeting Participants:');
-      expect(prompt).toContain('- Lucas Xu (email: lucas.xu@appflowy.io)');
     });
   });
 

@@ -19,21 +19,22 @@ type Expected =
   | { type: 'text'; value: string }
   | { type: 'rejected'; message: string };
 
-// Explicit display and collation expectations, shared conceptually with the
-// Rust suite. Do not generate the oracle with production formatting/comparison.
-const DATE_TEXT: Record<string, string> = {
-  missing: '',
-  epoch: 'Jan 1, 1970 12:00 AM',
-  'before-epoch': 'Dec 31, 1969 12:00 AM',
-  'leap-day': 'Feb 29, 2024 11:59 PM',
-  'hidden-time': 'Sep 26, 2026',
-  'year-range': 'Dec 31, 2025 → Jan 2, 2026',
-  'dst-first': 'Nov 3, 2024 5:30 AM',
-  'dst-second': 'Nov 3, 2024 6:30 AM',
-  'first-second': 'Jan 1, 1970 12:00 AM',
-  'year-boundary': 'Jan 1, 2026 12:00 AM',
-  'current-year': 'Sep 26, 2026 9:15 AM',
-};
+// The fixture pins instants, while formula text displays them in the user's
+// time zone. Build the expectation from those instants independently of Day.js.
+const localDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const localTime = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+function expectedDateText({ start_ms, end_ms, include_time }: ConcreteValue['expected']): string {
+  if (start_ms == null) return '';
+  const display = (instant: number) => {
+    const date = localDate.format(instant);
+
+    return include_time ? `${date} ${localTime.format(instant).replace(/\s/g, ' ')}` : date;
+  };
+
+  return end_ms == null ? display(start_ms) : `${display(start_ms)} → ${display(end_ms)}`;
+}
+
 const TEXT_RANK: Record<string, number> = {
   'text/spaces': 1,
   'select/build': 2,
@@ -54,11 +55,7 @@ const TEXT_RANK: Record<string, number> = {
 
 function plainText(contract: ValueContract, value: ConcreteValue): string {
   if (contract.kind === 'list') return value.expected.items!.join(', ');
-  if (contract.kind !== 'date') return value.expected.normalized;
-  const display = DATE_TEXT[value.id];
-
-  if (display === undefined) throw new Error(`Missing date display oracle: ${contract.id}/${value.id}`);
-  return display;
+  return contract.kind === 'date' ? expectedDateText(value.expected) : value.expected.normalized;
 }
 
 function rank(contract: ValueContract, value: ConcreteValue): number {
@@ -69,15 +66,24 @@ function rank(contract: ValueContract, value: ConcreteValue): number {
   return rank;
 }
 
+function dateOrder(timestamp: number | null | undefined, includeTime?: boolean): number | null {
+  if (timestamp === null || timestamp === undefined) return null;
+  return includeTime ? timestamp : new Date(timestamp).setHours(0, 0, 0, 0);
+}
+
 function equal(left: PreparedValue, right: PreparedValue): boolean {
   const a = left.value.expected;
   const b = right.value.expected;
+  const includeTime = a.include_time || b.include_time;
 
   switch (left.contract.kind) {
     case 'number':
       return (a.number ?? 0) === (b.number ?? 0);
     case 'date':
-      return a.start_ms === b.start_ms && a.end_ms === b.end_ms;
+      return (
+        dateOrder(a.start_ms, includeTime) === dateOrder(b.start_ms, includeTime) &&
+        dateOrder(a.end_ms, includeTime) === dateOrder(b.end_ms, includeTime)
+      );
     case 'boolean':
       return a.boolean === b.boolean;
     case 'text':
@@ -103,8 +109,8 @@ function ordered(left: PreparedValue, right: PreparedValue): number | null {
       y = b.number;
       break;
     case 'date':
-      x = a.start_ms;
-      y = b.start_ms;
+      x = dateOrder(a.start_ms, a.include_time || b.include_time);
+      y = dateOrder(b.start_ms, a.include_time || b.include_time);
       break;
     default:
       throw new Error(`Unexpected ordered type ${left.contract.kind}`);

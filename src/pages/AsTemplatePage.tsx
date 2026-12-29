@@ -1,24 +1,18 @@
-import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import ComponentLoading from '@/components/_shared/progress/ComponentLoading';
+import { usePublishedTemplateUrl } from '@/components/as-template/usePublishedTemplateUrl';
 import { AsTemplate } from '@/components/as-template';
 import NotFound from '@/components/error/NotFound';
 
 function AsTemplatePage() {
   const [searchParams] = useSearchParams();
 
-  const viewId = useMemo(() => searchParams.get('viewId'), [searchParams]);
-  const viewUrl = useMemo(() => searchParams.get('viewUrl'), [searchParams]);
-  const viewName = useMemo(() => {
-    const name = searchParams.get('viewName');
+  const viewId = searchParams.get('viewId');
+  const viewName = searchParams.get('viewName') ?? '';
+  const { url: viewUrl, loading } = usePublishedTemplateUrl(viewId ?? undefined);
 
-    if (name) {
-      return decodeURIComponent(name);
-    }
-
-    return '';
-  }, [searchParams]);
-
+  if (loading) return <ComponentLoading />;
   if (!viewUrl || !viewId) return <NotFound />;
   return (
     <div className={'h-screen w-screen overflow-hidden bg-bg-base p-10'}>

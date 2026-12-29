@@ -39,12 +39,14 @@ export enum BlockType {
   BoardBlock = 'board',
   CalendarBlock = 'calendar',
   TimelineBlock = 'timeline',
+  DashboardBlock = 'dashboard',
   ListBlock = 'list',
   ChartBlock = 'chart',
   DatabaseGalleryBlock = 'gallery',
   /// Cross-client document block for an embedded/linked Feed database view.
   /// Matches `DatabaseBlockKeys.feedType` on Desktop.
   FeedBlock = 'feed',
+  BreadcrumbBlock = 'document_breadcrumb',
   OutlineBlock = 'outline',
   TableBlock = 'table',
   TableCell = 'table/cell',
@@ -106,11 +108,16 @@ export interface ToggleListBlockData extends BlockData {
 
 export interface CodeBlockData extends BlockData {
   language: string;
+  pin_language?: boolean;
+  caption?: string | null;
+  mermaid_display_mode?: 'code' | 'preview' | 'split' | null;
+  wrap_code?: boolean;
 }
 
 export interface CalloutBlockData extends BlockData {
-  icon: string;
-  icon_type?: 'emoji' | 'icon';
+  icon?: string | null;
+  icon_type?: 'emoji' | 'icon' | 'custom';
+  version?: number;
   textColor?: string;
 }
 
@@ -124,8 +131,13 @@ export enum LinkPreviewType {
 }
 
 export interface LinkPreviewBlockData extends BlockData {
+  width_factor?: number;
+  height_factor?: number;
   url?: string;
   preview_type?: LinkPreviewType;
+  caption?: string;
+  link_name?: string;
+  is_page_link?: boolean;
 }
 
 export enum FieldURLType {
@@ -134,6 +146,7 @@ export enum FieldURLType {
 }
 
 export interface FileBlockData extends BlockData {
+  upload_error?: boolean;
   name?: string;
   uploaded_at?: number;
   url?: string;
@@ -149,6 +162,12 @@ export enum ImageType {
 }
 
 export interface ImageBlockData extends BlockData {
+  name?: string;
+  caption?: string;
+  link?: string;
+  source?: 'upload' | 'network' | 'unsplash';
+  upload_error?: boolean;
+  upload_error_code?: number | null;
   url?: string;
   width?: number;
   align?: AlignType;
@@ -179,6 +198,16 @@ export interface VideoBlockData extends BlockData {
   video_type?: VideoType;
   url_type?: DesktopVideoUrlType;
   name?: string;
+  caption?: string;
+  size_factor?: number;
+  file_size?: number;
+  uploaded_at?: number;
+  uploaded_by?: string;
+  duration_in_second?: number;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
+  retry_local_url?: string;
+  pending_upload_id?: string;
 }
 
 export enum AudioUrlType {
@@ -188,6 +217,10 @@ export enum AudioUrlType {
 }
 
 export interface AudioBlockData extends BlockData {
+  caption?: string;
+  thumbnail?: string;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
   url?: string;
   url_type?: AudioUrlType | string;
   name?: string;
@@ -199,6 +232,7 @@ export interface AudioBlockData extends BlockData {
 }
 
 export interface GoogleDriveBlockData extends BlockData {
+  caption?: string;
   file_id?: string;
   url?: string;
   name?: string;
@@ -206,6 +240,9 @@ export interface GoogleDriveBlockData extends BlockData {
   uploaded_at?: number;
   width_factor?: number;
   height_factor?: number;
+  mime_type?: string;
+  size?: string;
+  modified_time?: string;
 }
 
 export interface AIMeetingBlockData extends BlockData {
@@ -221,7 +258,9 @@ export interface AIMeetingBlockData extends BlockData {
   summary_detail?: string;
   summary_language?: string;
   transcript_id?: string;
+  transcript_language?: string;
   transcription_type?: string;
+  youtube_caption_source?: { video_id: string; language: string; is_auto_generated: boolean };
   created_at?: string | number;
   last_modified?: string | number;
   selected_tab_index?: number | string;
@@ -241,9 +280,15 @@ export interface PDFBlockData extends BlockData {
   name?: string;
   uploaded_at?: number;
   url?: string;
-  url_type?: FieldURLType;
+  // Flutter uses string values; retain support for existing web numeric values.
+  url_type?: FieldURLType | 'network' | 'cloud' | 'local' | 0;
   retry_local_url?: string;
   pending_upload_id?: string;
+  widthFactor?: number;
+  heightFactor?: number;
+  caption?: string;
+  needPassword?: boolean;
+  upload_error?: boolean;
 }
 
 export enum GalleryLayout {
@@ -278,14 +323,21 @@ export enum TableAlignType {
   Right = 'Right',
 }
 
+// Older Web versions wrote the menu labels. Flutter stores lowercase keys.
+type StoredTableAlign = TableAlignType | Lowercase<TableAlignType>;
+
 export interface SimpleTableData extends BlockData {
+  column_text_colors?: Record<string, string>;
+  row_text_colors?: Record<string, string>;
+  column_bold_attributes?: Record<string, boolean>;
+  row_bold_attributes?: Record<string, boolean>;
   column_widths?: Record<string, number>;
   enable_header_row?: boolean;
   row_colors?: Record<string, string>;
   enable_header_column?: boolean;
-  column_aligns?: Record<string, TableAlignType>;
+  column_aligns?: Record<string, StoredTableAlign>;
   column_colors?: Record<string, string>;
-  row_aligns?: Record<string, TableAlignType>;
+  row_aligns?: Record<string, StoredTableAlign>;
 }
 
 export interface TableCellBlockData extends BlockData {
@@ -297,12 +349,22 @@ export interface TableCellBlockData extends BlockData {
   colBackgroundColor: string;
 }
 
+// Each linked source owns its embedded views. Keep the original view_ids
+// single-source for clients which only understand one database per block.
+export interface LinkedDatabaseSource {
+  database_id: string;
+  view_ids: string[];
+}
+
 export interface DatabaseNodeData extends BlockData {
+  linked_sources?: LinkedDatabaseSource[];
   view_id?: ViewId;
   view_ids?: ViewId[];
   parent_id?: ViewId;
   database_id?: string;
   is_database_duplicate_placeholder?: boolean;
+  /** The block's view is still being made. Desktop writes and reads the same key. */
+  is_loading?: boolean;
 }
 
 export interface SubpageNodeData extends BlockData {
@@ -335,6 +397,8 @@ export interface Mention {
 
   // external link
   url?: string;
+  link_name?: string;
+  is_page_link?: boolean;
   type: MentionType;
 
   // mention person
@@ -396,6 +460,15 @@ export interface MentionSearchRequest {
   include?: MentionTargetKind[];
   context?: MentionSearchContext;
   filter?: MentionSearchFilter;
+  /**
+   * Opt-ins the server advertises in `ServerInfo.mention_features` and the client handles, such as
+   * `section_degradation_v1` (Cloud MEN-CLOUD-12), `reasons_v1` (MEN-X-09), `suggested_v1` on a bare
+   * `@` (MEN-X-10) and `selection_memory_v1` on typed queries (MEN-CLOUD-20); the picker decides
+   * which request carries which (`mentionClientFeatures.ts`). Omitted when there are none, so the
+   * request is the one released clients send; servers ignore values they do not know, and older ones
+   * the field.
+   */
+  client_features?: string[];
 }
 
 export interface MentionPayloadPerson {
@@ -451,17 +524,64 @@ export type MentionSearchPayload =
   | MentionPayloadDate
   | MentionPayloadExternalLink;
 
+/** One view of a mention item's breadcrumb (Cloud `MentionPathSegment`). */
+export interface MentionPathSegment {
+  view_id: string;
+  title: string;
+}
+
+/**
+ * Whether a mention item's `path` is there (Cloud `MentionPathStatus`): `complete`, or left out
+ * because Search shed it for load (the answer is then `partial`) or could not resolve it.
+ */
+export type MentionPathStatus = 'complete' | 'omitted_due_to_load' | 'omitted_unavailable';
+
+/** A mention item's icon as servers type it (Cloud `MentionIcon`). No server sets one yet. */
+export interface MentionItemIcon {
+  ty: string;
+  value: string;
+}
+
+/**
+ * Why a server offers a mention item where it does (Cloud MEN-X-09), sent only to a request that
+ * opts in with `reasons_v1`. Every field may be missing; `signal` and `matched` are open strings,
+ * and a value the client does not know means no reason it shows.
+ */
+export interface MentionItemReason {
+  /** What placed the item: `viewed`, `created`, `participant` and the other MEN-X-09 signals. */
+  signal?: string;
+  /** When the signal's event happened, in epoch milliseconds. */
+  at?: number;
+  /** How a typed query matched the item's text, such as `prefix`. */
+  matched?: string;
+  /** The typeahead contract's tier (T0-T4) or people class (C0-C3) that `matched` names. */
+  tier?: number;
+}
+
 export interface MentionSearchResultItem {
   kind: MentionTargetKind;
   object_id?: string;
   title: string;
   subtitle?: string;
-  icon?: string;
+  /**
+   * A page's ancestors, or a row's database view, root first; databases have none. Servers since
+   * Cloud 0.17.6 send it with `path_status`; older ones send neither, and no breadcrumb shows. Only a
+   * `complete` path is shown.
+   */
+  path?: MentionPathSegment[];
+  path_status?: MentionPathStatus;
+  /**
+   * No server sets it. Servers type it as an object, so it must never reach an `img` or a saved
+   * mention as is; older Web code typed it as a string, which is still read as an image URL.
+   */
+  icon?: MentionItemIcon | string | null;
   database_id?: string;
   database_view_id?: string;
   database_row_id?: string;
   row_document_id?: string;
   can_access_context?: boolean;
+  /** Only for a request that sent `client_features: ['reasons_v1']` (Cloud MEN-X-09). */
+  reason?: MentionItemReason;
   mention: MentionSearchPayload;
 }
 
@@ -480,7 +600,23 @@ export interface MentionSearchResponse {
   partial?: boolean;
 }
 
-export type SearchMentions = (request: MentionSearchRequest) => Promise<MentionSearchResponse>;
+/** Transport options for one mention search request. */
+export interface MentionSearchOptions {
+  /** Aborts the request. */
+  signal?: AbortSignal;
+  /**
+   * Sent as `x-request-stream-id`. Search cancels an in-flight request when a newer one arrives on
+   * the same stream, so requests that must both complete need different streams.
+   */
+  streamId?: string;
+  /** Sent as `x-request-time`, in epoch milliseconds. It must strictly increase within a stream. */
+  requestTime?: number;
+}
+
+export type SearchMentions = (
+  request: MentionSearchRequest,
+  options?: MentionSearchOptions
+) => Promise<MentionSearchResponse>;
 
 export interface FolderMeta {
   current_view: ViewId;
@@ -520,6 +656,9 @@ export enum ViewLayout {
   /// Folder-side layout value for timeline views. Matches
   /// `ViewLayout::Timeline = 10` in `libs/collab/src/folder/view.rs`.
   Timeline = 10,
+  /// Folder-side layout value for dashboard views. Matches
+  /// `ViewLayout::Dashboard = 11` in `libs/collab/src/folder/view.rs`.
+  Dashboard = 11,
 }
 
 export enum YjsEditorKey {
@@ -631,6 +770,8 @@ export enum YjsDatabaseKey {
   layout_settings = 'layout_settings',
   modified_at = 'modified_at',
   row_orders = 'row_orders',
+  /// Present on an anchored view, which lists no rows; see `database-yjs/row-placements.ts`.
+  row_placements = 'row_placements',
   sorts = 'sorts',
   height = 'height',
   cells = 'cells',
@@ -699,6 +840,58 @@ export enum YjsDatabaseKey {
   avoid_weekends = 'avoid_weekends',
   /// Timeline layout setting: properties shown as columns of the docked table.
   table_field_ids = 'table_field_ids',
+  /// Dashboard layout setting: rows of widgets (`{ id, height, widgets: [{ id, view_id, database_id, width }] }`).
+  dashboard_rows = 'rows',
+  /// Dashboard layout setting: global filters applied across widgets (`{ id, name, ty, condition, content, targets }`).
+  dashboard_global_filters = 'global_filters',
+  /// Dashboard layout setting: whether widget names render above each widget in View mode.
+  show_widget_titles = 'show_widget_titles',
+  /// Dashboard layout setting: whether widget titles show their view icon (bool, absent = false; WP03).
+  show_icons_in_heading = 'show_icons_in_heading',
+  // Chart layout setting keys of `chart-extended-settings.ts` (ARCHITECTURE §3.2). Absent reads as the
+  // default; string enums keep an unknown value unread and unwritten.
+  /// Chart: decimals of formatted values, 0–5 (absent or null = auto; WP10).
+  decimal_places = 'decimal_places',
+  /// Chart: "auto" | "colorful" | "colorless" | a single hue (absent = "auto"; WP10).
+  color_theme = 'color_theme',
+  /// Chart: whether values are drawn on the marks (absent = true; WP10).
+  show_data_labels = 'show_data_labels',
+  /// Chart: "auto" | "off" | "bottom"; "side" reads as "bottom" (absent = "auto"; WP10).
+  legend_position = 'legend_position',
+  /// Chart: X axis order, "auto" | "manual" | "label_asc" | "label_desc" | "value_desc" | "value_asc" (WP11).
+  x_sort = 'x_sort',
+  /// Chart: group keys in manual order (string[], absent = []; WP11).
+  x_manual_order = 'x_manual_order',
+  /// Chart: group keys left out of the chart (string[], absent = []; WP11).
+  hidden_groups = 'hidden_groups',
+  /// Chart: Number X axis bucket size > 0 (absent = auto; WP11).
+  x_number_bucket_size = 'x_number_bucket_size',
+  /// Chart: Number X axis lower bucket bound (absent = data min; WP11).
+  x_number_bucket_min = 'x_number_bucket_min',
+  /// Chart: Number X axis upper bucket bound (absent = data max; WP11).
+  x_number_bucket_max = 'x_number_bucket_max',
+  /// Chart: text X axis grouping, "exact" | "first_letter" (absent = "exact"; WP11).
+  x_text_grouping = 'x_text_grouping',
+  /// Chart: whether the Number card shows its title (absent = true; WP11).
+  show_title = 'show_title',
+  /// Chart: Number card value color name (absent = "default"; WP11).
+  number_color = 'number_color',
+  /// Chart: Number card rules `{ enabled, rules: [{ id, operator, value, color }], else_color? }` (absent; WP11).
+  number_conditional_color = 'number_conditional_color',
+  /// Chart: sub-group field (absent or "" = no sub-groups; WP12).
+  group_by_field_id = 'group_by_field_id',
+  /// Chart: `DateGroupCondition` of a date sub-group field (absent = Month; WP12).
+  group_by_date_condition = 'group_by_date_condition',
+  /// Chart: "stacked" | "grouped" | "percent" (absent = "stacked"; WP12).
+  group_style = 'group_style',
+  /// Board layout setting: whether columns are tinted with their option color (absent = false; WP09).
+  show_color_columns = 'show_color_columns',
+  /// Board layout setting: the column aggregate `{ type: CalculationType, field_id }` (absent = Count; WP09).
+  group_calculation = 'group_calculation',
+  /// Database view: the dashboard view that owns this widget view (mirror of the folder extra; WP05).
+  dashboard_owner = 'dashboard_owner',
+  /// Database view: "side_peek" | "center_peek" | "full_page" (absent = by where the record opens; WP13).
+  open_pages_in = 'open_pages_in',
   icon = 'icon',
   is_inline = 'is_inline',
   embedded = 'embedded',
@@ -733,6 +926,8 @@ export enum YjsDatabaseKey {
  * - `view_id` is the UI routing identity.
  */
 export interface YDoc extends Y.Doc {
+  /** Private draft with a single writer. Never set on a document that can sync, even when offline. */
+  isIsolatedDraft?: true;
   /** Committed database branch captured before generating local updates. */
   databaseRestoreId?: string;
   /**
@@ -943,6 +1138,9 @@ export enum DatabaseViewLayout {
   /// Matches `DatabaseLayout::Timeline = 8` in
   /// `libs/collab/src/database/views/layout.rs`.
   Timeline = 8,
+  /// Matches `DatabaseLayout::Dashboard = 9` in
+  /// `libs/collab/src/database/views/layout.rs`.
+  Dashboard = 9,
 }
 
 export interface YDatabaseView extends Y.Map<unknown> {
@@ -978,12 +1176,18 @@ export interface YDatabaseView extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.row_orders): YDatabaseRowOrders;
 
+  /// Present only on an anchored view. Read it through `database-yjs/row-placements-doc.ts`.
+  get(key: YjsDatabaseKey.row_placements): YDatabaseRowPlacements | undefined;
+
   get(key: YjsDatabaseKey.calculations): YDatabaseCalculations;
 
   get(key: YjsDatabaseKey.is_inline): boolean;
 
   // eslint-disable-next-line @typescript-eslint/unified-signatures
   get(key: YjsDatabaseKey.embedded): boolean;
+
+  /// Absent unless the view is a dashboard-owned widget view (WP05) or chose how records open (WP13).
+  get(key: YjsDatabaseKey.dashboard_owner | YjsDatabaseKey.open_pages_in): string | undefined;
 }
 
 export type YDatabaseFieldOrders = Y.Array<{ id: FieldId }>; // [ { id: FieldId } ]
@@ -993,6 +1197,9 @@ export type YDatabaseRowOrders = Y.Array<{
   height: number;
   is_deleted?: boolean;
 }>; // [ { id: RowId, height: number, is_deleted?: boolean } ]
+
+/// row id -> { a: anchor row id, or '' for the start slot, p: order key }
+export type YDatabaseRowPlacements = Y.Map<{ a: string; p: Uint8Array }>;
 
 export type YDatabaseGroups = Y.Array<YDatabaseGroup>;
 
@@ -1027,6 +1234,9 @@ export interface YDatabaseLayoutSettings extends Y.Map<unknown> {
 
   // DatabaseViewLayout.Timeline
   get(key: '8'): YDatabaseTimelineLayoutSetting;
+
+  // DatabaseViewLayout.Dashboard
+  get(key: '9'): YDatabaseDashboardLayoutSetting;
 }
 
 export interface YDatabaseGridLayoutSetting extends Y.Map<unknown> {
@@ -1038,6 +1248,10 @@ export interface YDatabaseBoardLayoutSetting extends Y.Map<unknown> {
     key: YjsDatabaseKey.hide_ungrouped_column | YjsDatabaseKey.hide_empty_groups | YjsDatabaseKey.collapse_hidden_groups
   ): boolean;
   get(key: YjsDatabaseKey.shown_empty_group_ids): string[];
+  /// Written by desktop too; absent means false.
+  get(key: YjsDatabaseKey.show_color_columns): boolean | undefined;
+  /// `{ type, field_id }`, parsed by its reader.
+  get(key: YjsDatabaseKey.group_calculation): unknown;
 }
 
 export interface YDatabaseCalendarLayoutSetting extends Y.Map<unknown> {
@@ -1075,10 +1289,55 @@ export interface YDatabaseTimelineLayoutSetting extends Y.Map<unknown> {
   get(key: YjsDatabaseKey.table_field_ids | YjsDatabaseKey.dependency_links): unknown;
 }
 
+/// Dashboard state: `rows` and `global_filters` are plain JSON values (arrays of
+/// objects) so Yrs reads them as nested `Any`; see `dashboard-layout.ts`.
+export interface YDatabaseDashboardLayoutSetting extends Y.Map<unknown> {
+  get(key: YjsDatabaseKey.dashboard_rows | YjsDatabaseKey.dashboard_global_filters): unknown;
+  get(key: YjsDatabaseKey.show_widget_titles | YjsDatabaseKey.show_icons_in_heading): boolean | undefined;
+}
+
+/// Chart state uses collab's snake_case keys; charts saved by earlier web
+/// builds carry the camelCase ones instead (see `chart.type.ts`).
 export interface YDatabaseChartLayoutSetting extends Y.Map<unknown> {
-  get(key: 'chartType' | 'aggregationType' | 'dateCondition'): string;
-  get(key: 'xFieldId' | 'yFieldId'): string | undefined;
-  get(key: 'showEmptyValues' | 'cumulative'): boolean;
+  get(
+    key: 'chart_type' | 'aggregation_type' | 'date_condition' | 'chartType' | 'aggregationType' | 'dateCondition'
+  ): number | bigint | undefined;
+  // The enum keys below are those of `chart-extended-settings.ts`; readers validate every value (`layout-codec.ts`).
+  get(
+    key:
+      | 'x_field_id'
+      | 'y_field_id'
+      | 'xFieldId'
+      | 'yFieldId'
+      | 'numberFormat'
+      | 'titleText'
+      | YjsDatabaseKey.color_theme
+      | YjsDatabaseKey.legend_position
+      | YjsDatabaseKey.x_sort
+      | YjsDatabaseKey.x_text_grouping
+      | YjsDatabaseKey.number_color
+      | YjsDatabaseKey.group_by_field_id
+      | YjsDatabaseKey.group_style
+  ): string | undefined;
+  get(
+    key:
+      | 'show_empty_values'
+      | 'showEmptyValues'
+      | 'cumulative'
+      | YjsDatabaseKey.show_data_labels
+      | YjsDatabaseKey.show_title
+  ): boolean | undefined;
+  get(
+    key:
+      | YjsDatabaseKey.decimal_places
+      | YjsDatabaseKey.x_number_bucket_size
+      | YjsDatabaseKey.x_number_bucket_min
+      | YjsDatabaseKey.x_number_bucket_max
+      | YjsDatabaseKey.group_by_date_condition
+  ): number | bigint | null | undefined;
+  get(
+    key: YjsDatabaseKey.x_manual_order | YjsDatabaseKey.hidden_groups | YjsDatabaseKey.number_conditional_color
+  ): unknown;
 }
 
 export interface YDatabaseListLayoutSetting extends Y.Map<unknown> {
@@ -1117,7 +1376,7 @@ export interface GalleryLayoutSettings {
 
 export interface YDatabaseGalleryLayoutSetting extends Y.Map<unknown> {
   get(key: YjsDatabaseKey.card_size | YjsDatabaseKey.card_width | YjsDatabaseKey.card_preview): number;
-  get(key: YjsDatabaseKey.show_cover | YjsDatabaseKey.fit_image): boolean;
+  get(key: YjsDatabaseKey.show_cover | YjsDatabaseKey.fit_image | YjsDatabaseKey.hide_empty_groups): boolean;
   get(key: YjsDatabaseKey.cover_field_id): string | undefined;
 }
 
@@ -1163,7 +1422,7 @@ export interface YDatabaseFilter extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.type | YjsDatabaseKey.condition | YjsDatabaseKey.content | YjsDatabaseKey.filter_type): string;
 
-  get(key: YjsDatabaseKey.rollup_target_type): number | string | undefined;
+  get(key: YjsDatabaseKey.rollup_target_type): number | bigint | string | undefined;
 
   get(key: YjsDatabaseKey.rollup_meta): unknown;
 
@@ -1350,6 +1609,7 @@ export const layoutMap = {
   [ViewLayout.Feed]: 'feed',
   [ViewLayout.Form]: 'form',
   [ViewLayout.Timeline]: 'timeline',
+  [ViewLayout.Dashboard]: 'dashboard',
 };
 
 export const databaseLayoutMap = {
@@ -1362,6 +1622,7 @@ export const databaseLayoutMap = {
   [DatabaseViewLayout.Feed]: 'feed',
   [DatabaseViewLayout.Form]: 'form',
   [DatabaseViewLayout.Timeline]: 'timeline',
+  [DatabaseViewLayout.Dashboard]: 'dashboard',
 };
 
 export enum FontLayout {
@@ -1406,9 +1667,13 @@ export type CreateRow = (rowKey: string, options?: { forceSync?: boolean }) => P
 /** Retained callers own one sync reference and must schedule its cleanup. */
 export type BindViewSync = (doc: YDoc, options?: { retain?: boolean }) => SyncContext | null;
 export interface LoadViewOptions {
+  /** Cancels this consumer; other readers of a shared database keep loading. */
+  signal?: AbortSignal;
   databaseId?: string | null;
   /** Load only the canonical database collab, without page-view row_data. */
   databaseMetadataOnly?: boolean;
+  /** Embedded views share the database doc without taking over its page identity or sync binding. */
+  preserveViewMetadata?: boolean;
   forceFetch?: boolean;
 }
 
@@ -1420,7 +1685,11 @@ export type LoadView = (
 ) => Promise<YDoc>;
 
 export interface LoadRowDocumentOptions {
+  /** Read only a hydrated local row body. A cache miss returns null without making a request. */
+  localOnly?: boolean;
   maxAttempts?: number;
+  /** Require a successful server fetch instead of falling back to local cached content. */
+  requireServerFetch?: boolean;
   rowDocumentSource?: RowDocumentSourcePayload;
 }
 
@@ -1868,6 +2137,9 @@ export interface SpaceInfo {
  * Used to track database container views and their children.
  */
 export interface DatabaseViewExtra {
+  /** Database heading mentions. The envelope is valid only while its text matches the page name. */
+  title_rich_text?: string;
+
   /** The database_id that this view is linked to. */
   database_id?: string;
 
@@ -1883,6 +2155,15 @@ export interface DatabaseViewExtra {
    * Aligned with Desktop/Flutter and server-side `EXTRA_KEY_EMBEDDED`.
    */
   embedded?: boolean;
+
+  /**
+   * The dashboard view that owns this view as one of its widgets. Owned views
+   * are hidden from the database's view tabs; this folder extra is the
+   * authoritative copy, mirrored on the database view map (WP05).
+   */
+  dashboard_owner?: string;
+  /** Folder ID of the Responses grid created alongside this Form. */
+  form_responses_view_id?: string;
 }
 
 /**
@@ -1911,6 +2192,9 @@ export interface RowDocumentSourceExtra {
 }
 
 export interface ViewExtra extends SpaceInfo, DatabaseViewExtra {
+  /** Page width shared with Desktop; absent means the client's default. */
+  document_width?: import('./document-width').DocumentWidth;
+
   /** Whether this view is pinned. */
   is_pinned?: boolean;
 
@@ -1956,7 +2240,6 @@ export interface View {
   last_viewed_at?: string;
   created_at?: string;
   database_relations?: DatabaseRelations;
-  publisher_email?: string;
   publish_name?: string;
   publish_timestamp?: string;
   parent_view_id?: string;
@@ -2160,7 +2443,7 @@ type LooseString = string & Record<never, never>;
 export type PricingPlanKind = 'workspace_plan' | 'workspace_add_on' | 'account_add_on';
 
 /** `plans[].id` values the billing pricing catalog publishes today. */
-export type PricingPlanId = SubscriptionPlan | 'ai_local' | 'vault_workspace';
+export type PricingPlanId = SubscriptionPlan | 'ai_local';
 
 /** Units a `quantity` feature value can carry. Unknown units fall back to `display`. */
 export type FeatureValueUnit =
@@ -2297,6 +2580,8 @@ export interface ViewComponentProps {
   canComment?: boolean;
   /** Canonical server write permission, independent from locks/mobile UI. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission. Never infer this from editability. */
   canShare?: boolean;
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;
@@ -2360,6 +2645,8 @@ export interface ViewComponentProps {
 
 export interface CreatePagePayload {
   layout: ViewLayout;
+  /** A full-page database in a document has a page link instead of an embedded block. */
+  is_embedded?: boolean;
   name?: string;
   page_data?: unknown;
   /** Use a caller-generated view ID. The backend generates one when omitted. */
@@ -2370,6 +2657,9 @@ export interface CreatePagePayload {
 
 export interface CreatePageResponse {
   view_id: string;
+  /** Ordered, user-visible tabs of a newly authored database page. */
+  view_ids?: string[];
+  container_view_id?: string;
   database_id?: string;
 }
 
@@ -2393,7 +2683,13 @@ export interface DuplicatePageOptions {
   source?: number;
 }
 
+/** Reuse one compatibility decision across all page copies in an editor gesture. */
+export interface DatabaseCopyConfirmation {
+  decision?: boolean | Promise<boolean>;
+}
+
 export interface DuplicatePageOperationOptions extends DuplicatePageOptions {
+  databaseCopyConfirmation?: DatabaseCopyConfirmation;
   /** Registers the created view for cleanup; duplication may still fail after this callback. */
   onDuplicated?: (viewId: string) => void;
   /**
@@ -2517,6 +2813,8 @@ export interface DocumentFileImportStatusResponse {
   error?: string;
   /** Stable application error code; older workers report only the message. */
   error_code?: number;
+  /** Optional public error metadata from newer workers. */
+  user_error?: unknown;
   diagnostics?: ImportDiagnostics;
 }
 
@@ -2583,6 +2881,8 @@ export enum SettingMenuItem {
   MEMBERS = 'MEMBERS',
   MANAGE_DATA = 'MANAGE_DATA',
   CONNECTIONS = 'CONNECTIONS',
+  /** Connect and manage AI apps through the AppFlowy MCP server. */
+  AI_APPS = 'AI_APPS',
   SITES = 'SITES',
   PLAN = 'PLAN',
   BILLING = 'BILLING',
@@ -2730,7 +3030,12 @@ export interface ShareAccessDetails {
     type: string;
     page_id?: string;
   };
-  current_user_permission?: ObjectPermission | null;
+  current_user_permission?: (ObjectPermission & Partial<Pick<CollabObjectPermission, 'can_read' | 'can_share'>>) | null;
+  /** Additional page controls returned by newer Cloud access-details responses. */
+  share_capabilities?: {
+    can_manage_full_access: boolean;
+    can_manage_group_access: boolean;
+  };
   shared_with: IPeopleWithAccessType[];
   groups?: WorkspaceGroupViewPermission[];
 }

@@ -4,6 +4,7 @@ import React, { FC, useCallback, useEffect, useLayoutEffect, useMemo } from 'rea
 import { ErrorBoundary, FallbackProps } from 'react-error-boundary';
 import { ReactEditor, RenderElementProps, useSelected, useSlateStatic } from 'slate-react';
 
+import { highlightDocumentBlock, clearDocumentBlockHighlight } from '@/components/editor/utils/reveal-document-block';
 import { isDatabaseBlockType } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CONTAINER_BLOCK_TYPES, SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
@@ -14,6 +15,7 @@ import {
   AIMeetingSpeakerBlock,
 } from '@/components/editor/components/blocks/ai-meeting';
 import { AudioBlock } from '@/components/editor/components/blocks/audio';
+import { BreadcrumbBlock } from '@/components/editor/components/blocks/breadcrumb/BreadcrumbBlock';
 import { BulletedList } from '@/components/editor/components/blocks/bulleted-list';
 import { Callout } from '@/components/editor/components/blocks/callout';
 import { CodeBlock } from '@/components/editor/components/blocks/code';
@@ -45,6 +47,7 @@ import { usePopoverMountSignal } from '@/components/editor/components/block-popo
 import { BlockNotFound } from '@/components/editor/components/element/BlockNotFound';
 import { EditorElementProps, TextNode } from '@/components/editor/editor.type';
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
+import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { ElementFallbackRender } from '@/components/error/ElementFallbackRender';
 import { renderColor } from '@/utils/color';
 
@@ -59,7 +62,8 @@ export const Element = ({
 }: RenderElementProps & {
   element: EditorElementProps['node'];
 }) => {
-  const { jumpBlockId, onJumpedBlockId, readOnly } = useEditorContext();
+  const { jumpBlockId, onJumpedBlockId, readOnly, viewId } = useEditorContext();
+  const previewId = useEditorPreviewId();
   const { selectedBlockIds } = useEditorLocalState();
 
   const { blockId, type } = node;
@@ -75,6 +79,8 @@ export const Element = ({
       [
         ...CONTAINER_BLOCK_TYPES,
         ...SOFT_BREAK_TYPES,
+        // Closing the menu restores a Slate caret. Only block selection paints the breadcrumb.
+        BlockType.BreadcrumbBlock,
         BlockType.HeadingBlock,
         BlockType.TableBlock,
         BlockType.TableCell,
@@ -88,7 +94,7 @@ export const Element = ({
   }, [blockId, selectedBlockIds, type, isSelected]);
 
   const editor = useSlateStatic();
-  const highlightTimeoutRef = React.useRef<NodeJS.Timeout>();
+  const highlightedElementRef = React.useRef<HTMLElement>();
   const [blockElement, setBlockElement] = React.useState<HTMLElement | null>(null);
   const allowBlockDrop = useMemo(() => {
     if (readOnly || type === YjsEditorKey.text) {
@@ -103,17 +109,15 @@ export const Element = ({
   const scrollAndHighlight = useCallback(
     async (element: HTMLElement) => {
       element.scrollIntoView({ block: 'start' });
-      element.className += ' highlight-block';
-      highlightTimeoutRef.current = setTimeout(() => {
-        element.className = element.className.replace('highlight-block', '');
-      }, 5000);
+      highlightDocumentBlock(element);
+      highlightedElementRef.current = element;
       onJumpedBlockId?.();
     },
     [onJumpedBlockId]
   );
 
   useLayoutEffect(() => {
-    if (!jumpBlockId || node.blockId !== jumpBlockId) {
+    if (previewId || !jumpBlockId || node.blockId !== jumpBlockId) {
       return;
     }
 
@@ -124,12 +128,12 @@ export const Element = ({
     }, 1000);
 
     return () => clearTimeout(delayTimer);
-  }, [editor, jumpBlockId, node, onJumpedBlockId, scrollAndHighlight]);
+  }, [editor, jumpBlockId, node, onJumpedBlockId, previewId, scrollAndHighlight]);
 
   useEffect(() => {
     return () => {
-      if (highlightTimeoutRef.current) {
-        clearTimeout(highlightTimeoutRef.current);
+      if (highlightedElementRef.current) {
+        clearDocumentBlockHighlight(highlightedElementRef.current);
       }
     };
   }, []);
@@ -200,6 +204,8 @@ export const Element = ({
         return MathEquation;
       case BlockType.ImageBlock:
         return ImageBlock;
+      case BlockType.BreadcrumbBlock:
+        return BreadcrumbBlock;
       case BlockType.OutlineBlock:
         return Outline;
       case BlockType.TableBlock:
@@ -286,6 +292,8 @@ export const Element = ({
     const data = (node.data as BlockData) || {};
     const properties = {
       backgroundColor: !selected && data.bgColor ? renderColor(data.bgColor) : undefined,
+      // Desktop paints the background on the content container with a 4px radius.
+      borderRadius: data.bgColor && node.type !== BlockType.CalloutBlock ? 4 : undefined,
       color: data.font_color ? renderColor(data.font_color) : undefined,
     };
 
@@ -317,7 +325,7 @@ export const Element = ({
 
   if ([BlockType.SimpleTableRowBlock, BlockType.SimpleTableCellBlock].includes(node.type as BlockType)) {
     return (
-      <Component node={node} {...attributes}>
+      <Component node={node} {...attributes} data-block-id={blockId} data-document-id={previewId ? undefined : viewId}>
         {children}
       </Component>
     );
@@ -328,6 +336,8 @@ export const Element = ({
       <div
         {...attributes}
         data-block-type={type}
+        data-block-id={blockId}
+        data-document-id={previewId ? undefined : viewId}
         className={`${className} ${allowBlockDrop && isDraggingOver ? 'block-drop-target' : ''}`}
         style={blockStyle}
       >

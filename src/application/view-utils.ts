@@ -12,7 +12,21 @@
  * - Scenario 4: Tab bar add view → NO container, adds to existing container
  */
 
-import { View, ViewLayout } from './types';
+import { type DashboardOwnerFolderSource, readDashboardOwner } from './database-yjs/dashboard-owned-views';
+import { type LoadViewMeta, View, ViewLayout } from './types';
+
+/** The toolbar and template editor use the owning database name before its tab name. */
+export async function loadDatabaseDisplayView(viewId: string, loadViewMeta: LoadViewMeta) {
+  const current = await loadViewMeta(viewId);
+
+  if (current?.parent_view_id && !isDatabaseContainer(current)) {
+    const parent = await loadViewMeta(current.parent_view_id);
+
+    if (isDatabaseContainer(parent)) return parent;
+  }
+
+  return current;
+}
 
 /**
  * Check whether a view represents a space.
@@ -39,8 +53,16 @@ export function isDatabaseLayout(layout: ViewLayout): boolean {
     layout === ViewLayout.Gallery ||
     layout === ViewLayout.Feed ||
     layout === ViewLayout.Form ||
-    layout === ViewLayout.Timeline
+    layout === ViewLayout.Timeline ||
+    layout === ViewLayout.Dashboard
   );
+}
+
+type ViewTree = { layout: ViewLayout; children?: ViewTree[]; child_views?: ViewTree[] | null };
+
+/** Both a workspace subtree and a published template can contain nested databases. */
+export function containsDatabaseView(view: ViewTree | null | undefined): boolean {
+  return Boolean(view && (isDatabaseLayout(view.layout) || (view.children ?? view.child_views)?.some(containsDatabaseView)));
 }
 
 /**
@@ -51,6 +73,27 @@ export function isDatabaseLayout(layout: ViewLayout): boolean {
  */
 export function isEmbeddedView(view: View | null | undefined): boolean {
   return view?.extra?.embedded === true;
+}
+
+/**
+ * The dashboard view that owns this view as one of its widgets (folder
+ * `extra.dashboard_owner`, WP05 §1.1), or `null`.
+ */
+export function getDashboardOwner(view: View | null | undefined): string | null {
+  return readDashboardOwner(view);
+}
+
+/**
+ * Check if a view belongs to a dashboard. Owned views are widget data: they
+ * are never listed as tabs of their database's container, nor in the sidebar.
+ */
+export function isDashboardOwnedView(view: DashboardOwnerFolderSource | null | undefined): boolean {
+  return readDashboardOwner(view) !== null;
+}
+
+/** The children of a view that a list of pages shows. */
+export function getListedChildren(view: View | null | undefined): View[] {
+  return view?.children?.filter((child) => !isDashboardOwnedView(child)) ?? [];
 }
 
 /**
@@ -129,11 +172,10 @@ export function isReferencedDatabaseView(view: View | null | undefined, parentVi
  * @returns The first child view or undefined if none exists
  */
 export function getFirstChildView(view: View | null | undefined): View | undefined {
-  if (isDatabaseContainer(view) && view?.children && view.children.length > 0) {
-    return view.children[0];
-  }
+  if (!isDatabaseContainer(view)) return undefined;
 
-  return undefined;
+  // A view that belongs to a dashboard comes first when the tabs before it are deleted.
+  return getListedChildren(view)[0] ?? view?.children?.[0];
 }
 
 /**
@@ -262,9 +304,16 @@ export function canReorderWithinParent(view: View | null | undefined, parentView
  * - Database containers can have both non-embedded "display views" and embedded views.
  * - Embedded views should not appear as tabs when viewing the source database container.
  * - When navigating directly to an embedded child view from the sidebar, show only that view.
+ * - Dashboard-owned views are never tabs; opening one shows it as the only tab.
  */
 export function getDatabaseTabViewIds(currentViewId: string, containerView: View): string[] {
-  const children = containerView.children ?? [];
+  const allChildren = containerView.children ?? [];
+
+  if (allChildren.some((child) => child.view_id === currentViewId && isDashboardOwnedView(child))) {
+    return [currentViewId];
+  }
+
+  const children = allChildren.filter((child) => !isDashboardOwnedView(child));
   const childViewIds = children.map((child) => child.view_id);
 
   if (childViewIds.length === 0) {

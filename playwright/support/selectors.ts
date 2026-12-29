@@ -257,6 +257,11 @@ export const ChatSelectors = {
   relatedViewsButton: (page: Page) => page.getByTestId('chat-input-related-views'),
   relatedViewsPopover: (page: Page) => page.getByTestId('chat-related-views-popover'),
   sendButton: (page: Page) => page.getByTestId('chat-input-send'),
+  /**
+   * The message box: a textarea, or an editor with an @ menu where the server allows mentions.
+   * Read what it holds with `chatMessageBoxText` (chat-message-box.ts).
+   */
+  messageBox: (page: Page) => page.getByTestId('chat-input-message'),
 };
 
 export const TEXT_CELL_EDITOR_SELECTOR = 'textarea:visible, [data-testid="rich-text-cell-editor"]:visible';
@@ -327,7 +332,8 @@ export const DatabaseGallerySelectors = {
   moreButtonByRowId: (page: Page, rowId: string) => page.getByTestId(`gallery-card-more-${rowId}`),
   newRowButton: (page: Page) => page.getByTestId('gallery-new-row'),
   loadMoreButton: (page: Page) => page.getByTestId('gallery-load-more'),
-  settingsTrigger: (page: Page) => page.getByTestId('gallery-layout-settings-trigger'),
+  // The Gallery options sit at the bottom of the Layout submenu, as in Figma.
+  settingsTrigger: (page: Page) => page.getByTestId('database-layout-settings-trigger'),
   settingsMenu: (page: Page) => page.getByTestId('gallery-layout-settings-menu'),
 };
 
@@ -347,7 +353,8 @@ export const DatabaseFeedSelectors = {
   creatorByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-card-creator-${rowId}`),
   coverByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-card-cover-${rowId}`),
   documentPreviewByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-document-preview-${rowId}`),
-  documentPreviewToggleByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-document-preview-toggle-${rowId}`),
+  bodyByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-card-body-${rowId}`),
+  openFullPageByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-card-open-full-page-${rowId}`),
   actionsByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-card-actions-${rowId}`),
   moreButtonByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-card-more-${rowId}`),
   reactionButtonByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-card-reaction-button-${rowId}`),
@@ -358,6 +365,7 @@ export const DatabaseFeedSelectors = {
   addCommentByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-add-comment-collapsed-${rowId}`),
   addCommentInputByRowId: (page: Page, rowId: string) => page.getByTestId(`feed-add-comment-input-${rowId}`),
   rowActionMenu: (page: Page) => page.getByTestId('feed-row-action-menu'),
+  rowCopyLink: (page: Page) => page.getByTestId('feed-row-copy-link'),
   rowDuplicate: (page: Page) => page.getByTestId('feed-row-duplicate'),
   rowDelete: (page: Page) => page.getByTestId('feed-row-delete'),
   newRowButton: (page: Page) => page.getByTestId('feed-new-row'),
@@ -407,42 +415,80 @@ export const ChartSelectors = {
   dots: (page: Page) => page.locator('.recharts-dot'),
   slices: (page: Page) => page.locator('.recharts-pie-sector'),
   emptyStateNoField: (page: Page) => page.getByTestId('database-chart').getByText('No fields available for grouping'),
-  emptyStateNoData: (page: Page) => page.getByTestId('database-chart').getByText('No data'),
-  tooltip: (page: Page) => page.locator('.recharts-tooltip-wrapper'),
-  legend: (page: Page) => page.locator('.recharts-legend-wrapper'),
+  emptyStateNoData: (page: Page) => page.getByTestId('chart-no-data'),
+  // The tooltip renders in a portal on the body.
+  tooltip: (page: Page) => page.getByTestId('chart-tooltip'),
+  legend: (page: Page) => page.getByTestId('chart-legend'),
+  loading: (page: Page) => page.getByTestId('chart-loading'),
+  error: (page: Page) => page.getByTestId('chart-error'),
+  donutTotal: (page: Page) => page.getByTestId('chart-donut-total'),
+  dataTable: (page: Page) => page.getByTestId('chart-data-table'),
 };
 
 /**
- * Chart settings dropdown selectors. The dropdown opens off the
- * `database-actions-settings` (gear) button and contains nested submenus.
- * Items are matched by visible label since the dropdown items have no
- * dedicated test ids.
+ * Chart settings panel selectors (WP11). The standalone chart page opens it
+ * from the gear menu's "Chart settings ›"; a dashboard widget shows it inside
+ * its settings host. Rows, options and items carry test ids.
  */
+const CHART_TYPE_SLUGS: Record<string, string> = {
+  'Vertical bar': 'bar',
+  Bar: 'bar',
+  'Horizontal bar': 'horizontal-bar',
+  'Horizontal Bar': 'horizontal-bar',
+  Line: 'line',
+  Donut: 'donut',
+  Number: 'number',
+};
+
 export const ChartSettingsSelectors = {
   settingsButton: (page: Page) => page.getByTestId('database-actions-settings'),
-  // Submenu triggers in the top-level Properties / Layout / Chart settings menu
-  chartSettingsSubTrigger: (page: Page) => page.getByRole('menuitem', { name: /chart settings/i }),
-  // Sub-submenu trigger inside Chart settings for the four chart types
-  chartTypeSubTrigger: (page: Page) => page.getByRole('menuitem', { name: /^chart type$/i }),
-  // Section labels inside the Chart settings submenu
-  xAxisLabel: (page: Page) => page.getByText('X-Axis', { exact: true }),
-  aggregationLabel: (page: Page) => page.getByText('Aggregation', { exact: true }),
-  yAxisLabel: (page: Page) => page.getByText('Y-Axis', { exact: true }),
-  // A specific aggregation row by label (e.g. "Count", "Sum", "Average").
-  aggregationItem: (page: Page, label: string) => page.getByRole('menuitem', { name: new RegExp(`^${label}$`, 'i') }),
-  // A chart type row by label (Bar / Horizontal Bar / Line / Donut)
-  chartTypeItem: (page: Page, label: string) => page.getByRole('menuitem', { name: new RegExp(`^${label}$`, 'i') }),
-  // Toggle rows
-  showEmptyValuesItem: (page: Page) => page.getByRole('menuitem', { name: /show empty values/i }),
-  cumulativeItem: (page: Page) => page.getByRole('menuitem', { name: /cumulative/i }),
+  // "Chart settings ›" in the gear menu of a chart page.
+  chartSettingsSubTrigger: (page: Page) => page.getByTestId('chart-settings-trigger'),
+  panel: (page: Page) => page.getByTestId('chart-settings-panel'),
+  /** A root row by its id: `x_sort` → `chart-settings-row-x-sort`. */
+  row: (page: Page, rowId: string) => page.getByTestId(`chart-settings-row-${rowId.replace(/_/g, '-')}`),
+  back: (page: Page) => page.getByTestId('chart-settings-back'),
+  section: (page: Page, title: string) =>
+    page.getByTestId('chart-settings-panel').locator(`[data-section-title="${title}"]`),
+  /** A chart type button by its label; the old menu labels (Bar, Horizontal Bar) map to the icon buttons. */
+  chartTypeButton: (page: Page, label: string) =>
+    page.getByTestId(`chart-type-${CHART_TYPE_SLUGS[label] ?? label.toLowerCase().replace(/\s+/g, '-')}`),
+  fieldSearch: (page: Page) => page.getByTestId('chart-field-search'),
+  fieldItem: (page: Page, fieldId: string) => page.getByTestId(`chart-field-${fieldId}`),
+  fieldItemByName: (page: Page, name: string) =>
+    page.getByTestId('chart-settings-panel').locator(`[data-field-name="${name}"]`),
+  fieldNone: (page: Page) => page.getByTestId('chart-field-none'),
+  /** An option of a single-choice page: `option(page, 'x-sort', 'value_desc')`. */
+  option: (page: Page, pageId: string, value: string) => page.getByTestId(`chart-option-${pageId}-${value}`),
+  aggItem: (page: Page, aggregation: number) => page.getByTestId(`chart-agg-${aggregation}`),
+  groupRow: (page: Page, key: string) => page.getByTestId(`chart-group-${key}`),
+  groupEye: (page: Page, key: string) => page.getByTestId(`chart-group-eye-${key}`),
+  showEmptyToggle: (page: Page) => page.getByTestId('chart-settings-row-x-show-empty'),
+  cumulativeToggle: (page: Page) => page.getByTestId('chart-settings-row-y-cumulative'),
 };
 
 /**
- * Drill-down popup selectors (rendered when the user clicks a chart element).
+ * Chart drill-down selectors (WP13: the live table a chart click opens). The
+ * side peek of a record opened from it is a dialog too, so never use the role.
  */
 export const ChartDrilldownSelectors = {
-  dialog: (page: Page) => page.getByRole('dialog'),
-  closeButton: (page: Page) => page.getByRole('dialog').getByRole('button').first(),
+  dialog: (page: Page) => page.getByTestId('chart-drilldown'),
+  closeButton: (page: Page) => page.getByTestId('chart-drilldown-dismiss'),
+  title: (page: Page) => page.getByTestId('chart-drilldown-title'),
+  count: (page: Page) => page.getByTestId('chart-drilldown-count'),
+  search: (page: Page) => page.getByTestId('chart-drilldown-search'),
+  searchInput: (page: Page) => page.getByTestId('chart-drilldown-search-input'),
+  more: (page: Page) => page.getByTestId('chart-drilldown-more'),
+  /** Every row, or the row of one record. */
+  row: (page: Page, rowId?: string) =>
+    rowId
+      ? page.getByTestId(`drill-row-${rowId}`)
+      : page.getByTestId('chart-drilldown').locator('[data-testid^="drill-row-"][role="row"]'),
+  rowTitles: (page: Page) => page.getByTestId('chart-drilldown').getByTestId('drill-row-title'),
+  chips: (page: Page, kind?: 'filter' | 'global' | 'category' | 'subgroup' | 'rows') =>
+    kind
+      ? page.getByTestId('chart-drilldown').locator(`[data-testid="drill-chip"][data-chip-kind="${kind}"]`)
+      : page.getByTestId('chart-drilldown').getByTestId('drill-chip'),
 };
 
 /**
@@ -712,6 +758,9 @@ export const ExportSelectors = {
   panel: (page: Page) => page.getByTestId('export-panel'),
   pdfButton: (page: Page) => page.getByTestId('export-pdf-button'),
   includeLinkedPagesSwitch: (page: Page) => page.getByTestId('export-include-linked-pages-switch'),
+  pageSizeTrigger: (page: Page) => page.getByTestId('export-pdf-page-size-trigger'),
+  pageSizeOption: (page: Page, pageSize: string) => page.getByTestId(`export-pdf-page-size-${pageSize}`),
+  landscapeSwitch: (page: Page) => page.getByTestId('export-pdf-landscape-switch'),
 };
 
 /**
@@ -821,12 +870,14 @@ export const BoardSelectors = {
  * Row Detail Modal selectors
  */
 export const RowDetailSelectors = {
-  modal: (page: Page) => page.locator('.MuiDialog-paper'),
-  modalContent: (page: Page) => page.locator('.MuiDialogContent-root'),
-  modalTitle: (page: Page) => page.locator('.MuiDialogTitle-root'),
-  closeButton: (page: Page) => page.locator('.MuiDialogTitle-root button').first(),
-  moreActionsButton: (page: Page) => page.locator('.MuiDialogTitle-root button').last(),
-  documentArea: (page: Page) => page.locator('.MuiDialog-paper .appflowy-scroll-container'),
+  modal: (page: Page) => page.getByTestId('row-detail'),
+  modalContent: (page: Page) => page.getByTestId('row-detail').locator('.appflowy-scroll-container'),
+  modalTitle: (page: Page) => page.getByTestId('row-detail-header'),
+  closeButton: (page: Page) => page.getByTestId('row-detail-close'),
+  /** Promotes the peek to a full row page (?r= URL); rendered only when the row can be opened as a page. */
+  openFullPageButton: (page: Page) => page.getByTestId('row-detail-open-full-page'),
+  moreActionsButton: (page: Page) => page.getByTestId('row-detail-more-actions'),
+  documentArea: (page: Page) => page.getByTestId('row-detail').locator('.appflowy-scroll-container'),
   duplicateMenuItem: (page: Page) => page.locator('[role="menuitem"]').filter({ hasText: /duplicate/i }),
   deleteMenuItem: (page: Page) => page.locator('[role="menuitem"]').filter({ hasText: /delete/i }),
   titleInput: (page: Page) => page.getByTestId('row-title-input'),

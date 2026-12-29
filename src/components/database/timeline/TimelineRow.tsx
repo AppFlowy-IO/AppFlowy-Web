@@ -1,9 +1,10 @@
 import { memo, MouseEvent, PointerEvent as ReactPointerEvent, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Column } from '@/application/database-yjs';
+import { Column, type FieldType } from '@/application/database-yjs';
 import { ReactComponent as ArrowLeft } from '@/assets/icons/arrow_left.svg';
 import { ReactComponent as ArrowRight } from '@/assets/icons/arrow_right.svg';
+import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
 import { type Edge } from '@/components/database/components/drag-and-drop/useRowDnd';
 import { cn } from '@/lib/utils';
 
@@ -49,6 +50,8 @@ interface TimelineRowProps {
   rowActions: TimelineRowActions;
   /** Properties shown as table columns after the title. */
   tableFieldIds: string[];
+  /** Their field types, resolved once by the view. */
+  tableFieldTypes: ReadonlyMap<string, FieldType>;
   /** When grouped: the group field and this row's group, so inserts land in the same group. */
   groupFieldId?: string;
   groupId?: string;
@@ -75,13 +78,7 @@ interface TimelineRowProps {
   ) => void;
 }
 
-function OffscreenPill({
-  direction,
-  onClick,
-}: {
-  direction: 'left' | 'right';
-  onClick: () => void;
-}) {
+function OffscreenPill({ direction, onClick }: { direction: 'left' | 'right'; onClick: () => void }) {
   const { t } = useTranslation();
   const Icon = direction === 'left' ? ArrowLeft : ArrowRight;
 
@@ -128,6 +125,7 @@ export const TimelineRow = memo(
     formatTime,
     rowActions,
     tableFieldIds,
+    tableFieldTypes,
     groupFieldId,
     groupId,
     onOpen,
@@ -143,6 +141,7 @@ export const TimelineRow = memo(
   }: TimelineRowProps) => {
     const { t } = useTranslation();
     const rowRef = useRef<HTMLDivElement | null>(null);
+    const tint = useRowTint(row.rowId);
     const showLeftPill = rect !== null && offscreenLeft;
     const showRightPill = rect !== null && offscreenRight;
     const canAssignDate = dateEditable && rect === null;
@@ -185,10 +184,12 @@ export const TimelineRow = memo(
         {showSidebar ? (
           <TimelineSidebarRow
             row={row}
+            tint={tint}
             editable={editable}
             selected={selected}
             rowActions={rowActions}
             tableFieldIds={tableFieldIds}
+            tableFieldTypes={tableFieldTypes}
             groupFieldId={groupFieldId}
             groupId={groupId}
             dropTargetRef={rowRef}
@@ -202,7 +203,8 @@ export const TimelineRow = memo(
               'sticky left-0 z-10 h-full shrink-0 border-b border-r border-border-primary bg-background-primary',
               selected && 'before:pointer-events-none before:absolute before:inset-0 before:bg-fill-theme-select'
             )}
-            style={{ width: TIMELINE_SIDEBAR_WIDTH_CSS }}
+            {...tint?.props}
+            style={{ width: TIMELINE_SIDEBAR_WIDTH_CSS, ...tint?.props.style }}
           />
         )}
 
@@ -224,6 +226,7 @@ export const TimelineRow = memo(
             <TimelineBar
               row={row}
               rect={rect}
+              tint={tint}
               propertyFields={propertyFields}
               editable={editable}
               dateEditable={dateEditable}

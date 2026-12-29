@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import { useCallback, useMemo } from 'react';
 
+import { useQuestionMentions } from '@/components/chat/hooks/use-question-mentions';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
 import { useMessageAnimation } from '@/components/chat/provider/message-animation-provider';
 import { useChatMessagesContext } from '@/components/chat/provider/messages-provider';
@@ -37,6 +38,7 @@ export const Message = ({
   }), [id, messages]);
 
   const message = useMemo(() => getMessage(id), [id, getMessage]);
+  const mentions = useQuestionMentions(message);
 
   const renderMessage = useCallback(() => {
     if(!message) {
@@ -63,10 +65,11 @@ export const Message = ({
           fetchMember={fetchMember}
           userId={message.author.author_uuid}
           content={message.content}
+          mentions={mentions}
         />;
     }
 
-  }, [message, isHovered, fetchMember]);
+  }, [message, mentions, isHovered, fetchMember]);
 
   return (
     <motion.div

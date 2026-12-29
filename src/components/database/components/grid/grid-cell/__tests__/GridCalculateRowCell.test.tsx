@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import * as Y from 'yjs';
 
 import { createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
-import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
+import { DatabaseContext, DatabaseContextState, DatabaseSearchQueryContext } from '@/application/database-yjs/context';
 import { CalculationType, FieldType } from '@/application/database-yjs/database.type';
 import { VerificationViewSettings } from '@/application/page-verification/types';
 import {
@@ -51,9 +51,9 @@ jest.mock('@/components/database/components/grid/grid-calculation-cell/Calcation
 jest.mock('@/components/database/components/grid/grid-calculation-cell', () => ({
   CalculationCell: ({ cell }: { cell?: { type: CalculationType; value: string } }) =>
     cell ? (
-      <span data-testid='calculation-value'>
-        {cell.type}:{cell.value}
-      </span>
+      <output data-testid='calculation-value' data-type={cell.type}>
+        {cell.value}
+      </output>
     ) : null,
 }));
 
@@ -66,7 +66,7 @@ const completeCells = new Map<string, unknown>([
 ]);
 const documents: YDoc[] = [];
 
-function fixture(readOnly = false) {
+function fixture(readOnly = false, isDashboardWidget = false) {
   const databaseDoc = new Y.Doc() as YDoc;
   const database = new Y.Map() as YDatabase;
   const fields = new Y.Map() as YDatabaseFields;
@@ -107,12 +107,20 @@ function fixture(readOnly = false) {
     rowMap: { a: liveRows.a },
     readOnly,
     ensureRow: jest.fn(),
+    isDashboardWidget,
   } as DatabaseContextState;
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>
   );
 
   return { context, Wrapper, calculation, liveRows, databaseDoc, field, calculations };
+}
+
+/** The type and value of the shown calculation, or null without one. */
+function shownCalculation() {
+  const cell = screen.queryByTestId('calculation-value');
+
+  return cell && `${cell.dataset.type}:${cell.textContent}`;
 }
 
 describe('GridCalculateRowCellWithValues', () => {
@@ -181,7 +189,7 @@ describe('GridCalculateRowCellWithValues', () => {
     f.field.set(YjsDatabaseKey.type, FieldType.Verification);
     mockSettings = { calculation: selection };
     render(<GridCalculateRowCellWithValues fieldId={fieldId} cells={completeCells} ready />, { wrapper: f.Wrapper });
-    expect(screen.queryByTestId('calculation-value')).toBeNull();
+    expect(shownCalculation()).toBeNull();
     expect(f.calculation.get(YjsDatabaseKey.type)).toBe(CalculationType.Sum);
     expect(f.calculation.get(YjsDatabaseKey.calculation_value)).toBe('60');
   });
@@ -198,12 +206,12 @@ describe('GridCalculateRowCellWithValues', () => {
       wrapper: f.Wrapper,
     });
 
-    expect(screen.getByTestId('calculation-value').textContent).toBe(`${CalculationType.Count}:3`);
+    expect(shownCalculation()).toBe(`${CalculationType.Count}:3`);
     fireEvent.click(screen.getByTestId(`grid-calculate-cell-${fieldId}`));
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ calculation: null }));
     rerender(<GridCalculateRowCellWithValues fieldId={fieldId} cells={completeCells} ready />);
-    expect(screen.queryByTestId('calculation-value')).toBeNull();
+    expect(shownCalculation()).toBeNull();
     expect(f.calculations.length).toBe(1);
     expect(f.calculation.get(YjsDatabaseKey.type)).toBe(CalculationType.Sum);
   });
@@ -217,12 +225,12 @@ describe('GridCalculateRowCellWithValues', () => {
       wrapper: f.Wrapper,
     });
 
-    expect(screen.getByTestId('calculation-value').textContent).toBe(`${CalculationType.Count}:3`);
+    expect(shownCalculation()).toBe(`${CalculationType.Count}:3`);
     act(() => {
       f.field.set(YjsDatabaseKey.type, FieldType.Number);
     });
     rerender(<GridCalculateRowCellWithValues fieldId={fieldId} cells={completeCells} ready />);
-    expect(screen.getByTestId('calculation-value').textContent).toBe(`${CalculationType.Sum}:60`);
+    expect(shownCalculation()).toBe(`${CalculationType.Sum}:60`);
     expect(f.calculations.length).toBe(1);
   });
 
@@ -254,5 +262,131 @@ describe('GridCalculateRowCellWithValues', () => {
     expect(f.calculations.length).toBe(1);
     expect(f.calculation.get(YjsDatabaseKey.type)).toBe(CalculationType.Sum);
     expect(f.calculation.get(YjsDatabaseKey.calculation_value)).toBe('60');
+  });
+
+  it.each([
+    ['in a grid', false, ''],
+    ['in a dashboard widget', true, ''],
+    ['while a row search is active', false, 'launch'],
+  ])('calculates the Cloud selection, not the dormant Number Sum, %s', (_case, isDashboardWidget, query) => {
+    const f = fixture(false, isDashboardWidget);
+
+    f.field.set(YjsDatabaseKey.type, FieldType.Verification);
+    mockSettings = { calculation: 'percent_empty' };
+    render(
+      <DatabaseSearchQueryContext.Provider value={query}>
+        <GridCalculateRowCellWithValues
+          fieldId={fieldId}
+          cells={
+            new Map([
+              ['a', 'Verified'],
+              ['b', ''],
+            ])
+          }
+          ready
+        />
+      </DatabaseSearchQueryContext.Provider>,
+      { wrapper: f.Wrapper }
+    );
+    expect(shownCalculation()).toBe(`${CalculationType.PercentEmpty}:50`);
+    expect(f.calculation.get(YjsDatabaseKey.calculation_value)).toBe('60');
+  });
+
+  describe('inside a dashboard widget (WP07 P0-5)', () => {
+    it('inside a dashboard widget a writer never writes calculation_value', async () => {
+      const { Wrapper, calculation, databaseDoc } = fixture(false, true);
+      const updates = jest.fn();
+
+      databaseDoc.on('update', updates);
+      render(<GridCalculateRowCellWithValues fieldId={fieldId} cells={new Map([['a', '10']])} ready />, {
+        wrapper: Wrapper,
+      });
+      await waitFor(() => expect(screen.getByTestId('calculation-value').textContent).toBe('10'));
+      expect(calculation.get(YjsDatabaseKey.calculation_value)).toBe('60');
+      expect(updates).not.toHaveBeenCalled();
+    });
+
+    it('shows the value computed from the widget rows', async () => {
+      const { Wrapper } = fixture(true, true);
+      const { rerender } = render(
+        <GridCalculateRowCellWithValues
+          fieldId={fieldId}
+          cells={
+            new Map([
+              ['a', '10'],
+              ['c', '30'],
+            ])
+          }
+          ready
+        />,
+        { wrapper: Wrapper }
+      );
+
+      // Readers see the widget's own total too, not the shared one.
+      await waitFor(() => expect(screen.getByTestId('calculation-value').textContent).toBe('40'));
+      rerender(<GridCalculateRowCellWithValues fieldId={fieldId} cells={new Map([['a', '10']])} ready={false} />);
+      expect(screen.getByTestId('calculation-value').textContent).toBe('');
+    });
+
+    it('outside widgets it still persists as before', async () => {
+      const { Wrapper, calculation } = fixture(false, false);
+
+      render(<GridCalculateRowCellWithValues fieldId={fieldId} cells={new Map([['a', '10']])} ready />, {
+        wrapper: Wrapper,
+      });
+      await waitFor(() => expect(calculation.get(YjsDatabaseKey.calculation_value)).toBe('10'));
+      expect(screen.getByTestId('calculation-value').textContent).toBe('10');
+    });
+  });
+
+  describe('while a row search is active (WP09 §1.2)', () => {
+    it('never writes calculation_value and shows the value of the searched rows', async () => {
+      const { Wrapper, calculation, databaseDoc } = fixture(false, false);
+      const updates = jest.fn();
+
+      databaseDoc.on('update', updates);
+      render(
+        <Wrapper>
+          <DatabaseSearchQueryContext.Provider value='launch'>
+            <GridCalculateRowCellWithValues
+              fieldId={fieldId}
+              cells={
+                new Map([
+                  ['a', '10'],
+                  ['b', '20'],
+                ])
+              }
+              ready
+            />
+          </DatabaseSearchQueryContext.Provider>
+        </Wrapper>
+      );
+      await waitFor(() => expect(screen.getByTestId('calculation-value').textContent).toBe('30'));
+      expect(calculation.get(YjsDatabaseKey.calculation_value)).toBe('60');
+      expect(updates).not.toHaveBeenCalled();
+    });
+
+    it('persists again once the search is cleared', async () => {
+      const { Wrapper, calculation } = fixture(false, false);
+      const cells = new Map([['a', '10']]);
+      const { rerender } = render(
+        <Wrapper>
+          <DatabaseSearchQueryContext.Provider value='launch'>
+            <GridCalculateRowCellWithValues fieldId={fieldId} cells={cells} ready />
+          </DatabaseSearchQueryContext.Provider>
+        </Wrapper>
+      );
+
+      await waitFor(() => expect(screen.getByTestId('calculation-value').textContent).toBe('10'));
+      expect(calculation.get(YjsDatabaseKey.calculation_value)).toBe('60');
+      rerender(
+        <Wrapper>
+          <DatabaseSearchQueryContext.Provider value=''>
+            <GridCalculateRowCellWithValues fieldId={fieldId} cells={cells} ready />
+          </DatabaseSearchQueryContext.Provider>
+        </Wrapper>
+      );
+      await waitFor(() => expect(calculation.get(YjsDatabaseKey.calculation_value)).toBe('10'));
+    });
   });
 });

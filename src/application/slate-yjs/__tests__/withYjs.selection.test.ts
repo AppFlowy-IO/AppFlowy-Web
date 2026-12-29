@@ -1,30 +1,3 @@
-/**
- * Regression tests for the "Cannot resolve a DOM point from Slate point" crash.
- *
- * Background
- * ----------
- * withYjs#applyRemoteEvents caches editor.selection BEFORE applying remote
- * events to editor.children, then restores it after the events are applied.
- * For transactions with `origin === null` (e.g. bare `Y.applyUpdate(doc, state)`
- * calls in row prefetch, version reset, version revert, etc.) this overwrite
- * is unconditional — the cached selection is written back without re-validating
- * its offsets against the new text-node lengths. When a remote update shortens
- * the text under the local cursor, the restored selection keeps a path that
- * still exists but an offset past the end of the new text. Slate-react's
- * render-time selection sync then calls ReactEditor.toDOMPoint, which finds
- * the DOM text shorter than the requested offset and throws.
- *
- * These tests assert the DESIRED post-fix behavior:
- *   • After a remote shrink, the selection is either cleared OR clamped so
- *     that `isValidSelection` returns true (offset within new text length).
- *   • A remote append leaves a valid selection unchanged.
- *
- * Until withYjs#applyRemoteEvents and #initializeDocumentContent are updated
- * to validate offsets (e.g. via `isValidSelection` + clamp/deselect), the two
- * shrink tests are expected to FAIL — that's how they protect against the
- * regression.
- */
-
 import { expect } from '@jest/globals';
 import { createEditor, Editor, Range, Transforms } from 'slate';
 import * as Y from 'yjs';
@@ -78,10 +51,7 @@ function shipRemoteUpdate(
 
   const diff = Y.encodeStateAsUpdateV2(remoteDoc, before);
 
-  // Use origin=null to exercise withYjs#applyRemoteEvents's "restore cached
-  // selection" branch (the buggy one). Other origins skip that branch and
-  // rely on Slate's per-operation selection transforms, which clamp offsets
-  // automatically and hide the bug.
+  // The default origin matches a snapshot applied with Y.applyUpdateV2.
   Y.applyUpdateV2(localDoc, diff);
 }
 
@@ -109,6 +79,54 @@ function buildSyncedPair(blockId: string, initialText: string) {
 }
 
 describe('withYjs selection restoration after remote events', () => {
+  it.each([
+    ['今日北站见，别在北站等。', '北站', '甲海风｜', '乙云图｜'],
+    ['今日北站見，別在北站等。', '北站', '甲海風｜', '乙雲圖｜'],
+    ['朝は駅前へ、夜は駅前で会う。', '駅前', '甲青空｜', '乙夕日｜'],
+    ['오늘은 역전에서 내일은 역전에서 만나요.', '역전', '가바다｜', '나하늘｜'],
+    ['Meet at the station, wait by the station.', 'station', '🔴', '🏁'],
+  ])('keeps the local caret before the second occurrence in %s', (initial, word, prefix, marker) => {
+    const blockId = generateId();
+    const { remoteDoc, localDoc } = buildSyncedPair(blockId, initial);
+    const editor = withTestingYjsEditor(createEditor(), localDoc);
+
+    editor.connect();
+    const path = findFirstLeafPath(editor);
+    const first = initial.indexOf(word);
+    const second = initial.lastIndexOf(word);
+
+    Transforms.select(editor, { path, offset: second });
+    shipRemoteUpdate(remoteDoc, localDoc, (texts) => texts.get(blockId)!.insert(first, prefix));
+
+    expect(editor.selection?.anchor.offset).toBe(second + prefix.length);
+    editor.insertText(marker);
+    const expected = initial.slice(0, first) + prefix + initial.slice(first, second) + marker + initial.slice(second);
+
+    expect(Editor.string(editor, path)).toBe(expected);
+    editor.flushLocalChanges();
+    Y.applyUpdateV2(remoteDoc, Y.encodeStateAsUpdateV2(localDoc, Y.encodeStateVector(remoteDoc)));
+    const { meta } = getTestingDocData(remoteDoc);
+
+    expect((meta.get(YjsEditorKey.text_map) as YTextMap).get(blockId)?.toString()).toBe(expected);
+    editor.disconnect();
+  });
+
+  it('tracks both ends of a backward selection across a preceding deletion', () => {
+    const blockId = generateId();
+    const { remoteDoc, localDoc } = buildSyncedPair(blockId, 'A remote paragraph');
+    const editor = withTestingYjsEditor(createEditor(), localDoc);
+
+    editor.connect();
+    const path = findFirstLeafPath(editor);
+
+    Transforms.select(editor, { anchor: { path, offset: 18 }, focus: { path, offset: 9 } });
+    shipRemoteUpdate(remoteDoc, localDoc, (texts) => texts.get(blockId)!.delete(2, 7));
+
+    expect(editor.selection).toEqual({ anchor: { path, offset: 11 }, focus: { path, offset: 2 } });
+    expect(Editor.string(editor, editor.selection!)).toBe('paragraph');
+    editor.disconnect();
+  });
+
   it('keeps selection valid when remote shrink occurs under cursor', () => {
     const blockId = generateId();
     const { remoteDoc, localDoc } = buildSyncedPair(blockId, 'Hello World');
