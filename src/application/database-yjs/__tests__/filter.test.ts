@@ -11,6 +11,7 @@ import {
   dateFilterCheck,
   dateFilterFillData,
   filterBy,
+  filterFillData,
   getEffectiveFiltersSnapshot,
   hasEffectiveFilters,
   numberFilterCheck,
@@ -134,6 +135,47 @@ describe('media and generated text row filters', () => {
     const rows = Object.keys(rowMetas).map((id) => ({ id, height: 0 }));
 
     expect(filterBy(rows, filters, fields, rowMetas).map((row) => row.id)).toEqual(['matching']);
+  });
+});
+
+describe('select filters on deleted options', () => {
+  const { OptionIs, OptionIsNot, OptionContains, OptionDoesNotContain } = SelectOptionFilterCondition;
+
+  describe.each([FieldType.SingleSelect, FieldType.MultiSelect])('of field type %s', (fieldType) => {
+    const fieldId = 'status';
+    const field = createField(fieldId, fieldType, {
+      options: [{ id: 'open', name: 'Open', color: 0 }],
+      disable_color: false,
+    });
+    const fields = new Map([[fieldId, field]]) as unknown as YDatabaseFields;
+    const rowMetas = {
+      open: createRowDoc('open', 'db', { [fieldId]: createCell(fieldType, 'open') }),
+      deleted: createRowDoc('deleted', 'db', { [fieldId]: createCell(fieldType, 'deleted') }),
+      missing: createRowDoc('missing', 'db', {}),
+    };
+    const rows = Object.keys(rowMetas).map((id) => ({ id, height: 0 }));
+    const matching = (condition: number, content: string) =>
+      filterBy(rows, createFilters([{ fieldId, fieldType, condition, content }]), fields, rowMetas).map(({ id }) => id);
+
+    it.each([OptionIs, OptionIsNot, OptionContains, OptionDoesNotContain])(
+      'are ignored like a filter without a value: condition %s',
+      (condition) => {
+        expect(matching(condition, 'deleted')).toEqual(['open', 'deleted', 'missing']);
+      }
+    );
+
+    it('still filter by the options that are left', () => {
+      expect(matching(OptionIs, 'deleted,open')).toEqual(['open']);
+      expect(matching(OptionIsNot, 'deleted,open')).toEqual(['deleted', 'missing']);
+    });
+
+    it('fill a new row only with an option that exists', () => {
+      const fill = (content: string) =>
+        filterFillData(createFilter({ fieldType, condition: OptionIs, content }), field);
+
+      expect(fill('deleted,open')).toBe('open');
+      expect(fill('deleted')).toBe('');
+    });
   });
 });
 
