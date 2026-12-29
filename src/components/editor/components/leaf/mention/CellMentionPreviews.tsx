@@ -7,7 +7,7 @@ import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { cn } from '@/lib/utils';
 
 import { MentionPageIcon } from './MentionLabel';
-import { descriptions, isMissingPage, labels, missingPageCardClass, MissingPageMessage, statusHintClass, TrashHint } from './PageReferenceError';
+import { hintDescriptions, isMissingPage, labels, missingPageCardClass, MissingPageMessage, statusHintClass, TrashHint } from './PageReferenceError';
 
 import type { ReferenceError } from './usePageReferenceMetadata';
 
@@ -81,7 +81,7 @@ export function CellPagePreview({
 
   return (
     <MentionTooltip trigger={label} className={missing ? missingPageCardClass : statusHintClass}>
-      {missing ? <MissingPageMessage /> : t(descriptions[error])}
+      {missing ? <MissingPageMessage /> : t(hintDescriptions[error])}
     </MentionTooltip>
   );
 }

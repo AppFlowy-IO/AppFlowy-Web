@@ -137,11 +137,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     test('status hints align below the reference and keep recovery actions reachable', async ({ page, integrationsURL }) => {
       test.setTimeout(90000);
-      for (const [state, label, height, message] of [
-        ['deny', 'No access', 76, 'Check the link and try again.'],
-        ['login', 'Sign in required', 56, 'Please sign in with your AppFlowy account.'],
-        ['retry', 'Couldn’t load page', 36, 'Check your connection and reload the page.'],
-        ['trash', 'Archived brief', 56, 'Moved to Trash'],
+      for (const [state, label, message] of [
+        ['deny', 'No access', 'Check the link and try again.'],
+        ['login', 'Sign in required', 'Please sign in with your AppFlowy account.'],
+        ['retry', 'Couldn’t load page', 'Check your connection and reload the page.'],
+        ['trash', 'Archived brief', 'Moved to Trash'],
       ] as const) {
         await page.goto(new URL('/mentions?body=document&missingPage&' + state, integrationsURL).href);
         const trigger = page.locator('button.mention-unpublished');
@@ -150,13 +150,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(trigger).toHaveText(label, { timeout: 45000 });
         await trigger.hover();
         await expect(hint).toContainText(message);
-        await expect(hint).toHaveCSS('height', height + 'px');
+        await expect(hint).toHaveCSS('font-size', '14px');
+        await expect(hint).toHaveCSS('line-height', '20px');
         await expect(hint).toHaveCSS('border-radius', '8px');
         await expect(hint).toHaveCSS('padding', '8px 12px');
         if (state === 'trash') {
+          await expect(hint).toHaveCSS('height', '56px');
           await expect(hint.locator('time')).toHaveAttribute('datetime', '2026-12-07T12:00:00');
         } else {
           await expect(hint).toHaveCSS('width', '320px');
+          // Linux and macOS fit different numbers of words in the same width.
+          // Measure the text independently so clipping or extra padding still fails.
+          const lines = await hint.locator('p').evaluate((paragraph) => {
+            const range = document.createRange();
+
+            range.selectNodeContents(paragraph);
+            return new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size;
+          });
+
+          expect(lines).toBeGreaterThanOrEqual(state === 'retry' ? 1 : 2);
+          expect(lines).toBeLessThanOrEqual(state === 'retry' ? 2 : 3);
+          await expect(hint).toHaveCSS('height', `${16 + lines * 20}px`);
         }
 
         await expect.poll(async () => {
@@ -918,8 +932,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       // Wait for the tab's resolved name before positioning the caret beside it.
       await expect(title.locator('[data-mention-id="tasks-db"]')).toHaveText('Project tracker', { timeout: 45000 });
-      await title.getByText('together', { exact: true }).click();
-      await page.keyboard.press('ControlOrMeta+ArrowRight');
+      const lastWord = title.getByText('together', { exact: true });
+      const end = await lastWord.evaluate((word) => {
+        const rect = Array.from(word.getClientRects()).at(-1)!;
+
+        return { x: rect.right - 1, y: rect.top + rect.height / 2 };
+      });
+
+      // Place the caret with a single click. A keyboard shortcut immediately
+      // after focus can race Slate's handling of the initial selection.
+      await page.mouse.click(end.x, end.y);
+      await expect(title).toBeFocused();
+      await expect.poll(() => title.evaluate((element) => {
+        const selection = window.getSelection();
+
+        if (!selection?.isCollapsed || !selection.anchorNode || !element.contains(selection.anchorNode)) return false;
+        const beforeCaret = document.createRange();
+
+        beforeCaret.selectNodeContents(element);
+        beforeCaret.setEnd(selection.anchorNode, selection.anchorOffset);
+        return beforeCaret.toString().endsWith('together');
+      })).toBe(true);
       await mention.hover();
       const popup = page.waitForEvent('popup');
 

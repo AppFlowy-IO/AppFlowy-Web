@@ -204,20 +204,30 @@ describe('desktop page-link blocks', () => {
     expect(screen.queryByRole('button', { name: 'button.retry' })).toBeNull();
   });
 
-  it('recovers after missing metadata and keeps following rename notifications', async () => {
+  it('rechecks missing metadata before accepting recovery and following later renames', async () => {
+    let resolveLookup!: (view: Partial<View>) => void;
+
     mockLoadViewMeta.mockRejectedValue({ code: ERROR_CODE.RECORD_NOT_FOUND });
     renderPageLink('sub_page');
     await screen.findByText('document.mention.pageNotFound');
 
-    act(() => {
-      mockEvents.emit(APP_EVENTS.VIEW_META_CHANGED, { view_id: 'linked-view', name: 'Recovered child' });
+    mockLoadViewMeta.mockImplementationOnce(() => new Promise((resolve) => { resolveLookup = resolve; }));
+    await act(async () => {
+      mockEvents.emit(APP_EVENTS.VIEW_META_CHANGED, { view_id: 'linked-view', name: 'Stale child' });
     });
+    expect(mockLoadViewMeta).toHaveBeenLastCalledWith('linked-view', undefined, { authoritative: true });
+    expect(screen.queryByText('Stale child')).toBeNull();
+    expect(screen.getByText('document.mention.pageNotFound')).toBeTruthy();
+    expect(mockNavigateToView).not.toHaveBeenCalled();
+
+    await act(async () => { resolveLookup({ view_id: 'linked-view', name: 'Recovered child' }); });
     fireEvent.click(await screen.findByText('Recovered child'));
     await waitFor(() => expect(mockNavigateToView).toHaveBeenCalledWith('linked-view', undefined));
     act(() => {
       mockEvents.emit(APP_EVENTS.VIEW_META_CHANGED, { view_id: 'linked-view', name: 'Renamed child' });
     });
     await screen.findByText('Renamed child');
+    expect(mockLoadViewMeta).toHaveBeenCalledTimes(2);
   });
 
   it('keeps a live recovery when an older retry subsequently fails', async () => {

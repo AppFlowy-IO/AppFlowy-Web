@@ -31,8 +31,15 @@ export const descriptions = {
   not_found: 'document.mention.pageNotFoundDescription',
   deleted: 'document.mention.pageNotFoundDescription',
   in_trash: 'document.mention.pageInTrashDescription',
-  denied: 'document.mention.noAccessHint',
+  denied: 'document.mention.noAccessDescription',
   unauthorized: 'landingPage.unauthorized.description',
+  load_failed: 'document.mention.loadFailedDescription',
+} as const;
+
+// Chat uses the full explanations. Only inline references use compact hints.
+export const hintDescriptions = {
+  ...descriptions,
+  denied: 'document.mention.noAccessHint',
   load_failed: 'document.mention.loadFailedHint',
 } as const;
 
@@ -235,7 +242,7 @@ export function PageReferenceError({
           {missing ? <MissingPageMessage /> : error === 'in_trash' ? (
             <TrashHint deletedAt={trash?.deleted_at} />
           ) : (
-            <p>{t(descriptions[error])}</p>
+            <p>{t(hintDescriptions[error])}</p>
           )}
           {hasActions && (
             <div className='mention-reference-actions'>
