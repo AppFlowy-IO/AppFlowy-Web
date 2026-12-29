@@ -71,7 +71,7 @@ for (const format of ['bookmark', 'embed']) {
 
       return route.fulfill({ json: {
         cover: { type: 'built_in', value: '1' },
-        layout: 1, name: container ? 'Projects' : 'Grid', is_database_container: container,
+        layout: container ? 1 : 2, name: container ? 'Projects' : 'Board', is_database_container: container,
         parent_view_id: container ? id(1) : id(6), database_id: id(3),
       } });
     });
@@ -81,10 +81,14 @@ for (const format of ['bookmark', 'embed']) {
 
     await expect(title).toHaveText('Launch plan');
     await expect(path).toHaveText('Design workspace / Projects / Launch plan');
+    const artwork = page.locator(format === 'embed' ? '.embed-page-layout' : '.bookmark-layout');
+
+    await expect(artwork).toHaveCSS('background-image', /\/board\.png/);
     await expect(page.locator(`.${format}-page-cover img`)).toHaveAttribute('src', `/covers/${format}s/default.png`);
     await expect(snapshot(page)).not.toContainText('Launch plan');
     await page.reload();
     await expect(title).toHaveText('Launch plan');
+    await expect(artwork).toHaveCSS('background-image', /\/board\.png/);
     await expect(page.locator(format === 'embed' ? '.embed-page-footer' : '.bookmark-card')).toHaveAttribute('href', link);
     await access(page, id(5), false);
     await expect(title).toHaveText('AppFlowy');

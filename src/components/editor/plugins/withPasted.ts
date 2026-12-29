@@ -14,7 +14,7 @@ import {
   pastesIntoCode,
 } from '@/application/slate-yjs/utils/editor';
 import { pasteTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
-import { mergedTextRanges, tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { assertDocExists, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, MentionType, YjsEditorKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
@@ -283,8 +283,8 @@ function handleURLPaste(editor: ReactEditor, url: string): boolean {
     currentWorkspaceId &&
     appFlowyPageLink.workspaceId.toLowerCase() === currentWorkspaceId.toLowerCase()
   ) {
-    if (mergedTextRanges(editor) || tableRange(editor)) Transforms.delete(editor);
-    const point = editor.selection?.anchor as BasePoint;
+    if (editor.selection && Range.isExpanded(editor.selection)) Transforms.delete(editor);
+    const point = editor.selection?.anchor;
 
     if (point) {
       Transforms.insertNodes(

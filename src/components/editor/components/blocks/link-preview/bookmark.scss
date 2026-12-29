@@ -255,11 +255,48 @@
   box-shadow: 0 0 0 1px rgb(255 255 255 / 80%);
 }
 .bookmark-card-embed .drive-toolbar {
+  top: 8px;
+  right: 8px;
+  padding-inline: 4px;
+
   &:has([data-state='open']) {
     opacity: 1;
   }
   :is([aria-expanded='true'], [data-state='open']) {
     background: var(--fill-content-visible);
+  }
+}
+// Leave the top corner of a table cell free for its own action button.
+td .bookmark-card-embed:not(:fullscreen) .drive-toolbar[data-editable='true'] {
+  top: 32px;
+}
+// The 100px editable toolbar duplicates Copy and Convert in More. A
+// read-only card has no More menu, so stack its two actions instead.
+@container (width < 116px) {
+  .bookmark-card-embed .drive-toolbar[data-editable='true'] > button:not(.embed-more) {
+    display: none !important;
+  }
+}
+@container (width < 84px) {
+  .bookmark-card-embed .drive-toolbar[data-editable='false'] {
+    flex-direction: column;
+  }
+}
+@container (width < 52px) {
+  #body .bookmark-card-embed .drive-toolbar {
+    right: 50%;
+    transform: translateX(50%);
+    padding-inline: clamp(0px, 50cqw - 14px, 4px);
+
+    button {
+      width: min(28px, 100cqw);
+      padding-inline: 0;
+
+      > * {
+        max-width: 100%;
+        mask-size: contain;
+      }
+    }
   }
 }
 .embed-unavailable {

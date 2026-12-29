@@ -206,6 +206,42 @@ test('Web Embed retries metadata, opens fullscreen, copies the original and repl
   await expect(card.locator('.bookmark-url')).toHaveText('https://example.org/new');
 });
 
+for (const format of ['bookmark', 'embed']) {
+  test(`replacing a named ${format} preserves the block, caption and layout`, async ({ page }) => {
+    await editor(page).click();
+    await paste(page);
+    await page.getByTestId('paste-as-' + format).click();
+    const card = block(page);
+    const id = await card.getAttribute('data-block-id');
+    const caption = card.locator('textarea:not([aria-hidden])');
+
+    expect(id).toBeTruthy();
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('test-image-update', {
+      detail: {
+        link_name: 'Saved name', is_page_link: true, caption: 'Notes',
+        align: 'right', width_factor: 0.75, height_factor: 1.1,
+      },
+    })));
+    await expect(card.locator('.bookmark-title')).toHaveText('Saved name');
+    await expect(caption).toHaveValue('Notes');
+    await (await more(page)).getByRole('button', { name: 'Replace', exact: true }).click();
+    const input = page.getByTestId('bookmark-picker').getByRole('textbox');
+
+    await input.pressSequentially('https://example.org/new');
+    await input.press('Enter');
+    await expect(card.locator('.bookmark-url')).toHaveText('https://example.org/new');
+    await expect(card).toHaveAttribute('data-block-id', id!);
+    await page.reload();
+    await expect(card.locator('.bookmark-url')).toHaveText('https://example.org/new');
+    await expect(caption).toHaveValue('Notes');
+    await expect(snapshot(page)).not.toContainText('link_name');
+    await expect(snapshot(page)).not.toContainText('is_page_link');
+    await expect(snapshot(page)).toContainText('"width_factor":0.75');
+    await expect(snapshot(page)).toContainText('"height_factor":1.1');
+    await expect(snapshot(page)).toContainText('"align":"right"');
+  });
+}
+
 test('Escape keeps the pasted URL and undoing a mention restores the URL', async ({ page }) => {
   await editor(page).click();
   await paste(page);
@@ -304,7 +340,7 @@ test('a permission change discards link editing instead of reopening it when wri
   await expect(snapshot(page)).not.toContainText('unsaved');
 });
 
-for (const method of ['paste', 'hover', 'embed']) {
+for (const method of ['paste', 'escape', 'outside click', 'hover', 'embed']) {
   test(`row page via ${method} resolves a new database tab before catalog refresh`, async ({ page }) => {
     const id = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
     const link = new URL(`/app/${id(1)}/${id(6)}?v=${id(5)}&r=${id(4)}`, page.url()).href;
@@ -326,6 +362,10 @@ for (const method of ['paste', 'hover', 'embed']) {
     await expect(page.getByTestId('paste-as-mention')).toHaveAttribute('aria-current', 'true');
     if (method === 'paste') {
       await page.getByTestId('paste-as-mention').click();
+    } else if (method === 'escape') {
+      await page.keyboard.press('Escape');
+    } else if (method === 'outside click') {
+      await page.mouse.click(5, 5);
     } else if (method === 'embed') {
       await page.getByTestId('paste-as-embed').click();
       await expect(block(page).locator('.bookmark-title')).toHaveText('Launch plan');
@@ -360,11 +400,39 @@ for (const method of ['paste', 'hover', 'embed']) {
 
     await expect(mention).toHaveText('Launch plan');
     await expect(snapshot(page)).toContainText(id(5));
+    await expect(snapshot(page)).not.toContainText('"href"');
     await page.reload();
     await expect(mention).toHaveText('Launch plan');
     await expect(editor(page)).toContainText('Review ');
     await mention.click();
     await expect(page.getByTestId('image-opened-page')).toHaveText(`${id(5)}:${id(4)}`);
+  });
+}
+
+for (const format of ['bookmark', 'embed']) {
+  test(`pasting an internal link as ${format} replaces only the selected text`, async ({ page }) => {
+    const id = '00000000-0000-4000-8000-000000000003';
+    const link = new URL('/app/00000000-0000-4000-8000-000000000001/' + id, page.url()).href;
+
+    await page.route('**/fixtures/page-meta/' + id, route => route.fulfill({ json: { name: 'Project plan' } }));
+    await page.goto(page.url() + '&page-preview');
+    await editor(page).click();
+    await page.keyboard.type('Left Original Right');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+    for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowLeft');
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe('Original');
+    await paste(page, link);
+    await page.getByTestId('paste-as-' + format).click();
+    const verify = async () => {
+      await expect(block(page).locator('.bookmark-title')).toHaveText('Project plan');
+      await expect(editor(page).locator('[data-block-type="paragraph"]')).toHaveText(['Left', 'Right']);
+      await expect(snapshot(page)).not.toContainText('Original');
+      await expect(snapshot(page)).toContainText(link);
+    };
+
+    await verify();
+    await page.reload();
+    await verify();
   });
 }
 
@@ -406,6 +474,39 @@ for (const choice of ['mention', 'url', 'bookmark', 'embed', 'escape']) {
           await expect(block(page).locator('.bookmark-title')).toHaveText('Project plan');
           await expect(snapshot(page)).toContainText(`"preview_type":"${choice}"`);
         }
+      }
+    };
+
+    await verify();
+    await page.reload();
+    await verify();
+  });
+}
+
+for (const method of ['escape', 'outside click', 'url', 'unverified']) {
+  test(`tab paste keeps the correct target after ${method}`, async ({ page }) => {
+    const parent = '00000000-0000-4000-8000-000000000003';
+    const tab = '00000000-0000-4000-8000-000000000004';
+    const link = new URL(`/app/00000000-0000-4000-8000-000000000001/${parent}?v=${tab}`, page.url()).href;
+
+    await page.route('**/fixtures/page-meta/*', route => route.fulfill({
+      json: { name: 'Board', parent_view_id: method === 'unverified' ? 'different-page' : parent },
+    }));
+    await page.goto(page.url() + '&page-preview');
+    await editor(page).click();
+    await paste(page, link);
+    await expect(page.getByTestId('paste-as-mention')).toHaveAttribute('aria-current', 'true');
+    if (method === 'url') await page.getByTestId('paste-as-url').click();
+    else if (method === 'outside click') await page.mouse.click(5, 5);
+    else await page.keyboard.press('Escape');
+    await expect(page.getByTestId('paste-as-panel')).toBeHidden();
+    const verify = async () => {
+      if (method === 'url' || method === 'unverified') {
+        await expect(editor(page).locator('.href-link')).toHaveText(link);
+        await expect(snapshot(page)).toContainText(`"href":"${link}"`);
+      } else {
+        await expect(editor(page).locator(`[data-mention-id="${tab}"]`)).toContainText('Board');
+        await expect(snapshot(page)).not.toContainText('"href"');
       }
     };
 

@@ -19,7 +19,7 @@ import { copyTextToClipboard } from '@/utils/copy';
 import '../google-drive/google-drive.scss';
 import { driveSize } from '../google-drive/drive-data';
 import { DriveIcon } from '../google-drive/DriveMenuItems';
-import { DriveResizeHandles } from '../google-drive/DriveResizeHandles';
+import { DriveResizeHandles, MIN_RESIZE_WIDTH } from '../google-drive/DriveResizeHandles';
 import { ImageIcon } from '../image/ImageIcons';
 
 import { BOOKMARK_ACTION_EVENT, bookmarkUrl, convertBookmark, convertBookmarkToMention, writableBookmark } from './bookmark-actions';
@@ -87,8 +87,8 @@ export function WebEmbed({
       <div
         ref={card}
         data-testid='web-embed'
-        className='drive-card bookmark-card bookmark-card-embed relative min-w-0'
-        style={{ width, height: size.height_factor * 400 }}
+        className='drive-card bookmark-card bookmark-card-embed relative'
+        style={{ width, minWidth: `min(${MIN_RESIZE_WIDTH}px, 100%)`, height: size.height_factor * 400 }}
       >
         {unavailable ? (
           <div className='embed-unavailable'>
@@ -145,7 +145,11 @@ export function WebEmbed({
             </a>
           </>
         )}
-        <div data-open={menuOpen} className='drive-toolbar absolute right-2 top-2 flex gap-1 rounded-md bg-black/60 p-1'>
+        <div
+          data-open={menuOpen}
+          data-editable={!readOnly}
+          className='drive-toolbar absolute flex gap-1 rounded-md bg-black/60 py-1'
+        >
           <Button
             variant='ghost'
             aria-label={t('document.plugins.pdf.copyLinkToOriginal')}
@@ -207,6 +211,7 @@ export function WebEmbed({
           {!readOnly && (
             <Button
               variant='ghost'
+              className='embed-more'
               aria-label={t('web.bookmark.options')}
               aria-expanded={menuOpen}
               onClick={(event) => onMenu(event.currentTarget)}
@@ -227,7 +232,7 @@ export function WebEmbed({
         {!readOnly && (
           <DriveResizeHandles
             container={container}
-            defaultWidth={defaultWidth}
+            renderedCard={card}
             data={{ ...node.data, align }}
             onDraft={setDraft}
             onCommit={(value) => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Editor, Element, Range, Text, Transforms } from 'slate';
+import { Editor, Element, Point, Range, Text, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
@@ -70,21 +70,25 @@ export function PasteAsPanel() {
   const mountedRef = useRef(true);
 
   const handleSelect = useCallback(
-    async (type: PasteAsMenuType) => {
-      const operationId = ++pasteOperationRef.current;
+    async (type: PasteAsMenuType, dismissed = false) => {
       const payload = getPasteAsPayload();
+
+      if (!payload) return;
+      const operationId = ++pasteOperationRef.current;
 
       closePanel();
 
-      if (!payload || editor.readOnly || !isValidPasteRange(editor, payload)) return;
+      if (editor.readOnly || !isValidPasteRange(editor, payload)) return;
       const block = editor.above<Element>({
         at: payload.range.anchor,
         match: (node) => Element.isElement(node) && !!node.blockId,
       })?.[0];
 
       if (!block || editor.isElementReadOnly(block)) return;
-      ReactEditor.focus(editor);
-      Transforms.select(editor, payload.range);
+      if (!dismissed) {
+        ReactEditor.focus(editor);
+        Transforms.select(editor, payload.range);
+      }
 
       if (payload.insertedPage && type === PasteAsMenuType.Mention) {
         Transforms.collapse(editor, { edge: 'end' });
@@ -114,14 +118,13 @@ export function PasteAsPanel() {
         // plain Range becomes stale when local or remote edits happen before
         // the URL during the request.
         const pasteRangeRef = Editor.rangeRef(editor, payload.range, { affinity: 'inward' });
-        const mention = (await resolvePageLinkMention(url, { workspaceId, loadView, loadViewMeta })) ?? {
-          type: MentionType.externalLink,
-          url,
-        };
-
+        const resolved = await resolvePageLinkMention(url, { workspaceId, loadView, loadViewMeta });
         const pasteRange = pasteRangeRef.unref();
 
+        // Dismissing an unverified tab or row must keep the complete URL.
+        if (dismissed && !resolved) return;
         if (editor.readOnly || !mountedRef.current || operationId !== pasteOperationRef.current || !pasteRange) return;
+        const mention = resolved ?? { type: MentionType.externalLink, url };
 
         // Resolution is asynchronous. Confirm the original pasted URL still
         // occupies the tracked range before replacing any user content. Do not
@@ -135,6 +138,13 @@ export function PasteAsPanel() {
           return;
         }
 
+        // Removing the hyperlink can leave the visible text unchanged.
+        if (dismissed) {
+          for (const [leaf] of Editor.nodes<Text>(editor, { at: pasteRange, match: Text.isText })) {
+            if (leaf.href !== url) return;
+          }
+        }
+
         const currentBlock = editor.above<Element>({
           at: pasteRange.anchor,
           match: (node) => Element.isElement(node) && !!node.blockId,
@@ -146,7 +156,10 @@ export function PasteAsPanel() {
           editor.undoManager.stopCapturing();
         }
 
-        const shouldSelectMention = Boolean(editor.selection && Range.equals(editor.selection, pasteRange));
+        const shouldSelectMention =
+          editor.selection &&
+          (Range.equals(editor.selection, pasteRange) ||
+            (Range.isCollapsed(editor.selection) && Point.equals(editor.selection.focus, Range.end(pasteRange))));
         const liveSelectionRef =
           !shouldSelectMention && editor.selection
             ? Editor.rangeRef(editor, editor.selection, { affinity: 'forward' })
@@ -197,6 +210,16 @@ export function PasteAsPanel() {
     },
     [closePanel, editor, getPasteAsPayload, loadView, loadViewMeta, workspaceId]
   );
+
+  const dismiss = useCallback(() => {
+    // Ordinary pages are already mentions. Rows and tabs start as links
+    // because a native mention needs their verified database target.
+    if (mentionFirst && !activePaste?.insertedPage && !route?.ambiguous) {
+      void handleSelect(PasteAsMenuType.Mention, true);
+    } else {
+      closePanel();
+    }
+  }, [activePaste, closePanel, handleSelect, mentionFirst, route]);
 
   const options = useMemo(
     () => [
@@ -255,7 +278,7 @@ export function PasteAsPanel() {
         case 'Escape':
           e.preventDefault();
           e.stopPropagation();
-          closePanel();
+          dismiss();
           break;
         case 'Enter':
           e.preventDefault();
@@ -285,7 +308,7 @@ export function PasteAsPanel() {
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown);
     };
-  }, [closePanel, editor, handleSelect, open, options]);
+  }, [dismiss, editor, handleSelect, open, options]);
 
   return (
     <Popover
@@ -297,7 +320,7 @@ export function PasteAsPanel() {
       disableAutoFocus={true}
       disableEnforceFocus={true}
       disableRestoreFocus={true}
-      onClose={closePanel}
+      onClose={dismiss}
       onMouseDown={(e) => e.preventDefault()}
       open={open}
       transformOrigin={transformOrigin}
