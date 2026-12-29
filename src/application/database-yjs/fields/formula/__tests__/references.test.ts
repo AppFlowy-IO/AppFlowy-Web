@@ -1,13 +1,32 @@
 import { FieldType } from '@/application/database-yjs/database.type';
 import { YjsDatabaseKey } from '@/application/types';
 
-import { formulaExternalReferencesKey } from '../references';
-import { FormulaFieldSchema } from '../schema';
+import { collectExpressionExternalReferences, formulaExternalReferencesKey } from '../references';
+import { FormulaFieldSchema, readFormulaSchema } from '../schema';
 
 import { createFields } from './fixture';
 
 describe('formula external reference keys', () => {
   afterEach(() => jest.restoreAllMocks());
+
+  it('distinguishes self-relation paths with identical property names while ignoring literal edits', () => {
+    const schema = readFormulaSchema(
+      createFields([
+        { id: 'children', name: 'Children', type: FieldType.Relation, typeOption: { database_id: 'tasks' } },
+        { id: 'hours', name: 'Hours', type: FieldType.Number },
+      ])
+    );
+    const key = (expression: string) =>
+      formulaExternalReferencesKey(collectExpressionExternalReferences(expression, schema), {
+        getRelatedSchema: () => schema,
+      });
+    const child = 'prop("Children").first()';
+    const grandchild = child + '.prop("Children").first()';
+    const hours = grandchild + '.prop("Hours")';
+
+    expect(key(hours)).toBe(key(hours + ' + 1'));
+    expect(key(hours)).not.toBe(key(grandchild + '.prop("Children").first().prop("Hours")'));
+  });
 
   it.each(['relation', 'rollup', 'rollup relation'] as const)('tracks synced BigInts in %s configuration', (source) => {
     const fields = createFields([

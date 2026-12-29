@@ -51,24 +51,25 @@ fails the Desktop check; the summary links the paired run.
 
 The reverse path also requires Cloud compound creation with `omit_row_membership`
 support. Deploy that server change before Web uses the new materialization path.
-Paired interop defaults to a verified, already-built Cloud artifact set matching
-the tested Desktop's shared API pins. The CI runtime helper resolves the generated
-Client's Server candidate, selects a successful unexpired image build, compares
-the generated source, and verifies archive, loaded-image, and actual-container
-identities. This avoids accidentally testing a new client against an older
-`latest-amd64` image. It never builds or publishes a server.
+The suite runs against the published Cloud image, like the other Web jobs:
+`latest-amd64`, or the tag in `cloud_version`. The workflow resolves its immutable
+digest and source revision before starting the stack.
 
-Dispatch accepts `cloud_source_sha` together with `cloud_image_run_id` to select a
-particular existing build. `ci_tools_ref` can pin an immutable CI-tools commit
-already merged into AppFlowy-CI `main`. The workflow verifies its ancestry through
-GitHub before checking out or executing tools with CI credentials. Both caller and
-tools revisions appear in the uploaded `exact-cloud-manifest-template-interop` artifact.
-
-An explicit `cloud_version` selects the published-image path instead; the workflow
-resolves its immutable digest and source revision before starting the stack.
-Ordinary Web jobs continue using published images. Exact artifact inputs require
+To test a Desktop change that needs an unpublished server, pass `cloud_source_sha`
+together with `cloud_image_run_id`. These images last a day. The CI runtime helper
+compares the generated source and verifies archive, loaded-image, and actual-container
+identities. It never builds or publishes a server. `ci_tools_ref` can pin an immutable
+CI-tools commit already merged into AppFlowy-CI `main`. The workflow verifies its
+ancestry through GitHub before checking out or executing tools with CI credentials.
+Both caller and tools revisions appear in the uploaded
+`exact-cloud-manifest-template-interop` artifact. Exact artifact inputs require
 `interop_only=true`, and an incomplete pair or mixed selection fails immediately.
+
+Most of the time goes into compiling the SDK. The job caches the compiled packages
+from crates.io until Desktop changes one of them or its Rust version. All other
+crates are compiled in every run. They must stay out of the cache, because the
+caches of a public repository are public, too.
 
 Initial delivery requires the companion Web (#679), Desktop (#1547), and Cloud
 changes. Validate their exact revisions together; normal runs use peer `main` and
-the current verified Cloud image after they land. This adds automatic checks without changing branch-protection settings.
+the published Cloud image after they land. This adds automatic checks without changing branch-protection settings.

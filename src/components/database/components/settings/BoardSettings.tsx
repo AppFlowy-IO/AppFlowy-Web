@@ -5,6 +5,7 @@ import { useBoardLayoutSettings, useReadOnly } from '@/application/database-yjs'
 import { useToggleBoardColorColumns } from '@/application/database-yjs/dispatch/board';
 import { DatabaseViewLayout } from '@/application/types';
 import { ReactComponent as PaletteIcon } from '@/assets/icons/palette.svg';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import BoardSettingGroup from '@/components/database/components/settings/BoardSettingGroup';
 import Layout from '@/components/database/components/settings/Layout';
 import Properties from '@/components/database/components/settings/Properties';
@@ -62,6 +63,7 @@ export function BoardSettingsItems() {
       <Layout currentLayout={DatabaseViewLayout.Board} />
       <BoardColorColumnsItem />
       <BoardSettingGroup />
+      <ColorRulesSettings />
     </>
   );
 }

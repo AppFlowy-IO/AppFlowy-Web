@@ -1,5 +1,5 @@
 import dayjs, { Dayjs } from 'dayjs';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -17,6 +17,7 @@ import { useDatabaseHistory } from '@/application/database-yjs/history';
 import { DatabaseViewLayout, YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ChevronLeft } from '@/assets/icons/alt_arrow_left.svg';
 import { ReactComponent as ChevronRight } from '@/assets/icons/alt_arrow_right.svg';
+import { useRowTint } from '@/components/database/components/conditional-color/useRowColors';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
@@ -37,6 +38,13 @@ export function MobileCalendar() {
   const scope = JSON.stringify([window.history.state?.key, workspaceId, databasePageId, activeViewId]);
 
   return <Agenda key={scope} scope={scope} />;
+}
+
+/** An event in the color of its row. Without a date it is not in the calendar, and stays plain. */
+function EventItem({ event, children }: { event: CalendarEvent; children: ReactNode }) {
+  const tint = useRowTint(event.start ? event.rowId : undefined);
+
+  return <li {...tint?.props}>{children}</li>;
 }
 
 function Agenda({ scope }: { scope: string }) {
@@ -139,7 +147,7 @@ function Agenda({ scope }: { scope: string }) {
       });
 
     return (
-      <li key={event.rowId}>
+      <EventItem event={event} key={event.rowId}>
         <button type='button' data-calendar-row={event.rowId} onClick={() => openRow(event.rowId)}>
           <span>{title}</span>
           {event.start && (
@@ -175,7 +183,7 @@ function Agenda({ scope }: { scope: string }) {
             />
           </label>
         )}
-      </li>
+      </EventItem>
     );
   }
 

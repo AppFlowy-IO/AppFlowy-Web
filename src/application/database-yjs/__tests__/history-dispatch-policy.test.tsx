@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import * as Y from 'yjs';
 
 import { updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
+import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import {
@@ -480,6 +481,47 @@ describe('database history production dispatch policies', () => {
     expect(relation.fields.has(fieldId)).toBe(false);
     expect(relationHistory.canUndo()).toBe(false);
     expect(relationHistory.canRedo()).toBe(true);
+  });
+
+  it.each([1, 3])('preserves a concurrent tag addition when clearing a field on client %d', (client) => {
+    const fixture = createFixture([[fieldId, createField(fieldId, FieldType.MultiSelect)]]);
+    const local = createRowDoc(rowId, databaseId, {
+      [fieldId]: { fieldType: FieldType.MultiSelect, data: 'x,y' },
+    });
+    const peer = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(local));
+    local.clientID = client;
+    peer.clientID = 2;
+    const history = getOrCreateDatabaseHistoryManager(fixture.databaseDoc);
+
+    history.registerRowDoc(rowId, local);
+    const clear = renderHook(() => useClearCellsWithFieldDispatch(), {
+      wrapper: createWrapper(fixture.databaseDoc, { [rowId]: local }),
+    });
+    const peerFixture = createFixture([[fieldId, createField(fieldId, FieldType.MultiSelect)]]);
+    const add = renderHook(() => useUpdateCellDispatch(rowId, fieldId), {
+      wrapper: createWrapper(peerFixture.databaseDoc, { [rowId]: peer }),
+    });
+    const verify = (expected: string[]) => {
+      Y.applyUpdate(peer, Y.encodeStateAsUpdate(local));
+      Y.applyUpdate(local, Y.encodeStateAsUpdate(peer));
+      for (const doc of [local, peer]) {
+        const row = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+        const cell = row.get(YjsDatabaseKey.cells).get(fieldId);
+
+        expect(cell?.get(YjsDatabaseKey.field_type)).toBe(FieldType.MultiSelect);
+        expect((parseYDatabaseCellToCell(cell).data as string).split(',').sort()).toEqual(expected);
+      }
+    };
+
+    void act(() => clear.result.current(fieldId));
+    void act(() => { void add.result.current('x,y,z'); });
+    verify(['z']);
+    void act(() => history.undo());
+    verify(['x', 'y', 'z']);
+    void act(() => history.redo());
+    verify(['z']);
   });
 
   it('captures clearing an ordinary field but skips clearing a relation field', () => {

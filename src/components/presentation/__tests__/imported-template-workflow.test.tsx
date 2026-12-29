@@ -118,7 +118,11 @@ test('self-host uploads above 50 MB reach analysis and show no size cap', async 
 
 test.each([['with', templateLook], ['without', undefined]])('the import and the review of a template %s pages have their texts from the locale files', async (_, look) => {
   const analyzed = {
-    ...pending, name: '青', templateName: '青', company: true, compatibilityWarnings: ['図'],
+    ...pending, name: '青', templateName: '青', company: true,
+    compatibilityWarnings: [
+      '図', general,
+      'Imported text is reference content, not evidence for new claims. Review detected tokens, artwork and text slots before saving.',
+    ],
     serverStyle: {
       ...pending.serverStyle!, look, analysis: { name: '青', description: '静か', guidelines: '余白' },
       templateSlides: [{ ...pending.serverStyle!.templateSlides[0], title: '表紙' }],
@@ -339,7 +343,9 @@ describe('import notes', () => {
     choose(upload.id);
     await settle();
     expect(notes().open).toBe(true);
-    expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([loss, general]);
+    expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([
+      loss, i18next.t('presentation.template.fontFallback'),
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
     await settle();
     expect(notes().open).toBe(false);
@@ -506,15 +512,23 @@ describe('the pages of a template', () => {
   });
 
   test.each([
-    'The pages of this template could not be drawn. New slides will fill its sample slides instead.',
-    'The server was busy and could not draw the pages of this template. New slides will fill its sample slides until you import the file again.',
-  ])('are missing for a reason that stands below the name of the template, also after a reload: %s', async (reason) => {
+    [
+      'The pages of this template could not be drawn. New slides will fill its sample slides instead.',
+      'presentation.template.previewUnavailable',
+    ],
+    [
+      'The server was busy and could not draw the pages of this template. New slides will fill its sample slides until you import the file again.',
+      'presentation.template.previewBusy',
+    ],
+  ] as const)('show the translated reason below the template name, also after a reload: %s', async (reason, key) => {
     const imported = { ...pending, compatibilityWarnings: [general, reason], justImported: true };
     const expectReason = () => {
-      expect(screen.getByText(reason).closest('details')).toBeNull();
+      expect(screen.getByText(i18next.t(key)).closest('details')).toBeNull();
       expect(screen.queryByText(layouts)).toBeNull();
       expect(screen.queryByText(again)).toBeNull();
-      expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([general]);
+      expect(Array.from(notes().querySelectorAll('li'), (item) => item.textContent)).toEqual([
+        i18next.t('presentation.template.fontFallback'),
+      ]);
       expect(notes().open).toBe(false);
     };
 

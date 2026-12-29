@@ -14,8 +14,32 @@ import { handleCodeKeyDown } from '@/components/editor/components/blocks/code/co
 import { openLinkPreviewAtCaret } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { toggleInlineEquation } from '@/components/editor/utils/math-equation';
-import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+import { createHotkey, HOT_KEY_NAME, isNativeCharacterSelection } from '@/utils/hotkeys';
 import { openUrl } from '@/utils/url';
+
+/** The sticky page header and the toolbar over a selection cover this much at the top of a page. */
+const COVERED_HEIGHT = 80;
+
+/** Chromium and WebKit scroll along with a selection that a key extends, but not with `modify`. */
+function scrollFocusIntoView({ focusNode, focusOffset }: globalThis.Selection) {
+  const text = focusNode?.parentElement;
+
+  if (!text || focusNode.nodeType !== Node.TEXT_NODE) return;
+  const range = text.ownerDocument.createRange();
+
+  // Chromium has no rect for a caret on a blank line of code, but it has one for the next character.
+  range.setStart(focusNode, focusOffset);
+  range.setEnd(focusNode, Math.min(focusOffset + 1, focusNode.textContent?.length ?? 0));
+  const rects = range.getClientRects?.();
+
+  if (!rects?.length) return;
+  const { x, y, width, height } = rects[rects.length - 1];
+
+  // The text can be larger than the window, so only the end of the selection counts.
+  text.getBoundingClientRect = () => new DOMRect(x, y - COVERED_HEIGHT, width, height + COVERED_HEIGHT);
+  void smoothScrollIntoViewIfNeeded(text, { behavior: 'auto', block: 'nearest', inline: 'nearest' });
+  Reflect.deleteProperty(text, 'getBoundingClientRect');
+}
 
 export function useShortcuts(editor: ReactEditor) {
   const yjsEditor = editor as YjsEditor;
@@ -75,7 +99,19 @@ export function useShortcuts(editor: ReactEditor) {
       if (!readOnly && !e.isComposing) {
         // Native Home/End or a click can move the caret before Slate receives
         // selectionchange. Navigation and deletion both use Slate's selection.
-        const domSelection = window.getSelection();
+        const domSelection = event.currentTarget.ownerDocument.getSelection();
+
+        if (isNativeCharacterSelection(e)) {
+          // Let the browser choose the next character (including emoji and RTL text),
+          // then commit that range before Slate can restore the previous one.
+          if (e.defaultPrevented || !domSelection?.modify || !domSelection.rangeCount ||
+              !event.currentTarget.contains(domSelection.anchorNode) ||
+              !event.currentTarget.contains(domSelection.focusNode)) return;
+          event.preventDefault();
+          domSelection.modify('extend', e.key === 'ArrowRight' ? 'right' : 'left', 'character');
+          scrollFocusIntoView(domSelection);
+        }
+
         const range = domSelection?.rangeCount
           ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
           : null;

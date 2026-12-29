@@ -1,15 +1,24 @@
 import { subscribeFormulaClock } from '@/application/database-yjs/formula/clock';
+import {
+  openRelatedDatabaseToObserve,
+  RelatedDatabase,
+  waitForRelatedDatabase,
+} from '@/application/database-yjs/related-databases';
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
 import { YDoc, YjsEditorKey } from '@/application/types';
 
-import { inspectRollupCell, invalidateRollupCell, RollupComputeContext } from './cache';
+import { invalidateRollupCell, readRollupSources, RollupComputeContext } from './cache';
 import { retainRollupSource } from './source-sync';
+
+const RETRY_MS = 250;
+const LONGEST_RETRY_MS = 30_000;
 
 /** Observe the documents evaluation actually reads, including nested computed dependencies. */
 export function observeRollupCell(context: RollupComputeContext, changed: () => void): () => void {
   const controller = new AbortController();
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  let retryDelay = 250;
+  let retryDelay = RETRY_MS;
+  let hasRetriedDatabases = false;
   let disposed = false;
   let running = false;
   let dirty = false;
@@ -19,17 +28,11 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
   let clockCleanup: (() => void) | undefined;
   let observers = new Map<YDoc, () => void>();
   const loadedRows = new Map<string, Promise<YDoc>>();
-  const loadedViews = new Map<string, Promise<YDoc | null>>();
+  const openDatabases = new Map<string, RelatedDatabase>();
+  const waits = new Map<string, () => void>();
   const metadataDocuments = new WeakSet<YDoc>();
   const observedContext: RollupComputeContext = {
     ...context,
-    loadSourceDocumentsDirectly: true,
-    getViewIdFromDatabaseId: async (databaseId) => {
-      const viewId = await context.getViewIdFromDatabaseId?.(databaseId);
-
-      if (!viewId) throw new Error('Related database is not available yet');
-      return viewId;
-    },
     createRow: context.createRow
       ? (key) => {
           let promise = loadedRows.get(key);
@@ -40,33 +43,6 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
               throw error;
             });
             loadedRows.set(key, promise);
-          }
-
-          return promise;
-        }
-      : undefined,
-    loadView: context.loadView
-      ? (...args) => {
-          const key = `${args[0]}:${args[3]?.databaseId ?? ''}`;
-          let promise = loadedViews.get(key);
-
-          if (!promise) {
-            promise = context.loadView!(...args).then(
-              (doc) => {
-                if (!doc) {
-                  loadedViews.delete(key);
-                  throw new Error('Related database is not available yet');
-                }
-
-                metadataDocuments.add(doc);
-                return doc;
-              },
-              (error: unknown) => {
-                loadedViews.delete(key);
-                throw error;
-              }
-            );
-            loadedViews.set(key, promise);
           }
 
           return promise;
@@ -87,11 +63,42 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
     void run();
   };
 
-  const run = async () => {
+  /** Observes databases as soon as they can be opened that were missing the last time. */
+  const waitFor = (missing: readonly string[]) => {
+    waits.forEach((stopWaiting, databaseId) => {
+      if (missing.includes(databaseId)) return;
+      stopWaiting();
+      waits.delete(databaseId);
+    });
+    missing.forEach((databaseId) => {
+      if (waits.has(databaseId)) return;
+      const onOpen = () => {
+        waits.delete(databaseId);
+        refresh();
+      };
+
+      waits.set(databaseId, waitForRelatedDatabase(databaseId, context, onOpen));
+    });
+  };
+
+  const run = async ({ retriesDatabases = false } = {}) => {
     if (disposed || running) return;
     running = true;
     clearTimeout(retryTimer);
     retryTimer = undefined;
+    let missing: readonly string[] = [];
+    const openDatabase = async (databaseId: string) => {
+      // The first failure may only mean that a database was not there yet.
+      const related = await openRelatedDatabaseToObserve(databaseId, context, retriesDatabases ? RETRY_MS : undefined);
+
+      if (related.doc) {
+        openDatabases.set(databaseId, related);
+        metadataDocuments.add(related.doc);
+      }
+
+      return related;
+    };
+
     try {
       do {
         dirty = false;
@@ -104,30 +111,35 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
 
         controller.signal.addEventListener('abort', abortPass);
         try {
-          await inspectRollupCell(observedContext, {
-            signal: pass.signal,
-            path: new Set(),
-            now: Date.now(),
-            observe: (doc) => {
-              if (disposed || pass.signal.aborted) return;
-              readDocuments.add(doc);
-              if (!observers.has(doc)) {
-                const release = metadataDocuments.has(doc) ? retainRollupSource(context, doc) : undefined;
-                const unsubscribe = subscribeSharedYjsDeep(doc.getMap(YjsEditorKey.data_section), refresh);
+          missing = await readRollupSources(
+            observedContext,
+            {
+              signal: pass.signal,
+              path: new Set(),
+              now: Date.now(),
+              observe: (doc) => {
+                if (disposed || pass.signal.aborted) return;
+                readDocuments.add(doc);
+                if (!observers.has(doc)) {
+                  const release = metadataDocuments.has(doc) ? retainRollupSource(context, doc) : undefined;
+                  const unsubscribe = subscribeSharedYjsDeep(doc.getMap(YjsEditorKey.data_section), refresh);
 
-                observers.set(doc, () => {
-                  unsubscribe();
-                  release?.();
-                });
-              }
+                  observers.set(doc, () => {
+                    unsubscribe();
+                    release?.();
+                  });
+                }
+              },
+              usesClock: () => {
+                usesClock = true;
+              },
+              usesPeople: () => {
+                usesPeople = true;
+              },
             },
-            usesClock: () => {
-              usesClock = true;
-            },
-            usesPeople: () => {
-              usesPeople = true;
-            },
-          });
+            openDatabase,
+            (databaseId) => openDatabases.get(databaseId)
+          );
         } finally {
           // A failed parallel dependency must not attach observers after this pass.
           pass.abort();
@@ -149,13 +161,8 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
             () => undefined
           );
         });
-        loadedViews.forEach((promise, key) => {
-          void promise.then(
-            (doc) => {
-              if (!doc || !readDocuments.has(doc)) loadedViews.delete(key);
-            },
-            () => undefined
-          );
+        openDatabases.forEach(({ doc }, databaseId) => {
+          if (!doc || !readDocuments.has(doc)) openDatabases.delete(databaseId);
         });
         needsClock = usesClock;
         needsPeople = usesPeople;
@@ -172,7 +179,13 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
         }
       } while (dirty && !disposed);
 
-      retryDelay = 250;
+      retryDelay = RETRY_MS;
+      waitFor(missing);
+      if (missing.length > 0 && !hasRetriedDatabases) {
+        hasRetriedDatabases = true;
+        retryTimer = setTimeout(() => void run({ retriesDatabases: true }), RETRY_MS);
+      }
+
       // Close the interval between a display read and attaching every source observer.
       notify();
     } catch (error) {
@@ -182,7 +195,7 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
         retryTimer = setTimeout(() => {
           void run();
         }, retryDelay);
-        retryDelay = Math.min(retryDelay * 2, 30_000);
+        retryDelay = Math.min(retryDelay * 2, LONGEST_RETRY_MS);
       }
     } finally {
       running = false;
@@ -196,6 +209,7 @@ export function observeRollupCell(context: RollupComputeContext, changed: () => 
     clearTimeout(retryTimer);
     observers.forEach((cleanup) => cleanup());
     observers = new Map();
+    waits.forEach((stopWaiting) => stopWaiting());
     clockCleanup?.();
   };
 }

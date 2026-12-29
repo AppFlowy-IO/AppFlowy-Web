@@ -1,5 +1,6 @@
 import type { YEvent } from 'yjs';
 
+import { multiSelectChanged } from '@/application/database-yjs/fields/select-option/multi-select';
 import { RowId, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
 /** The row data a chart reads, so edits to anything else do not recompute it. */
@@ -55,7 +56,11 @@ export function yjsEventTouchesChartRow(event: YEvent, watch: ChartRowsWatch): b
   if (path.length === 0) return yjsEventChangesKey(event, YjsEditorKey.database_row);
   if (path[0] !== YjsEditorKey.database_row) return false;
   if (path.length === 1) {
-    return yjsEventChangesKey(event, YjsDatabaseKey.cells) || yjsEventChangesAnyKey(event, watch.rowKeys);
+    return (
+      yjsEventChangesKey(event, YjsDatabaseKey.cells) ||
+      yjsEventChangesAnyKey(event, watch.rowKeys) ||
+      multiSelectChanged(event, watch.fieldIds)
+    );
   }
 
   if (path[1] !== YjsDatabaseKey.cells) return false;

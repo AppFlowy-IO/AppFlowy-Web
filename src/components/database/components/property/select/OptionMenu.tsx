@@ -5,7 +5,7 @@ import { SelectOption, SelectOptionColor, useDatabaseContext } from '@/applicati
 import { useDeleteSelectOption, useUpdateSelectOption } from '@/application/database-yjs/dispatch';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ColorTile } from '@/components/_shared/color-picker';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
+import { useWorkspaceSubscriptionPlan } from '@/components/app/hooks/useWorkspaceSubscriptionPlan';
 import { SelectOptionColorMap } from '@/components/database/components/cell/cell.const';
 import { selectNameOnMount } from '@/components/database/components/property/focusMenuInput';
 import { useSelectOptionName } from '@/components/database/components/property/select/useSelectOptionName';
@@ -32,13 +32,14 @@ function OptionMenu({
   option: SelectOption;
   fieldId: string;
 }) {
-  const { getSubscriptions } = useDatabaseContext();
+  const { workspaceId, getSubscriptions } = useDatabaseContext();
   const { t } = useTranslation();
 
   const onDelete = useDeleteSelectOption(fieldId);
   const onUpdate = useUpdateSelectOption(fieldId);
 
-  const { isPro } = useSubscriptionPlan(getSubscriptions);
+  // Every visible option mounts a menu, but only the open one needs the palette.
+  const { isPro } = useWorkspaceSubscriptionPlan({ workspaceId, getSubscriptions, enabled: open });
 
   const colors = useMemo(() => {
     const baseColors = [

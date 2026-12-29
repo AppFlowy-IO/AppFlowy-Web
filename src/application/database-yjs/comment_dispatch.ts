@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { validate as isUuid } from 'uuid';
 
 import { useDatabaseContext, useRowMap } from '@/application/database-yjs/context';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import {
   addComment,
   addCommentReaction,
@@ -24,6 +25,7 @@ function mentionedUserUuids(content: string): string[] {
 
 function useNotifyRowComment(rowId: string) {
   const { workspaceId, activeViewId, databasePageId } = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
 
   return useCallback(
     (
@@ -54,7 +56,7 @@ function useNotifyRowComment(rowId: string) {
         : [];
 
       if (!workspaceId || (!mentionedUsers.length && !participants.length)) return;
-      void RowService.notifyComment(workspaceId, activeViewId || databasePageId, rowId, {
+      void RowService.notifyComment(workspaceId, lastingViewId(activeViewId || databasePageId), rowId, {
         comment_id: commentId,
         content: content.slice(0, 2000),
         parent_comment_id: parentCommentId,
@@ -62,7 +64,7 @@ function useNotifyRowComment(rowId: string) {
         reply_participant_uuids: participants,
       }).catch((error) => Log.warn('[RowComment] Notification failed; comment remains saved', error));
     },
-    [workspaceId, activeViewId, databasePageId, rowId]
+    [workspaceId, activeViewId, databasePageId, lastingViewId, rowId]
   );
 }
 

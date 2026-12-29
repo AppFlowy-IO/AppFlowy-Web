@@ -8,10 +8,10 @@ import { useTranslation } from 'react-i18next';
 import { Editor, Element, RangeRef, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
+import { creationFailureReason } from '@/application/atomic-creation/refusal';
 import { isDatabaseBlockType } from '@/application/database-block';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
-import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
 import { YjsEditor } from '@/application/slate-yjs';
@@ -96,6 +96,7 @@ import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { isWidgetViewInOutline } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
@@ -569,40 +570,27 @@ export function SlashPanel({
 
       try {
         const name = t('document.plugins.database.newDatabase');
-        const response =
-          layout === ViewLayout.Dashboard && !templateDraft
-            ? await (() => {
-                if (!loadView || !bindViewSync || !deletePage || !createDatabaseView) {
-                  throw new Error('Dashboard creation is not available right now');
-                }
+        const blockId = layout === ViewLayout.Dashboard ? getBlockEntry(editor)?.[0].blockId : undefined;
 
-                return createDatabaseDashboardPageViaGrid({
-                  parentViewId: documentId,
-                  name,
-                  addPage,
-                  loadView,
-                  bindViewSync,
-                  createDatabaseView,
-                  deletePage,
-                  scheduleDeferredCleanup,
-                });
-              })()
-            : await addPage(documentId, { layout, name });
+        if (layout === ViewLayout.Dashboard && !blockId) return;
+        const target = blockId ? captureBlockCreationTarget(editor, blockId) : undefined;
+        const response = await addPage(documentId, { layout, name });
 
+        if (creationOwnerRef.current.documentId !== documentId || creationOwnerRef.current.workspaceId !== workspaceId) return;
         Log.debug('[SlashPanel] {} created inline database', {
           documentId,
           databaseViewId: response.view_id,
           layout,
         });
 
-        turnInto(
-          blockType,
-          createDatabaseNodeData({
-            parentId: documentId,
-            viewIds: [response.view_id],
-            databaseId: response.database_id,
-          })
-        );
+        const data = createDatabaseNodeData({
+          parentId: documentId,
+          viewIds: response.view_ids ?? [response.view_id],
+          databaseId: response.database_id,
+        });
+
+        if (target) target.replace((id) => turnInto(blockType, data, id));
+        else turnInto(blockType, data);
 
         openPageModal?.(response.view_id);
 
@@ -640,16 +628,11 @@ export function SlashPanel({
       }
     },
     [
-      templateDraft,
       addPage,
-      bindViewSync,
-      createDatabaseView,
-      deletePage,
       documentId,
+      workspaceId,
       editor,
       openPageModal,
-      loadView,
-      scheduleDeferredCleanup,
       t,
       turnInto,
     ]
@@ -673,7 +656,8 @@ export function SlashPanel({
 
     try {
       const databases = await getWorkspaceDatabaseCatalog(workspaceId);
-      const options = getLinkedDatabaseOptions(databases, layout);
+      const pages = creationOwnerRef.current.outline?.outline;
+      const options = getLinkedDatabaseOptions(databases, layout, (viewId) => isWidgetViewInOutline(pages, viewId));
 
       Log.debug('[SlashPanel] loadDatabasesForPicker:', {
         databaseViews: options.length,
@@ -723,8 +707,8 @@ export function SlashPanel({
       if (!linkedPicker || !checkCreationRef.current(linkedPicker.layout, () => setLinkedPicker(null))) return;
 
       const selection = findLinkedDatabaseSelection(databaseOptions, targetViewId);
-      // Copying a picked dashboard also copies the views its widgets own.
-      const copyUnavailable = Boolean(selection?.dashboard) && (!loadViewMeta || !updatePage || !deletePage);
+      // Copying a picked dashboard creates a view for every widget.
+      const copyUnavailable = Boolean(selection?.dashboard) && (!workspaceId || !loadViewMeta || !updatePage || !deletePage);
 
       if (
         !documentId ||
@@ -849,10 +833,10 @@ export function SlashPanel({
           if (!slashBlockId) throw new Error('The linked Dashboard insertion block is unavailable');
           const layout = linkedPicker.layout;
           // The database starts an empty dashboard. One of its dashboards starts a
-          // copy of its widgets and global filters, with its own copies of the views
-          // those widgets own, as a duplicated block does.
+          // copy of its widgets and global filters with independent view settings.
           const createDashboard = async () => {
             const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(layout, {
+              workspaceId,
               requestViewId: documentId,
               sourceViewId: dashboard?.view_id ?? sourceViewId,
               duplicate: Boolean(dashboard),
@@ -951,7 +935,9 @@ export function SlashPanel({
         });
 
       } catch (error) {
-        notifyViewCreationError(error, t, (error as Error).message);
+        const reason = creationFailureReason(error);
+
+        notifyViewCreationError(reason, t, (reason as Error).message);
       } finally {
         // A picker that a loading block took over from may be open again, for another link.
         if (!pickerClosed) closePicker();
@@ -1578,6 +1564,25 @@ export function SlashPanel({
         aliases: ['dashboard view', 'dash'],
         onClick: () => {
           void createInlineDatabase(ViewLayout.Dashboard);
+        },
+      },
+      {
+        label: `${t('document.slashMenu.name.dashboard', { defaultValue: 'Dashboard' })} – ${t('grid.openPagesIn.fullPage', { defaultValue: 'Full page' })}`,
+        key: 'fullPageDashboard',
+        creationLayout: ViewLayout.Dashboard,
+        disabled: !canCreateDashboard,
+        icon: <DashboardIcon />,
+        group: SlashMenuGroupKey.Database,
+        keywords: ['dashboard', 'full page', 'dashboard full page', 'fpd', 'database'],
+        onClick: async () => {
+          try {
+            await createSubpage(editor, editorContext, {
+              layout: ViewLayout.Dashboard,
+              name: t('document.plugins.database.newDatabase'),
+            });
+          } catch (error) {
+            notify.error((error as Error).message);
+          }
         },
       },
       {

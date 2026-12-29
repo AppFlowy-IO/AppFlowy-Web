@@ -176,10 +176,11 @@ afterAll(() => {
 /** An editable grid: its field columns, then the New property column, as `useRenderFields` lists them. */
 function fixture({
   columnCount = 3,
+  numberColumn,
   documentBlock = false,
   paddingStart,
   paddingEnd,
-}: { columnCount?: number; documentBlock?: boolean; paddingStart?: number; paddingEnd?: number } = {}) {
+}: { columnCount?: number; numberColumn?: number; documentBlock?: boolean; paddingStart?: number; paddingEnd?: number } = {}) {
   const databaseDoc = new Y.Doc({ guid: 'grid-fill-database' }) as YDoc;
   const database = new Y.Map();
   const fields = new Y.Map();
@@ -189,7 +190,7 @@ function fixture({
   const rowOrders = Array.from({ length: ROW_COUNT }, (_, index) => ({ id: `row-${index + 1}`, height: ROW_HEIGHT }));
   const fieldColumns: RenderColumn[] = Array.from({ length: columnCount }, (_, index) => ({
     fieldId: `field-${index}`,
-    fieldType: FieldType.RichText,
+    fieldType: index === numberColumn ? FieldType.Number : FieldType.RichText,
     isPrimary: index === 0,
     type: GridColumnType.Field,
     width: COLUMN_WIDTH,
@@ -210,7 +211,10 @@ function fixture({
     rowMap[id] = createRowDoc(
       id,
       'grid-fill-database',
-      Object.fromEntries(fieldColumns.map(({ fieldId }) => [fieldId, createCell(FieldType.RichText, `${fieldId} ${id}`)]))
+      Object.fromEntries(fieldColumns.map(({ fieldId, fieldType }) => [
+        fieldId,
+        fieldType === FieldType.Number ? createCell(FieldType.Number, '42') : createCell(FieldType.RichText, `${fieldId} ${id}`),
+      ]))
     );
   }
 
@@ -375,6 +379,41 @@ test("an embedded grid's New property column follows the document's edges and th
     resizeGrid(900);
     expect(newPropertyWidths()).toEqual(['336px']);
     expect(totalWidth()).toBe('900px');
+  } finally {
+    rendered.unmount();
+    data.destroy();
+  }
+});
+
+test('a sideways scroll keeps the number draft in its own row without shifting the visible columns', async () => {
+  gridWidth = 480;
+  const data = fixture({ columnCount: 40, numberColumn: 1 });
+  const rendered = render(
+    <Providers context={data.context} grouping={data.grouping}>
+      <GridVirtualizer columns={data.columns} />
+    </Providers>
+  );
+
+  try {
+    const number = await screen.findByTestId('grid-cell-row-1-field-1');
+
+    fireEvent.click(number);
+    const input = number.querySelector('textarea')!;
+
+    fireEvent.change(input, { target: { value: '-123' } });
+    input.setSelectionRange(2, 2);
+    expect(input).toHaveFocus();
+    fireEvent.scroll(gridScroller(), { target: { scrollLeft: 3000 } });
+    expect(screen.queryByTestId('grid-cell-row-2-field-1')).toBeNull();
+    expect(input).toHaveFocus();
+    expect(input.value).toBe('-123');
+    expect(input.selectionStart).toBe(2);
+    expect(screen.getByTestId('grid-cell-row-1-field-30')).toBeInTheDocument();
+    const next = number.closest('[data-grid-column]')!.nextElementSibling as HTMLElement;
+
+    expect(next.style.marginInlineStart).toBe(`${(Number(next.dataset.gridColumn) - 2) * COLUMN_WIDTH}px`);
+    fireEvent.scroll(gridScroller(), { target: { scrollLeft: 0 } });
+    expect(screen.getByTestId('grid-cell-row-1-field-1').querySelector('textarea')).toBe(input);
   } finally {
     rendered.unmount();
     data.destroy();

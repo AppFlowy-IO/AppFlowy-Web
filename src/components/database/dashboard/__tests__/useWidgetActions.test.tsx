@@ -143,7 +143,7 @@ describe('useWidgetActions: layout', () => {
     result.current.remove();
     expect(rows()[0].widgets.map((widget) => widget.id)).not.toContain('w1');
 
-    // Settings › Source docks the Source panel (replace mode) beside the widget.
+    // Settings › Source docks the Source panel beside the widget.
     result.current.changeView();
     expect(ui.addWidget.openSourcePanel).toHaveBeenCalledWith('w1');
   });

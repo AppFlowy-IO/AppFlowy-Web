@@ -1,4 +1,5 @@
-import { render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 
 import Carousel from '../Carousel';
 import { LOADING_PHOTO } from '../useDisplayPhotos';
@@ -41,6 +42,33 @@ describe('Carousel', () => {
     expect(thumbs()).toEqual(['blob:1', 'blob:2', 'blob:3']);
   });
 
+  it('notifies only the current preview handler once after the photo list changes', () => {
+    const previous = jest.fn();
+    const current = jest.fn();
+    const initial = uploads(1, 2);
+    const next = uploads(2, 3);
+    const { rerender } = render(
+      <Carousel photos={initial} images={initial} onPreview={previous} />,
+      { wrapper: StrictMode }
+    );
+
+    const oldViewer = document.querySelector('.lg-react-element')!;
+
+    rerender(<Carousel photos={next} images={next} onPreview={current} />);
+    previous.mockClear();
+    current.mockClear();
+    const viewer = document.querySelector('.lg-react-element')!;
+
+    // Toolbar actions can run during a transition, before lgAfterSlide.
+    oldViewer.dispatchEvent(new CustomEvent('lgBeforeSlide', { detail: { index: 0 } }));
+    viewer.dispatchEvent(new CustomEvent('lgBeforeSlide', { detail: { index: 1 } }));
+    expect(previous).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledTimes(1);
+    expect(current).toHaveBeenCalledWith(1);
+    viewer.dispatchEvent(new CustomEvent('lgAfterSlide', { detail: { index: 1 } }));
+    expect(current).toHaveBeenCalledTimes(1);
+  });
+
   it('opens another list in the middle, and fills it while the previous viewer is closing', async () => {
     const { rerender } = render(
       <Carousel
@@ -59,5 +87,68 @@ describe('Carousel', () => {
     expect(thumbs()).toEqual(['blob:6', 'blob:7']);
     expect(slide(0)?.getAttribute('src')).toBe('blob:6');
     expect(document.querySelector('.lg-current .lg-object')).toBe(slide(0));
+  });
+
+  describe('with five photos', () => {
+    const photos = uploads(1, 2, 3, 4, 5);
+    const current = () => document.querySelector('.lg-current .lg-object')?.getAttribute('data-index');
+    const wait = (time: number) => act(() => { jest.advanceTimersByTime(time); });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      onPreview.mockClear();
+      render(
+        <>
+          <input aria-label='Page title' />
+          <Carousel photos={photos} images={photos} onPreview={onPreview} />
+        </>
+      );
+      wait(1000);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('changes the photo with the arrows, the thumbnails and a swipe', () => {
+      const ask = (action: () => void) => {
+        action();
+        wait(1000);
+        expect(onPreview).toHaveBeenLastCalledWith(Number(current()));
+        return current();
+      };
+
+      expect(ask(() => fireEvent.click(document.querySelector('.lg-next')!))).toBe('3');
+      expect(ask(() => fireEvent.click(document.querySelector('.lg-prev')!))).toBe('2');
+      expect(ask(() => {
+        const thumb = document.querySelector('.lg-thumb-item img')!;
+
+        fireEvent.mouseDown(thumb);
+        fireEvent.mouseUp(thumb);
+        fireEvent.click(thumb);
+      })).toBe('0');
+      expect(ask(() => {
+        const photo = slide(0)!;
+
+        fireEvent.touchStart(photo, { touches: [{ pageX: 300, pageY: 0 }] });
+        fireEvent.touchMove(photo, { touches: [{ pageX: 100, pageY: 0 }] });
+        fireEvent.touchEnd(photo);
+      })).toBe('1');
+    });
+
+    it('leaves the arrow keys to the text unless somebody is using the carousel', () => {
+      const press = (target: Element) => {
+        const moved = fireEvent.keyDown(target, { key: 'ArrowRight', keyCode: 39 });
+
+        wait(1000);
+        return { photo: current(), caretMoves: moved };
+      };
+
+      expect(press(screen.getByLabelText('Page title'))).toEqual({ photo: '2', caretMoves: true });
+      expect(press(document.querySelector('.lg-next')!)).toEqual({ photo: '3', caretMoves: false });
+      fireEvent.keyDown(document.querySelector('.lg-next')!, { key: 'ArrowLeft', keyCode: 37 });
+      wait(1000);
+      expect(current()).toBe('2');
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as Y from 'yjs';
 
 let mockDialogConfirm: () => void;
@@ -11,7 +11,13 @@ const mockLoadTrash = jest.fn();
 const mockNotifyError = jest.fn();
 const mockNotifyDefault = jest.fn();
 const firstRow = { view_id: 'row-page-id', name: 'Row page', created_at: 1, last_edited_time: 1 };
-let mockTrashRows: (typeof firstRow & { access_level?: AccessLevel; database_id?: string; row_id?: string })[] = [firstRow];
+let mockTrashRows: (typeof firstRow & {
+  access_level?: AccessLevel;
+  database_id?: string;
+  row_id?: string;
+  isRowPage?: false;
+  extra?: { dashboard_owner?: string };
+})[] = [firstRow];
 let mockRole: Role;
 let mockWorkspaceId: string;
 
@@ -36,11 +42,14 @@ jest.mock('@/components/app/app.hooks', () => ({
 }));
 
 jest.mock('@/application/row-document/lifecycle', () => ({
-  getRowDocumentSourceFromView: (view: { view_id: string; database_id?: string; row_id?: string }) => ({
-    database_id: view.database_id ?? 'database-id',
-    database_view_id: 'database-view-id',
-    row_id: view.row_id ?? view.view_id,
-  }),
+  getRowDocumentSourceFromView: (view: { view_id: string; database_id?: string; row_id?: string; isRowPage?: false }) =>
+    view.isRowPage === false
+      ? null
+      : {
+          database_id: view.database_id ?? 'database-id',
+          database_view_id: 'database-view-id',
+          row_id: view.row_id ?? view.view_id,
+        },
 }));
 
 jest.mock('@/application/database-yjs/dispatch/row-lifecycle', () => ({
@@ -165,6 +174,7 @@ describe('TrashPage row lifecycle ordering', () => {
     jest.mocked(removeRowsFromDatabase).mockReset();
     jest.mocked(restoreSoftDeletedRowsInDatabase).mockReset();
     mockLoadView.mockRejectedValue(new Error('database unavailable'));
+    mockLoadTrash.mockReset().mockResolvedValue(undefined);
   });
 
   it.each([AccessLevel.ReadOnly, AccessLevel.ReadAndComment, AccessLevel.ReadAndWrite, undefined])(
@@ -297,6 +307,133 @@ describe('TrashPage row lifecycle ordering', () => {
     expect(mockLoadView).not.toHaveBeenCalled();
   });
 
+  it('leaves a page in Trash that arrived after the Delete All dialog was opened', async () => {
+    const inTrash = new Set(['row-page-id', 'other-row-page']);
+
+    mockTrashRows = [firstRow, { ...firstRow, view_id: 'other-row-page' }];
+    mockLoadView.mockResolvedValue(createDatabaseFixture().doc);
+    mockDeleteTrash.mockImplementation(async (viewIds?: string[]) => {
+      for (const id of viewIds ?? [...inTrash]) inTrash.delete(id);
+    });
+    render(<TrashPage />);
+    fireEvent.click(screen.getByText('trash.deleteAll'));
+    // This browser has not heard of it yet.
+    inTrash.add('new-page');
+    fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+    await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalled());
+    expect([...inTrash]).toEqual(['new-page']);
+  });
+
+  it('deletes the pages of rows first, because the access to them ends with their database', async () => {
+    const otherPage = { ...firstRow, isRowPage: false } as const;
+
+    mockTrashRows = [
+      { ...otherPage, view_id: 'database-page' },
+      firstRow,
+      { ...otherPage, view_id: 'document-page' },
+      { ...firstRow, view_id: 'other-row-page' },
+    ];
+    mockLoadView.mockResolvedValue(createDatabaseFixture().doc);
+    render(<TrashPage />);
+    fireEvent.click(screen.getByText('trash.deleteAll'));
+    fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+    await waitFor(() =>
+      expect(mockDeleteTrash.mock.calls).toEqual([
+        [
+          ['row-page-id', 'other-row-page'],
+          ['database-page', 'document-page'],
+        ],
+      ])
+    );
+  });
+
+  it('reads the list again after a deletion failed half-way', async () => {
+    mockTrashRows = [firstRow, { ...firstRow, view_id: 'other-row-page' }];
+    mockLoadView.mockResolvedValue(createDatabaseFixture().doc);
+    mockDeleteTrash.mockRejectedValueOnce(new Error('offline'));
+    render(<TrashPage />);
+    fireEvent.click(screen.getByText('trash.deleteAll'));
+    mockLoadTrash.mockClear();
+    fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+    await waitFor(() => expect(mockNotifyError).toHaveBeenCalledWith('Failed to delete page: offline'));
+    expect(mockLoadTrash.mock.calls).toEqual([['workspace-id', { ensureFreshAfterInFlight: true }]]);
+  });
+
+  describe('when a dashboard was deleted with the views of its widgets', () => {
+    const page = (view_id: string, name: string, dashboard_owner?: string) =>
+      ({ ...firstRow, view_id, name, isRowPage: false, extra: { dashboard_owner } } as const);
+    const getRow = (name: string) => screen.getByText(name).closest<HTMLElement>('tr')!;
+    const getNames = () => screen.getAllByTestId('trash-table-row').map((row) => within(row).getAllByRole('cell')[0].textContent);
+
+    beforeEach(() => {
+      mockTrashRows = [
+        page('document', 'Document'),
+        page('nested-board', 'Board (2)', 'nested-dashboard'),
+        page('nested-dashboard', 'Dashboard (1)', 'dashboard'),
+        page('board', 'Board (1)', 'dashboard'),
+        page('dashboard', 'Dashboard'),
+      ];
+    });
+
+    it('lists only the dashboard, because nobody knows these views as pages', () => {
+      render(<TrashPage />);
+      expect(getNames()).toEqual(['Document', 'Dashboard']);
+    });
+
+    it('restores the views before their dashboard, also when one of them cannot be restored', async () => {
+      mockRestorePage.mockRejectedValueOnce(new Error('not found'));
+      render(<TrashPage />);
+      fireEvent.click(within(getRow('Dashboard')).getByTestId('trash-restore-button'));
+
+      await waitFor(() => expect(mockLoadTrash).toHaveBeenCalledTimes(2));
+      expect(mockRestorePage.mock.calls).toEqual([['nested-dashboard'], ['board'], ['nested-board'], ['dashboard']]);
+      expect(mockNotifyError).not.toHaveBeenCalled();
+    });
+
+    it('deletes the views with their dashboard', async () => {
+      render(<TrashPage />);
+      fireEvent.click(within(getRow('Dashboard')).getByTestId('trash-delete-button'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalled());
+      expect(mockDeleteTrash.mock.calls).toEqual([[['nested-board', 'nested-dashboard', 'board', 'dashboard']]]);
+    });
+
+    it('deletes the views with all other pages', async () => {
+      render(<TrashPage />);
+      fireEvent.click(screen.getByText('trash.deleteAll'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalled());
+      expect(mockDeleteTrash.mock.calls).toEqual([[mockTrashRows.map((view) => view.view_id)]]);
+    });
+
+    it('lists a view that was deleted alone, because it can only be restored here', async () => {
+      mockTrashRows = [page('board', 'Board (1)', 'dashboard')];
+      render(<TrashPage />);
+      fireEvent.click(within(getRow('Board (1)')).getByTestId('trash-restore-button'));
+
+      await waitFor(() => expect(mockRestorePage.mock.calls).toEqual([['board']]));
+    });
+
+    it('lists a view without Full access, and deletes the dashboard without it', async () => {
+      mockRole = Role.Member;
+      mockTrashRows = [
+        { ...page('board', 'Board (1)', 'dashboard'), access_level: AccessLevel.ReadAndWrite },
+        { ...page('dashboard', 'Dashboard'), access_level: AccessLevel.FullAccess },
+      ];
+      render(<TrashPage />);
+      expect(getNames()).toEqual(['Board (1)', 'Dashboard']);
+      fireEvent.click(within(getRow('Dashboard')).getByTestId('trash-delete-button'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+
+      await waitFor(() => expect(mockDeleteTrash.mock.calls).toEqual([[['dashboard']]]));
+    });
+  });
+
   it('identifies all pages in the Delete All confirmation even for a single trash entry', () => {
     render(<TrashPage />);
     fireEvent.click(screen.getByText('trash.deleteAll'));
@@ -340,7 +477,8 @@ describe('TrashPage row lifecycle ordering', () => {
     fireEvent.click(screen.getByText(action === 'restore' ? 'trash.restoreAll' : 'trash.deleteAll'));
     if (action === 'delete') fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
 
-    await waitFor(() => expect(folderAction).toHaveBeenCalledWith(undefined));
+    await waitFor(() => expect(folderAction).toHaveBeenCalled());
+    expect(folderAction.mock.calls).toEqual([[action === 'restore' ? undefined : ['row-page-id', 'other-row-page']]]);
     expect(mockLoadView).toHaveBeenCalledTimes(1);
     expect(mockBindViewSync).toHaveBeenCalledTimes(1);
     expect(mutate).toHaveBeenCalledTimes(1);
@@ -444,7 +582,7 @@ describe('TrashPage row lifecycle ordering', () => {
     fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
 
     await waitFor(() => {
-      expect(mockDeleteTrash).toHaveBeenCalledWith('row-page-id');
+      expect(mockDeleteTrash).toHaveBeenCalledWith(['row-page-id']);
     });
     expect(database.get(trashMarkerKey)).toBe('permanently-deleted');
     expect(mockScheduleDeferredCleanup).toHaveBeenCalledWith(doc.guid);
@@ -473,32 +611,124 @@ describe('TrashPage row lifecycle ordering', () => {
   );
 
   describe('while the database is being read', () => {
+    let rerender: ReturnType<typeof render>['rerender'];
+
     /** Starts the action and returns how to let the server answer it. */
-    async function start(action: 'restore' | 'delete') {
+    async function start(action: 'restore' | 'delete' | 'delete all', error?: unknown) {
       let answer!: () => void;
 
       mockLoadView.mockReturnValueOnce(
-        new Promise((resolve) => {
-          answer = () => resolve(createDatabaseFixture().doc);
+        new Promise((resolve, reject) => {
+          answer = () => (error ? reject(error) : resolve(createDatabaseFixture().doc));
         })
       );
-      fireEvent.click(screen.getByTestId(`trash-${action}-button`));
-      if (action === 'delete') fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+      fireEvent.click(action === 'delete all' ? screen.getByText('trash.deleteAll') : screen.getByTestId(`trash-${action}-button`));
+      if (action !== 'restore') fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
       return () => act(async () => answer());
     }
 
+    /** Another workspace opens while the page stays on the screen. */
+    function openWorkspace(workspaceId: string, rows = [{ ...firstRow, view_id: `${workspaceId}-page` }]) {
+      setCurrentSession({ userId: 'user-id', workspaceId });
+      mockWorkspaceId = workspaceId;
+      mockTrashRows = rows;
+      rerender(<TrashPage />);
+    }
+
+    function changeTrash(rows: typeof mockTrashRows, role = Role.Owner) {
+      mockTrashRows = rows;
+      mockRole = role;
+      rerender(<TrashPage />);
+    }
+
+    const removedRows = () => jest.mocked(removeRowsFromDatabase).mock.calls.flatMap(([, , rowIds]) => rowIds);
+
     function expectNoChange() {
       expect(restoreSoftDeletedRowsInDatabase).not.toHaveBeenCalled();
-      expect(removeRowsFromDatabase).not.toHaveBeenCalled();
+      expect(removedRows()).toEqual([]);
       expect(mockRestorePage).not.toHaveBeenCalled();
       expect(mockDeleteTrash).not.toHaveBeenCalled();
     }
 
     beforeEach(() => {
       setCurrentSession({ userId: 'user-id', workspaceId: 'workspace-id' });
-      render(<TrashPage />);
+      ({ rerender } = render(<TrashPage />));
     });
     afterEach(() => setCurrentSession(null));
+
+    it('deletes only the confirmed pages when another one arrives', async () => {
+      const answer = await start('delete all');
+
+      changeTrash([firstRow, { ...firstRow, view_id: 'unconfirmed-page' }]);
+      await answer();
+      expect(removedRows()).toEqual(['row-page-id']);
+      expect(mockDeleteTrash.mock.calls).toEqual([[['row-page-id']]]);
+      expect(mockNotifyError).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('leaves a page alone that somebody else takes out of Trash, and deletes the rest', async () => {
+      const otherRow = { ...firstRow, view_id: 'other-row-page' };
+
+      changeTrash([firstRow, otherRow]);
+      const answer = await start('delete all');
+
+      changeTrash([otherRow]);
+      await answer();
+      expect(removedRows()).toEqual(['other-row-page']);
+      expect(mockDeleteTrash.mock.calls).toEqual([[['other-row-page']]]);
+      expect(mockNotifyError).not.toHaveBeenCalled();
+    });
+
+    it('ends without a change when somebody else takes the only page out of Trash', async () => {
+      const answer = await start('delete');
+
+      changeTrash([]);
+      expect(screen.getByRole('dialog').textContent).toContain('button.delete: Row page');
+      await answer();
+      expectNoChange();
+      expect(mockNotifyError).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it.each(['delete', 'delete all'] as const)('changes nothing with %s and says so when the access is lost', async (action) => {
+      const answer = await start(action);
+
+      changeTrash([firstRow], Role.Member);
+      await answer();
+      expectNoChange();
+      expect(mockNotifyError.mock.calls).toEqual([['Failed to delete page: userError.PERMISSION_REQUIRED']]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it.each(['restore', 'delete', 'delete all'] as const)(
+      'says that %s has stopped when another workspace opens, and lets the person work there',
+      async (action) => {
+        const answer = await start(action);
+
+        openWorkspace('other-workspace-id');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        for (const id of ['trash-restore-button', 'trash-delete-button']) {
+          expect(screen.getByTestId<HTMLButtonElement>(id).disabled).toBe(false);
+        }
+
+        await answer();
+        expectNoChange();
+        expect(mockBindViewSync).not.toHaveBeenCalled();
+        expect(mockNotifyError.mock.calls).toEqual([
+          [`Failed to ${action === 'restore' ? 'restore' : 'delete'} page: The workspace was switched or closed`],
+        ]);
+      }
+    );
+
+    it('still deletes a page without a database when another workspace opens', async () => {
+      const answer = await start('delete', { code: ERROR_CODE.RECORD_NOT_FOUND, message: 'Record not found' });
+
+      openWorkspace('other-workspace-id');
+      await answer();
+      expect(mockDeleteTrash.mock.calls).toEqual([[['row-page-id']]]);
+      expect(mockNotifyError).not.toHaveBeenCalled();
+    });
 
     it.each([
       ['restore', ['other-workspace-id']],
@@ -533,7 +763,7 @@ describe('TrashPage row lifecycle ordering', () => {
       mockDialogConfirm();
       expect(mockLoadView).toHaveBeenCalledTimes(1);
       await answer();
-      expect(mockDeleteTrash.mock.calls).toEqual([['row-page-id']]);
+      expect(mockDeleteTrash.mock.calls).toEqual([[['row-page-id']]]);
     });
 
     it('does not cancel once the rows have changed, even before the next redraw', async () => {
@@ -549,6 +779,21 @@ describe('TrashPage row lifecycle ordering', () => {
       expect(mockNotifyError.mock.calls).toEqual([['Failed to delete page: offline']]);
     });
 
+    it('goes on with a deletion that has begun when another workspace opens, and reports how it ends', async () => {
+      let fail!: () => void;
+
+      mockDeleteTrash.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error('offline')); }));
+      const answer = await start('delete');
+
+      await answer();
+      expect(mockDeleteTrash).toHaveBeenCalledTimes(1);
+      openWorkspace('other-workspace-id');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByTestId<HTMLButtonElement>('trash-delete-button').disabled).toBe(false);
+      await act(async () => fail());
+      expect(mockNotifyError.mock.calls).toEqual([['Failed to delete page: offline']]);
+    });
+
     it('goes on with the next deletion when a cancelled one ends', async () => {
       const answerCancelled = await start('delete');
 
@@ -560,7 +805,7 @@ describe('TrashPage row lifecycle ordering', () => {
       expectNoChange();
       await answer();
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      expect(mockDeleteTrash.mock.calls).toEqual([['row-page-id']]);
+      expect(mockDeleteTrash.mock.calls).toEqual([[['row-page-id']]]);
     });
   });
 
@@ -577,7 +822,7 @@ describe('TrashPage row lifecycle ordering', () => {
 
     fireEvent.click(screen.getByTestId('trash-delete-button'));
     fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
-    await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith('row-page-id'));
+    await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith(['row-page-id']));
     expect(mockNotifyError).toHaveBeenCalledTimes(1);
     expect(removeRowsFromDatabase).not.toHaveBeenCalled();
   });
@@ -629,7 +874,7 @@ describe('TrashPage row lifecycle ordering', () => {
       fireEvent.click(screen.getAllByTestId('trash-delete-button')[1]);
       fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
 
-      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith('deleted-page'));
+      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith(['deleted-page']));
       expect(removedRows()).toEqual(['deleted-row']);
       expect(mockRestorePage).not.toHaveBeenCalled();
       expect(mockNotifyDefault).not.toHaveBeenCalled();
@@ -648,7 +893,7 @@ describe('TrashPage row lifecycle ordering', () => {
       fireEvent.click(screen.getByText('trash.deleteAll'));
       fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
 
-      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith(undefined));
+      await waitFor(() => expect(mockDeleteTrash.mock.calls).toEqual([[['deleted-page']]]));
       expect(removedRows()).toEqual(['deleted-row']);
       expect(mockRestorePage.mock.calls).toEqual([['live-page']]);
       expect(mockRestorePage.mock.invocationCallOrder[0]).toBeLessThan(mockDeleteTrash.mock.invocationCallOrder[0]);
@@ -660,11 +905,39 @@ describe('TrashPage row lifecycle ordering', () => {
       fireEvent.click(screen.getByText('trash.deleteAll'));
       fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
 
-      await waitFor(() => expect(mockDeleteTrash).toHaveBeenCalledWith(undefined));
+      await waitFor(() => expect(mockDeleteTrash.mock.calls).toEqual([[['deleted-page']]]));
       expect(mockRestorePage.mock.calls).toEqual([['live-page'], ['live-page-2']]);
     });
 
-    it('keeps the dialog open until Delete All has ended, also when a page has left the list', async () => {
+    it('says that a row is in use although somebody else has taken its page out of Trash meanwhile', async () => {
+      let answer!: () => void;
+      const doc = await mockLoadView();
+
+      mockLoadView.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(doc); }));
+      const { rerender } = render(<TrashPage />);
+
+      fireEvent.click(screen.getByText('trash.deleteAll'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+      mockTrashRows = [deletedPage];
+      rerender(<TrashPage />);
+      await act(async () => answer());
+      expect(removedRows()).toEqual(['deleted-row']);
+      expect(mockDeleteTrash.mock.calls).toEqual([[['deleted-page']]]);
+      expect(mockRestorePage).not.toHaveBeenCalled();
+      expect(mockNotifyDefault).toHaveBeenCalledWith('trash.keptRowsInUse');
+    });
+
+    it('sends no deletion when all the confirmed pages belong to live rows', async () => {
+      mockTrashRows = [livePage];
+      render(<TrashPage />);
+      fireEvent.click(screen.getByText('trash.deleteAll'));
+      fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mockRestorePage.mock.calls).toEqual([['live-page']]);
+      expect(mockDeleteTrash).not.toHaveBeenCalled();
+    });
+
+    it('keeps the dialog open and only deletes confirmed pages when the list changes during restoration', async () => {
       let leaveTrash!: () => void;
 
       mockRestorePage.mockImplementationOnce(() => new Promise<void>((resolve) => { leaveTrash = resolve; }));
@@ -673,7 +946,7 @@ describe('TrashPage row lifecycle ordering', () => {
       fireEvent.click(screen.getByText('trash.deleteAll'));
       fireEvent.click(await screen.findByTestId('confirm-permanent-delete'));
       await waitFor(() => expect(mockRestorePage).toHaveBeenCalled());
-      mockTrashRows = [deletedPage];
+      mockTrashRows = [deletedPage, { ...deletedPage, view_id: 'unconfirmed-page' }];
       rerender(<TrashPage />);
       expect(screen.getByRole('dialog').textContent).toContain('trash.confirmDeleteAll.title');
       expect(screen.queryByText('close')).toBeNull();
@@ -685,7 +958,7 @@ describe('TrashPage row lifecycle ordering', () => {
 
       leaveTrash();
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      expect(mockDeleteTrash).toHaveBeenCalledTimes(1);
+      expect(mockDeleteTrash.mock.calls).toEqual([[['deleted-page']]]);
     });
 
     it('does not empty the Trash when the page cannot leave it', async () => {

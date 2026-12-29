@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 
 import { UIVariant, View, ViewLayout } from '@/application/types';
-import { isDatabaseContainer } from '@/application/view-utils';
+import { getListedChildren, isDatabaseContainer } from '@/application/view-utils';
 import { ReactComponent as PrivateIcon } from '@/assets/icons/lock.svg';
 import OutlineIcon from '@/components/_shared/outline/OutlineIcon';
 import OutlineItemContent from '@/components/_shared/outline/OutlineItemContent';
@@ -65,7 +65,7 @@ function OutlineItem({
               'flex min-h-[30px] w-full items-center gap-0.5 rounded-[8px] text-sm hover:bg-fill-theme-select focus:bg-fill-theme-select focus:outline-none'
             }
           >
-            {item.children?.length ? getIcon() : null}
+            {getListedChildren(item).length ? getIcon() : null}
 
             <OutlineItemContent
               variant={variant}
@@ -84,9 +84,11 @@ function OutlineItem({
   );
 
   const children = useMemo(() => {
-    if (aiEnabled) return view.children || [];
-    return (view.children || []).filter((item) => item.layout !== ViewLayout.AIChat);
-  }, [aiEnabled, view.children]);
+    const listed = getListedChildren(view);
+
+    if (aiEnabled) return listed;
+    return listed.filter((item) => item.layout !== ViewLayout.AIChat);
+  }, [aiEnabled, view]);
 
   const renderChildren = useMemo(() => {
     return (

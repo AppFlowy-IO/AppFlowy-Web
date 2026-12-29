@@ -969,3 +969,25 @@ test('Photo Gallery opens on first insertion and preserves both paragraphs on re
   await gallery.click();
   await expect(page.getByTestId('file-dropzone')).toBeVisible();
 });
+
+test('Photo Gallery opens the selected carousel photo in full screen', async ({ page, integrationsURL }) => {
+  const url = new URL(fixturePath, integrationsURL);
+  const images = ['ocean', 'forest', 'desert'].map((name) => ({
+    url: new URL(`/fixtures/${name}.png`, integrationsURL).href,
+  }));
+
+  url.searchParams.set('seed', JSON.stringify({ type: 'multi_image', data: { images }, children: [{ text: '' }] }));
+  await page.addInitScript(() => localStorage.removeItem('image-fixture'));
+  await page.goto(url.href);
+  const gallery = page.getByTestId('editor-content').locator('.gallery-block');
+
+  await expect(gallery.locator('.lg-current .lg-object')).toHaveAttribute('data-index', '1');
+  // The carousel ignores a click while it is still opening.
+  await expect(async () => {
+    await gallery.locator('.lg-next').click();
+    await expect(gallery.locator('.lg-current')).toHaveAttribute('id', /-2$/, { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+  // Open the preview while the slide is still moving into place.
+  await gallery.getByRole('button', { name: 'Open in full screen', exact: true }).click();
+  await expect(page.getByTestId('gallery-preview-image')).toHaveAttribute('src', images[2].url);
+});

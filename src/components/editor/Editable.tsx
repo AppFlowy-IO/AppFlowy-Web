@@ -81,8 +81,10 @@ const EditorEditable = () => {
 
   const codeDecorate = useDecorate(editor);
 
+  // Slate renders every block again when this function is a new one, so typing must not change it.
   const decorate = useCallback(
-    ([, path]: NodeEntry): BaseRange[] => {
+    (entry: NodeEntry): BaseRange[] => {
+      const path = entry[1];
       const highlightRanges: (Range & {
         class_name: string;
       })[] = [];
@@ -105,9 +107,9 @@ const EditorEditable = () => {
         highlightRanges.push(match as Range & { class_name: string });
       }
 
-      return highlightRanges;
+      return [...codeDecorate(entry), ...highlightRanges];
     },
-    [editor, decorateState, getMatchDecorations]
+    [editor, codeDecorate, decorateState, getMatchDecorations]
   );
   const renderElement = useCallback((props: RenderElementProps) => {
     return (
@@ -252,12 +254,7 @@ const EditorEditable = () => {
             <Editable
               role={'textbox'}
               data-testid={'editor-content'}
-              decorate={(entry: NodeEntry) => {
-                const codeDecoration = codeDecorate?.(entry);
-                const decoration = decorate(entry);
-
-                return [...codeDecoration, ...decoration];
-              }}
+              decorate={decorate}
               id={`${previewId ?? ''}editor-${viewId}`}
               className={cn(
                 'custom-caret min-w-0 max-w-full scroll-mb-[100px] scroll-mt-[300px] pb-56 outline-none focus:outline-none',

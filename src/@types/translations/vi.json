@@ -427,6 +427,9 @@
       "viewCount_other": "{{count}} chế độ xem"
     }
   },
+  "presentationErrors": {
+    "general": "Đã xảy ra lỗi. Hãy làm mới trang và thử lại."
+  },
   "databaseSearch": {
     "clearSearch": "Xóa tìm kiếm",
     "noResults": "Không có kết quả",
@@ -459,6 +462,29 @@
     "rowPage": {
       "openInCenterPeek": "Mở trong chế độ xem nhanh ở giữa",
       "resizeSidePeek": "Đổi kích thước xem nhanh bên cạnh"
+    },
+    "filter": {
+      "selectProperty": "Chọn thuộc tính"
+    },
+    "conditionalColor": {
+      "name": "Màu theo điều kiện",
+      "empty": "Tô màu các hàng đáp ứng điều kiện, chẳng hạn như nhiệm vụ quá hạn.",
+      "order": "Nếu một hàng khớp với nhiều quy tắc, quy tắc trên cùng sẽ được áp dụng.",
+      "rule": "Quy tắc tô màu",
+      "chooseAValue": "Chọn giá trị",
+      "matchOption": "Dùng màu của tùy chọn",
+      "matchFirstOption": "Dùng màu của tùy chọn đầu tiên",
+      "applyTo": "Áp dụng cho",
+      "entireRow": "Toàn bộ hàng",
+      "thisProperty": "Chỉ thuộc tính này",
+      "deletedProperty": "Thuộc tính đã xóa",
+      "propertyDeleted": "Thuộc tính đã bị xóa. Hãy chọn thuộc tính khác.",
+      "propertyChanged": "Thuộc tính đã thay đổi. Hãy chọn lại điều kiện.",
+      "chooseAnotherProperty": "Thuộc tính đã thay đổi. Hãy chọn thuộc tính khác.",
+      "needsNewerVersion": "Hãy cập nhật AppFlowy để dùng quy tắc này.",
+      "onlyInTables": "Quy tắc này chỉ tô màu một thuộc tính nên chỉ có tác dụng trong chế độ xem Lưới.",
+      "dragToReorder": "Kéo để sắp xếp lại, hoặc nhấn {{key}} cùng phím mũi tên",
+      "movedTo": "Đã chuyển đến vị trí {{position}} trong số {{count}} quy tắc"
     }
   }
 }

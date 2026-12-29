@@ -53,7 +53,9 @@ export function highlightFormula(source: string): HighlightSegment[] {
     if (token.kind === 'eof') break;
     pushGap(token.position.offset);
 
-    // prop("Name") is rendered as one chip-like segment.
+    // Only local references are chips. A dotted prop() reads a related
+    // row, even when a property in this database has the same name.
+    const previous = tokens[index - 1];
     const open = tokens[index + 1];
     const ref = tokens[index + 2];
     const close = tokens[index + 3];
@@ -61,6 +63,7 @@ export function highlightFormula(source: string): HighlightSegment[] {
     if (
       token.kind === 'ident' &&
       token.value === 'prop' &&
+      !(previous?.kind === 'punct' && previous.value === '.') &&
       open?.kind === 'punct' &&
       open.value === '(' &&
       ref?.kind === 'string' &&
@@ -86,7 +89,6 @@ export function highlightFormula(source: string): HighlightSegment[] {
         kind = 'operator';
         break;
       case 'ident': {
-        const previous = tokens[index - 1];
         const next = tokens[index + 1];
 
         if (KEYWORDS.has(token.value)) kind = 'keyword';

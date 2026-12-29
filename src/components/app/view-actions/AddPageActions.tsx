@@ -6,6 +6,7 @@ import { View, ViewLayout } from '@/application/types';
 import { isDatabaseLayout } from '@/application/view-utils';
 import { ReactComponent as UploadIcon } from '@/assets/icons/upload.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { buildInitialAIChatSettings } from '@/components/ai-chat/chat-settings';
 import { isSpaceView } from '@/components/ai-chat/rag-scope';
@@ -16,6 +17,7 @@ import {
   useOpenPageModal,
   useToView,
 } from '@/components/app/app.hooks';
+import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup } from '@/components/ui/dropdown-menu';
@@ -35,25 +37,40 @@ function AddPageActions({
   const openPageModal = useOpenPageModal();
   const toView = useToView();
   const aiEnabled = useAIEnabled();
+  const { available: canCreateDashboard } = useDashboardCreationGate();
   const currentWorkspaceId = useCurrentWorkspaceId();
   const confirmViewCreation = useAnchoredViewPrompt();
   const { getAction, checkCreation } = useDatabaseViewCreation({
     getSubscriptions,
     workspaceId: currentWorkspaceId,
   });
+  const checkCreationRef = useLatest(checkCreation);
   const lastChildViewId = view.children?.[view.children.length - 1]?.view_id;
   const handleAddPage = useCallback(
     async (layout: ViewLayout, name?: string) => {
       if (!addPage) return;
       if (layout === ViewLayout.AIChat && !aiEnabled) return;
-      if (!checkCreation(layout, onClose)) return;
-      if (isDatabaseLayout(layout) && !(await confirmViewCreation())) return;
+      if (!checkCreationRef.current(layout, onClose)) return;
+      if (isDatabaseLayout(layout)) {
+        const confirmation = confirmViewCreation();
+
+        if (!(await confirmation)) return;
+        // The reminder can outlive the menu and the connection that allowed the click.
+        if (typeof confirmation !== 'boolean' && !checkCreationRef.current(layout)) return;
+      }
+
       const loadingToastId = toast.loading(t('document.creating'));
 
       try {
         // Append after the last child so the new page appears at the bottom.
         // When prev_view_id is omitted the backend prepends (inserts at index 0).
-        const response = await addPage(view.view_id, { layout, name, prev_view_id: lastChildViewId });
+        const response = await addPage(view.view_id, {
+          layout,
+          name,
+          prev_view_id: lastChildViewId,
+          // A sidebar child is a full page even when the parent is a document.
+          ...(layout === ViewLayout.Dashboard ? { is_embedded: false } : {}),
+        });
 
         if (layout === ViewLayout.AIChat && currentWorkspaceId) {
           try {
@@ -95,7 +112,7 @@ function AddPageActions({
         toast.error(getErrorMessage(e, 'Failed to create page'));
       }
     },
-    [addPage, confirmViewCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreation, onClose, toView, view]
+    [addPage, confirmViewCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreationRef, onClose, toView, view]
   );
 
   const actions: {
@@ -145,6 +162,17 @@ function AddPageActions({
           void handleAddPage(ViewLayout.Timeline, t('document.plugins.database.newDatabase'));
         },
       },
+      ...(canCreateDashboard
+        ? [
+            {
+              label: t('dashboard.menuName', { defaultValue: 'Dashboard' }),
+              icon: <ViewIcon layout={ViewLayout.Dashboard} size={'medium'} />,
+              testId: 'add-dashboard-page-button',
+              layout: ViewLayout.Dashboard,
+              onSelect: () => handleAddPage(ViewLayout.Dashboard, t('document.plugins.database.newDatabase')),
+            },
+          ]
+        : []),
       ...(aiEnabled
         ? [
             {
@@ -206,7 +234,7 @@ function AddPageActions({
         },
       },
     ],
-    [aiEnabled, handleAddPage, t, onImportClick, view]
+    [aiEnabled, canCreateDashboard, handleAddPage, t, onImportClick, view]
   );
 
   return (

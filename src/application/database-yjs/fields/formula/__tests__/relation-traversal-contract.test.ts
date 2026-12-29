@@ -1,6 +1,6 @@
 /**
- * Mirrored desktop/web contract for relation title lists. Rejection tests expose
- * the missing related-page traversal capability; they do not claim it works.
+ * Legacy relation schemas expose only titles. Never substitute a same-named
+ * local property when a related page is unavailable.
  */
 import { FieldType } from '@/application/database-yjs/database.type';
 
@@ -23,16 +23,16 @@ function schema() {
   );
 }
 
-describe('current relation title-list contract', () => {
+describe('legacy relation title-list contract', () => {
   it.each([
     'prop("Tasks").filter(current.prop("Done") == true).length()',
     'prop("Expenses").map(current.prop("Amount")).sum()',
     'prop("Tasks").filter(current.prop("Priority") == "High").filter(current.prop("Done") == false).length()',
     'prop("Tasks").filter(current.prop("Done") == true).map(current.prop("Hours")).sum()',
-  ])('reports unsupported related-page access: %s', (expression) => {
+  ])('rejects page access on plain text: %s', (expression) => {
     const result = compileFormula(expression, schema());
 
-    expect(result.error?.message).toBe('Unknown function "prop"');
+    expect(result.error?.message).toBe('prop() expects a page, got text');
     expect(result.resultType).toBe('any');
   });
 

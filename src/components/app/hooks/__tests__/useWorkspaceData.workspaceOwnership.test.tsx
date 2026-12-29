@@ -230,6 +230,38 @@ describe('useWorkspaceData workspace ownership', () => {
     expect(result.current.recentViews?.map(view => view.view_id)).toEqual(['view-B']);
   });
 
+  it('lists no view of a dashboard widget among the recent views', async () => {
+    const extra = { is_space: false, dashboard_owner: 'dashboard' };
+    const recent = [createView('widget', { extra }), createView('notes'), createView('notes')];
+
+    (ViewService.getRecent as jest.Mock).mockResolvedValue(recent);
+    const { result } = renderHook(() => useWorkspaceData(), { wrapper: createWrapper(new EventEmitter()) });
+
+    await act(async () => {
+      expect((await result.current.loadRecentViews())?.map((view) => view.view_id)).toEqual(['notes']);
+    });
+    expect(result.current.recentViews?.map((view) => view.view_id)).toEqual(['notes']);
+  });
+
+  it('keeps workspace B trash when a page action of workspace A asks for its list later', async () => {
+    let activeWorkspace = 'A';
+    const b = createDeferred<View[]>();
+
+    (ViewService.refreshTrash as jest.Mock).mockImplementation((id: string) => id === 'A' ? Promise.resolve([createView('trash-A')]) : b.promise);
+    const { result, rerender } = renderHook(() => useWorkspaceData(), {
+      wrapper: createWrapper(new EventEmitter(), () => activeWorkspace),
+    });
+
+    await waitFor(() => expect(result.current.trashList?.map(view => view.view_id)).toEqual(['trash-A']));
+    activeWorkspace = 'B';
+    rerender();
+    await waitFor(() => expect(ViewService.refreshTrash).toHaveBeenCalledWith('B', undefined));
+    // A restored or deleted page asks for the list once the server has answered.
+    await act(async () => { await result.current.loadTrash?.('A', { ensureFreshAfterInFlight: true }); });
+    await act(async () => b.resolve([createView('trash-B')]));
+    expect(result.current.trashList?.map(view => view.view_id)).toEqual(['trash-B']);
+  });
+
   it('loads workspace B member profile after switching from workspace A', async () => {
     let activeWorkspace = 'A';
 

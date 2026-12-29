@@ -2,7 +2,7 @@ import { Tooltip } from '@mui/material';
 import React, { useMemo, useRef } from 'react';
 
 import { View } from '@/application/types';
-import { canReorderWithinParent } from '@/application/view-utils';
+import { canReorderWithinParent, isDashboardOwnedView } from '@/application/view-utils';
 import { ReactComponent as PrivateIcon } from '@/assets/icons/lock.svg';
 import SpaceIcon from '@/components/_shared/view-icon/SpaceIcon';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
@@ -59,7 +59,11 @@ function SpaceItem({
   });
 
   // The space's direct children can be reordered within the space.
-  const spaceChildren = useMemo(() => view?.children ?? [], [view?.children]);
+  // A dashboard-owned view that lies here is widget data, not a page (see ViewItem).
+  const spaceChildren = useMemo(
+    () => view?.children?.filter((child) => !isDashboardOwnedView(child)) ?? [],
+    [view?.children]
+  );
   const childAncestorIds = useMemo(() => [view.view_id], [view.view_id]);
   const childReorderEnabled = pageTreeScopeId ? spaceChildren.length > 0 : spaceChildren.length > 1;
   const { orderedItems: orderedChildren, instanceId: childDragInstanceId } = useReorderableSidebarList({

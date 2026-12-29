@@ -7,6 +7,7 @@ import { BlockJson } from '@/application/slate-yjs/types';
 import { applyTextYEvent } from '@/application/slate-yjs/utils/applyTextToSlate';
 import { blockTextToSlateNode, blockToSlateNode, webBlock } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { splitKey } from '@/application/slate-yjs/utils/moved-text';
 import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
 import { BlockData, BlockType, YBlock, YjsEditorKey } from '@/application/types';
@@ -58,6 +59,7 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
 
     if (path.length === 4 && path[2] === YjsEditorKey.children_map && event instanceof YArrayEvent) {
       applyTableMove(editor, event);
+      applySplitOrder(editor, event);
     }
 
     // Handle text content changes (document.meta.text_map[textId])
@@ -454,5 +456,31 @@ function applyTableMove(editor: YjsEditor, event: YArrayEvent<string>) {
       newPath: [...parent[1], children[i].index],
     });
     ids.splice(i, 0, ...ids.splice(from, 1));
+  }
+}
+
+// Two concurrent breaks can put the later half first in the children array.
+// Reordering those adjacent IDs does not generate a block map event.
+function applySplitOrder(editor: YjsEditor, event: YArrayEvent<string>) {
+  if (event.changes.added.size !== 1 || event.changes.deleted.size !== 1) return;
+
+  const [added] = event.changes.added;
+  const [removed] = event.changes.deleted;
+  const id = added.content.getContent()[0] as string;
+
+  if (!id || removed.content.getContent()[0] !== id) return;
+  const block = getBlock(id, editor.sharedRoot);
+  const text = block && getTextMap(editor.sharedRoot)?.get(block.get(YjsEditorKey.block_external_id));
+
+  if (!text?.getAttribute(splitKey)) return;
+  const ids = (event.target as YArray<string>).toArray();
+  const prior = ids[ids.indexOf(id) - 1];
+
+  if (!prior) return;
+  const previous = findSlateEntryByBlockId(editor, prior);
+  const current = findSlateEntryByBlockId(editor, id);
+
+  if (current && previous && Path.equals(Path.next(current[1]), previous[1])) {
+    editor.apply({ type: 'move_node', path: current[1], newPath: previous[1] });
   }
 }

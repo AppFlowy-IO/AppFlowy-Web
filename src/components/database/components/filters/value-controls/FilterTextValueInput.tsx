@@ -2,17 +2,18 @@ import { ChangeEvent, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDebouncedFilterInput } from '@/components/database/components/filters/hooks/useDebouncedFilterInput';
+import { useNumberFilterDraft } from '@/components/database/components/filters/hooks/useNumberFilterDraft';
 import { Input } from '@/components/ui/input';
-
-import { NUMBER_INPUT_PATTERN } from './filter-value';
 
 export interface FilterTextValueInputProps {
   /** The filter (and what the draft belongs to: a change of either resets the draft). */
   filterId: string;
   fieldId: string;
   content: string;
-  /** A number filter: an edit that is not a number is rejected. */
+  /** A number filter: a text is read like in a Number cell, and other edits are rejected. */
   numeric?: boolean;
+  /** 50% is 0.5, as in a Percent property. Otherwise a number filter rejects the sign. */
+  percentAsFraction?: boolean;
   /** The debounced value; also flushed when the input unmounts. */
   onChange: (content: string) => void;
   /** How long the input waits after the last key; a saved filter's 500 ms by default. */
@@ -32,6 +33,7 @@ export function FilterTextValueInput({
   fieldId,
   content,
   numeric = false,
+  percentAsFraction,
   onChange,
   debounceMs,
   disabled,
@@ -46,26 +48,21 @@ export function FilterTextValueInput({
     },
     [onChange]
   );
-  const { value, updateValue } = useDebouncedFilterInput({ content, filterId, fieldId, updateFilter, debounceMs });
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const next = event.target.value;
-
-    // Keep the previous value when the edit doesn't match the numeric pattern.
-    if (numeric && next !== '' && !NUMBER_INPUT_PATTERN.test(next)) return;
-    updateValue(next);
-  };
+  const text = useDebouncedFilterInput({ content, filterId, fieldId, updateFilter, debounceMs });
+  const number = useNumberFilterDraft({ ...text, percentAsFraction });
+  const input = numeric
+    ? number
+    : { value: text.value, onChange: (event: ChangeEvent<HTMLInputElement>) => text.updateValue(event.target.value) };
 
   return (
     <Input
       {...attributes}
+      {...input}
       autoFocus={autoFocus}
       disabled={disabled}
       spellCheck={false}
       size={'sm'}
       inputMode={numeric ? 'decimal' : undefined}
-      value={value}
-      onChange={handleChange}
       placeholder={t('grid.settings.typeAValue')}
     />
   );

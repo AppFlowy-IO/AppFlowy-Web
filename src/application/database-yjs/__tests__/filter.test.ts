@@ -11,6 +11,7 @@ import {
   dateFilterCheck,
   dateFilterFillData,
   filterBy,
+  filterFillData,
   getEffectiveFiltersSnapshot,
   hasEffectiveFilters,
   numberFilterCheck,
@@ -26,6 +27,7 @@ import {
   ChecklistFilterCondition,
   DateFilterCondition,
   NumberFilterCondition,
+  NumberFormat,
   PersonFilterCondition,
   RelationFilterCondition,
   SelectOptionFilterCondition,
@@ -46,11 +48,12 @@ import {
   YjsEditorKey,
 } from '@/application/types';
 
-import { loadParityFixture } from './dashboard-parity-helpers';
+import { loadParityFixture, parseParityNumberFilter } from './dashboard-parity-helpers';
 import {
   createCell,
   createDesktopFilterGridFixture,
   createField,
+  createFieldWithTypeOption,
   createRelationRollupFixtureFromV069,
   createRowDoc,
   loadV069DatabaseFixture,
@@ -132,6 +135,47 @@ describe('media and generated text row filters', () => {
     const rows = Object.keys(rowMetas).map((id) => ({ id, height: 0 }));
 
     expect(filterBy(rows, filters, fields, rowMetas).map((row) => row.id)).toEqual(['matching']);
+  });
+});
+
+describe('select filters on deleted options', () => {
+  const { OptionIs, OptionIsNot, OptionContains, OptionDoesNotContain } = SelectOptionFilterCondition;
+
+  describe.each([FieldType.SingleSelect, FieldType.MultiSelect])('of field type %s', (fieldType) => {
+    const fieldId = 'status';
+    const field = createField(fieldId, fieldType, {
+      options: [{ id: 'open', name: 'Open', color: 0 }],
+      disable_color: false,
+    });
+    const fields = new Map([[fieldId, field]]) as unknown as YDatabaseFields;
+    const rowMetas = {
+      open: createRowDoc('open', 'db', { [fieldId]: createCell(fieldType, 'open') }),
+      deleted: createRowDoc('deleted', 'db', { [fieldId]: createCell(fieldType, 'deleted') }),
+      missing: createRowDoc('missing', 'db', {}),
+    };
+    const rows = Object.keys(rowMetas).map((id) => ({ id, height: 0 }));
+    const matching = (condition: number, content: string) =>
+      filterBy(rows, createFilters([{ fieldId, fieldType, condition, content }]), fields, rowMetas).map(({ id }) => id);
+
+    it.each([OptionIs, OptionIsNot, OptionContains, OptionDoesNotContain])(
+      'are ignored like a filter without a value: condition %s',
+      (condition) => {
+        expect(matching(condition, 'deleted')).toEqual(['open', 'deleted', 'missing']);
+      }
+    );
+
+    it('still filter by the options that are left', () => {
+      expect(matching(OptionIs, 'deleted,open')).toEqual(['open']);
+      expect(matching(OptionIsNot, 'deleted,open')).toEqual(['deleted', 'missing']);
+    });
+
+    it('fill a new row only with an option that exists', () => {
+      const fill = (content: string) =>
+        filterFillData(createFilter({ fieldType, condition: OptionIs, content }), field);
+
+      expect(fill('deleted,open')).toBe('open');
+      expect(fill('deleted')).toBe('');
+    });
   });
 });
 
@@ -273,6 +317,17 @@ describe('number filter tests', () => {
   ])('does not apply %s until a comparison value is provided', (_label, condition) => {
     expect(numberFilterCheck('10', '', condition)).toBe(true);
     expect(numberFilterCheck('', '   ', condition)).toBe(true);
+  });
+
+  it.each([
+    ['5', '5 ', true],
+    ['5', '+5', true],
+    ['2500', '2,500', true],
+    ['5', '0x5', false],
+    ['$5', '5', false],
+    ['1e+300', '1e300', true],
+  ])('compares the number %j with the filter value %j', (data, content, expected) => {
+    expect(numberFilterCheck(data, content, NumberFilterCondition.Equal)).toBe(expected);
   });
 
   it('handles NaN values', () => {
@@ -647,6 +702,33 @@ describe('advanced filter tests', () => {
     const result = filterBy(rows, filters, fields, rowMetas).map((row) => row.id);
 
     expect(result).toEqual(['row-a', 'row-b', 'row-c']);
+  });
+});
+
+describe('number filters (dashboard-parity/number-formats.json)', () => {
+  const { shown, filtered } = loadParityFixture<{
+    shown: Record<string, unknown>;
+    filtered: { numbers: string[]; kept: Record<string, string[]> };
+  }>('number-formats.json');
+  const rows: Row[] = filtered.numbers.map((id) => ({ id, height: 0 }));
+  const rowMetas: Record<RowId, YDoc> = Object.fromEntries(
+    filtered.numbers.map((number) => [
+      number,
+      createRowDoc(number, 'db-number', { number: createCell(FieldType.Number, number) }),
+    ])
+  );
+
+  // 0.5 is the 50% of a Percent field and the $0.50 of a US dollar field.
+  it.each(Object.keys(shown) as (keyof typeof NumberFormat)[])('compare the stored numbers in %s', (name) => {
+    const field = createFieldWithTypeOption('number', FieldType.Number, { format: NumberFormat[name] });
+    const fields = new Map([['number', field]]) as unknown as YDatabaseFields;
+
+    for (const [text, kept] of Object.entries(filtered.kept)) {
+      const filter = { fieldId: 'number', fieldType: FieldType.Number, ...parseParityNumberFilter(text) };
+      const visible = filterBy(rows, createFilters([filter]), fields, rowMetas).map(({ id }) => id);
+
+      expect([text, visible]).toEqual([text, kept]);
+    }
   });
 });
 

@@ -262,7 +262,10 @@
     "aiMistakePrompt": "AI 可能會犯錯，請檢查重要資訊。",
     "clickToMention": "單擊以提及頁面",
     "uploadFile": "上傳 PDF、md 或 txt 檔案以進行聊天",
-    "questionDetail": "{} 你好！我能為您提供什麼幫助？"
+    "questionDetail": "{} 你好！我能為您提供什麼幫助？",
+    "errors": {
+      "serverPromptsUnsupported": "此 AI 功能需要較新版本的 AppFlowy 伺服器。請洽管理員更新伺服器。"
+    }
   },
   "trash": {
     "text": "垃圾桶",
@@ -288,7 +291,8 @@
       "isDeleted": "已刪除",
       "isRestored": "已還原"
     },
-    "confirmDeleteTitle": "確定永久刪除此頁面"
+    "confirmDeleteTitle": "確定永久刪除此頁面",
+    "keptRowsInUse": "部分列已恢復使用，系統已將這些列的頁面移出垃圾桶並予以保留。"
   },
   "deletePagePrompt": {
     "text": "此頁面在垃圾桶中",
@@ -395,7 +399,9 @@
     "title": "聯絡人",
     "whatsHappening": "這週有什麼新鮮事？",
     "addContact": "新增聯絡人",
-    "editContact": "編輯聯絡人"
+    "editContact": "編輯聯絡人",
+    "contact": "聯絡人",
+    "invitedMember": "成員（已邀請）"
   },
   "button": {
     "ok": "確定",
@@ -763,6 +769,19 @@
       "commands": {
         "textAlignRight": "向右對齊文字"
       }
+    },
+    "billingPage": {
+      "addons": {
+        "removeDialog": {
+          "description": "確定要移除 {plan} 嗎？你將立即失去 {plan} 的功能與權益。"
+        }
+      }
+    },
+    "comparePlanDialog": {
+      "downgradeDialog": {
+        "description": "降級方案會讓你回到免費方案。成員可能會失去此工作區的存取權，你也可能需要釋放空間以符合免費方案的儲存空間限制。",
+        "downgradeLabel": "降級方案"
+      }
     }
   },
   "grid": {
@@ -837,9 +856,21 @@
       "onOrAfter": "在……之後或當天",
       "between": "在……之間",
       "empty": "為空",
-      "notEmpty": "不為空"
+      "notEmpty": "不為空",
+      "startDate": "開始日期",
+      "endDate": "結束日期",
+      "choicechipPrefix": {
+        "before": "早於",
+        "after": "晚於",
+        "between": "介於",
+        "onOrBefore": "在或早於",
+        "onOrAfter": "在或晚於",
+        "isEmpty": "為空",
+        "isNotEmpty": "不為空"
+      }
     },
     "field": {
+      "label": "屬性",
       "hide": "隱藏",
       "show": "顯示",
       "insertLeft": "左方插入",
@@ -1074,6 +1105,93 @@
       "yearly": "每年",
       "creator": "列建立者",
       "overwriteWarning": "已儲存的屬性包含標題。此列中對應的值會被覆寫。"
+    },
+    "filter": {
+      "conditon": "條件",
+      "selectProperty": "選擇屬性",
+      "chooseCondition": "選擇一個條件"
+    },
+    "numberFilter": {
+      "equal": "等於",
+      "notEqual": "不等於",
+      "lessThan": "小於",
+      "greaterThan": "大於",
+      "lessThanOrEqualTo": "小於或等於",
+      "greaterThanOrEqualTo": "大於或等於",
+      "isEmpty": "為空",
+      "isNotEmpty": "不為空"
+    },
+    "personFilter": {
+      "contains": "包含",
+      "doesNotContain": "不包含",
+      "isEmpty": "為空",
+      "isNotEmpty": "不為空"
+    },
+    "person": {
+      "count_one": "{{count}} 位人員",
+      "count_other": "{{count}} 位人員"
+    },
+    "relation": {
+      "emptySearchResult": "找不到記錄",
+      "linkedRowListLabel": "已關聯 {{count}} 列"
+    },
+    "rollup": {
+      "filterModeAny": "任意",
+      "filterModeNone": "無",
+      "filterModeEvery": "全部",
+      "value": "值",
+      "filterModeTitle": "模式"
+    },
+    "conditionalColor": {
+      "name": "條件式著色",
+      "empty": "為符合條件的列著色，例如已逾期的任務。",
+      "order": "如果一列符合多條規則，會以最上方的規則為準。",
+      "rule": "著色規則",
+      "chooseAValue": "選擇一個值",
+      "matchOption": "使用選項的顏色",
+      "matchFirstOption": "使用第一個選項的顏色",
+      "applyTo": "套用範圍",
+      "entireRow": "整列",
+      "thisProperty": "僅此屬性",
+      "deletedProperty": "已刪除的屬性",
+      "propertyDeleted": "此屬性已被刪除，請選擇其他屬性。",
+      "propertyChanged": "此屬性已變更，請重新選擇條件。",
+      "chooseAnotherProperty": "此屬性已變更，請選擇其他屬性。",
+      "needsNewerVersion": "請更新 AppFlowy 以使用此規則。",
+      "onlyInTables": "此規則僅對單一屬性著色，因此只會在網格檢視中生效。",
+      "dragToReorder": "拖曳以重新排序，或按 {{key}}+方向鍵",
+      "movedTo": "已移至第 {{position}} 位，共 {{count}} 條規則"
+    },
+    "numberFormats": {
+      "mexicanPeso": "墨西哥披索",
+      "rand": "南非蘭特",
+      "newTaiwanDollar": "新臺幣",
+      "chileanPeso": "智利披索",
+      "numWithCommas": "含千分位分隔符號的數字"
+    },
+    "formula": {
+      "help": {
+        "prop": "讀取關聯列的屬性。在 map 或 filter 中使用 current 即可逐列讀取。",
+        "id": "傳回目前列或關聯列的 ID。",
+        "totalHours": "所有任務的總工時",
+        "completedTasks": "已完成的任務數",
+        "projectStatus": "第一個專案的狀態",
+        "taskIds": "關聯任務的 ID"
+      },
+      "dependency": {
+        "invalidFormula": "屬性「{{name}}」的公式無效。{{reason}}",
+        "propertyError": "屬性「{{name}}」發生錯誤。{{reason}}"
+      },
+      "related": {
+        "unknownProperty": "在關聯頁面中找不到屬性「{{ref}}」",
+        "invalidFormula": "關聯頁面中屬性「{{name}}」的公式無效。{{reason}}",
+        "circular": "關聯頁面的屬性「{{name}}」會參照自身",
+        "depth": "關聯最多可追溯 {{depth}} 層",
+        "propertyError": "關聯頁面的屬性「{{name}}」發生錯誤。{{reason}}",
+        "quotedName": "prop() 需要一個以引號括住的屬性名稱",
+        "pageList": "prop() 只能讀取單一頁面。若要處理頁面清單，請使用 map(current.prop(\"{{name}}\")) 或 first()",
+        "pageType": "prop() 需要一個頁面，收到的類型為 {{actual}}"
+      }
     }
   },
   "document": {
@@ -1114,6 +1232,9 @@
       },
       "document": {
         "selectADocumentToLinkTo": "選擇要連結的文件"
+      },
+      "name": {
+        "dashboard": "儀表板"
       }
     },
     "selectionMenu": {
@@ -1241,7 +1362,14 @@
         "newDatabase": "新建資料庫",
         "linkToDatabase": "連結至資料庫"
       },
-      "date": "日期"
+      "date": "日期",
+      "simpleTable": {
+        "moreActions": {
+          "mergeCells": "合併儲存格",
+          "unmergeCells": "取消合併儲存格",
+          "unmergeBeforeDelete": "刪除前，請先取消合併儲存格，並將要保留的文字移至其他位置。"
+        }
+      }
     },
     "outlineBlock": {
       "placeholder": "目錄"
@@ -1460,7 +1588,9 @@
       "name": "日曆設定"
     },
     "referencedCalendarPrefix": "檢視",
-    "quickJumpYear": "跳到"
+    "quickJumpYear": "跳到",
+    "deleteEventPrompt_one": "確定要刪除此活動嗎？",
+    "deleteEventPrompt_other": "確定要刪除所選活動嗎？"
   },
   "errorDialog": {
     "title": "@:appName 錯誤",
@@ -1471,7 +1601,8 @@
     "label": "搜尋",
     "placeholder": {
       "actions": "搜尋操作..."
-    }
+    },
+    "clear": "清除搜尋"
   },
   "message": {
     "copy": {
@@ -1495,7 +1626,17 @@
     "purple": "紫色",
     "pink": "粉紅色",
     "brown": "棕色",
-    "gray": "灰色"
+    "gray": "灰色",
+    "papaya": "木瓜色",
+    "mango": "芒果色",
+    "olive": "橄欖色",
+    "grass": "草綠色",
+    "jade": "翡翠色",
+    "azure": "天藍色",
+    "mauve": "淡紫色",
+    "lilac": "丁香紫",
+    "camellia": "山茶紅",
+    "iron": "鐵灰色"
   },
   "emoji": {
     "emojiTab": "表情符號",
@@ -1571,6 +1712,9 @@
     "yesterday": "昨天",
     "today": "今天",
     "tomorrow": "明天",
+    "thisWeek": "本週",
+    "lastWeek": "上週",
+    "nextWeek": "下週",
     "oneWeek": "1 週"
   },
   "notificationHub": {
@@ -1617,7 +1761,8 @@
   },
   "error": {
     "weAreSorry": "我們很抱歉",
-    "loadingViewError": "我們在載入此檢視時遇到問題。請檢查您的網路連線，重新整理應用程式，並且如果問題持續，請隨時聯絡我們的團隊。"
+    "loadingViewError": "我們在載入此檢視時遇到問題。請檢查您的網路連線，重新整理應用程式，並且如果問題持續，請隨時聯絡我們的團隊。",
+    "generalError": "發生錯誤，請稍後再試。"
   },
   "editor": {
     "bold": "粗體",
@@ -1837,7 +1982,8 @@
     "recentHistory": "最近歷史",
     "loadingTooltip": "我們正在尋找結果...",
     "betaLabel": "BETA",
-    "betaTooltip": "目前我們只支援搜尋頁面"
+    "betaTooltip": "目前我們只支援搜尋頁面",
+    "navigateHint": "切換選項"
   },
   "chart": {
     "a11y": {
@@ -2313,7 +2459,8 @@
   },
   "form": {
     "menuName": "表單",
-    "builderName": "表單編輯器"
+    "builderName": "表單編輯器",
+    "removeCondition": "{{action}}條件 {{number}}"
   },
   "list": {
     "menuName": "清單"
@@ -2428,7 +2575,8 @@
   "userError": {
     "CONTENT_UNAVAILABLE": "無法找到該內容。",
     "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。",
-    "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。"
+    "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。",
+    "PERMISSION_REQUIRED": "你沒有權限執行此操作。"
   },
   "presentation": {
     "present": "簡報",
@@ -2701,7 +2849,11 @@
       "reuse": "主題相似時沿用範本的投影片順序",
       "sequence": "偵測到的投影片順序",
       "notes": "匯入說明",
-      "use": "使用此範本"
+      "use": "使用此範本",
+      "fontFallback": "範本未嵌入字型檔。如果某個字型無法使用，請檢查替代字型。",
+      "reviewContent": "匯入的文字僅供參考。儲存前，請檢查偵測到的設計設定、圖像和文字預留位置。",
+      "previewUnavailable": "無法繪製範本頁面。新內容會填入範例投影片。",
+      "previewBusy": "伺服器忙碌中，無法繪製範本頁面。重新匯入檔案前，新內容會填入範例投影片。"
     }
   },
   "inlineComment": {
@@ -2734,5 +2886,10 @@
     "writeComment": "撰寫留言…",
     "loading": "正在載入留言…",
     "anonymous": "匿名"
-  }
+  },
+  "databaseViewCreation": {
+    "dashboardOnlineRequired": "請連上網路後再為儀表板小工具建立檢視。"
+  },
+  "searchLabel": "搜尋",
+  "untitled": "無標題"
 }

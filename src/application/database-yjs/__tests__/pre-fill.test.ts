@@ -18,6 +18,7 @@ import {
   CheckboxFilterCondition,
   DateFilterCondition,
   NumberFilterCondition,
+  PersonFilterCondition,
   SelectOptionFilterCondition,
   TextFilterCondition,
 } from '@/application/database-yjs/fields';
@@ -42,12 +43,30 @@ describe('pre-fill cell tests', () => {
     expect(numberFilterFillData('10', NumberFilterCondition.Equal)).toBe('10');
   });
 
+  it.each([
+    [NumberFilterCondition.GreaterThan, '0.57', '1.57'],
+    [NumberFilterCondition.GreaterThan, '5 ', '6'],
+    [NumberFilterCondition.LessThan, '0.07', '-0.93'],
+  ])('pre-fills number field based on condition %i with %j', (condition, content, expected) => {
+    expect(numberFilterFillData(content, condition)).toBe(expected);
+  });
+
   it('pre-fills checkbox based on IsChecked filter', () => {
     expect(checkboxFilterFillData(CheckboxFilterCondition.IsChecked)).toBe('Yes');
   });
 
   it('pre-fills select option based on OptionIs filter', () => {
     expect(selectOptionFilterFillData('opt-a', SelectOptionFilterCondition.OptionIs)).toBe('opt-a');
+  });
+
+  it.each([
+    [true, '["alice"]'],
+    [false, '["alice","bob"]'],
+  ])('pre-fills one person where the property takes one (%s)', (one, expected) => {
+    const filter = createFilter(PersonFilterCondition.PersonContains, '["alice","bob"]');
+    const field = createField('people', FieldType.Person, { is_single_select: one });
+
+    expect(filterFillData(filter, field)).toBe(expected);
   });
 
   it('pre-fills date based on DateStartsOn filter', () => {
@@ -74,7 +93,7 @@ describe('pre-fill cell tests', () => {
     const numberField = createField('number-field', FieldType.Number);
 
     expect(filterFillData(textFilter, textField)).toBe('Alpha');
-    expect(filterFillData(numberFilter, numberField)).toBe(6);
+    expect(filterFillData(numberFilter, numberField)).toBe('6');
   });
 
   it('handles no active filter', () => {

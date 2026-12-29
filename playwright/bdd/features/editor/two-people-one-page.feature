@@ -8,7 +8,9 @@ Feature: Two people write in the same page
 
   Scenario: Undo of a new line keeps what the other person typed on it
     When Ada types "# Plan sample"
-    And Ada presses Enter before " sample"
+    Then both read
+      | Plan sample |
+    When Ada presses Enter before " sample"
     Then both read
       | Plan   |
       | sample |

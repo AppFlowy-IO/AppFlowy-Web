@@ -715,13 +715,14 @@ function isCandidateView(view: View): boolean {
 
 /**
  * The database view Search answers for a database layout: the view itself, or a container's first
- * child that is a database view (`database_mention_target_from_view`).
+ * child that is a database view (`database_mention_target_from_view`). The view of a dashboard
+ * widget goes away with its widget, so it never stands for the database.
  */
-function answeredDatabaseViewId(view: View, databaseId: string | undefined): string | undefined {
+export function answeredDatabaseViewId(view: View, databaseId: string | undefined): string | undefined {
   if (!isDatabaseContainer(view)) return view.view_id;
 
   return view.children?.find((child) => {
-    if (!isDatabaseLayout(child.layout) || isDatabaseContainer(child)) return false;
+    if (!isDatabaseLayout(child.layout) || isDatabaseContainer(child) || isDashboardOwnedView(child)) return false;
 
     const childDatabaseId = getDatabaseIdFromExtra(child);
 

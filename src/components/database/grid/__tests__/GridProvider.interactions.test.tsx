@@ -193,6 +193,45 @@ describe('GridProvider interaction isolation', () => {
     expect(screen.getByTestId('activeB').textContent).toBe('false');
   });
 
+  it('listens for focus changes only while a grid has an open cell', () => {
+    const add = jest.spyOn(document, 'addEventListener');
+    const remove = jest.spyOn(document, 'removeEventListener');
+
+    function Cell() {
+      const { setActiveCell } = useGridInteractionActions();
+
+      return (
+        <>
+          <button onClick={() => setActiveCell({ rowId: 'a', rowKey: 'a', fieldId: 'name' })}>Open</button>
+          <button onClick={() => setActiveCell(undefined)}>Close</button>
+        </>
+      );
+    }
+
+    const { unmount } = render(
+      <DatabaseContext.Provider value={createContextValue()}>
+        <GridProvider grouping={grouping}>
+          <Cell />
+        </GridProvider>
+        <GridProvider grouping={grouping}>
+          <div />
+        </GridProvider>
+      </DatabaseContext.Provider>
+    );
+
+    const listeners = () => add.mock.calls.filter(([name]) => name === 'focusin');
+
+    expect(listeners()).toHaveLength(0);
+    fireEvent.click(screen.getByText('Open'));
+    expect(listeners()).toHaveLength(1);
+    fireEvent.click(screen.getByText('Close'));
+    expect(remove).toHaveBeenCalledWith('focusin', listeners()[0][1]);
+    fireEvent.click(screen.getByText('Open'));
+    expect(listeners()).toHaveLength(2);
+    unmount();
+    expect(remove.mock.calls.filter(([name]) => name === 'focusin')).toHaveLength(2);
+  });
+
   it('forgets an open cell that is off the screen once something else gets the focus', () => {
     const contextValue = createContextValue();
 

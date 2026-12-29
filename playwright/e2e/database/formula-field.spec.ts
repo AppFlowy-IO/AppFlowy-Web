@@ -89,7 +89,7 @@ test.describe('Formula field', () => {
     await page.keyboard.press('Escape');
     await expect
       .poll(async () => (await getAllCellContents(page, formulaFieldId)).slice(0, 2), { timeout: 15000 })
-      .toEqual(['$30', '$40']);
+      .toEqual(['$30.00', '$40.00']);
 
     // Clicking a formula cell opens the editor for that row (Notion parity) as a
     // popover below the cell, pre-filled with the saved expression and previewing that row.
@@ -101,7 +101,7 @@ test.describe('Formula field', () => {
     await expectFormulaEditorBelowCell(page, cell);
     await expect(cell).toHaveAttribute('data-active-cell', 'true');
     await expect(page.getByTestId('formula-editor-input')).toHaveAttribute('data-value', 'prop("Numbers") * 2');
-    await expect(page.getByTestId('formula-preview-value')).toHaveText('$40');
+    await expect(page.getByTestId('formula-preview-value')).toHaveText('$40.00');
     await page.getByTestId('formula-editor-cancel').click();
     await expect(dialog).toBeHidden({ timeout: 10000 });
     await expect(cell).not.toHaveAttribute('data-active-cell', 'true');

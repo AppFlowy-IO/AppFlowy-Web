@@ -23,7 +23,13 @@
 
 import { APP_EVENTS } from '@/application/constants';
 import type { LoadViewMeta, MentionablePerson, View } from '@/application/types';
-import { getDatabaseIdFromExtra, isDatabaseContainer, isDatabaseLayout, isEmbeddedView } from '@/application/view-utils';
+import {
+  getDatabaseIdFromExtra,
+  isDashboardOwnedView,
+  isDatabaseContainer,
+  isDatabaseLayout,
+  isEmbeddedView,
+} from '@/application/view-utils';
 import { createViewMetaBatcher } from '@/components/database/dashboard/hooks/viewMetaBatch';
 import {
   referenceError,
@@ -526,7 +532,7 @@ export function createChatMentionStore({
         const ancestors: View[] = [];
 
         for (let parent: OutlinePage | undefined = page.parent; parent; parent = parent.parent) {
-          if (!parent.view.extra?.is_hidden_space) ancestors.push(parent.view);
+          if (!parent.view.extra?.is_hidden_space && !isDashboardOwnedView(parent.view)) ancestors.push(parent.view);
         }
 
         page.ancestors = ancestors.reverse();

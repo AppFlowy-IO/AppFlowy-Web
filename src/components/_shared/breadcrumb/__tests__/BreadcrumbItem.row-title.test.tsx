@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import * as Y from 'yjs';
 
@@ -12,9 +12,12 @@ import { SyncInternalContext, SyncInternalContextType } from '@/components/app/c
 import { BreadcrumbBlock } from '@/components/editor/components/blocks/breadcrumb/BreadcrumbBlock';
 import { EditorContext, EditorContextState } from '@/components/editor/EditorContext';
 
+import { Breadcrumb } from '../Breadcrumb';
 import BreadcrumbItem from '../BreadcrumbItem';
 
-jest.mock('@/application/publish/context', () => ({ usePublishContext: () => null }));
+const mockPublishContext = jest.fn();
+
+jest.mock('@/application/publish/context', () => ({ usePublishContext: () => mockPublishContext() }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: () => 'Untitled' }),
 }));
@@ -53,7 +56,10 @@ function fixture(name = 'Stale view title') {
     parent_view_id: 'row-document',
     name,
     layout: ViewLayout.Document,
-    extra: { row_document: { source: { database_id: 'database', database_view_id: 'database-view', row_id: 'row' } } },
+    extra: {
+      is_space: false,
+      row_document: { source: { database_id: 'database', database_view_id: 'database-view', row_id: 'row' } },
+    },
     icon: null,
     children: [],
     is_published: false,
@@ -92,6 +98,134 @@ function fixture(name = 'Stale view title') {
 
   return { block, tree, cell, crumb, databaseDoc, rowDoc, loadView, registerSyncContext, scheduleDeferredCleanup };
 }
+
+describe('breadcrumb navigation with a selected database tab', () => {
+  afterEach(() => mockPublishContext.mockReset());
+
+  const page = (view_id: string, name: string, layout = ViewLayout.Document, extra: View['extra'] = null): View => ({
+    view_id,
+    name,
+    layout,
+    is_published: true,
+    is_private: false,
+    children: [],
+    icon: null,
+    extra,
+  });
+
+  it.each([
+    [UIVariant.Publish, 'parent', 'parent'],
+    [UIVariant.Publish, 'database', 'board'],
+    [UIVariant.App, 'parent', 'parent'],
+    [UIVariant.App, 'database', 'board'],
+  ] as const)('opens the right target for the %s breadcrumb %s', (variant, viewId, target) => {
+    const toView = jest.fn();
+    const crumb = page(viewId, 'Destination', viewId === 'database' ? ViewLayout.Grid : ViewLayout.Document);
+    const inApp = variant === UIVariant.App;
+
+    if (!inApp) mockPublishContext.mockReturnValue({ viewMeta: { view_id: 'database' } });
+
+    render(
+      <MemoryRouter initialEntries={['/public/database?v=board&r=row']}>
+        <AppNavigationContext.Provider value={inApp ? { viewId: 'database' } : null}>
+          <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
+        </AppNavigationContext.Provider>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByText('Destination'));
+    expect(toView).toHaveBeenCalledWith(target);
+  });
+
+  describe('from the widget of a dashboard', () => {
+    const space = page('space', 'General', ViewLayout.Document, { is_space: true });
+    const database = page('container', 'Projects', ViewLayout.Grid, { is_space: false, is_database_container: true });
+    const widget = page('widget', 'Widget view', ViewLayout.Grid, { is_space: false, dashboard_owner: 'dashboard' });
+    const show = (crumbs: View[], variant = UIVariant.App) => {
+      const toView = jest.fn();
+
+      render(<Breadcrumb crumbs={crumbs} toView={toView} variant={variant} />, { wrapper: MemoryRouter });
+      return { toView, path: within(screen.getByTestId('breadcrumb-navigation')) };
+    };
+
+    it.each([UIVariant.App, UIVariant.Publish])('leaves out its hidden view, and opens the database (%s)', (variant) => {
+      const { toView, path } = show([space, database, widget], variant);
+
+      expect(screen.queryByText('Widget view')).toBeNull();
+      fireEvent.click(path.getByText('Projects'));
+      expect(toView.mock.calls).toEqual([['container']]);
+    });
+
+    it('leaves the hidden view out of the path of a row, also in the list of all pages', () => {
+      const { toView, path } = show([space, page('parent', 'Planning'), database, widget, page('row', 'Roadmap')]);
+
+      expect(path.getByText('Projects')).toBeTruthy();
+      fireEvent.click(path.getByRole('button'));
+      const list = within(screen.getByRole('dialog'));
+
+      expect(list.queryByText('Widget view')).toBeNull();
+      fireEvent.click(list.getByText('Roadmap'));
+      expect(toView).not.toHaveBeenCalled();
+      fireEvent.click(list.getByText('Projects'));
+      expect(toView.mock.calls).toEqual([['container']]);
+    });
+
+    it('opens the database from the list of all pages while the hidden view is the open page', () => {
+      const { toView, path } = show([space, page('parent', 'Planning'), page('child', 'Quarter'), database, widget]);
+
+      fireEvent.click(path.getByRole('button'));
+      fireEvent.click(within(screen.getByRole('dialog')).getByText('Projects'));
+      expect(toView.mock.calls).toEqual([['container']]);
+    });
+  });
+
+  describe.each([
+    ['a database tab', '?v=board', 'Board'],
+    ['a row page', '?v=board&r=row', 'Roadmap'],
+    ['a row peek', '?v=board&r-modal=row', 'Board'],
+  ])('in the app with %s open', (_page, search, current) => {
+    const openAllCrumbs = () => {
+      const toView = jest.fn();
+      const crumbs = [
+        page('space', 'General', ViewLayout.Document, { is_space: true }),
+        page('parent', 'Planning'),
+        page('container', 'Projects', ViewLayout.Grid, { is_space: false, is_database_container: true }),
+        page('board', 'Board', ViewLayout.Board),
+        ...(current === 'Roadmap' ? [page('row', 'Roadmap')] : []),
+      ];
+
+      render(
+        <MemoryRouter initialEntries={[`/app/workspace/grid${search}`]}>
+          <AppNavigationContext.Provider value={{ viewId: 'grid' }}>
+            <Breadcrumb crumbs={crumbs} toView={toView} variant={UIVariant.App} />
+          </AppNavigationContext.Provider>
+        </MemoryRouter>
+      );
+      fireEvent.click(within(screen.getByTestId('breadcrumb-navigation')).getByRole('button'));
+      return { toView, list: within(screen.getByRole('dialog')) };
+    };
+
+    it.each([
+      ['Planning', 'parent'],
+      ['Projects', 'container'],
+      ...(current === 'Roadmap' ? [['Board', 'board']] : []),
+    ])('opens the parent page %s', async (name, target) => {
+      const { toView, list } = openAllCrumbs();
+
+      fireEvent.click(list.getByText(name));
+      expect(toView.mock.calls).toEqual([[target]]);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('stays on the open page when its own breadcrumb is chosen from the list', async () => {
+      const { toView, list } = openAllCrumbs();
+
+      fireEvent.click(list.getByText(current));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(toView).not.toHaveBeenCalled();
+    });
+  });
+});
 
 describe('row ancestor breadcrumb', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -288,6 +422,27 @@ describe('document breadcrumb block', () => {
     });
     expect(screen.getByText('Renamed row').closest('button')).toBeNull();
     expect(screen.getByRole('button', { name: 'Grid' }).getAttribute('aria-current')).toBe('page');
+    unmount();
+    f.databaseDoc.destroy();
+    f.rowDoc.destroy();
+  });
+
+  it('leaves out the hidden view of the dashboard widget that the row was opened from', async () => {
+    const f = fixture();
+    const page = { ...f.crumb, extra: null, layout: ViewLayout.Grid };
+    const database = { ...page, view_id: 'container', name: 'Projects' };
+    const widget = {
+      ...page,
+      view_id: 'database-view',
+      name: 'Widget view',
+      extra: { is_space: false, dashboard_owner: 'dashboard' },
+    };
+    const navigateToView = jest.fn().mockResolvedValue(undefined);
+    const { unmount } = render(f.block([database, widget, f.crumb], f.crumb, [], { navigateToView }));
+
+    await waitFor(() => expect(screen.getByRole('navigation').textContent).toBe('ProjectsActual row title'));
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+    expect(navigateToView).toHaveBeenCalledWith('container');
     unmount();
     f.databaseDoc.destroy();
     f.rowDoc.destroy();

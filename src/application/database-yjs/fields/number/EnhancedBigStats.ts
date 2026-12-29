@@ -1,6 +1,6 @@
 import Big from 'big.js';
 
-import { formatDecimal } from './format';
+import { formatCalculated, formatDecimal } from './format';
 import { NumberFormat } from './number.type';
 import { parseNumberInput } from './parse';
 
@@ -27,7 +27,7 @@ export class EnhancedBigStats {
    * @returns Expanded decimal string without scientific notation, or null if parsing fails
    */
   static parse (input: string | number, format?: NumberFormat): string | null {
-    const decimal = parseNumberInput(input);
+    const decimal = parseNumberInput(input, format);
 
     if (decimal === null || format === undefined || format === NumberFormat.Num) return decimal;
 
@@ -55,25 +55,10 @@ export class EnhancedBigStats {
       const decimal = new Big(value);
 
       if (Math.abs(decimal.e) > 1000) return '0';
-      return formatDecimal(decimal.round(2).toFixed(), format ?? NumberFormat.Num);
+      return formatCalculated(decimal, format ?? NumberFormat.Num);
     } catch {
       return '0';
     }
-  }
-
-  /**
-   * Compare two number strings
-   * @param a - First number string
-   * @param b - Second number string
-   * @returns Comparison result: -1 if a < b, 1 if a > b, 0 if equal
-   */
-  static compare (a: string, b: string): number {
-    const numA = new Big(a);
-    const numB = new Big(b);
-
-    if (numA.lt(numB)) return -1;
-    if (numA.gt(numB)) return 1;
-    return 0;
   }
 
   /**

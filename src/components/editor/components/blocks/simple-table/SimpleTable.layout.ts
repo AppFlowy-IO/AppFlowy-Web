@@ -7,6 +7,31 @@ import { BlockType } from '@/application/types';
 
 import { MIN_WIDTH } from './const';
 
+type Edges = [start: number, end: number];
+
+export function rowEdges(table: HTMLTableElement): Edges[] {
+  return Array.from(table.rows, (row) => {
+    const { top, bottom } = row.getBoundingClientRect();
+
+    return [top, bottom];
+  });
+}
+
+/** A merged cell covers several columns, and Safari does not measure a <col>. So divide the table by the column widths. */
+export function columnEdges(table: HTMLTableElement): Edges[] {
+  const { left, width } = table.getBoundingClientRect();
+  const widths = Array.from(table.querySelectorAll('col'), (col) => parseFloat(col.style.width));
+  const scale = width / widths.reduce((sum, value) => sum + value, 0);
+  let end = left;
+
+  return widths.map((value) => {
+    const start = end;
+
+    end += value * scale;
+    return [start, end];
+  });
+}
+
 export function resizeSimpleTable(editor: YjsEditor, blockId: string, mode: 'page' | 'even') {
   if (editor.readOnly) return;
   const entry = findSlateEntryByBlockId(editor, blockId);

@@ -237,7 +237,7 @@ describe.each(pairs)('$id condition truth table', ({ left, right }) => {
       FT: 'F|T|T|right|right',
       FF: 'F|F|T|neither|neither',
     };
-    const key = `${a === 'positive' ? 'T' : 'F'}${b === 'positive' ? 'T' : 'F'}`;
+    const key = `${a === 'positive' ? 'T' : 'F'}${b === 'positive' ? 'T' : 'F'}` as const;
 
     expect(
       run('probe', [

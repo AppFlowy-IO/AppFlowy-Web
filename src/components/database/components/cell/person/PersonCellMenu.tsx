@@ -4,8 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { useCellSelector, useDatabaseViewId, useFieldSelector, usePrimaryFieldId } from '@/application/database-yjs';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
+import { parsePersonTypeOptions } from '@/application/database-yjs/fields/person/parse';
+import { PersonTypeOption } from '@/application/database-yjs/fields/person/person.type';
+import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { WorkspaceService } from '@/application/services/domains';
-import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as NotificationIcon } from '@/assets/icons/mention_send_notification.svg';
 import { ReactComponent as CheckIcon } from '@/assets/icons/tick.svg';
 import { useCurrentWorkspaceId } from '@/components/app/app.hooks';
@@ -31,11 +34,12 @@ interface PersonCellMenuProps {
 }
 
 function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }: PersonCellMenuProps) {
-  const { field } = useFieldSelector(fieldId);
+  const { field, clock } = useFieldSelector(fieldId);
   const property = useTemplateProperty(rowId, fieldId, FieldType.Person);
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const workspaceId = useCurrentWorkspaceId();
   const viewId = useDatabaseViewId();
+  const lastingViewId = useLastingViewId();
   const primaryFieldId = usePrimaryFieldId();
   const cellSelectorResult = useCellSelector({ rowId, fieldId: primaryFieldId || '' });
   const { t } = useTranslation();
@@ -43,23 +47,20 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
   // Use cached mentionable users
   const { users: mentionableUsers, loading } = useMentionableUsersWithAutoFetch(open);
 
-  const [notifyAssignee, setNotifyAssignee] = useState(true);
-
   // Get the row title from primary field for notifications
   const rowTitle = (cellSelectorResult?.data as string) || '';
 
-  // Get is_single_select and disable_notification from type option
-  const { isSingleSelect, disableNotification } = useMemo(() => {
-    if (!field) return { isSingleSelect: false, disableNotification: false };
-    const typeOption = field.get(YjsDatabaseKey.type_option)?.get(String(field.get(YjsDatabaseKey.type)));
+  // The desktop app saves these settings as JSON text. The entries that Web wrote are outdated then.
+  const { is_single_select: isSingleSelect = false, disable_notification: disableNotification = false } = useMemo(
+    (): Partial<PersonTypeOption> =>
+      field ? { ...getTypeOptions(field)?.toJSON(), ...parsePersonTypeOptions(field) } : {},
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [field, clock]
+  );
 
-    return {
-      isSingleSelect: typeOption?.get(YjsDatabaseKey.is_single_select) ?? false,
-      disableNotification: typeOption?.get(YjsDatabaseKey.disable_notification) ?? false,
-    };
-  }, [field]);
+  const [notifyAssignee, setNotifyAssignee] = useState(!disableNotification);
 
-  // Initialize notify state from type option
+  // The setting can change while the menu is open.
   useEffect(() => {
     setNotifyAssignee(!disableNotification);
   }, [disableNotification]);
@@ -81,7 +82,7 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
         // Send notification if notifyAssignee is true
         if (!property && notifyAssignee && workspaceId && viewId) {
           try {
-            await WorkspaceService.updatePageMention(workspaceId, viewId, {
+            await WorkspaceService.updatePageMention(workspaceId, lastingViewId(viewId), {
               person_id: personId,
               row_id: rowId,
               require_notification: true,
@@ -94,7 +95,18 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
         }
       }
     },
-    [isSingleSelect, onUpdateCell, selectedUserIds, notifyAssignee, workspaceId, viewId, rowId, rowTitle, property]
+    [
+      isSingleSelect,
+      lastingViewId,
+      onUpdateCell,
+      selectedUserIds,
+      notifyAssignee,
+      workspaceId,
+      viewId,
+      rowId,
+      rowTitle,
+      property,
+    ]
   );
 
   const isEmpty = !mentionableUsers || mentionableUsers.length === 0;

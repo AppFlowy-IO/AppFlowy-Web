@@ -9,6 +9,7 @@ import { APIResponse, executeAPIRequest, getAxios } from './core';
 const paths: Record<AtomicCreationKind, string> = {
   document: 'document/default',
   database: 'database/default',
+  'database-page': 'database',
   'database-view': 'database-view/default',
   'row-document': 'row-document',
 };

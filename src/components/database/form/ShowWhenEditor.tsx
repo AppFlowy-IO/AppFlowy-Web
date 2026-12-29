@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { MAX_FORM_CONDITIONS } from '@/application/database-yjs/form-conditions';
 import type { ShowWhen, ShowWhenCondition } from '@/application/types/form';
@@ -49,6 +50,7 @@ export function ShowWhenEditor({
   choices: BranchChoice[];
   onChange: (rule?: ShowWhen) => void;
 }) {
+  const { t } = useTranslation();
   const earlier = choices.filter((item) => item.index < index);
   const conditions = rule?.conditions ?? [];
   const available = earlier.filter((item) => !conditions.some((c) => choiceIndex([item], c) === 0));
@@ -63,6 +65,8 @@ export function ShowWhenEditor({
   if (panel.invalid !== invalid) setPanel({ invalid, open: invalid });
 
   if (!earlier.length && !rule) return null;
+  const removeLabel = panel.open && conditions.length > 0 ? t('button.remove') : '';
+
   function replace(next: ShowWhenCondition[]) {
     onChange(next.length ? { mode: rule?.mode ?? 'all', conditions: next } : undefined);
   }
@@ -128,10 +132,17 @@ export function ShowWhenEditor({
                   type='button'
                   variant='ghost'
                   size='sm'
-                  aria-label={'Remove condition ' + (i + 1)}
+                  aria-label={t('form.removeCondition', {
+                    action: removeLabel,
+                    number: i + 1,
+                    // Keep the visible action in the accessible name even without a local template.
+                    fallbackLng: [],
+                    defaultValue: '{{action}} {{number}}',
+                    interpolation: { escapeValue: false },
+                  })}
                   onClick={() => replace(conditions.filter((_, n) => n !== i))}
                 >
-                  Remove
+                  {removeLabel}
                 </Button>
               </div>
             );

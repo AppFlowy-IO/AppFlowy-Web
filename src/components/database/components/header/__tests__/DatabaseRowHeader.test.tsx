@@ -23,16 +23,20 @@ jest.mock('@/components/view-meta/ViewCoverActions', () => () => null);
 jest.mock('@/components/_shared/image-render/ImageRender', () => () => null);
 jest.mock('../Title', () => () => null);
 
-function renderHeader({ fullPage = true, withPrimaryField = true } = {}) {
+function renderHeader({ fullPage = true, withPrimaryField = true, activeViewId = 'view' } = {}) {
   const databaseDoc = new Y.Doc() as YDoc;
   const rowDoc = new Y.Doc() as YDoc;
   const database = new Y.Map();
   const fields = new Y.Map();
+  const views = new Y.Map([
+    ['view', new Y.Map()],
+    ['widget-view', new Y.Map([[YjsDatabaseKey.dashboard_owner, 'dashboard']])],
+  ]);
   const onRendered = jest.fn();
   const context: DatabaseContextState = {
     databaseDoc,
     rowMap: { [rowId]: rowDoc },
-    activeViewId: 'view',
+    activeViewId,
     databasePageId: 'page',
     workspaceId: 'workspace',
     readOnly: false,
@@ -43,6 +47,7 @@ function renderHeader({ fullPage = true, withPrimaryField = true } = {}) {
   databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
   database.set(YjsDatabaseKey.id, 'database');
   database.set(YjsDatabaseKey.fields, fields);
+  database.set(YjsDatabaseKey.views, views);
 
   const addPrimaryField = () => fields.set('title', new Y.Map([[YjsDatabaseKey.is_primary, true]]));
   const addRowMeta = (empty: boolean) => {
@@ -87,6 +92,13 @@ it('enables full-page actions when the primary field syncs after the row metadat
   });
   expect(onRendered).toHaveBeenCalledTimes(1);
   expect(getActiveRowPage()).toMatchObject({ rowId, title: 'Pipeline' });
+});
+
+it.each(['view', 'widget-view'])('names a view that stays for the actions of a page opened in %s', (activeViewId) => {
+  const { addRowMeta } = renderHeader({ activeViewId });
+
+  act(() => addRowMeta(true));
+  expect(getActiveRowPage()?.source).toEqual({ database_id: 'database', database_view_id: 'view', row_id: rowId });
 });
 
 it('leaves the page actions alone when previewing a row', () => {

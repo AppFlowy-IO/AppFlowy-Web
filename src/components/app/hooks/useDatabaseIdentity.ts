@@ -182,20 +182,20 @@ export function useDatabaseIdentity({ currentWorkspaceId, loadDatabaseRelations 
   );
 
   const getViewIdFromDatabaseId = useCallback(
-    async (databaseId: string) => {
+    async (databaseId: string, goneViewId?: string) => {
       if (!currentWorkspaceId) {
         return null;
       }
 
       const mappedViewId = getTemplateDatabaseMappings(currentWorkspaceId)[databaseId]?.[0];
 
-      if (mappedViewId) {
+      if (mappedViewId && mappedViewId !== goneViewId) {
         Log.debug('[useDatabaseIdentity] found viewId from template mappings', { databaseId, viewId: mappedViewId });
         return mappedViewId;
       }
 
       try {
-        const catalogViewId = await getViewIdFromWorkspaceCatalog(currentWorkspaceId, databaseId);
+        const catalogViewId = await getViewIdFromWorkspaceCatalog(currentWorkspaceId, databaseId, goneViewId);
 
         if (catalogViewId) {
           return catalogViewId;

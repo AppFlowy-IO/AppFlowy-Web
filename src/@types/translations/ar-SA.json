@@ -1150,7 +1150,34 @@
       "onOrAfter": "يكون في او بعد",
       "between": "يتراوح ما بين",
       "empty": "فارغ",
-      "notEmpty": "ليس فارغا"
+      "notEmpty": "ليس فارغا",
+      "startDate": "تاريخ البدء",
+      "endDate": "تاريخ النهاية",
+      "choicechipPrefix": {
+        "before": "قبل",
+        "after": "بعد",
+        "between": "بين",
+        "onOrBefore": "في أو قبل",
+        "onOrAfter": "في أو بعد",
+        "isEmpty": "هو فارغ",
+        "isNotEmpty": "ليس فارغا"
+      }
+    },
+    "numberFilter": {
+      "equal": "يساوي",
+      "notEqual": "لا يساوي",
+      "lessThan": "أقل من",
+      "greaterThan": "أكبر من",
+      "lessThanOrEqualTo": "أقل من أو يساوي",
+      "greaterThanOrEqualTo": "أكبر من أو يساوي",
+      "isEmpty": "هو فارغ",
+      "isNotEmpty": "ليس فارغا"
+    },
+    "personFilter": {
+      "contains": "يتضمن",
+      "doesNotContain": "لا يحتوي",
+      "isEmpty": "فارغ",
+      "isNotEmpty": "ليس فارغا"
     },
     "field": {
       "hide": "يخفي",
@@ -1295,6 +1322,32 @@
       "sidePeek": "معاينة جانبية",
       "centerPeek": "معاينة في المنتصف",
       "fullPage": "صفحة كاملة"
+    },
+    "relation": {
+      "emptySearchResult": "لم يتم العثور على أي سجلات"
+    },
+    "filter": {
+      "selectProperty": "اختر خاصية"
+    },
+    "conditionalColor": {
+      "name": "تلوين شرطي",
+      "empty": "لوّن الصفوف التي تستوفي شرطًا معينًا، مثل المهام المتأخرة.",
+      "order": "إذا انطبقت عدة قواعد على صف واحد، فالأولوية للقاعدة الأعلى في القائمة.",
+      "rule": "قاعدة تلوين",
+      "chooseAValue": "اختر قيمة",
+      "matchOption": "استخدام لون الخيار",
+      "matchFirstOption": "استخدام لون الخيار الأول",
+      "applyTo": "تطبيق على",
+      "entireRow": "الصف بأكمله",
+      "thisProperty": "هذه الخاصية",
+      "deletedProperty": "خاصية محذوفة",
+      "propertyDeleted": "تم حذف الخاصية. اختر خاصية أخرى.",
+      "propertyChanged": "تغيّرت الخاصية. اختر شرطًا من جديد.",
+      "chooseAnotherProperty": "تغيّرت الخاصية. اختر خاصية أخرى.",
+      "needsNewerVersion": "حدّث AppFlowy لاستخدام هذه القاعدة.",
+      "onlyInTables": "تلوّن هذه القاعدة خاصية واحدة فقط، لذا لا يظهر اللون إلا في الجداول.",
+      "dragToReorder": "اسحب لإعادة الترتيب، أو اضغط على {{key}} مع أحد مفاتيح الأسهم",
+      "movedTo": "تم النقل إلى الموضع {{position}} من {{count}}"
     }
   },
   "document": {
@@ -2324,6 +2377,9 @@
       "viewCount_many": "{{count}} عرضًا",
       "viewCount_other": "{{count}} عرض"
     }
+  },
+  "presentationErrors": {
+    "general": "حدث خطأ ما. يرجى تحديث الصفحة والمحاولة مرة أخرى."
   },
   "databaseSearch": {
     "clearSearch": "مسح البحث",

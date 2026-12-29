@@ -650,11 +650,40 @@
     "dateFilter": {
       "is": "Jest"
     },
+    "personFilter": {
+      "contains": "Zawiera",
+      "doesNotContain": "Nie zawiera",
+      "isEmpty": "Jest pusty",
+      "isNotEmpty": "Nie jest pusty"
+    },
     "openPagesIn": {
       "title": "Otwieraj strony w",
       "sidePeek": "Podgląd z boku",
       "centerPeek": "Podgląd na środku",
       "fullPage": "Pełna strona"
+    },
+    "filter": {
+      "selectProperty": "Wybierz właściwość"
+    },
+    "conditionalColor": {
+      "name": "Kolorowanie warunkowe",
+      "empty": "Wyróżnij kolorem wiersze, które spełniają warunek, na przykład zaległe zadania.",
+      "order": "Jeśli do wiersza pasuje kilka reguł, decyduje pierwsza od góry.",
+      "rule": "Reguła kolorowania",
+      "chooseAValue": "Wybierz wartość",
+      "matchOption": "Użyj koloru opcji",
+      "matchFirstOption": "Użyj koloru pierwszej opcji",
+      "applyTo": "Zakres",
+      "entireRow": "Cały wiersz",
+      "thisProperty": "Ta właściwość",
+      "deletedProperty": "Usunięta właściwość",
+      "propertyDeleted": "Właściwość została usunięta. Wybierz inną.",
+      "propertyChanged": "Właściwość się zmieniła. Wybierz warunek ponownie.",
+      "chooseAnotherProperty": "Właściwość się zmieniła. Wybierz inną.",
+      "needsNewerVersion": "Zaktualizuj AppFlowy, aby korzystać z tej reguły.",
+      "onlyInTables": "Reguła działa tylko w tabelach, ponieważ koloruje pojedynczą właściwość.",
+      "dragToReorder": "Przeciągnij, aby zmienić kolejność, lub naciśnij {{key}} i klawisz strzałki",
+      "movedTo": "Przeniesiono na pozycję {{position}} z {{count}}"
     }
   },
   "document": {
@@ -1618,6 +1647,9 @@
       "viewCount_many": "{{count}} widoków",
       "viewCount_other": "{{count}} widoku"
     }
+  },
+  "presentationErrors": {
+    "general": "Coś poszło nie tak. Odśwież stronę i spróbuj ponownie."
   },
   "databaseSearch": {
     "clearSearch": "Wyczyść wyszukiwanie",

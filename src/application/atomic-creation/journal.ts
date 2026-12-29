@@ -110,7 +110,10 @@ export async function discardPageCreationsFromEarlierLoads(workspaceId: string):
     await db.atomic_creation
       .where('[serverUrl+userId+workspaceId]')
       .equals([serverUrl, userId, workspaceId])
-      .filter((record) => (record.kind === 'document' || record.kind === 'database') && isFromEarlierPageLoad(record))
+      .filter((record) =>
+        (record.kind === 'document' || record.kind === 'database' || record.kind === 'database-page') &&
+        isFromEarlierPageLoad(record)
+      )
       .delete();
   });
 }

@@ -1,25 +1,18 @@
-import { waitForDatabaseHydration } from '@/application/database-yjs/database.hydration';
-import { readRelationMembership } from '@/application/database-yjs/relation/cache';
-import { decodeCellToText } from '@/application/database-yjs/decode';
 import { evaluateFormulaCell } from '@/application/database-yjs/fields/formula/evaluate';
+import type { FormulaCellResult } from '@/application/database-yjs/fields/formula/formula.type';
 import { collectFormulaExternalReferences } from '@/application/database-yjs/fields/formula/references';
 import { readFormulaSchema } from '@/application/database-yjs/fields/formula/schema';
-import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
-import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
-import { getRowKey } from '@/application/database-yjs/row_meta';
-import {
-  YDatabase,
-  YDatabaseField,
-  YDatabaseRow,
-  YDoc,
-  YjsDatabaseKey as K,
-  YjsEditorKey as E,
-} from '@/application/types';
+import { resolveFormulaPages } from '@/application/database-yjs/formula/related-pages';
+import type { RelatedDatabase } from '@/application/database-yjs/related-databases';
+import { YDoc, YjsDatabaseKey as K } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 
 import type { RollupCellValue, RollupComputeContext } from './cache';
 
 export class ComputedDependencyError extends Error {}
+
+/** A related database that a formula needs cannot be reached at the moment. */
+export class ConnectionError extends Error {}
 
 /** One evaluation path crosses database boundaries without sharing an in-flight cache promise. */
 export interface ComputedSession {
@@ -32,11 +25,16 @@ export interface ComputedSession {
   usesPeople?: () => void;
 }
 
+export interface RunningSession extends ComputedSession {
+  /** A related database that is open, or why it is missing. */
+  relatedDatabase: (databaseId: string) => RelatedDatabase;
+}
+
 export function enterComputedCell(
   context: RollupComputeContext,
-  session: ComputedSession,
+  session: RunningSession,
   formula = false
-): ComputedSession {
+): RunningSession {
   if (session.signal?.aborted) throw new DOMException('Rollup observation cancelled', 'AbortError');
   const key = JSON.stringify([context.database.get(K.id) ?? context.baseDoc.guid, context.rowId, context.fieldId]);
 
@@ -53,20 +51,41 @@ export function enterComputedCell(
   return { ...session, path, rollupDepth: rollupDepth + (formula ? 0 : 1) };
 }
 
-/** Resolve external inputs first, then evaluate the formula with their raw typed values. */
+/**
+ * Resolve external inputs first, then evaluate the formula with their raw typed values. `lacksConnection`
+ * tells whether the expression reads something that cannot be reached at the moment, and counts as empty.
+ */
 export async function evaluateRollupFormula(
   context: RollupComputeContext,
-  session: ComputedSession,
-  computeRollup: (context: RollupComputeContext, session: ComputedSession) => Promise<RollupCellValue>
-) {
+  session: RunningSession,
+  computeRollup: (context: RollupComputeContext, session: RunningSession) => Promise<RollupCellValue>
+): Promise<FormulaCellResult & { lacksConnection: boolean }> {
   const current = enterComputedCell(context, session, true);
   const schema = readFormulaSchema(context.database.get(K.fields));
   const references = collectFormulaExternalReferences(context.rollupField, schema);
-  const titles = new Map<YDatabaseField, Map<string, string | null>>();
+  const { loadView, createRow, getViewIdFromDatabaseId } = context;
+  let usesPeople = references.people;
+  let lacksConnection = false;
 
   if (references.clock) current.usesClock?.();
-  if (references.people) current.usesPeople?.();
-  const [rollups, members] = await Promise.all([
+
+  const openDatabase = (databaseId: string): YDoc | null => {
+    const related = current.relatedDatabase(databaseId);
+
+    if (related.doc) return related.doc;
+    const isOutOfReach = related.reason === 'connection';
+
+    if (related.error) throw isOutOfReach ? new ConnectionError('A related database cannot be reached') : related.error;
+    lacksConnection ||= isOutOfReach;
+    return null;
+  };
+
+  const noteRead = (value: RollupCellValue | undefined) => {
+    lacksConnection ||= value?.unavailable === 'connection';
+    return value;
+  };
+
+  const [rollups, pages] = await Promise.all([
     Promise.all(
       references.rollups.map(
         async (entry) =>
@@ -83,78 +102,32 @@ export async function evaluateRollupFormula(
           ] as const
       )
     ),
-    references.people && (context.workspaceId || context.requireLoadedSources)
-      ? import('@/components/database/components/cell/person/useMentionableUsers').then(({ loadMentionableUsers }) =>
-          loadMentionableUsers(context.workspaceId)
-        )
-      : undefined,
-    Promise.all(
-      references.relations.map(async (entry) => {
-        const ids = getRelationRowIdsFromCell(context.row.get(K.cells)?.get(entry.id));
-        const names = new Map<string, string | null>();
-
-        titles.set(entry.field, names);
-        if (ids.length === 0) return;
-        const databaseId = parseRelationTypeOption(entry.field)?.database_id;
-        const viewId = databaseId ? await context.getViewIdFromDatabaseId?.(databaseId) : null;
-        const doc =
-          viewId && databaseId
-            ? await context.loadView?.(viewId, false, false, { databaseId, databaseMetadataOnly: true })
-            : null;
-
-        if (!doc) {
-          if (context.requireLoadedSources)
-            throw new Error(`Related database ${databaseId ?? ''} could not be loaded for formula conversion`);
-          return;
-        }
-
-        current.observe?.(doc);
-        const database = context.requireLoadedSources
-          ? await waitForDatabaseHydration(doc)
-          : (doc.getMap(E.data_section).get(E.database) as YDatabase | undefined);
-
-        if (!database && context.requireLoadedSources)
-          throw new Error(`Related database ${databaseId} could not be loaded for formula conversion`);
-        const membership = context.requireLoadedSources
-          ? await import('@/application/database-yjs/formula/materialize').then(({ waitForRelationMembership }) =>
-              waitForRelationMembership(doc)
-            )
-          : readRelationMembership(doc);
-        const primary = Array.from(database?.get(K.fields)?.values() ?? []).find((field) => field.get(K.is_primary));
-
-        if (!primary) {
-          if (context.requireLoadedSources)
-            throw new Error(`Related database ${databaseId} title property could not be loaded for formula conversion`);
-          return;
-        }
-
-        for (const id of ids) {
-          if (current.signal?.aborted) throw new DOMException('Rollup observation cancelled', 'AbortError');
-          if (membership && !membership.has(id)) {
-            names.set(id, null);
-            continue;
-          }
-
-          const rowDoc = await context.createRow?.(getRowKey(doc.guid, id));
-
-          if (!rowDoc) {
-            if (context.requireLoadedSources)
-              throw new Error(`Related row ${id} could not be loaded for formula conversion`);
-            continue;
-          }
-
-          current.observe?.(rowDoc);
-          const row = rowDoc.getMap(E.data_section).get(E.database_row) as YDatabaseRow | undefined;
-
-          if (!row && context.requireLoadedSources)
-            throw new Error(`Related row ${id} could not be loaded for formula conversion`);
-          const cell = row?.get(K.cells)?.get(primary.get(K.id));
-
-          names.set(id, cell ? decodeCellToText(cell, primary) : '');
-        }
-      })
-    ),
+    resolveFormulaPages(references, [context.row], {
+      // The session opens databases by their own ids. Asking for all of them at once opens them together.
+      getViewIdFromDatabaseId: async (databaseId) => openDatabase(databaseId) && databaseId,
+      loadView: async (databaseId) => openDatabase(databaseId),
+      createRow,
+      workspaceId: context.workspaceId,
+      observe: current.observe,
+      requireLoadedSources: context.requireLoadedSources,
+      signal: current.signal,
+      isRowDenied: context.isRowDenied,
+      usesPeople: () => {
+        usesPeople = true;
+      },
+      usesClock: current.usesClock,
+      computeRollup: (target) =>
+        computeRollup({ ...context, ...target, loadView, createRow, getViewIdFromDatabaseId }, current),
+    }),
   ]);
+
+  if (usesPeople) current.usesPeople?.();
+  const members =
+    usesPeople && (context.workspaceId || context.requireLoadedSources)
+      ? await import('@/components/database/components/cell/person/useMentionableUsers').then(
+          ({ loadMentionableUsers }) => loadMentionableUsers(context.workspaceId)
+        )
+      : undefined;
   const values = new Map(rollups);
   const memberByUid = new Map(
     members?.map((member) => [canonicalizeUserUid(member.uid), member.name?.trim() || member.email?.trim()])
@@ -163,16 +136,19 @@ export async function evaluateRollupFormula(
     members?.map((member) => [member.person_id, member.name?.trim() || member.email?.trim()])
   );
 
-  return evaluateFormulaCell({
+  const result = evaluateFormulaCell({
     schema,
     field: context.rollupField,
     fieldId: context.fieldId,
     row: context.row,
     rowId: context.rowId,
     now: () => current.now,
-    getRollupValue: (id) => values.get(id),
-    getRelatedRowTitle: (field, id) => titles.get(field)?.get(id),
+    ...pages,
+    getRollupValue: (id) => noteRead(values.get(id)),
+    getRelatedRollupValue: (...source) => noteRead(pages.getRelatedRollupValue?.(...source)),
     getUserName: (uid) => memberByUid.get(canonicalizeUserUid(uid)),
     getPersonName: (id) => memberByPersonId.get(id),
   });
+
+  return { ...result, lacksConnection };
 }

@@ -1,7 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
 
+import { ERROR_CODE } from '@/application/constants';
 import { PageService, ViewService } from '@/application/services/domains';
+import { deleteView as clearViewCache } from '@/application/services/js-services/cache';
 import { AccessLevel, Role, View, ViewLayout } from '@/application/types';
 import { AuthInternalContext, AuthInternalContextType } from '@/components/app/contexts/AuthInternalContext';
 import { Log } from '@/utils/log';
@@ -12,11 +14,15 @@ jest.mock('@/application/services/domains', () => ({
   BillingService: {},
   FileService: {},
   PageService: {
+    deleteTrash: jest.fn(),
     moveToTrash: jest.fn(),
   },
   PublishService: {},
   ViewService: {
+    getNavigation: jest.fn(),
+    getTrash: jest.fn(),
     invalidateCache: jest.fn(),
+    refreshWorkspaceDatabaseCatalog: jest.fn(),
   },
 }));
 
@@ -196,5 +202,197 @@ describe('usePageOperations trash refresh', () => {
     expect(warn).toHaveBeenCalledWith('[Trash] Failed to refresh after moving a page to trash', refreshError);
     expect(warn).toHaveBeenCalledWith(expect.any(String), outlineError);
     warn.mockRestore();
+  });
+});
+
+describe('usePageOperations permanent deletion', () => {
+  const pageIds = Array.from({ length: 30 }, (_, index) => `page-${index}`);
+
+  function renderDeletion() {
+    const loadOutline = jest.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => usePageOperations({ outlineRef: { current: [] }, loadOutline }), {
+      wrapper: Wrapper,
+    });
+
+    return { deletePages: result.current.deleteTrash, loadOutline };
+  }
+
+  const requestedIds = () => jest.mocked(PageService.deleteTrash).mock.calls.map(([, viewId]) => viewId);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockRole = Role.Owner;
+    jest.mocked(PageService.deleteTrash).mockReset().mockResolvedValue(undefined);
+    jest.mocked(ViewService.refreshWorkspaceDatabaseCatalog).mockResolvedValue({} as never);
+  });
+
+  it('asks for every given page and never for the whole Trash', async () => {
+    const { deletePages } = renderDeletion();
+
+    await deletePages(pageIds);
+    expect(jest.mocked(PageService.deleteTrash).mock.calls).toEqual(pageIds.map((id) => [workspaceId, id]));
+    expect(jest.mocked(clearViewCache).mock.calls).toEqual(pageIds.map((id) => [id]));
+  });
+
+  it('deletes many pages a few at a time and refreshes the sidebar once', async () => {
+    let running = 0;
+    let mostAtOnce = 0;
+
+    jest.mocked(PageService.deleteTrash).mockImplementation(async () => {
+      running += 1;
+      mostAtOnce = Math.max(mostAtOnce, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+    });
+    const { deletePages, loadOutline } = renderDeletion();
+
+    await deletePages(pageIds);
+    expect(requestedIds()).toHaveLength(pageIds.length);
+    expect(mostAtOnce).toBeGreaterThan(1);
+    expect(mostAtOnce).toBeLessThanOrEqual(4);
+    expect(loadOutline.mock.calls).toEqual([[workspaceId, false]]);
+    expect(ViewService.refreshWorkspaceDatabaseCatalog).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts with the pages of the next list only when the ones before are gone', async () => {
+    const events: string[] = [];
+
+    jest.mocked(PageService.deleteTrash).mockImplementation(async (_workspaceId, viewId) => {
+      events.push(`start ${viewId}`);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      events.push(`end ${viewId}`);
+    });
+    const { deletePages, loadOutline } = renderDeletion();
+
+    await deletePages(['row-page', 'other-row-page'], ['database-page']);
+    expect(events).toEqual([
+      'start row-page',
+      'start other-row-page',
+      'end row-page',
+      'end other-row-page',
+      'start database-page',
+      'end database-page',
+    ]);
+    expect(jest.mocked(clearViewCache).mock.calls.flat()).toEqual(['row-page', 'other-row-page', 'database-page']);
+    expect(loadOutline).toHaveBeenCalledTimes(1);
+  });
+
+  describe('when a page is refused', () => {
+    // The same answer comes for a page that is gone and for one that the person may not delete.
+    const refusal = { code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'not allowed', sourceDomain: 'appflowy.server' };
+    const missing = { code: ERROR_CODE.RECORD_NOT_FOUND, message: 'not found', sourceDomain: 'appflowy.server' };
+    const otherPages = Object.fromEntries(pageIds.map((id) => [id, {}]));
+
+    function mockTrash(pages: Record<string, { parent?: string; locked?: boolean; lost?: boolean }>) {
+      const inTrash = new Set(Object.keys(pages));
+
+      jest.mocked(PageService.deleteTrash).mockImplementation(async (_workspaceId, viewId = '') => {
+        if (!inTrash.has(viewId) || pages[viewId].locked || pages[viewId].lost) throw refusal;
+        inTrash.delete(viewId);
+        Object.keys(pages).forEach((id) => pages[id].parent === viewId && inTrash.delete(id));
+      });
+      // The list has only the pages that the person can still see.
+      jest.mocked(ViewService.getTrash).mockImplementation(async () =>
+        [...inTrash].filter((id) => !pages[id].lost).map((id) => createView(id))
+      );
+      jest.mocked(ViewService.getNavigation).mockImplementation(async (_workspaceId, viewId) => {
+        if (!inTrash.has(viewId)) throw missing;
+        if (pages[viewId].lost) throw refusal;
+        return createView(viewId);
+      });
+      return inTrash;
+    }
+
+    it('counts a page as deleted that has gone together with the page above it', async () => {
+      const inTrash = mockTrash({ parent: {}, child: { parent: 'parent' }, ...otherPages });
+      const { deletePages, loadOutline } = renderDeletion();
+
+      await expect(deletePages(['parent', 'child', ...pageIds])).resolves.toBeUndefined();
+      expect([...inTrash]).toEqual([]);
+      expect(new Set(jest.mocked(clearViewCache).mock.calls.flat())).toEqual(new Set(['parent', 'child', ...pageIds]));
+      expect(loadOutline).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a page that is still in Trash after deleting the others', async () => {
+      const inTrash = mockTrash({ locked: { locked: true }, ...otherPages });
+      const { deletePages, loadOutline } = renderDeletion();
+
+      await expect(deletePages(['locked', ...pageIds])).rejects.toBe(refusal);
+      expect([...inTrash]).toEqual(['locked']);
+      expect(clearViewCache).not.toHaveBeenCalledWith('locked');
+      expect(loadOutline).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts a page as deleted that is refused at first and goes together with the page above it later', async () => {
+      const inTrash = mockTrash({ child: { parent: 'parent', locked: true }, parent: {}, ...otherPages });
+      const { deletePages } = renderDeletion();
+
+      await expect(deletePages(['child', ...pageIds, 'parent'])).resolves.toBeUndefined();
+      expect([...inTrash]).toEqual([]);
+    });
+
+    it.each([
+      ['a single page', []],
+      ['one of many pages', pageIds],
+    ])('says that %s was not deleted when the access to it is lost and the list no longer has it', async (_name, others) => {
+      const inTrash = mockTrash({ lost: { lost: true }, ...otherPages });
+      const { deletePages } = renderDeletion();
+
+      await expect(deletePages(['lost', ...others])).rejects.toBe(refusal);
+      expect(inTrash).toContain('lost');
+      expect(requestedIds()).toEqual(['lost', ...others]);
+      expect(clearViewCache).not.toHaveBeenCalledWith('lost');
+    });
+
+    it('still deletes the pages of the next list', async () => {
+      const inTrash = mockTrash({ locked: { locked: true }, ...otherPages });
+      const { deletePages } = renderDeletion();
+
+      await expect(deletePages(['locked'], pageIds)).rejects.toBe(refusal);
+      expect([...inTrash]).toEqual(['locked']);
+    });
+
+    it('reports the refusal when the server does not say whether the page is gone', async () => {
+      mockTrash({ parent: {}, child: { parent: 'parent' } });
+      jest.mocked(ViewService.getNavigation).mockRejectedValue(new Error('offline'));
+      const { deletePages } = renderDeletion();
+
+      await expect(deletePages(['parent', 'child'])).rejects.toBe(refusal);
+    });
+
+    it('asks about many refused pages a few at a time', async () => {
+      let running = 0;
+      let mostAtOnce = 0;
+
+      jest.mocked(PageService.deleteTrash).mockRejectedValue(refusal);
+      jest.mocked(ViewService.getNavigation).mockImplementation(async () => {
+        running += 1;
+        mostAtOnce = Math.max(mostAtOnce, running);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        running -= 1;
+        throw missing;
+      });
+      const { deletePages } = renderDeletion();
+
+      await expect(deletePages(pageIds)).resolves.toBeUndefined();
+      expect(jest.mocked(ViewService.getNavigation).mock.calls).toEqual(pageIds.map((id) => [workspaceId, id]));
+      expect(mostAtOnce).toBeGreaterThan(1);
+      expect(mostAtOnce).toBeLessThanOrEqual(4);
+    });
+  });
+
+  it('starts no more deletions after any other error', async () => {
+    const error = new Error('offline');
+
+    jest.mocked(PageService.deleteTrash).mockImplementation(async (_workspaceId, viewId) => {
+      if (viewId === 'page-5') throw error;
+    });
+    const { deletePages, loadOutline } = renderDeletion();
+
+    await expect(deletePages(pageIds, ['database-page'])).rejects.toBe(error);
+    expect(requestedIds()).toContain('page-0');
+    expect(requestedIds()).not.toContain('page-29');
+    expect(requestedIds()).not.toContain('database-page');
+    expect(loadOutline).toHaveBeenCalledTimes(1);
   });
 });

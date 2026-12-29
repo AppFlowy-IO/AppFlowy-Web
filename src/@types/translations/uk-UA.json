@@ -1290,9 +1290,12 @@
       "between": "Знаходиться між",
       "empty": "Пусто",
       "notEmpty": "Не порожній",
+      "startDate": "Дата початку",
+      "endDate": "Дата завершення",
       "choicechipPrefix": {
         "before": "Раніше",
         "after": "Після",
+        "between": "Між",
         "onOrBefore": "На або раніше",
         "onOrAfter": "На або після",
         "isEmpty": "Пусто",
@@ -1308,6 +1311,12 @@
       "greaterThanOrEqualTo": "Більше або дорівнює",
       "isEmpty": "Пусто",
       "isNotEmpty": "Не порожній"
+    },
+    "personFilter": {
+      "contains": "Містить",
+      "doesNotContain": "Не містить",
+      "isEmpty": "Порожнє",
+      "isNotEmpty": "Не порожнє"
     },
     "field": {
       "hide": "Сховати",
@@ -1491,6 +1500,29 @@
       "sidePeek": "Бічна панель",
       "centerPeek": "Вікно по центру",
       "fullPage": "На всю сторінку"
+    },
+    "filter": {
+      "selectProperty": "Виберіть властивість"
+    },
+    "conditionalColor": {
+      "name": "Колір за умовою",
+      "empty": "Виділяйте кольором рядки, що відповідають умові, наприклад прострочені завдання.",
+      "order": "Якщо рядок відповідає кільком правилам, застосовується те, що вище у списку.",
+      "rule": "Правило кольору",
+      "chooseAValue": "Виберіть значення",
+      "matchOption": "Колір як в опції",
+      "matchFirstOption": "Колір як у першої опції",
+      "applyTo": "Застосувати до",
+      "entireRow": "Усього рядка",
+      "thisProperty": "Цієї властивості",
+      "deletedProperty": "Видалена властивість",
+      "propertyDeleted": "Властивість видалено. Виберіть іншу.",
+      "propertyChanged": "Властивість змінилася. Виберіть умову ще раз.",
+      "chooseAnotherProperty": "Властивість змінилася. Виберіть іншу.",
+      "needsNewerVersion": "Оновіть AppFlowy, щоб використовувати це правило.",
+      "onlyInTables": "Правило працює лише в таблицях, бо забарвлює тільки одну властивість.",
+      "dragToReorder": "Перетягніть, щоб змінити порядок, або натисніть {{key}} і клавішу зі стрілкою",
+      "movedTo": "Переміщено на позицію {{position}} з {{count}}"
     }
   },
   "document": {
@@ -3053,6 +3085,9 @@
       "viewCount_many": "{{count}} виглядів",
       "viewCount_other": "{{count}} вигляду"
     }
+  },
+  "presentationErrors": {
+    "general": "Щось пішло не так. Оновіть сторінку та спробуйте ще раз."
   },
   "databaseSearch": {
     "clearSearch": "Очистити пошук",

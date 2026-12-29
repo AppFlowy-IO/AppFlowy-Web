@@ -5,6 +5,7 @@ import { FormulaFunctionSpec, TypeCheckContext } from './registry';
 import { FormulaType, isListType, listOf, typesCompatible, typeToString, unifyTypes } from './values';
 
 export interface CheckOptions {
+  getPagePropType?: TypeCheckContext['getPagePropType'];
   /** Static type of `prop("ref")`; throw a FormulaError for unknown properties. */
   getPropType: (ref: string, position: SourcePosition) => FormulaType;
 }
@@ -65,6 +66,7 @@ export function inferFormulaType(root: FormulaNode, options: CheckOptions): Form
   };
 
   const ctx: TypeCheckContext = {
+    getPagePropType: options.getPagePropType,
     getPropType: (ref, position) => options.getPropType(ref, position ?? root.position),
     get env() {
       const merged = new Map<string, FormulaType>();

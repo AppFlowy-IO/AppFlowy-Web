@@ -107,6 +107,36 @@ describe('useTrashAwareDeleteRowsDispatch', () => {
     expect(rowOrders.toJSON()).toEqual([{ id: rowId, height: 36, is_deleted: true }]);
   });
 
+  it('names a tab of the database when the row is deleted in the widget of a dashboard', async () => {
+    const { contextValue, database, rowId } = createFixture();
+    const widgetView = new Y.Map() as YDatabaseView;
+
+    widgetView.set(YjsDatabaseKey.dashboard_owner, 'dashboard-id');
+    widgetView.set(YjsDatabaseKey.row_orders, new Y.Array());
+    database.get(YjsDatabaseKey.views).set('widget-view-id', widgetView);
+    const { result } = renderHook(() => useTrashAwareDeleteRowsDispatch(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <DatabaseContext.Provider
+          value={{ ...contextValue, databasePageId: 'widget-view-id', activeViewId: 'widget-view-id' }}
+        >
+          {children}
+        </DatabaseContext.Provider>
+      ),
+    });
+
+    await act(async () => {
+      await result.current([rowId]);
+    });
+
+    await waitFor(() =>
+      expect(ensureRowDocumentView).toHaveBeenCalledWith(
+        'workspace-id',
+        expect.any(String),
+        expect.objectContaining({ database_view_id: 'view-id', row_id: rowId })
+      )
+    );
+  });
+
   describe('Undo and Redo', () => {
     const moveToTrash = jest.mocked(PageService.moveToTrash);
     const restore = jest.mocked(PageService.restore);

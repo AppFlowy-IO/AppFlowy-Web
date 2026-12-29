@@ -2,18 +2,19 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { creationFailureReason } from '@/application/atomic-creation/refusal';
 import { useDatabaseViewId } from '@/application/database-yjs';
 import { useDatabaseContext } from '@/application/database-yjs/context';
+import { DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT } from '@/application/database-yjs/database-view-doc-ops';
 import { useUpdateDatabaseLayout } from '@/application/database-yjs/dispatch';
 import { DatabaseViewLayout, ViewLayout } from '@/application/types';
 import { ReactComponent as LayoutIcon } from '@/assets/icons/layout.svg';
-import { DatabaseViewCreationHint } from '@/components/_shared/DatabaseViewCreationItem';
+import { DatabaseViewCreationHint, DatabaseViewProBadge } from '@/components/_shared/DatabaseViewCreationItem';
 import { useSubmenuPointerGuard } from '@/components/_shared/hooks/useSubmenuPointerGuard';
-import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { ViewIcon } from '@/components/_shared/view-icon/ViewIcon';
+import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useServerHostingMode } from '@/components/app/hooks/useServerInfo';
-import { isProPlanDatabaseViewLayout } from '@/utils/subscription';
 import {
   DropdownMenuItem,
   DropdownMenuItemTick,
@@ -23,12 +24,11 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { getErrorMessage } from '@/utils/errors';
+import { isProPlanDatabaseViewLayout } from '@/utils/subscription';
 
 interface LayoutOption {
   value: DatabaseViewLayout;
-  icon: ViewLayout;
   label: string;
-  disabledReason?: string;
 }
 
 function Layout({ currentLayout, children }: { currentLayout: DatabaseViewLayout; children?: ReactNode }) {
@@ -38,19 +38,11 @@ function Layout({ currentLayout, children }: { currentLayout: DatabaseViewLayout
   const { contentRef, onTriggerPointerLeave } = useSubmenuPointerGuard();
   const { workspaceId, getSubscriptions, isDashboardWidget } = useDatabaseContext();
   const isSelfHosted = useServerHostingMode() === 'self-hosted';
-  const { getAction } = useDatabaseViewCreation({
+  const { getAction, checkCreation } = useDatabaseViewCreation({
     workspaceId,
     getSubscriptions,
     enabled: open,
   });
-  // Switching to Timeline or Dashboard makes a view of that layout, so the
-  // workspace plan gates it as it gates creating one.
-  const isRefusedLayout = (option: LayoutOption) =>
-    option.value !== currentLayout && isProPlanDatabaseViewLayout(option.icon) && getAction(option.icon).type !== 'create';
-  const timelineAction = getAction(ViewLayout.Timeline);
-  const dashboardAction = getAction(ViewLayout.Dashboard);
-  const timelineDisabledReason = timelineAction.type === 'create' ? undefined : timelineAction.reason;
-  const dashboardDisabledReason = dashboardAction.type === 'create' ? undefined : dashboardAction.reason;
   const viewId = useDatabaseViewId();
   const updateLayout = useUpdateDatabaseLayout(viewId);
   const { available: canCreateDashboard } = useDashboardCreationGate();
@@ -63,30 +55,24 @@ function Layout({ currentLayout, children }: { currentLayout: DatabaseViewLayout
     () => [
       {
         value: DatabaseViewLayout.Grid,
-        icon: ViewLayout.Grid,
         label: t('grid.menuName'),
       },
       {
         value: DatabaseViewLayout.Board,
-        icon: ViewLayout.Board,
         label: t('board.menuName'),
       },
       {
         value: DatabaseViewLayout.Calendar,
-        icon: ViewLayout.Calendar,
         label: t('calendar.menuName'),
       },
       {
         value: DatabaseViewLayout.Timeline,
-        icon: ViewLayout.Timeline,
         label: t('timeline.menuName', { defaultValue: 'Timeline' }),
-        disabledReason: currentLayout === DatabaseViewLayout.Timeline ? undefined : timelineDisabledReason,
       },
       ...(isSelfHosted || currentLayout === DatabaseViewLayout.Chart
         ? [
             {
               value: DatabaseViewLayout.Chart,
-              icon: ViewLayout.Chart,
               label: t('chart.menuName'),
             },
           ]
@@ -95,38 +81,32 @@ function Layout({ currentLayout, children }: { currentLayout: DatabaseViewLayout
         ? [
             {
               value: DatabaseViewLayout.Form,
-              icon: ViewLayout.Form,
               label: t('form.menuName'),
             },
           ]
         : []),
       {
         value: DatabaseViewLayout.List,
-        icon: ViewLayout.List,
         label: t('list.menuName'),
       },
       {
         value: DatabaseViewLayout.Gallery,
-        icon: ViewLayout.Gallery,
         label: t('gallery.menuName'),
       },
       {
         value: DatabaseViewLayout.Feed,
-        icon: ViewLayout.Feed,
         label: t('feed.menuName'),
       },
       ...(showDashboard
         ? [
             {
               value: DatabaseViewLayout.Dashboard,
-              icon: ViewLayout.Dashboard,
               label: t('dashboard.menuName', { defaultValue: 'Dashboard' }),
-              disabledReason: currentLayout === DatabaseViewLayout.Dashboard ? undefined : dashboardDisabledReason,
             },
           ]
         : []),
     ],
-    [t, currentLayout, showDashboard, isSelfHosted, timelineDisabledReason, dashboardDisabledReason]
+    [t, currentLayout, showDashboard, isSelfHosted]
   );
 
   return (
@@ -149,36 +129,32 @@ function Layout({ currentLayout, children }: { currentLayout: DatabaseViewLayout
       <DropdownMenuPortal>
         <DropdownMenuSubContent ref={contentRef} className={'appflowy-scroller w-[240px] overflow-y-auto'}>
           {options.map((option) => {
-            const item = (
-              <DropdownMenuItem
-                key={option.value}
-                className={'w-full'}
-                data-testid={`database-layout-option-${option.value}`}
-                disabled={Boolean(option.disabledReason) || isRefusedLayout(option)}
-                onSelect={() => {
-                  if (option.value === currentLayout || option.disabledReason || isRefusedLayout(option)) return;
-                  void (async () => {
+            const layout = DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT[option.value];
+            const selected = currentLayout === option.value;
+            // An existing layout stays readable after a downgrade.
+            const checkPlan = !selected && isProPlanDatabaseViewLayout(layout);
+            const action = checkPlan ? getAction(layout) : undefined;
+
+            return (
+              <DatabaseViewCreationHint key={option.value} enabled={checkPlan} reason={action?.reason}>
+                <DropdownMenuItem
+                  className={'w-full'}
+                  data-testid={`database-layout-option-${option.value}`}
+                  disabled={action !== undefined && action.type !== 'create'}
+                  onSelect={async () => {
+                    if (selected || (checkPlan && !checkCreation(layout))) return;
                     try {
                       await updateLayout(option.value);
                     } catch (error) {
-                      toast.error(getErrorMessage(error, 'Failed to change view layout'));
+                      toast.error(getErrorMessage(creationFailureReason(error), 'Failed to change view layout'));
                     }
-                  })();
-                }}
-              >
-                {currentLayout === DatabaseViewLayout.Gallery ? <ViewIcon layout={option.icon} size='small' /> : null}
-                <span>{option.label}</span>
-                {currentLayout === option.value && <DropdownMenuItemTick />}
-              </DropdownMenuItem>
-            );
-
-            return (
-              <DatabaseViewCreationHint
-                key={option.value}
-                enabled={isProPlanDatabaseViewLayout(option.icon)}
-                reason={option.disabledReason}
-              >
-                {item}
+                  }}
+                >
+                  {currentLayout === DatabaseViewLayout.Gallery && <ViewIcon layout={layout} size='small' />}
+                  <span>{option.label}</span>
+                  {layout === ViewLayout.Dashboard && action?.requiresPro && <DatabaseViewProBadge />}
+                  {selected && <DropdownMenuItemTick />}
+                </DropdownMenuItem>
               </DatabaseViewCreationHint>
             );
           })}

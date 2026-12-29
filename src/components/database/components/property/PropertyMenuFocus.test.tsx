@@ -1,16 +1,24 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createInstance } from 'i18next';
+import { initReactI18next } from 'react-i18next';
 
+import zh from '@/@types/translations/zh-CN.json';
 import NumberPropertyMenuContent from '@/components/database/components/property/number/NumberPropertyMenuContent';
 import PropertyProfile from '@/components/database/components/property/PropertyProfile';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+beforeAll(async () => {
+  await createInstance()
+    .use(initReactI18next)
+    .init({
+      lng: 'zh-CN',
+      fallbackLng: false,
+      resources: { 'zh-CN': { translation: zh } },
+    });
+});
+
 jest.mock('@/application/database-yjs', () => ({
   useFieldSelector: () => ({ field: { get: () => 'Budget' } }),
-  formats: [
-    { value: 0, label: 'Number' },
-    { value: 1, label: 'Dollar' },
-  ],
   parseNumberTypeOptions: () => ({ format: 0 }),
 }));
 jest.mock('@/application/database-yjs/dispatch', () => ({
@@ -58,11 +66,13 @@ describe('property editor focus during opening', () => {
         fireEvent.keyDown(trigger, { key: method });
       }
     });
-    const search = screen.getByPlaceholderText('searchLabel');
+    const search = screen.getByPlaceholderText('搜索');
 
     expect(document.activeElement).toBe(search);
     fireEvent.change(search, { target: { value: 'doll' } });
-    expect(screen.getByText('Dollar')).toBeTruthy();
+    expect(screen.getByText('US dollar')).toBeTruthy();
+    fireEvent.change(search, { target: { value: '新台' } });
+    expect(screen.getByText('新台币')).toBeTruthy();
     expect(document.activeElement).toBe(search);
   });
 });

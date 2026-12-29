@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { useDatabaseContext } from '@/application/database-yjs';
 import { useDuplicateRowDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { UIVariant } from '@/application/types';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
@@ -88,18 +89,15 @@ export function GalleryCardToolbar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const rowIds = useMemo(() => [rowId], [rowId]);
+  const lastingViewId = useLastingViewId();
+  const canCopyLink = Boolean(workspaceId && databasePageId && variant !== UIVariant.Publish);
   // The same row page URL the row modal opens in a new tab.
-  const rowLink = useMemo(() => {
-    if (!workspaceId || !databasePageId || variant === UIVariant.Publish) return undefined;
-    const url = new URL(`/app/${workspaceId}/${databasePageId}`, window.location.origin);
-
-    url.searchParams.set('v', activeViewId || '');
-    url.searchParams.set('r', rowId);
-    return url.toString();
-  }, [activeViewId, databasePageId, rowId, variant, workspaceId]);
   const copyRowLink = () => {
-    if (!rowLink) return;
-    void copyTextToClipboard(rowLink).then(() => toast.success(t('shareAction.copyLinkSuccess')));
+    const url = new URL(`/app/${workspaceId}/${lastingViewId(databasePageId)}`, window.location.origin);
+
+    url.searchParams.set('v', lastingViewId(activeViewId || ''));
+    url.searchParams.set('r', rowId);
+    void copyTextToClipboard(url.toString()).then(() => toast.success(t('shareAction.copyLinkSuccess')));
   };
 
   if (readOnly) return null;
@@ -177,7 +175,7 @@ export function GalleryCardToolbar({
                 sideOffset={8}
               >
                 <DropdownMenuGroup>
-                  {rowLink ? (
+                  {canCopyLink ? (
                     <DropdownMenuItem data-testid='gallery-row-copy-link' onSelect={copyRowLink}>
                       <LinkIcon aria-hidden='true' />
                       {t('shareAction.copyLink')}

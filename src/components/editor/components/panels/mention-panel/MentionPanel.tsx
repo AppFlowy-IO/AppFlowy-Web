@@ -4,6 +4,7 @@ import dayjs from 'dayjs';
 import {
   ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -47,6 +48,7 @@ import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import { ReactComponent as WarningIcon } from '@/assets/icons/warning.svg';
 import { usePresentPersonIds } from '@/components/_shared/comment-mention/useCommentMentionPicker';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
+import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import {
   matchingChoices,
   TemplateMentionItems,
@@ -155,6 +157,7 @@ import {
   reconcileMentionOptionSelection,
   withSuggestedItemsOnce,
 } from './mentionUtils';
+import { withoutWidgetViews } from './mentionWidgetViews';
 import { useMentionLocalSnapshot } from './useMentionLocalSnapshot';
 import { useMentionPickerSession } from './useMentionPickerSession';
 import { useMentionRosterOnOpen } from './useMentionRosterOnOpen';
@@ -811,6 +814,7 @@ export function MentionPanel({
     awareness,
     mentionLocalRows,
   } = useEditorContext();
+  const readOutline = useContext(AppOutlineReaderContext);
   const currentUser = useCurrentUserOptional();
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
@@ -1607,9 +1611,9 @@ export function MentionPanel({
     }
 
     // `stamp` is taken as the requests are sent. A view revoked after it is left out of what they
-    // answer, on screen and in the cache, and the answer carries it. The flight serves every search
-    // that asks the same, so it goes on (its rows retry, its early sections) while one of them is
-    // the panel's.
+    // answer, on screen and in the cache, and the answer carries it. The hidden views of dashboard
+    // widgets are left out too. The flight serves every search that asks the same, so it goes on (its
+    // rows retry, its early sections) while one of them is the panel's.
     function fetchMentionSections({
       flight,
       refresh,
@@ -1619,7 +1623,8 @@ export function MentionPanel({
       refresh: boolean;
       stamp: MentionSearchCacheStamp;
     }): Promise<MentionPanelAnswer> {
-      const visible = (sections: MentionSearchSection[]) => withoutRevokedMentionViews(sections, stamp);
+      const visible = (sections: MentionSearchSection[]) =>
+        withoutWidgetViews(withoutRevokedMentionViews(sections, stamp), readOutline?.());
 
       return fetchMentionSearchSections({
         searchMentions: searchMentionsFn,
@@ -1898,6 +1903,7 @@ export function MentionPanel({
     mentionSearchScheduler,
     offersNoKind,
     open,
+    readOutline,
     retryNonce,
     searchMentions,
     searchText,

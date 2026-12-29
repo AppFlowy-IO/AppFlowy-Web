@@ -941,6 +941,16 @@ describe('the place of a page', () => {
     expect(store.pageAncestors(PLAN)).toEqual([]);
   });
 
+  it('leaves out the view of a dashboard widget, which no list shows', () => {
+    const extra = { is_space: false, dashboard_owner: 'dashboard' };
+    const widget = view('widget', 'Grid', { extra, children: [plan] });
+
+    outline = outlineWith(widget);
+    const { store } = createStore();
+
+    expect(store.pageAncestors(NOTES).map(({ name }) => name)).toEqual(['General', 'Q3 Plan']);
+  });
+
   it('leaves out the space that only holds what was shared with the reader', () => {
     outline = [view('shared', 'Shared with me', { extra: { is_space: true, is_hidden_space: true }, children: [plan] })];
     const { store } = createStore();

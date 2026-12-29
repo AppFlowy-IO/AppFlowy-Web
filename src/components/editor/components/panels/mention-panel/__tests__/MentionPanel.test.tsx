@@ -4,6 +4,7 @@ import { createEditor, Editor, Transforms } from 'slate';
 import { Editable, Slate, withReact } from 'slate-react';
 
 import { MentionSearchRequest, MentionTargetKind, MentionType, View, ViewLayout } from '@/application/types';
+import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 
 import { MentionPanel } from '../MentionPanel';
@@ -137,6 +138,64 @@ describe('MentionPanel composition', () => {
     if (deferred) expect(onPersonPicked).toHaveBeenCalledWith('ada', true);
     else if (notifyOnInsert)
       expect(mockNotifyPerson).toHaveBeenCalledWith(expect.objectContaining({ person_id: 'ada' }), false);
+  });
+
+  it('writes a tab of the database when the search answers with the hidden view of a dashboard widget', async () => {
+    const child = (viewId: string, extra = {}) =>
+      ({ view_id: viewId, layout: ViewLayout.Grid, extra: { database_id: 'db', ...extra }, children: [] });
+    const database = {
+      ...child('tasks', { is_database_container: true }),
+      children: [child('hidden', { dashboard_owner: 'dashboard' }), child('board')],
+    };
+    const pages = [database] as unknown as View[];
+
+    mockPanelContext.activePanel = PanelType.Mention;
+    mockPanelContext.isPanelOpen = (panel: PanelType) => panel === PanelType.Mention;
+    mockPanelContext.searchText = 'tasks';
+    mockEditorContext.searchMentions = jest.fn(async (request: MentionSearchRequest) => ({
+      sections: request.include?.includes(MentionTargetKind.Database)
+        ? [
+            {
+              kind: 'databases',
+              title: 'Databases',
+              items: ['hidden', 'board'].map((viewId) => ({
+                kind: 'database',
+                object_id: 'db',
+                title: 'Tasks',
+                database_id: 'db',
+                database_view_id: viewId,
+                mention: { type: 'database', database_id: 'db', database_view_id: viewId },
+              })),
+            },
+          ]
+        : [],
+    }));
+    const editor = Object.assign(withReact(createEditor()), { flushLocalChanges: jest.fn() });
+
+    render(
+      <AppOutlineReaderContext.Provider value={() => pages}>
+        <Slate editor={editor} initialValue={[{ type: 'paragraph', children: [{ text: '@tasks' }] }]}>
+          <Editable />
+          <MentionPanel notifyOnInsert={false} />
+        </Slate>
+      </AppOutlineReaderContext.Provider>
+    );
+    await act(async () => {
+      Transforms.select(editor, Editor.end(editor, []));
+    });
+    // Both answers stand for the same database, so it is listed once.
+    const option = await screen.findByRole('button', { name: 'Tasks' });
+
+    await act(async () => {
+      fireEvent.mouseDown(option);
+      fireEvent.click(option);
+    });
+    expect(mockAddMark).toHaveBeenCalledWith(
+      editor,
+      expect.objectContaining({
+        value: expect.objectContaining({ type: MentionType.PageRef, page_id: 'board', database_view_id: 'board' }),
+      })
+    );
   });
 
   describe('in a host that lists the kinds it takes', () => {

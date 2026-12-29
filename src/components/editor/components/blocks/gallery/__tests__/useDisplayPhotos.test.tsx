@@ -74,6 +74,23 @@ describe('useDisplayPhotos', () => {
     expect(release).not.toHaveBeenCalled();
   });
 
+  it('releases removed uploads once and ignores a late result from the old list', async () => {
+    const { result, rerender, unmount } = renderPhotos([upload('1'), upload('s'), upload('2'), upload('1')]);
+
+    await waitFor(() => expect(result.current[2].src).toBe('blob:owner:2'));
+    const resolveOld = slow.s;
+
+    rerender([upload('2'), external]);
+    expect(release.mock.calls).toEqual([['1'], ['s']]);
+    rerender([upload('s'), upload('2')]);
+    await act(async () => resolveOld('blob:stale'));
+    expect(result.current).toEqual([loading, shown('blob:owner:2')]);
+    await act(async () => slow.s('blob:fresh'));
+    expect(result.current).toEqual([shown('blob:fresh'), shown('blob:owner:2')]);
+    unmount();
+    expect(release).toHaveBeenCalledTimes(4);
+  });
+
   it('loads a photo again when it returns to the list', async () => {
     const { result, rerender } = renderPhotos([upload('1')]);
 

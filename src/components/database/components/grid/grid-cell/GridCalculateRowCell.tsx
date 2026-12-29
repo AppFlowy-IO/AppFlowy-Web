@@ -29,9 +29,9 @@ export interface GridCalculateRowCellProps {
 export function GridCalculateRowCell({ fieldId, rowOrders: rowOrdersProp }: GridCalculateRowCellProps) {
   const gridRowOrders = useContext(GridContext)?.rowOrders;
   const rowOrders = rowOrdersProp ?? gridRowOrders;
-  const { cells } = useFieldCellsByRowsSelector(fieldId, rowOrders);
+  const { cells, isFormula } = useFieldCellsByRowsSelector(fieldId, rowOrders);
 
-  return <GridCalculateRowCellWithValues fieldId={fieldId} cells={cells} ready />;
+  return <GridCalculateRowCellWithValues fieldId={fieldId} cells={cells} ready={cells !== null} isFormula={isFormula} />;
 }
 
 export interface GridCalculateRowCellWithValuesProps {
@@ -39,6 +39,7 @@ export interface GridCalculateRowCellWithValuesProps {
   cells: Map<string, unknown> | null;
   /** Partial snapshots must not overwrite the persisted aggregate. */
   ready: boolean;
+  isFormula?: boolean;
 }
 
 /**
@@ -51,7 +52,12 @@ export interface GridCalculateRowCellWithValuesProps {
  * rows never leak into the shared value. The calculation type is still shared
  * view configuration.
  */
-export function GridCalculateRowCellWithValues({ fieldId, cells, ready }: GridCalculateRowCellWithValuesProps) {
+export function GridCalculateRowCellWithValues({
+  fieldId,
+  cells,
+  ready,
+  isFormula,
+}: GridCalculateRowCellWithValuesProps) {
   const { isDashboardWidget } = useDatabaseContext();
   const searching = useDatabaseSearchQuery() !== '';
   const localOnly = Boolean(isDashboardWidget) || searching;
@@ -98,21 +104,26 @@ export function GridCalculateRowCellWithValues({ fieldId, cells, ready }: GridCa
     };
   }, [calculations, fieldId, handleObserver]);
 
-  useEffect(() => {
-    if (localOnly || readOnly || !ready || !cells) return;
-
-    calculate(cells);
-  }, [cells, localOnly, readOnly, ready, calculate, calculation?.type]);
-
   const calculationType = calculation?.type;
-  const localValue = useMemo(() => {
-    if (!localOnly || !ready || !cells || calculationType === undefined) return null;
-    return calculateFieldValue({ fieldType, calculationType, cellValues: Array.from(cells.values()) });
-  }, [calculationType, cells, fieldType, localOnly, ready]);
+  // A saved formula total can include linked rows this viewer cannot read.
+  // Even editors should only see results from their own resolved rows.
+  const showLocalValue = localOnly || isFormula;
+  const computed = useMemo(() => {
+    if (!showLocalValue || !ready || !cells || calculationType === undefined) return;
+    const value = calculateFieldValue({ fieldType, calculationType, cellValues: cells.values() });
+
+    return { type: calculationType, value };
+  }, [calculationType, cells, fieldType, showLocalValue, ready]);
+
+  useEffect(() => {
+    if (localOnly || readOnly || !ready || !cells || calculationType === undefined) return;
+
+    calculate(cells, computed);
+  }, [cells, localOnly, readOnly, ready, calculate, calculationType, computed]);
+
   const shownCalculation = useMemo(
-    () =>
-      calculation && localOnly ? { ...calculation, value: localValue === null ? '' : String(localValue) } : calculation,
-    [calculation, localOnly, localValue]
+    () => (calculation && showLocalValue ? { ...calculation, value: String(computed?.value ?? '') } : calculation),
+    [calculation, showLocalValue, computed]
   );
 
   const [isHovered, setHovered] = useState(false);

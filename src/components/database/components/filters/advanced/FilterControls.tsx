@@ -15,6 +15,7 @@ import {
 import { NumberFilter, NumberFilterCondition } from '@/application/database-yjs/fields/number/number.type';
 import { PersonFilter, PersonFilterCondition } from '@/application/database-yjs/fields/person/person.type';
 import { RelationFilterCondition } from '@/application/database-yjs/fields/relation/relation.type';
+import { isRollupPercentCalculation } from '@/application/database-yjs/fields/rollup/visualization';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import {
   SelectOptionFilter,
@@ -33,6 +34,7 @@ import { TemplateRelationFilter } from '@/components/database/components/templat
 import { FilterSearchInput } from '@/components/database/components/filters/filter-menu/FilterSearchInput';
 import { SelectOptionList } from '@/components/database/components/filters/filter-menu/SelectOptionList';
 import { useDebouncedFilterInput } from '@/components/database/components/filters/hooks/useDebouncedFilterInput';
+import { useNumberFilterDraft } from '@/components/database/components/filters/hooks/useNumberFilterDraft';
 import { PersonFilterMoreHint } from '@/components/database/components/filters/value-controls/PersonFilterList';
 import { usePersonFilterOptions } from '@/components/database/components/filters/value-controls/usePersonFilterOptions';
 import { useRelativeDateFilterWrites } from '@/components/database/components/filters/hooks/useRelativeDateFilterWrites';
@@ -481,24 +483,21 @@ function RelationValueInput({ filter, disabled }: { filter: Filter; disabled?: b
 function NumberValueInput({ filter, disabled }: { filter: NumberFilter; disabled?: boolean }) {
   const { t } = useTranslation();
   const updateFilter = useFilterValueUpdater();
-  const { value, updateValue } = useDebouncedFilterInput({
+  const text = useDebouncedFilterInput({
     content: filter.content || '',
     filterId: filter.id,
     fieldId: filter.fieldId,
     updateFilter,
+  });
+  const input = useNumberFilterDraft({
+    ...text,
+    percentAsFraction: !isRollupPercentCalculation(filter.rollupMetadata?.rollup_calculation_type),
   });
 
   // Don't show input for isEmpty/isNotEmpty conditions
   const showInput = useMemo(() => {
     return ![NumberFilterCondition.NumberIsEmpty, NumberFilterCondition.NumberIsNotEmpty].includes(filter.condition);
   }, [filter.condition]);
-
-  const handleChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      updateValue(e.target.value);
-    },
-    [updateValue]
-  );
 
   if (!showInput) return <EmptyValueSlot />;
 
@@ -507,8 +506,7 @@ function NumberValueInput({ filter, disabled }: { filter: NumberFilter; disabled
       <input
         className='h-8 w-full rounded-md border border-border-primary bg-transparent px-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-border-theme-thick focus:outline-none disabled:opacity-50'
         placeholder={t('grid.settings.typeAValue')}
-        value={value}
-        onChange={handleChange}
+        {...input}
         disabled={disabled}
         inputMode='numeric'
         data-testid='advanced-filter-number-input'

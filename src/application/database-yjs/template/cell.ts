@@ -3,7 +3,9 @@ import { validate as isUuid } from 'uuid';
 import * as Y from 'yjs';
 
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
+import { parsePersonTypeOptions } from '@/application/database-yjs/fields/person/parse';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
@@ -144,7 +146,10 @@ export function sanitizeTemplateCells(
               .map((id) => id.trim())
               .filter((id) => id.length > 0 && isUuid(id));
 
-      if (ids.length > 0) sanitized = { type: 'person', value: ids };
+      // The template can be older than the setting. The desktop app keeps the first person then.
+      const limit = parsePersonTypeOptions(field).is_single_select ? 1 : undefined;
+
+      if (ids.length > 0) sanitized = { type: 'person', value: ids.slice(0, limit) };
     } else if (fieldType === FieldType.Relation) {
       const rawIds =
         value.type === 'relation'
@@ -260,7 +265,7 @@ export function extractTemplateCellsFromRow(row: YDatabaseRow, database: YDataba
     if (!cell) return;
 
     const fieldType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
-    const raw = cell.get(YjsDatabaseKey.data);
+    const raw = readCellData(cell);
     const rawString = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
 
     if (TEXT_FIELD_TYPES.has(fieldType) && rawString.trim()) {

@@ -94,6 +94,8 @@ export const DASHBOARD_LAYOUT_ORIGIN = {
   copy: 'copyDashboardLayout',
   /** A failed conversion taking its seed back. */
   rollback: 'rollbackDashboardLayout',
+  /** A copied dashboard getting views of its own (`dashboard-view-copies.ts`). */
+  ownViews: 'showOwnDashboardViews',
 } as const;
 
 export function generateDashboardId(prefix: 'w' | 'r' | 'gf') {
@@ -163,12 +165,14 @@ function storedRowId(row: { id?: unknown }, rowIndex: number) {
 }
 
 /** The effective id of the stored widget at `index` of the row at `rowIndex`. */
-function storedWidgetId(widget: { id?: unknown }, rowIndex: number, index: number) {
+export function storedWidgetId(widget: { id?: unknown }, rowIndex: number, index: number) {
   return nonEmptyString(widget.id) ?? `w:${rowIndex}:${index}`;
 }
 
 /** A stored widget every client reads: an object with a view and a database. */
-function isStoredWidget(value: unknown): value is Record<string, unknown> {
+export function isStoredWidget(
+  value: unknown
+): value is Record<string, unknown> & { id?: unknown; view_id: string; database_id: string } {
   return isPlainRecord(value) && Boolean(nonEmptyString(value.view_id)) && Boolean(nonEmptyString(value.database_id));
 }
 
@@ -178,7 +182,7 @@ function isStoredWidget(value: unknown): value is Record<string, unknown> {
  * re-read (and re-parsed) on every snapshot read, and random ids would make
  * every read look like a layout change.
  */
-function parseStoredRows(raw: unknown[]): DashboardRow[] {
+export function parseStoredRows(raw: unknown[]): DashboardRow[] {
   const rows: DashboardRow[] = [];
 
   raw.forEach((item, rowIndex) => {
@@ -191,8 +195,8 @@ function parseStoredRows(raw: unknown[]): DashboardRow[] {
       if (!isStoredWidget(widget)) return;
       widgets.push({
         id: storedWidgetId(widget, rowIndex, index),
-        viewId: widget.view_id as string,
-        databaseId: widget.database_id as string,
+        viewId: widget.view_id,
+        databaseId: widget.database_id,
         width: clampInteger(widget.width, 1, DASHBOARD_GRID_COLUMNS, 0),
       });
     });
@@ -237,6 +241,22 @@ export function readStoredDashboardWidgets(database: YDatabase | undefined, view
   );
 
   return Array.isArray(raw) ? parseStoredRows(raw).flatMap((row) => row.widgets) : [];
+}
+
+/** A dashboard of this database (but `exceptId`) with a widget that shows the view, hidden widgets included. */
+export function findDashboardShowing(
+  database: YDatabase | undefined,
+  viewId: string,
+  exceptId?: string
+): string | undefined {
+  return Array.from(database?.get(YjsDatabaseKey.views)?.keys() ?? []).find(
+    (id) => id !== exceptId && readStoredDashboardWidgets(database, id).some((widget) => widget.viewId === viewId)
+  );
+}
+
+/** Whether any dashboard of this database (but `exceptId`) shows the view. */
+export function isShownByDashboard(database: YDatabase | undefined, viewId: string, exceptId?: string): boolean {
+  return findDashboardShowing(database, viewId, exceptId) !== undefined;
 }
 
 export function readDashboardLayoutSetting(database: YDatabase | undefined, viewId: string): DashboardLayoutSetting {
@@ -449,7 +469,7 @@ export function shareDashboardRows(previous: DashboardRow[], next: DashboardRow[
  * insert or replace the view, `layout_settings` or the dashboard map instead
  * of changing an existing key.
  */
-function touchesDashboardSetting(
+export function touchesDashboardSetting(
   events: readonly { path: (string | number)[]; changes: { keys: Map<string, unknown> } }[],
   viewId: string
 ) {
@@ -470,10 +490,13 @@ function touchesDashboardSetting(
 
 /**
  * Report the dashboard's rows changes made by this client: its own writes,
- * undo and redo (all local transactions). Remote updates and a local cache
- * catching up (applied updates) only move the baseline. `listener` gets every
+ * undo and redo (all local transactions). Remote updates, a local cache
+ * catching up (applied updates) and what the app stores by itself for a copied
+ * dashboard (`ownViews`) only move the baseline. `listener` gets every
  * stored widget before and after the change, hidden ones included (they still
  * reference their views). Feeds the owned-view deletion queue (WP05 §1.5).
+ * The deletion of the dashboard itself is no rows change: its views are up to
+ * `deleteDashboardOwnedViews`, which keeps the ones in other databases.
  */
 export function observeLocalDashboardRowsChanges(
   databaseDoc: Y.Doc,
@@ -481,14 +504,16 @@ export function observeLocalDashboardRowsChanges(
   listener: (before: DashboardWidget[], after: DashboardWidget[]) => void
 ): () => void {
   const root = databaseDoc.getMap(YjsEditorKey.data_section);
-  const read = () => readStoredDashboardWidgets(root.get(YjsEditorKey.database) as YDatabase | undefined, viewId);
-  let previous = read();
+  const readDatabase = () => root.get(YjsEditorKey.database) as YDatabase | undefined;
+  let previous = readStoredDashboardWidgets(readDatabase(), viewId);
   const observer: Parameters<typeof root.observeDeep>[0] = (events, transaction) => {
     if (!touchesDashboardSetting(events, viewId)) return;
+    const database = readDatabase();
     const before = previous;
 
-    previous = read();
-    if (transaction.local) listener(before, previous);
+    previous = readStoredDashboardWidgets(database, viewId);
+    if (!transaction.local || transaction.origin === DASHBOARD_LAYOUT_ORIGIN.ownViews) return;
+    if (database?.get(YjsDatabaseKey.views)?.has(viewId)) listener(before, previous);
   };
 
   root.observeDeep(observer);

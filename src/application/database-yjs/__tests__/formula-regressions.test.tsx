@@ -1,8 +1,13 @@
+import EventEmitter from 'events';
+
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { createContext, type ReactNode, useContext, useMemo } from 'react';
 import * as Y from 'yjs';
 
+import { APP_EVENTS } from '@/application/constants';
 import { calculateFieldValue } from '@/application/database-yjs/calculation';
+import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
+import type { FormulaCell } from '@/application/database-yjs/cell.type';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import {
   CalculationType,
@@ -12,11 +17,14 @@ import {
   SortCondition,
 } from '@/application/database-yjs/database.type';
 import { useSwitchPropertyType, useUpdateAdvancedFilterAndRebuild } from '@/application/database-yjs/dispatch';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { applyFilterUpdate } from '@/application/database-yjs/dispatch/filter-update';
 import {
   CheckboxFilterCondition,
   DateFilterCondition,
   NumberFilterCondition,
+  NumberFormat,
+  parseSelectOptionTypeOptions,
   TextFilterCondition,
 } from '@/application/database-yjs/fields';
 import { parseFormulaTypeOption } from '@/application/database-yjs/fields/formula';
@@ -31,6 +39,7 @@ import {
   useAdvancedFiltersSelector,
   useCellSelector,
   useFieldCellsByRowsSelector,
+  useFormulaCellValue,
   useFormulaColumnEvaluator,
   useFilterSelector,
   useRowOrdersSelector,
@@ -42,10 +51,13 @@ import {
   TimeFormat,
   User,
   YDatabase,
+  YDatabaseCell,
+  YDatabaseField,
   YDatabaseFields,
   YDatabaseFilter,
   YDatabaseFilters,
   YDatabaseRow,
+  YDatabaseSort,
   YDatabaseView,
   YDatabaseViews,
   YDoc,
@@ -216,7 +228,7 @@ function memberFormulaRollupFixture() {
     },
   ])
     .get('person-name')
-    .clone();
+    .clone() as YDatabaseField;
 
   relatedFields.set('person-name', computed);
   f.option('rollup').set(YjsDatabaseKey.target_field_id, 'person-name');
@@ -281,7 +293,7 @@ describe('formula conversion preserves viewer date formats', () => {
               [MetadataKey.DateFormat]: DateFormat.ISO,
               [MetadataKey.TimeFormat]: TimeFormat.TwentyFourHour,
             },
-          } as User,
+          } as unknown as User,
           updateCurrentUser: async () => undefined,
           openLoginModal: () => undefined,
         }}
@@ -296,6 +308,36 @@ describe('formula conversion preserves viewer date formats', () => {
     });
     expect(f.row.get(YjsDatabaseKey.cells).get('formula').get(YjsDatabaseKey.data)).toBe(expected);
     if (loadRow) expect(f.context.ensureRow).toHaveBeenCalledWith(f.rowId);
+  });
+
+  it.each([
+    ['1234.5', ['$1,234.50']],
+    ['"Red, Blue"', ['Red', 'Blue']],
+  ])('makes the options of %s: %j', async (expression, expected) => {
+    const f = fixture(expression);
+    const typeOptions = f.fields.get('formula').get(YjsDatabaseKey.type_option);
+
+    typeOptions.get(String(FieldType.Formula)).set(YjsDatabaseKey.format, NumberFormat.USD);
+    const { result } = renderHook(useSwitchPropertyType, { wrapper: f.wrapper });
+
+    await act(async () => result.current('formula', FieldType.MultiSelect));
+    const { options } = parseSelectOptionTypeOptions(f.fields.get('formula'));
+    const cell = parseYDatabaseCellToCell(f.row.get(YjsDatabaseKey.cells).get('formula'), f.fields.get('formula'));
+
+    expect(options.map(({ name }) => name)).toEqual(expected);
+    expect(cell.data).toBe(options.map(({ id }) => id).join(','));
+
+    await act(async () => result.current('formula', FieldType.RichText));
+    await act(async () => result.current('formula', FieldType.MultiSelect));
+    expect(parseSelectOptionTypeOptions(f.fields.get('formula')).options).toEqual(options);
+  });
+
+  it('keeps the number of a formula without its rounding noise', async () => {
+    const f = fixture('0.1 + 0.2');
+    const { result } = renderHook(useSwitchPropertyType, { wrapper: f.wrapper });
+
+    await act(async () => result.current('formula', FieldType.Number));
+    expect(f.row.get(YjsDatabaseKey.cells).get('formula').get(YjsDatabaseKey.data)).toBe('0.3');
   });
 
   it('uses the display defaults when no viewer is available', async () => {
@@ -455,8 +497,8 @@ describe('formula conversion resolves external dependencies', () => {
     observed.dispose();
     finishLoading(pendingDoc);
     await read;
-    loadedDoc.getMap('data').set('title', 'changed');
-    pendingDoc.getMap('data').set('title', 'changed');
+    loadedDoc.getMap(YjsEditorKey.data_section).set('title', 'changed');
+    pendingDoc.getMap(YjsEditorKey.data_section).set('title', 'changed');
     expect(changed).not.toHaveBeenCalled();
   });
 
@@ -750,7 +792,7 @@ describe('formula member-name updates', () => {
         );
         f.relatedOrders.push([{ id: secondRelatedId, height: 44, is_deleted: false }]);
         f.view.get(YjsDatabaseKey.row_orders).push([{ id: secondId, height: 44 }]);
-        const sort = new Y.Map();
+        const sort = new Y.Map() as YDatabaseSort;
 
         sort.set(YjsDatabaseKey.id, 'formula-sort');
         sort.set(YjsDatabaseKey.field_id, 'formula');
@@ -1004,6 +1046,362 @@ describe('formula rollups with hidden source columns', () => {
   });
 });
 
+describe('live related property formulas', () => {
+  const sum = 'prop("Related").map(current.prop("Amount")).sum()';
+
+  const renderFormula = (f: ReturnType<typeof fixture>) =>
+    renderHook(
+      () =>
+        useFormulaCellValue({
+          row: f.row,
+          rowId: f.rowId,
+          field: f.fields.get('formula'),
+          fieldId: 'formula',
+          fieldClock: 0,
+        }),
+      { wrapper: f.wrapper }
+    );
+
+  it('keeps the sum pending until hydration, then follows deletion, restoration and unlinking', async () => {
+    const f = fixture(sum);
+    const shell = new Y.Doc() as YDoc;
+
+    f.context.createRow = jest.fn(async () => shell);
+    const { result, unmount } = renderFormula(f);
+
+    await waitFor(() => expect(f.context.createRow).toHaveBeenCalled());
+    expect(result.current?.rawNumeric).toBeUndefined();
+    expect(result.current?.data).toBe('');
+    act(() => Y.applyUpdate(shell, Y.encodeStateAsUpdate(f.relatedRowDoc)));
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(7));
+    act(() => setRelatedMembership(f, [f.relatedRowId], true));
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(0));
+    act(() => setRelatedMembership(f, [f.relatedRowId]));
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(7));
+    act(() => {
+      f.row.get(YjsDatabaseKey.cells).get('relation').set(YjsDatabaseKey.data, new Y.Array());
+    });
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(0));
+    unmount();
+    expect(f.context.createRow).toHaveBeenCalledTimes(2);
+  });
+
+  it('hydrates a saved numeric filter on a single related property before any editor opens', async () => {
+    const f = fixture('prop("Related").first().prop("Amount")');
+    const filter = dataFilter(NumberFilterCondition.GreaterThan, '8');
+
+    filter.set(YjsDatabaseKey.rollup_target_type, FieldType.Number);
+    f.filters.push([filter]);
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current).toEqual([]));
+    act(() => setAmount(f.relatedRow, '9'));
+    await waitFor(() => expect(result.current?.map((row) => row.id)).toEqual([f.rowId]));
+  });
+
+  it('follows a second relation and releases its subscription after the inner unlink', async () => {
+    const f = fixture('prop("Related").map(current.prop("Children").map(current.prop("Amount")).sum()).sum()');
+    const child = fixture('');
+    const target = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const inner = child.fields.get('relation').clone() as YDatabaseField;
+
+    target.get(YjsDatabaseKey.fields).set('children', inner);
+    inner.set(YjsDatabaseKey.id, 'children');
+    inner.set(YjsDatabaseKey.name, 'Children');
+    const link = child.row.get(YjsDatabaseKey.cells).get('relation').clone() as YDatabaseCell;
+
+    f.relatedRow.get(YjsDatabaseKey.cells).set('children', link);
+    const docs = new Map([f, child].map(({ relatedDoc }) => [relatedDoc.guid, relatedDoc]));
+    const rows = new Map(
+      [f, child].map(
+        ({ relatedDoc, relatedRowDoc, relatedRowId }) =>
+          [getRowKey(relatedDoc.guid, relatedRowId), relatedRowDoc] as const
+      )
+    );
+
+    f.context.getViewIdFromDatabaseId = async (id) => id.replace('related-db-', 'related-view-');
+    f.context.loadView = async (id) => docs.get(id)!;
+    f.context.createRow = async (key) => rows.get(key)!;
+    const unsubscribe = jest.spyOn(child.relatedRowDoc.getMap(YjsEditorKey.data_section), 'unobserveDeep');
+    const { result } = renderFormula(f);
+
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(7));
+    act(() => setAmount(child.relatedRow, '75'));
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(75));
+    act(() => {
+      link.set(YjsDatabaseKey.data, new Y.Array());
+    });
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(0));
+    expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it('stops following a self-relation after the children needed for the count', async () => {
+    const f = fixture('prop("Related").map(current.prop("Children").length()).sum()');
+    const db = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const field = f.fields.get('relation').clone() as YDatabaseField;
+
+    db.get(YjsDatabaseKey.fields).set('children', field);
+    field.set(YjsDatabaseKey.id, 'children');
+    field.set(YjsDatabaseKey.name, 'Children');
+    const child = createRow('child', { children: { type: FieldType.Relation, data: { yArray: ['grandchild'] } } });
+    const links = f.row.get(YjsDatabaseKey.cells).get('relation').clone() as YDatabaseCell;
+
+    f.relatedRow.get(YjsDatabaseKey.cells).set('children', links);
+    links.set(YjsDatabaseKey.data, Y.Array.from(['child']));
+    setRelatedMembership(f, [f.relatedRowId, 'child', 'grandchild']);
+    f.context.createRow = jest.fn(async (key: string) =>
+      key === getRowKey(f.relatedDoc.guid, f.relatedRowId) ? f.relatedRowDoc : child.doc
+    );
+    const { result } = renderFormula(f);
+
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(1));
+    expect(f.context.createRow).not.toHaveBeenCalledWith(getRowKey(f.relatedDoc.guid, 'grandchild'));
+  });
+
+  it('keeps a total pending while a linked rollup still has an unhydrated subtask', async () => {
+    const f = fixture('prop("Related").map(current.prop("Rollup")).sum()');
+    const child = fixture('');
+    const db = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+
+    for (const id of ['rollup', 'relation']) {
+      db.get(YjsDatabaseKey.fields).set(id, child.fields.get(id).clone() as YDatabaseField);
+    }
+
+    const links = child.row.get(YjsDatabaseKey.cells).get('relation').clone() as YDatabaseCell;
+
+    f.relatedRow.get(YjsDatabaseKey.cells).set('relation', links);
+    links.set(YjsDatabaseKey.data, Y.Array.from([child.relatedRowId, 'second']));
+    setRelatedMembership(child, [child.relatedRowId, 'second']);
+    const shell = new Y.Doc() as YDoc;
+    const second = createRow('second', { amount: { type: FieldType.Number, data: '45' } });
+    const secondKey = getRowKey(child.relatedDoc.guid, 'second');
+
+    f.context.getViewIdFromDatabaseId = async (id) => id.replace('related-db-', 'related-view-');
+    f.context.loadView = async (id) => (id === f.relatedDoc.guid ? f.relatedDoc : child.relatedDoc);
+    f.context.createRow = jest.fn(async (key: string) => {
+      if (key === secondKey) return shell;
+      return key === getRowKey(child.relatedDoc.guid, child.relatedRowId) ? child.relatedRowDoc : f.relatedRowDoc;
+    });
+    const { result } = renderFormula(f);
+
+    await waitFor(() => expect(f.context.createRow).toHaveBeenCalledWith(secondKey));
+    expect(result.current?.rawNumeric).toBeUndefined();
+    expect(result.current?.data).toBe('');
+    act(() => Y.applyUpdate(shell, Y.encodeStateAsUpdate(second.doc)));
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(52));
+  });
+
+  it('updates a filter with no mounted cells after a remote row edit', async () => {
+    const f = fixture(sum);
+
+    f.filters.push([dataFilter(NumberFilterCondition.GreaterThan, '6')]);
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current?.map((row) => row.id)).toEqual([f.rowId]));
+    const other = new Y.Doc();
+
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(f.relatedRowDoc));
+    setAmount(other.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow, '5');
+    act(() => Y.applyUpdate(f.relatedRowDoc, Y.encodeStateAsUpdate(other)));
+    await waitFor(() => expect(result.current).toEqual([]));
+    act(() => setAmount(f.relatedRow, '8'));
+    await waitFor(() => expect(result.current?.length).toBe(1));
+  });
+
+  it('shows the first tags that two people give a related page at the same time', async () => {
+    const f = fixture('prop("Related").first().prop("Tags").join(", ")');
+    const options = ['Red', 'Blue'].map((name) => ({ id: name.toLowerCase(), name, color: 'Purple' }));
+    const target = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const typeOption = { content: JSON.stringify({ options, disable_color: false }) };
+    const tags = { id: 'tags', name: 'Tags', type: FieldType.MultiSelect, typeOption };
+    const addFirstTag = (rowDoc: YDoc, data: string) => {
+      const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+      const cells = row.get(YjsDatabaseKey.cells);
+      const { rowId, fieldType } = { rowId: f.relatedRowId, fieldType: FieldType.MultiSelect };
+
+      writeCellToRow({ rowDoc, row, cells, rowId, fieldId: 'tags', fieldType, data });
+    };
+
+    target.get(YjsDatabaseKey.fields).set('tags', createFields([tags]).get('tags').clone() as YDatabaseField);
+    const other = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(f.relatedRowDoc));
+    other.clientID = 1;
+    addFirstTag(other, 'blue');
+    const { result } = renderFormula(f);
+
+    await waitFor(() => expect(result.current?.data).toBe(''));
+    act(() => addFirstTag(f.relatedRowDoc, 'red'));
+    await waitFor(() => expect(result.current?.data).toBe('Red'));
+    act(() => Y.applyUpdate(f.relatedRowDoc, Y.encodeStateAsUpdate(other)));
+    await waitFor(() => expect(result.current?.data).toBe('Red, Blue'));
+  });
+
+  it('responds to schema edits and remote changes in a footer with no mounted cells', async () => {
+    const f = fixture('prop("Related").first().prop("Amount")');
+    const target = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const amount = target.get(YjsDatabaseKey.fields).get('amount');
+    const { result } = renderHook(() => useFieldCellsByRowsSelector('formula', f.orders), { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current.cells?.get(f.rowId)).toBe(7));
+    act(() => setAmount(f.relatedRow, '19'));
+    await waitFor(() => expect(result.current.cells?.get(f.rowId)).toBe(19));
+    act(() => {
+      amount.set(YjsDatabaseKey.name, 'Renamed');
+    });
+    await waitFor(() => expect(result.current.cells?.get(f.rowId)).not.toBe(19));
+    act(() => {
+      amount.set(YjsDatabaseKey.name, 'Amount');
+    });
+    await waitFor(() => expect(result.current.cells?.get(f.rowId)).toBe(19));
+  });
+
+  it('keeps the footer evaluator stable on unrelated edits but tracks indirect inputs', async () => {
+    const f = fixture('prop("Related").first().prop("Cost")');
+    const db = f.relatedDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const cost = f.fields.get('formula').clone() as YDatabaseField;
+
+    db.get(YjsDatabaseKey.fields).set('cost', cost);
+    cost.set(YjsDatabaseKey.id, 'cost');
+    cost.set(YjsDatabaseKey.name, 'Cost');
+    cost.get(YjsDatabaseKey.type_option).get(String(FieldType.Formula)).set('expression', 'prop("Amount") * 2');
+    const { result } = renderHook(() => useFormulaColumnEvaluator('formula'), { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current?.(f.rowId, f.row)).toBe(14));
+    const before = result.current;
+
+    await act(async () => {
+      f.relatedRow.set(YjsDatabaseKey.last_modified, '1999999999');
+      f.relatedRow.get(YjsDatabaseKey.cells).set('other', new Y.Map() as YDatabaseCell);
+      f.relatedRow.get(YjsDatabaseKey.cells).get('other').set(YjsDatabaseKey.data, 'unrelated');
+    });
+    expect(result.current).toBe(before);
+    act(() => setAmount(f.relatedRow, '9'));
+    await waitFor(() => expect(result.current).not.toBe(before));
+    expect(result.current?.(f.rowId, f.row)).toBe(18);
+  });
+
+  it('excludes only the denied row from a shared column and reads it again after restoration', async () => {
+    const f = fixture(sum);
+    const events = new EventEmitter();
+    const other = createRow('other', { relation: { type: FieldType.Relation, data: { yArray: ['second'] } } });
+    const second = createRow('second', { amount: { type: FieldType.Number, data: '45' } });
+    const load = jest.fn(async (key: string) =>
+      key === getRowKey(f.relatedDoc.guid, 'second') ? second.doc : f.relatedRowDoc
+    );
+
+    f.context.eventEmitter = events;
+    setRelatedMembership(f, [f.relatedRowId, 'second']);
+    f.context.createRow = load;
+    f.context.rowMap = { ...f.context.rowMap, other: other.doc };
+    const { result } = renderHook(() => useFormulaColumnEvaluator('formula'), { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current?.('other', other.row)).toBe(45));
+    expect(result.current?.(f.rowId, f.row)).toBe(7);
+    load.mockClear();
+    await act(async () => {
+      events.emit(APP_EVENTS.PERMISSION_CHANGED, { objectId: f.relatedRowId, reason: 0 });
+    });
+    expect(result.current?.('other', other.row)).toBe(45);
+    expect(result.current?.(f.rowId, f.row)).toBe(0);
+    expect(load).not.toHaveBeenCalledWith(getRowKey(f.relatedDoc.guid, f.relatedRowId));
+    await act(async () => {
+      events.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: f.relatedRowId });
+    });
+    expect(result.current?.(f.rowId, f.row)).toBe(7);
+  });
+
+  it('drops revoked data, ignores old updates, and refreshes when access returns', async () => {
+    const f = fixture(sum);
+    const events = new EventEmitter();
+
+    f.context.eventEmitter = events;
+    const { result, unmount } = renderFormula(f);
+
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(7));
+    await act(async () => {
+      events.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: f.relatedDoc.guid });
+    });
+    expect(result.current?.rawNumeric).toBeUndefined();
+    act(() => setAmount(f.relatedRow, '42'));
+    expect(result.current?.data).toBe('');
+    unmount();
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_REVOKED)).toBe(0);
+    const reopened = renderFormula(f);
+
+    await waitFor(() => expect(f.context.getViewIdFromDatabaseId).toHaveBeenCalledTimes(3));
+    expect(reopened.result.current?.data).toBe('');
+    expect(f.context.createRow).toHaveBeenCalledTimes(1);
+    act(() => {
+      events.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: f.relatedDoc.guid });
+    });
+    await waitFor(() => expect(reopened.result.current?.rawNumeric).toBe(42));
+    reopened.unmount();
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_REVOKED)).toBe(0);
+  });
+
+  it('accepts a grant that arrives while the last formula is unmounted', async () => {
+    const f = fixture(sum);
+    const events = new EventEmitter();
+
+    f.context.eventEmitter = events;
+    const first = renderFormula(f);
+
+    await waitFor(() => expect(first.result.current?.rawNumeric).toBe(7));
+    act(() => {
+      events.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: f.relatedDoc.guid });
+    });
+    first.unmount();
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_RESTORED)).toBe(1);
+    events.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: f.relatedDoc.guid });
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_RESTORED)).toBe(0);
+    const reopened = renderFormula(f);
+
+    await waitFor(() => expect(reopened.result.current?.rawNumeric).toBe(7));
+    reopened.unmount();
+    expect(events.listenerCount(APP_EVENTS.VIEW_ACCESS_RESTORED)).toBe(0);
+  });
+
+  it('rechecks the target after a role change without exposing a cached row during validation', async () => {
+    const f = fixture(sum);
+    const events = new EventEmitter();
+    const loadMeta = jest.fn().mockResolvedValue(null);
+
+    f.context.eventEmitter = events;
+    f.context.loadViewMeta = loadMeta;
+    const { result, unmount } = renderFormula(f);
+
+    await waitFor(() => expect(result.current?.rawNumeric).toBe(7));
+    const notify = () => events.emit(APP_EVENTS.PERMISSION_CHANGED, { objectId: 'parent', reason: 2 });
+
+    await act(async () => {
+      notify();
+    });
+    expect(result.current?.data).toBe('');
+    expect(loadMeta).toHaveBeenCalledWith(f.relatedDoc.guid, undefined, { metadataOnly: true, authoritative: true });
+    expect(f.context.createRow).toHaveBeenCalledTimes(1);
+    unmount();
+    const reopened = renderFormula(f);
+
+    await waitFor(() => expect(loadMeta).toHaveBeenCalledTimes(2));
+    expect(reopened.result.current?.data).toBe('');
+    expect(f.context.createRow).toHaveBeenCalledTimes(1);
+    loadMeta.mockResolvedValue({ view_id: f.relatedDoc.guid });
+    act(() => {
+      notify();
+    });
+    await waitFor(() => expect(reopened.result.current?.rawNumeric).toBe(7));
+  });
+
+  it('resolves the same inputs before permanently converting a related formula', async () => {
+    const f = fixture(sum);
+    const { result } = renderHook(useSwitchPropertyType, { wrapper: f.wrapper });
+
+    await act(async () => result.current('formula', FieldType.Number));
+    expect(f.row.get(YjsDatabaseKey.cells).get('formula').get(YjsDatabaseKey.data)).toBe('7');
+  });
+});
+
 describe('formula relation membership', () => {
   it.each(['cell', 'filter', 'footer', 'detached footer'])(
     'refreshes a %s when a related row is deleted and restored without changing its source IDs',
@@ -1017,7 +1415,7 @@ describe('formula relation membership', () => {
           wrapper: f.wrapper,
         });
 
-        readValue = () => rendered.result.current?.rawNumeric;
+        readValue = () => (rendered.result.current as FormulaCell | undefined)?.rawNumeric;
         unmount = rendered.unmount;
       } else if (consumer === 'filter') {
         f.filters.push([dataFilter(NumberFilterCondition.GreaterThan, '0')]);
@@ -1056,9 +1454,9 @@ describe('formula relation membership', () => {
         act(() => setRelatedMembership(f, [f.relatedRowId]));
         await waitFor(() => expect(readValue()).toBe(1));
         // A live row with no title remains in the relation list.
-        expect(f.row.get(YjsDatabaseKey.cells).get('relation').get(YjsDatabaseKey.data).toArray()).toEqual([
-          f.relatedRowId,
-        ]);
+        const links = f.row.get(YjsDatabaseKey.cells).get('relation').get(YjsDatabaseKey.data) as Y.Array<string>;
+
+        expect(links.toArray()).toEqual([f.relatedRowId]);
       } finally {
         unmount();
       }
@@ -1279,7 +1677,7 @@ describe('formula review regressions', () => {
     }
 
     act(() => {
-      f.fields.doc.transact(() => {
+      f.fields.doc!.transact(() => {
         f.fields.get('price-first').set(YjsDatabaseKey.name, 'Amount');
         f.fields.get('price-second').set(YjsDatabaseKey.name, 'Price');
       });
@@ -1446,7 +1844,9 @@ describe('formula filter result changes', () => {
     });
 
     addNumberRule(f.filters, true, 'Web');
-    f.filters.get(0).get(YjsDatabaseKey.children).push([price, otherPrice]);
+    const children = f.filters.get(0).get(YjsDatabaseKey.children) as YDatabaseFilters;
+
+    children.push([price, otherPrice]);
     const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
 
     await waitFor(() => expect(result.current).toEqual([]));

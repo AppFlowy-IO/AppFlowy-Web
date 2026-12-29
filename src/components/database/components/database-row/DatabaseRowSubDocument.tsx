@@ -15,6 +15,7 @@ import {
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { getCellDataText } from '@/application/database-yjs/cell.parse';
 import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { getMetaIdMap } from '@/application/database-yjs/row_meta';
 import { deleteCollabDB, openCollabDB } from '@/application/db';
 import { hasPendingAtomicRowFirstBody, prepareAtomicRowFirstBody } from '@/application/row-document/atomic-first-body';
@@ -95,16 +96,19 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   // - App mode: authenticated APIs, WebSocket sync
   // - Publish mode: published cache, no writes
   const context = useDatabaseContextOptional();
-  const mentionContext = useMemo(
-    () => ({
+  // The page and its mentions outlive the widget that may show the row now.
+  const lastingViewId = useLastingViewId();
+  const mentionContext = useMemo(() => {
+    const databaseViewId = context?.mentionContext?.database_view_id ?? context?.activeViewId;
+
+    return {
       ...context?.mentionContext,
       view_id: documentId,
       database_id: context?.mentionContext?.database_id ?? databaseId,
-      database_view_id: context?.mentionContext?.database_view_id ?? context?.activeViewId,
+      database_view_id: databaseViewId && lastingViewId(databaseViewId),
       row_id: rowId,
-    }),
-    [context?.activeViewId, context?.mentionContext, databaseId, documentId, rowId]
-  );
+    };
+  }, [context?.activeViewId, context?.mentionContext, databaseId, documentId, lastingViewId, rowId]);
   // The @ picker of a writable row page matches the database's rows by title too (MEN-WEB-15).
   const mentionLocalRows = useDatabaseMentionLocalRows(
     context,
@@ -125,10 +129,10 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
 
     return {
       database_id: databaseId,
-      database_view_id: databaseViewId,
+      database_view_id: lastingViewId(databaseViewId),
       row_id: rowId,
     };
-  }, [context?.activeViewId, context?.databaseDoc, context?.databasePageId, database, rowId]);
+  }, [context?.activeViewId, context?.databaseDoc, context?.databasePageId, database, lastingViewId, rowId]);
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
   const editorRef = useRef<YjsEditor | null>(null);
   const lastIsEmptyRef = useRef<boolean | null>(null);

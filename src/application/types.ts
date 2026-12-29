@@ -2158,6 +2158,8 @@ export interface DatabaseViewExtra {
    * authoritative copy, mirrored on the database view map (WP05).
    */
   dashboard_owner?: string;
+  /** Folder ID of the Responses grid created alongside this Form. */
+  form_responses_view_id?: string;
 }
 
 /**
@@ -2637,6 +2639,8 @@ export interface ViewComponentProps {
 
 export interface CreatePagePayload {
   layout: ViewLayout;
+  /** A full-page database in a document has a page link instead of an embedded block. */
+  is_embedded?: boolean;
   name?: string;
   page_data?: unknown;
   /** Use a caller-generated view ID. The backend generates one when omitted. */
@@ -2647,6 +2651,9 @@ export interface CreatePagePayload {
 
 export interface CreatePageResponse {
   view_id: string;
+  /** Ordered, user-visible tabs of a newly authored database page. */
+  view_ids?: string[];
+  container_view_id?: string;
   database_id?: string;
 }
 

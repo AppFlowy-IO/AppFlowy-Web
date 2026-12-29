@@ -63,6 +63,11 @@ function renderAt(path: string) {
 const response = (data: unknown) => ({ status: 200, data: { code: 0, data } });
 const requests = () => mockRequest.mock.calls.map(([config]) => [config.method ?? 'GET', config.url, config.params]);
 
+// Keep the cost of loading the page out of the first test that opens it.
+beforeAll(async () => {
+  await import('@/pages/PresentationJobPage');
+}, 60_000);
+
 beforeEach(() => {
   mockUser = 'current-member';
   mockRequest.mockReset();

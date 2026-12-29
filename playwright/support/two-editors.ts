@@ -22,6 +22,9 @@ export async function openInTwoEditors(
       await browser.newContext({
         baseURL,
         viewport,
+        // Desktop Chrome emulates a Windows user agent even on Mac. Clear the override
+        // so Slate recognizes the same keyboard as Playwright's ControlOrMeta.
+        userAgent: '',
         recordVideo:
           process.env.PLAYWRIGHT_VIDEO === 'on' ? { dir: testInfo.outputPath(label), size: viewport } : undefined,
       })

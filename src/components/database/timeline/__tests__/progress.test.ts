@@ -38,6 +38,18 @@ describe('timeline progress storage units', () => {
     expect(parseProgressPercent(cell, field)).toBe(50);
   });
 
+  it('reads a text like the cell does', () => {
+    const { cell, field } = fixture(NumberFormat.Percent, '50%');
+
+    expect(parseProgressPercent(cell, field)).toBe(50);
+    cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
+    expect(parseProgressPercent(cell, field)).toBe(50);
+    // Only a number can be progress, as in the cell.
+    cell.set(YjsDatabaseKey.field_type, FieldType.DateTime);
+    cell.set(YjsDatabaseKey.data, '1710000000');
+    expect(parseProgressPercent(cell, field)).toBe(0);
+  });
+
   it.each([NumberFormat.Num, NumberFormat.Percent])('round trips handle limits for format %s', (format) => {
     const { cell, field } = fixture(format, '');
 

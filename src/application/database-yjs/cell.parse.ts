@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import * as Y from 'yjs';
 
 import { FieldType } from '@/application/database-yjs/database.type';
+import { readCellData } from '@/application/database-yjs/fields/select-option/multi-select';
 import {
   ChecklistCellData,
   parseChecklistData,
@@ -12,7 +13,9 @@ import {
 import { parseDesktopDateToUnixSeconds } from '@/application/database-yjs/fields/date/desktop-parse';
 import { getDateCellStr } from '@/application/database-yjs/fields/date/utils';
 import {
+  isStoredNumber,
   parseDesktopNumberValue,
+  parseNumberInput,
   parseNumberTypeOptions,
   stringifyDesktopNumberValue,
 } from '@/application/database-yjs/fields/number/parse';
@@ -37,7 +40,7 @@ export function parseYDatabaseCommonCellToCell(cell: YDatabaseCell, fieldType?: 
     createdAt: Number(cell.get(YjsDatabaseKey.created_at)),
     lastModified: Number(cell.get(YjsDatabaseKey.last_modified)),
     fieldType: fieldType ?? getCellFieldTypeContext(cell).targetType,
-    data: cell.get(YjsDatabaseKey.data),
+    data: readCellData(cell),
   };
 }
 
@@ -63,6 +66,11 @@ export function parseYDatabaseCellToCell(
     value.data = isCellDataTransformable(storedType, targetType)
       ? transformCellData(cell, storedType, targetType, field)
       : '';
+  } else if (field && targetType === FieldType.Number && typeof value.data === 'string') {
+    // Older apps could store the text that was typed, such as $1,234.50 or 50%.
+    if (value.data && !isStoredNumber(value.data)) {
+      value.data = parseNumberInput(value.data, parseNumberTypeOptions(field).format) ?? value.data;
+    }
   }
 
   if (options?.richText && targetType === FieldType.RichText) {
@@ -150,7 +158,7 @@ function transformCellData(
   targetType: FieldType,
   field?: YDatabaseField
 ): unknown {
-  const data = cell.get(YjsDatabaseKey.data);
+  const data = readCellData(cell);
 
   if (data === undefined || data === null) return data;
 
@@ -242,16 +250,13 @@ function transformCellData(
       }
 
       if (sourceType === FieldType.RichText && typeof data === 'string') {
+        // The comma of $1,234.50 does not separate two options.
+        const exactMatch = options.find((option) => option.name.trim() === data.trim());
+
+        if (exactMatch) return exactMatch.id;
         const names = data.split(',').map((s) => s.trim());
-        const ids = names.map((name) => options.find((o) => o.name === name)?.id).filter(Boolean);
 
-        if (ids.length === 0) {
-          const exactMatch = options.find((option) => option.name === data);
-
-          if (exactMatch) ids.push(exactMatch.id);
-        }
-
-        return ids.join(',');
+        return names.map((name) => options.find((o) => o.name.trim() === name)?.id).filter(Boolean).join(',');
       }
 
       // Checkbox → SingleSelect/MultiSelect: map "Yes"/"No" to option IDs
@@ -511,7 +516,7 @@ function stringifyFromSource(
   sourceType: FieldType,
   currentUser?: User
 ): string {
-  const data = cell.get(YjsDatabaseKey.data);
+  const data = readCellData(cell);
 
   switch (sourceType) {
     case FieldType.Number:

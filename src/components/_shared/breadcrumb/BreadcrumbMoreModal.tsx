@@ -9,12 +9,14 @@ function BreadcrumbMoreModal({
   open,
   onClose,
   crumbs,
+  openPage,
   toView,
   variant,
 }: {
   open: boolean;
   onClose: () => void;
   crumbs: View[];
+  openPage: View;
   toView?: (viewId: string) => Promise<void>;
   variant?: UIVariant;
 }) {
@@ -55,7 +57,12 @@ function BreadcrumbMoreModal({
             }}
           >
             {index !== 0 && <div className={'text-text-secondary'}> {'-'} </div>}
-            <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} />
+            <BreadcrumbItem
+              crumb={crumb}
+              toView={toView}
+              variant={variant}
+              disableClick={crumb === openPage}
+            />
           </div>
         ))}
       </div>

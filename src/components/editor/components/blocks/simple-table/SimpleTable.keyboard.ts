@@ -1,7 +1,10 @@
-import { Editor, Element, Node, NodeEntry, Path, Range, Transforms } from 'slate';
+import { Editor, Element, Node, NodeEntry, Path, Point, Range, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
-import { BlockType } from '@/application/types';
+import { BlockType, ToggleListBlockData } from '@/application/types';
+import type { SimpleTableNode } from '@/components/editor/editor.type';
+
+import { displayedTableMembers, memberPath, mergedTableCells, type TableSpan } from './SimpleTable.merge';
 
 /**
  * Find the SimpleTableCellBlock ancestor of the current selection.
@@ -109,122 +112,140 @@ export function getCellAt(editor: Editor, tableEntry: NodeEntry<Element>, rowInd
   return null;
 }
 
-/**
- * Move cursor to the start of a cell's content.
- */
-export function focusCellStart(editor: Editor, cellEntry: NodeEntry<Element>) {
-  const [, cellPath] = cellEntry;
+// Track the visual entry row while the caret moves between source paragraphs.
+const entryRows = new WeakMap<Editor, { anchor: string; row: number }>();
 
-  try {
-    const point = Editor.start(editor, cellPath);
+export function resetTableEntry(editor: Editor, target?: EventTarget | null) {
+  const entry = entryRows.get(editor);
 
-    Transforms.select(editor, point);
-    ReactEditor.focus(editor as ReactEditor);
-  } catch {
-    // cell may be empty
+  if (!entry) return;
+  if (target instanceof HTMLElement) {
+    const table = findTable(editor);
+    const span = table && mergedTableCells(table[0] as SimpleTableNode).get(entry.anchor);
+    const cell = span && getCellAt(editor, table, span.anchorRow, span.anchorCol);
+
+    if (cell && ReactEditor.toDOMNode(editor, cell[0]).contains(target)) return;
   }
+
+  entryRows.delete(editor);
 }
 
-/**
- * Move cursor to the end of a cell's content.
- */
-export function focusCellEnd(editor: Editor, cellEntry: NodeEntry<Element>) {
-  const [, cellPath] = cellEntry;
-
-  try {
-    const point = Editor.end(editor, cellPath);
-
-    Transforms.select(editor, point);
-    ReactEditor.focus(editor as ReactEditor);
-  } catch {
-    // cell may be empty
-  }
+function spanOf(table: Element, cell: Element) {
+  if (!cell.blockId || !(cell.data as { merge_id?: string } | undefined)?.merge_id) return;
+  return mergedTableCells(table as SimpleTableNode).get(cell.blockId);
 }
 
-/**
- * Handle Tab key: move to next cell (left-to-right, top-to-bottom).
- * Returns true if handled.
- */
+function memberAt(editor: Editor, table: NodeEntry<Element>, span: TableSpan, id: string) {
+  const i = span.members?.indexOf(id) ?? -1;
+
+  if (i < 0) return null;
+  const [row, column] = memberPath([], span, i);
+
+  return getCellAt(editor, table, row, column);
+}
+
+// A collapsed toggle hides its nested blocks. In their place, a person sees the end of the toggle's own text.
+function visiblePoint(editor: Editor, cell: Path, at: Point) {
+  const toggle = Editor.above<Element>(editor, {
+    at,
+    mode: 'highest',
+    match: (n, path) => path.length > cell.length && Element.isElement(n) && n.type === BlockType.ToggleListBlock &&
+      !!(n.data as ToggleListBlockData | undefined)?.collapsed,
+  });
+
+  return toggle ? Editor.end(editor, [...toggle[1], 0]) : at;
+}
+
+function visibleEnd(editor: Editor, cell: Path) {
+  return visiblePoint(editor, cell, Editor.end(editor, cell));
+}
+
+function moveWithinSpan(
+  editor: Editor, table: NodeEntry<Element>, cell: Element, span: TableSpan | undefined, direction: number
+) {
+  if (!span?.visibleMembers || !cell.blockId) return false;
+  const visible = displayedTableMembers(span, cell.blockId);
+  const i = visible.indexOf(cell.blockId);
+  const next = i >= 0 && visible[i + direction];
+
+  if (!next) return false;
+  const member = memberAt(editor, table, span, next);
+
+  if (!member) return false;
+  Transforms.select(editor, direction > 0 ? Editor.start(editor, member[1]) : visibleEnd(editor, member[1]));
+  return true;
+}
+
+function enterCell(editor: Editor, table: NodeEntry<Element>, cell: NodeEntry<Element>, direction: number) {
+  const span = spanOf(table[0], cell[0]);
+  const id = span?.visibleMembers?.at(direction > 0 ? 0 : -1);
+  const target = span
+    ? id ? memberAt(editor, table, span, id) : getCellAt(editor, table, span.anchorRow, span.anchorCol)
+    : cell;
+
+  if (!target) return false;
+  const point = direction > 0 ? Editor.start(editor, target[1]) : visibleEnd(editor, target[1]);
+
+  resetTableEntry(editor);
+  Transforms.select(editor, point);
+  ReactEditor.focus(editor as ReactEditor);
+  return true;
+}
+
+function moveHorizontally(editor: Editor, direction: 1 | -1, tab: boolean) {
+  const cell = findTableCell(editor);
+  const table = findTable(editor);
+
+  if (!cell || !table) return false;
+  if (!tab && !(direction > 0 ? isCursorAtCellEnd : isCursorAtCellStart)(editor, cell)) return false;
+  const pos = getCellPosition(editor, cell);
+
+  if (!pos) return false;
+  const rows = table[0].children as Element[];
+  const span = spanOf(table[0], cell[0]);
+
+  if (!tab && moveWithinSpan(editor, table, cell[0], span, direction)) return true;
+  const from = span?.anchor ?? cell[0].blockId;
+  const entry = entryRows.get(editor);
+  let row = span?.anchorRow ?? pos.rowIndex;
+  let col = span?.anchorCol ?? pos.colIndex;
+
+  if (span && entry && entry.anchor === from && entry.row >= row && entry.row < row + span.rows) {
+    row = entry.row;
+  }
+
+  while (row >= 0 && row < rows.length) {
+    col += direction;
+    if (col < 0 || col >= rows[row].children.length) {
+      row += direction;
+      col = direction > 0 ? 0 : (rows[row]?.children.length ?? 0) - 1;
+    }
+
+    const next = getCellAt(editor, table, row, col);
+
+    if (!next) break;
+    const target = spanOf(table[0], next[0]);
+
+    // Skip the entire current group, including its anchor on reverse traversal.
+    if (target && target.anchor === from) continue;
+    if (!enterCell(editor, table, next, direction)) break;
+    if (target && row !== target.anchorRow && editor.selection) {
+      entryRows.set(editor, { anchor: target.anchor, row });
+    }
+
+    return true;
+  }
+
+  // Tab stays at the table boundary. Arrows may leave the table.
+  return tab;
+}
+
 export function handleTab(editor: Editor): boolean {
-  const cellEntry = findTableCell(editor);
-
-  if (!cellEntry) return false;
-
-  const tableEntry = findTable(editor);
-
-  if (!tableEntry) return false;
-
-  const pos = getCellPosition(editor, cellEntry);
-
-  if (!pos) return false;
-
-  const [tableNode] = tableEntry;
-  const rows = tableNode.children as Element[];
-  const colCount = rows[0] ? (rows[0].children as Element[]).length : 0;
-
-  let nextRow = pos.rowIndex;
-  let nextCol = pos.colIndex + 1;
-
-  if (nextCol >= colCount) {
-    nextCol = 0;
-    nextRow += 1;
-  }
-
-  if (nextRow >= rows.length) {
-    // At last cell — don't add row for now, just stay
-    return true;
-  }
-
-  const nextCell = getCellAt(editor, tableEntry, nextRow, nextCol);
-
-  if (nextCell) {
-    focusCellStart(editor, nextCell);
-  }
-
-  return true;
+  return moveHorizontally(editor, 1, true);
 }
 
-/**
- * Handle Shift+Tab: move to previous cell.
- * Returns true if handled.
- */
 export function handleShiftTab(editor: Editor): boolean {
-  const cellEntry = findTableCell(editor);
-
-  if (!cellEntry) return false;
-
-  const tableEntry = findTable(editor);
-
-  if (!tableEntry) return false;
-
-  const pos = getCellPosition(editor, cellEntry);
-
-  if (!pos) return false;
-
-  const [tableNode] = tableEntry;
-  const rows = tableNode.children as Element[];
-  const colCount = rows[0] ? (rows[0].children as Element[]).length : 0;
-
-  let prevRow = pos.rowIndex;
-  let prevCol = pos.colIndex - 1;
-
-  if (prevCol < 0) {
-    prevCol = colCount - 1;
-    prevRow -= 1;
-  }
-
-  if (prevRow < 0) {
-    // At first cell — no-op
-    return true;
-  }
-
-  const prevCell = getCellAt(editor, tableEntry, prevRow, prevCol);
-
-  if (prevCell) {
-    focusCellEnd(editor, prevCell);
-  }
-
-  return true;
+  return moveHorizontally(editor, -1, true);
 }
 
 /**
@@ -264,204 +285,53 @@ function isCursorAtCellEnd(editor: Editor, cellEntry: NodeEntry<Element>): boole
   }
 }
 
-/**
- * Handle Arrow Up at the top of a cell: move to same column in previous row.
- * Returns true if handled.
- */
-export function handleArrowUp(editor: Editor): boolean {
-  const cellEntry = findTableCell(editor);
+// A held key moves the caret of the browser inside a cell before the editor hears of it.
+function isInOuterLine(editor: Editor, cell: Path, direction: 1 | -1, browserCaret?: Point) {
+  const edge = direction > 0 ? visibleEnd(editor, cell) : Editor.start(editor, cell);
+  const caret = browserCaret && Path.isAncestor(cell, browserCaret.path) ? browserCaret : editor.selection?.anchor;
 
-  if (!cellEntry) return false;
-
-  const { selection } = editor;
-
-  if (!selection || !Range.isCollapsed(selection)) return false;
-
-  // Only intercept if cursor is on the first block of the cell.
-  // Check if we're on the first block/line of the cell
-  const blockEntry = Editor.above(editor, {
-    at: selection,
-    match: (n) => !Editor.isEditor(n) && Element.isElement(n) && n.blockId !== undefined,
-  });
-
-  if (!blockEntry) return false;
-
-  const [, blockPath] = blockEntry;
-
-  // If this block is not the first child of the cell, let default behavior handle it
-  if (blockPath[blockPath.length - 1] !== 0) return false;
-
-  // We're in the first block of the cell — navigate to cell above
-  const tableEntry = findTable(editor);
-
-  if (!tableEntry) return false;
-
-  const pos = getCellPosition(editor, cellEntry);
-
-  if (!pos) return false;
-
-  if (pos.rowIndex === 0) {
-    // First row — let default behavior handle (move above table)
-    return false;
-  }
-
-  const aboveCell = getCellAt(editor, tableEntry, pos.rowIndex - 1, pos.colIndex);
-
-  if (aboveCell) {
-    focusCellEnd(editor, aboveCell);
-    return true;
-  }
-
-  return false;
+  return !!caret && Path.equals(Path.parent(visiblePoint(editor, cell, caret).path), Path.parent(edge.path));
 }
 
-/**
- * Handle Arrow Down at the bottom of a cell: move to same column in next row.
- * Returns true if handled.
- */
-export function handleArrowDown(editor: Editor): boolean {
-  const cellEntry = findTableCell(editor);
+/** Arrow Up in the first block of a page leads to the title. In a table, only the first line of a cell may lead there. */
+export function isBelowFirstLine(editor: Editor, browserCaret?: Point): boolean {
+  const cell = findTableCell(editor);
 
-  if (!cellEntry) return false;
-
-  const { selection } = editor;
-
-  if (!selection || !Range.isCollapsed(selection)) return false;
-
-  const [cellNode] = cellEntry;
-
-  // Check if we're in the last block of the cell
-  const blockEntry = Editor.above(editor, {
-    at: selection,
-    match: (n) => !Editor.isEditor(n) && Element.isElement(n) && n.blockId !== undefined,
-  });
-
-  if (!blockEntry) return false;
-
-  const [, blockPath] = blockEntry;
-  const cellChildren = cellNode.children as Element[];
-  const lastChildIndex = cellChildren.length - 1;
-
-  // If this block is not the last child of the cell, let default behavior handle it
-  if (blockPath[blockPath.length - 1] !== lastChildIndex) return false;
-
-  // We're in the last block of the cell — navigate to cell below
-  const tableEntry = findTable(editor);
-
-  if (!tableEntry) return false;
-
-  const pos = getCellPosition(editor, cellEntry);
-
-  if (!pos) return false;
-
-  const [tableNode] = tableEntry;
-  const rows = tableNode.children as Element[];
-
-  if (pos.rowIndex >= rows.length - 1) {
-    // Last row — let default behavior handle (move below table)
-    return false;
-  }
-
-  const belowCell = getCellAt(editor, tableEntry, pos.rowIndex + 1, pos.colIndex);
-
-  if (belowCell) {
-    focusCellStart(editor, belowCell);
-    return true;
-  }
-
-  return false;
+  return !!cell && Path.isAncestor([0, 0], cell[1]) && !isInOuterLine(editor, cell[1], -1, browserCaret);
 }
 
-/**
- * Handle Arrow Left at the start of a cell: move to end of previous cell.
- * Returns true if handled.
- */
+function moveVertically(editor: Editor, direction: 1 | -1, browserCaret?: Point) {
+  const cell = findTableCell(editor);
+  const table = findTable(editor);
+  const { selection } = editor;
+
+  if (!cell || !table || !selection || !Range.isCollapsed(selection)) return false;
+  // The browser moves the caret between the lines of a cell, also between nested ones.
+  if (!isInOuterLine(editor, cell[1], direction, browserCaret)) return false;
+  const span = spanOf(table[0], cell[0]);
+
+  if (moveWithinSpan(editor, table, cell[0], span, direction)) return true;
+  const row = span?.anchorRow ?? cell[1][table[1].length];
+  const col = span?.anchorCol ?? cell[1][table[1].length + 1];
+  const next = getCellAt(editor, table, row + (direction > 0 ? span?.rows ?? 1 : -1), col);
+
+  return !!next && enterCell(editor, table, next, direction);
+}
+
+export function handleArrowUp(editor: Editor, browserCaret?: Point): boolean {
+  return moveVertically(editor, -1, browserCaret);
+}
+
+export function handleArrowDown(editor: Editor, browserCaret?: Point): boolean {
+  return moveVertically(editor, 1, browserCaret);
+}
+
 export function handleArrowLeft(editor: Editor): boolean {
-  const cellEntry = findTableCell(editor);
-
-  if (!cellEntry) return false;
-
-  if (!isCursorAtCellStart(editor, cellEntry)) return false;
-
-  const tableEntry = findTable(editor);
-
-  if (!tableEntry) return false;
-
-  const pos = getCellPosition(editor, cellEntry);
-
-  if (!pos) return false;
-
-  const [tableNode] = tableEntry;
-  const rows = tableNode.children as Element[];
-  const colCount = rows[0] ? (rows[0].children as Element[]).length : 0;
-
-  let prevRow = pos.rowIndex;
-  let prevCol = pos.colIndex - 1;
-
-  if (prevCol < 0) {
-    prevCol = colCount - 1;
-    prevRow -= 1;
-  }
-
-  if (prevRow < 0) {
-    // Before first cell — let default handle (move before table)
-    return false;
-  }
-
-  const prevCell = getCellAt(editor, tableEntry, prevRow, prevCol);
-
-  if (prevCell) {
-    focusCellEnd(editor, prevCell);
-    return true;
-  }
-
-  return false;
+  return moveHorizontally(editor, -1, false);
 }
 
-/**
- * Handle Arrow Right at the end of a cell: move to start of next cell.
- * Returns true if handled.
- */
 export function handleArrowRight(editor: Editor): boolean {
-  const cellEntry = findTableCell(editor);
-
-  if (!cellEntry) return false;
-
-  if (!isCursorAtCellEnd(editor, cellEntry)) return false;
-
-  const tableEntry = findTable(editor);
-
-  if (!tableEntry) return false;
-
-  const pos = getCellPosition(editor, cellEntry);
-
-  if (!pos) return false;
-
-  const [tableNode] = tableEntry;
-  const rows = tableNode.children as Element[];
-  const colCount = rows[0] ? (rows[0].children as Element[]).length : 0;
-
-  let nextRow = pos.rowIndex;
-  let nextCol = pos.colIndex + 1;
-
-  if (nextCol >= colCount) {
-    nextCol = 0;
-    nextRow += 1;
-  }
-
-  if (nextRow >= rows.length) {
-    // After last cell — let default handle (move after table)
-    return false;
-  }
-
-  const nextCell = getCellAt(editor, tableEntry, nextRow, nextCol);
-
-  if (nextCell) {
-    focusCellStart(editor, nextCell);
-    return true;
-  }
-
-  return false;
+  return moveHorizontally(editor, 1, false);
 }
 
 /**

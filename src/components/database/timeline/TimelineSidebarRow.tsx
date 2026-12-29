@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { type FieldType, useRowMetaSelector } from '@/application/database-yjs';
 import { ReactComponent as ExpandIcon } from '@/assets/icons/expand.svg';
+import { RowTint } from '@/components/database/components/conditional-color/row-tint';
 import { DropRowIndicator } from '@/components/database/components/drag-and-drop/DropRowIndicator';
 import { type Edge, useRowDnd } from '@/components/database/components/drag-and-drop/useRowDnd';
 import { CardField } from '@/components/database/components/field/CardField';
@@ -24,6 +25,8 @@ export const TIMELINE_ROW_DRAG_TYPE = 'database-timeline-row';
 
 interface TimelineSidebarRowProps {
   row: TimelineRowModel;
+  /** The color that a rule of the view gives the row. */
+  tint?: RowTint;
   editable: boolean;
   selected?: boolean;
   /** The gutter's insert / duplicate actions, owned by the view. */
@@ -70,6 +73,7 @@ function TimelineTableCell({ fieldId, fieldType, rowId }: { fieldId: string; fie
 export const TimelineSidebarRow = memo(
   ({
     row,
+    tint,
     editable,
     selected,
     rowActions,
@@ -123,6 +127,7 @@ export const TimelineSidebarRow = memo(
             dnd.dragging && 'opacity-40'
           )}
           data-testid={`timeline-sidebar-cell-${row.rowId}`}
+          {...tint?.props}
         >
           {editable ? (
             <RowActionsMenu

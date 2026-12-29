@@ -2,9 +2,10 @@ import { render, screen } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { touchRowAttribution } from '@/application/database-yjs/attribution';
+import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useFieldType, useRowDataSelector } from '@/application/database-yjs/selector';
-import { YDatabaseRow, YjsEditorKey } from '@/application/types';
+import { UIVariant, YDatabaseRow, YjsEditorKey } from '@/application/types';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 
 import { AttributionCell } from '../AttributionCell';
@@ -117,5 +118,44 @@ describe('AttributionCell name hook', () => {
     const { container } = render(<AttributionCell fieldId='created-by' readOnly rowId='row-1' wrap={false} />);
 
     expect(container.querySelector('.attribution-name')?.textContent).toBe('Nathan Foo');
+  });
+});
+
+describe('AttributionCell without the name of the author', () => {
+  const show = (variant: UIVariant, uid: string) => {
+    const onTextChange = jest.fn();
+
+    mockUseFieldType.mockReturnValue(FieldType.CreatedBy);
+    mockUseRowDataSelector.mockReturnValue({ row: { get: () => uid } } as unknown as ReturnType<
+      typeof useRowDataSelector
+    >);
+    mockUseMentionableUsersWithAutoFetch.mockReturnValue({ loading: false, users: [], usersByUid: new Map() });
+    const { container } = render(
+      <DatabaseContext.Provider value={{ variant } as DatabaseContextState}>
+        <AttributionCell fieldId='created-by' onTextChange={onTextChange} readOnly rowId='row-1' wrap={false} />
+      </DatabaseContext.Provider>
+    );
+
+    return { container, onTextChange };
+  };
+
+  it('shows a stand-in in the app, where the members may still be loading', () => {
+    const { container, onTextChange } = show(UIVariant.App, '612839201736192001');
+
+    expect(container.querySelector('.attribution-name')?.textContent).toBe('User 612839201736192001');
+    expect(onTextChange).toHaveBeenLastCalledWith('User 612839201736192001');
+  });
+
+  it('is blank on a published page, which has no members', () => {
+    const { container, onTextChange } = show(UIVariant.Publish, '612839201736192001');
+
+    expect(container.innerHTML).toBe('');
+    expect(onTextChange).toHaveBeenLastCalledWith('');
+  });
+
+  it('still names the automation on a published page', () => {
+    const { container } = show(UIVariant.Publish, '9007199254740991');
+
+    expect(container.querySelector('.attribution-name')?.textContent).toBe('AppFlowy Automation');
   });
 });

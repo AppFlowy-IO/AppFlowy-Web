@@ -33,6 +33,7 @@ import { BlockType, YBlock, YBlocks, YjsEditorKey, YMeta, YSharedRoot, YTextMap 
 
 import {
   follow,
+  idSetOf,
   MarkedRun,
   Move,
   Piece,
@@ -41,6 +42,7 @@ import {
   restoredText,
   Run,
   RunMap,
+  runsOf,
   setOfRuns,
   slice,
   stringOf,
@@ -69,29 +71,18 @@ import { getBlock, getDocument } from './yjs';
 
 type StackItem = Y.UndoManager['undoStack'][number];
 type IdSet = StackItem['insertions'];
+type ObserverCounts = WeakMap<Y.UndoManager, number>;
+type CapturedStep = { latest?: { direction: 'undo' | 'redo'; item: StackItem; seen?: ObserverCounts } };
 
+const observers = new WeakMap<Y.UndoManager, ObserverCounts>();
+const captures = new WeakMap<StackItem, CapturedStep>();
+const capturesByChange = new WeakMap<Y.Transaction['changedParentTypes'], Map<CapturedStep | undefined, CapturedStep>>();
 const META_KEY = 'moves';
 /** The `outsideEditsSeen` of any step, also of one that has moved nothing. */
 const SEEN_KEY = 'outsideEditsSeen';
-const movesOf = (item: StackItem) => item.meta.get(META_KEY) as Moves | undefined;
+
+export const movesOf = (item: StackItem) => item.meta.get(META_KEY) as Moves | undefined;
 const noMoves = (): Moves => ({ text: [], lines: [], knownText: [], parents: new Set(), outsideEditsSeen: 0 });
-const runsOf = ({ clients }: IdSet) =>
-  [...clients].flatMap(([client, ranges]) => ranges.map(({ clock, len }): Run => ({ client, clock, length: len })));
-
-function idSetOf(runs: Run[]): IdSet {
-  const clients: IdSet['clients'] = new Map();
-
-  for (const { client, clock, length } of runs) {
-    const ranges = clients.get(client) ?? [];
-
-    clients.set(client, ranges);
-    ranges.push({ clock, len: length });
-  }
-
-  // Yjs looks ids up with a binary search.
-  clients.forEach((ranges) => ranges.sort((a, b) => a.clock - b.clock));
-  return { clients };
-}
 
 /**
  * What others have done: how many changes, and with the number of the change the blocks they have
@@ -256,6 +247,19 @@ export function attachMoves(
 ) {
   const { doc } = undoManager;
 
+  // All editors on one document receive the same transaction, but their
+  // capture windows can differ. Share the inverse only between steps built
+  // from the same sequence of transactions.
+  if (!undoManager.undoing && !undoManager.redoing) {
+    const groups = capturesByChange.get(changedParentTypes) ?? new Map<CapturedStep | undefined, CapturedStep>();
+    const previous = captures.get(item);
+    const group = groups.get(previous) ?? {};
+
+    groups.set(previous, group);
+    capturesByChange.set(changedParentTypes, groups);
+    captures.set(item, group);
+  }
+
   item.meta.set(SEEN_KEY, outsideEditsOf(undoManager).count);
   // A duplicate leaves the original in place, so it moves nothing.
   const added = recordedMoves(doc, changedParentTypes).filter(
@@ -418,12 +422,16 @@ function noteChangedLines(
  */
 export function noteOutsideEdits(sharedRoot: YSharedRoot, undoManager: Y.UndoManager, transaction: Y.Transaction) {
   const { undoStack, redoStack } = undoManager;
-  const steps = [...undoStack, ...redoStack];
 
-  if (undoManager.trackedOrigins.has(transaction.origin) || !transaction.changed.size || !steps.length) return;
+  if (undoManager.trackedOrigins.has(transaction.origin) || !transaction.changed.size) return;
+  if (!undoStack.length && !redoStack.length) return;
   if (transaction.origin instanceof Y.UndoManager) {
-    // Another editor on this document, which has the same steps. Yjs can tell what its undo has done.
-    steps.forEach(({ meta }) => meta.delete(META_KEY));
+    // Each editor counts outside edits starting when it opened. Keep its own
+    // count for when it follows the other editor's inverse of this step.
+    const seen = observers.get(transaction.origin) ?? new WeakMap<Y.UndoManager, number>();
+
+    seen.set(undoManager, outsideEditsOf(undoManager).count);
+    observers.set(transaction.origin, seen);
     // As in that editor. Yjs could not take a later change back together with one that has been undone.
     undoManager.stopCapturing();
     return;
@@ -705,7 +713,8 @@ function leaveOutMoves(sharedRoot: YSharedRoot, undoManager: Y.UndoManager, step
     YjsEditorKey.block_parent,
     YjsEditorKey.block_type,
   ].map((key) => (id: string) => blockValue(blocks, id, key));
-  const isText = ({ parent, countable }: Y.Item) => countable && parent instanceof Y.Text;
+  // Y.Text map attributes describe the split, not characters that need their own line restored.
+  const isText = ({ parent, parentSub, countable }: Y.Item) => countable && parentSub === null && parent instanceof Y.Text;
   const textIdsOf = (moved: Run[]) =>
     new Set(itemsOf(doc, idSetOf(moved)).map(({ item }) => (item.parent as Y.Text)._item?.parentSub));
   const [targets, emptied] = [copies, originals].map(textIdsOf);
@@ -803,8 +812,21 @@ export function stepHistoryKeepingPeerEdits(
   const size = inverse.length;
 
   while (stack.length) {
-    const step = stack[stack.length - 1];
+    const recorded = stack[stack.length - 1];
+    const capture = captures.get(recorded);
+    const shared = capture?.latest;
+
+    if (shared && shared.direction !== direction) {
+      stack.pop();
+      continue;
+    }
+
+    const step = shared?.item ?? recorded;
     const moves = movesOf(step);
+    const observerCount = shared?.seen?.get(undoManager);
+
+    if (moves && observerCount !== undefined) moves.outsideEditsSeen = observerCount;
+    stack[stack.length - 1] = step;
     const { count, added, written, sources, joined, removed, lost } = outsideEditsOf(undoManager);
     const seen = moves?.outsideEditsSeen ?? count;
     const edits =
@@ -857,6 +879,8 @@ export function stepHistoryKeepingPeerEdits(
     const earlier = stack.splice(0, stack.length - 1);
     let popped;
 
+    observers.delete(undoManager);
+
     try {
       popped = undoManager[direction]();
     } finally {
@@ -875,6 +899,14 @@ export function stepHistoryKeepingPeerEdits(
       // The correction is part of the step. Yjs can also file a step's own changes as more than one.
       joinItems(inverse, size, meta);
       rememberResult(sharedRoot, undoManager, moves, opposite(from));
+      const others = observers.get(undoManager);
+
+      if (capture && (shared || others)) {
+        // A redo gives a moved line new ids. An editor still holding the
+        // original step would otherwise delete it without restoring its text.
+        capture.latest = { direction: direction === 'undo' ? 'redo' : 'undo', item: inverse[size], seen: others };
+        captures.set(inverse[size], capture);
+      }
     }
 
     return;

@@ -15,7 +15,13 @@ import { GalleryPhoto, useDisplayPhotos } from '@/components/editor/components/b
 import { EditorElementProps, GalleryBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { copyTextToClipboard } from '@/utils/copy';
-import { resolveFileUrl } from '@/utils/file-storage-url';
+import { downloadFile } from '@/utils/download';
+import {
+  fileNameFromUrl,
+  isAppFlowyAuthenticatedFileUrl,
+  resolveAuthenticatedFileRoute,
+  resolveFileUrl,
+} from '@/utils/file-storage-url';
 
 // Slate needs the selected block and its text leaf on the first render.
 // Only the populated carousel can suspend while its viewer loads.
@@ -41,23 +47,32 @@ const GalleryBlock = memo(
     }, [attributes.className]);
 
     const photos = useMemo(() => {
-      return images
-        .map((image) => {
-          const imageUrl = resolveFileUrl(image.url, workspaceId, viewId);
+      return images.flatMap<GalleryPhoto>((image) => {
+        const src = resolveFileUrl(image.url, workspaceId, viewId);
 
-          if (!imageUrl) return null;
+        if (!src) return [];
+        // Relative upload paths belong to the API origin, which can differ from the page's.
+        const upload = resolveAuthenticatedFileRoute(src);
 
-          const url = new URL(imageUrl);
+        if (upload) return { src: upload.url, thumb: upload.url };
+        if (/^(blob|data):/i.test(src)) return { src, thumb: src };
+        let url: URL;
 
-          url.searchParams.set('auto', 'format');
-          url.searchParams.set('fit', 'crop');
-          return {
-            src: imageUrl,
-            thumb: url.toString() + '&w=240&q=80',
-            responsive: [url.toString() + '&w=480&q=80 480', url.toString() + '&w=800&q=80 800'].join(', '),
-          };
-        })
-        .filter(Boolean) as GalleryPhoto[];
+        try {
+          url = new URL(src);
+        } catch {
+          // Keep the rest of the gallery usable if a saved link is malformed.
+          return [];
+        }
+
+        url.searchParams.set('auto', 'format');
+        url.searchParams.set('fit', 'crop');
+        return {
+          src,
+          thumb: url.toString() + '&w=240&q=80',
+          responsive: [url.toString() + '&w=480&q=80 480', url.toString() + '&w=800&q=80 800'].join(', '),
+        };
+      });
     }, [images, workspaceId, viewId]);
     const displayPhotos = useDisplayPhotos(photos);
 
@@ -83,7 +98,11 @@ const GalleryBlock = memo(
         return;
       }
 
-      window.open(image.src, '_blank', 'noopener,noreferrer');
+      if (isAppFlowyAuthenticatedFileUrl(image.src)) {
+        void downloadFile(image.src, fileNameFromUrl(image.src));
+      } else {
+        window.open(image.src, '_blank', 'noopener,noreferrer');
+      }
     }, [photos]);
 
     const handlePreviewIndex = useCallback((index: number) => {
@@ -126,7 +145,6 @@ const GalleryBlock = memo(
                   onPreview={handlePreviewIndex}
                   photos={photos}
                   images={displayPhotos}
-                  autoplay={!openPreview}
                 />
               </Suspense>
             ) : (

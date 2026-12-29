@@ -1040,6 +1040,16 @@ describe('observeLocalDashboardRowsChanges', () => {
     expect(listener.mock.calls[0][1]).toEqual([]);
   });
 
+  it('does not take the deletion of the dashboard for the removal of its widgets', () => {
+    const { doc, view, views } = createFixture();
+    const listener = jest.fn();
+
+    doc.transact(() => updateDashboardLayoutSetting(view, { rows: [row('r1', [widget('w1')])] }));
+    observeLocalDashboardRowsChanges(doc, VIEW_ID, listener);
+    doc.transact(() => views.delete(VIEW_ID));
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it('ignores writes to another view', () => {
     const { doc, views } = createFixture();
     const other = new Y.Map() as YDatabaseView;

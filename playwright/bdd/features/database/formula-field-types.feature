@@ -89,7 +89,7 @@ Feature: Formulas read every property type
       | prop("Files")         | list<text> |
       | prop("Summary")       | text       |
       | prop("Translation")   | text       |
-      | prop("Linked")        | list<text> |
+      | prop("Linked")        | list<page> |
       | prop("Linked count")  | number     |
       | prop("Owner")         | list<text> |
       | prop("Created")       | date       |

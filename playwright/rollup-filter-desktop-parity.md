@@ -5,7 +5,7 @@ Reviewed the eleven AppFlowy-Premium runtime PRs and final infrastructure/covera
 | Desktop PR | Web behavior | Regression coverage |
 | --- | --- | --- |
 | [#1343](https://github.com/AppFlowy-IO/AppFlowy-Premium/pull/1343) | Optional `rollup_meta` alongside `rollup_target_ty`; missing fields, explicit zero, and legacy filters stay distinct | Metadata parsing and Yjs encode/decode tests |
-| [#1344](https://github.com/AppFlowy-IO/AppFlowy-Premium/pull/1344) | Any / None / Every over text, URL, and number source cells; percent scaling once, negative currency and decimal precision | Mixed lists, empty cells, no related rows, unique display, number comparisons |
+| [#1344](https://github.com/AppFlowy-IO/AppFlowy-Premium/pull/1344) | Any / None / Every over text, URL, and number source cells; percentages as stored numbers (0.5 is 50%), negative currency and decimal precision | Mixed lists, empty cells, no related rows, unique display, number comparisons |
 | [#1351](https://github.com/AppFlowy-IO/AppFlowy-Premium/pull/1351) | Native select option IDs, checkbox, and checklist predicates | Typed visibility cases and simple/advanced picker tests |
 | [#1352](https://github.com/AppFlowy-IO/AppFlowy-Premium/pull/1352) | Relation row IDs, person UUIDs, exact creator/editor UIDs, media attachment emptiness | Native predicates, relation target picker, email search, unresolved selections |
 | [#1353](https://github.com/AppFlowy-IO/AppFlowy-Premium/pull/1353) | Date endpoints and relative dates; calculated numeric/date predicates; numeric visualization independent of source type | Raw date endpoints, equal-duration changes, midnight refresh, date range editing, Count over nonnumeric sources |
@@ -45,7 +45,7 @@ Legacy joined-text filters retain their old meaning when native list metadata is
 
 New date predicates start on local today and new Media predicates start with IsNotEmpty. Configuration migration deliberately resets dates to an unfinished blank predicate and Media to IsEmpty, matching desktop's separate migration defaults.
 
-Numeric lists use the existing web number formatter (for example `$10` instead of desktop's `$10.00`). Predicate comparisons retain the source decimal independently of rounded labels. Both simple and advanced legacy editors honor the saved predicate discriminator; current field configuration guards pending edits even when stored metadata is absent or partial.
+Numeric lists show the same texts as the cells and as desktop (for example `$10.00`). Predicate comparisons retain the source decimal independently of rounded labels. Both simple and advanced legacy editors honor the saved predicate discriminator; current field configuration guards pending edits even when stored metadata is absent or partial.
 
 ## Tests
 

@@ -26,7 +26,13 @@ export async function waitForDatabaseDocReady(page: Page, timeout = 15000): Prom
     .toBe(true);
 }
 
-/** Seed a view's opening preference, as if it had synced from another client. */
+/**
+ * Seed a view's opening preference, as if it had synced from another client.
+ *
+ * The origin is not `'remote'`: the sync outbox never sends such an update, so
+ * the server would never hold the preference. Whatever needs the server's copy
+ * of the database next, such as adding a view, would wait for it in vain.
+ */
 export async function setViewOpenPagesIn(page: Page, mode: 'side_peek' | 'center_peek' | 'full_page'): Promise<void> {
   await waitForDatabaseDocReady(page);
   await page.evaluate((opening) => {
@@ -34,7 +40,7 @@ export async function setViewOpenPagesIn(page: Page, mode: 'side_peek' | 'center
     const doc = win.__TEST_DATABASE_DOC__;
     const view = doc.getMap('data').get('database').get('views').get(win.__TEST_DATABASE_VIEW_ID__);
 
-    doc.transact(() => view.set('open_pages_in', opening), 'remote');
+    doc.transact(() => view.set('open_pages_in', opening), 'test-other-client');
   }, mode);
 }
 

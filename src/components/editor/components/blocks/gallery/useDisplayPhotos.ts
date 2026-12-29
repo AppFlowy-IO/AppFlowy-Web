@@ -48,12 +48,25 @@ export function useDisplayPhotos(photos: GalleryPhoto[]): GalleryPhoto[] {
       });
     });
 
+    const retained = new Set(keys);
+    const removed: string[] = [];
+
     held.forEach((handle, key) => {
-      if (keys.includes(key)) return;
+      if (retained.has(key)) return;
       handle.release();
       held.delete(key);
-      setUrls(({ [key]: _released, ...rest }) => rest);
+      removed.push(key);
     });
+
+    // Removing an entire gallery should copy the URL cache only once.
+    if (removed.length) {
+      setUrls((current) => {
+        const next = { ...current };
+
+        for (const key of removed) delete next[key];
+        return next;
+      });
+    }
   }, [keys, photos]);
 
   useEffect(() => {

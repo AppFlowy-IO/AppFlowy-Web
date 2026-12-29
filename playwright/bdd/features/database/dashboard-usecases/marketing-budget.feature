@@ -9,8 +9,8 @@ Feature: Marketing budget versus actual spend
   spend threshold filters both the budget lines and the invoices at once.
 
   # Planned, Actual and Amount use the Euro number format, so the Number
-  # cards print the way the cells do: de-DE grouping, two decimals below
-  # 1,000 ("€75.200", "€600,00"). A donut centre is compact from 10,000 on and
+  # cards print the way the cells do, but without decimals from 1,000 on
+  # ("€75,200", "€600.00"). A donut centre is compact from 10,000 on and
   # keeps the currency symbol ("€60.8K"). Invoice due dates sit 35 days
   # apart, so each offset is its own calendar month on any run date; a label
   # written as "month of today - 35" resolves to the product's month label.
@@ -80,10 +80,10 @@ Feature: Marketing budget versus actual spend
 
   Scenario: Month-end close read-out, also in half of a laptop screen
     When I open the "Budget" dashboard
-    Then the "Planned budget" widget shows the caption "Sum of Planned" above the number "€75.200"
-    And the "Spent" widget shows the number "€60.800"
-    And the "Median line item" widget shows the caption "Median of Actual" above the number "€6.200"
-    And the "Smallest line item" widget shows the caption "Min of Actual" above the number "€600,00"
+    Then the "Planned budget" widget shows the caption "Sum of Planned" above the number "€75,200"
+    And the "Spent" widget shows the number "€60,800"
+    And the "Median line item" widget shows the caption "Median of Actual" above the number "€6,200"
+    And the "Smallest line item" widget shows the caption "Min of Actual" above the number "€600.00"
     And the "Average spend by category" chart shows these values:
       | label       | value  |
       | Paid ads    | 8,200  |
@@ -112,7 +112,7 @@ Feature: Marketing budget versus actual spend
     And the dashboard rows are 640 pixels wide
     Then the dashboard row 1 is laid out in lines of "2, 2"
     And the dashboard row 2 is laid out in lines of "2, 2"
-    And the "Planned budget" widget shows the number "€75.200"
+    And the "Planned budget" widget shows the number "€75,200"
     And the number of the "Planned budget" widget is not truncated
     And the number of the "Spent" widget is not truncated
 
@@ -122,10 +122,10 @@ Feature: Marketing budget versus actual spend
       | property | database |
       | Amount   | Invoices |
     Then the "Actual" global filter chip shows 2 sources
-    And the "Planned budget" widget shows the number "€49.000"
-    And the "Spent" widget shows the number "€51.200"
-    And the "Median line item" widget shows the number "€10.800"
-    And the "Smallest line item" widget shows the number "€7.600"
+    And the "Planned budget" widget shows the number "€49,000"
+    And the "Spent" widget shows the number "€51,200"
+    And the "Median line item" widget shows the number "€10,800"
+    And the "Smallest line item" widget shows the number "€7,600"
     And the "Average spend by category" chart shows these values:
       | label    | value  |
       | Paid ads | 10,800 |
@@ -141,15 +141,15 @@ Feature: Marketing budget versus actual spend
       | month of today      | 22,000 |
       | month of today + 35 | 7,600  |
     When I remove the global filter "Actual"
-    Then the "Planned budget" widget shows the number "€75.200"
+    Then the "Planned budget" widget shows the number "€75,200"
 
   Scenario: Everything except events, with the invoices left untouched
     When I open the "Budget" dashboard
     And I add a global filter on "Category" with the condition "Is not" and the value "Events"
     Then the "Category" global filter chip shows 1 source
-    And the "Planned budget" widget shows the number "€49.200"
-    And the "Spent" widget shows the number "€34.000"
-    And the "Median line item" widget shows the number "€5.300"
+    And the "Planned budget" widget shows the number "€49,200"
+    And the "Spent" widget shows the number "€34,000"
+    And the "Median line item" widget shows the number "€5,300"
     And the "Average spend by category" chart shows these values:
       | label       | value |
       | Paid ads    | 8,200 |

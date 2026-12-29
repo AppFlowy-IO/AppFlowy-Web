@@ -13,7 +13,7 @@ import {
 } from '@/application/database-yjs/board-initialization';
 import { CalendarLayoutUpdate, canEditCalendarEvents, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
-import { normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
+import { getStoredCellFieldType, normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import type { ChartExtendedSettingsUpdate } from '@/application/database-yjs/chart-extended-settings';
 import { applyChartLayoutUpdate, CHART_LAYOUT_SETTINGS_KEY, type ChartLayoutSetting } from '@/application/database-yjs/chart.type';
@@ -30,9 +30,14 @@ import {
   useSharedRoot,
 } from '@/application/database-yjs/context';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
-import { initializeDashboardLayoutSetting, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
+import {
+  initializeDashboardLayoutSetting,
+  readStoredDashboardWidgets,
+  updateDashboardLayoutSetting,
+} from '@/application/database-yjs/dashboard-layout';
 import {
   convertViewToDashboard,
+  deleteDashboardOwnedViews,
   duplicateDatabaseViewWithOwnedWidgets,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
@@ -42,6 +47,7 @@ import {
   createDatabaseViewInDoc,
   DatabaseViewDocDeps,
   deleteDatabaseViewInDoc,
+  getDatabaseFromDoc,
 } from '@/application/database-yjs/database-view-doc-ops';
 import {
   AITranslateLanguage,
@@ -54,9 +60,9 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
-import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
-import { withAnchoredViewRepair } from '@/application/database-yjs/dispatch/utils';
+import { useBulkDeleteRowDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import {
   collectFormulaExternalReferences,
   evaluateFormulaCell,
@@ -70,12 +76,14 @@ import {
   readFormulaSchema,
   ReadFieldValueContext,
 } from '@/application/database-yjs/fields';
+import { formatNumberPlain } from '@/application/database-yjs/fields/formula';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
 import { readChoices, writeChoices } from '@/application/database-yjs/fields/select-option/choices';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -109,7 +117,7 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import type { DatabaseHistoryAction, DatabaseHistoryPolicy } from '@/application/database-yjs/history';
-import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { cloneYValue } from '@/application/database-yjs/layout-codec';
 import {
   initializeListLayoutSetting,
 } from '@/application/database-yjs/list-layout';
@@ -139,8 +147,6 @@ import {
   TimelineLayoutUpdate,
   updateTimelineLayoutSetting,
 } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB } from '@/application/db';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
   DatabaseViewLayout,
   DateFormat,
@@ -1624,85 +1630,7 @@ export function useReorderRowDispatch() {
 }
 
 // Keep the public and modular dispatch entry points on the same mutation path.
-export { useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
-
-export function useDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, [rowId], (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        }),
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
-    },
-    [sharedRoot, database]
-  );
-}
-
-export function useBulkDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        withAnchoredViewRepair(database, rowIds, (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        }),
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
-    },
-    [sharedRoot, database]
-  );
-}
+export { useBulkDeleteRowDispatch, useDeleteRowDispatch, useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
 
 // One implementation of the footer calculation hooks: this module shadows
 // `dispatch/index.ts` in Vite, so the dashboard-widget guard (WP07 P0-5) must
@@ -2443,11 +2371,8 @@ export function useClearCellsWithFieldDispatch() {
             }
 
             const rows = Object.keys(rowMap);
-            const fieldType = Number(database.get(YjsDatabaseKey.fields)?.get(fieldId)?.get(YjsDatabaseKey.type));
-
-            if (!rows) {
-              throw new Error(`Row orders not found`);
-            }
+            const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+            const fieldType = Number(field?.get(YjsDatabaseKey.type));
 
             // Clearing is refused as a whole, before any cell changes, when a
             // cell holds formatting that needs a newer client (rich text spec R49).
@@ -2472,18 +2397,27 @@ export function useClearCellsWithFieldDispatch() {
                 return;
               }
 
-              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
-                const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-                const row = rowSharedRoot.get(YjsEditorKey.database_row);
-                const cells = row.get(YjsDatabaseKey.cells);
-                const hadCell = cells.has(fieldId);
+              const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+              const row = rowSharedRoot.get(YjsEditorKey.database_row);
+              const cells = row?.get(YjsDatabaseKey.cells);
 
+              if (!cells?.has(fieldId)) return;
+
+              // Delete only the observed tags. Deleting the cell map also
+              // discards any concurrent additions made against that map.
+              if (fieldType === FieldType.MultiSelect) {
+                writeCellToRow({ rowDoc, row, cells, fieldId, field, fieldType, rowId, data: '', actorUid });
+                return;
+              }
+
+              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
                 // Re-checked in the transaction that writes (R50).
                 if (checkExistingCellWrite(cells.get(fieldId), null) !== 'proceed') return;
 
+                clearMultiSelect(row, fieldId, cells.get(fieldId));
                 cells.delete(fieldId);
 
-                if (hadCell && !isAttributionFieldType(fieldType)) {
+                if (!isAttributionFieldType(fieldType)) {
                   touchRowAttribution(row, actorUid);
                 }
               });
@@ -3271,12 +3205,18 @@ export function useUpdateDatabaseView() {
   );
 }
 
+/** Delete a tab. It is gone when the promise resolves; the views that a dashboard owned here are deleted after that. */
 export function useDeleteView() {
-  const { databaseDoc, deletePage } = useDatabaseContext();
+  const deps = useDatabaseViewDocDeps();
 
   return useCallback(
-    (viewId: string) => deleteDatabaseViewInDoc({ databaseDoc, deletePage }, viewId),
-    [databaseDoc, deletePage]
+    async (viewId: string) => {
+      const widgets = readStoredDashboardWidgets(getDatabaseFromDoc(deps.databaseDoc), viewId);
+
+      await deleteDatabaseViewInDoc(deps, viewId);
+      void deleteDashboardOwnedViews(deps, viewId, widgets);
+    },
+    [deps]
   );
 }
 
@@ -3318,9 +3258,12 @@ function getFieldSwitchDatabaseRow(rowDoc?: YDoc): YDatabaseRow | undefined {
   return rowDoc?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 }
 
+function getFieldSwitchCell(rowDoc: YDoc, fieldId: FieldId): YDatabaseCell | undefined {
+  return getFieldSwitchDatabaseRow(rowDoc)?.get(YjsDatabaseKey.cells)?.get(fieldId);
+}
+
 function getFieldSwitchCellData(rowDoc: YDoc, fieldId: FieldId, field: YDatabaseField): unknown {
-  const row = getFieldSwitchDatabaseRow(rowDoc);
-  const cell = row?.get(YjsDatabaseKey.cells)?.get(fieldId);
+  const cell = getFieldSwitchCell(rowDoc, fieldId);
 
   return cell ? parseYDatabaseCellToCell(cell, field).data : undefined;
 }
@@ -3377,7 +3320,7 @@ function materializeFormulaResult(
 
   if (targetType === FieldType.Number && result.rawNumeric !== undefined) {
     cell.set(YjsDatabaseKey.field_type, FieldType.Number);
-    cell.set(YjsDatabaseKey.data, String(result.rawNumeric));
+    cell.set(YjsDatabaseKey.data, formatNumberPlain(result.rawNumeric));
     return;
   }
 
@@ -3660,19 +3603,27 @@ export function useSwitchPropertyType() {
                     case FieldType.RichText:
                     case FieldType.Formula:
                       {
-                        const names = new Set(options.map((option) => option.name));
+                        const names = new Set(options.map((option) => option.name.trim()));
 
                         Object.keys(resolvedRowMap).forEach((rowId) => {
                           const rowDoc = resolvedRowMap[rowId];
 
                           if (!rowDoc) return;
-                          const data =
+                          const result = formulaResults.get(rowId);
+                          const cell = getFieldSwitchCell(rowDoc, fieldId);
+                          const [data, isAmount] =
                             oldFieldType === FieldType.Formula
-                              ? formulaResults.get(rowId)?.text
-                              : getFieldSwitchCellData(rowDoc, fieldId, field);
+                              ? [result?.text, result?.rawNumeric !== undefined]
+                              : [
+                                  getFieldSwitchCellData(rowDoc, fieldId, field),
+                                  cell && getStoredCellFieldType(cell) === FieldType.Number,
+                                ];
 
                           if (typeof data !== 'string') return;
-                          data.split(',').forEach((item) => {
+                          // The comma of $1,234.50 does not separate two options.
+                          const items = isAmount || names.has(data.trim()) ? [data] : data.split(',');
+
+                          items.forEach((item) => {
                             const name = item.trim();
 
                             if (!name || names.has(name)) return;
@@ -4866,19 +4817,8 @@ export function useReorderSorts() {
 
             const sort = sorts.get(sourceIndex);
 
-            const newSort = new Y.Map() as YDatabaseSort;
-
-            sort.forEach((value, key) => {
-              let newValue = value;
-
-              // Because rust uses bigint for enum or some other values, so we need to convert it to string
-              // Yjs cannot set bigint value directly
-              if (typeof value === 'bigint') {
-                newValue = value.toString();
-              }
-
-              newSort.set(key, newValue);
-            });
+            // A copy Yjs can insert (native clients store enums as bigints).
+            const newSort = cloneYValue(sort) as YDatabaseSort;
 
             sorts.delete(sourceIndex);
 

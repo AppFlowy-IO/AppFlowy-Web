@@ -2,6 +2,7 @@ import { Editor, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 import * as Y from 'yjs';
 
+import { replaySplitEdits } from '@/application/slate-yjs/utils/peer-split';
 import { relativeRangeToSlateRange, slateRangeToRelativeRange } from '@/application/slate-yjs/utils/positions';
 import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
@@ -52,6 +53,8 @@ export const YHistoryEditor = {
   },
 };
 
+const HISTORY_TEXT_CLEANUP = Symbol('history-text-cleanup');
+
 export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor {
   const e = editor as T & YHistoryEditor;
 
@@ -95,6 +98,18 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
   };
 
   e.applyRemoteEvents = (events, transaction) => {
+    // Yjs computes text deltas lazily and can delete redundant formatting
+    // markers while doing so. Keep that cleanup out of the histories of all
+    // editors on this document: it runs in the first one that gets the events,
+    // which need not be the one that has made the undo.
+    if (transaction.origin instanceof Y.UndoManager) {
+      transaction.doc.transact(() => {
+        for (const event of events) {
+          if (event instanceof Y.YTextEvent) void event.delta;
+        }
+      }, HISTORY_TEXT_CLEANUP);
+    }
+
     applyRemoteEvents(events, transaction);
     // The caret can only be anchored in the shared text after promotion.
     if (transaction.origin === LEGACY_TEXT_PROMOTION) rememberSelection();
@@ -155,6 +170,7 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
 
   const handleTransaction = (transaction: Y.Transaction) => {
     noteOutsideEdits(e.sharedRoot, e.undoManager, transaction);
+    replaySplitEdits(e.sharedRoot, e.undoManager, transaction);
   };
 
   const { connect } = e;

@@ -9,8 +9,18 @@ import {
   parseSelectOptionTypeOptions,
   SelectOptionFilterCondition,
 } from '@/application/database-yjs/fields';
+import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
+import {
+  isStoredNumber,
+  parseNumberInput,
+  parseNumberTypeOptions,
+} from '@/application/database-yjs/fields/number/parse';
 import { parseCheckboxValue } from '@/application/database-yjs/fields/text/utils';
-import { checkboxFilterCheck, selectOptionFilterCheck } from '@/application/database-yjs/filter';
+import {
+  checkboxFilterCheck,
+  selectOptionFilterCheck,
+  withoutDeletedOptions,
+} from '@/application/database-yjs/filter';
 import { createNumberGroupingPolicy, getNumberGroupLabel } from '@/application/database-yjs/number-grouping';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import type { Row } from '@/application/database-yjs/selector';
@@ -293,26 +303,33 @@ export function getNumberGroupId(value: unknown, groupContent?: string): string 
   return createNumberGroupingPolicy(groupContent).groupIdForCell(value);
 }
 
-export function getNumberGroupingCellData(cell?: YDatabaseCell) {
+/** What decides about the number group of a cell: the number that it shows, or else its text. */
+export function getNumberGroupingCellData(cell: YDatabaseCell | undefined, format: NumberFormat) {
   if (!cell) return undefined;
 
   const storedType = getStoredCellFieldType(cell, FieldType.Number);
 
   // Field switches preserve the original payload. Honor the renderer's
   // conversion eligibility while keeping Percent/Currency values unformatted.
-  return isCellDataTransformable(storedType, FieldType.Number) ? cell.get(YjsDatabaseKey.data) : undefined;
+  if (!isCellDataTransformable(storedType, FieldType.Number)) return undefined;
+  const data = cell.get(YjsDatabaseKey.data);
+
+  // The grouping policy reads a plain number itself.
+  if (typeof data === 'string' && isStoredNumber(data)) return data;
+  return typeof data === 'string' || typeof data === 'number' ? parseNumberInput(data, format) ?? data : data;
 }
 
 export function groupByNumber(rows: Row[], rowMetas: Record<RowId, YDoc>, field: YDatabaseField, groupContent?: string) {
   const fieldId = field.get(YjsDatabaseKey.id);
   const policy = createNumberGroupingPolicy(groupContent);
+  const { format } = parseNumberTypeOptions(field, FieldType.Number);
   const dynamicGroups = new Map<string, Row[]>(policy.configuredGroupIds().map((id) => [id, []]));
   const ungroupedRows: Row[] = [];
 
   rows.forEach((row) => {
     if (!hasRowConditionData(rowMetas[row.id])) return;
 
-    const groupId = policy.groupIdForCell(getNumberGroupingCellData(getCell(row.id, fieldId, rowMetas)));
+    const groupId = policy.groupIdForCell(getNumberGroupingCellData(getCell(row.id, fieldId, rowMetas), format));
 
     if (!groupId) {
       ungroupedRows.push(row);
@@ -642,7 +659,7 @@ export function groupBySelectOption(
   const filterCondition = filter
     ? (Number(filter?.get(YjsDatabaseKey.condition)) as SelectOptionFilterCondition)
     : undefined;
-  const filterContent = filter?.get(YjsDatabaseKey.content) ?? '';
+  const filterContent = withoutDeletedOptions(field, filter?.get(YjsDatabaseKey.content));
 
   const shouldIncludeEmptyGroup = filter
     ? selectOptionFilterCheck(field, '', filterContent, filterCondition as SelectOptionFilterCondition)

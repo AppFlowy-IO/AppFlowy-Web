@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ComponentProps, ReactNode } from 'react';
 
 import { FieldType, FieldVisibility } from '@/application/database-yjs';
+import { rowTint } from '@/components/database/components/conditional-color/row-tint';
 
 import { TimelineBar } from '../TimelineBar';
 import { TimelineTableProvider } from '../TimelineTable';
@@ -10,7 +11,9 @@ const mockIconClick = jest.fn();
 const mockCheckboxClick = jest.fn();
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { percent?: number }) => [key, options?.percent].join(' ').trim(),
+  }),
 }));
 
 jest.mock('@/components/database/fullcalendar/event/components/EventIconButton', () => ({
@@ -38,8 +41,17 @@ jest.mock('@/components/ui/tooltip', () => ({
     </div>
   ),
   TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  TooltipContent: ({ collisionPadding }: { collisionPadding: { left: number } }) => (
-    <output data-testid='tooltip-left-padding'>{collisionPadding.left}</output>
+  TooltipContent: ({
+    collisionPadding,
+    children,
+  }: {
+    collisionPadding: { left: number };
+    children: React.ReactNode;
+  }) => (
+    <>
+      <output data-testid='tooltip-left-padding'>{collisionPadding.left}</output>
+      {children}
+    </>
   ),
 }));
 
@@ -142,6 +154,12 @@ test('a hover card reads the resized table boundary only when opened', () => {
   bounds.mockRestore();
 });
 
+test('the hover card has the progress in whole percent', () => {
+  setup({ progress: 0.07 * 100 });
+  fireEvent.mouseEnter(screen.getByTestId('tooltip'));
+  expect(screen.getByTestId('timeline-bar-hover-card').lastChild?.textContent).toBe('timeline.popup.progress 7');
+});
+
 test('property chips use the desktop list card cell style map', () => {
   const chip = (fieldId: string, fieldType: FieldType) => ({
     fieldId,
@@ -187,4 +205,21 @@ test('property chips use the desktop list card cell style map', () => {
   expect(number.className).not.toContain('sr-only');
   expect(author.className).toContain('text-text-primary');
   expect(author.className).not.toContain('sr-only');
+});
+
+test('a bar has the color of its rule, but the accent color while it is moved or resized', () => {
+  const color = () => document.querySelector('.event-content')?.getAttribute('data-row-color');
+  const { unmount } = setup({ tint: rowTint('Aqua') });
+
+  expect(color()).toBe('Aqua');
+  unmount();
+
+  const moved = setup({ tint: rowTint('Aqua'), dragging: true });
+
+  expect(color()).toBeNull();
+  moved.unmount();
+
+  // The handle of the progress does not move the bar.
+  setup({ tint: rowTint('Aqua'), dragging: true, progressPreview: 40 });
+  expect(color()).toBe('Aqua');
 });

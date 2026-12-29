@@ -95,10 +95,12 @@ export function unstyleText(value: FormulaTextValue, names: readonly string[]): 
 
 /** Bound output text and span copies before allocating a joined result. */
 export function joinText(
-  values: readonly FormulaTextValue[],
+  parts: readonly FormulaTextValue[],
   separator: FormulaTextValue = text(''),
   consumeWork?: (amount: number) => void
 ): FormulaTextValue {
+  // Users without a known name leave no gap between the others.
+  const values = parts.filter((part) => part.uid === undefined);
   const separatorCount = Math.max(0, values.length - 1);
 
   consumeWork?.(values.reduce((total, value) => total + textWork(value), separatorCount * textWork(separator)));
