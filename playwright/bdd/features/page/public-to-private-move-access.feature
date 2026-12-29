@@ -7,7 +7,7 @@ Feature: Public page moved under private page access
   Background:
     Given the seeded ptp0527 public-to-private fixture exists
 
-  # Expected result: a public page initially lists all workspace members as implicit Full access.
+  # A public page gives its owner Full access and ordinary members Can edit.
   # After it moves under a private page shared to member 1, the share panel refreshes to
   # owner plus member 1 only.
   Scenario: Moving a public space page under a private page refreshes access
@@ -19,9 +19,9 @@ Feature: Public page moved under private page access
     When I open the public-to-private share panel
     Then the public-to-private share panel only shows "owner, member 1, member 2, member 3"
     And the public-to-private share panel shows "owner" with "Full access"
-    And the public-to-private share panel shows "member 1" with "Full access"
-    And the public-to-private share panel shows "member 2" with "Full access"
-    And the public-to-private share panel shows "member 3" with "Full access"
+    And the public-to-private share panel shows "member 1" with "Can edit"
+    And the public-to-private share panel shows "member 2" with "Can edit"
+    And the public-to-private share panel shows "member 3" with "Can edit"
     When I move the temporary public-to-private page under the private target page
     And I open the temporary public-to-private movable page
     And I open the public-to-private share panel
