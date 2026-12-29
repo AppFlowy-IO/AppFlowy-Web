@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AccessService } from '@/application/services/domains';
@@ -207,5 +207,7 @@ export function usePageSharingSettings(workspaceId: string | undefined, viewId: 
     };
   }, [workspaceId, viewId, loading, reload]);
 
-  return { settings, refresh: () => setReload((value) => value + 1) };
+  const refresh = useCallback(() => setReload((value) => value + 1), []);
+
+  return { settings, refresh };
 }

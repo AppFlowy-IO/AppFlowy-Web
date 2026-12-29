@@ -74,9 +74,9 @@ function SharePanel({
   const canManageGroupAccess = hasFullAccess && (serverCanManageGroupAccess ?? (isOwner || isMember));
 
   const workspaceId = selectedWorkspace?.id;
-  const policy = usePageSharingSettings(workspaceId, viewId, isLoadingPeople);
-  const independent = policy.settings?.space_defaults_blocked;
-  const sharingSection = independent ? ShareSectionType.Shared : sectionType;
+  const { settings, refresh: refreshPolicy } = usePageSharingSettings(workspaceId, viewId, isLoadingPeople);
+  const spaceDefaultsBlocked = settings?.space_defaults_blocked;
+  const sharingSection = spaceDefaultsBlocked ? ShareSectionType.Shared : sectionType;
 
   // Load mentionable users
   const loadMentionableData = useCallback(async () => {
@@ -108,6 +108,8 @@ function SharePanel({
 
   // Refresh people list after invite or other changes
   const refreshPeople = useCallback(async () => {
+    // Invites and group exceptions advance the version used to confirm a policy change.
+    refreshPolicy();
     const [, accessResult] = await Promise.allSettled([loadMentionableData(), onPeopleChange()]);
 
     if (accessResult.status === 'rejected') {
@@ -118,7 +120,7 @@ function SharePanel({
     }
 
     return accessResult.value;
-  }, [onPeopleChange, loadMentionableData]);
+  }, [onPeopleChange, loadMentionableData, refreshPolicy]);
 
   const getSubscriptions = useGetSubscriptions();
 
@@ -132,14 +134,13 @@ function SharePanel({
   return (
     <div className='flex flex-col items-start gap-1 self-stretch py-4'>
       <div className='flex flex-col items-start self-stretch px-2'>
-        {workspaceId && policy.settings && (
+        {workspaceId && settings && (
           <PagePermissions
             key={viewId}
             workspaceId={workspaceId}
             viewId={viewId}
-            settings={policy.settings}
+            settings={settings}
             onChanged={async () => {
-              policy.refresh();
               await refreshPeople();
             }}
           />
@@ -183,7 +184,7 @@ function SharePanel({
           disablePersonAccessChanges={disablePersonAccessChanges}
           sectionType={sharingSection}
         />
-        <GeneralAccess sectionType={sharingSection} accessLevel={independent ? null : generalAccessLevel} />
+        <GeneralAccess sectionType={sharingSection} accessLevel={spaceDefaultsBlocked ? null : generalAccessLevel} />
       <CopyLink url={shareUrl} />
       </div>
     </div>

@@ -176,3 +176,18 @@ Feature: Share menu group invite
     Then the temporary share-menu group is not shown in the share panel
     And the temporary group still belongs to the custom space
     When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
+
+  Scenario: Restore a group exception without changing the space
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    And I create a temporary share-menu group with seeded spm0622 "member closed"
+    And I grant the temporary group Can view on its custom space
+    When I open the temporary share-menu page as owner
+    And I open the share panel
+    And I remove the inherited group from this page and subpages
+    Then the temporary share-menu group is not shown in the share panel
+    When I preview restoring inherited permissions
+    Then the preview shows seeded spm0622 "member closed" gaining access
+    When I confirm restoring inherited permissions
+    Then the share panel shows the temporary share-menu group with "Can view"
+    And the temporary group still belongs to the custom space
