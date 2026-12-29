@@ -271,17 +271,8 @@ function handleMarkdownPaste(editor: ReactEditor, markdown: string): boolean {
   }
 }
 
-/**
- * Handles URL paste.
- *
- * Page links into the current workspace are inserted as page-reference
- * mentions so they retain the exact view identity and follow live metadata
- * updates. Every other URL — external sites, other workspaces (whose views a
- * mention could not resolve here), or database-row links that need their row
- * title resolved — is pasted as an inline link and the "Paste as" menu
- * (Mention / URL / Bookmark / Embed) is shown so the user can choose how to
- * render it.
- */
+// Insert a native page mention immediately so dismissing Paste as keeps the
+// live reference. Keep the original URL available for all other formats.
 function handleURLPaste(editor: ReactEditor, url: string): boolean {
   const appFlowyPageLink = parseAppFlowyPageLink(url, window.location.hostname);
   const currentWorkspaceId = workspaceIdFromAppPathname(window.location.pathname);
@@ -308,6 +299,16 @@ function handleURLPaste(editor: ReactEditor, url: string): boolean {
         },
         { at: point, select: true, voids: false }
       );
+
+      const range = getInsertedURLRange(editor, '@', point);
+
+      if (range) {
+        dispatchPasteAsMenuEvent(editor, {
+          url,
+          range,
+          insertedPage: { pageId: appFlowyPageLink.viewId, blockId: appFlowyPageLink.blockId },
+        });
+      }
 
       return true;
     }

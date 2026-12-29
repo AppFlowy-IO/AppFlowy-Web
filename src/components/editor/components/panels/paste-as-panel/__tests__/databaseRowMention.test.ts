@@ -1,10 +1,12 @@
 import * as Y from 'yjs';
 
-import { FieldType } from '@/application/database-yjs/database.type';
+import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
+import { getMetaIdMap } from '@/application/database-yjs/row_meta';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import {
   MentionType,
+  View,
   YDatabase,
   YDatabaseCell,
   YDatabaseField,
@@ -15,7 +17,7 @@ import {
   YjsEditorKey,
 } from '@/application/types';
 
-import { DatabaseRowMentionResolverDependencies, resolveDatabaseRowPageMention } from '../databaseRowMention';
+import { DatabaseRowMentionResolverDependencies, observeRowCover, resolveDatabaseRowPage, resolveDatabaseRowPageMention } from '../databaseRowMention';
 
 const workspaceId = '3df0c6bb-417f-4f81-939a-c6114f160f9a';
 const databaseId = '1cd808b6-7f36-45e5-b520-42ebd6f620f4';
@@ -116,10 +118,21 @@ describe('resolveDatabaseRowPageMention', () => {
     const sourceRowDoc = createRowDoc('PRJ-002');
     const dependencies = resolverDependencies(sourceRowDoc);
 
+    const meta = sourceRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.meta) as Y.Map<unknown>;
+
+    meta.set(getMetaIdMap(rowId).get(RowMetaKey.CoverId)!, JSON.stringify({ cover_type: 2, data: '4', offset: -0.5 }));
     dependencies.getCachedRow = jest.fn(() => undefined);
     dependencies.getRowCollab = jest.fn(async () => ({ data: Y.encodeStateAsUpdate(sourceRowDoc) }));
     dependencies.createRowDoc = jest.fn(() => new Y.Doc({ guid: rowId }) as YDoc);
     dependencies.applyRowUpdate = jest.fn((doc, update) => Y.applyUpdate(doc, update));
+
+    await expect(
+      resolveDatabaseRowPage(workspaceId, { workspaceId, viewId: databaseViewId, rowId }, async () => databaseDoc, dependencies)
+    ).resolves.toMatchObject({
+      title: 'PRJ-002',
+      cover: { type: 'built_in', value: '4', offset: -0.5 },
+    });
+    expect(dependencies.getRowCollab).toHaveBeenCalledTimes(1);
 
     await expect(
       resolveDatabaseRowPageMention(
@@ -177,6 +190,20 @@ describe('resolveDatabaseRowPageMention', () => {
     });
   });
 
+  it.each(['other-database', undefined])('rejects an unverified container mapping (%s)', async (containerId) => {
+    const dependencies = resolverDependencies(createRowDoc('Private row'));
+    const loadView = jest.fn(async () => createDatabaseDoc());
+
+    dependencies.getDatabaseId = async (_, id) => id === databaseViewId ? databaseId : null;
+    dependencies.loadViewMeta = async (id) => ({ view_id: id, extra: { database_id: containerId } } as View);
+
+    await expect(resolveDatabaseRowPageMention(
+      workspaceId, { workspaceId, viewId: databaseContainerViewId, databaseViewId, rowId }, loadView, dependencies
+    )).resolves.toBeNull();
+    expect(loadView).not.toHaveBeenCalled();
+    expect(dependencies.getCachedRow).not.toHaveBeenCalled();
+  });
+
   it('rejects a cached row that belongs to another database', async () => {
     const databaseDoc = createDatabaseDoc();
     const wrongRowDoc = createRowDoc('Wrong database');
@@ -196,4 +223,32 @@ describe('resolveDatabaseRowPageMention', () => {
       )
     ).resolves.toBeNull();
   });
+});
+
+test('a cold row cover follows hydration and metadata replacement until detached', () => {
+  const doc = new Y.Doc({ guid: rowId }) as YDoc;
+  const onCover = jest.fn();
+  const stop = observeRowCover(doc, rowId, databaseId, onCover);
+  const root = doc.getMap(YjsEditorKey.data_section);
+  const key = getMetaIdMap(rowId).get(RowMetaKey.CoverId)!;
+  const source = createRowDoc('Plan');
+  const meta = source.getMap(YjsEditorKey.data_section).get(YjsEditorKey.meta) as Y.Map<unknown>;
+
+  expect(onCover).not.toHaveBeenCalled();
+  meta.set(key, JSON.stringify({ cover_type: 2, data: '3' }));
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(source));
+  expect(onCover).toHaveBeenCalledWith({ type: 'built_in', value: '3', offset: 0 });
+  meta.set('unrelated', 'edit');
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(source));
+  expect(onCover).toHaveBeenCalledTimes(1);
+
+  const replacement = new Y.Map();
+
+  root.set(YjsEditorKey.meta, replacement);
+  expect(onCover).toHaveBeenLastCalledWith(undefined);
+  stop();
+  replacement.set(key, JSON.stringify({ cover_type: 2, data: '5' }));
+  expect(onCover).toHaveBeenCalledTimes(2);
+  doc.destroy();
+  source.destroy();
 });

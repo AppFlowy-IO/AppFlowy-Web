@@ -1,3 +1,8 @@
+// The portal and its positioner overlap the breadcrumb under the title.
+[data-radix-popper-content-wrapper]:has(> .link-card-title-tooltip),
+.link-card-title-tooltip {
+  pointer-events: none;
+}
 .bookmark-block {
   container-type: inline-size;
 }
@@ -24,7 +29,7 @@
 .bookmark-card {
   display: flex;
   overflow: hidden;
-  border: 1px solid var(--border-primary);
+  position: relative;
   border-radius: 12px;
   background: var(--surface-layer-01);
   color: var(--text-primary);
@@ -33,7 +38,18 @@
 .bookmark-card:not(.bookmark-card-embed) {
   height: 104px;
 }
-.bookmark-card:hover {
+// Figma draws the stroke inside the frame. Keep the full canvas for the
+// thumbnail and footer so their insets don't include an extra border pixel.
+.bookmark-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border-primary);
+  border-radius: inherit;
+  z-index: 1;
+  pointer-events: none;
+}
+.bookmark-card:not(.bookmark-card-embed):hover::before {
   border-color: var(--border-primary-hover);
 }
 .bookmark-thumbnail {
@@ -47,17 +63,106 @@
 .bookmark-details {
   min-width: 0;
   flex: 1;
-  padding: 11px 60px 11px 20px;
+  padding: 12px 60px 12px 20px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+.bookmark-page {
+  .bookmark-thumbnail {
+    position: relative;
+    overflow: hidden;
+  }
+  .bookmark-details {
+    box-shadow: inset 1px 0 var(--border-primary);
+    justify-content: space-between;
+  }
+}
+.bookmark-breadcrumb {
+  position: relative;
+
+  // Measure the full path even when the middle segments are collapsed.
+  > span {
+    position: absolute;
+    visibility: hidden;
+    width: max-content;
+
+    &::before {
+      content: attr(data-path);
+    }
+  }
+}
+.bookmark-page-cover {
+  position: relative;
+  height: 48px;
+  margin: 6px 5px 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+// Figma exports full thumbnails. Show only the branded banner or the layout
+// below it, keeping the linked page's own image, offset or color in the banner.
+.bookmark-default-cover {
+  position: absolute;
+  top: -6px;
+  width: 160px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: none;
+  height: 103px;
+}
+.bookmark-layout,
+.embed-page-layout {
+  mix-blend-mode: multiply;
+
+  :root[data-dark-mode='true'] & {
+    filter: invert(1) hue-rotate(180deg);
+    mix-blend-mode: screen;
+  }
+}
+.bookmark-layout {
+  position: absolute;
+  inset: 60px 0 0;
+  background-position: center bottom;
+  background-size: 160px 103px;
+  background-repeat: no-repeat;
+}
+// The supplied 340 × 200 illustration is cropped at the footer, not
+// squeezed into it. At 600 × 400 the visible preview is 334 px high.
+.embed-page-preview {
+  display: grid;
+  grid-template-rows: 5% 50% 5% 40%;
+  height: calc(100% * 600 / 340 * 200 / 334);
+  overflow: hidden;
+}
+.embed-page-cover {
+  grid-row: 2;
+  margin-inline: calc(100% / 34);
+  border-radius: 14px;
+  overflow: hidden;
+  min-width: 0;
+}
+.embed-page-layout {
+  grid-row: 4;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+.embed-page-footer {
+  height: 66px;
+  padding-bottom: 1px;
+
+  .embed-page-breadcrumb {
+    margin-top: 4px;
+  }
 }
 .bookmark-title {
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
+  letter-spacing: normal;
 }
 .bookmark-description,
+.bookmark-breadcrumb,
+.embed-page-breadcrumb,
 .bookmark-url {
   font-size: 12px;
   line-height: 18px;
@@ -70,6 +175,8 @@
 }
 .bookmark-title,
 .bookmark-description,
+.bookmark-breadcrumb,
+.embed-page-breadcrumb,
 .bookmark-url {
   white-space: nowrap;
   overflow: hidden;
@@ -115,6 +222,29 @@
 .bookmark-card-embed {
   flex-direction: column;
 }
+// The white stroke sits outside the 6 px grip. Keep this local to Web Embed.
+.bookmark-card-embed .drive-resize {
+  border: 0;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 80%);
+}
+.bookmark-card-embed .drive-toolbar {
+  &:has([data-state='open']) {
+    opacity: 1;
+  }
+  :is([aria-expanded='true'], [data-state='open']) {
+    background: var(--fill-content-visible);
+  }
+}
+.embed-unavailable {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: safe center;
+  justify-content: center;
+  overflow: auto;
+  padding: min(32px, 5%);
+  background: var(--fill-content-hover);
+}
 .bookmark-card-embed a {
   color: inherit;
   text-decoration: none;
@@ -124,10 +254,12 @@
   font-size: 14px;
   line-height: 20px;
 }
-@container (max-width: 360px) {
+// Reserve the full artwork at phone widths. In smaller columns, crop
+// the sides of the thumbnail while keeping the illustration at its native ratio.
+@container (max-width: 320px) {
   .bookmark-thumbnail {
-    width: 25%;
-    flex-basis: 25%;
+    width: 50%;
+    flex-basis: 50%;
   }
   .bookmark-details {
     padding-left: 12px;

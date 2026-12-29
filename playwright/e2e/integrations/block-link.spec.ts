@@ -31,7 +31,14 @@ async function copy(page: Page) {
 
 async function paste(page: Page) {
   await blocks(page).last().click();
+  await pasteMentionAtCaret(page);
+}
+
+async function pasteMentionAtCaret(page: Page) {
   await page.keyboard.press('ControlOrMeta+V');
+  await expect(page.getByTestId('paste-as-mention')).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('paste-as-panel')).toBeHidden();
   await expect(mention(page)).toBeVisible();
 }
 
@@ -242,7 +249,7 @@ test('Flutter empty simple table uses block icon and page fallback; a populated 
   await blocks(page).first().click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('ControlOrMeta+V');
+  await pasteMentionAtCaret(page);
   await expect(mention(page)).toHaveText('Design Backlog');
   await expect(mention(page).locator('.link-arrow-overlay')).toHaveCount(0);
   const cell = table.locator('td').first();

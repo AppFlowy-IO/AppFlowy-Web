@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Editor, Element, Range, Transforms } from 'slate';
+import { Editor, Element, Range, Text, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { Mention, MentionType } from '@/application/types';
+import { MentionType } from '@/application/types';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
-import { LinkFormatIcon } from '@/components/editor/components/blocks/link-preview/LinkFormatIcon';
 import { inlineLinkBlock, replaceInlineLinkWithBlock } from '@/components/editor/components/blocks/link-preview/inline-link-block';
+import { LinkFormatIcon } from '@/components/editor/components/blocks/link-preview/LinkFormatIcon';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { useEditorContext } from '@/components/editor/EditorContext';
-import { parseAppFlowyPageLink, processUrl } from '@/utils/url';
+import { parseAppFlowyPageRoute, processUrl } from '@/utils/url';
 
 import { PasteAsMenuType } from './constants';
-import { resolveDatabaseRowPageMention } from './databaseRowMention';
+import { resolvePageLinkMention } from './pageLinkMention';
 
 import type { PasteAsMenuPayload } from './constants';
 
@@ -41,15 +41,29 @@ function isValidPasteRange(editor: YjsEditor, payload: PasteAsMenuPayload) {
     return false;
   }
 
+  if (payload.insertedPage) {
+    const [leaf] = Editor.node(editor, range.anchor.path);
+
+    return Text.isText(leaf) && leaf.mention?.type === MentionType.PageRef &&
+      leaf.mention.page_id === payload.insertedPage.pageId && leaf.mention.block_id === payload.insertedPage.blockId &&
+      !leaf.mention.row_id && !leaf.mention.database_row_id && editor.string(range) === '@';
+  }
+
   return editor.string(range) === url;
 }
 
 export function PasteAsPanel() {
   const { closePanel, getPasteAsPayload, isPanelOpen, panelPosition } = usePanelContext();
   const editor = useSlateStatic() as YjsEditor;
-  const { loadView, workspaceId } = useEditorContext();
+  const { loadView, loadViewMeta, workspaceId } = useEditorContext();
   const { t } = useTranslation();
   const open = isPanelOpen(PanelType.PasteAs);
+  const activePaste = open ? getPasteAsPayload() : undefined;
+  const route = useMemo(
+    () => activePaste && parseAppFlowyPageRoute(activePaste.url, window.location.hostname),
+    [activePaste]
+  );
+  const mentionFirst = Boolean(activePaste?.insertedPage || (route && route.workspaceId === workspaceId.toLowerCase()));
   const [selectedType, setSelectedType] = useState<PasteAsMenuType>(PasteAsMenuType.Url);
   const selectedTypeRef = useRef<PasteAsMenuType>(PasteAsMenuType.Url);
   const pasteOperationRef = useRef(0);
@@ -72,7 +86,23 @@ export function PasteAsPanel() {
       ReactEditor.focus(editor);
       Transforms.select(editor, payload.range);
 
+      if (payload.insertedPage && type === PasteAsMenuType.Mention) {
+        Transforms.collapse(editor, { edge: 'end' });
+        return;
+      }
+
       if (type === PasteAsMenuType.Url) {
+        if (payload.insertedPage) {
+          editor.flushLocalChanges();
+          if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+          Editor.withoutNormalizing(editor, () => {
+            Transforms.delete(editor);
+            Transforms.insertNodes(editor, { text: payload.url, href: payload.url }, { select: true });
+          });
+          editor.flushLocalChanges();
+          if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+        }
+
         Transforms.collapse(editor, { edge: 'end' });
         return;
       }
@@ -84,20 +114,10 @@ export function PasteAsPanel() {
         // plain Range becomes stale when local or remote edits happen before
         // the URL during the request.
         const pasteRangeRef = Editor.rangeRef(editor, payload.range, { affinity: 'inward' });
-        let mention: Mention = {
+        const mention = (await resolvePageLinkMention(url, { workspaceId, loadView, loadViewMeta })) ?? {
           type: MentionType.externalLink,
           url,
         };
-        const appFlowyLink = parseAppFlowyPageLink(url, window.location.hostname);
-
-        if (loadView && appFlowyLink?.rowId && appFlowyLink.workspaceId.toLowerCase() === workspaceId.toLowerCase()) {
-          try {
-            mention = (await resolveDatabaseRowPageMention(workspaceId, appFlowyLink, loadView)) ?? mention;
-          } catch {
-            // Preserve the existing external-link mention fallback when the
-            // database or row cannot be resolved with the current permission.
-          }
-        }
 
         const pasteRange = pasteRangeRef.unref();
 
@@ -175,15 +195,19 @@ export function PasteAsPanel() {
       replaceInlineLinkWithBlock(editor, block.blockId, payload.range, target);
       if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     },
-    [closePanel, editor, getPasteAsPayload, loadView, workspaceId]
+    [closePanel, editor, getPasteAsPayload, loadView, loadViewMeta, workspaceId]
   );
 
   const options = useMemo(
-    () => [PasteAsMenuType.Url, PasteAsMenuType.Mention, PasteAsMenuType.Bookmark, PasteAsMenuType.Embed].map(type => ({
+    () => [
+      ...(mentionFirst ? [PasteAsMenuType.Mention, PasteAsMenuType.Url] : [PasteAsMenuType.Url, PasteAsMenuType.Mention]),
+      PasteAsMenuType.Bookmark,
+      PasteAsMenuType.Embed,
+    ].map(type => ({
       type,
       label: t(`document.plugins.urlPreview.pasteAs.${type}`),
     })),
-    [t]
+    [mentionFirst, t]
   );
 
   const selectOption = (type: PasteAsMenuType) => {
@@ -205,9 +229,9 @@ export function PasteAsPanel() {
       // Reopening the panel means a newer URL was pasted. Invalidate any row
       // lookup still running for the previous paste operation.
       pasteOperationRef.current += 1;
-      selectOption(PasteAsMenuType.Url);
+      selectOption(mentionFirst ? PasteAsMenuType.Mention : PasteAsMenuType.Url);
     }
-  }, [open]);
+  }, [open, activePaste, mentionFirst]);
 
   const transformOrigin = useMemo(() => {
     if (!open || !panelPosition) return;
@@ -265,7 +289,7 @@ export function PasteAsPanel() {
 
   return (
     <Popover
-      PaperProps={{ className: 'rounded-xl border border-border-primary bg-surface-primary shadow-md' }}
+      PaperProps={{ className: 'rounded-xl bg-surface-primary shadow-md ring-1 ring-inset ring-border-primary' }}
       adjustOrigins={false}
       anchorPosition={panelPosition}
       anchorReference={'anchorPosition'}

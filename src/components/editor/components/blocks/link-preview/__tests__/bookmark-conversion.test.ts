@@ -10,10 +10,10 @@ import { slateContentInsertToYData, yDocToSlateContent } from '@/application/sla
 import { serializeVideoDocumentRequest } from '@/application/slate-yjs/utils/serialize-block-data';
 import { getBlock } from '@/application/slate-yjs/utils/yjs';
 import videoFixture from '../../../../../../../playwright/fixtures/bookmark/video-embed.json';
-import { BlockType, CollabOrigin, LinkPreviewType, YDoc, YjsEditorKey } from '@/application/types';
+import { BlockType, CollabOrigin, LinkPreviewType, View, YDoc, YjsEditorKey } from '@/application/types';
 
 import { updateVideoMetadata } from '../../video/video-embed-history';
-import { convertBookmark, embedBookmarkVideo, writableBookmark } from '../bookmark-actions';
+import { convertBookmark, convertBookmarkToMention, embedBookmarkVideo, writableBookmark } from '../bookmark-actions';
 
 jest.unmock('lodash-es/isEqual');
 const fixtures: ReturnType<typeof setup>[] = [];
@@ -373,4 +373,73 @@ it('undoes a redone conversion in one step when the first dimensions arrive afte
   editor.flushLocalChanges();
   editor.undo();
   expect(editor.children[0].type).toBe(BlockType.LinkPreview);
+});
+
+describe('native page mentions from link cards', () => {
+  const workspaceId = '00000000-0000-4000-8000-000000000001';
+  const pageId = '00000000-0000-4000-8000-000000000002';
+  const tabId = '00000000-0000-4000-8000-000000000003';
+  const page = window.location.origin + '/app/' + workspaceId + '/' + pageId;
+
+  it.each([LinkPreviewType.Embed, LinkPreviewType.Bookmark])('preserves the block target from a %s', async type => {
+    const { editor, doc, id } = setup(type);
+
+    CustomEditor.setBlockData(editor, id, { url: page + '?blockId=linked-block' });
+    editor.flushLocalChanges();
+    const before = yDocToSlateContent(doc)?.children;
+
+    await convertBookmarkToMention(editor, id, { workspaceId });
+    const after = yDocToSlateContent(doc)?.children;
+
+    expect(after?.[0]).toMatchObject({
+      type: BlockType.Paragraph,
+      children: [{ children: [{ text: '@', mention: { type: 'page', page_id: pageId, block_id: 'linked-block' } }] }],
+    });
+    editor.undo();
+    expect(yDocToSlateContent(doc)?.children).toEqual(before);
+    editor.redo();
+    expect(yDocToSlateContent(doc)?.children).toEqual(after);
+  });
+
+  it.each([
+    page.replace(workspaceId, tabId),
+    page.replace(window.location.origin, 'https://other.example'),
+    page + '?v=' + tabId,
+    page + '?r=' + tabId,
+    page + '?unknown=1',
+    page + '#details',
+    page + '?blockId=one&blockId=two',
+    page + '?blockId=',
+    page + '?v=' + tabId + '#details',
+  ])('keeps a URL mention for an unverified target %s', async source => {
+    const { editor, doc, id } = setup(LinkPreviewType.Embed);
+
+    CustomEditor.setBlockData(editor, id, { url: source, link_name: 'Custom label' });
+    editor.flushLocalChanges();
+    await convertBookmarkToMention(editor, id, {
+      workspaceId,
+      loadViewMeta: async () => ({ view_id: tabId, parent_view_id: 'unrelated' } as View),
+    });
+    expect(yDocToSlateContent(doc)?.children[0]).toMatchObject({
+      children: [{ children: [{ mention: { type: 'externalLink', url: source, link_name: 'Custom label' } }] }],
+    });
+  });
+
+  it('does not replace a newer URL after tab resolution', async () => {
+    const { editor, doc, id } = setup(LinkPreviewType.Embed);
+
+    CustomEditor.setBlockData(editor, id, { url: page + '?v=' + tabId });
+    editor.flushLocalChanges();
+    let release!: (view: View) => void;
+    const lookup = new Promise<View>(resolve => { release = resolve; });
+    const pending = convertBookmarkToMention(editor, id, { workspaceId, loadViewMeta: () => lookup });
+
+    CustomEditor.setBlockData(editor, id, { url });
+    editor.flushLocalChanges();
+    const replacement = yDocToSlateContent(doc)?.children;
+
+    release({ view_id: tabId, parent_view_id: pageId } as View);
+    await pending;
+    expect(yDocToSlateContent(doc)?.children).toEqual(replacement);
+  });
 });

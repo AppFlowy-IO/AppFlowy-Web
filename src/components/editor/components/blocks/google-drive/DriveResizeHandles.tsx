@@ -15,16 +15,27 @@ const labels = {
 type Size = ReturnType<typeof driveSize>;
 export function DriveResizeHandles({
   container,
+  defaultWidth,
   data,
   onDraft,
   onCommit,
 }: {
+  defaultWidth?: number;
   container: RefObject<HTMLDivElement>;
   data: GoogleDriveBlockData;
   onDraft: (value?: Size) => void;
   onCommit: (value: Size) => void;
 }) {
   const { t } = useTranslation();
+  // Start a gesture at the rendered width of an unsized internal embed.
+  const currentSize = () => {
+    const width = container.current?.clientWidth;
+    const size = driveSize(data);
+
+    if (defaultWidth && width && data.width_factor === undefined) size.width_factor = Math.min(1, defaultWidth / width);
+    return size;
+  };
+
   const cleanup = useRef<() => void>();
 
   // A remote replacement/resize must cancel the gesture captured for the old
@@ -48,7 +59,7 @@ export function DriveResizeHandles({
             const width = container.current?.clientWidth;
 
             if (!width) return;
-            const initial = driveSize(data);
+            const initial = currentSize();
             const { clientX, clientY, pointerId } = event;
             const handle = event.currentTarget;
             let next = initial;
@@ -105,7 +116,7 @@ export function DriveResizeHandles({
             if (!(horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']).includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
-            const size = driveSize(data);
+            const size = currentSize();
             const direction = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
             const factor = side === 'left' || side === 'top' ? -1 : 1;
             const minimum = Math.min(120 / (container.current?.clientWidth || 120), 1);
