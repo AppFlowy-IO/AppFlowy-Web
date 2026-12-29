@@ -32,6 +32,7 @@ import {
   NumberFilter,
   NumberFilterCondition,
   parseChecklistFlexible,
+  parsePersonTypeOptions,
   parseSelectOptionTypeOptions,
   parseRelativeDateSpec,
   PersonFilterCondition,
@@ -1741,8 +1742,14 @@ export function filterFillData(filter: YDatabaseFilter, field: YDatabaseField) {
       return selectOptionFilterFillData(withoutDeletedOptions(field, content), condition);
     case FieldType.Checklist:
       return checklistFilterFillData(content, condition);
-    case FieldType.Person:
-      return personFilterFillData(content, condition);
+    case FieldType.Person: {
+      const data = personFilterFillData(content, condition);
+      const people = parsePersonTypeOptions(field).is_single_select ? parseJsonStringArray(data) : null;
+
+      // The desktop app keeps the first person where a property takes only one.
+      return people && people.length > 1 ? JSON.stringify(people.slice(0, 1)) : data;
+    }
+
     default:
       return null;
   }
