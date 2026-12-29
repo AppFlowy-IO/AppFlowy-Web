@@ -191,3 +191,93 @@ Feature: Share menu group invite
     When I confirm restoring inherited permissions
     Then the share panel shows the temporary share-menu group with "Can view"
     And the temporary group still belongs to the custom space
+
+  Scenario: Removing the space grant on one page protects old and new subpages but not a sibling
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    And I create a temporary share-menu group with seeded spm0622 "member closed" and "member open"
+    And I grant the temporary group Can view on its custom space
+    And I create a share-menu "sibling" document
+    And I create a share-menu "existing child" document
+    When I open the temporary share-menu page as owner
+    And I open the share panel
+    And I remove the inherited group from this page and subpages
+    Then the temporary share-menu group is not shown in the share panel
+    When I tag seeded spm0622 "member open" in the share invite input
+    And I send the share panel invites
+    Then the share panel shows shared person "spm0622-member-shared@appflowy.local" with "Can view"
+    When I create a share-menu "new child" document
+    And I sign in as seeded spm0622 "member open" and open the temporary share-menu page
+    Then I can open the share-menu "existing child" document read only
+    And I can open the share-menu "new child" document read only
+    When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
+    Then I cannot open the share-menu "existing child" document by link
+    And I cannot open the share-menu "new child" document by link
+    And I can open the share-menu "sibling" document read only
+    When I open the share panel
+    Then I see the inherited page settings without permission management controls
+
+  Scenario: A restore preview omits an unchanged direct invitation and cancelling leaves the page private
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    And I create a temporary share-menu group with seeded spm0622 "member closed"
+    And I grant the temporary group Can view on its custom space
+    When I open the temporary share-menu page as owner
+    And I open the share panel
+    And I unlink this page using "Restrict to invited people and groups"
+    And I tag seeded spm0622 "member open" in the share invite input
+    And I send the share panel invites
+    Then the share panel shows shared person "spm0622-member-shared@appflowy.local" with "Can view"
+    When I preview restoring inherited permissions
+    Then the preview shows seeded spm0622 "member closed" gaining access
+    And the preview omits seeded spm0622 "member open"
+    When I cancel restoring the unlinked page
+    And I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
+    And I sign in as seeded spm0622 "owner 1" and open the temporary share-menu page as owner
+    And I open the share panel
+    And I preview restoring inherited permissions
+    And I confirm restoring inherited permissions
+    Then the share panel shows shared person "spm0622-member-shared@appflowy.local" with "Can view"
+    And the share panel shows the temporary share-menu group with "Can view"
+    When I sign in as seeded spm0622 "member open" and open the temporary share-menu page
+    Then the temporary share-menu page is read only
+
+  Scenario: A copied group survives removal from the space until the owner confirms the loss of access
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    And I create a temporary share-menu group with seeded spm0622 "member closed"
+    And I grant the temporary group Can view on its custom space
+    When I open the temporary share-menu page as owner
+    And I open the share panel
+    And I unlink this page using "Copy existing permissions"
+    And I withdraw the temporary group from the custom space itself
+    And I sign in as seeded spm0622 "member closed" and open the temporary share-menu page
+    Then the temporary share-menu page is read only
+    When I sign in as seeded spm0622 "owner 1" and open the temporary share-menu page as owner
+    And I open the share panel
+    Then the share panel shows the temporary share-menu group with "Can view"
+    When I preview restoring inherited permissions
+    Then the preview shows seeded spm0622 "member closed" losing access
+    When I confirm restoring inherited permissions
+    Then the temporary share-menu group is not shown in the share panel
+    When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
+
+  Scenario: A new group member cannot gain access through a stale restore preview
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    And I create a temporary share-menu group with seeded spm0622 "member closed"
+    And I grant the temporary group Can view on its custom space
+    When I open the temporary share-menu page as owner
+    And I open the share panel
+    And I unlink this page using "Restrict to invited people and groups"
+    And I preview restoring inherited permissions
+    Then the preview shows seeded spm0622 "member closed" gaining access
+    And the preview omits seeded spm0622 "member open"
+    When seeded spm0622 "member open" joins the group outside the Share menu
+    And I submit the outdated restore preview
+    Then the Share menu keeps the page unlinked
+    When I preview restoring inherited permissions
+    Then the preview shows seeded spm0622 "member closed" gaining access
+    And the preview shows seeded spm0622 "member open" gaining access
+    When I cancel restoring the unlinked page
+    And I sign in as seeded spm0622 "member open" and cannot open the temporary share-menu page

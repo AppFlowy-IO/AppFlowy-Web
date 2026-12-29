@@ -24,6 +24,9 @@ const SPACE_PERMISSION_PRIVATE = 1;
 const VIEW_LAYOUT_DOCUMENT = 0;
 const UID_FIELD_REGEX = /"uid"\s*:\s*(\d{16,})/g;
 const ACCESS_LEVEL_READ_ONLY = 10;
+const NOT_ENOUGH_PERMISSIONS = 1012;
+const NOT_ENOUGH_PERMISSION_TO_READ = 1103;
+const INVALID_REQUEST = 1008;
 const RECORDING = process.env.PLAYWRIGHT_VIDEO === 'on';
 
 /** What a scenario shares and removes: the temporary page, or the private space above it. */
@@ -68,6 +71,7 @@ type WorkspaceMember = {
 };
 
 type ScenarioState = {
+  documents: Map<string, { viewId: string; title: string }>;
   viewId?: string;
   privateSpaceId?: string;
   pageTitle?: string;
@@ -82,7 +86,7 @@ const stateByPage = new WeakMap<Page, ScenarioState>();
 Before(async ({ page }) => {
   setupPageErrorHandling(page);
   await page.setViewportSize({ width: 1440, height: 900 });
-  stateByPage.set(page, {});
+  stateByPage.set(page, { documents: new Map() });
 });
 
 After(async ({ page, request }) => {
@@ -1057,17 +1061,19 @@ async function waitForTemporaryPageNoAccess(
   workspaceId: string,
   viewId: string
 ) {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    try {
-      await getApi<unknown>(request, token, `/api/workspace/${workspaceId}/page-view/${viewId}`);
-    } catch {
-      return;
-    }
+  // Network failures, expired credentials and missing fixtures must never count as a denial.
+  await expect
+    .poll(async () => {
+      const response = await request.get(`${TestConfig.apiUrl}/api/workspace/${workspaceId}/page-view/${viewId}`, {
+        headers: apiHeaders(token),
+      });
+      const body = (await response.json()) as ApiResponse<unknown>;
 
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-
-  throw new Error(`Timed out waiting for access to be revoked from temporary page ${viewId}`);
+      return body.code === NOT_ENOUGH_PERMISSIONS || body.code === NOT_ENOUGH_PERMISSION_TO_READ
+        ? 'denied'
+        : body.code;
+    }, { timeout: 10000 })
+    .toBe('denied');
 }
 
 async function hasExactGroupPageGrant(
@@ -1343,4 +1349,120 @@ When('I confirm restoring inherited permissions', async ({ page }) => {
 
   await policy.getByRole('button', { name: 'Restore permissions' }).click();
   await expect(policy).toContainText('Inherits from', { timeout: 15000 });
+});
+
+When('I create a share-menu {string} document', async ({ page, request }, name: string) => {
+  const state = requireState(page);
+  const { workspaceId, viewId } = requireTemporaryPage(page);
+  const { ownerToken, privateSpaceId } = state;
+
+  if (!ownerToken || !privateSpaceId) throw new Error('Expected a temporary custom space');
+  const title = `QA ${name} ${Date.now().toString(36)}`;
+  const created = await postApi<{ view_id: string }>(request, ownerToken, `/api/workspace/${workspaceId}/page-view`, {
+    parent_view_id: name === 'sibling' ? privateSpaceId : viewId,
+    layout: VIEW_LAYOUT_DOCUMENT,
+    name: title,
+  });
+
+  state.documents.set(name, { viewId: created.view_id, title });
+});
+
+function relatedDocument(page: Page, name: string) {
+  const document = requireState(page).documents.get(name);
+
+  if (!document) throw new Error(`Missing related share-menu document: ${name}`);
+  return document;
+}
+
+Then('I can open the share-menu {string} document read only', async ({ page }, name: string) => {
+  const { workspaceId } = requireTemporaryPage(page);
+  const { viewId, title } = relatedDocument(page, name);
+
+  await openTemporaryPage(page, workspaceId, viewId, title);
+  await expect(EditorSelectors.firstEditor(page)).toHaveAttribute('contenteditable', 'false');
+});
+
+Then('I cannot open the share-menu {string} document by link', async ({ page, request }, name: string) => {
+  const { workspaceId } = requireTemporaryPage(page);
+  const { viewId, title } = relatedDocument(page, name);
+
+  await waitForTemporaryPageNoAccess(request, await requireAuthToken(page), workspaceId, viewId);
+  await page.goto(`/app/${workspaceId}/${viewId}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('No access to this page', { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+  await expect(EditorSelectors.firstEditor(page)).toHaveCount(0);
+});
+
+Then('I see the inherited page settings without permission management controls', async ({ page }) => {
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await expect(policy).toContainText('Inherits from');
+  await expect(policy.getByRole('button')).toHaveCount(0);
+});
+
+When('I withdraw the temporary group from the custom space itself', async ({ page, request }) => {
+  const { ownerToken, workspaceId, privateSpaceId } = requireState(page);
+  const group = requireTemporaryGroup(page);
+
+  if (!ownerToken || !workspaceId || !privateSpaceId) throw new Error('Expected a temporary custom space');
+  const path = `/api/workspace/${workspaceId}/spaces/${privateSpaceId}/group`;
+
+  await deleteApiStrict(request, ownerToken, `${path}/${group.group_id}`);
+  const result = await getApi<WorkspaceGroupViewPermissionsPayload>(request, ownerToken, path);
+
+  expect(result.groups?.map((item) => item.group_id)).not.toContain(group.group_id);
+});
+
+When('I cancel restoring the unlinked page', async ({ page }) => {
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await expect(page.getByTestId('page-sharing-preview')).toBeVisible();
+  await policy.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByTestId('page-sharing-preview')).toHaveCount(0);
+  await expect(policy).toContainText('Sharing is unlinked');
+});
+
+Then('the preview shows seeded spm0622 {string} losing access', async ({ page }, member: string) => {
+  const preview = page.getByTestId('page-sharing-preview');
+
+  await expect(preview.getByTitle(spmAccountEmail(member)).locator('..')).toContainText('Loses access');
+});
+
+Then('the preview omits seeded spm0622 {string}', async ({ page }, member: string) => {
+  const preview = page.getByTestId('page-sharing-preview');
+
+  await expect(preview).toBeVisible();
+  await expect(preview.getByTitle(spmAccountEmail(member))).toHaveCount(0);
+});
+
+When('seeded spm0622 {string} joins the group outside the Share menu', async ({ page, request }, member: string) => {
+  const { ownerToken, workspaceId } = requireState(page);
+  const group = requireTemporaryGroup(page);
+
+  if (!ownerToken || !workspaceId) throw new Error('Expected a temporary group with an owner');
+  const uid = await findWorkspaceMemberUid(request, ownerToken, workspaceId, spmAccountEmail(member));
+
+  if (!uid) throw new Error('Expected a seeded group member');
+  await addWorkspaceGroupMember(request, ownerToken, workspaceId, group.group_id, uid);
+});
+
+When('I submit the outdated restore preview', async ({ page }) => {
+  const { viewId } = requireTemporaryPage(page);
+  const policy = page.getByTestId('page-sharing-policy');
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith(`/views/${viewId}/sharing-policy`)
+    ),
+    policy.getByRole('button', { name: 'Restore permissions' }).click(),
+  ]);
+
+  expect((await response.json()).code).toBe(INVALID_REQUEST);
+});
+
+Then('the Share menu keeps the page unlinked', async ({ page }) => {
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await expect(policy.getByRole('button', { name: 'Restore inherited permissions' })).toBeVisible();
+  await expect(policy).toContainText('Sharing is unlinked');
+  await expect(page.getByTestId('page-sharing-preview')).toHaveCount(0);
 });
