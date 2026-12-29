@@ -13,9 +13,8 @@ import {
   useEnsureViewVisibleInOutline,
   useOpenPageModal,
 } from '@/components/app/app.hooks';
+import { sidebarActionClass, sidebarActionLabelClass } from '@/components/app/sidebarAction';
 import SpaceList from '@/components/publish/header/duplicate/SpaceList';
-import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
-import { cn } from '@/lib/utils';
 import { Log } from '@/utils/log';
 
 const CREATE_SPACE_INITIAL_PAGE = { layout: ViewLayout.Document };
@@ -195,13 +194,9 @@ function NewPage() {
 
   return (
     <>
-      <div
-        data-testid='new-page-button'
-        onClick={openFlow}
-        className={cn(dropdownMenuItemVariants(), 'w-full')}
-      >
+      <div data-testid='new-page-button' onClick={openFlow} className={sidebarActionClass}>
         <Add />
-        {t('newPageText')}
+        <span className={sidebarActionLabelClass}>{t('newPageText')}</span>
       </div>
       <NormalModal
         data-testid='new-page-modal'

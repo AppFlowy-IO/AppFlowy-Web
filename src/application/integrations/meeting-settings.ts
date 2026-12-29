@@ -1,3 +1,5 @@
+import { t } from 'i18next';
+
 import { executeAPIRequest, getAxios } from '@/application/services/js-services/http/core';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { isUnsupportedRouteError } from '@/utils/errors';
@@ -113,6 +115,28 @@ export function saveMeetingSettings(workspaceId: string, settings: MeetingSettin
     () => getAxios()?.put(`${settingsPath(workspaceId)}/meeting-notes`, settings, { timeout: 15_000 }),
     privateResponse
   ).then(validateSettings);
+}
+
+// Only an explicit settings visit or a first filing may create a database.
+// A null binding is also success: another device selected a destination first.
+export async function ensureDefaultMeetingDatabase(workspaceId: string, signal: AbortSignal) {
+  const url = `/api/workspace/${encodeURIComponent(workspaceId)}/v2/meeting-database/private/default`;
+  const response = await executeAPIRequest<{ database: { database_id: string; view_id: string } | null }>(
+    () =>
+      getAxios()?.post(
+        url,
+        {
+          name: t('settings.meetingNotes.privateDatabase'),
+          template_name: t('settings.meetingNotes.privateTemplate'),
+        },
+        { timeout: 45_000, signal }
+      ),
+    privateResponse
+  );
+
+  if (response?.database !== null && (!response?.database?.database_id || !response.database.view_id)) {
+    throw new Error('Invalid meeting database response');
+  }
 }
 
 export async function getMeetingPolicy(workspaceId: string, signal?: AbortSignal) {

@@ -9,8 +9,12 @@ import { AFScroller } from '@/components/_shared/scroller';
 import { useAIChatContextOptional } from '@/components/ai-chat/AIChatProvider';
 import { useAppViewId, useOpenModalViewId, useViewErrorStatus } from '@/components/app/app.hooks';
 import { ClientCompatibilityBanner } from '@/components/app/compatibility/ClientCompatibilityBanner';
-import { AppNavigationContext, PAGE_PREVIEW_WIDTH } from '@/components/app/contexts/AppNavigationContext';
 import { ConnectBanner } from '@/components/app/ConnectBanner';
+import {
+  AppNavigationContext,
+  PAGE_PREVIEW_WIDTH,
+  RowPeekPreviewContext,
+} from '@/components/app/contexts/AppNavigationContext';
 import { AppHeader } from '@/components/app/header';
 import { HeaderMenuOffset } from '@/components/app/header/HeaderMenuOffset';
 import { GoogleCalendarIntegration } from '@/components/app/integrations/GoogleCalendarIntegration';
@@ -28,6 +32,8 @@ function MainLayoutContent() {
   const aiChatContext = useAIChatContextOptional();
   const chatViewDrawerOpen = aiChatContext?.drawerOpen ?? false;
   const sidePreviewOpen = useContext(AppNavigationContext)?.pagePreviewOptions?.placement === 'side';
+  const rowPeek = useContext(RowPeekPreviewContext);
+  const previewWidth = rowPeek ? 'var(--row-peek-width, 0px)' : sidePreviewOpen ? PAGE_PREVIEW_WIDTH : '0px';
   const openViewDrawerWidth = aiChatContext?.drawerWidth ?? 0;
   // Panel-only subscription: comment/anchor/mutation updates must not re-render
   // the header and outline sidebar.
@@ -59,15 +65,16 @@ function MainLayoutContent() {
       <RowPeekLayout
         leftOffset={drawerOpened ? drawerWidth : 0}
         rightOffset={rightOffset}
-        disabled={!!openPageModalViewId}
+        disabled={!!openPageModalViewId && !rowPeek}
       >
         <AFScroller
           overflowXHidden
           overflowYHidden={false}
           style={{
             transform: drawerOpened ? `translateX(${drawerWidth}px)` : 'none',
-            width: `calc(100% - ${contentOffset}px - ${sidePreviewOpen ? PAGE_PREVIEW_WIDTH : '0px'})`,
-            transition: 'width 0.2s ease-in-out, transform 0.2s ease-in-out',
+            width: `calc(100% - ${contentOffset}px - ${previewWidth})`,
+            // Follow the peek's resize handle directly while dragging.
+            transition: rowPeek ? 'transform 0.2s ease-in-out' : 'width 0.2s ease-in-out, transform 0.2s ease-in-out',
           }}
           className={'appflowy-layout appflowy-scroll-container flex h-full transform flex-col bg-background-primary'}
         >
@@ -104,6 +111,7 @@ function MainLayoutContent() {
             {main}
           </ErrorBoundary>
         </AFScroller>
+        {rowPeek}
         <SideBar
           onResizeDrawerWidth={setDrawerWidth}
           drawerWidth={drawerWidth}

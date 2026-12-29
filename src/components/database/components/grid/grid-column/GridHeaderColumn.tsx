@@ -8,6 +8,7 @@ import GridFieldMenu from '@/components/database/components/grid/grid-column/Gri
 import GridNewProperty from '@/components/database/components/grid/grid-column/GridNewProperty';
 import { GridColumnType, RenderColumn } from '@/components/database/components/grid/grid-column/useRenderFields';
 import { useGridRowContext } from '@/components/database/components/grid/grid-row/GridRowContext';
+import { GridHeaderFrame } from '@/components/database/components/grid/GridFrames';
 import { useGridOptions, useGridStickyHeaderShown } from '@/components/database/grid/useGridContext';
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -74,14 +75,7 @@ export function GridHeaderColumn({
     );
 
     return (
-      <div
-        style={{
-          cursor: readOnly ? 'default' : 'pointer',
-        }}
-        className={
-          'relative flex h-full w-full items-center justify-start gap-[10px] rounded-none px-2 text-sm text-text-secondary hover:bg-fill-content-hover'
-        }
-      >
+      <GridHeaderFrame style={{ cursor: readOnly ? 'default' : 'pointer' }}>
         <Tooltip disableHoverableContent delayDuration={500}>
           <TooltipTrigger {...triggerProps}>{triggerContent}</TooltipTrigger>
           <TooltipContent side={'right'}>{tooltipContent}</TooltipContent>
@@ -90,7 +84,7 @@ export function GridHeaderColumn({
         {onResizeColumnStart && !readOnly && fieldId && (
           <ResizeHandle fieldId={fieldId} onResizeStart={onResizeColumnStart} />
         )}
-      </div>
+      </GridHeaderFrame>
     );
   }, [displayMenu, fieldId, iconClassName, isAIField, onResizeColumnStart, readOnly, tooltipContent]);
 

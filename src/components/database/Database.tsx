@@ -448,6 +448,8 @@ export interface Database2Props {
   activeViewId: string;
   databaseName: string;
   rowId?: string;
+  /** With rowId, show only its side peek. The host remounts for a new target and unmounts on close. */
+  onCloseRowPeek?: () => void;
   modalRowId?: string;
   appendBreadcrumb?: AppendBreadcrumb;
   onChangeView: (viewId: string) => void;
@@ -2037,6 +2039,8 @@ function Database(props: Database2Props) {
     }
   }, [workspaceId, currentDatabaseId, ensureBlobPrefetch]);
 
+  const onCloseRowPeek = rowId ? props.onCloseRowPeek : undefined;
+  const initialModalRowId = onCloseRowPeek ? rowId : modalRowId;
   // Combined modal state to avoid multiple re-renders when updating related values
   const [modalState, setModalState] = useState<{
     rowId: string | null;
@@ -2048,11 +2052,11 @@ function Database(props: Database2Props) {
     permissions?: DatabaseRowPermissions;
     source?: DatabaseRowPeekSource;
   }>(() => ({
-    rowId: modalRowId || null,
-    viewId: modalRowId ? activeViewId : null,
+    rowId: initialModalRowId || null,
+    viewId: initialModalRowId ? activeViewId : null,
     databaseDoc: null,
     rowMap: null,
-    mode: 'center_peek',
+    mode: onCloseRowPeek ? 'side_peek' : 'center_peek',
   }));
 
   const mobileContext = useMobileContext();
@@ -2281,7 +2285,8 @@ function Database(props: Database2Props) {
       rowMap: null,
       mode: 'center_peek',
     });
-  }, []);
+    onCloseRowPeek?.();
+  }, [onCloseRowPeek]);
 
   // Desktop #1531: switching tabs closes the peek opened from the previous
   // tab, once its pending edits pass the save barrier the close button uses.
@@ -2514,8 +2519,24 @@ function Database(props: Database2Props) {
   );
 
   if (!activeViewId) {
-    return <div className={'min-h-[120px] w-full'} />;
+    return onCloseRowPeek ? null : <div className={'min-h-[120px] w-full'} />;
   }
+
+  const rowPeek = modalState.rowId && modalContextValue ? (
+    <PeekContextProvider value={modalContextValue} source={modalState.source}>
+      <DatabaseRowModal
+        key={modalContextValue.databaseDoc.guid}
+        rowId={modalState.rowId}
+        open={Boolean(modalState.rowId)}
+        initialMode={modalState.mode === 'side_peek' ? 'side' : 'center'}
+        openPage={onOpenRowPage || (modalState.databaseDoc && navigateToView) ? handleOpenPeekAsPage : undefined}
+        onOpenChange={handleModalOpenChange}
+        onRegisterPrepare={registerRowPrepare}
+      />
+    </PeekContextProvider>
+  ) : null;
+
+  if (onCloseRowPeek) return rowPeek;
 
   return (
     <RowOrdersLoadReporterContext.Provider value={loadReporter}>
@@ -2553,19 +2574,7 @@ function Database(props: Database2Props) {
                 </div>
               )}
             </DatabaseContextProvider>
-            {modalState.rowId && modalContextValue && (
-              <PeekContextProvider value={modalContextValue} source={modalState.source}>
-                <DatabaseRowModal
-                  key={modalContextValue.databaseDoc.guid}
-                  rowId={modalState.rowId}
-                  open={Boolean(modalState.rowId)}
-                  initialMode={modalState.mode === 'side_peek' ? 'side' : 'center'}
-                  openPage={onOpenRowPage || (modalState.databaseDoc && navigateToView) ? handleOpenPeekAsPage : undefined}
-                  onOpenChange={handleModalOpenChange}
-                  onRegisterPrepare={registerRowPrepare}
-                />
-              </PeekContextProvider>
-            )}
+            {rowPeek}
           </div>
         </DatabaseExtraFiltersContext.Provider>
       </DatabaseViewOverlayContext.Provider>

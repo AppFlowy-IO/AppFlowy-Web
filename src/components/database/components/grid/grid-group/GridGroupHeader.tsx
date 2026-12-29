@@ -7,8 +7,6 @@ import {
   useSetGridGroupVisibilityDispatch,
   useToggleGridGroupCollapsedDispatch,
 } from '@/application/database-yjs/dispatch';
-import { ReactComponent as ArrowDownFilledIcon } from '@/assets/icons/arrow_down_filled.svg';
-import { ReactComponent as ArrowRightFilledIcon } from '@/assets/icons/arrow_right_filled.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ReactComponent as TickIcon } from '@/assets/icons/tick.svg';
@@ -21,23 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
-// Desktop GroupHeader: a 24px ghost button (2px padding) around a 20px filled arrow.
-const collapsedIcon = (
-  <ArrowRightFilledIcon
-    aria-hidden='true'
-    className='h-5 w-5 text-icon-primary'
-    data-collapsed='true'
-    data-testid='grid-group-collapse-icon'
-  />
-);
-const expandedIcon = (
-  <ArrowDownFilledIcon
-    aria-hidden='true'
-    className='h-5 w-5 text-icon-primary'
-    data-collapsed='false'
-    data-testid='grid-group-collapse-icon'
-  />
-);
+import { GridGroupHeading } from './GridGroupHeading';
 
 function GridGroupHeader({ data }: { data: RenderRow }) {
   const { t } = useTranslation();
@@ -56,58 +38,45 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
     toggleCollapsed(data.groupId, !data.groupCollapsed);
   }, [data.groupCollapsed, data.groupId, toggleCollapsed]);
 
-  return (
+  const label = data.groupOption ? (
     <div
-      className='group/grid-group-header flex h-11 min-w-full items-center gap-2 bg-fill-content px-2 text-sm text-text-primary'
-      data-group-id={data.groupId}
-      data-testid={`grid-group-header-${data.groupId}`}
+      className='min-w-0'
+      data-background-color-token={optionBackgroundToken}
+      data-testid='grid-group-option-tag'
+      data-text-color-token={optionTextToken}
     >
-      <button
-        aria-expanded={!data.groupCollapsed}
-        aria-label={data.groupCollapsed ? t('button.expand', 'Expand group') : t('button.collapse', 'Collapse group')}
-        className='flex h-6 w-6 shrink-0 items-center justify-center rounded-300 p-0.5 hover:bg-fill-content-hover'
-        data-testid='grid-group-collapse-toggle'
-        onClick={onToggle}
-        type='button'
+      <Tag bgColor={optionBackgroundToken} label={data.groupOption.name} textColor={optionTextToken} />
+    </div>
+  ) : isCheckbox ? (
+    /* Desktop GroupHeader: an 18px RowSelectionCheckbox, HSpace(spacing.xs), then the field name. */
+    <div className='flex min-w-0 items-center gap-1'>
+      <span
+        aria-label={`${data.groupFieldName}: ${isChecked ? t('button.yes', 'Yes') : t('button.no', 'No')}`}
+        aria-checked={isChecked}
+        aria-readonly='true'
+        className={cn(
+          'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-100 border border-border-primary',
+          isChecked && 'border-fill-theme-thick bg-fill-theme-thick text-text-on-fill'
+        )}
+        role='checkbox'
+        tabIndex={-1}
       >
-        {data.groupCollapsed ? collapsedIcon : expandedIcon}
-      </button>
-
-      {data.groupOption ? (
-        <div
-          className='min-w-0'
-          data-background-color-token={optionBackgroundToken}
-          data-testid='grid-group-option-tag'
-          data-text-color-token={optionTextToken}
-        >
-          <Tag bgColor={optionBackgroundToken} label={data.groupOption.name} textColor={optionTextToken} />
-        </div>
-      ) : isCheckbox ? (
-        /* Desktop GroupHeader: an 18px RowSelectionCheckbox, HSpace(spacing.xs), then the field name. */
-        <div className='flex min-w-0 items-center gap-1'>
-          <span
-            aria-label={`${data.groupFieldName}: ${isChecked ? t('button.yes', 'Yes') : t('button.no', 'No')}`}
-            aria-checked={isChecked}
-            aria-readonly='true'
-            className={cn(
-              'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-100 border border-border-primary',
-              isChecked && 'border-fill-theme-thick bg-fill-theme-thick text-text-on-fill'
-            )}
-            role='checkbox'
-            tabIndex={-1}
-          >
-            {isChecked && <TickIcon aria-hidden='true' className='h-3.5 w-3.5' />}
-          </span>
-          <span className='truncate'>{data.groupFieldName}</span>
-        </div>
-      ) : (
-        <span className='max-w-[360px] truncate'>{data.groupLabel}</span>
-      )}
-
-      <span className='px-1 text-text-secondary' data-testid='grid-group-row-count'>
-        {data.groupRowCount ?? 0}
+        {isChecked && <TickIcon aria-hidden='true' className='h-3.5 w-3.5' />}
       </span>
+      <span className='truncate'>{data.groupFieldName}</span>
+    </div>
+  ) : (
+    data.groupLabel ?? ''
+  );
 
+  return (
+    <GridGroupHeading
+      collapsed={Boolean(data.groupCollapsed)}
+      onToggle={onToggle}
+      count={data.groupRowCount ?? 0}
+      groupId={data.groupId}
+      label={label}
+    >
       {!readOnly && (
         <>
           <DropdownMenu>
@@ -152,7 +121,7 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
           </Tooltip>
         </>
       )}
-    </div>
+    </GridGroupHeading>
   );
 }
 

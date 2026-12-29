@@ -2138,6 +2138,9 @@ export interface DatabaseViewExtra {
    * authoritative copy, mirrored on the database view map (WP05).
    */
   dashboard_owner?: string;
+
+  /** A dashboard source can have a grid layout without being a selectable tab. */
+  linked_dashboard_source?: boolean;
 }
 
 /**

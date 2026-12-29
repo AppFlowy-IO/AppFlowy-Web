@@ -1,12 +1,19 @@
 import { v4 as uuid, v5 as uuidv5 } from 'uuid';
 
-import { listConnections, queryIntegration } from '@/application/services/domains/integration';
+import { getConfiguredProviders, listConnections, queryIntegration } from '@/application/services/domains/integration';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
 
+import { type CalendarRead, changedOccurrences, readSelectedCalendars, refreshCloudEvent, type UpcomingChange } from './calendar-events';
+import { selectedCalendars } from './calendar-selection';
 import { shouldCoordinateMeeting } from './meeting-coordination';
+import { meetingApp } from './meeting-link';
+import { accountLabel, type CalendarConnection, type CalendarProvider, isActiveCalendar } from './types';
 
 export interface CalendarEvent {
   id: string;
+  provider?: CalendarProvider;
+  calendarId?: string;
+  primary?: boolean;
   workspaceId: string;
   connectionId: string;
   seriesId?: string;
@@ -31,6 +38,7 @@ interface GoogleEvent {
   status?: string;
   summary?: string;
   hangoutLink?: string;
+  conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] };
   start?: { dateTime?: string };
   end?: { dateTime?: string };
   attendees?: { email?: string; displayName?: string; self?: boolean; responseStatus?: string }[];
@@ -48,19 +56,14 @@ export function parseCalendarEvent(
   workspaceId: string,
   connectionId: string
 ): CalendarEvent | undefined {
-  if (!raw?.id || raw.status === 'cancelled' || !raw.hangoutLink || !raw.start?.dateTime) return;
+  if (!raw?.id || raw.status === 'cancelled' || !raw.start?.dateTime) return;
   const attendees = Array.isArray(raw.attendees) ? raw.attendees : [];
 
   if (attendees.some((attendee) => attendee.self && attendee.responseStatus === 'declined')) return;
-  let meetUrl: URL;
+  const meetUrl =
+    raw.hangoutLink || raw.conferenceData?.entryPoints?.find((item) => item.entryPointType === 'video')?.uri;
 
-  try {
-    meetUrl = new URL(raw.hangoutLink);
-  } catch {
-    return;
-  }
-
-  if (meetUrl.protocol !== 'https:' || meetUrl.hostname !== 'meet.google.com') return;
+  if (!meetUrl || !meetingApp(meetUrl)) return;
   const start = Date.parse(raw.start.dateTime);
   const end = raw.end?.dateTime ? Date.parse(raw.end.dateTime) : undefined;
 
@@ -73,7 +76,7 @@ export function parseCalendarEvent(
     summary: raw.summary || '',
     start,
     end: end !== undefined && Number.isFinite(end) ? end : undefined,
-    meetUrl: meetUrl.toString(),
+    meetUrl,
     attendees: attendees
       .filter(
         (person): person is typeof person & { email: string } => typeof person.email === 'string' && !!person.email
@@ -84,7 +87,8 @@ export function parseCalendarEvent(
 
 export function calendarReminderKey(event: CalendarEvent) {
   // Keep Meet links out of browser storage and system notification tags.
-  const code = new URL(event.meetUrl).pathname.split('/').find(Boolean)?.toLowerCase();
+  const url = new URL(event.meetUrl);
+  const code = url.hostname === 'meet.google.com' && url.pathname.split('/').find(Boolean)?.toLowerCase();
   const link = code ? `https://meet.google.com/${code}` : event.meetUrl;
 
   return uuidv5(`${link}|${event.start}`, uuidv5.URL);
@@ -104,6 +108,10 @@ function hasSavedDismissal(storageKey: string): boolean {
 }
 
 export async function fetchCalendarEvent(event: CalendarEvent, signal?: AbortSignal) {
+  const saved = selectedCalendars(event.workspaceId, event.connectionId);
+
+  if (saved && !saved.some((item) => (event.calendarId ? item.id === event.calendarId : item.is_primary))) return;
+  if (event.calendarId) return refreshCloudEvent(event, signal);
   const raw = await queryIntegration<GoogleEvent>(
     event.workspaceId,
     event.connectionId,
@@ -121,19 +129,27 @@ function checkCalendarRequest(signal: AbortSignal) {
 
 async function calendarConnections(workspaceId: string, signal: AbortSignal) {
   checkCalendarRequest(signal);
-  const connections = await listConnections(workspaceId, signal);
+  const [connections, enabled] = await Promise.all([
+    listConnections(workspaceId, signal),
+    getConfiguredProviders(signal),
+  ]);
 
   checkCalendarRequest(signal);
-  return connections.filter((connection) => connection.provider === 'google-calendar');
+  return connections.filter(isActiveCalendar).filter(({ provider }) => enabled.includes(provider));
 }
 
 async function upcomingEvents(
   workspaceId: string,
-  connectionId: string,
+  connection: CalendarConnection,
   signal: AbortSignal,
   start = Date.now(),
-  lookAhead = LOOK_AHEAD
-) {
+  lookAhead = LOOK_AHEAD,
+  onPage?: (items: CalendarEvent[]) => void
+): Promise<CalendarRead> {
+  const selected = await readSelectedCalendars(workspaceId, connection, start, start + lookAhead, signal, onPage);
+
+  if (selected) return selected;
+  const connectionId = connection.id;
   const events: CalendarEvent[] = [];
   const timeMin = new Date(start).toISOString();
   const timeMax = new Date(start + lookAhead).toISOString();
@@ -162,12 +178,15 @@ async function upcomingEvents(
       throw new Error('Invalid calendar response');
     }
 
+    const previous = events.length;
+
     for (const item of result.items ?? []) {
       const event = parseCalendarEvent(item, workspaceId, connectionId);
 
       if (event) events.push(event);
     }
 
+    if (events.length > previous) onPage?.(events.slice(previous));
     pageToken = result.nextPageToken;
     if (pageToken) {
       if (typeof pageToken !== 'string' || seenTokens.has(pageToken)) throw new Error('Invalid calendar page token');
@@ -175,36 +194,81 @@ async function upcomingEvents(
     }
   } while (pageToken);
 
-  return events;
+  return { events, failed: new Set() };
 }
 
 /** The Meetings list is independent of reminder ownership and dismissal state. */
-export async function loadUpcomingMeetings(workspaceId: string, signal: AbortSignal) {
+export async function loadUpcomingMeetings(
+  workspaceId: string,
+  signal: AbortSignal,
+  onProgress?: (events: CalendarEvent[]) => void
+) {
   const connections = await calendarConnections(workspaceId, signal);
   const start = Date.now();
   const windowMs = 7 * 24 * 60 * 60_000;
-  const responses = await Promise.allSettled(
-    connections.map(({ id }) => upcomingEvents(workspaceId, id, signal, start, windowMs))
-  );
-
-  checkCalendarRequest(signal);
   const events = new Map<string, CalendarEvent>();
-
-  for (const result of responses) {
-    if (result.status !== 'fulfilled') continue;
-    for (const event of result.value) {
+  const ordered = () => Array.from(events.values()).sort((a, b) => a.start - b.start);
+  const merge = (items: CalendarEvent[]) => {
+    for (const event of items) {
       if ((event.end ?? event.start) < start || event.start >= start + windowMs) continue;
       const key = calendarReminderKey(event);
 
       if (!events.has(key)) events.set(key, event);
     }
+  };
+
+  const preview =
+    onProgress &&
+    ((items: CalendarEvent[]) => {
+      checkCalendarRequest(signal);
+      const before = events.size;
+
+      merge(items);
+      if (before !== events.size) onProgress(ordered());
+    });
+  const responses = await Promise.allSettled(
+    connections.map((connection) => upcomingEvents(workspaceId, connection, signal, start, windowMs, preview))
+  );
+
+  checkCalendarRequest(signal);
+  // Rebuild in connection order. Drop any partial pages of a calendar whose
+  // permissions were revoked or whose continuation failed.
+  events.clear();
+  for (const result of responses) {
+    if (result.status === 'fulfilled') merge(result.value.events);
   }
 
   return {
+    sources: responses.flatMap((result) => (result.status === 'fulfilled' ? result.value.sources ?? [] : [])),
     connected: connections.length > 0,
-    incomplete: responses.some((result) => result.status === 'rejected'),
-    events: Array.from(events.values()).sort((a, b) => a.start - b.start),
+    incomplete: responses.some((result) => result.status === 'rejected' || result.value.failed.size > 0),
+    events: ordered(),
   };
+}
+
+export function previewUpcomingChange(
+  schedule: Awaited<ReturnType<typeof loadUpcomingMeetings>>,
+  change: UpcomingChange,
+  now = Date.now()
+) {
+  const changes = changedOccurrences(schedule.sources, change);
+
+  if (!changes.length) return schedule;
+  const events = new Map<string, CalendarEvent>();
+
+  for (const item of schedule.events) {
+    if (item.connectionId === change.connectionId && item.calendarId === change.calendarId &&
+        changes.some(({ id }) => item.id === id)) continue;
+    events.set(calendarReminderKey(item), item);
+  }
+
+  for (const { event } of changes) {
+    if (event && (event.end ?? event.start) > now && event.start < now + 7 * 86_400_000) {
+      events.set(calendarReminderKey(event), event);
+    }
+  }
+
+  return { ...schedule, events: Array.from(events.values()).sort((a, b) => a.start - b.start) };
 }
 
 /** Fetch the longer filing-rule window only when the user asks to choose a series. */
@@ -214,8 +278,14 @@ export async function loadMeetingSeries(workspaceId: string, signal: AbortSignal
     const start = Date.now();
     const series = new Map<string, MeetingSeries>();
 
-    for (const connection of connections) {
-      const events = await upcomingEvents(workspaceId, connection.id, signal, start, SERIES_LOOK_AHEAD);
+    const reads = await Promise.all(
+      connections.map((connection) => upcomingEvents(workspaceId, connection, signal, start, SERIES_LOOK_AHEAD))
+    );
+
+    for (const [index, { events, failed }] of reads.entries()) {
+      const account = accountLabel(connections[index]);
+
+      if (failed.size) throw new Error('Incomplete meeting series');
 
       for (const event of events) {
         const { connectionId, seriesId } = event;
@@ -232,7 +302,7 @@ export async function loadMeetingSeries(workspaceId: string, signal: AbortSignal
           connectionId,
           seriesId,
           title: event.summary.trim(),
-          account: connection.account_identifier?.trim() || undefined,
+          account,
           start: event.start,
         });
       }
@@ -345,20 +415,26 @@ export class CalendarReminders {
     try {
       const connections = await calendarConnections(this.workspaceId, request.signal);
       const responses = await Promise.allSettled(
-        connections.map((connection) => upcomingEvents(this.workspaceId, connection.id, request.signal))
+        connections.map((connection) => upcomingEvents(this.workspaceId, connection, request.signal))
       );
 
       if (request.signal.aborted) return;
       const desired = new Map<string, CalendarEvent>();
-      const failedConnections = new Set<string>();
+      const failures = new Map<string, Set<string> | 'account'>();
+      const unavailable = (event: CalendarEvent) => {
+        const failure = failures.get(event.connectionId);
+
+        return failure === 'account' || (event.calendarId && failure?.has(event.calendarId));
+      };
 
       responses.forEach((response, index) => {
         if (response.status === 'rejected') {
-          failedConnections.add(connections[index].id);
+          failures.set(connections[index].id, 'account');
           return;
         }
 
-        response.value.forEach((event) => {
+        failures.set(connections[index].id, response.value.failed);
+        response.value.events.forEach((event) => {
           if (reminderWindowEnd(event) < Date.now()) return;
           const key = calendarReminderKey(event);
           const existing = desired.get(key);
@@ -368,7 +444,7 @@ export class CalendarReminders {
       });
       // Keep scheduled reminders during a transient provider failure; disconnected accounts are removed.
       for (const [key, { event }] of this.reminders) {
-        if (failedConnections.has(event.connectionId)) desired.set(key, event);
+        if (!desired.has(key) && unavailable(event)) desired.set(key, event);
       }
 
       for (const [key, reminder] of this.reminders) {
@@ -379,7 +455,7 @@ export class CalendarReminders {
       }
 
       for (const [key, event] of this.pending) {
-        if (!desired.has(key) && !failedConnections.has(event.connectionId)) {
+        if (!desired.has(key) && !unavailable(event)) {
           this.pending.delete(key);
           this.onDismiss(key);
         }

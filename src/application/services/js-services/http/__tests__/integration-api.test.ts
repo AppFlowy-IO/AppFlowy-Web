@@ -1,7 +1,13 @@
 import { IntegrationConnection } from '@/application/integrations/types';
 
+import { captureTokenSession } from '@/application/session/token';
+
 import { executeAPIRequest, getAxios } from '../core';
 import {
+  calendarServer,
+  connectICloudCalendar,
+  listCalendars,
+  listCalendarEvents,
   getConfiguredProviders,
   listConnections,
   connectProvider,
@@ -35,6 +41,10 @@ describe('integration API contract', () => {
 
   it.each([
     [[], []],
+    [
+      ['outlook-calendar', 'icloud-calendar', 'unknown'],
+      ['outlook-calendar', 'icloud-calendar'],
+    ],
     [['google-drive', 'slack'], ['google-drive']],
     [undefined, ['google-drive', 'google-calendar']],
   ])('reads configured providers from the native capability projection (%s)', async (configured, expected) => {
@@ -117,5 +127,120 @@ describe('integration API contract', () => {
       { workspace_id: 'workspace', connection_id: 'connection', method: 'GET', endpoint },
       expect.objectContaining({ signal })
     );
+  });
+
+  it('keeps opaque calendar IDs in the request body and uses a UTC half-open window', async () => {
+    const calendars = [{ id: 'opaque/+?=', name: 'Planning', is_primary: false }];
+
+    get.mockRejectedValueOnce({ response: { status: 405 } });
+    post.mockResolvedValueOnce({ data: { data: calendars } }).mockResolvedValueOnce({ data: { data: [] } });
+    await expect(listCalendars('ws', 'id', signal)).resolves.toEqual(calendars);
+    await expect(listCalendarEvents('ws', 'id', calendars[0].id, 0, 60000, signal)).resolves.toEqual([]);
+    expect(post).toHaveBeenNthCalledWith(
+      1,
+      '/api/integrations/calendars/list',
+      { workspace_id: 'ws', connection_id: 'id' },
+      expect.objectContaining({ signal })
+    );
+    expect(post).toHaveBeenNthCalledWith(
+      2,
+      '/api/integrations/calendars/events',
+      {
+        workspace_id: 'ws',
+        connection_id: 'id',
+        calendar_id: 'opaque/+?=',
+        time_min: '1970-01-01T00:00:00.000Z',
+        time_max: '1970-01-01T00:01:00.000Z',
+      },
+      expect.objectContaining({ signal })
+    );
+    await expect(getConnectionEmail('ws', { id: 'id', provider: 'outlook-calendar' })).resolves.toBeUndefined();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps query bounds across empty pages, deduplicates instances and reports each new batch', async () => {
+    const first = { id: 'event-one' };
+    const second = { id: 'event-two' };
+    const onPage = jest.fn();
+
+    for (const data of [
+      { items: [first], next_cursor: 'one' },
+      { items: [], next_cursor: 'two' },
+      { items: [first, second] },
+    ])
+      get.mockResolvedValueOnce({ data: { data } });
+
+    await expect(listCalendarEvents('ws', 'id', 'cal', 0, 60000, signal, onPage)).resolves.toEqual([first, second]);
+    expect(onPage.mock.calls).toEqual([[[first]], [[second]]]);
+    const queries = get.mock.calls.map(([, options]) =>
+      JSON.parse(Buffer.from(options.headers['x-appflowy-calendar-query'], 'base64url').toString('utf8'))
+    );
+
+    expect(queries.map((body) => body.cursor)).toEqual([undefined, 'one', 'two']);
+    for (const [index, [url, opts]] of get.mock.calls.entries()) {
+      expect(url).toBe('/api/integrations/calendars/events');
+      expect(opts.params).toEqual({ limit: 100 });
+      expect(queries[index]).toMatchObject(queries[0]);
+      expect(opts.sessionResponseCache).toBe(true);
+    }
+  });
+
+  it.each([{ items: [], next_cursor: 'repeated' }, { items: [], next_cursor: '' }, []])(
+    'rejects a broken continuation instead of completing a partial read %#',
+    async (data) => {
+      get
+        .mockResolvedValueOnce({ data: { data: { items: [], next_cursor: 'repeated' } } })
+        .mockResolvedValueOnce({ data: { data } });
+
+      await expect(listCalendarEvents('ws', 'id', 'cal', 0, 60000, signal)).rejects.toThrow();
+      expect(get).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('stops paging if the user leaves during a read', async () => {
+    const controller = new AbortController();
+
+    get.mockResolvedValueOnce({ data: { data: { items: [{ id: 'one' }], next_cursor: 'more' } } });
+    await expect(
+      listCalendarEvents('ws', 'id', 'cal', 0, 60000, controller.signal, () => controller.abort())
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('binds an iCloud app password to the displayed HTTPS installation and account without redirects', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'isSecureContext');
+    const server = 'https://server.example.test/prefix';
+    const account = captureTokenSession();
+    const defaults = { baseURL: 'http://server.example.test' };
+
+    jest.mocked(getAxios).mockReturnValue({ defaults, post } as unknown as ReturnType<typeof getAxios>);
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+    try {
+      const send = () => connectICloudCalendar('ws', server, account, ' test@example.test ', ' app-only ', signal);
+
+      expect(calendarServer()).toBeUndefined();
+      await expect(send()).rejects.toThrow('Calendar server changed');
+      defaults.baseURL = 'https://other.example.test';
+      await expect(send()).rejects.toThrow('Calendar server changed');
+      expect(post).not.toHaveBeenCalled();
+      defaults.baseURL = server + '/';
+      expect(calendarServer()).toBe(server);
+      post.mockResolvedValueOnce({ data: { data: { ...connection, provider: 'icloud-calendar' } } });
+      await send();
+      expect(post).toHaveBeenCalledWith(
+        '/api/integrations/calendars/icloud',
+        { workspace_id: 'ws', email: 'test@example.test', app_specific_password: 'app-only' },
+        expect.objectContaining({
+          authSessionWitness: account,
+          adapter: 'fetch',
+          fetchOptions: { redirect: 'error' },
+          signal,
+        })
+      );
+      expect(executeAPIRequest).toHaveBeenLastCalledWith(expect.any(Function), { suppressResponseDataLogging: true });
+    } finally {
+      if (original) Object.defineProperty(window, 'isSecureContext', original);
+      else Reflect.deleteProperty(window, 'isSecureContext');
+    }
   });
 });

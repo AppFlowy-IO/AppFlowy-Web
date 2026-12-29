@@ -11,7 +11,7 @@ import {
 import { BlockType, YjsEditorKey } from '@/application/types';
 
 import { readMeetingData, updateMeetingData } from './ai-meeting.import';
-import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
+import { getSummaryLanguageCode } from './ai-meeting.summary-language';
 
 // A socket can finalize a turn after navigation has unmounted Slate. Keep the
 // original Yjs document and paragraph IDs so a late result can update in place.

@@ -6,8 +6,10 @@ import {
 import { AccessLevel, View, ViewLayout } from '@/application/types';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { isDashboardOwnedView, isDatabaseContainer, isEmbeddedView, isSpaceView } from '@/application/view-utils';
+import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import {
+  ensureDefaultMeetingDatabase,
   getMeetingPolicy,
   getMeetingSettings,
   MeetingDatabasePolicy,
@@ -32,8 +34,8 @@ function eligible(view: View) {
     view.view_id &&
       !view.is_locked &&
       (view.access_level === undefined || view.access_level >= AccessLevel.ReadAndWrite) &&
-      !isEmbeddedView(view) &&
       !isDashboardOwnedView(view) &&
+      !view.extra?.linked_dashboard_source &&
       !view.extra?.database_row_template &&
       !view.extra?.row_document
   );
@@ -47,8 +49,7 @@ function isRowTab(view: View) {
 // to writable, visible children; a linked view elsewhere may have different access.
 function meetingDatabaseTarget(view: View, preferred?: MeetingDestination, entry?: DatabaseContainerCatalogEntry) {
   if (!eligible(view) || isSpaceView(view)) return;
-  if (entry && (entry.container.view_id !== view.view_id || entry.container.embedded || entry.container.dashboard_owner))
-    return;
+  if (entry && (entry.container.view_id !== view.view_id || entry.container.dashboard_owner)) return;
   const knownId = view.extra?.database_id || entry?.databaseId;
 
   if (entry && entry.databaseId !== knownId) return;
@@ -61,10 +62,8 @@ function meetingDatabaseTarget(view: View, preferred?: MeetingDestination, entry
     (child) =>
       isRowTab(child) &&
       (child.view_id !== primary?.view_id ||
-        (!primary.embedded &&
-          !primary.dashboard_owner &&
-          (!primary.parent_view_id || primary.parent_view_id === view.view_id))) &&
-      (!child.parent_view_id || child.parent_view_id === view.view_id) &&
+        (!primary.dashboard_owner && (!primary.parent_view_id || primary.parent_view_id === view.view_id))) &&
+      (child.parent_view_id ? child.parent_view_id === view.view_id : !isEmbeddedView(child)) &&
       (!child.workspace_id || !view.workspace_id || child.workspace_id === view.workspace_id)
   );
   const databaseId = knownId || tabs.find((child) => child.extra?.database_id)?.extra?.database_id;
@@ -93,7 +92,9 @@ export function meetingDestinationForView(
 ): MeetingDestination | undefined {
   const name = view.name.trim();
 
-  if (!name) return;
+  // A document-owned database and its row tabs are all marked embedded.
+  // Offer the container once, but allow filing into the exact saved tab below.
+  if (!name || (isEmbeddedView(view) && !isDatabaseContainer(view))) return;
   if (view.layout === ViewLayout.Document && !isDatabaseContainer(view)) {
     return eligible(view) ? { kind: 'page', id: view.view_id, name } : undefined;
   }
@@ -126,7 +127,7 @@ export async function meetingFilingView(
     if (database && !isDatabaseContainer(view)) {
       const tab = database.views.find((item) => item.view_id === view.view_id);
 
-      if (tab && !tab.is_container && !tab.embedded && !tab.dashboard_owner && isRowTab(view)) return view;
+      if (tab && !tab.is_container && !tab.dashboard_owner && isRowTab(view)) return view;
       return;
     }
 
@@ -160,14 +161,46 @@ export function resolveMeetingDestination(
   return (rule && rule.destination) || preferences.defaultDestination || database || { kind: 'privateSpace' };
 }
 
-export async function loadMeetingDestination(event: MeetingSource, signal: AbortSignal) {
+export async function loadMeetingDestination(event: MeetingSource, signal: AbortSignal, setup = false) {
   const [policy, personal] = await Promise.all([
     getMeetingPolicy(event.workspaceId, signal),
     getMeetingSettings(event.workspaceId, signal).catch(() => undefined),
   ]);
 
   throwIfAborted(signal);
-  return resolveMeetingDestination(event, policy, personal?.preferences);
+  const preferences = personal?.preferences;
+  const hasRule =
+    event.seriesId &&
+    preferences?.filingRules.some(
+      (rule) => rule.connectionId === event.connectionId && rule.seriesId === event.seriesId
+    );
+
+  if (
+    setup &&
+    preferences &&
+    !preferences.defaultDestination &&
+    !hasRule &&
+    policy?.mode === 'disabled' &&
+    getServerInfoSnapshot().info?.supports_meeting_notes === true
+  ) {
+    await ensureDefaultMeetingDatabase(event.workspaceId, signal);
+    throwIfAborted(signal);
+    // Always read both again. Another client can win the race, including with a
+    // mandatory workspace destination. Don't fall through to a loose page here.
+    const [current, saved] = await Promise.all([
+      getMeetingPolicy(event.workspaceId, signal),
+      getMeetingSettings(event.workspaceId, signal),
+    ]);
+
+    throwIfAborted(signal);
+    if (!saved || !current || (current.mode === 'disabled' && !saved.preferences.defaultDestination)) {
+      throw new Error('Meeting destination unavailable after setup');
+    }
+
+    return resolveMeetingDestination(event, current, saved.preferences);
+  }
+
+  return resolveMeetingDestination(event, policy, preferences);
 }
 
 export function sameMeetingDestination(left: MeetingDestination, right?: MeetingDestination) {

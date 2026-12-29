@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { loadSidePeekWidth, saveSidePeekWidth } from './side-peek-width';
 
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 export const MIN_SIDE_PEEK_WIDTH = 560;
 const MIN_PAGE_WIDTH = 320;
@@ -33,6 +33,7 @@ interface RowPeekLayoutState {
   claim: (owner: PeekOwner, isCurrent: () => boolean) => Promise<boolean>;
   release: (owner: symbol) => void;
   showSide: (owner: symbol, visible: boolean) => void;
+  prepareNavigation: () => Promise<boolean>;
   mountOverlayContainer: (container: HTMLElement) => () => void;
 }
 
@@ -115,20 +116,26 @@ export function RowPeekLayout({
     setSideOwner(visible ? id : null);
   }, []);
 
+  const prepareNavigation = useCallback(async () => {
+    const current = active.current;
+
+    return !current || ((await current.prepare()) && active.current === current);
+  }, []);
+
   const mountOverlayContainer = useCallback((next: HTMLElement) => {
     setOverlayContainer(next);
     return () => setOverlayContainer((current) => (current === next ? null : current));
   }, []);
 
   const value = useMemo(
-    () => ({ container, canShow, owner, claim, release, showSide, mountOverlayContainer }),
-    [container, canShow, owner, claim, release, showSide, mountOverlayContainer]
+    () => ({ container, canShow, owner, claim, release, showSide, prepareNavigation, mountOverlayContainer }),
+    [container, canShow, owner, claim, release, showSide, prepareNavigation, mountOverlayContainer]
   );
 
   return (
     <RowPeekLayoutContext.Provider value={value}>
       <RowPeekCanShowContext.Provider value={canShow}>
-        <div className='h-screen w-screen'>
+        <div className='h-screen w-screen' style={{ '--row-peek-width': `${visible ? width : 0}px` } as CSSProperties}>
           {children}
           <Portal container={overlayContainer} disablePortal={!overlayContainer}>
             <aside

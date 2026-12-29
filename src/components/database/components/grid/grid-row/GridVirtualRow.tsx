@@ -18,6 +18,7 @@ import GridVirtualColumn from '@/components/database/components/grid/grid-column
 import { GridRowProvider } from '@/components/database/components/grid/grid-row/GridRowContext';
 import { useGridRowDraggable } from '@/components/database/components/grid/grid-row/useGridRowDraggable';
 import { getRenderRowKey, RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row/useRenderRows';
+import { GridRowFrame } from '@/components/database/components/grid/GridFrames';
 import { ClearSortingConfirm } from '@/components/database/components/sorts/ClearSortingConfirm';
 import {
   useGridContext,
@@ -193,7 +194,7 @@ function GridVirtualRow({
             />
           )}
         </div>
-        <div
+        <GridRowFrame
           data-testid={`grid-row-${rowId}`}
           data-row-key={rowKey}
           data-parity-id={
@@ -203,16 +204,13 @@ function GridVirtualRow({
               ? 'dash-widget-grid-row'
               : undefined
           }
-          className={cn(
-            'grid-table-row-content relative flex min-h-[36px]',
-            state.type === GridDragState.DRAGGING && 'opacity-40'
-          )}
+          className={state.type === GridDragState.DRAGGING ? 'opacity-40' : undefined}
         >
           {children}
           {state.type === GridDragState.IS_OVER && isRegularRow && state.closestEdge && (
             <DropRowIndicator edge={state.closestEdge} />
           )}
-        </div>
+        </GridRowFrame>
 
         <div style={{ width: `${after}px` }} />
       </div>

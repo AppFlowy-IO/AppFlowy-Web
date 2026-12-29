@@ -1,6 +1,8 @@
+import EventEmitter from 'events';
+
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { createEditor, Element } from 'slate';
 import { Slate, withReact } from 'slate-react';
 
@@ -11,25 +13,31 @@ import { withYjs } from '@/application/slate-yjs';
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, CollabOrigin, CreatePagePayload, ViewLayout, YjsEditorKey } from '@/application/types';
+import { BlockType, CollabOrigin, CreatePagePayload, Role, ViewLayout, YjsEditorKey } from '@/application/types';
+import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
+import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { AppSyncContext } from '@/components/app/contexts/AppSyncContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { useServerInfo } from '@/components/app/hooks/useServerInfo';
 import { GoogleCalendarIntegration } from '@/components/app/integrations/GoogleCalendarIntegration';
-import { Meetings } from '@/components/app/meetings/Meetings';
+import { Meetings, MeetingsPage, MeetingsProvider } from '@/components/app/meetings/Meetings';
 import MeetingNotesPanel from '@/components/app/settings/MeetingNotesPanel';
+import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { AIMeetingRecording } from '@/components/editor/components/blocks/ai-meeting/AIMeetingRecording';
 import { GoogleDriveBrowser } from '@/components/editor/components/blocks/google-drive/GoogleDriveBrowser';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
 import { AFConfigContext } from '@/components/main/app.hooks';
+import { useWorkspaceNotifications } from '@/components/ws/sync/useWorkspaceNotifications';
 import { i18nInstance } from '@/i18n/config';
+import { messages, type notification } from '@/proto/messages';
 import '@/styles/global.css';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 
-const workspace = { id: 'workspace', name: 'Test workspace', createdAt: '', databaseStorageId: '', icon: '', memberCount: 1 };
+const workspace = { id: 'workspace', name: 'Test workspace', role: Role.Member, createdAt: '', databaseStorageId: '', icon: '', memberCount: 1 };
 const workspaceContext = {
   currentWorkspaceId: workspace.id,
   userWorkspaceInfo: { userId: 'test-user', selectedWorkspace: workspace, workspaces: [workspace] },
@@ -106,13 +114,61 @@ function RecordingFixture({ payload }: { payload: CreatePagePayload }) {
   return info?.enable_meeting ? <Recording payload={payload} /> : null;
 }
 
+function MeetingSettingsFixture() {
+  const setup = location.search === '?setup';
+  const server = useServerInfo(setup, getCloudBaseURL());
+
+  if (setup && server.status !== 'available') return null;
+  return <MeetingNotesPanel workspaceId='workspace' isOwner={location.search === '?owner'} />;
+}
+
+function MeetingsFixture() {
+  const navigate = useNavigate();
+  const [bus] = useState(() => new EventEmitter());
+  const [hint, setHint] = useState<notification.IWorkspaceNotification | null>();
+
+  useWorkspaceNotifications(hint, undefined, bus);
+  useEffect(() => {
+    const receive = (event: Event) => {
+      setHint(messages.Message.decode((event as CustomEvent<Uint8Array>).detail).notification);
+    };
+
+    window.addEventListener('test-workspace-frame', receive);
+    return () => window.removeEventListener('test-workspace-frame', receive);
+  }, []);
+
+  return (
+    <AppEventEmitterContext.Provider value={bus}>
+      <MeetingsProvider>
+        <RowPeekLayout leftOffset={256}>
+          <div className='flex min-h-screen flex-col bg-background-primary md:flex-row'>
+            <aside className='w-64 shrink-0 bg-surface-container-layer-00 p-2 text-sm text-text-primary'>
+              <Meetings />
+              <Link to='/app/workspace/original'>Workspace page</Link>
+              <button className='ml-3' onClick={() => navigate(-1)}>Back</button>
+            </aside>
+            <main className='min-w-0 flex-1'>
+              <Routes>
+                <Route path='/app/:workspaceId/meetings' element={<MeetingsPage />} />
+                <Route path='/app/:workspaceId/:viewId' element={<h1>Workspace content</h1>} />
+              </Routes>
+            </main>
+          </div>
+        </RowPeekLayout>
+      </MeetingsProvider>
+    </AppEventEmitterContext.Provider>
+  );
+}
+
 function Fixture() {
   // Like the app's auth layer: Calendar meetings follow the server's `enable_meeting` opt-in.
   useServerInfo(true, getCloudBaseURL());
+  const navigate = useNavigate();
   const [selected, setSelected] = useState('');
   const [payload, setPayload] = useState<CreatePagePayload>();
   const [privateSpace, setPrivateSpace] = useState<number>();
   const [parent, setParent] = useState<string>();
+  const [peek, setPeek] = useState<{ target: string; rowPeek: boolean }>();
   const [opened, setOpened] = useState<{ viewId: string; rowId?: string }>();
   const operations = useMemo(
     () =>
@@ -129,8 +185,12 @@ function Fixture() {
           setPayload(value.initial_page);
           setPrivateSpace(value.space_permission);
           if (location.pathname === '/meetings-fixture') {
-            return { space: { view_id: 'private-space' }, page: { view_id: '00000000-0000-4000-8000-000000000001' } };
+            // Let tests hold the write across navigation without relying on timing.
+            const response = await fetch('/meetings-fixture/create-space', { method: 'POST' });
+
+            return response.json();
           }
+
           return { space: { view_id: 'private-space' }, page: { view_id: 'meeting-page' } };
         },
         loadView: async (id: string) => {
@@ -141,42 +201,50 @@ function Fixture() {
         },
         toView: async (viewId: string, rowId?: string) => {
           setOpened({ viewId, rowId });
+          if (location.pathname === '/meetings-fixture') navigate(`/app/${workspace.id}/${viewId}`);
         },
       } as unknown as AppOperationsContextType),
-    []
+    [navigate]
   );
 
   return (
     <AuthInternalContext.Provider value={workspaceContext}>
       <AppOutlineContext.Provider value={{ outline: [] }}>
         <AppOperationsContext.Provider value={operations}>
-          <main className='mx-auto max-w-3xl p-8'>
-            {location.pathname === '/meetings-fixture' ? (
-              <MemoryRouter>
-                <aside className='w-56 bg-surface-container-layer-00'>
-                  <Meetings workspaceId={workspace.id} userId='test-user' />
-                </aside>
-                {opened && <output data-testid='opened'>{[opened.viewId, opened.rowId].join('/')}</output>}
-              </MemoryRouter>
-            ) : <>
-            <h1 className='mb-4 text-2xl'>Connected accounts</h1>
-            <GoogleDriveBrowser
-              workspaceId='workspace'
-              onSelect={(file, email) => setSelected(`${file.name} · ${email}`)}
-            />
-            <output data-testid='selected-file'>{selected}</output>
-            <button onClick={() => void i18nInstance.changeLanguage('ja-JP')}>日本語</button>
-            <GoogleCalendarIntegration />
-            {opened && !payload && <output data-testid='existing-meeting'>{[opened.viewId,opened.rowId].join('/')}</output>}
-            {opened && payload && (
-              <section className='mt-8'>
-                <Recording payload={payload} />
-                <output data-testid='space-permission'>{privateSpace}</output>
-                <output data-testid='meeting-parent'>{parent}</output>
-              </section>
-            )}
-            </>}
-          </main>
+          {location.pathname === '/meetings-fixture' ? (
+            <AppNavigationContext.Provider value={{
+              openPageModal: (viewId, options) => setPeek({
+                target: [options?.placement, viewId, options?.rowId].join('/'),
+                rowPeek: options?.rowPeek === true,
+              }),
+              closePageModal: () => setPeek(undefined),
+            }}>
+              <AppSyncContext.Provider value={{}}>
+                <MeetingsFixture />
+              </AppSyncContext.Provider>
+              {peek && <output data-testid='meeting-peek' data-row-peek={peek.rowPeek}>{peek.target}</output>}
+              {opened && <output data-testid='opened'>{[opened.viewId, opened.rowId].join('/')}</output>}
+            </AppNavigationContext.Provider>
+          ) : (
+            <main className='mx-auto max-w-3xl p-8'>
+              <h1 className='mb-4 text-2xl'>Connected accounts</h1>
+              <GoogleDriveBrowser
+                workspaceId='workspace'
+                onSelect={(file, email) => setSelected(`${file.name} · ${email}`)}
+              />
+              <output data-testid='selected-file'>{selected}</output>
+              <button onClick={() => void i18nInstance.changeLanguage('ja-JP')}>日本語</button>
+              <GoogleCalendarIntegration />
+              {opened && !payload && <output data-testid='existing-meeting'>{[opened.viewId,opened.rowId].join('/')}</output>}
+              {opened && payload && (
+                <section className='mt-8'>
+                  <Recording payload={payload} />
+                  <output data-testid='space-permission'>{privateSpace}</output>
+                  <output data-testid='meeting-parent'>{parent}</output>
+                </section>
+              )}
+            </main>
+          )}
         </AppOperationsContext.Provider>
       </AppOutlineContext.Provider>
     </AuthInternalContext.Provider>
@@ -218,7 +286,7 @@ if (location.pathname === '/meeting-preferences-fixture') {
           },
         } as AppOperationsContextType}>
           <section className='mx-auto max-w-3xl bg-surface-primary'>
-            <MeetingNotesPanel workspaceId='workspace' isOwner={location.search === '?owner'} />
+            <MeetingSettingsFixture />
           </section>
         </AppOperationsContext.Provider>
       </AppOutlineContext.Provider>
@@ -245,7 +313,9 @@ if (location.pathname === '/meeting-preferences-fixture') {
       authenticatedUserId: 'test-user', isAuthenticated: true, openLoginModal: () => undefined, updateCurrentUser: async () => undefined,
       currentUser: { uuid: 'test-user', uid, attributionUid: uid, latestWorkspaceId: workspace.id, avatar: null, name: null, email: null },
     }}>
-      <Fixture />
+      <MemoryRouter initialEntries={['/app/workspace/original']}>
+        <Fixture />
+      </MemoryRouter>
     </AFConfigContext.Provider>
   );
 }

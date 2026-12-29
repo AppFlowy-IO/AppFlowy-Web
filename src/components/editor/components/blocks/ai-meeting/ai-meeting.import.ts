@@ -14,7 +14,7 @@ import {
 } from '@/application/slate-yjs/utils/yjs';
 import { AIMeetingBlockData, BlockType, YjsEditorKey } from '@/application/types';
 
-import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
+import { getSummaryLanguageCode } from './ai-meeting.summary-language';
 
 export function isLiveMeeting(data?: AIMeetingBlockData) {
   return data?.recording_state === 'recording' || data?.recording_state === 'paused';

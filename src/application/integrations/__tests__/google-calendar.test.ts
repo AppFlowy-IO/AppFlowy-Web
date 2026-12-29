@@ -4,6 +4,7 @@ import { calendarReminderKey, CalendarReminders, loadMeetingSeries, loadUpcoming
 import { listConnections, queryIntegration } from '@/application/services/domains/integration';
 
 jest.mock('@/application/services/domains/integration', () => ({
+  getConfiguredProviders: jest.fn(async () => ['google-calendar']),
   listConnections: jest.fn(),
   queryIntegration: jest.fn(),
 }));
@@ -118,17 +119,39 @@ describe('Google Calendar recurring meeting choices', () => {
 
   it('keeps the earliest occurrence per series and connection across pages', async () => {
     api.listConnections.mockResolvedValue([connection, { ...connection, id: 'second' }]);
-    api.queryIntegration
-      .mockResolvedValueOnce({ items: [recurring(15)], nextPageToken: 'more' })
-      .mockResolvedValueOnce({ items: [{ ...recurring(10), summary: 'Earlier' }, recurring(20)] })
-      .mockResolvedValueOnce({ items: [recurring(10)], nextPageToken: 'more' })
-      .mockResolvedValueOnce({ items: [{ ...recurring(20, 'standup'), summary: undefined }] });
+    const pages: Record<string, unknown[]> = {
+      calendar: [
+        { items: [recurring(15)], nextPageToken: 'more' },
+        { items: [{ ...recurring(10), summary: 'Earlier' }, recurring(20)] },
+      ],
+      second: [
+        { items: [recurring(10)], nextPageToken: 'more' },
+        { items: [{ ...recurring(20, 'standup'), summary: undefined }] },
+      ],
+    };
+
+    api.queryIntegration.mockImplementation(async (_workspace, id) => pages[id].shift());
 
     await expect(loadMeetingSeries('workspace', controller.signal)).resolves.toEqual([
       { connectionId: 'calendar', seriesId: 'weekly', title: 'Earlier', start: now + 10 * 60_000 },
       { connectionId: 'second', seriesId: 'weekly', title: 'Planning', start: now + 10 * 60_000 },
       { connectionId: 'second', seriesId: 'standup', title: '', start: now + 20 * 60_000 },
     ]);
+  });
+
+  it('starts every account without waiting for a slow one', async () => {
+    let finish!: (value: unknown) => void;
+
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'second' }]);
+    api.queryIntegration.mockImplementation((_workspace, id) =>
+      id === 'calendar' ? new Promise((resolve) => (finish = resolve)) : Promise.resolve({ items: [recurring(10)] })
+    );
+    const series = loadMeetingSeries('workspace', controller.signal);
+
+    await flush();
+    expect(api.queryIntegration.mock.calls.map((args) => args[1])).toEqual(['calendar', 'second']);
+    finish({ items: [recurring(20)] });
+    await expect(series).resolves.toMatchObject([{ connectionId: 'calendar' }, { connectionId: 'second' }]);
   });
 
   it('returns an empty list without calendar connections', async () => {

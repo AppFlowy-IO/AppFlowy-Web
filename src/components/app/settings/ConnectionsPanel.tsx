@@ -1,8 +1,11 @@
+import { CalendarDays, Cloud } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import {
+  accountLabel,
+  isActiveCalendar,
   IntegrationConnection,
   IntegrationProvider,
   integrationProviders,
@@ -15,6 +18,7 @@ import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
+import { AppleCalendarDialog, CalendarSelectionDialog } from '@/components/app/settings/connections/CalendarDialogs';
 import { CalendarNotifications } from '@/components/app/settings/connections/CalendarNotifications';
 import { useConnections } from '@/components/app/settings/connections/useConnections';
 import { Button } from '@/components/ui/button';
@@ -34,6 +38,18 @@ const providers = {
     description: 'googleCalendarDescription',
     access: 'canReadCalendarEvents',
   },
+  'outlook-calendar': {
+    Icon: CalendarDays,
+    name: 'outlookCalendar',
+    description: 'outlookDescription',
+    access: 'canReadCalendarEvents',
+  },
+  'icloud-calendar': {
+    Icon: Cloud,
+    name: 'icloudCalendar',
+    description: 'icloudDescription',
+    access: 'canReadCalendarEvents',
+  },
 } as const;
 
 export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
@@ -49,10 +65,18 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
     pending,
     disconnecting,
     reload,
-    connect,
+    connect: authorize,
     cancel,
     disconnect,
   } = useConnections(workspaceId);
+  const [apple, setApple] = useState<{ email?: string }>();
+  const [calendar, setCalendar] = useState<IntegrationConnection>();
+  const connect = (provider: IntegrationProvider, email?: string) => {
+    if (!configuredProviders.includes(provider)) return;
+    if (provider === 'icloud-calendar') setApple({ email });
+    else void authorize(provider);
+  };
+
   const [disconnectTarget, setDisconnectTarget] = useState<{ connection: IntegrationConnection; email: string }>();
   // Keep Radix menus inside the MUI dialog's focus trap and stacking context.
   const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
@@ -71,9 +95,11 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
         <p className='mt-1 text-sm text-text-secondary'>{t('settings.connections.description')}</p>
       </div>
       <div className='appflowy-scroller flex-1 overflow-y-auto px-8 py-6'>
-        {WEB_LIVE_MEETINGS_ENABLED && meetingEnabled && connections.some((connection) => connection.provider === 'google-calendar') && (
-          <CalendarNotifications />
-        )}
+        {WEB_LIVE_MEETINGS_ENABLED &&
+          meetingEnabled &&
+          connections.some(
+            (connection) => isActiveCalendar(connection) && configuredProviders.includes(connection.provider)
+          ) && <CalendarNotifications />}
         <div className='flex items-center justify-between gap-3'>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -177,6 +203,7 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
                   canConnect={!loadError && configuredProviders.some((provider) => provider === connection.provider)}
                   menuContainer={menuContainer}
                   onConnect={connect}
+                  onChoose={() => setCalendar(connection)}
                   onDisconnect={(email) => setDisconnectTarget({ connection, email })}
                 />
               ))}
@@ -209,6 +236,28 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
         )}
       </div>
 
+      {apple && (
+        <AppleCalendarDialog
+          key={workspaceId}
+          workspaceId={workspaceId}
+          container={menuContainer}
+          email={apple.email}
+          close={() => setApple(undefined)}
+          connected={() => {
+            setApple(undefined);
+            void reload();
+          }}
+        />
+      )}
+      {calendar && (
+        <CalendarSelectionDialog
+          key={calendar.id}
+          workspaceId={workspaceId}
+          container={menuContainer}
+          connection={calendar}
+          close={() => setCalendar(undefined)}
+        />
+      )}
       <ConfirmModal
         open={Boolean(disconnectTarget)}
         title={t('settings.connections.disconnectTitle', { account: disconnectTarget?.email })}
@@ -252,6 +301,7 @@ function ConnectionRow({
   canConnect,
   menuContainer,
   onConnect,
+  onChoose,
   onDisconnect,
 }: {
   connection: IntegrationConnection;
@@ -260,7 +310,8 @@ function ConnectionRow({
   disabled: boolean;
   canConnect: boolean;
   menuContainer: HTMLDivElement | null;
-  onConnect: (provider: IntegrationProvider) => Promise<void>;
+  onConnect: (provider: IntegrationProvider, email?: string) => void;
+  onChoose: () => void;
   onDisconnect: (email: string) => void;
 }) {
   const { t } = useTranslation();
@@ -272,7 +323,7 @@ function ConnectionRow({
   useEffect(() => {
     // Reuse successful lookups (including an empty result), but retry failures
     // after a refresh or when an administrator enables this provider.
-    if (hasEmailResult || !canConnect) return;
+    if (hasEmailResult || !canConnect || (provider !== 'google-drive' && provider !== 'google-calendar')) return;
     const controller = new AbortController();
 
     void IntegrationService.getConnectionEmail(workspaceId, { id, provider }, controller.signal)
@@ -287,7 +338,7 @@ function ConnectionRow({
 
   if (!isIntegrationProvider(provider)) return null;
   const email = hasEmailResult ? emailResult.email : undefined;
-  const account = email || connection.account_identifier || t(`settings.connections.${providers[provider].name}`);
+  const account = email || accountLabel(connection) || t(`settings.connections.${providers[provider].name}`);
 
   return (
     <tr className='border-b border-border-primary' data-testid={`connection-${connection.id}`}>
@@ -297,7 +348,20 @@ function ConnectionRow({
           {account}
         </p>
       </td>
-      <td className='py-4 pr-3 text-text-primary'>{t(`settings.connections.${providers[provider].access}`)}</td>
+      <td className='py-4 pr-3 text-text-primary' aria-label={t(`settings.connections.${providers[provider].access}`)}>
+        {t(`settings.connections.${providers[provider].access}`)}
+        {provider !== 'google-drive' && canConnect && (
+          <Button
+            variant='ghost'
+            size='sm'
+            className='mt-1 block px-0 text-text-action'
+            disabled={disabled}
+            onClick={() => (isActiveCalendar(connection) ? onChoose() : onConnect(provider, accountLabel(connection)))}
+          >
+            {t(isActiveCalendar(connection) ? 'settings.connections.chooseCalendars' : 'settings.connections.reconnect')}
+          </Button>
+        )}
+      </td>
       <td>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>

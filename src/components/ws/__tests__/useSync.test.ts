@@ -1427,6 +1427,8 @@ describe('useSync notifications', () => {
       folderChanged: { id: 'folder' },
       folderViewChanged: { id: 'view' },
       inboxNotification: { id: 'notif-1', type: 'mention', metadataJson: '{}', createdAt: 1 },
+      meetingHistoryChanged: { workspaceId: defaultWorkspaceId },
+      upcomingEventsChanged: { workspaceId: defaultWorkspaceId, connectionId: 'account', calendarId: 'work', eventsJson: '[]' },
       commentChanged: { workspaceId: defaultWorkspaceId, viewId: 'view-1' },
     };
     const { rerender } = renderHook(() => useSync(ws, bc, eventEmitter, defaultWorkspaceId));
@@ -1453,6 +1455,10 @@ describe('useSync notifications', () => {
     expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.FOLDER_VIEW_CHANGED, notification.folderViewChanged);
     expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.INBOX_NOTIFICATION, notification.inboxNotification);
     expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.INLINE_COMMENT_CHANGED, notification.commentChanged);
+    expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.MEETING_HISTORY_CHANGED, defaultWorkspaceId);
+    expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.UPCOMING_EVENTS_CHANGED, {
+      workspaceId: defaultWorkspaceId, connectionId: 'account', calendarId: 'work', eventsJson: '[]',
+    });
   });
 
   it('forwards broadcast workspace notifications to app events', () => {
@@ -1465,6 +1471,8 @@ describe('useSync notifications', () => {
       folderChanged: { id: 'folder' },
       folderViewChanged: { id: 'view' },
       inboxNotification: { id: 'notif-2', type: 'page_shared', metadataJson: '{}', createdAt: 2 },
+      meetingHistoryChanged: { workspaceId: defaultWorkspaceId },
+      upcomingEventsChanged: { workspaceId: defaultWorkspaceId, connectionId: 'account', calendarId: 'work', eventsJson: '[]' },
       commentChanged: { workspaceId: defaultWorkspaceId, viewId: 'view-2' },
     };
     const { rerender } = renderHook(() => useSync(ws, bc, eventEmitter, defaultWorkspaceId));
@@ -1479,6 +1487,10 @@ describe('useSync notifications', () => {
     expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.FOLDER_VIEW_CHANGED, notification.folderViewChanged);
     expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.INBOX_NOTIFICATION, notification.inboxNotification);
     expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.INLINE_COMMENT_CHANGED, notification.commentChanged);
+    expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.MEETING_HISTORY_CHANGED, defaultWorkspaceId);
+    expect(emitSpy).toHaveBeenCalledWith(APP_EVENTS.UPCOMING_EVENTS_CHANGED, {
+      workspaceId: defaultWorkspaceId, connectionId: 'account', calendarId: 'work', eventsJson: '[]',
+    });
   });
 });
 

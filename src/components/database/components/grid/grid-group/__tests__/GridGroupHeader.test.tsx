@@ -33,6 +33,7 @@ import type { RenderRow } from '@/components/database/components/grid/grid-row';
 import { GridGroupingProvider, useGridGrouping } from '@/components/database/grid/GridGroupingContext';
 
 import GridGroupHeader from '../GridGroupHeader';
+import { GridGroupHeading } from '../GridGroupHeading';
 
 const toggleCollapsed = jest.fn();
 const syncGroupColumns = jest.fn();
@@ -396,4 +397,20 @@ describe('GridGroupHeader desktop color parity', () => {
     expect(unchecked.getAttribute('aria-readonly')).toBe('true');
     expect(unchecked.getAttribute('tabindex')).toBe('-1');
   });
+});
+
+it('supports a named group toggle outside a database and omits editing actions', () => {
+  const onToggle = jest.fn();
+
+  render(
+    <GridGroupHeading label='Today' count={3} collapsed={false} onToggle={onToggle} toggleLabel='Collapse Today' />
+  );
+  const toggle = screen.getByRole('button', { name: 'Collapse Today' });
+
+  expect(screen.getByText('Today')).toBeTruthy();
+  expect(screen.getByTestId('grid-group-row-count').textContent).toBe('3');
+  expect(screen.queryByTestId('grid-group-actions')).toBeNull();
+  expect(screen.queryByTestId('grid-group-new-row')).toBeNull();
+  fireEvent.click(toggle);
+  expect(onToggle).toHaveBeenCalledTimes(1);
 });

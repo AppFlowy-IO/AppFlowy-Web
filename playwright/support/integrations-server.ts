@@ -30,6 +30,14 @@ export const test = base.extend<object, { integrationsURL: string }>({
         logLevel: 'error',
         css: { postcss },
         optimizeDeps: {
+          // The lazy Meetings panel should not trigger a Vite reload after opening the dialog.
+          include: [
+            'validator/lib/isEmail',
+            '@mui/icons-material/ErrorOutline',
+            '@mui/icons-material/HighlightOff',
+            '@mui/icons-material/PowerSettingsNew',
+            '@mui/icons-material/TaskAltRounded',
+          ],
           entries: [
             'playwright/support/chat-mentions.fixture.tsx',
             'playwright/support/connections.fixture.tsx',

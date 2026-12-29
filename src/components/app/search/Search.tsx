@@ -20,10 +20,10 @@ import {
 } from '@/components/app/app.hooks';
 import RecentViews from '@/components/app/search/RecentViews';
 import ViewList from '@/components/app/search/ViewList';
+import { sidebarActionClass, sidebarActionLabelClass } from '@/components/app/sidebarAction';
 import { findAncestors } from '@/components/chat/lib/views';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
-import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, createHotKeyLabel, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -179,10 +179,10 @@ export function Search() {
               e.currentTarget.blur();
               setOpen(true);
             }}
-            className={dropdownMenuItemVariants()}
+            className={sidebarActionClass}
           >
-            <SearchIcon />
-            {t('button.search')}
+            <SearchIcon className='opacity-70' />
+            <span className={sidebarActionLabelClass}>{t('button.search')}</span>
           </div>
         </TooltipTrigger>
         <TooltipContent side='right'>

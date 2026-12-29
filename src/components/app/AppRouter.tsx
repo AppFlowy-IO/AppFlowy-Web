@@ -6,6 +6,7 @@ import { ApproveConversion } from '@/components/app/landing-pages/ApproveConvers
 import ApproveRequestPage from '@/components/app/landing-pages/ApproveRequestPage';
 import { AsGuest } from '@/components/app/landing-pages/AsGuest';
 import InviteCode from '@/components/app/landing-pages/InviteCode';
+import { MeetingsPage } from '@/components/app/meetings/Meetings';
 import AppPage from '@/pages/AppPage';
 import TrashPage from '@/pages/TrashPage';
 
@@ -16,6 +17,7 @@ function AppRouter() {
         {/* Redirect from /app to /app/:workspaceId after OAuth login */}
         <Route index element={<AppWorkspaceRedirect />} />
         <Route path={':workspaceId'} element={<AppPage />} />
+        <Route path={':workspaceId/meetings'} element={<MeetingsPage />} />
         <Route path={':workspaceId/:viewId'} element={<AppPage />} />
         <Route path={'trash'} element={<TrashPage />} />
       </Route>

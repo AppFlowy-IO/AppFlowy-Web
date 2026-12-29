@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { validate as uuidValidate } from 'uuid';
 
 import { discardPageCreationsFromEarlierLoads } from '@/application/atomic-creation';
@@ -198,6 +198,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   const syncContext = useSyncInternal();
   const { revertCollabVersion } = syncContext;
   const params = useParams();
+  const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
 
   // UI state
@@ -1015,8 +1016,10 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    // Workspace pages such as Meetings and Trash have no view ID. The path
+    // distinguishes them without closing a peek on a query-only change.
     setPagePreview((current) => current?.options?.placement === 'side' ? undefined : current);
-  }, [currentWorkspaceId, viewId]);
+  }, [currentWorkspaceId, pathname]);
 
   // Refresh outline
   const refreshOutline = useCallback(async () => {

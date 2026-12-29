@@ -33,7 +33,7 @@ import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 
 import { applyAudioTranscript, hasEmptyTranscript, isLiveMeeting, readMeetingData, updateMeetingData } from './ai-meeting.import';
-import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
+import { getSummaryLanguageCode } from './ai-meeting.summary-language';
 
 function clearUsageError(error: unknown) {
   return error instanceof AudioTranscriptionError && error.code === 'usageFailed' ? undefined : error;

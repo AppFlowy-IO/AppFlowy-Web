@@ -75,6 +75,14 @@ function dispatchNotifications(
     eventEmitter.emit(APP_EVENTS.INBOX_NOTIFICATION, n.inboxNotification);
   }
 
+  if (n.upcomingEventsChanged?.workspaceId) {
+    eventEmitter.emit(APP_EVENTS.UPCOMING_EVENTS_CHANGED, n.upcomingEventsChanged);
+  }
+
+  if (n.meetingHistoryChanged?.workspaceId) {
+    eventEmitter.emit(APP_EVENTS.MEETING_HISTORY_CHANGED, n.meetingHistoryChanged.workspaceId);
+  }
+
   if (n.commentChanged) {
     eventEmitter.emit(APP_EVENTS.INLINE_COMMENT_CHANGED, n.commentChanged);
   }

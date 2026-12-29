@@ -5,22 +5,49 @@ import * as Y from 'yjs';
 import { createCloudRow, CloudRowCreationIntent } from '@/application/database-yjs/creation/create-row';
 import { decodeCreatedRowCollab } from '@/application/database-yjs/creation/encoded-collab';
 import { prepareTemplateRowGraph } from '@/application/database-yjs/creation/row-template-graph';
+import { FieldType } from '@/application/database-yjs/database.type';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
+import { getMentionableUsers } from '@/application/services/domains/workspace';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { getDocument } from '@/application/slate-yjs/utils/yjs';
-import { AccessLevel, View, ViewLayout, YDoc, YjsEditorKey, YSharedRoot } from '@/application/types';
+import {
+  AccessLevel,
+  MentionablePerson,
+  MentionPersonRole,
+  View,
+  ViewLayout,
+  YDoc,
+  YjsEditorKey,
+  YSharedRoot,
+} from '@/application/types';
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
+import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import {
+  loadMeetingDestination,
   meetingDestinationForView,
   meetingFilingView,
   resolveMeetingDestination,
   sameMeetingDestination,
 } from '../meeting-filing';
 import { calendarMeetingPage, fileCalendarMeeting } from '../meeting-page';
-import { getMeetingPolicy, getMeetingSettings, MeetingPreferences } from '../meeting-settings';
+import {
+  ensureDefaultMeetingDatabase,
+  getMeetingPolicy,
+  getMeetingSettings,
+  MeetingPreferences,
+} from '../meeting-settings';
 
-jest.mock('../meeting-settings', () => ({ getMeetingPolicy: jest.fn(), getMeetingSettings: jest.fn() }));
+jest.mock('../meeting-settings', () => ({
+  ensureDefaultMeetingDatabase: jest.fn(),
+  getMeetingPolicy: jest.fn(),
+  getMeetingSettings: jest.fn(),
+}));
+jest.mock('@/utils/server-info', () => ({
+  ...jest.requireActual('@/utils/server-info'),
+  getServerInfoSnapshot: jest.fn(() => ({ status: 'loading' })),
+}));
+jest.mock('@/application/services/domains/workspace', () => ({ getMentionableUsers: jest.fn() }));
 jest.mock('@/application/services/domains/view', () => ({
   ...jest.requireActual('@/application/services/domains/view'),
   getWorkspaceDatabaseCatalog: jest.fn(),
@@ -131,6 +158,53 @@ it('selects a visible, writable row tab and keeps previously saved tab IDs', () 
   expect(sameMeetingDestination(saved, tab)).toBe(false);
   expect(meetingDestinationForView({ ...databaseView, is_locked: true })).toBeUndefined();
   expect(meetingDestinationForView({ ...databaseView, children: [] })).toBeUndefined();
+});
+
+it('files into the saved embedded grid and offers its document-owned container once', async () => {
+  const embedded = {
+    ...target,
+    name: 'Grid',
+    parent_view_id: container.view_id,
+    extra: { database_id: databaseId, is_space: false, embedded: true },
+  };
+  const folder = {
+    ...container,
+    parent_view_id: 'document',
+    extra: { ...container.extra, database_id: databaseId, embedded: true },
+    children: [embedded],
+  };
+  const item = { icon: null, embedded: true, name: folder.name, layout: ViewLayout.Grid };
+  const entry = {
+    databaseId,
+    container: { ...item, is_container: true, view_id: folder.view_id, parent_view_id: 'document' },
+    primaryView: { ...item, is_container: false, view_id: viewId, parent_view_id: folder.view_id },
+  };
+
+  await expect(meetingFilingView(event.workspaceId, embedded, tab)).resolves.toBe(embedded);
+  expect(getWorkspaceDatabaseCatalog).not.toHaveBeenCalled();
+  expect(meetingDestinationForView(embedded)).toBeUndefined();
+  expect(meetingDestinationForView(folder)).toEqual(tab);
+  expect(meetingDestinationForView(folder, tab, entry)).toEqual(tab);
+  jest
+    .mocked(getWorkspaceDatabaseCatalog)
+    .mockResolvedValue([{ database_id: databaseId, views: [entry.container, entry.primaryView] }]);
+  await expect(meetingFilingView(event.workspaceId, folder, saved)).resolves.toBe(embedded);
+  const legacy = { ...embedded, extra: { is_space: false, embedded: true } };
+
+  await expect(meetingFilingView(event.workspaceId, legacy, tab)).resolves.toBe(legacy);
+  for (const unavailable of [
+    { ...embedded, access_level: AccessLevel.ReadOnly },
+    { ...embedded, is_locked: true },
+    { ...embedded, extra: { ...embedded.extra, database_id: 'other' } },
+    { ...embedded, extra: { ...embedded.extra, dashboard_owner: 'dashboard' } },
+    { ...embedded, extra: { ...embedded.extra, linked_dashboard_source: true } },
+  ]) {
+    await expect(meetingFilingView(event.workspaceId, unavailable, tab)).resolves.toBeUndefined();
+  }
+
+  expect(
+    meetingDestinationForView({ ...folder, children: [{ ...embedded, parent_view_id: 'elsewhere' }] })
+  ).toBeUndefined();
 });
 
 it('refuses ambiguous, unrelated, inaccessible and cross-workspace targets', async () => {
@@ -268,6 +342,26 @@ it('publishes one titled row and the real meeting document together, with fresh 
     ])
   );
   const ids = new Set<string>();
+  const member = uuidv5('member', databaseId);
+  const attendees = [
+    ...event.attendees,
+    { email: ' MEMBER@example.test ' },
+    { email: 'guest@example.test', displayName: 'Alex' },
+    { email: 'ambiguous@example.test' },
+    { email: 'outside@example.test' },
+  ];
+  const directory = [
+    { person_id: member, uid: '9007199254740993', email: 'Member@example.test', role: MentionPersonRole.Member },
+    { person_id: uuidv5('guest', databaseId), uid: '2', email: 'guest@example.test', role: MentionPersonRole.Guest },
+    ...['3', '4'].map((uid) => ({
+      person_id: uuidv5(uid, databaseId),
+      uid,
+      email: 'ambiguous@example.test',
+      role: MentionPersonRole.Member,
+    })),
+  ] as MentionablePerson[];
+
+  jest.mocked(getMentionableUsers).mockResolvedValueOnce(directory).mockRejectedValueOnce(new Error('Offline'));
 
   jest.mocked(createCloudRow).mockImplementation(async (request: CloudRowCreationIntent) => {
     const graph = await prepareTemplateRowGraph({
@@ -310,11 +404,22 @@ it('publishes one titled row and the real meeting document together, with fresh 
       expect(cells.get('scheduled')?.get('data')).toBe(String(event.start / 1000));
       expect(cells.get('scheduled')?.get('include_time')).toBe(true);
       expect(cells.get('people')?.get('data')).toBe('member@example.test');
+    } else if (ids.size >= 2) {
+      const external = 'Alex (guest@example.test), ambiguous@example.test, outside@example.test';
+
+      if (ids.size === 2) {
+        expect(cells.get('people')?.get('data')).toBe(JSON.stringify([member]));
+        expect(cells.get('external')?.get('data')).toBe(external);
+      } else {
+        expect(cells.has('people')).toBe(false);
+        expect(cells.get('external')?.get('data')).toBe('member@example.test, ' + external);
+      }
     } else {
       expect(cells.has('scheduled')).toBe(false);
       expect(cells.has('duplicate')).toBe(false);
       expect(cells.has('people')).toBe(false);
     }
+
     const document = new Y.Doc();
 
     Y.applyUpdate(document, decodeCreatedRowCollab(graph.request.row.document).state);
@@ -326,12 +431,13 @@ it('publishes one titled row and the real meeting document together, with fresh 
       data: { show_notes_directly: true, recording_state: 'idle', date: '2026-01-01T01:02:03.000Z' },
     });
     expect(Node.string(meeting)).toContain('member@example.test');
+    if (ids.size >= 2) expect(Node.string(meeting)).toContain('Alex (guest@example.test)');
     ids.add((meeting as { blockId: string }).blockId);
     published.destroy();
     document.destroy();
     return request.rowId;
   });
-  for (let index = 0; index < 2; index++) {
+  for (let index = 0; index < 4; index++) {
     if (index === 1) {
       // A legacy policy can name the folder container, which has no Yjs row orders.
       jest.mocked(getMeetingPolicy).mockResolvedValue({ ...database, view_id: 'container' });
@@ -347,11 +453,26 @@ it('publishes one titled row and the real meeting document together, with fresh 
       );
       fields.get('people')!.set('ty', 2);
     }
+
+    if (index === 2) {
+      const fields = db.get('fields') as Y.Map<Y.Map<unknown>>;
+
+      fields.get('people')!.set('ty', FieldType.Person);
+      fields.set(
+        'external',
+        new Y.Map<unknown>([
+          ['name', 'External attendees'],
+          ['ty', FieldType.RichText],
+        ])
+      );
+    }
+
+    const source = index >= 2 ? { ...event, attendees } : event;
     const created = await fileCalendarMeeting(
       ops as unknown as AppOperationsContextType,
-      event,
+      source,
       'private',
-      page,
+      calendarMeetingPage(source, 'Planning', 'Attendees'),
       'Meetings',
       new AbortController().signal
     );
@@ -360,8 +481,57 @@ it('publishes one titled row and the real meeting document together, with fresh 
     expect(created.viewId).toBe(viewId);
     expect(created.documentId).toBe(uuidv5('document_id', created.rowId!));
   }
-  expect(ids.size).toBe(2);
+
+  expect(ids.size).toBe(4);
+  expect(getMentionableUsers).toHaveBeenCalledTimes(2);
   expect(ops.addPage).not.toHaveBeenCalled();
-  expect(createCloudRow).toHaveBeenCalledTimes(2);
+  expect(createCloudRow).toHaveBeenCalledTimes(4);
   doc.destroy();
+});
+
+it('provisions only when filing and reads back the winning personal or workspace destination', async () => {
+  jest.mocked(getServerInfoSnapshot).mockReturnValue({
+    status: 'available',
+    info: { supports_meeting_notes: true },
+  } as ReturnType<typeof getServerInfoSnapshot>);
+  const signal = new AbortController().signal;
+  const disabled = { mode: 'disabled' as const };
+
+  jest.mocked(getMeetingPolicy).mockResolvedValue(disabled);
+  await loadMeetingDestination(event, signal);
+  expect(ensureDefaultMeetingDatabase).not.toHaveBeenCalled();
+  jest.mocked(getMeetingSettings).mockResolvedValueOnce({
+    revision: 'one',
+    preferences: {
+      ...defaults,
+      filingRules: [
+        {
+          connectionId: event.connectionId,
+          seriesId: event.seriesId,
+          title: 'test',
+          destination: { kind: 'privateSpace' },
+        },
+      ],
+    },
+  });
+  await expect(loadMeetingDestination(event, signal, true)).resolves.toEqual({ kind: 'privateSpace' });
+  expect(ensureDefaultMeetingDatabase).not.toHaveBeenCalled();
+  jest
+    .mocked(getMeetingSettings)
+    .mockResolvedValueOnce({ revision: null, preferences: defaults })
+    .mockResolvedValueOnce({
+      revision: 'new',
+      preferences: { ...defaults, defaultDestination: tab },
+    });
+  await expect(loadMeetingDestination(event, signal, true)).resolves.toEqual(tab);
+  expect(ensureDefaultMeetingDatabase).toHaveBeenCalledWith(event.workspaceId, signal);
+
+  jest
+    .mocked(getMeetingPolicy)
+    .mockResolvedValueOnce(disabled)
+    .mockResolvedValueOnce({ ...database, required_for_all: true });
+  await expect(loadMeetingDestination(event, signal, true)).resolves.toMatchObject({ id: viewId, databaseId });
+  expect(ensureDefaultMeetingDatabase).toHaveBeenCalledTimes(2);
+  jest.mocked(ensureDefaultMeetingDatabase).mockRejectedValueOnce(new Error('Setup unavailable'));
+  await expect(loadMeetingDestination(event, signal, true)).rejects.toThrow('Setup unavailable');
 });

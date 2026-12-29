@@ -1,11 +1,13 @@
-import { createContext } from 'react';
+import { createContext, type ReactNode } from 'react';
 
 import { AppendBreadcrumb, CollabObjectPermission, View } from '@/application/types';
 
-export interface PagePreviewOptions {
-  placement: 'side';
-  rowId?: string;
-}
+export type PagePreviewOptions =
+  | { placement: 'side'; rowId?: string; rowPeek?: false }
+  | { placement: 'side'; rowId: string; rowPeek: true };
+
+// The app owns the preview's permissions. Grid owns its resizable panel inside the workspace layout.
+export const RowPeekPreviewContext = createContext<ReactNode>(null);
 
 export const PAGE_PREVIEW_WIDTH = 'min(600px, 48vw)';
 

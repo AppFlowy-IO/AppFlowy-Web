@@ -25,7 +25,7 @@ jest.mock('@/application/services/js-services/cache', () => ({
 }));
 
 jest.mock('@/components/database/DatabaseRow', () => ({
-  DatabaseRow: () => null,
+  DatabaseRow: () => <div data-testid='row-page' />,
 }));
 
 jest.mock('@/components/database/DatabaseRowModal', () => {
@@ -168,6 +168,39 @@ describe('Database record openers (open_pages_in, WP13 §3.8)', () => {
     renderDatabase();
     await openRow('r1');
     expect(screen.getByTestId('side-peek').getAttribute('data-row-id')).toBe('r1');
+    expect(screen.queryByTestId('center-peek')).toBeNull();
+  });
+
+  it('opens only the native side peek for an external host and reports dismissal', () => {
+    const onCloseRowPeek = jest.fn();
+
+    renderDatabase({
+      rowId: 'r1',
+      onCloseRowPeek,
+      shareResources: false,
+      layout: DatabaseViewLayout.Chart,
+      openPagesIn: 'full_page',
+    });
+
+    expect(screen.getByTestId('side-peek').getAttribute('data-row-id')).toBe('r1');
+    expect(screen.queryByTestId('row-page')).toBeNull();
+    expect(mockDatabaseContext).toBeUndefined();
+    expect(mockRowDetailContext?.isDatabaseRowPage).toBe(false);
+    expect(prefetchDatabaseBlobDiff).toHaveBeenCalledWith('workspace', 'database', expect.objectContaining({ forceFullSync: false }));
+    expect(onCloseRowPeek).not.toHaveBeenCalled();
+
+    act(() => mockRowDetailContext?.closeRowDetailModal?.());
+    expect(onCloseRowPeek).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('side-peek')).toBeNull();
+    expect(screen.queryByTestId('row-page')).toBeNull();
+    expect(mockDatabaseContext).toBeUndefined();
+  });
+
+  it('still opens a row page when the host supplies only rowId', () => {
+    renderDatabase({ rowId: 'r1' });
+
+    expect(screen.getByTestId('row-page')).toBeTruthy();
+    expect(screen.queryByTestId('side-peek')).toBeNull();
     expect(screen.queryByTestId('center-peek')).toBeNull();
   });
 

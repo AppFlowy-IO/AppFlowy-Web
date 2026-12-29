@@ -49,7 +49,7 @@ export async function fileCalendarMeeting(
   beforeCreate?: () => void,
   refreshCoordination?: () => Promise<void>
 ): Promise<{ viewId: string; documentId: string; rowId?: string }> {
-  const destination = await loadMeetingDestination(event, signal);
+  const destination = await loadMeetingDestination(event, signal, true);
 
   if (destination.kind === 'privateSpace') {
     const privateSpaceId = await ownedPrivateSpace(operations, event.workspaceId, creatorUid);

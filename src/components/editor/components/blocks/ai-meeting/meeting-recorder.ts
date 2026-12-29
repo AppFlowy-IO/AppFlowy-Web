@@ -20,7 +20,7 @@ import { type AIMeetingBlockData, type YDoc, YjsEditorKey } from '@/application/
 
 import { hasEmptyTranscript, isLiveMeeting, isMeetingTranscript, readMeetingData, updateMeetingData } from './ai-meeting.import';
 import { createLiveTranscriptWriter } from './ai-meeting.live-transcript';
-import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
+import { getSummaryLanguageCode } from './ai-meeting.summary-language';
 
 export interface ActiveRecording extends MeetingTarget {
   session: MeetingTranscription;

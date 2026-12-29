@@ -2,7 +2,7 @@ import { applyPatch, type Operation, type ReplaceOperation } from 'fast-json-pat
 import { sortBy, uniqBy } from 'lodash-es';
 import isEqual from 'lodash-es/isEqual';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { matchPath, useNavigate } from 'react-router-dom';
 import { validate as uuidValidate } from 'uuid';
 
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
@@ -29,6 +29,7 @@ import {
   updateViewInOutline,
 } from '@/components/_shared/outline/mergeOutline';
 import { filterOutByCondition, findParentView, findShareWithMeSpace, findView, findViewByLayout } from '@/components/_shared/outline/utils';
+import { MEETINGS_ROUTE } from '@/components/app/meetings/route';
 import {
   limitSidebarOutlineExpandedViewIds,
   type SidebarOutlineRevalidationResult,
@@ -829,9 +830,12 @@ export function useWorkspaceData() {
 
   const isStaleForcedOutlineNavigation = useCallback(
     (workspaceId: string, workspaceRevision: number, requestSeq: number) => {
+      // Meetings has no view UUID. Check the live route after each await so
+      // landing-page lookups cannot redirect a user who just opened Meetings.
       return (
         isStaleWorkspaceRequest(workspaceId, workspaceRevision) ||
-        latestForcedOutlineRequestSeqRef.current !== requestSeq
+        latestForcedOutlineRequestSeqRef.current !== requestSeq ||
+        matchPath(MEETINGS_ROUTE, window.location.pathname)?.params.workspaceId === workspaceId
       );
     },
     [isStaleWorkspaceRequest]

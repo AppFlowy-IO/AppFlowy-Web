@@ -17,6 +17,8 @@ message WorkspaceNotification {
         CommentChanged comment_changed = 11;
         DatabaseRestored database_restored = 12;
         StorageLimitExceeded storage_limit_exceeded = 13;
+        MeetingHistoryChanged meeting_history_changed = 14;
+        UpcomingEventsChanged upcoming_events_changed = 15;
     }
 }
 
@@ -135,4 +137,16 @@ message StorageLimitExceeded {
     string object_id = 1;
     int32 code = 2;
     string message = 3;
+}
+
+// Private invalidation only. Read the current user's history with current permissions.
+message MeetingHistoryChanged {
+    string workspace_id = 1;
+}
+
+message UpcomingEventsChanged {
+    string workspace_id = 1;
+    string connection_id = 2;
+    string calendar_id = 3;
+    string events_json = 4;
 }

@@ -1,5 +1,7 @@
 import { IconButton } from '@mui/material';
 import { lazy, memo, Suspense, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useMatch } from 'react-router-dom';
 
 import { UIVariant } from '@/application/types';
 import { ReactComponent as DoubleArrowRight } from '@/assets/icons/double_arrow_right.svg';
@@ -9,6 +11,7 @@ import OutlinePopover from '@/components/_shared/outline/OutlinePopover';
 import BreadcrumbSkeleton from '@/components/_shared/skeleton/BreadcrumbSkeleton';
 import { useAppRendered, useToView, useBreadcrumb } from '@/components/app/app.hooks';
 import LockedBadge from '@/components/app/header/LockedBadge';
+import { MEETINGS_ROUTE } from '@/components/app/meetings/route';
 import Recent from '@/components/app/recent/Recent';
 
 const RightMenu = lazy(() => import('@/components/app/header/RightMenu'));
@@ -30,6 +33,8 @@ export function AppHeader({ onOpenDrawer, openDrawer, onCloseDrawer }: AppHeader
       onCloseDrawer,
     });
 
+  const { t } = useTranslation();
+  const isMeetings = !!useMatch(MEETINGS_ROUTE);
   const isTrash = window.location.pathname === '/app/trash';
 
   const crumbs = useBreadcrumb();
@@ -78,7 +83,9 @@ export function AppHeader({ onOpenDrawer, openDrawer, onCloseDrawer }: AppHeader
           </OutlinePopover>
         )}
         <div className={'h-full flex-1 overflow-hidden'}>
-          {isTrash || (crumbs && crumbs.length === 0) ? null : !crumbs ? (
+          {isMeetings ? (
+            <h1 className='flex h-full items-center text-sm font-medium text-text-primary'>{t('meetings.title')}</h1>
+          ) : isTrash || (crumbs && crumbs.length === 0) ? null : !crumbs ? (
             <div className={'flex h-[48px] items-center'}>
               <BreadcrumbSkeleton />
             </div>
@@ -86,8 +93,8 @@ export function AppHeader({ onOpenDrawer, openDrawer, onCloseDrawer }: AppHeader
             <Breadcrumb toView={toView} variant={UIVariant.App} crumbs={crumbs} />
           )}
         </div>
-        <LockedBadge />
-        {rendered && (
+        {!isMeetings && <LockedBadge />}
+        {!isMeetings && rendered && (
           <Suspense fallback={null}>
             <RightMenu />
           </Suspense>

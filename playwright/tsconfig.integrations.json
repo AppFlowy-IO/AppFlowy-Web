@@ -2,6 +2,7 @@
   "extends": "../tsconfig.json",
   "include": [
     "../src/**/*.d.ts",
+    "e2e/app/meeting-history-realtime.spec.ts",
     "e2e/editor/ai-meeting/*.spec.ts",
     "e2e/auth/oauth-errors.spec.ts",
     "e2e/chat/page-starter-questions.spec.ts",

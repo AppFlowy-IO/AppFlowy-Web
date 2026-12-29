@@ -1,6 +1,6 @@
 import * as IntegrationService from '@/application/services/domains/integration';
 
-import { IntegrationProvider } from './types';
+import type { OAuthProvider } from './types';
 
 export const INTEGRATION_OAUTH_REQUEST = 'appflowy:integration-oauth-request';
 export const INTEGRATION_OAUTH_CALLBACK = 'appflowy:integration-oauth-callback';
@@ -18,7 +18,7 @@ export class IntegrationOAuthError extends Error {
 /** Opens synchronously from the user's click so browsers do not block the popup. */
 export async function authorizeIntegration(
   workspaceId: string,
-  provider: IntegrationProvider,
+  provider: OAuthProvider,
   signal: AbortSignal
 ): Promise<{ connectionId: string; oauthQuery: string }> {
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');

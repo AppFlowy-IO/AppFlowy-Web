@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
+import { mockServerInfo } from '../../support/server-info-helpers';
 
 const title = 'Weekly design review';
 const privateRule = { connectionId: 'calendar', seriesId: 'series', title, destination: { kind: 'privateSpace' } };
@@ -142,6 +143,8 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('tab', { name: 'Preferences' }).click();
     await page.getByRole('button', { name: /Default transcription language/ }).click();
     await page.getByRole('menuitemradio', { name: 'Korean' }).click();
+    // Wait for Radix to return focus before Space can reopen the language menu.
+    await expect(page.getByRole('button', { name: /Default transcription language Korean/ })).toBeFocused();
     await speakers.focus();
     await page.keyboard.press('Space');
     await expect(speakers).not.toBeChecked();
@@ -175,6 +178,9 @@ test('recurring meeting rules are added, edited and removed only on Save', async
         },
       },
     })
+  );
+  await page.route('**/api/server-info**', (route) =>
+    route.fulfill({ json: { code: 0, data: { connections: ['google-calendar'] } } })
   );
   const calendarReads: unknown[] = [];
 
@@ -438,4 +444,45 @@ test('focus refreshes an inherited database and ignores a superseded policy read
   await expect(destination).toBeHidden();
   await expect(page.getByRole('button', { name: 'Add rule' })).toBeHidden();
   expect(requests).toHaveLength(0);
+});
+
+test('opening settings sets up a missing private default once and reloads the winning revision', async ({
+  page,
+  integrationsURL,
+}) => {
+  const setup: unknown[] = [];
+  const saved: unknown[] = [];
+  let policyReads = 0;
+
+  await mockServerInfo(page, { supports_meeting_notes: true });
+  await page.route('**/meeting-preferences-fixture?setup', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('integrations') })
+  );
+  await page.route('**/api/workspace/workspace/settings', (route) => {
+    policyReads++;
+    return route.fulfill({ json: { code: 0, data: { meeting_database: { mode: 'disabled' } } } });
+  });
+  await page.route('**/api/workspace/workspace/settings/meeting-notes', (route) => {
+    const request = route.request();
+    const current = setup.length
+      ? { revision: 'assigned', preferences: { ...preferences, defaultDestination: database } }
+      : { revision: null, preferences };
+
+    if (request.method() === 'PUT') saved.push(request.postDataJSON());
+    return route.fulfill({ json: { code: 0, data: current } });
+  });
+  await page.route('**/api/workspace/workspace/v2/meeting-database/private/default', (route) => {
+    expect(route.request().method()).toBe('POST');
+    setup.push(route.request().postDataJSON());
+    // The personal choice won on another device before the POST arrived.
+    return route.fulfill({ json: { code: 0, data: { database: null } } });
+  });
+  await page.goto(new URL('/meeting-preferences-fixture?setup', integrationsURL).href, { waitUntil: 'commit' });
+  await expect.poll(() => policyReads, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+  await page.getByRole('switch', { name: 'Identify speakers' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saved).toEqual([
+    { revision: 'assigned', preferences: { ...preferences, defaultDestination: database, speakerLabels: false } },
+  ]);
+  expect(setup).toEqual([{ name: 'My meetings', template_name: 'AI Meeting Notes' }]);
 });

@@ -55,6 +55,7 @@ import {
   useViewOperations,
 } from '@/components/app/hooks/useViewOperations';
 import MovePagePopover from '@/components/app/view-actions/MovePagePopover';
+import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
 import { Document } from '@/components/document';
 import RecordNotFound from '@/components/error/RecordNotFound';
 import {
@@ -331,7 +332,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
 
   // New options are another opening, so choosing the same source again returns the keyboard to it.
   useEffect(() => {
-    if (!open || !sidePanel) return;
+    if (!open || !sidePanel || previewOptions?.rowPeek) return;
     const trigger = document.activeElement;
     const panel = ref.current;
 
@@ -458,7 +459,11 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       default:
         return null;
     }
-  }, [layout]) as React.FC<ViewComponentProps & { panelSearch?: URLSearchParams; setPanelSearch?: SetPanelSearch }>;
+  }, [layout]) as React.FC<ViewComponentProps & {
+    panelSearch?: URLSearchParams;
+    setPanelSearch?: SetPanelSearch;
+    onCloseRowPeek?: () => void;
+  }>;
 
   const viewDom = useMemo(() => {
     // A visibility-triggered re-probe temporarily removes the permission entry.
@@ -469,6 +474,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       <View
         key={previewOptions?.rowId}
         {...(sidePanel && View === DatabaseView && { panelSearch, setPanelSearch })}
+        {...(previewOptions?.rowPeek && View === DatabaseView && { onCloseRowPeek: handleClose })}
         requestInstance={requestInstance}
         workspaceId={workspaceId || ''}
         doc={doc.doc}
@@ -517,6 +523,8 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
   }, [
     doc,
     previewOptions?.rowId,
+    previewOptions?.rowPeek,
+    handleClose,
     sidePanel,
     panelSearch,
     setPanelSearch,
@@ -570,6 +578,17 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       }
     };
   }, [eventEmitter, effectiveViewId, currentUser?.email]);
+
+  if (previewOptions?.rowPeek && open) {
+    const failed = notFound || (hasResolvedView && View !== DatabaseView);
+
+    if (failed || !viewDom) return <RowPeekPending onClose={handleClose} failed={failed} />;
+    return (
+      <ViewPermissionPendingContext.Provider value={!probedObjectPermission}>
+        {viewDom}
+      </ViewPermissionPendingContext.Provider>
+    );
+  }
 
   const content = <>
     {renderModalTitle()}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  ensureDefaultMeetingDatabase,
   getMeetingPolicy,
   saveMeetingPolicy,
   type MeetingDatabasePolicy,
@@ -29,6 +30,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 import { onMeetingFocus } from '../hooks/meeting-focus';
 import { useMeetingSettings } from '../hooks/useMeetingSettings';
+import { useServerInfoState } from '../hooks/useServerInfo';
 
 import { MeetingDestinationPicker } from './MeetingDestinationPicker';
 import { MeetingFilingSettings } from './MeetingFilingSettings';
@@ -74,10 +76,10 @@ function useMeetingLocationPolicy(workspaceId: string) {
       request.current?.abort();
       setPolicy(saved);
     },
-    retry: () => {
+    retry: useCallback(() => {
       setPolicy('loading');
       refresh();
-    },
+    }, [refresh]),
   };
 }
 
@@ -95,10 +97,40 @@ export default function MeetingNotesPanel({
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [draft, setDraft] = useState<MeetingSettings>();
   const [saving, setSaving] = useState(false);
-  const disabled = saving || paused;
   const [saveFailed, setSaveFailed] = useState(false);
   const { policy, acceptSavedPolicy, retry } = useMeetingLocationPolicy(workspaceId);
   const workspacePolicy = typeof policy === 'object' ? policy : undefined;
+  const supported = useServerInfoState().info?.supports_meeting_notes === true;
+  const [setup, setSetup] = useState<'initial' | 'done' | 'failed'>('initial');
+  const ready = !!settings && policy !== 'loading' && policy !== 'failed' && !paused;
+  const missing = !settings?.preferences.defaultDestination && workspacePolicy?.mode === 'disabled';
+  const provisioning = setup === 'initial' && ready && missing && supported && !draft;
+  const disabled = saving || paused || provisioning;
+
+  // Only set up on opening this panel. Clearing a default during this visit
+  // must not immediately recreate it, even after a focus refresh.
+  useEffect(() => {
+    if (setup !== 'initial' || !ready) return;
+    if (!provisioning) {
+      setSetup('done');
+      return;
+    }
+
+    const controller = new AbortController();
+
+    void ensureDefaultMeetingDatabase(workspaceId, controller.signal).then(
+      () => {
+        if (controller.signal.aborted) return;
+        setSetup('done');
+        reload();
+        retry();
+      },
+      () => {
+        if (!controller.signal.aborted) setSetup('failed');
+      }
+    );
+    return () => controller.abort();
+  }, [workspaceId, provisioning, ready, setup, reload, retry]);
   const database = useWorkspaceMeetingDatabase(workspaceId, workspacePolicy);
   const required = workspacePolicy?.mode === 'database' && workspacePolicy.required_for_all;
   const [selected, select] = useState<string>();
@@ -169,11 +201,17 @@ export default function MeetingNotesPanel({
         <p className='mt-1 text-xs text-text-secondary'>{t('settings.meetingNotes.description')}</p>
       </div>
       <div className='appflowy-scroller flex flex-col gap-5 overflow-y-auto px-6 py-5 text-sm'>
-        {(paused || (!failed && !preferences)) && <Progress variant='primary' />}
-        {(failed || saveFailed) && (
+        {(paused || provisioning || (!failed && !preferences)) && <Progress variant='primary' />}
+        {(failed || saveFailed || setup === 'failed') && (
           <div className='flex items-center justify-between gap-3' role='alert'>
             <span className='text-text-error'>
-              {t(saveFailed ? 'settings.meetingNotes.saveError' : 'settings.meetingNotes.error')}
+              {t(
+                saveFailed
+                  ? 'settings.meetingNotes.saveError'
+                  : setup === 'failed'
+                  ? 'settings.meetingNotes.setupError'
+                  : 'settings.meetingNotes.error'
+              )}
             </span>
             <Button
               variant='outline'
@@ -182,6 +220,7 @@ export default function MeetingNotesPanel({
               onClick={() => {
                 setDraft(undefined);
                 setSaveFailed(false);
+                if (setup === 'failed') setSetup('initial');
                 select(undefined);
                 retry();
                 reload();

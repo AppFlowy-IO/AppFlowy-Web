@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { forgetCalendars } from '@/application/integrations/calendar-selection';
 import { notifyConnectionsChanged } from '@/application/integrations/connection-events';
 import { authorizeIntegration, IntegrationOAuthError } from '@/application/integrations/oauth';
 import {
   IntegrationConnection,
   IntegrationProvider,
-  integrationProviders,
+  type OAuthProvider,
   isIntegrationProvider,
 } from '@/application/integrations/types';
 import * as IntegrationService from '@/application/services/domains/integration';
@@ -21,7 +22,7 @@ export function useConnections(workspaceId: string) {
 
   const [connections, setConnections] = useState<IntegrationConnection[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [configuredProviders, setConfiguredProviders] = useState<readonly IntegrationProvider[]>(integrationProviders);
+  const [configuredProviders, setConfiguredProviders] = useState<readonly IntegrationProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailure, setLoadFailure] = useState<{ error: unknown }>();
   const [connectionFailure, setConnectionFailure] = useState<{ error: unknown }>();
@@ -68,11 +69,11 @@ export function useConnections(workspaceId: string) {
       operation.current?.abort();
       operation.current = undefined;
     },
-    []
+    [workspaceId]
   );
 
   const connect = useCallback(
-    async (provider: IntegrationProvider) => {
+    async (provider: OAuthProvider) => {
       if (operation.current || loading || loadFailure || !configuredProviders.includes(provider)) return;
       const controller = new AbortController();
 
@@ -139,6 +140,7 @@ export function useConnections(workspaceId: string) {
 
         if (controller.signal.aborted) return false;
         if (!result.success) throw new Error(t('settings.connections.disconnectFailed'));
+        forgetCalendars(workspaceId, connectionId);
         setConnections((current) => current.filter((connection) => connection.id !== connectionId));
         notifyConnectionsChanged(workspaceId);
         return true;

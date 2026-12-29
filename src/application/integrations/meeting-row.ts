@@ -1,11 +1,13 @@
-import { v5 as uuidv5 } from 'uuid';
+import { v5 as uuidv5, validate as validUuid, NIL } from 'uuid';
 import * as Y from 'yjs';
 
 import { CommittedRowActivationError } from '@/application/database-yjs/creation/create-row';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { createRowInRelatedDatabase } from '@/application/database-yjs/dispatch/relation';
+import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import type { TemplateCellValue } from '@/application/database-yjs/template/types';
+import { getMentionableUsers } from '@/application/services/domains/workspace';
 import {
   createBlock,
   getBlock,
@@ -14,34 +16,97 @@ import {
   initializeDocumentStructure,
   updateBlockParent,
 } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, View, YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
+import {
+  BlockType,
+  MentionPersonRole,
+  View,
+  YDatabase,
+  YDoc,
+  YjsDatabaseKey,
+  YjsEditorKey,
+  YSharedRoot,
+} from '@/application/types';
+import { canonicalizeUserUid } from '@/application/user-uid';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
-import type { calendarMeetingPage } from './meeting-page';
+import type { calendarAttendees, calendarMeetingPage } from './meeting-page-payload';
 
 type CalendarPage = ReturnType<typeof calendarMeetingPage>;
 
-// Match Desktop's meeting_database::cells. Never infer a People field or
-// pick between two properties that happen to have the same name.
-function meetingProperties(database: YDatabase, page: CalendarPage, people: string[]) {
+type Attendees = ReturnType<typeof calendarAttendees>;
+
+// Never infer a People field or choose between two properties with the same name.
+function uniqueField(database: YDatabase, name: string, type: FieldType) {
   const fields = Array.from(database.get(YjsDatabaseKey.fields).entries());
-  const unique = (name: string, type: FieldType) => {
-    const matches = fields.filter(([, field]) => field.get(YjsDatabaseKey.name)?.trim().toLowerCase() === name);
-    const [id, field] = matches[0] ?? [];
+  const matches = fields.filter(([, field]) => field.get(YjsDatabaseKey.name)?.trim().toLowerCase() === name);
+  const [id, field] = matches[0] ?? [];
 
-    if (matches.length === 1 && !field.get(YjsDatabaseKey.is_primary) && Number(field.get(YjsDatabaseKey.type)) === type)
-      return id;
-  };
+  if (matches.length === 1 && !field.get(YjsDatabaseKey.is_primary) && Number(field.get(YjsDatabaseKey.type)) === type)
+    return id;
+}
 
+async function workspaceMembers(workspaceId: string, signal: AbortSignal) {
+  // A missing directory or ambiguous address stays readable as text. A calendar
+  // display name is never evidence of membership and must not be parsed for an ID.
+  const directory = await getMentionableUsers(workspaceId, signal).catch(() => []);
+  const members = new Map<string, string | null>();
+
+  throwIfAborted(signal);
+  for (const { email, uid, role, person_id: id } of directory) {
+    if (
+      role !== MentionPersonRole.Member ||
+      !email?.includes('@') ||
+      !canonicalizeUserUid(uid) ||
+      !validUuid(id) ||
+      id === NIL
+    )
+      continue;
+    const key = email.trim().toLowerCase();
+
+    members.set(key, members.has(key) && members.get(key) !== id ? null : id);
+  }
+
+  return members;
+}
+
+function meetingProperties(
+  database: YDatabase,
+  page: CalendarPage,
+  people: Attendees,
+  members?: Map<string, string | null>
+) {
   const cells: Record<string, TemplateCellValue> = {};
   const source = page.page_data.children[0];
-  const date = unique('date', FieldType.DateTime);
-  const attendees = unique('attendees', FieldType.RichText);
+  const date = uniqueField(database, 'date', FieldType.DateTime);
+  const start = source.data.scheduled_start_time ?? source.data.created_at;
 
-  if (date)
-    cells[date] = { type: 'date_time', value: Math.floor(Date.parse(source.data.date) / 1000), includeTime: true };
-  if (attendees && people.length) cells[attendees] = { type: 'text', value: people.join(', ') };
+  if (date) cells[date] = { type: 'date_time', value: Math.floor(Date.parse(start) / 1000), includeTime: true };
+  if (!people.length) return cells;
+
+  const legacy = uniqueField(database, 'attendees', FieldType.RichText);
+  const attendees = uniqueField(database, 'attendees', FieldType.Person);
+
+  if (legacy) cells[legacy] = { type: 'text', value: people.map(({ label }) => label).join(', ') };
+  if (!attendees) return cells;
+
+  const single = getTypeOptions(database.get(YjsDatabaseKey.fields).get(attendees))?.get(
+    YjsDatabaseKey.is_single_select
+  );
+  const external = uniqueField(database, 'external attendees', FieldType.RichText);
+  const ids = new Set<string>();
+  const labels: string[] = [];
+
+  for (const { email, label } of people) {
+    const id = members?.get(email);
+
+    if (id && ids.has(id)) continue;
+    if (id && (!single || !ids.size)) ids.add(id);
+    else labels.push(label);
+  }
+
+  if (ids.size) cells[attendees] = { type: 'person', value: [...ids] };
+  if (external && labels.length) cells[external] = { type: 'text', value: labels.join(', ') };
   return cells;
 }
 
@@ -95,7 +160,7 @@ export async function prepareMeetingRow(
   view: View,
   databaseId: string,
   page: CalendarPage,
-  people: string[],
+  people: Attendees,
   signal: AbortSignal
 ) {
   const databaseDoc = await operations.loadView(view.view_id, false, false, {
@@ -108,6 +173,11 @@ export async function prepareMeetingRow(
   const primaryFieldId = getPrimaryFieldId(database);
 
   if (!primaryFieldId || database.get(YjsDatabaseKey.id) !== databaseId) throw new Error('Meeting database changed');
+  const members =
+    people.length && uniqueField(database, 'attendees', FieldType.Person)
+      ? await workspaceMembers(workspaceId, signal)
+      : undefined;
+
   return async () => {
     let rowId: string | null;
 
@@ -122,7 +192,7 @@ export async function prepareMeetingRow(
         createRow: operations.createRow,
         bindViewSync: operations.bindViewSync,
         assertCurrent: () => throwIfAborted(signal),
-        initialDocument: (id) => meetingRowDocument(id, page, meetingProperties(database, page, people)),
+        initialDocument: (id) => meetingRowDocument(id, page, meetingProperties(database, page, people, members)),
       });
     } catch (error) {
       // The server already saved this meeting. Never retry it with a second row ID.

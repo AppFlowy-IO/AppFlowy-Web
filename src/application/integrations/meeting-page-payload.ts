@@ -1,4 +1,5 @@
 import type { CalendarEvent } from '@/application/integrations/google-calendar';
+import { meetingApp } from '@/application/integrations/meeting-link';
 import { BlockType, type CreatePagePayload, SpacePermission, ViewLayout } from '@/application/types';
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
@@ -21,7 +22,7 @@ export function calendarAttendees(event: MeetingSource) {
 
     if (!key || seen.has(key)) return [];
     seen.add(key);
-    return [person.displayName ? `${person.displayName} (${email})` : email];
+    return [{ email: key, label: person.displayName ? `${person.displayName} (${email})` : email }];
   });
 }
 
@@ -31,7 +32,7 @@ export function calendarMeetingPage(event: MeetingSource, title: string, attende
     data: { delta: [{ insert: text }] },
     children: [],
   });
-  const attendees = calendarAttendees(event);
+  const attendees = calendarAttendees(event).map(({ label }) => label);
 
   return {
     layout: ViewLayout.Document as const,
@@ -49,8 +50,8 @@ export function calendarMeetingPage(event: MeetingSource, title: string, attende
             // Like Flutter's MeetingPageCreator: open on the attendee notes, not the welcome screen.
             show_notes_directly: true,
             ...('meetUrl' in event && {
-              meeting_source: 'google_calendar',
-              meeting_app_name: 'Google Meet',
+              meeting_source: (event.provider ?? 'google-calendar').replace('-', '_'),
+              meeting_app_name: meetingApp(event.meetUrl),
               scheduled_start_time: new Date(event.start).toISOString(),
               ...(event.end ? { scheduled_end_time: new Date(event.end).toISOString() } : {}),
             }),

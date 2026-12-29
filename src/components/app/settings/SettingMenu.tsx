@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { SettingMenuItem } from '@/application/types';
 import { ReactComponent as AiAppsIcon } from '@/assets/icons/ai.svg';
-import { ReactComponent as MeetingIcon } from '@/assets/icons/ai_notes.svg';
+import { ReactComponent as MeetingIcon } from '@/assets/icons/ai_meeting.svg';
 import { ReactComponent as ManageDataIcon } from '@/assets/icons/database.svg';
 import { ReactComponent as ConnectionsIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as ProfileIcon } from '@/assets/icons/person.svg';

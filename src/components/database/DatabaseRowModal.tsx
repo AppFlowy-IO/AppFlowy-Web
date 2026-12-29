@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -16,8 +16,8 @@ import { RowPeekHeader } from '@/components/database/row-peek/RowPeekHeader';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import {
   createRowPeekNavigation,
-  hasRowPeekOverlay,
   RowPeekNavigationContext,
+  useRowPeekEscape,
 } from '@/components/database/row-peek/RowPeekNavigation';
 import { RowPeekMode, RowPeekSurface } from '@/components/database/row-peek/RowPeekSurface';
 import { useRowPeekRowDeletion } from '@/components/database/row-peek/useRowPeekRowDeletion';
@@ -91,23 +91,7 @@ function DatabaseRowModal({
     });
   }, [closeImmediately, prepare, rowId]);
 
-  const onEscapeKeyDown = useCallback(
-    (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-      // Portaled editors live outside the center dialog's React event tree.
-      // Handle Escape in either shell, while allowing visible overlays to own it.
-      if (hasRowPeekOverlay(contentRef.current)) return;
-      event.preventDefault();
-      close();
-    },
-    [close]
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    document.addEventListener('keydown', onEscapeKeyDown);
-    return () => document.removeEventListener('keydown', onEscapeKeyDown);
-  }, [onEscapeKeyDown, open]);
+  const onEscapeKeyDown = useRowPeekEscape(open, contentRef, close);
 
   const openFullPage = async () => {
     if (!openPage || !(await prepare()) || currentRow.current !== rowId) return;

@@ -17,6 +17,8 @@ jest.mock('@/application/services/domains/integration', () => ({
   getConfiguredProviders: jest.fn(),
   listConnections: jest.fn(),
   connectProvider: jest.fn(),
+  calendarServer: jest.fn(),
+  connectICloudCalendar: jest.fn(),
   confirmConnection: jest.fn(),
   disconnectConnection: jest.fn(),
   getConnectionEmail: jest.fn(),
@@ -79,6 +81,31 @@ describe('Connections settings', () => {
     expect(screen.getByRole('menuitem', { name: 'Google Calendar' })).toBeTruthy();
   });
 
+  it('clears iCloud credentials on submit, hides sensitive errors and refreshes after success', async () => {
+    api.getConfiguredProviders.mockResolvedValue(['icloud-calendar']);
+    api.calendarServer.mockReturnValue('https://cloud.example.test');
+    api.connectICloudCalendar.mockRejectedValueOnce(new Error('private response')).mockResolvedValueOnce(undefined);
+    render(<ConnectionsPanel workspaceId='workspace' />);
+    fireEvent.click(await screen.findByTestId('connect-icloud-calendar'));
+    const email = await screen.findByLabelText('Apple Account email');
+    const password = screen.getByLabelText('App-specific password');
+    const submit = within(screen.getByRole('dialog')).getByRole('button', { name: 'Connect' });
+
+    fireEvent.change(email, { target: { value: 'test@example.test' } });
+    fireEvent.change(password, { target: { value: 'app-only' } });
+    fireEvent.click(submit);
+    expect(password.value).toBe('');
+    expect((await screen.findByRole('alert')).textContent).toBe(translations.settings.connections.appleFailed);
+    expect(screen.queryByText('private response')).toBeNull();
+    api.listConnections.mockResolvedValue([{ ...calendar, provider: 'icloud-calendar' }]);
+    fireEvent.change(password, { target: { value: 'another' } });
+    fireEvent.click(submit);
+    expect(await screen.findByTestId('connection-calendar-1')).toBeTruthy();
+    expect(api.connectICloudCalendar).toHaveBeenCalledTimes(2);
+    expect(api.connectProvider).not.toHaveBeenCalled();
+    expect(api.getConnectionEmail).not.toHaveBeenCalled();
+  });
+
   it('shows calendar reminder preferences alongside the connected account', async () => {
     api.listConnections.mockResolvedValue([calendar]);
     render(<ConnectionsPanel workspaceId='workspace' />);
@@ -87,7 +114,7 @@ describe('Connections settings', () => {
 
     expect(screen.getByText(translations.settings.connections.calendarReminderHint)).toBeTruthy();
     expect(screen.queryByRole('button', { name: translations.settings.connections.enableBrowserNotifications })).toBeNull();
-    openMenu(within(row).getByRole('button'));
+    openMenu(within(row).getByRole('button', { name: /Manage connection/ }));
     expect(await screen.findByRole('menuitem', { name: 'Disconnect account' })).toBeTruthy();
   });
 
@@ -102,7 +129,7 @@ describe('Connections settings', () => {
     expect(screen.getByTestId('connect-google-calendar').disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Add connection' }).disabled).toBe(true);
     expect(
-      screen.getByText('Unavailable connections: Google Drive, Google Calendar. Ask your administrator to enable them.')
+      screen.getByText('Unavailable connections: Google Drive, Google Calendar, Outlook Calendar, iCloud Calendar. Ask your administrator to enable them in Settings → Connections.')
     ).toBeTruthy();
     fireEvent.click(driveButton);
     expect(open).not.toHaveBeenCalled();
@@ -129,7 +156,7 @@ describe('Connections settings', () => {
     render(<ConnectionsPanel workspaceId='workspace' />);
     fireEvent.click(await screen.findByTestId('connect-google-drive'));
     expect(
-      await screen.findByText('Unavailable connections: Google Drive. Ask your administrator to enable them.')
+      await screen.findByText('Unavailable connections: Google Drive, Outlook Calendar, iCloud Calendar. Ask your administrator to enable them in Settings → Connections.')
     ).toBeTruthy();
     expect(popup.close).toHaveBeenCalled();
     expect(screen.getByTestId('connect-google-drive').disabled).toBe(true);
