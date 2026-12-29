@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AccessService } from '@/application/services/domains';
 import { AccessLevel, InheritedPermissionChange, PageSharingSettings } from '@/application/types';
-import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
+import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { notify } from '@/components/_shared/notify';
 import {
   AlertDialog,
@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
 interface Props {
@@ -24,6 +25,14 @@ interface Props {
   settings?: PageSharingSettings;
   unavailable: boolean;
   onChanged: () => Promise<void>;
+}
+
+function UnlinkIcon({ className }: { className: string }) {
+  return (
+    <svg aria-hidden='true' className={className} viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' strokeLinejoin='round'>
+      <path d='M12 21v-7L3.5 5.5M3.5 11V5.5H9M12 14l8.5-8.5M15 5.5h5.5V11' />
+    </svg>
+  );
 }
 
 function AccessPreview({ changes }: { changes: NonNullable<PageSharingSettings['changes']> }) {
@@ -124,7 +133,11 @@ export function PagePermissions({ children, workspaceId, viewId, settings, unava
     setPending(true);
     try {
       await AccessService.updatePageSharingSettings(
-        workspaceId, viewId, review.mode, review.version, review.mode === 'change' ? review.change : undefined
+        workspaceId,
+        viewId,
+        review.mode,
+        review.version,
+        review.mode === 'change' ? review.change : undefined
       );
     } catch {
       notify.error(t('pageSharing.failed'));
@@ -138,26 +151,45 @@ export function PagePermissions({ children, workspaceId, viewId, settings, unava
   return (
     <SharingContext.Provider value={actions}>
       {settings && (!linked || settings.has_exceptions) && (
-        <div className='mb-2 flex w-full items-start gap-2 border-b border-border-primary px-2 pb-2 text-sm' data-testid='page-sharing-policy'>
-          <LockIcon className='mt-0.5 h-4 w-4 shrink-0 text-icon-secondary' />
-          <div className='flex min-w-0 flex-col items-start'>
-            <span className='max-w-full truncate' title={parent}>
+        <div className='w-full px-2 py-1' data-testid='page-sharing-policy'>
+          <div className='flex items-start gap-2 rounded-300 bg-fill-content-hover px-2 py-1.5 text-sm text-text-secondary'>
+            <UnlinkIcon className='mt-0.5 h-4 w-4 shrink-0' />
+            <span className='line-clamp-2 min-w-0 flex-1 break-words' title={linked ? undefined : parent}>
               {linked ? t('pageSharing.exceptions') : t('pageSharing.unlinked', { parent })}
             </span>
             {settings.can_manage && (
-              <Button size='sm' className='px-0' variant='link' disabled={pending} onClick={() => void restore()}>
-                {t('pageSharing.restore')}
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    className='-my-0.5'
+                    size='icon-sm'
+                    variant='ghost'
+                    aria-label={t('moreAction.moreOptions')}
+                    disabled={pending}
+                  >
+                    <MoreIcon className='h-4 w-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='min-w-0'>
+                  <DropdownMenuItem onSelect={() => void restore()}>{t('pageSharing.restore')}</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
         </div>
       )}
       {children}
       {review && (
-        <AlertDialog open onOpenChange={(open) => { if (!open && !pending) setReview(null); }}>
-          <AlertDialogContent className='sm:max-w-md'>
-            <AlertDialogHeader>
-              <AlertDialogTitle className='break-words'>
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !pending) setReview(null);
+          }}
+        >
+          <AlertDialogContent className='max-h-[90vh] overflow-y-auto p-5 sm:max-w-[340px]'>
+            <AlertDialogHeader className='items-center sm:text-center'>
+              <UnlinkIcon className='mb-1 h-6 w-6 text-icon-secondary' />
+              <AlertDialogTitle className='max-w-full break-words text-base leading-snug'>
                 {review.mode === 'inherit'
                   ? t('pageSharing.restore')
                   : review.mode === 'restricted'
@@ -166,7 +198,7 @@ export function PagePermissions({ children, workspaceId, viewId, settings, unava
                   ? t('pageSharing.removeTitle', { name: review.name })
                   : t('pageSharing.changeTitle', { name: review.name })}
               </AlertDialogTitle>
-              <AlertDialogDescription>
+              <AlertDialogDescription className='max-w-full break-words text-sm text-text-secondary'>
                 {review.mode === 'inherit' ? t('pageSharing.restoreHint') : (
                   <>
                     {review.mode === 'restricted' && t('pageSharing.restrictedHint') + ' '}
@@ -176,11 +208,18 @@ export function PagePermissions({ children, workspaceId, viewId, settings, unava
               </AlertDialogDescription>
             </AlertDialogHeader>
             {review.mode === 'inherit' && <AccessPreview changes={review.changes} />}
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={pending}>{t('pageSharing.cancel')}</AlertDialogCancel>
-              <Button onClick={() => void confirm()} disabled={pending || !settings?.can_manage}>
+            <AlertDialogFooter className='flex-col sm:flex-col'>
+              <Button
+                variant={review.mode === 'inherit' ? 'default' : 'destructive'}
+                className='w-full'
+                onClick={() => void confirm()}
+                disabled={pending || !settings?.can_manage}
+              >
                 {review.mode === 'inherit' ? t('pageSharing.confirmRestore') : t('pageSharing.confirm')}
               </Button>
+              <AlertDialogCancel className='w-full' disabled={pending}>
+                {t('pageSharing.cancel')}
+              </AlertDialogCancel>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

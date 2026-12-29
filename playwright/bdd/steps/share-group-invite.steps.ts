@@ -1,4 +1,4 @@
-import { APIRequestContext, expect, Page } from '@playwright/test';
+import { APIRequestContext, expect, Locator, Page } from '@playwright/test';
 import { createBdd, defineParameterType } from 'playwright-bdd';
 
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
@@ -244,7 +244,7 @@ When('I grant the temporary group Can view on its custom space', async ({ page, 
   );
 });
 
-async function selectInheritedGroupAction(page: Page, action: 'Can comment' | 'Remove access') {
+async function selectInheritedGroupAction(page: Page, action: 'Can comment' | 'No access') {
   const row = shareGroupRow(page, requireTemporaryGroup(page).name);
   const trigger = row.getByRole('button', { name: 'Can view' });
 
@@ -260,13 +260,44 @@ async function selectInheritedGroupAction(page: Page, action: 'Can comment' | 'R
   await expect(dialog).toContainText('linked subpages');
 }
 
+async function bounds(locator: Locator) {
+  return locator.evaluate((element) => {
+    const { top, bottom, width } = element.getBoundingClientRect();
+
+    return { top, bottom, width };
+  });
+}
+
 async function confirmUnlink(page: Page) {
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Change and unlink' }).click();
-  await expect(page.getByTestId('page-sharing-policy')).toContainText('Sharing is unlinked', { timeout: 45000 });
+  const dialog = page.getByRole('alertdialog');
+  const confirm = dialog.getByRole('button', { name: 'Change and unlink' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+
+  await expect(confirm).toBeVisible();
+  await expect(cancel).toBeVisible();
+  const [primary, secondary] = await Promise.all([bounds(confirm), bounds(cancel)]);
+
+  expect(primary.bottom).toBeLessThanOrEqual(secondary.top);
+  expect(primary.width).toBeCloseTo(secondary.width, 0);
+  await confirm.click();
+
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await expect(policy).toContainText('unlinked from', { timeout: 45000 });
+  await expect(policy.getByRole('button', { name: 'More options' })).toBeVisible();
+  await expect(policy.getByText('Restore inherited permissions')).toHaveCount(0);
+  const [input, notice, person] = await Promise.all([
+    bounds(inviteInput(page)),
+    bounds(policy),
+    bounds(page.getByTestId('share-person-row').first()),
+  ]);
+
+  expect(input.bottom).toBeLessThanOrEqual(notice.top);
+  expect(notice.bottom).toBeLessThanOrEqual(person.top);
 }
 
 When('I remove the inherited group from this page and subpages', async ({ page }) => {
-  await selectInheritedGroupAction(page, 'Remove access');
+  await selectInheritedGroupAction(page, 'No access');
   await confirmUnlink(page);
 });
 
@@ -1336,7 +1367,7 @@ async function getAuthToken(page: Page): Promise<string> {
 }
 
 When('I cancel removing the inherited group', async ({ page }) => {
-  await selectInheritedGroupAction(page, 'Remove access');
+  await selectInheritedGroupAction(page, 'No access');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByTestId('page-sharing-policy')).toHaveCount(0);
@@ -1355,7 +1386,11 @@ When('I select Only people invited in General access and confirm unlinking', asy
 });
 
 When('I preview restoring inherited permissions', async ({ page }) => {
-  await page.getByTestId('page-sharing-policy').getByRole('button', { name: 'Restore inherited permissions' }).click();
+  const policy = page.getByTestId('page-sharing-policy');
+
+  await expect(policy.getByText('Restore inherited permissions')).toHaveCount(0);
+  await policy.getByRole('button', { name: 'More options' }).click();
+  await page.getByRole('menuitem', { name: 'Restore inherited permissions' }).click();
 });
 
 Then('the preview shows seeded spm0622 {string} gaining access', async ({ page }, member: string) => {
@@ -1441,7 +1476,7 @@ When('I cancel restoring the unlinked page', async ({ page }) => {
   await expect(page.getByTestId('page-sharing-preview')).toBeVisible();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByTestId('page-sharing-preview')).toHaveCount(0);
-  await expect(policy).toContainText('Sharing is unlinked');
+  await expect(policy).toContainText('unlinked from');
 });
 
 Then('the preview shows seeded spm0622 {string} losing access', async ({ page }, member: string) => {
@@ -1483,8 +1518,8 @@ When('I submit the outdated restore preview', async ({ page }) => {
 Then('the Share menu keeps the page unlinked', async ({ page }) => {
   const policy = page.getByTestId('page-sharing-policy');
 
-  await expect(policy.getByRole('button', { name: 'Restore inherited permissions' })).toBeVisible();
-  await expect(policy).toContainText('Sharing is unlinked');
+  await expect(policy.getByRole('button', { name: 'More options' })).toBeVisible();
+  await expect(policy).toContainText('unlinked from');
   await expect(page.getByTestId('page-sharing-preview')).toHaveCount(0);
 });
 

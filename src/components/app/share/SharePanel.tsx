@@ -149,6 +149,27 @@ function SharePanel({
             </Button>
           </div>
         )}
+        {showInviteControls && (
+          <>
+            <InviteGuest
+              viewId={viewId}
+              sharedPeople={people}
+              sharedGroups={groups}
+              isLoadingPeople={isLoadingPeople}
+              mentionable={mentionable}
+              isLoadingMentionable={isLoadingMentionable}
+              mentionableError={mentionableError}
+              onInviteSuccess={async () => {
+                await refreshPeople();
+              }}
+              hasFullAccess={hasFullAccess}
+              canGrantFullAccess={canManageFullAccess}
+              canManageGroupAccess={canManageGroupAccess}
+              isWorkspaceOwner={isOwner}
+            />
+            {isHosted && <UpgradeBanner activeSubscriptionPlan={activeSubscriptionPlan} />}
+          </>
+        )}
         <PagePermissions
           key={JSON.stringify([workspaceId, viewId])}
           workspaceId={workspaceId}
@@ -159,27 +180,6 @@ function SharePanel({
             await refreshPeople(true);
           }}
         >
-          {showInviteControls && (
-            <>
-              <InviteGuest
-                viewId={viewId}
-                sharedPeople={people}
-                sharedGroups={groups}
-                isLoadingPeople={isLoadingPeople}
-                mentionable={mentionable}
-                isLoadingMentionable={isLoadingMentionable}
-                mentionableError={mentionableError}
-                onInviteSuccess={async () => {
-                  await refreshPeople();
-                }}
-                hasFullAccess={hasFullAccess}
-                canGrantFullAccess={canManageFullAccess}
-                canManageGroupAccess={canManageGroupAccess}
-                isWorkspaceOwner={isOwner}
-              />
-              {isHosted && <UpgradeBanner activeSubscriptionPlan={activeSubscriptionPlan} />}
-            </>
-          )}
           <PeopleWithAccess
             viewId={viewId}
             people={people}

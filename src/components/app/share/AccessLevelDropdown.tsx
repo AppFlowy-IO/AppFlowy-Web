@@ -95,7 +95,7 @@ export function AccessLevelDropdown({
   const renderRemoveAccess = useCallback(() => {
     return (
       <DropdownMenuItem
-        variant='destructive'
+        variant={inherited ? 'default' : 'destructive'}
         disabled={loading === 'remove'}
         onSelect={(e) => {
           e.preventDefault();
@@ -106,11 +106,11 @@ export function AccessLevelDropdown({
           }
         }}
       >
-        {t('shareAction.removeAccess')}
+        {inherited ? t('pageSharing.noAccess') : t('shareAction.removeAccess')}
         {loading === 'remove' && <Progress variant='primary' />}
       </DropdownMenuItem>
     );
-  }, [loading, isYou, handleRemoveAccess, t]);
+  }, [loading, isYou, inherited, handleRemoveAccess, t]);
 
   if (!canModify || disabledReason) {
     const accessLabel = (

@@ -194,12 +194,12 @@
     "loadFailed": "Unable to load page permissions.",
     "spaceSource": "Inherited from this page’s space",
     "inheritFrom": "Inherited from {{parent}}",
-    "parent": "parent page",
-    "unlinked": "Sharing is unlinked from {{parent}}",
+    "parent": "the parent page",
+    "unlinked": "Share settings on this page are unlinked from {{parent}}.",
     "exceptions": "Some inherited groups are excluded here.",
     "restricted": "Only people invited",
     "restrictedHint": "Keep direct invitations and owner access. Everyone else loses inherited access.",
-    "unlinkHint": "This page and its linked subpages will stop inheriting changes to sharing settings from {{parent}}.",
+    "unlinkHint": "This page and its linked subpages will stop inheriting permissions from {{parent}}.",
     "confirm": "Change and unlink",
     "cancel": "Cancel",
     "restore": "Restore inherited permissions",
@@ -211,8 +211,8 @@
     "noChanges": "No current member or guest changes access.",
     "noAccess": "No access",
     "failed": "Sharing could not be updated. Reopen the Share menu to review the latest permissions.",
-    "removeTitle": "Remove access for {{name}}?",
-    "changeTitle": "Change access for {{name}}?"
+    "removeTitle": "Remove access for {{name}} and unlink this page?",
+    "changeTitle": "Change access for {{name}} and unlink this page?"
   },
   "shareAction": {
     "buttonText": "Share",

@@ -221,14 +221,18 @@ export function GroupAccessLevelDropdown({
         )}
         {currentUserHasFullAccess && (
           <DropdownMenuItem
-            variant='destructive'
+            variant={inherited ? 'default' : 'destructive'}
             disabled={loading !== null}
             onSelect={(e) => {
               e.preventDefault();
               void handleRemoveAccess();
             }}
           >
-            {legacySpaceGrant ? t('shareAction.removeSpaceGroupFromPage') : t('shareAction.removeAccess')}
+            {inherited
+              ? t('pageSharing.noAccess')
+              : legacySpaceGrant
+              ? t('shareAction.removeSpaceGroupFromPage')
+              : t('shareAction.removeAccess')}
             {loading === 'remove' && <Progress variant='primary' />}
           </DropdownMenuItem>
         )}

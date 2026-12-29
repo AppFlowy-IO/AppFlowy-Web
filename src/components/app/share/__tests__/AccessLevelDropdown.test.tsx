@@ -28,6 +28,7 @@ jest.mock('react-i18next', () => ({
         'shareAction.fullAccessDescription': 'Can edit and share with others',
         'shareAction.readAndWrite': 'Can edit',
         'shareAction.readOnly': 'Can view',
+        'pageSharing.noAccess': 'No access',
         'shareAction.removeAccess': 'Remove access',
       };
 
@@ -134,7 +135,8 @@ describe('AccessLevelDropdown', () => {
     );
     const { rerender } = render(menu('selected', []));
 
-    fireEvent.click(screen.getByText('Remove access'));
+    expect(screen.queryByText('Remove access')).toBeNull();
+    fireEvent.click(screen.getByText('No access'));
     expect(screen.getByRole('alertdialog')).toBeTruthy();
     fireEvent.click(screen.getByText('pageSharing.cancel'));
     expect(mockUpdatePolicy).not.toHaveBeenCalled();

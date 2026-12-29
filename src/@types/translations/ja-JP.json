@@ -187,11 +187,11 @@
     "spaceSource": "このページのスペースから継承",
     "inheritFrom": "{{parent}} から継承",
     "parent": "親ページ",
-    "unlinked": "{{parent}} との共有設定の連携は解除されています",
+    "unlinked": "このページの共有設定は {{parent}} との連携が解除されています。",
     "exceptions": "一部の継承グループは除外されています。",
     "restricted": "招待されたユーザーのみ",
     "restrictedHint": "直接の招待と所有者のアクセス権を保持し、他の継承された権限を削除します。",
-    "unlinkHint": "このページと連携中のサブページは、{{parent}} の共有設定の変更を継承しなくなります。",
+    "unlinkHint": "このページと連携中のサブページは、{{parent}} の権限を継承しなくなります。",
     "confirm": "変更して連携を解除",
     "cancel": "キャンセル",
     "restore": "継承した権限を復元",
@@ -203,8 +203,8 @@
     "noChanges": "現在のメンバーとゲストのアクセス権に変更はありません。",
     "noAccess": "アクセス不可",
     "failed": "共有設定を更新できません。共有メニューを開き直して権限を確認してください。",
-    "removeTitle": "{{name}} のアクセス権を削除しますか？",
-    "changeTitle": "{{name}} のアクセス権を変更しますか？"
+    "removeTitle": "{{name}} のアクセス権を削除し、ページの連携を解除しますか？",
+    "changeTitle": "{{name}} のアクセス権を変更し、ページの連携を解除しますか？"
   },
   "shareAction": {
     "buttonText": "共有",
