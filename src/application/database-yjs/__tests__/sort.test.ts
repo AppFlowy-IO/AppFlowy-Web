@@ -575,6 +575,24 @@ describe('multi-sort tests', () => {
     expect(result).toEqual(['row-a', 'row-b', 'row-c']);
   });
 
+  it('ignores a sort by a property that no longer exists', () => {
+    const rows: Row[] = [];
+    const rowMetas: Record<RowId, YDoc> = {};
+
+    [1, 2].forEach((value, index) => {
+      const rowId = `row-${index}`;
+
+      rows.push({ id: rowId, height: 0 });
+      rowMetas[rowId] = createRowDoc(rowId, databaseId, { [numberFieldId]: createCell(FieldType.Number, String(value)) });
+    });
+
+    const deleted = { fieldId: 'deleted-field', condition: SortCondition.Ascending };
+    const number = { fieldId: numberFieldId, condition: SortCondition.Descending };
+
+    expect(sortBy(rows, createSorts([deleted]), fields, rowMetas).map((row) => row.id)).toEqual(['row-0', 'row-1']);
+    expect(sortBy(rows, createSorts([deleted, number]), fields, rowMetas).map((row) => row.id)).toEqual(['row-1', 'row-0']);
+  });
+
   it('handles nulls in multi-sort', () => {
     const rows: Row[] = ['row-a', 'row-b', 'row-c'].map((id) => ({ id, height: 0 }));
     const rowMetas: Record<RowId, YDoc> = {
