@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import * as Y from 'yjs';
 
 import { DatabaseContextState } from '@/application/database-yjs/context';
+import { CommittedRowActivationError } from '@/application/database-yjs/creation/create-row';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
@@ -257,6 +258,17 @@ describe('CalendarEventDraft persistence boundary', () => {
     draft.context.notifyOnceSaved?.('alice', alice);
     await expect(draft.commit(persist, true)).rejects.toThrow('could not be updated');
     expect(alice.mock.calls).toEqual([['']]);
+  });
+
+  it('sends messages when the server has the event but this page could not open it', async () => {
+    const draft = createDraft(fixture().source);
+    const alice = jest.fn();
+    const persist = jest.fn().mockRejectedValue(new CommittedRowActivationError(draft.id, new Error('Offline')));
+
+    draft.context.notifyOnceSaved?.('alice', alice);
+    await expect(draft.commit(persist, true)).rejects.toThrow('The row was created');
+    await expect(draft.commit(persist, true)).rejects.toThrow('The row was created');
+    expect(alice).toHaveBeenCalledTimes(1);
   });
 });
 

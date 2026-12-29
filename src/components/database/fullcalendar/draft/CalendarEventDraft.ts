@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
 import { DatabaseContextState } from '@/application/database-yjs/context';
+import { CommittedRowActivationError } from '@/application/database-yjs/creation/create-row';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { populateNewRowCells } from '@/application/database-yjs/dispatch/new-row-cells';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
@@ -273,6 +274,8 @@ export class CalendarEventDraft {
           this.commitOptions();
         }
 
+        // The server has the event, and only this page could not open it.
+        if (error instanceof CommittedRowActivationError) this.sendMessages();
         throw error;
       } finally {
         snapshotDoc.destroy();
