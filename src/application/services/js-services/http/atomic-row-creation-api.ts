@@ -54,7 +54,8 @@ export async function postRowCreation<T>(
         signal
       );
 
-      owner.assertCurrent();
+      // Not checked against the owner here: the server has done it, and the caller has to know that
+      // even if the page was left meanwhile.
       return result;
     } catch (error) {
       if (isUnsupportedRouteError(error)) throw new ClientValidationError('ATOMIC_CREATION_SERVER_UPGRADE');

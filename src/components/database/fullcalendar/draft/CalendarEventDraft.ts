@@ -291,7 +291,11 @@ export class CalendarEventDraft {
     return this.pending;
   }
 
-  /** A message that could not be sent waits for the next save, unless it is dropped before. */
+  /**
+   * A message that could not be sent goes out with the next save. There is one only if this page could
+   * not open the event that the server has saved. Otherwise a failure is just logged, as in the other
+   * views. If only the answer got lost, the message is sent twice.
+   */
   private sendMessages() {
     const title = this.cells.get(getPrimaryFieldId(this.database) ?? '')?.get(YjsDatabaseKey.data);
 

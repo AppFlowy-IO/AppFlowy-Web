@@ -69,6 +69,15 @@ it('retries a lost reply with byte-identical command and returns one acknowledge
   expect(JSON.parse(mockPost.mock.calls[1][1]).cells.title.data).toBe('frozen');
 });
 
+it('returns the result of the server after the page was left', async () => {
+  const left = { ...owner, assertCurrent: jest.fn(() => { throw new Error('left database'); }) } as AtomicCreationOwner;
+
+  mockPost.mockResolvedValue({ data: { code: 0, data: 'created' } });
+  await expect(
+    postRowCreation(left, 'database/db/row/default', {}, new AbortController().signal, Date.now() + 30_000)
+  ).resolves.toBe('created');
+});
+
 it('retries committed RetryLater but never retries a deterministic refusal', async () => {
   mockPost.mockResolvedValueOnce({ data: { code: -5 } }).mockResolvedValueOnce({ data: { code: 0, data: 'created' } });
   const pending = postRowCreation(

@@ -587,7 +587,12 @@ it.each(['identity', 'restore', 'owner', 'destroy'])('rejects %s changes before 
     return receipt;
   });
   try {
-    await expect(createCloudRow(f.intent)).rejects.toThrow();
+    // In all cases but the first, the server has confirmed the row.
+    await expect(createCloudRow(f.intent)).rejects.toMatchObject(
+      kind === 'identity'
+        ? { message: 'Created Row receipt does not match its command' }
+        : { rowId: f.intent.rowId, user_error: { reason: 'ATOMIC_ROW_CREATED_RELOAD' } }
+    );
     expect(openCachedRow).not.toHaveBeenCalled();
     expect(f.registerRow).not.toHaveBeenCalled();
   } finally {
