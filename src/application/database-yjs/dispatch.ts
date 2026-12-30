@@ -148,7 +148,11 @@ import {
   updateTimelineLayoutSetting,
 } from '@/application/database-yjs/timeline-layout';
 import { isVerificationField, useDatabaseVerification } from '@/application/page-verification/database';
-import { useVerificationGroupActions, verificationGroupOrder } from '@/application/page-verification/grouping';
+import {
+  notifyGroupingFailed,
+  useVerificationGroupActions,
+  verificationGroupOrder,
+} from '@/application/page-verification/grouping';
 import {
   assertFieldMutation,
   bindVerificationField,
@@ -376,13 +380,13 @@ export function useGroupByFieldDispatch({ preserveFilters = false }: { preserveF
       }
 
       if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) {
-        void updateVerificationSettings({ grouping: verificationSettings.grouping ?? {} }).catch(Log.error);
+        void updateVerificationSettings({ grouping: verificationSettings.grouping ?? {} }).catch(notifyGroupingFailed);
         return;
       }
 
       // The Board's automatic default (`preserveFilters`) is not a choice against grouping by Verification.
       if (verificationSettings.grouping && !preserveFilters) {
-        void updateVerificationSettings({ grouping: null }).catch(Log.error);
+        void updateVerificationSettings({ grouping: null }).catch(notifyGroupingFailed);
       }
 
       const currentFieldId = view.get(YjsDatabaseKey.groups)?.toArray()[0]?.get(YjsDatabaseKey.field_id);
@@ -504,7 +508,7 @@ export function useCreateBoardGroupingFieldDispatch() {
       }
 
       if (verificationSettings.grouping) {
-        void updateVerificationSettings({ grouping: null }).catch(Log.error);
+        void updateVerificationSettings({ grouping: null }).catch(notifyGroupingFailed);
       }
 
       let fieldId = nanoid(6);
@@ -593,7 +597,10 @@ export function useClearGroupByFieldDispatch() {
   const sharedRoot = useSharedRoot();
 
   return useCallback(() => {
-    if (verification.settings.grouping) void verification.updateSettings({ grouping: null }).catch(Log.error);
+    if (verification.settings.grouping) {
+      void verification.updateSettings({ grouping: null }).catch(notifyGroupingFailed);
+    }
+
     executeOperations(
       sharedRoot,
       [

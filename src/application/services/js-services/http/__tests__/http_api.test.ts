@@ -602,7 +602,7 @@ describe('http_api client (unit)', () => {
     );
   });
 
-  it('keeps the empty body of a 304 untouched while preserving exact uids on real payloads', async () => {
+  it('keeps a body that is not JSON untouched while preserving exact uids on real payloads', async () => {
     const module = await import('../http_api');
     const { parseResponseWithExactUid } = await import('../workspace-api');
 
@@ -621,11 +621,35 @@ describe('http_api client (unit)', () => {
     expect(transform('')).toBe('');
     expect(transform('   ')).toBe('   ');
     expect(transform(undefined)).toBeUndefined();
+    // Nor on the text of a 401 or of a proxy: the interceptors must see the status.
+    expect(transform('Unauthorized')).toBe('Unauthorized');
+    expect(transform('<html><h1>502 Bad Gateway</h1></html>')).toBe('<html><h1>502 Bad Gateway</h1></html>');
     expect(transform).toBe(parseResponseWithExactUid);
     // Oversized uids survive as strings instead of losing precision.
     expect(transform('{"members":[{"uid":3456789012345678901,"email":"a@b.c"}]}')).toEqual({
       members: [{ uid: '3456789012345678901', email: 'a@b.c' }],
     });
+  });
+
+  it('keeps the exact uid of the person who verified a page', async () => {
+    const { initAPIService } = await import('../http_api');
+    const api = await import('../page-verification-api');
+    const { parseResponseWithExactUid } = await import('../workspace-api');
+    const expected = expect.objectContaining({ transformResponse: [parseResponseWithExactUid] });
+
+    initAPIService(baseConfig);
+    for (const method of ['get', 'post', 'put', 'delete'] as const) {
+      mockAxiosInstance[method].mockResolvedValueOnce({ data: { code: 0, data: {} } });
+    }
+
+    await api.getPageVerification('workspace', 'page');
+    await api.batchPageVerification('workspace', ['page']);
+    await api.verifyPage('workspace', 'page', { kind: 'indefinitely' });
+    await api.removePageVerification('workspace', 'page');
+    expect(mockAxiosInstance.get).toHaveBeenLastCalledWith(expect.any(String), expected);
+    expect(mockAxiosInstance.post).toHaveBeenLastCalledWith(expect.any(String), expect.anything(), expected);
+    expect(mockAxiosInstance.put).toHaveBeenLastCalledWith(expect.any(String), expect.anything(), expected);
+    expect(mockAxiosInstance.delete).toHaveBeenLastCalledWith(expect.any(String), expected);
   });
 
   it('re-exports the atomic structured space update client', async () => {

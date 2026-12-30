@@ -23,6 +23,7 @@ import { GridCalculateRowCell, GridCalculateRowCellWithValues } from '../GridCal
 import type { ReactNode } from 'react';
 
 const mockUpdateSettings = jest.fn();
+const mockNotifyError = jest.fn();
 let mockSettings: VerificationViewSettings;
 
 jest.mock('@/application/page-verification/database', () => ({
@@ -30,13 +31,16 @@ jest.mock('@/application/page-verification/database', () => ({
 }));
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/components/_shared/notify', () => ({ notify: { error: (text: string) => mockNotifyError(text) } }));
 jest.mock('@/components/database/components/grid/grid-calculation-cell/CalcationMenu', () => ({
   __esModule: true,
   default: ({
+    calculation,
     open,
     onChangeType,
     onClear,
   }: {
+    calculation?: unknown;
     open?: boolean;
     onChangeType: (type: CalculationType) => void;
     onClear: () => void;
@@ -44,7 +48,7 @@ jest.mock('@/components/database/components/grid/grid-calculation-cell/Calcation
     open ? (
       <>
         <button onClick={() => onChangeType(CalculationType.Count)}>Count</button>
-        <button onClick={onClear}>Clear</button>
+        {calculation ? <button onClick={onClear}>Clear</button> : null}
       </>
     ) : null,
 }));
@@ -214,6 +218,32 @@ describe('GridCalculateRowCellWithValues', () => {
     expect(shownCalculation()).toBeNull();
     expect(f.calculations.length).toBe(1);
     expect(f.calculation.get(YjsDatabaseKey.type)).toBe(CalculationType.Sum);
+  });
+
+  it('shows and can remove the Cloud selection while the statuses load', () => {
+    const f = fixture();
+
+    f.field.set(YjsDatabaseKey.type, FieldType.Verification);
+    mockSettings = { calculation: 'count' };
+    render(<GridCalculateRowCellWithValues fieldId={fieldId} cells={null} ready={false} />, { wrapper: f.Wrapper });
+
+    expect(shownCalculation()).toBe(`${CalculationType.Count}:`);
+    fireEvent.click(screen.getByTestId(`grid-calculate-cell-${fieldId}`));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(mockUpdateSettings).toHaveBeenCalledWith({ calculation: null });
+  });
+
+  it('tells in a translated sentence that the Cloud selection could not be saved', async () => {
+    const f = fixture();
+
+    f.field.set(YjsDatabaseKey.type, FieldType.Verification);
+    mockUpdateSettings.mockRejectedValue(new Error('Verification settings are read-only'));
+    render(<GridCalculateRowCellWithValues fieldId={fieldId} cells={completeCells} ready />, { wrapper: f.Wrapper });
+    fireEvent.click(screen.getByTestId(`grid-calculate-cell-${fieldId}`));
+    fireEvent.click(screen.getByRole('button', { name: 'Count' }));
+
+    await waitFor(() => expect(mockNotifyError).toHaveBeenCalledWith('grid.verification.updateFailed'));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('restores the original Number calculation after a Verification roundtrip', () => {

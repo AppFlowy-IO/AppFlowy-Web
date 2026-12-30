@@ -41,6 +41,8 @@ const databaseKeys = [
     'loadFailed',
     'saveFailed',
   ].map((name) => `calendar.${name}`),
+  'grid.field.dateFieldName',
+  'grid.field.timeFieldName',
   'grid.filter.selectProperty',
   'grid.filter.chooseCondition',
   'grid.rollup.filterModeTitle',

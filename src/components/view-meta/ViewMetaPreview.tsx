@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useCallback, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getBreadcrumbVerificationTarget } from '@/application/page-verification/breadcrumb';
+import { getBreadcrumbVerificationTarget, isVerificationReadOnly } from '@/application/page-verification/breadcrumb';
 import {
   CoverType,
   ViewComponentProps,
@@ -13,10 +13,12 @@ import {
 } from '@/application/types';
 import { isDashboardOwnedView } from '@/application/view-utils';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
+import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useBreadcrumb } from '@/components/app/app.hooks';
 import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
+import { VerificationHeader } from '@/components/page-verification/VerificationHeader';
 import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import TitleEditable from '@/components/view-meta/TitleEditable';
 import { useHeaderHover } from '@/components/view-meta/useHeaderHover';
@@ -80,6 +82,12 @@ export function ViewMetaPreview({
   const { t } = useTranslation();
 
   const { ref, isHover } = useHeaderHover();
+  const inPhoneLayout = useMobileContext();
+  const verification = {
+    targetId: viewId,
+    workspaceId,
+    readOnly: isVerificationReadOnly(crumbs, viewId, readOnly),
+  };
 
   const handleUpdateIcon = React.useCallback(
     async (icon: { ty: ViewIconType; value: string }) => {
@@ -164,7 +172,7 @@ export function ViewMetaPreview({
           }}
           className={'relative flex w-full justify-center max-sm:h-[32px]'}
         >
-          {(!readOnly || showVerification) && (
+          {(!readOnly || (showVerification && !inPhoneLayout)) && (
             <Suspense>
               <AddIconCover
                 visible={isHover}
@@ -182,12 +190,10 @@ export function ViewMetaPreview({
                 onUploadFile={onUploadFile}
                 readOnly={readOnly}
               >
-                {showVerification && (
+                {showVerification && !inPhoneLayout && (
                   <PageVerificationControl
-                    targetId={viewId}
-                    workspaceId={workspaceId}
+                    {...verification}
                     showAction={isHover}
-                    readOnly={readOnly}
                     displayMode={hasBreadcrumbStatus ? 'action' : 'all'}
                   />
                 )}
@@ -199,7 +205,7 @@ export function ViewMetaPreview({
           style={{
             marginBottom: layout === ViewLayout.Document ? '24px' : '16px',
           }}
-          className={`relative flex w-full items-center justify-center overflow-visible`}
+          className={`relative flex w-full flex-col items-center overflow-visible`}
         >
           <h1
             style={{
@@ -297,6 +303,13 @@ export function ViewMetaPreview({
               </>
             )}
           </h1>
+          {showVerification && inPhoneLayout && (
+            <VerificationHeader
+              {...verification}
+              style={{ width: maxWidth || '100%' }}
+              className='px-24 pt-2 max-sm:px-6'
+            />
+          )}
         </div>
       </div>
     </div>

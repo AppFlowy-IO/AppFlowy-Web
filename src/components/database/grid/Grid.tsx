@@ -7,6 +7,7 @@ import GridVirtualizer from '@/components/database/components/grid/grid-table/Gr
 import { useGridGrouping } from '@/components/database/grid/GridGroupingContext';
 import { GridProvider } from '@/components/database/grid/GridProvider';
 import type { GridOptions } from '@/components/database/grid/useGridContext';
+import { VerificationGroupsUnavailable } from '@/components/page-verification/VerificationGroupsUnavailable';
 
 export function Grid({ options }: { options?: GridOptions }) {
   const { onRendered } = useDatabaseContext();
@@ -37,7 +38,9 @@ export function Grid({ options }: { options?: GridOptions }) {
         data-hydrating={hydrating ? 'true' : undefined}
         className={`database-grid relative grid-table-${viewId} flex min-h-0 w-full flex-1 flex-col`}
       >
-        {searchFoundNothing ? (
+        {grouping.unavailable ? (
+          <VerificationGroupsUnavailable />
+        ) : searchFoundNothing ? (
           <DatabaseSearchEmptyState />
         ) : (
           // Memoized: a progress-only tick re-renders this component, not the rows.

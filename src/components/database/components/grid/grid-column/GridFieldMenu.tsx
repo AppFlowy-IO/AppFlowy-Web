@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { RefObject, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, useDatabaseView, useFieldSelector, useFieldWrap } from '@/application/database-yjs';
@@ -12,7 +12,9 @@ import {
   useTogglePropertyWrapDispatch,
 } from '@/application/database-yjs/dispatch';
 import { hasAdvancedFilterRoot } from '@/application/database-yjs/filter';
-import { YjsDatabaseKey } from '@/application/types';
+import { useDatabaseVerification } from '@/application/page-verification/database';
+import { getVerificationPropertyId } from '@/application/page-verification/native';
+import { YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as LeftIcon } from '@/assets/icons/arrow_left.svg';
 import { ReactComponent as RightIcon } from '@/assets/icons/arrow_right.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/controller.svg';
@@ -50,6 +52,31 @@ type FieldOperation = {
   disabled?: boolean;
   variant?: 'destructive';
 };
+
+/** Mounted with the open menu only: the headers of a wide table must not all listen to its verification. */
+function GridFieldActions({
+  field,
+  operations,
+  firstItemRef,
+}: {
+  field?: YDatabaseField;
+  operations: FieldOperation[];
+  firstItemRef: RefObject<HTMLDivElement>;
+}) {
+  const { property } = useDatabaseVerification();
+  const isVerification = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Verification;
+  // A column that is not connected to the property of Cloud shows no verification that could be cleared.
+  const hasNothingToClear = isVerification && (!property || getVerificationPropertyId(field) !== property.id);
+
+  return (
+    <PropertyMenuActions
+      operations={hasNothingToClear ? operations.filter(({ testId }) => testId !== 'clear') : operations}
+      testIdPrefix='grid-field'
+      preservePointerFocus
+      firstItemRef={firstItemRef}
+    />
+  );
+}
 
 /** A header cell's field menu, with its property editor and confirmations; the cell renders it beside its content. */
 function GridFieldMenu({
@@ -177,15 +204,20 @@ function GridFieldMenu({
         },
       },
       ...filter,
-      {
-        testId: 'duplicate',
-        label: t('grid.field.duplicate'),
-        icon: <DuplicateIcon />,
-        disabled: isPrimary || type === FieldType.Verification,
-        onSelect: () => {
-          onDuplicateProperty(fieldId);
-        },
-      },
+      // A database holds one Verification property.
+      ...(type === FieldType.Verification
+        ? []
+        : [
+            {
+              testId: 'duplicate',
+              label: t('grid.field.duplicate'),
+              icon: <DuplicateIcon />,
+              disabled: isPrimary,
+              onSelect: () => {
+                onDuplicateProperty(fieldId);
+              },
+            },
+          ]),
       // A formula column has no stored cells, so there is nothing to clear.
       ...(type === FieldType.Formula
         ? []
@@ -257,12 +289,7 @@ function GridFieldMenu({
               }}
             />
           )}
-          <PropertyMenuActions
-            operations={operations}
-            testIdPrefix='grid-field'
-            preservePointerFocus
-            firstItemRef={secondItemRef}
-          />
+          <GridFieldActions field={field} operations={operations} firstItemRef={secondItemRef} />
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem

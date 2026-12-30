@@ -16,6 +16,7 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as HideIcon } from '@/assets/icons/hide.svg';
 import { ReactComponent as ShowIcon } from '@/assets/icons/show.svg';
+import { notify } from '@/components/_shared/notify';
 import DataTimePropertyMenuContent from '@/components/database/components/property/date/DataTimePropertyMenuContent';
 import DeletePropertyConfirm from '@/components/database/components/property/DeletePropertyConfirm';
 import FormulaPropertyMenuContent from '@/components/database/components/property/formula/FormulaPropertyMenuContent';
@@ -37,6 +38,7 @@ import TranslatePropertyMenuContext from '@/components/database/components/prope
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
 import { useVerificationPropertyConversion } from '@/components/page-verification/useVerificationPropertyConversion';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 const FormulaEditorDialog = lazy(() =>
@@ -115,9 +117,10 @@ function PropertyMenu({
         });
       } catch (error) {
         Log.warn('[PropertyMenu] Failed to create relation field', { fieldId, error });
+        notify.error(getErrorMessage(error, t('grid.verification.conversionError')));
       }
     },
-    [fieldId, switchType, updatePropertyName, updateRelationTypeOption, type, verificationConversion]
+    [fieldId, switchType, updatePropertyName, updateRelationTypeOption, type, verificationConversion, t]
   );
   const operations = useMemo<PropertyMenuOperation[]>(
     () => [
@@ -134,15 +137,20 @@ function PropertyMenu({
           onHideProperty(fieldId);
         },
       },
-      {
-        testId: 'duplicate',
-        label: t('grid.field.duplicate'),
-        icon: <DuplicateIcon />,
-        disabled: isPrimary || type === FieldType.Verification,
-        onSelect: () => {
-          onDuplicateProperty(fieldId);
-        },
-      },
+      // A database holds one Verification property.
+      ...(type === FieldType.Verification
+        ? []
+        : [
+            {
+              testId: 'duplicate',
+              label: t('grid.field.duplicate'),
+              icon: <DuplicateIcon />,
+              disabled: isPrimary,
+              onSelect: () => {
+                onDuplicateProperty(fieldId);
+              },
+            },
+          ]),
       {
         testId: 'delete',
         label: t('grid.field.delete'),

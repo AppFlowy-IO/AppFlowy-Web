@@ -10,7 +10,7 @@ import th from '@/@types/translations/th-TH.json';
 import tr from '@/@types/translations/tr-TR.json';
 import uk from '@/@types/translations/uk-UA.json';
 import vi from '@/@types/translations/vi-VN.json';
-import { PricingCatalog, Subscription, SubscriptionInterval, SubscriptionPlan } from '@/application/types';
+import { FeatureValue, PricingCatalog, Subscription, SubscriptionInterval, SubscriptionPlan } from '@/application/types';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { resetPricingCatalogCache } from '@/components/app/hooks/usePricingCatalog';
@@ -304,6 +304,43 @@ describe('UpgradePlan', () => {
       SubscriptionPlan.Pro,
       SubscriptionInterval.Month
     );
+  });
+
+  it('scrolls to the plan that is offered, which a phone does not show otherwise', async () => {
+    const scrolled: (string | undefined)[] = [];
+
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.testid);
+    };
+
+    renderModal(async () => catalog);
+    await screen.findByTestId('pricing-upgrade-pro');
+    expect(scrolled).toEqual(['pricing-plan-pro']);
+  });
+
+  it('shows the page verification row in the language of the app', async () => {
+    expect(en.subscribe.feature.page_verification).toBe('Verify any page');
+    mockTranslations['subscribe.feature.page_verification'] = 'Vérifier toutes les pages';
+    renderModal(async () => catalog);
+
+    expect(within(await screen.findByTestId('plan-comparison')).getByText('Vérifier toutes les pages')).toBeTruthy();
+  });
+
+  it.each([
+    { key: 'page_verification', label: 'Page verification' },
+    { key: 'verify_pages', label: 'Verify any page' },
+  ])('does not add a second page verification row when Billing sends $key', async (row) => {
+    const values: Record<string, FeatureValue> = {
+      free: { kind: 'excluded', display: 'no' },
+      pro: { kind: 'included', display: 'yes' },
+    };
+
+    renderModal(async () => ({ ...catalog, comparison: [{ ...row, tooltip: null, values }] }));
+
+    const table = await screen.findByTestId('plan-comparison');
+
+    expect(within(table).getByText(row.label)).toBeTruthy();
+    expect(within(table).getAllByTestId('feature-included')).toHaveLength(1);
   });
 
   it('starts one monthly checkout immediately and disables repeat clicks while it loads', async () => {

@@ -5,6 +5,7 @@ import { FieldType, isAIFieldType, useFieldSelector } from '@/application/databa
 import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
 import { useDatabaseVerification } from '@/application/page-verification/database';
 import { YjsDatabaseKey } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { FieldTypeIcon } from '@/components/database/components/field';
 import FieldLabel from '@/components/database/components/field/FieldLabel';
@@ -17,6 +18,7 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 const properties = [
@@ -25,6 +27,7 @@ const properties = [
   FieldType.SingleSelect,
   FieldType.MultiSelect,
   FieldType.DateTime,
+  FieldType.Verification,
   FieldType.Media,
   FieldType.URL,
   FieldType.Checkbox,
@@ -33,7 +36,6 @@ const properties = [
   FieldType.CreatedTime,
   FieldType.CreatedBy,
   FieldType.LastEditedBy,
-  FieldType.Verification,
   FieldType.Relation,
   FieldType.Rollup,
   FieldType.Formula,
@@ -85,6 +87,7 @@ export function PropertySelectTrigger({
       return true;
     } catch (error) {
       Log.warn('[PropertySelectTrigger] Failed to switch field type', { fieldId, property, error });
+      notify.error(getErrorMessage(error, t('grid.verification.conversionError')));
       return false;
     }
   };
@@ -94,7 +97,7 @@ export function PropertySelectTrigger({
   } = useMemo(() => {
     return {
       [FieldType.Verification]: t('tooltip.verificationField', {
-        defaultValue: 'Show the Cloud verification status and expiration date',
+        defaultValue: 'Show the verification status and expiration date',
       }),
       [FieldType.RichText]: t('tooltip.textField'),
       [FieldType.Number]: t('tooltip.numberField'),
@@ -138,7 +141,7 @@ export function PropertySelectTrigger({
             <TooltipTrigger asChild>
               <div tabIndex={0}>{trigger}</div>
             </TooltipTrigger>
-            <TooltipContent side='bottom'>{t('grid.field.typeCannotBeChanged')}</TooltipContent>
+            <TooltipContent side='bottom'>{t('grid.field.switchPrimaryFieldTooltip')}</TooltipContent>
           </Tooltip>
         ) : (
           trigger
@@ -198,6 +201,11 @@ export function PropertySelectTrigger({
                       >
                         <FieldTypeIcon type={property} />
                         <FieldLabel type={property} />
+                        {alreadyAdded && (
+                          <span className='ml-auto text-xs text-text-tertiary'>
+                            {t('grid.verification.alreadyAdded')}
+                          </span>
+                        )}
                       </DropdownMenuItem>
                     )}
                   </TooltipTrigger>

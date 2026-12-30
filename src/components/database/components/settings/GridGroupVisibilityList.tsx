@@ -2,10 +2,13 @@ import { type KeyboardEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { GridGroup } from '@/application/database-yjs';
+import { FieldType } from '@/application/database-yjs/database.type';
+import type { VerificationStatus } from '@/application/page-verification/types';
 import { ReactComponent as HideIcon } from '@/assets/icons/hide.svg';
 import { ReactComponent as ShowIcon } from '@/assets/icons/show.svg';
 import { Tag } from '@/components/_shared/tag';
 import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/database/components/cell/cell.const';
+import { VerificationStatusLabel } from '@/components/page-verification/VerificationStatusIcon';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 
 /**
@@ -21,12 +24,15 @@ export type DatabaseSettingGroupVisibilityGroup = Pick<GridGroup, 'id' | 'label'
 export const GRID_GROUP_VISIBILITY_LIMIT = 40;
 
 function GridGroupVisibilityLabel({
+  fieldType,
   group,
   testIdPrefix,
 }: {
+  fieldType?: FieldType;
   group: DatabaseSettingGroupVisibilityGroup;
   testIdPrefix: string;
 }) {
+  if (fieldType === FieldType.Verification) return <VerificationStatusLabel status={group.id as VerificationStatus} />;
   if (!group.option) return <span className='truncate'>{group.label}</span>;
 
   const backgroundToken = SelectOptionColorMap[group.option.color];
@@ -45,10 +51,12 @@ function GridGroupVisibilityLabel({
 }
 
 export function GridGroupVisibilityList({
+  fieldType,
   groups,
   setVisibility,
   testIdPrefix = 'grid',
 }: {
+  fieldType?: FieldType;
   groups: DatabaseSettingGroupVisibilityGroup[];
   setVisibility: (groupId: string, visible: boolean) => void;
   testIdPrefix?: string;
@@ -129,7 +137,7 @@ export function GridGroupVisibilityList({
           }}
           role='menuitemcheckbox'
         >
-          <GridGroupVisibilityLabel group={group} testIdPrefix={testIdPrefix} />
+          <GridGroupVisibilityLabel fieldType={fieldType} group={group} testIdPrefix={testIdPrefix} />
           {/* Desktop _GroupVisibilityRow: show_s in icon-secondary while visible, hide_m in icon-tertiary while hidden. */}
           {group.visible ? (
             <ShowIcon

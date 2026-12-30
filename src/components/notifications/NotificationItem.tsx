@@ -10,11 +10,12 @@ import { ReactComponent as CheckCircleIcon } from '@/assets/icons/check_circle.s
 import { ReactComponent as MainReminderIcon } from '@/assets/icons/m_notification_reminder.svg';
 import { ReactComponent as BadgeBellIcon } from '@/assets/icons/notification_bell.svg';
 import { ReactComponent as BadgeAtIcon } from '@/assets/icons/notification_icon_at.svg';
-import { ReactComponent as BadgeReminderIcon } from '@/assets/icons/notification_reminder_badge.svg';
 import { ReactComponent as ReminderClockIcon } from '@/assets/icons/reminder_clock.svg';
+import { notify } from '@/components/_shared/notify';
 import { useCurrentWorkspaceIdOptional, useToView } from '@/components/app/app.hooks';
 import { useAuthenticatedUserIdOptional, useCurrentUser } from '@/components/main/app.hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { getErrorMessage } from '@/utils/errors';
 import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
 
 import { buildSecondary, formatTimestamp, humanizeType, pickText } from './helpers';
@@ -31,14 +32,15 @@ interface NotificationItemProps {
 // ---------------------------------------------------------------------------
 // Type icon — matches desktop NotificationTypeIcon (42x36 stacked)
 // Main: 32px — the full m_notification_reminder SVG (lavender circle + purple clock)
-// Badge: 20px circle at bottom-right with type-specific 12px icon
+// Badge: 20px circle at bottom-right with type-specific 12px icon.
+// A reminder has no badge, as on desktop: the main icon already is its clock.
 // ---------------------------------------------------------------------------
 function NotificationTypeIcon({ type }: { type: string }) {
   const BadgeIcon =
     type === 'mention' || type === 'comment_reply' || type === 'comment_on_page'
       ? BadgeAtIcon
       : type === 'reminder'
-        ? BadgeReminderIcon
+        ? null
         : BadgeBellIcon;
 
   return (
@@ -46,13 +48,16 @@ function NotificationTypeIcon({ type }: { type: string }) {
       {/* Main 32px — desktop m_notification_reminder.svg with baked-in lavender bg + purple clock */}
       <MainReminderIcon className={'h-8 w-8'} />
       {/* Badge 20px circle — bottom-right */}
-      <div
-        className={
-          'absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-fill-primary'
-        }
-      >
-        <BadgeIcon className={'h-3 w-3 text-icon-primary'} />
-      </div>
+      {BadgeIcon && (
+        <div
+          data-testid={'notification-type-badge'}
+          className={
+            'absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-fill-primary'
+          }
+        >
+          <BadgeIcon className={'h-3 w-3 text-icon-primary'} />
+        </div>
+      )}
     </div>
   );
 }
@@ -160,6 +165,52 @@ function ReminderContent({ notification }: { notification: Notification }) {
   );
 }
 
+/** `reminder` is undefined until its current text is loaded, and null once the verification was changed or removed. */
+function VerificationContent({
+  notification,
+  reminder,
+}: {
+  notification: Notification;
+  reminder?: VerificationReminder | null;
+}) {
+  const { t } = useTranslation();
+  const text = useRef<HTMLDivElement>(null);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+  const title = reminder === undefined ? pickText(notification.metadata, ['title']) : reminder?.title;
+  const detail =
+    reminder === null
+      ? t('settings.notifications.verification.changed')
+      : reminder?.body ?? t('settings.notifications.verification.checkStatus');
+
+  return (
+    <div className={'flex min-w-0 flex-1 flex-col'}>
+      <NotificationHeader
+        title={title || t('settings.notifications.titles.verification')}
+        createdAt={notification.createdAt}
+        isRead={notification.isRead}
+      />
+      <Tooltip
+        delayDuration={500}
+        disableHoverableContent
+        open={tooltipOpen}
+        onOpenChange={(open) =>
+          // Only a text that is cut needs it.
+          setTooltipOpen(open && !!text.current && text.current.scrollHeight > text.current.clientHeight)
+        }
+      >
+        <TooltipTrigger asChild>
+          <div ref={text} className={'mt-0.5 line-clamp-2 break-words text-sm leading-5 text-text-primary'}>
+            {detail}
+          </div>
+        </TooltipTrigger>
+        <TooltipContent side={'bottom'} sideOffset={4} className={'max-w-xs break-words'}>
+          {detail}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
 function GenericContent({ notification }: { notification: Notification }) {
   const actor = pickText(notification.metadata, ['actor_name', 'requester_name', 'inviter_name']);
   const pageName = pickText(notification.metadata, ['page_name']);
@@ -231,6 +282,8 @@ function NotificationItem({ notification, tab, onMarkRead, onArchive, onClose }:
     scope.inFlight = true;
 
     try {
+      let tellRefusal: (() => void) | undefined;
+
       if (verification) {
         const current = await getVerificationReminder(notification.workspaceId, notification.id);
 
@@ -246,21 +299,31 @@ function NotificationItem({ notification, tab, onMarkRead, onArchive, onClose }:
           } else {
             await toView(current.view_id);
           }
+        } else if (current) {
+          tellRefusal = () => notify.error(t('chat.mentions.refused.unavailable'));
+        } else {
+          // Nothing failed: the reminder is out of date.
+          tellRefusal = () => notify.warning(t('settings.notifications.verification.changed'));
         }
       } else if (notification.viewId) {
         await toView(notification.viewId, anchorId);
       }
 
       if (!scope.active) return;
+      // First, because this item can leave the list as soon as it is read.
+      if (!tellRefusal) onClose();
       if (!notification.isRead) {
         await onMarkRead([notification.id]);
       }
 
-      if (scope.active) onClose();
+      // Last, because the toast about the reading would cover it.
+      tellRefusal?.();
+    } catch (error) {
+      if (scope.active) notify.error(getErrorMessage(error, t('userError.PAGE_OPEN_PROBLEM')));
     } finally {
       scope.inFlight = false;
     }
-  }, [notification.viewId, notification.isRead, notification.id, notification.workspaceId, verification, navigate, toView, anchorId, onMarkRead, onClose]);
+  }, [notification.viewId, notification.isRead, notification.id, notification.workspaceId, verification, navigate, toView, anchorId, onMarkRead, onClose, t]);
 
   const handleMarkRead = useCallback(
     async (e: React.MouseEvent) => {
@@ -298,10 +361,7 @@ function NotificationItem({ notification, tab, onMarkRead, onArchive, onClose }:
 
   // Type-specific content
   const content = verification ? (
-    <div className='flex min-w-0 flex-1 flex-col'>
-      <NotificationHeader title={reminder?.title ?? pickText(notification.metadata, ['title'])} createdAt={notification.createdAt} isRead={notification.isRead} />
-      <p className='mt-1 text-sm text-text-secondary'>{reminder === null ? 'This verification has since changed or been removed.' : reminder?.body ?? pickText(notification.metadata, ['body'])}</p>
-    </div>
+    <VerificationContent notification={notification} reminder={reminder} />
   ) : notification.type === 'mention' ||
     notification.type === 'comment_reply' ||
     notification.type === 'comment_on_page' ? (

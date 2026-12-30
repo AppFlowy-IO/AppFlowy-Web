@@ -5,6 +5,7 @@ import { useProjectedFieldName } from '@/application/database-yjs/field-projecti
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ArrowDown } from '@/assets/icons/alt_arrow_down.svg';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
+import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
@@ -76,7 +77,9 @@ export function FilterChip({ filter, variant = 'default', parityId }: FilterChip
               )}
             >
               <FieldCustomIcon fieldId={filter.fieldId} className={'h-3.5 w-3.5 shrink-0'} />
-              <span className={'max-w-[200px] truncate whitespace-nowrap'}>{buttonText}</span>
+              <span className={'min-w-0 max-w-[200px]'}>
+                <TemplateLabel>{buttonText}</TemplateLabel>
+              </span>
               <ArrowDown className={'h-3 w-3 shrink-0'} data-testid='filter-chip-chevron' />
             </button>
           ) : (
@@ -86,7 +89,7 @@ export function FilterChip({ filter, variant = 'default', parityId }: FilterChip
               active={hasContent}
               renderIcon={(className) => <FieldCustomIcon fieldId={filter.fieldId} className={className} />}
             >
-              {buttonText}
+              <TemplateLabel>{buttonText}</TemplateLabel>
             </FilterChipButton>
           )}
         </PopoverTrigger>

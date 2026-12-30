@@ -15,6 +15,7 @@ export const clientValidationMessages = {
   ATOMIC_ROW_CREATED_RELOAD: 'The row was created. Reload this database to open it.',
   ROW_TEMPLATE_CONTENT_UNAVAILABLE:
     'The selected row template content is unavailable. Choose Empty row to create without a template.',
+  VERIFICATION_CHANGED: 'The verification changed. Please reopen it.',
 } as const;
 
 const translationKeys: Partial<Record<keyof typeof clientValidationMessages, string>> = {
@@ -27,6 +28,7 @@ const translationKeys: Partial<Record<keyof typeof clientValidationMessages, str
   ATOMIC_CREATION_COMMITTED: 'atomicCreation.committed',
   ATOMIC_ROW_CREATED_RELOAD: 'atomicCreation.rowCreatedReload',
   ROW_TEMPLATE_CONTENT_UNAVAILABLE: 'grid.rowTemplate.contentUnavailable',
+  VERIFICATION_CHANGED: 'grid.verification.changed',
 };
 
 /**

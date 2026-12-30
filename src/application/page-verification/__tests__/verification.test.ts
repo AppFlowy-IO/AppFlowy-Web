@@ -1,9 +1,12 @@
+import { ERROR_CODE } from '@/application/constants';
+
 import { VerificationStore } from '../store';
 import { PageVerification, verificationStatus, verificationTooltip } from '../types';
 import {
   batchPageVerification,
   getPageVerification,
 } from '@/application/services/js-services/http/page-verification-api';
+import { inEnglish } from '@/components/ai-chat/mentions/__tests__/english';
 
 jest.mock('@/application/services/js-services/http/page-verification-api', () => ({
   batchPageVerification: jest.fn(),
@@ -25,6 +28,7 @@ const state: PageVerification = {
   can_edit: true,
   eligible: true,
 };
+const day = (date: Date) => date.toISOString().slice(0, 10).replaceAll('-', '/');
 const flush = async () => {
   await Promise.resolve();
   await Promise.resolve();
@@ -42,11 +46,19 @@ describe('canonical verification', () => {
     expect(verificationStatus(record, Date.parse(record.expires_at) - 1)).toBe('verified');
     expect(verificationStatus(record, Date.parse(record.expires_at))).toBe('expired');
     expect(verificationStatus({ ...record, expires_at: null }, Date.parse('2030-01-01'))).toBe('verified');
-    expect(verificationTooltip(record, 'en-US', Date.parse('2026-10-13'))).toBe(
-      'Verified by Sarah Chen from Oct 10, 2026 to Jan 8, 2027'
+    expect(verificationTooltip(record, inEnglish, day, Date.parse('2026-10-13'))).toBe(
+      'Verified by Sarah Chen from 2026/10/10 to 2027/01/08'
     );
-    expect(verificationTooltip(record, 'en-US', Date.parse(record.expires_at))).toMatch(
+    expect(verificationTooltip(record, inEnglish, day, Date.parse(record.expires_at))).toMatch(
       /^Expired — Verified by Sarah Chen/
+    );
+  });
+
+  it('shows the name of a verifier as it is written', () => {
+    const named = { ...record, verified_by: { uid: 1, name: "Zoë O'Brien & Co" } };
+
+    expect(verificationTooltip(named, inEnglish, day, Date.parse('2026-10-13'))).toBe(
+      "Verified by Zoë O'Brien & Co from 2026/10/10 to 2027/01/08"
     );
   });
 
@@ -79,7 +91,7 @@ describe('canonical verification', () => {
     const stops = ['row', 'document', 'other'].map((id) => store.subscribe(id, jest.fn()));
     jest.runAllTicks();
     await flush();
-    store.invalidateDatabase('database', true);
+    store.invalidateDatabase('database', { deleted: true });
     expect(store.snapshot('row').data?.property).toBeNull();
     expect(store.snapshot('document').data?.verification).toBeNull();
     expect(store.snapshot('other').data?.verification).toEqual(record);
@@ -326,4 +338,136 @@ it.each(['invalidate', 'reopen'])('fetches a fresh snapshot after %s during an i
     expect(batch).toHaveBeenCalledTimes(2);
     expect(store.snapshot('row').data?.verification?.id).toBe('renewed');
   } finally { stop(); jest.useRealTimers(); }
+});
+
+describe('statuses stay on screen', () => {
+  const renewed = { ...state, verification: { ...record, id: 'renewed' } };
+  const answer = (item?: PageVerification) =>
+    item ? { items: [item], targets: { row: 'row' } } : { items: [], targets: {} };
+  let store: VerificationStore;
+  let stop: () => void;
+
+  beforeEach(async () => {
+    jest.useFakeTimers({ now: new Date('2026-10-17T00:00:00Z') });
+    batch.mockReset();
+    batch.mockResolvedValueOnce(answer(state));
+    store = new VerificationStore('workspace');
+    stop = store.subscribe('row', jest.fn());
+    jest.runAllTicks();
+    await flush();
+  });
+  afterEach(() => {
+    stop();
+    jest.useRealTimers();
+  });
+  const wait = async (seconds: number) => {
+    jest.advanceTimersByTime(seconds * 1000);
+    await flush();
+  };
+
+  it('keeps the last status after a failed request and soon asks again', async () => {
+    batch.mockRejectedValueOnce({ code: -1, message: 'Network Error' });
+    batch.mockResolvedValue(answer(renewed));
+    await wait(31);
+    expect(batch).toHaveBeenCalledTimes(2);
+    expect(store.snapshot('row').data?.verification?.id).toBe(record.id);
+    await wait(6);
+    expect(batch).toHaveBeenCalledTimes(3);
+    expect(store.snapshot('row')).toMatchObject({ data: { verification: { id: 'renewed' } }, loading: false });
+    expect(store.snapshot('row').error).toBeUndefined();
+  });
+
+  it('asks at the normal pace while the connection stays down', async () => {
+    batch.mockRejectedValue({ code: -1, message: 'Network Error' });
+    await wait(31);
+    for (let minute = 0; minute < 10; minute++) for (let i = 0; i < 60; i++) await wait(1);
+    // Three quick attempts, then one about every 30 seconds.
+    expect(batch.mock.calls.length).toBeGreaterThan(18);
+    expect(batch.mock.calls.length).toBeLessThan(26);
+    expect(store.snapshot('row').data).toBeDefined();
+  });
+
+  it.each([ERROR_CODE.NOT_HAS_PERMISSION, ERROR_CODE.RECORD_NOT_FOUND, ERROR_CODE.WORKSPACE_NOT_FOUND])(
+    'removes the status when the server refuses access (%s)',
+    async (code) => {
+      batch.mockRejectedValue({ code, message: 'No access' });
+      await wait(31);
+      expect(store.snapshot('row').data).toBeUndefined();
+    }
+  );
+
+  it('removes the status when the answer leaves the page out', async () => {
+    batch.mockResolvedValue(answer());
+    await wait(31);
+    expect(store.snapshot('row')).toEqual({ loading: false });
+  });
+
+  it('soon asks again for a row that has not reached the server yet', async () => {
+    batch.mockResolvedValueOnce(answer());
+    batch.mockResolvedValue(answer(state));
+    await wait(31);
+    expect(store.snapshot('row').data).toBeUndefined();
+    await wait(6);
+    expect(store.snapshot('row').data?.verification?.id).toBe(record.id);
+  });
+
+  it('shows the running answer after a change of somebody else, then asks once more', async () => {
+    let finish!: (value: ReturnType<typeof answer>) => void;
+
+    batch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    batch.mockResolvedValue(answer(renewed));
+    store.invalidate();
+    jest.runAllTicks();
+    store.invalidate();
+    expect(store.snapshot('row').data?.verification?.id).toBe(record.id);
+    finish(answer({ ...state, verification: { ...record, id: 'between' } }));
+    await flush();
+    expect(batch).toHaveBeenCalledTimes(3);
+    expect(store.snapshot('row').data?.verification?.id).toBe('renewed');
+    await wait(5);
+    expect(batch).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not go back to an older answer for one page after a change of somebody else', async () => {
+    let finish!: (value: PageVerification) => void;
+
+    (getPageVerification as jest.Mock).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const reading = store.refresh('row');
+
+    batch.mockResolvedValue(answer({ ...state, verification: null, status: 'unverified' }));
+    store.invalidate();
+    jest.runAllTicks();
+    await flush();
+    expect(store.snapshot('row').data?.status).toBe('unverified');
+    finish(state);
+    await reading;
+    expect(store.snapshot('row').data?.status).toBe('unverified');
+  });
+
+  it.each([
+    ['the first answer about the property', true, 2],
+    ['a change of the property', false, 3],
+  ])('knows whether %s makes the running request useless', async (_name, isFirst, requests) => {
+    let finish!: (value: { items: PageVerification[]; targets: Record<string, string> }) => void;
+    const other = { items: [{ ...state, target_id: 'other' }], targets: { other: 'other' } };
+
+    batch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    batch.mockResolvedValue(other);
+    const stopOther = store.subscribe('other', jest.fn());
+
+    jest.runAllTicks();
+    store.invalidateDatabase('database', { currentId: 'property', isFirst });
+    finish(other);
+    await flush();
+    expect(batch).toHaveBeenCalledTimes(requests);
+    expect(store.snapshot('other').data?.status).toBe('verified');
+    stopOther();
+  });
+
+  it('keeps what already belongs to the property of the database', () => {
+    store.invalidateDatabase('database', { currentId: 'property' });
+    expect(store.snapshot('row').data?.verification?.id).toBe(record.id);
+    store.invalidateDatabase('database', { currentId: 'another' });
+    expect(store.snapshot('row').data).toBeUndefined();
+  });
 });

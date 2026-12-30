@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ReactNode } from 'react';
 
 import { Filter } from '@/application/database-yjs/database.type';
 import { UpdateFilterParams } from '@/application/database-yjs/dispatch/filter-update';
@@ -9,18 +10,25 @@ import {
   VerificationFilterStatus as Status,
 } from '@/application/database-yjs/fields/verification';
 
-import { VerificationFilterMenu, VerificationFilterValue } from '../VerificationConditions';
+import { VerificationFilterMenu } from '../VerificationConditions';
 
 const mockUpdate = jest.fn();
 let mockReadOnly = false;
 
 jest.mock('@/application/database-yjs', () => ({ useConditionsReadOnly: () => mockReadOnly }));
+jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateFilter: () => jest.fn() }));
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => undefined }));
 jest.mock('@/components/database/components/filters/filter-menu/FilterEditorContext', () => ({
   useFilterValueUpdater: () => mockUpdate,
 }));
 jest.mock('@/components/database/components/filters/filter-menu/FieldMenuTitle', () => ({
   __esModule: true,
-  default: ({ filterId }: { filterId: string }) => <span data-testid='native-filter-header'>{filterId}</span>,
+  default: ({ filterId, renderConditionSelect }: { filterId: string; renderConditionSelect: ReactNode }) => (
+    <>
+      <span data-testid='native-filter-header'>{filterId}</span>
+      {renderConditionSelect}
+    </>
+  ),
 }));
 jest.mock('@/components/ui/calendar', () => ({
   Calendar: ({
@@ -37,9 +45,7 @@ jest.mock('@/components/ui/calendar', () => ({
     return <button onClick={() => onSelect(new Date(2026, 9, 16))}>October 16</button>;
   },
 }));
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key }),
-}));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
 function rule(id = 'rule-A', condition = Condition.Is): Filter {
   return {
@@ -61,6 +67,11 @@ function updated(filter: Filter) {
   expect(update.fieldId).toBe('native-verification');
   expect(update.filterId).toBe(filter.id);
   return parseVerificationFilter(update.condition ?? filter.condition, update.transformContent!(filter.content ?? ''));
+}
+
+function chooseCondition(condition: Condition) {
+  fireEvent.keyDown(screen.getByTestId('filter-condition-trigger'), { key: 'Enter' });
+  fireEvent.click(screen.getByTestId(`filter-condition-${condition}`));
 }
 
 beforeEach(() => {
@@ -89,13 +100,13 @@ it('uses IsNot as a native condition and clears bounds for IsEmpty', () => {
     expiresBeforeMicros: 42n,
   });
   render(<VerificationFilterMenu filter={filter} />);
-  fireEvent.click(screen.getByTestId(`filter-condition-${Condition.IsNot}`));
+  chooseCondition(Condition.IsNot);
   expect(updated(filter)).toMatchObject({
     condition: Condition.IsNot,
     status: Status.Verified,
     expiresBeforeMicros: 42n,
   });
-  fireEvent.click(screen.getByTestId(`filter-condition-${Condition.IsEmpty}`));
+  chooseCondition(Condition.IsEmpty);
   expect(updated(filter)).toMatchObject({
     condition: Condition.IsEmpty,
     expiresAfterMicros: null,
@@ -103,13 +114,13 @@ it('uses IsNot as a native condition and clears bounds for IsEmpty', () => {
   });
 });
 
-it.each(['before', 'after'])('includes every microsecond of the selected local day on or %s', (boundary) => {
+it.each(['Before', 'After'])('includes every microsecond of the selected local day (expiresOnOr%s)', (boundary) => {
   const filter = rule();
 
   render(<VerificationFilterMenu filter={filter} />);
-  fireEvent.click(screen.getByRole('button', { name: `Expires on or ${boundary} Any date` }));
+  fireEvent.click(screen.getByRole('button', { name: `grid.verification.expiresOnOr${boundary} grid.verification.anyDate` }));
   fireEvent.click(screen.getByText('October 16'));
-  const upper = boundary === 'before';
+  const upper = boundary === 'Before';
   const date = upper ? new Date(2026, 9, 16, 23, 59, 59, 999) : new Date(2026, 9, 16);
 
   expect(updated(filter)[upper ? 'expiresBeforeMicros' : 'expiresAfterMicros']).toBe(
@@ -117,20 +128,35 @@ it.each(['before', 'after'])('includes every microsecond of the selected local d
   );
 });
 
-it('suppresses value for empty but retains expiration editing for nonempty', () => {
-  const { rerender } = render(<VerificationFilterValue filter={rule('A', Condition.IsEmpty)} />);
+it('says what the icon button beside a date does', async () => {
+  const filter = rule();
 
-  expect(screen.queryByTestId('advanced-filter-verification-input')).toBeNull();
+  filter.content = serializeVerificationFilter({
+    ...parseVerificationFilter(filter.condition, filter.content),
+    expiresBeforeMicros: BigInt(new Date(2026, 9, 16).getTime()) * 1000n,
+  });
+  render(<VerificationFilterMenu filter={filter} />);
+  fireEvent.pointerMove(screen.getByRole('button', { name: 'button.clear grid.verification.expiresOnOrBefore' }), {
+    pointerType: 'mouse',
+  });
+  await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('grid.field.clearDate'));
+});
+
+it('has nothing to choose for empty but retains expiration editing for nonempty', () => {
+  const { rerender } = render(<VerificationFilterMenu filter={rule('A', Condition.IsEmpty)} />);
+  const expiresBefore = 'grid.verification.expiresOnOrBefore grid.verification.anyDate';
+
+  expect(screen.queryByRole('button', { name: expiresBefore })).toBeNull();
   rerender(<VerificationFilterMenu filter={rule('A', Condition.IsNotEmpty)} />);
   expect(screen.queryByTestId(`verification-filter-${Status.Verified}`)).toBeNull();
-  expect(screen.getByRole('button', { name: 'Expires on or before Any date' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: expiresBefore })).toBeTruthy();
 });
 
 it('does not dispatch mutations in a read-only view', () => {
   mockReadOnly = true;
   render(<VerificationFilterMenu filter={rule()} />);
   fireEvent.click(screen.getByTestId(`verification-filter-${Status.Expired}`));
-  fireEvent.click(screen.getByTestId(`filter-condition-${Condition.IsEmpty}`));
+  expect(screen.getByTestId<HTMLButtonElement>('filter-condition-trigger').disabled).toBe(true);
   expect(mockUpdate).not.toHaveBeenCalled();
 });
 
@@ -146,9 +172,9 @@ it.each([9223372036854775807n, -9223372036854775808n])(
     render(<VerificationFilterMenu filter={filter} />);
     fireEvent.click(screen.getByTestId(`verification-filter-${Status.Expired}`));
     expect(updated(filter)).toMatchObject({ status: Status.Expired, expiresBeforeMicros: micros });
-    fireEvent.click(screen.getByRole('button', { name: 'Expires on or before Unsupported date' }));
+    fireEvent.click(screen.getByRole('button', { name: 'grid.verification.expiresOnOrBefore grid.verification.unsupportedDate' }));
     expect(screen.getByText('October 16')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Expires on or before' }));
+    fireEvent.click(screen.getByRole('button', { name: 'button.clear grid.verification.expiresOnOrBefore' }));
     expect(updated(filter).expiresBeforeMicros).toBeNull();
   }
 );

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { v4 as uuid } from 'uuid';
 import * as Y from 'yjs';
 
+import { ERROR_CODE } from '@/application/constants';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { captureDatabaseArchive, databaseDocument } from '@/application/database-yjs/creation/row-template-graph-data';
@@ -28,6 +29,7 @@ import {
   getVerificationPropertyId,
   getVerificationSourceType,
 } from '../native';
+import { verificationStore } from '../store';
 import type { VerificationPropertyState } from '../types';
 
 let mockUserId = 'user';
@@ -110,7 +112,7 @@ describe('authenticated native Verification lifecycle', () => {
     rerender();
     await act(async () => {
       resolveCreate(f.property);
-      await expect(pending).rejects.toThrow('permissions or workspace changed');
+      await expect(pending).rejects.toThrow('not editable');
     });
     expect(f.database.get(YjsDatabaseKey.fields).size).toBe(0);
   });
@@ -130,7 +132,7 @@ describe('authenticated native Verification lifecycle', () => {
     rerender();
     f.setReadOnly(false);
     rerender();
-    await expect(capturedRemove(column)).rejects.toThrow('permissions or workspace changed');
+    await expect(capturedRemove(column)).rejects.toThrow('Please reopen it');
     expect(api.deleteVerificationProperty).not.toHaveBeenCalled();
     expect(f.database.get(YjsDatabaseKey.fields).has(id)).toBe(true);
   });
@@ -150,7 +152,7 @@ describe('authenticated native Verification lifecycle', () => {
       mockUserId = 'other-user';
       rerender();
     });
-    await expect(capturedClear(column)).rejects.toThrow('permissions or workspace changed');
+    await expect(capturedClear(column)).rejects.toThrow('Please reopen it');
     expect(api.clearVerificationProperty).not.toHaveBeenCalled();
   });
 
@@ -174,6 +176,91 @@ describe('authenticated native Verification lifecycle', () => {
     expect(reopened.result.current.state).toBeUndefined();
     await act(async () => { completeFresh({ ...f.state, can_edit: false }); });
     expect(reopened.result.current.state?.can_edit).toBe(false);
+  });
+
+  it('leaves the statuses on screen that arrived before the property', async () => {
+    const f = fixture();
+    const property = f.property as VerificationPropertyState['property'];
+    const statuses: (string | undefined)[] = [];
+    const claims = verificationStore('workspace', mockUserId);
+
+    f.state.property = property;
+    (api.batchPageVerification as jest.Mock).mockResolvedValue({
+      items: [{ target_id: 'row', database_id: f.databaseId, property, verification: null, status: 'unverified' }],
+      targets: { row: 'row' },
+    });
+    const stop = claims.subscribe('row', () => statuses.push(claims.snapshot('row').data?.status));
+
+    await waitFor(() => expect(statuses).toEqual(['unverified']));
+    const { result, unmount } = renderHook(useDatabaseVerification, { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current.state?.property).toEqual(property));
+    expect(statuses).toEqual(['unverified']);
+    stop();
+    unmount();
+  });
+
+  describe('after a failed request', () => {
+    const opened = async () => {
+      const f = fixture();
+
+      f.state.property = f.property as VerificationPropertyState['property'];
+      f.state.views = { view: { grouping: { hidden: [] } } } as unknown as VerificationPropertyState['views'];
+      const id = createNativeVerificationField(f.database, f.property.id);
+      const { result } = renderHook(useDatabaseVerification, { wrapper: f.wrapper });
+
+      await waitFor(() => expect(result.current.fieldId).toBe(id));
+      return { ...f, id, result };
+    };
+
+    it('keeps the property and its groups, and soon asks again', async () => {
+      const { id, result } = await opened();
+      const refresh = api.getVerificationProperty as jest.Mock;
+
+      jest.useFakeTimers();
+      try {
+        refresh.mockRejectedValueOnce({ code: -1, message: 'Network Error' });
+        await act(async () => { await result.current.store!.refresh().catch(() => undefined); });
+        expect(result.current.fieldId).toBe(id);
+        expect(result.current.settings.grouping).toEqual({ hidden: [] });
+        const calls = refresh.mock.calls.length;
+
+        await act(async () => { jest.advanceTimersByTime(5_000); });
+        expect(refresh).toHaveBeenCalledTimes(calls + 1);
+      } finally { jest.useRealTimers(); }
+    });
+
+    it('asks less often each time, and then only at the normal pace', async () => {
+      const { result } = await opened();
+      const refresh = api.getVerificationProperty as jest.Mock;
+
+      // The regular check was started before and does not run on this clock.
+      jest.useFakeTimers();
+      try {
+        refresh.mockRejectedValue({ code: -1, message: 'Not found' });
+        await act(async () => { await result.current.store!.refresh().catch(() => undefined); });
+        const calls = refresh.mock.calls.length;
+        const after = async (ms: number) => {
+          await act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+          return refresh.mock.calls.length - calls;
+        };
+
+        expect(await after(5_000)).toBe(1);
+        expect(await after(9_999)).toBe(1);
+        expect(await after(1)).toBe(2);
+        expect(await after(20_000)).toBe(3);
+        expect(await after(60_000)).toBe(3);
+      } finally { jest.useRealTimers(); }
+    });
+
+    it('drops the property when the server refuses access', async () => {
+      const { result } = await opened();
+
+      (api.getVerificationProperty as jest.Mock).mockRejectedValue({ code: ERROR_CODE.NOT_HAS_PERMISSION, message: 'No access' });
+      await act(async () => { await result.current.store!.refresh().catch(() => undefined); });
+      expect(result.current.fieldId).toBeUndefined();
+      expect(result.current.state).toBeUndefined();
+    });
   });
 
   it('repairs an unbound native field without replacing its ID or source options', async () => {
@@ -210,11 +297,22 @@ describe('authenticated native Verification lifecycle', () => {
     expect(getVerificationPropertyId(f.database.get(YjsDatabaseKey.fields).get(id))).toBe(replacement.id);
   });
 
-  it('leaves the records alone when the deleted column was not connected to them', async () => {
+  it.each([
+    { title: 'lost the connection to them', bound: 'old-generation', isCopy: false },
+    // Cloud gives a copied database no property, and its column no longer names one.
+    { title: 'belongs to a copied database', bound: '', isCopy: true },
+  ])('leaves the records alone when the deleted column $title', async ({ bound, isCopy }) => {
     const f = fixture();
-    const id = createNativeVerificationField(f.database, 'old-generation');
+    const id = createNativeVerificationField(f.database, bound || 'original');
 
-    f.state.property = f.property as VerificationPropertyState['property'];
+    if (isCopy) {
+      f.database.get(YjsDatabaseKey.fields).get(id)
+        .get(YjsDatabaseKey.type_option)
+        .get(String(FieldType.Verification))
+        .set(YjsDatabaseKey.property_id, '');
+    }
+
+    f.state.property = isCopy ? null : (f.property as VerificationPropertyState['property']);
     const { result } = renderHook(useDatabaseVerification, { wrapper: f.wrapper });
 
     await waitFor(() => expect(result.current.state?.can_edit).toBe(true));
@@ -352,7 +450,7 @@ describe('two columns of one Cloud property', () => {
 
     // While the user reads the question, somebody else deletes the other column.
     act(() => { f.fields.delete(f.second); });
-    await expect(remove(column)).rejects.toThrow('Verification property changed');
+    await expect(remove(column)).rejects.toThrow('Please reopen it');
     expect(api.deleteVerificationProperty).not.toHaveBeenCalled();
     expect([...f.fields.keys()]).toEqual([f.first]);
   });
@@ -403,10 +501,10 @@ describe('deleting the column after its records', () => {
     const table = renderHook(useDatabaseVerification, { wrapper: f.wrapper });
 
     f.hook.unmount();
-    expect(() => assertEditable()).toThrow('reopen the property editor');
+    expect(() => assertEditable()).toThrow('not editable');
     expect(() => assertEditable(true)).not.toThrow();
     table.unmount();
-    expect(() => assertEditable(true)).toThrow('reopen the property editor');
+    expect(() => assertEditable(true)).toThrow('not editable');
   });
 
   it('ignores what Cloud answered before it deleted the property', async () => {
@@ -441,6 +539,28 @@ describe('deleting the column after its records', () => {
 
     act(() => { void f.hook.result.current.create(); });
     expect(api.createVerificationProperty).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['saved', 'refused'])('stays without the property when a setting on its way is %s later', async (outcome) => {
+    const f = await open();
+    const { store, readColumn, remove } = f.hook.result.current;
+    let answer!: () => void;
+    let saving!: Promise<void>;
+
+    (api.getVerificationProperty as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+    (api.setVerificationViewSettings as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          answer = () => (outcome === 'saved' ? resolve() : reject(new Error('Property not found')));
+        })
+    );
+    await act(async () => { saving = store!.updateSettings('view', { grouping: { hidden: [] } }, f.property.id); });
+    await act(async () => { await remove(readColumn(f.id)!); });
+    await act(async () => {
+      answer();
+      await saving.catch(() => undefined);
+    });
+    expect(f.hook.result.current.state).toMatchObject({ property: null, views: {} });
   });
 
   it('keeps the column when Cloud refuses', async () => {

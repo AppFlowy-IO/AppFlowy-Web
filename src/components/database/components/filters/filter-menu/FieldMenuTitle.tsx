@@ -87,6 +87,7 @@ function FieldMenuTitle({
             <Button
               size={'icon-sm'}
               variant={'ghost'}
+              aria-label={t('button.more')}
               data-testid='filter-more-options-button'
               onClick={(e) => e.stopPropagation()}
             >

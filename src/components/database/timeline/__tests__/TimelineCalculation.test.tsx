@@ -26,7 +26,7 @@ jest.mock('@/components/database/components/grid/grid-calculation-cell/Calcation
   default: () => null,
 }));
 jest.mock('@/components/database/components/grid/grid-calculation-cell', () => ({
-  CalculationCell: ({ cell }: { cell?: { value: string } }) => <span data-testid='calculation'>{cell?.value ?? 'loading'}</span>,
+  CalculationCell: ({ cell }: { cell?: { value: string } }) => <span data-testid='calculation'>{cell?.value || 'loading'}</span>,
 }));
 
 const fieldId = 'value';

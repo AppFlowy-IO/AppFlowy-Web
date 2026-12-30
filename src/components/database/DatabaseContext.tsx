@@ -9,6 +9,7 @@ import {
 } from '@/application/database-yjs/history';
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { VerificationDatabaseValues } from '@/components/page-verification/VerificationDatabaseValues';
+import { VerificationSetupHost } from '@/components/page-verification/VerificationPropertyControl';
 import { isDevelopmentOrTestEnvironment } from '@/utils/runtime-config';
 
 import { exposeDatabaseTestContext, type DatabaseTestWindow } from './database-test-context';
@@ -50,7 +51,7 @@ export const DatabaseContextProvider = ({ children, value }: DatabaseContextProv
   return (
     <DatabaseContext.Provider value={value}>
       <VerificationDatabaseValues />
-      {children}
+      <VerificationSetupHost>{children}</VerificationSetupHost>
     </DatabaseContext.Provider>
   );
 };

@@ -60,8 +60,8 @@ Feature: Verifications are not lost by accident
     And the teammate and I add the Verification property at the same moment
     And I verify the row "Flights" "Indefinitely"
     And I ask to change the type of the second Verification column to "Number"
-    Then I read "Only this property will change. All pages keep their verification. The original field values are preserved."
-    When I confirm "Change property"
+    Then I read "Only this property will change. All pages keep their verification, and the original values of this property remain."
+    When I confirm "Change type"
     Then the teammate sees 1 Verification column
     And the Verification column shows the teammate:
       | row     | verification |
@@ -109,7 +109,7 @@ Feature: Verifications are not lost by accident
     Then I see 1 Verification column
     # The answer to this question must not delete what it promised to keep.
     When I confirm "Delete"
-    Then I read "Verification property changed; reopen the property editor"
+    Then I read "The verification changed. Please reopen it."
     And I see 1 Verification column
     And the rows "Flights" of "Policies" are still verified
 
@@ -136,14 +136,14 @@ Feature: Verifications are not lost by accident
     Given the rows "Flights, Hotels" of "Policies" are verified in a Verification property
     When I open "Policies"
     And I ask to change the type of the Verification column to "Number"
-    Then I read "Changing this property type removes the database’s verification records. The original field values are preserved."
+    Then I read "Changing the type of this property removes the verification of every page in this database, including who verified it and until when."
     When I cancel
     Then the Verification column shows me:
       | row     | verification |
       | Flights | Indefinitely |
       | Hotels  | Indefinitely |
     When I ask to change the type of the Verification column to "Number"
-    And I confirm "Change property"
+    And I confirm "Change type"
     Then I see no Verification column
     And the changed column has the type "Number"
     And "Policies" has no verified rows
@@ -154,7 +154,7 @@ Feature: Verifications are not lost by accident
     And "Policies" lists a row that no server has
     When I open "Policies"
     And I ask to change the type of the Verification column to "Select"
-    And I confirm "Change property"
+    And I confirm "Change type"
     Then I am told that the property could not be changed
     When I close the message
     Then the Verification column shows me:

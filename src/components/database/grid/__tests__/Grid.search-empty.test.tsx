@@ -50,6 +50,14 @@ describe('Grid with a row search (WP09 §1.2)', () => {
     expect(screen.queryByTestId('database-search-empty-state')).toBeNull();
   });
 
+  it('says that the statuses of its groups cannot be read, in place of empty groups', () => {
+    mockGrouping = { isGrouped: true, rowOrders: [{ id: 'row', height: 36 }], unavailable: true };
+    render(<Grid />);
+
+    expect(screen.getByRole('status').textContent).toBe('grid.verification.unavailable');
+    expect(screen.queryByTestId('grid-virtualizer')).toBeNull();
+  });
+
   it('keeps an empty grid without a search as it is', () => {
     mockGrouping = { rowOrders: [] };
     render(<Grid />);

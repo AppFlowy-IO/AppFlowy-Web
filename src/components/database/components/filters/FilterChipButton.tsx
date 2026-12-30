@@ -25,7 +25,7 @@ export const FilterChipButton = forwardRef<HTMLButtonElement, Props>(
       {renderIcon(cn('h-4 w-4 shrink-0', active ? 'text-other-colors-text-event' : 'text-icon-primary'))}
       <span
         className={cn(
-          'ml-1 max-w-[200px] truncate whitespace-nowrap text-sm font-medium',
+          'ml-1 min-w-0 max-w-[200px] truncate whitespace-nowrap text-sm font-medium',
           active ? 'text-other-colors-text-event' : 'text-text-primary'
         )}
       >

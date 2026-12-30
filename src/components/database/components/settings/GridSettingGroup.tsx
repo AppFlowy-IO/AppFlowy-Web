@@ -349,6 +349,7 @@ export function DatabaseSettingGroup({
 
               <DropdownMenuLabel>{t('board.groups', 'Groups')}</DropdownMenuLabel>
               <GridGroupVisibilityList
+                fieldType={grouping.fieldType}
                 groups={grouping.groups}
                 key={grouping.fieldId}
                 setVisibility={setVisibility}

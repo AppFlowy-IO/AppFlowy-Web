@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 
 import { getVerificationReminder } from '@/application/services/js-services/http/page-verification-api';
+import { notify } from '@/components/_shared/notify';
 
 import NotificationItem from '../NotificationItem';
 import { NotificationTabType } from '../types';
@@ -12,6 +14,7 @@ let mockUserId: string | undefined;
 
 jest.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }));
 jest.mock('@/application/services/js-services/http/page-verification-api', () => ({ getVerificationReminder: jest.fn() }));
+jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn(), warning: jest.fn() } }));
 jest.mock('@/components/app/app.hooks', () => ({
   useToView: () => mockToView,
   useCurrentWorkspaceIdOptional: () => mockWorkspaceId,
@@ -227,10 +230,42 @@ it('does not close a new workspace panel when an earlier mark-read finishes', as
   await screen.findByText('Preview');
   fireEvent.click(screen.getByRole('button'));
   await waitFor(() => expect(markRead).toHaveBeenCalledTimes(1));
+  close.mockClear();
   mockWorkspaceId = 'new-workspace';
   rerender(item());
   await act(async () => { markingRead.resolve(); });
   expect(close).not.toHaveBeenCalled();
+});
+
+it('closes the panel although a read notification leaves the unread ones', async () => {
+  const markingRead = deferred<void>();
+  const close = jest.fn();
+
+  function UnreadTab() {
+    const [isRead, setIsRead] = useState(false);
+
+    if (isRead) return null;
+    return (
+      <NotificationItem
+        notification={{ ...reminderNotification, viewId: 'page', type: 'mention', metadata: {} }}
+        tab={NotificationTabType.Unread}
+        onMarkRead={() => {
+          setIsRead(true);
+          return markingRead.promise;
+        }}
+        onArchive={async () => undefined}
+        onClose={close}
+      />
+    );
+  }
+
+  render(<UnreadTab />);
+  await act(async () => { fireEvent.click(screen.getAllByRole('button')[0]); });
+  await act(async () => { markingRead.resolve(); });
+
+  expect(mockToView).toHaveBeenCalledWith('page', undefined);
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(close).toHaveBeenCalledTimes(1);
 });
 
 it('keeps a newer account action in flight when an old response finishes', async () => {
@@ -262,4 +297,101 @@ it('keeps a newer account action in flight when an old response finishes', async
   expect(mockNavigate).toHaveBeenCalledTimes(1);
   expect(markRead).toHaveBeenCalledTimes(1);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['mention', true],
+  // The main icon already is the clock of a reminder, as on Desktop.
+  ['reminder', false],
+])('the icon of a %s has a small badge: %s', (type, hasBadge) => {
+  render(
+    <NotificationItem
+      notification={{ ...reminderNotification, type, metadata: {} }}
+      tab={NotificationTabType.Inbox}
+      onMarkRead={async () => undefined}
+      onArchive={async () => undefined}
+      onClose={() => undefined}
+    />
+  );
+
+  expect(Boolean(screen.queryByTestId('notification-type-badge'))).toBe(hasBadge);
+});
+
+describe('the text of a verification reminder', () => {
+  const show = () =>
+    render(
+      <NotificationItem
+        notification={{
+          ...reminderNotification,
+          metadata: { verification_kind: 'expiring', title: 'Page verification expiring soon', body: 'Stored text' },
+        }}
+        tab={NotificationTabType.Archived}
+        onMarkRead={async () => undefined}
+        onArchive={async () => undefined}
+        onClose={() => undefined}
+      />
+    );
+
+  it('is the current one', async () => {
+    jest.mocked(getVerificationReminder).mockResolvedValue({ ...reminder, title: 'Page verification expired' });
+    show();
+
+    expect(await screen.findByText('Preview')).toBeTruthy();
+    expect(screen.getByText('Page verification expired')).toBeTruthy();
+  });
+
+  it('no longer says that it expires soon once the verification was changed or removed', async () => {
+    jest.mocked(getVerificationReminder).mockResolvedValue(null);
+    show();
+
+    expect(await screen.findByText('settings.notifications.verification.changed')).toBeTruthy();
+    expect(screen.getByText('settings.notifications.titles.verification')).toBeTruthy();
+  });
+
+  it('asks to open the reminder while the current one is not known', async () => {
+    jest.mocked(getVerificationReminder).mockRejectedValue({ code: 1000, message: 'The service is not available.' });
+    show();
+    await act(async () => undefined);
+
+    expect(screen.getByText('settings.notifications.verification.checkStatus')).toBeTruthy();
+    expect(screen.getByText('Page verification expiring soon')).toBeTruthy();
+  });
+});
+
+describe('a click on a verification reminder that opens nothing', () => {
+  const click = async () => {
+    const markRead = jest.fn(async () => undefined);
+    const close = jest.fn();
+
+    render(
+      <NotificationItem notification={reminderNotification} tab={NotificationTabType.Archived}
+        onMarkRead={markRead} onArchive={async () => undefined} onClose={close} />
+    );
+    await act(async () => { fireEvent.click(screen.getByRole('button')); });
+    expect(mockToView).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    // The reminder stays in sight.
+    expect(close).not.toHaveBeenCalled();
+    return markRead;
+  };
+
+  it.each([
+    ['the page cannot be opened', 'error', { ...reminder, view_id: null, row_id: null }, 'chat.mentions.refused.unavailable'],
+    // Nothing failed here.
+    ['the verification was changed or removed', 'warning', null, 'settings.notifications.verification.changed'],
+  ] as const)('says that %s', async (_name, kind, current, text) => {
+    jest.mocked(getVerificationReminder).mockResolvedValue(current);
+    const markRead = await click();
+
+    expect(notify[kind]).toHaveBeenCalledWith(text);
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why it failed and leaves the reminder unread', async () => {
+    jest.mocked(getVerificationReminder).mockRejectedValue({ code: 1012, message: 'You do not have permission to perform this action.' });
+    const markRead = await click();
+
+    expect(notify.error).toHaveBeenCalledWith("You don't have permission to do this.");
+    expect(markRead).not.toHaveBeenCalled();
+  });
 });

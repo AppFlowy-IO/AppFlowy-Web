@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { DEFAULT_FIELD_WRAP } from '@/application/database-yjs/const';
 import { FieldType, FieldVisibility } from '@/application/database-yjs/database.type';
 import { createDatabaseHistoryOrigin } from '@/application/database-yjs/history';
+import { ClientValidationError } from '@/application/errors/client-validation-error';
 import { YDatabase, YDatabaseField, YDatabaseFieldTypeOption, YMapFieldTypeOption, YjsDatabaseKey } from '@/application/types';
 
 export function isVerificationField(field: YDatabaseField | null | undefined): boolean {
@@ -63,7 +64,10 @@ export type VerificationColumn = {
   keepsRecords: boolean;
 };
 
-/** Undefined for a property of another type. */
+/**
+ * Undefined for a property of another type. `currentPropertyId` is empty when Cloud has no property, and
+ * undefined as long as nobody knows.
+ */
 export function readVerificationColumn(
   database: YDatabase | undefined,
   fieldId: string,
@@ -75,7 +79,10 @@ export function readVerificationColumn(
   const propertyId = getVerificationPropertyId(field);
   const isShared = findBoundVerificationFields(database, propertyId).length > 1;
 
-  return { fieldId, propertyId, keepsRecords: isShared || (!!currentPropertyId && propertyId !== currentPropertyId) };
+  // A column without a property, such as that of a copied database, has no records to lose.
+  const isDisconnected = !propertyId || (currentPropertyId !== undefined && propertyId !== currentPropertyId);
+
+  return { fieldId, propertyId, keepsRecords: isShared || isDisconnected };
 }
 
 export type VerificationFieldGuard = {
@@ -107,7 +114,7 @@ export function assertFieldMutation(field: YDatabaseField | undefined, guard: Ve
     guard.expectedFieldType !== FieldType.Verification ||
     guard.expectedVerificationPropertyId === undefined ||
     guard.expectedVerificationPropertyId !== getVerificationPropertyId(field)
-  )) throw new Error('Verification property changed; reopen the property editor');
+  )) throw new ClientValidationError('VERIFICATION_CHANGED');
 }
 
 /** Bind only metadata. Existing cell payloads and all other type options remain untouched. */

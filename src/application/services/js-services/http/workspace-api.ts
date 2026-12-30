@@ -42,12 +42,17 @@ const UID_FIELD_REGEX = /"uid"\s*:\s*(\d{16,})/g;
 
 // Runs as an axios `transformResponse`, so it also sees the empty body of a
 // `304 Not Modified` before the ETag replay interceptor can hand back the
-// cached payload. Leave such bodies untouched instead of throwing
-// "Unexpected end of JSON input" and masking the 304.
+// cached payload, and the text of a 401 or of a proxy's error page. Leave
+// whatever is not JSON untouched, as axios does: throwing would hide the
+// status from the interceptors that renew the token and replay the cache.
 export function parseResponseWithExactUid(data: unknown) {
-  if (typeof data !== 'string' || data.trim() === '') return data;
+  if (typeof data !== 'string') return data;
 
-  return JSON.parse(data.replace(UID_FIELD_REGEX, '"uid":"$1"')) as unknown;
+  try {
+    return JSON.parse(data.replace(UID_FIELD_REGEX, '"uid":"$1"')) as unknown;
+  } catch {
+    return data;
+  }
 }
 
 function stringifyAddSpaceMemberPayload(payload: AddSpaceMemberPayload) {
