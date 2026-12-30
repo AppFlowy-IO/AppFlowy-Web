@@ -1,10 +1,10 @@
-import { format, isValid, parse, setHours, setMinutes, setSeconds } from 'date-fns';
-import { type ChangeEvent, type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { format, isSameDay, isValid, parse } from 'date-fns';
+import { type ChangeEvent, type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { baseInputStyles, inputVariants } from '@/components/ui/search-input';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
-import { Log } from '@/utils/log';
 
 export type DateTimeInputChange = (date: Date, source: 'date' | 'time') => void;
 
@@ -14,11 +14,14 @@ function DateTimeInput({
   dateFormat,
   timeFormat,
   onDateChange,
+  onValidityChange,
   saveTimeRef,
   autoFocus,
 }: {
   date?: Date;
   onDateChange?: DateTimeInputChange;
+  /** Whether the date is what the fields say. A text that cannot be read stays red and changes nothing. */
+  onValidityChange?: (isValid: boolean) => void;
   /** Receives a function that saves the time being typed. An input that is removed reports no blur. */
   saveTimeRef?: MutableRefObject<(() => void) | undefined>;
   includeTime?: boolean;
@@ -26,8 +29,14 @@ function DateTimeInput({
   timeFormat: string;
   autoFocus?: boolean;
 }) {
+  const { t } = useTranslation();
   const [focused, setFocused] = useState(autoFocus);
-  const [invalid, setInvalid] = useState<boolean>(false);
+  const [invalidDate, setInvalidDate] = useState(false);
+  const [invalidTime, setInvalidTime] = useState(false);
+  const invalid = invalidDate || (includeTime && invalidTime);
+
+  // Before the click that has taken the focus away: it may save the date.
+  useLayoutEffect(() => onValidityChange?.(!invalid), [invalid, onValidityChange]);
 
   const replacedDateFormat = useMemo(() => {
     return dateFormat.replace('DD', 'dd').replace('YYYY', 'yyyy');
@@ -75,6 +84,8 @@ function DateTimeInput({
 
   useEffect(() => {
     isTimeTyped.current = false;
+    setInvalidDate(false);
+    setInvalidTime(false);
     if (date) {
       setDateValue(format(date, replacedDateFormat));
       if (includeTime) {
@@ -86,31 +97,41 @@ function DateTimeInput({
     }
   }, [date, includeTime, replacedDateFormat, replacedTimeFormat]);
 
+  /** Years have four digits, so "3/1/20" is a date that somebody is still typing. */
+  const readDate = (text: string) => {
+    const parsed = parse(text.trim(), replacedDateFormat, new Date());
+
+    return isValid(parsed) && parsed.getFullYear() >= 1000 ? parsed : undefined;
+  };
+
+  const saveDate = (day: Date) => {
+    const newDate = new Date(date || Date.now());
+
+    // Set all three at once: setting the month first on a 31st rolls over to the next month.
+    newDate.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
+    onDateChange?.(newDate, 'date');
+  };
+
   const handleDateChange = (e: ChangeEvent<HTMLInputElement>) => {
     const inputValue = e.target.value;
 
     setDateValue(inputValue);
+    // A shorter text can go on: "2027/1/1" is also the beginning of "2027/1/15".
+    const day = inputValue.length === replacedDateFormat.length ? readDate(inputValue) : undefined;
 
-    if (inputValue.length !== replacedDateFormat.length) {
-      return;
-    }
+    if (!day) return;
+    setInvalidDate(false);
+    saveDate(day);
+  };
 
-    try {
-      let parsedDate = parse(inputValue, replacedDateFormat, new Date());
+  /** Leaving the field takes every date that can be read, such as "3/1/2027" for "03/01/2027". */
+  const leaveDate = (text: string) => {
+    const day = text.trim() ? readDate(text) : date;
 
-      if (!isValid(parsedDate)) {
-        parsedDate = new Date();
-      }
-
-      const newDate = new Date(date || Date.now());
-
-      // Set all three at once: setting the month first on a 31st rolls over to the next month.
-      newDate.setFullYear(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate());
-
-      onDateChange?.(newDate, 'date');
-    } catch (error) {
-      Log.debug(error);
-    }
+    setInvalidDate(!day && !!text.trim());
+    if (!day) return;
+    setDateValue(format(day, replacedDateFormat));
+    if (!date || !isSameDay(day, date)) saveDate(day);
   };
 
   const handleTimeChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -120,58 +141,28 @@ function DateTimeInput({
     setTimeValue(inputValue);
   };
 
-  const checkDate = useCallback(
-    (value: string) => {
-      if (!value) return;
-      const parseDate = parse(value, replacedDateFormat, new Date());
+  const saveTime = (text: string) => {
+    const time = parse(text.trim(), replacedTimeFormat, new Date());
 
-      setInvalid(!isValid(parseDate));
-    },
-    [replacedDateFormat]
-  );
+    if (!isValid(time)) return false;
+    const newDate = new Date(date || Date.now());
 
-  const handleTimeBlur = (inputValue: string) => {
-    const isAM = inputValue.toLowerCase().includes('am');
+    newDate.setHours(time.getHours(), time.getMinutes(), time.getSeconds());
+    onDateChange?.(newDate, 'time');
+    return true;
+  };
 
+  const leaveTime = (text: string) => {
     isTimeTyped.current = false;
-    try {
-      let parsedTime = parse(inputValue, replacedTimeFormat, new Date());
-
-      if (!isValid(parsedTime)) {
-        setInvalid(true);
-        parsedTime = new Date();
-      } else {
-        setInvalid(false);
-      }
-
-      const newDate = new Date(date || Date.now());
-
-      let hours = parsedTime.getHours();
-      const minutes = parsedTime.getMinutes();
-      const seconds = parsedTime.getSeconds();
-
-      const updatedDate = setSeconds(setMinutes(setHours(newDate, hours), minutes), seconds);
-
-      if (is12HourFormat) {
-        hours = parsedTime.getHours() % 12;
-        if (isAM) {
-          updatedDate.setHours(hours);
-        } else {
-          updatedDate.setHours(hours + 12);
-        }
-      }
-
-      onDateChange?.(updatedDate, 'time');
-    } catch (error) {
-      Log.debug(error);
-    }
+    if (text.trim()) setInvalidTime(!saveTime(text));
+    else if (date) setTimeValue(format(date, replacedTimeFormat));
   };
 
   if (saveTimeRef) {
     saveTimeRef.current = () => {
       if (!isTimeTyped.current || !includeTime || (date && timeValue === format(date, replacedTimeFormat))) return;
-      // Leaving the field turns any other text into the current time. Nobody would see that here.
-      if (isValid(parse(timeValue, replacedTimeFormat, new Date()))) handleTimeBlur(timeValue);
+      isTimeTyped.current = false;
+      saveTime(timeValue);
     };
   }
 
@@ -188,23 +179,22 @@ function DateTimeInput({
         data-testid="datetime-date-input"
         autoFocus={autoFocus}
         type={'text'}
+        aria-label={t('grid.field.dateFieldName')}
+        aria-invalid={invalidDate || undefined}
         className={cn('flex-1', baseInputStyles)}
-        onFocus={(e) => {
+        onFocus={() => {
           setFocused(true);
-          checkDate(e.target.value);
         }}
         placeholder={datePlaceholder}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
-            setFocused(false);
             e.stopPropagation();
             (e.target as HTMLInputElement).blur();
-            checkDate((e.target as HTMLInputElement).value);
           }
         }}
         onBlur={(e) => {
           setFocused(false);
-          checkDate(e.target.value);
+          leaveDate(e.target.value);
         }}
         value={dateValue}
         onChange={handleDateChange}
@@ -214,6 +204,8 @@ function DateTimeInput({
           <Separator className={'!h-4'} orientation={'vertical'} />
           <input
             data-testid="datetime-time-input"
+            aria-label={t('grid.field.timeFieldName')}
+            aria-invalid={invalidTime || undefined}
             className={cn(is12HourFormat ? 'w-[70px]' : 'w-[50px]', baseInputStyles)}
             type={'text'}
             placeholder={timePlaceholder}
@@ -222,14 +214,12 @@ function DateTimeInput({
             }}
             onBlur={(e) => {
               setFocused(false);
-              handleTimeBlur(e.target.value);
+              leaveTime(e.target.value);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.stopPropagation();
                 (e.target as HTMLInputElement).blur();
-                setFocused(false);
-                handleTimeBlur((e.target as HTMLInputElement).value);
               }
             }}
             value={timeValue}
