@@ -72,7 +72,13 @@ import {
   loadPageNames,
   setCachedPageName,
 } from './page-name-cache';
-import { richTextToSlateValue, slateValueToRichText, toggleEquation, withRichTextCell } from './rich-text-slate';
+import {
+  richTextToSlateValue,
+  selectionAfterCellChange,
+  slateValueToRichText,
+  toggleEquation,
+  withRichTextCell,
+} from './rich-text-slate';
 import RichTextCellContext from './RichTextCellContext';
 
 const isEnterHotkey = createHotkey(HOT_KEY_NAME.ENTER);
@@ -350,14 +356,15 @@ function RichTextCellEditorInner({
     // emits only a selection change, leaving Slate's rendered leaves stale.
     HistoryEditor.withoutSaving(editor, () => {
       Editor.withoutNormalizing(editor, () => {
-        const hadSelection = !!editor.selection;
+        const next = richTextToSlateValue(incoming);
+        const selection = selectionAfterCellChange(editor, next[0]);
 
         for (let index = editor.children.length - 1; index >= 0; index--) {
           Transforms.removeNodes(editor, { at: [index] });
         }
 
-        Transforms.insertNodes(editor, richTextToSlateValue(incoming), { at: [0] });
-        if (hadSelection) Transforms.select(editor, Editor.end(editor, []));
+        Transforms.insertNodes(editor, next, { at: [0] });
+        if (selection) Transforms.select(editor, selection);
       });
     });
     setEmpty(Editor.string(editor, []) === '');
