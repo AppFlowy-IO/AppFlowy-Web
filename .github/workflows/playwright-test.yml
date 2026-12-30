@@ -638,6 +638,9 @@ jobs:
 
       - name: Resolve latest Cloud release
         if: steps.cloud-selection.outputs.enabled != 'true'
+        env:
+          TEST_GROUP: ${{ matrix.test-group.name }}
+          REQUESTED_VERSION: ${{ inputs.cloud_version }}
         run: |
           digest=$(docker buildx imagetools inspect "appflowyinc/appflowy_cloud_premium:${CLOUD_IMAGE_TAG}" \
             --format '{{json .Manifest.Digest}}' | jq -er 'select(test("^sha256:[0-9a-f]{64}$"))')
@@ -649,7 +652,17 @@ jobs:
             echo "::error::appflowy_cloud_premium:${CLOUD_IMAGE_TAG} has no source revision label"
             exit 1
           fi
-          echo "Testing AppFlowy Cloud $(jq -r '."org.opencontainers.image.version" // "unknown"' <<< "$labels") ($revision)"
+          # 0.24.4 lacks group access sources (#2033) and stalls on the seeded
+          # workspace's Folder repair (#2036). Only this default release needs
+          # the first merged Cloud revision containing both fixes.
+          if [[ "$TEST_GROUP" == space-permissions-bdd && -z "$REQUESTED_VERSION" &&
+                "$revision" == c2d19d3accf409efc210b708099a14f828a41064 ]]; then
+            revision=0332ad7eee506c770e36e6785b6c355cc6488466
+            echo "SHARING_SERVICES=$RUNNER_TEMP/sharing-services.json" >> "$GITHUB_ENV"
+            echo "Testing Cloud, Worker and Search built from $revision"
+          else
+            echo "Testing AppFlowy Cloud $(jq -r '."org.opencontainers.image.version" // "unknown"' <<< "$labels") ($revision)"
+          fi
           echo "CLOUD_REVISION=$revision" >> "$GITHUB_ENV"
           echo "CLOUD_IMAGE_VERSION=$cloud_image_version" >> "$GITHUB_ENV"
 
@@ -660,6 +673,19 @@ jobs:
           ref: ${{ env.CLOUD_REVISION }}
           token: ${{ secrets.CI_TOKEN }}
           path: AppFlowy-Cloud-Premium
+          persist-credentials: false
+
+      - name: Build and verify the sharing services from the pinned Cloud source
+        if: env.SHARING_SERVICES != ''
+        working-directory: AppFlowy-Cloud-Premium
+        run: |
+          set -euo pipefail
+          # The Search fixture's service set builds the three binaries together.
+          # The Cloud helper verifies the checkout and the archive revision.
+          output=$(mktemp -d)
+          python3 -IB script/ci/native_services.py "$CLOUD_REVISION" build "$output" --search-ui
+          python3 -IB script/ci/native_services.py "$CLOUD_REVISION" stage \
+            "$output/cloud-services.tar.gz" "$SHARING_SERVICES" --search-ui
 
       - name: Setup AppFlowy Cloud
         working-directory: AppFlowy-Cloud-Premium
@@ -699,7 +725,8 @@ jobs:
           fi
           # Validate extensions and dependencies before pulling or starting anything.
           (cd AppFlowy-Cloud-Premium && docker compose \
-            -f docker-compose-web-ci.yml -f "$override" config --quiet)
+            -f docker-compose-web-ci.yml -f "$override" \
+            ${SHARING_SERVICES:+-f "$SHARING_SERVICES"} config --quiet)
           echo "WEB_CI_COMPOSE_OVERRIDE=$override" >> "$GITHUB_ENV"
 
       # Overlap Docker pull (network I/O) with pnpm install + Playwright browser install
@@ -717,7 +744,8 @@ jobs:
           fi
           # Start Docker pull in background
           (cd AppFlowy-Cloud-Premium && docker compose \
-            -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" pull) &
+            -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" \
+            ${SHARING_SERVICES:+-f "$SHARING_SERVICES"} pull) &
           DOCKER_PID=$!
 
           # Get pnpm store path and install deps concurrently
@@ -742,7 +770,7 @@ jobs:
           github-token: ${{ secrets.CI_TOKEN }}
 
       - name: Verify Cloud revision and report backend image versions
-        if: steps.cloud-selection.outputs.enabled != 'true'
+        if: steps.cloud-selection.outputs.enabled != 'true' && env.SHARING_SERVICES == ''
         run: |
           cloud_image="appflowyinc/appflowy_cloud_premium:${CLOUD_IMAGE_VERSION}"
           actual_revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$cloud_image")
@@ -794,11 +822,12 @@ jobs:
           APPFLOWY_SEARCH_VERSION: ${{ env.CLOUD_VERSION }}
           RUST_LOG: appflowy_cloud=info
         run: |
+          compose=(docker compose -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE")
+          if [[ -n "${SHARING_SERVICES:-}" ]]; then
+            compose+=(-f "$SHARING_SERVICES")
+          fi
           if [[ "${{ steps.cloud-selection.outputs.enabled }}" != true ]]; then
-            docker compose \
-              -f docker-compose-web-ci.yml \
-              -f "$WEB_CI_COMPOSE_OVERRIDE" \
-              up -d --no-build --pull never
+            "${compose[@]}" up -d --no-build --pull never
           fi
 
           echo "Waiting for backend services..."
@@ -808,17 +837,26 @@ jobs:
           done' && echo "Backend is ready" || (
             echo "Backend failed to start after 3 minutes"
             echo "Docker container status:"
-            docker compose -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" ps
+            "${compose[@]}" ps
             echo "Docker logs:"
-            docker compose -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" logs --tail=50
+            "${compose[@]}" logs --tail=50
             exit 1
           )
 
           # Record Gateway and infrastructure image identities alongside Cloud.
-          docker compose -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" images
+          "${compose[@]}" images
+          if [[ -n "${SHARING_SERVICES:-}" ]]; then
+            for service in appflowy_cloud appflowy_worker appflowy_search; do
+              revision=$("${compose[@]}" exec -T "$service" cat /usr/local/share/cloud-ci-revision)
+              if [[ "$revision" != "$CLOUD_REVISION" ]]; then
+                echo "::error::$service revision $revision does not match $CLOUD_REVISION"
+                exit 1
+              fi
+            done
+          fi
 
           # Timeline fixtures seed a Pro entitlement in this job's temporary DB.
-          test_postgres_container=$(docker compose -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" ps -q postgres)
+          test_postgres_container=$("${compose[@]}" ps -q postgres)
           test -n "$test_postgres_container"
           echo "APPFLOWY_TEST_POSTGRES_CONTAINER=$test_postgres_container" >> "$GITHUB_ENV"
 
