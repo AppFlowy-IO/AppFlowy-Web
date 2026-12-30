@@ -895,6 +895,7 @@
       "urlFieldName": "網址",
       "checklistFieldName": "核取清單",
       "summaryFieldName": "AI 總結",
+      "timeFieldName": "時間",
       "numberFormat": "數字格式",
       "dateFormat": "日期格式",
       "includeTime": "包含時間",

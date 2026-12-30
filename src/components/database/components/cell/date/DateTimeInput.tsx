@@ -124,11 +124,14 @@ function DateTimeInput({
     saveDate(day);
   };
 
+  /** An emptied field shows its last value again, except where the next click may save that. */
+  const isEntry = (text: string) => !!text.trim() || !!onValidityChange;
+
   /** Leaving the field takes every date that can be read, such as "3/1/2027" for "03/01/2027". */
   const leaveDate = (text: string) => {
-    const day = text.trim() ? readDate(text) : date;
+    const day = isEntry(text) ? readDate(text) : date;
 
-    setInvalidDate(!day && !!text.trim());
+    setInvalidDate(isEntry(text) && !day);
     if (!day) return;
     setDateValue(format(day, replacedDateFormat));
     if (!date || !isSameDay(day, date)) saveDate(day);
@@ -154,7 +157,7 @@ function DateTimeInput({
 
   const leaveTime = (text: string) => {
     isTimeTyped.current = false;
-    if (text.trim()) setInvalidTime(!saveTime(text));
+    if (isEntry(text)) setInvalidTime(!saveTime(text));
     else if (date) setTimeValue(format(date, replacedTimeFormat));
   };
 

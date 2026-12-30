@@ -225,7 +225,16 @@ export function VerificationPeriodMenu({
         ))}
       </Menu>
       {/* On the side to which the panel grows, so that the rows stay where they are for another try. */}
-      <VerificationError className={inSheet ? 'order-first' : '[[data-side=top]_&]:order-first'}>{error}</VerificationError>
+      <VerificationError
+        className={
+          inSheet
+            ? // On a phone held sideways the sheet cannot grow: there the message covers the lower edge.
+              'order-first [@media(max-height:420px)]:sticky [@media(max-height:420px)]:bottom-0 [@media(max-height:420px)]:order-none [@media(max-height:420px)]:bg-surface-layer-01'
+            : '[[data-side=top]_&]:order-first'
+        }
+      >
+        {error}
+      </VerificationError>
     </div>
   );
 }

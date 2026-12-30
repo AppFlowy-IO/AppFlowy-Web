@@ -86,8 +86,10 @@ describe('leaving a field', () => {
     ['date', '99/99/2027'],
     ['date', '1 March 2027'],
     ['date', '3/1/27'],
+    ['date', ''],
     ['time', '17:30'],
     ['time', 'noon!'],
+    ['time', ' '],
   ] as const)('keeps the date when the %s "%s" cannot be read, and says so', (name, text) => {
     const { onDateChange, type, leave, field, isValid } = open();
 
@@ -100,17 +102,31 @@ describe('leaving a field', () => {
     expect(field(name).getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('shows the date again after its text was deleted', () => {
-    const { onDateChange, type, leave, field, isValid } = open();
+  it('shows the date again after its text was deleted, where nothing saves it', () => {
+    const onDateChange = jest.fn();
 
-    type('date', '');
-    leave('date');
-    expect(field('date').value).toBe('12/16/2026');
-    type('time', '');
-    leave('time');
-    expect(field('time').value).toBe('11:00 AM');
+    render(
+      <DateTimeInput
+        includeTime
+        date={current}
+        dateFormat='MM/DD/YYYY'
+        timeFormat='h:mm A'
+        onDateChange={onDateChange}
+      />
+    );
+    for (const [id, value] of [
+      ['datetime-date-input', '12/16/2026'],
+      ['datetime-time-input', '11:00 AM'],
+    ]) {
+      const field = screen.getByTestId<HTMLInputElement>(id);
+
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value: '' } });
+      act(() => field.blur());
+      expect(field.value).toBe(value);
+    }
+
     expect(onDateChange).not.toHaveBeenCalled();
-    expect(isValid()).toBe(true);
   });
 
   it('sets no date in an empty field', () => {
