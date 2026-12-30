@@ -129,7 +129,7 @@ describe('integration API contract', () => {
     );
   });
 
-  it('keeps opaque calendar IDs in the request body and uses a UTC half-open window', async () => {
+  it('falls back on 405 with the same calendar and UTC bounds in the POST body', async () => {
     const calendars = [{ id: 'opaque/+?=', name: 'Planning', is_primary: false }];
 
     get.mockRejectedValueOnce({ response: { status: 405 } });
@@ -152,37 +152,67 @@ describe('integration API contract', () => {
         time_min: '1970-01-01T00:00:00.000Z',
         time_max: '1970-01-01T00:01:00.000Z',
       },
-      expect.objectContaining({ signal })
+      expect.objectContaining({ params: { limit: 100 }, signal })
     );
     await expect(getConnectionEmail('ws', { id: 'id', provider: 'outlook-calendar' })).resolves.toBeUndefined();
     expect(post).toHaveBeenCalledTimes(2);
   });
 
   it('keeps query bounds across empty pages, deduplicates instances and reports each new batch', async () => {
+    const calendar = 'Planning 日程/+?=&@example.org';
     const first = { id: 'event-one' };
     const second = { id: 'event-two' };
     const onPage = jest.fn();
 
     for (const data of [
-      { items: [first], next_cursor: 'one' },
+      { items: [first], next_cursor: 'one/+?=&' },
       { items: [], next_cursor: 'two' },
       { items: [first, second] },
     ])
       get.mockResolvedValueOnce({ data: { data } });
 
-    await expect(listCalendarEvents('ws', 'id', 'cal', 0, 60000, signal, onPage)).resolves.toEqual([first, second]);
+    await expect(listCalendarEvents('ws', 'id', calendar, 0, 60000, signal, onPage)).resolves.toEqual([first, second]);
     expect(onPage.mock.calls).toEqual([[[first]], [[second]]]);
-    const queries = get.mock.calls.map(([, options]) =>
-      JSON.parse(Buffer.from(options.headers['x-appflowy-calendar-query'], 'base64url').toString('utf8'))
-    );
+    expect(get).toHaveBeenCalledTimes(3);
+    const cursors = [undefined, 'one/+?=&', 'two'];
 
-    expect(queries.map((body) => body.cursor)).toEqual([undefined, 'one', 'two']);
     for (const [index, [url, opts]] of get.mock.calls.entries()) {
       expect(url).toBe('/api/integrations/calendars/events');
-      expect(opts.params).toEqual({ limit: 100 });
-      expect(queries[index]).toMatchObject(queries[0]);
+      expect(Object.fromEntries(new URLSearchParams(opts.params.toString()))).toEqual({
+        workspace_id: 'ws',
+        connection_id: 'id',
+        calendar_id: calendar,
+        time_min: '1970-01-01T00:00:00.000Z',
+        time_max: '1970-01-01T00:01:00.000Z',
+        limit: '100',
+        ...(index ? { cursor: cursors[index] } : {}),
+      });
+      expect(opts.headers).toBeUndefined();
       expect(opts.sessionResponseCache).toBe(true);
     }
+    expect(executeAPIRequest).toHaveBeenLastCalledWith(expect.any(Function), { suppressResponseDataLogging: true });
+  });
+
+  it('uses POST only for an oversized encoded continuation and keeps the cursor intact', async () => {
+    const cursor = '+'.repeat(2050);
+
+    get.mockResolvedValueOnce({ data: { data: { items: [], next_cursor: cursor } } });
+    post.mockResolvedValueOnce({ data: { data: { items: [{ id: 'last' }] } } });
+    await expect(listCalendarEvents('ws', 'id', 'cal', 0, 60000, signal)).resolves.toEqual([{ id: 'last' }]);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(
+      '/api/integrations/calendars/events',
+      expect.objectContaining({ calendar_id: 'cal', cursor }),
+      expect.objectContaining({ params: { limit: 100 }, signal })
+    );
+  });
+
+  it('does not replay a denied calendar read as POST', async () => {
+    const denied = { response: { status: 403 } };
+
+    get.mockRejectedValueOnce(denied);
+    await expect(listCalendarEvents('ws', 'id', 'cal', 0, 60000, signal)).rejects.toBe(denied);
+    expect(post).not.toHaveBeenCalled();
   });
 
   it.each([{ items: [], next_cursor: 'repeated' }, { items: [], next_cursor: '' }, []])(

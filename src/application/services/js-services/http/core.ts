@@ -24,7 +24,7 @@ declare module 'axios' {
     /** A new login's verification uses its own credential, independently of the current account. */
     skipSessionAuth?: boolean;
     skipResponseCache?: boolean;
-    /** Keep sensitive search pages in a bounded cache for the captured login only. */
+    /** Keep sensitive pages in a bounded cache for the captured login only. */
     sessionResponseCache?: boolean;
     /** Streaming reads can incur work even when their response is interrupted. Never replay them. */
     skipTransportRetry?: boolean;
@@ -59,6 +59,8 @@ type EtagCacheConfig = Pick<
 
 function stableSerialize(value: unknown): string {
   if (value === undefined || value === null) return '';
+  // URLSearchParams has no enumerable keys. Keep the actual wire query in the cache key.
+  if (value instanceof URLSearchParams) return value.toString();
 
   const parsed = typeof value === 'string' ? tryParseJson(value) : value;
 
@@ -109,11 +111,7 @@ function getEtagCacheKey(config: EtagCacheConfig): string | undefined {
       const session = config.authSessionWitness;
 
       if (!session?.userId || !isTokenSessionCurrent(session)) return undefined;
-      const calendar = typeof config.headers?.get === 'function'
-        ? config.headers.get('x-appflowy-calendar-query')
-        : config.headers?.['x-appflowy-calendar-query'];
-
-      key = JSON.stringify([session.userId, session.generation, key, calendar]);
+      key = JSON.stringify([session.userId, session.generation, key]);
     }
 
     // Server info has different bodies for web and native clients. Connections

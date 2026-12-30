@@ -106,14 +106,18 @@ test('Meetings uses both Outlook and iCloud calendars and opens the existing not
   });
 
   await page.route('**/api/integrations/calendars/events?**', async (route) => {
-    expect(new URL(route.request().url()).searchParams.get('limit')).toBe('100');
+    const params = new URL(route.request().url()).searchParams;
+
+    expect(params.get('limit')).toBe('100');
+    expect(params.get('workspace_id')).toBe('workspace');
+    expect(params.get('time_min')).toMatch(/Z$/);
+    expect(params.get('time_max')).toMatch(/Z$/);
     expect(route.request().method()).toBe('GET');
-    const { connection_id, calendar_id, cursor } = JSON.parse(
-      Buffer.from(route.request().headers()['x-appflowy-calendar-query'], 'base64url').toString('utf8')
-    );
+    const connection_id = params.get('connection_id');
+    const cursor = params.get('cursor');
     const apple = connection_id === 'apple';
 
-    expect(calendar_id).toBe(connection_id + '/+123=');
+    expect(params.get('calendar_id')).toBe(connection_id + '/+123=');
     if (apple && !cursor) {
       return route.fulfill({ json: { code: 0, data: { items: [], next_cursor: 'page-two' } } });
     }

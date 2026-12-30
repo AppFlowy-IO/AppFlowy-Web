@@ -81,19 +81,11 @@ export async function listCalendars(workspaceId: string, connectionId: string, s
 }
 
 const eventPageSize = 100;
+const maxEventQueryBytes = 6144;
 
 interface CalendarEventPage {
   items: CloudCalendarEvent[];
   next_cursor?: string;
-}
-
-// The private cache varies on this header. Opaque calendar IDs can be email
-// addresses, so keep them and provider continuations out of the request URL.
-function calendarQuery(body: object) {
-  const bytes = new TextEncoder().encode(JSON.stringify(body));
-
-  if (bytes.length > 4608) return;
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export async function listCalendarEvents(
@@ -107,6 +99,8 @@ export async function listCalendarEvents(
 ) {
   const account = captureTokenSession();
   const http = getAxios();
+  const path = '/api/integrations/calendars/events';
+  const options = { ...calendarOptions, signal, authSessionWitness: account };
   const window = {
     workspace_id: workspaceId,
     connection_id: connectionId,
@@ -126,20 +120,16 @@ export async function listCalendarEvents(
   // Fail the calendar instead of treating a partial poll as complete.
   for (let page = 0; page < 128; page++) {
     check();
-    const body = cursor ? { ...window, cursor } : window;
-    const encoded = calendarQuery(body);
-    const path = '/api/integrations/calendars/events';
-    const options = { ...calendarOptions, signal, params: { limit: eventPageSize }, authSessionWitness: account };
+    const params = new URLSearchParams({ ...window, limit: String(eventPageSize) });
+
+    if (cursor) params.set('cursor', cursor);
     const result: CalendarEventPage | CloudCalendarEvent[] = await executeAPIRequest<
       CalendarEventPage | CloudCalendarEvent[]
     >(async () => {
-      if (encoded) {
+      // The form-encoded query is ASCII. Long continuations can exceed proxy request-line limits.
+      if (params.toString().length <= maxEventQueryBytes) {
         try {
-          return await http?.get(path, {
-            ...options,
-            sessionResponseCache: true,
-            headers: { 'x-appflowy-calendar-query': encoded },
-          });
+          return await http?.get(path, { ...options, params, sessionResponseCache: true });
         } catch (error) {
           // Older installations expose only POST. Never mask a denied read
           // or a provider error by replaying it through another route.
@@ -148,7 +138,9 @@ export async function listCalendarEvents(
         }
       }
 
-      return http?.post(path, body, options);
+      const body = cursor ? { ...window, cursor } : window;
+
+      return http?.post(path, body, { ...options, params: { limit: eventPageSize } });
     }, privateResponse);
 
     check();
