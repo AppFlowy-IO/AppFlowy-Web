@@ -13,6 +13,7 @@ import * as relationDispatch from '@/application/database-yjs/dispatch/relation'
 import { NumberFormat, parseSelectOptionTypeOptions, SelectOptionColor } from '@/application/database-yjs/fields';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { useCellSelector } from '@/application/database-yjs/selector';
+import { bindVerificationField } from '@/application/page-verification/native';
 import {
   YDatabase,
   YDatabaseCell,
@@ -959,6 +960,133 @@ describe('Verification conversion asynchronous safety', () => {
     });
     expect(Number(field.get(YjsDatabaseKey.type))).toBe(FieldType.Verification);
     expect(getCell(rowDoc).get(YjsDatabaseKey.data)).toBe('Saved');
+  });
+
+  describe('the step that cannot be taken back', () => {
+    const otherRowId = 'other-row-id';
+
+    /** A Verification column that was text, with one row on screen and one that has to be loaded. */
+    function setupOffscreen() {
+      const databaseDoc = createDatabaseDoc();
+      const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+      const field = getField(databaseDoc);
+      const text = (id: string, data: string) =>
+        createRowDoc(id, databaseId, { [fieldId]: { fieldType: FieldType.RichText, data } });
+      const rowDoc = text(rowId, 'Loaded');
+      const rowOrders = Y.Array.from([{ id: rowId, height: 36 }, { id: otherRowId, height: 36 }]);
+      const documents: Record<string, YDoc> = { [otherRowId]: text(otherRowId, 'Off-screen') };
+      const ensureRow = jest.fn(async (id: string): Promise<YDoc | undefined> => documents[id]);
+
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      field.get(YjsDatabaseKey.type_option).delete(String(FieldType.MultiSelect));
+      database.get(YjsDatabaseKey.views).get(viewId).set(YjsDatabaseKey.row_orders, rowOrders);
+      bindVerificationField(database, field, 'a');
+      const context = { databaseDoc, databasePageId: viewId, activeViewId: viewId, readOnly: false, workspaceId: 'workspace', rowMap: { [rowId]: rowDoc }, ensureRow } as unknown as DatabaseContextState;
+      const wrapper = ({ children }: { children: React.ReactNode }) => <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>;
+      const { result } = renderHook(useSwitchPropertyType, { wrapper });
+      const guard = { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: 'a' };
+      const type = () => Number(field.get(YjsDatabaseKey.type)) as FieldType;
+      const addRow = (id: string, data: string) => {
+        documents[id] = text(id, data);
+        rowOrders.push([{ id, height: 36 }]);
+      };
+
+      return { databaseDoc, field, documents, ensureRow, switchType: result.current, guard, type, addRow };
+    }
+
+    it('does not run when a row cannot be opened', async () => {
+      const f = setupOffscreen();
+      const beforeChange = jest.fn(async () => undefined);
+
+      delete f.documents[otherRowId];
+      await expect(f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange })).rejects.toThrow('could not be opened');
+      expect(beforeChange).not.toHaveBeenCalled();
+      expect(f.type()).toBe(FieldType.Verification);
+    });
+
+    it('runs once, after every row is loaded and before the change, and new rows still count', async () => {
+      const f = setupOffscreen();
+      const beforeChange = jest.fn(async () => {
+        expect(f.ensureRow).toHaveBeenCalledWith(otherRowId);
+        expect(f.type()).toBe(FieldType.Verification);
+        f.addRow('late-row-id', 'Added meanwhile');
+      });
+
+      await act(async () => { await f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange }); });
+      expect(beforeChange).toHaveBeenCalledTimes(1);
+      expect(f.type()).toBe(FieldType.SingleSelect);
+      expect(parseSelectOptionTypeOptions(f.field).options.map(({ name }) => name)).toEqual(['Loaded', 'Off-screen', 'Added meanwhile']);
+    });
+
+    it('is not stopped any more by a row that arrives late and cannot be opened', async () => {
+      const f = setupOffscreen();
+      const beforeChange = async () => {
+        f.addRow('late-row-id', 'Added meanwhile');
+        delete f.documents['late-row-id'];
+      };
+
+      await act(async () => { await f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange }); });
+      expect(f.type()).toBe(FieldType.SingleSelect);
+      expect(parseSelectOptionTypeOptions(f.field).options.map(({ name }) => name)).toEqual(['Loaded', 'Off-screen']);
+    });
+
+    it.each([
+      { target: FieldType.Number, undoable: true },
+      { target: FieldType.Number, undoable: false },
+      { target: FieldType.RichText, undoable: true },
+      { target: FieldType.RichText, undoable: false },
+    ])('undo brings the column back only when its records were kept (%j)', async ({ target, undoable }) => {
+      const f = setupOffscreen();
+      const history = getOrCreateDatabaseHistoryManager(f.databaseDoc);
+
+      await act(async () => {
+        await f.switchType(fieldId, target, { ...f.guard, undoable, beforeChange: async () => undefined });
+      });
+      expect(f.type()).toBe(target);
+      act(() => { history.undo(); });
+      expect(f.type()).toBe(undoable ? FieldType.Verification : target);
+    });
+
+    it.each([
+      { target: FieldType.SingleSelect, title: 'with rows to load' },
+      { target: FieldType.Number, title: 'without rows to load' },
+      { target: FieldType.RichText, title: 'back to the original type' },
+    ])('$title: keeps the column when the step fails, and finishes once it succeeded', async ({ target }) => {
+      const f = setupOffscreen();
+
+      await expect(
+        f.switchType(fieldId, target, { ...f.guard, beforeChange: () => Promise.reject(new Error('Connection lost')) })
+      ).rejects.toThrow('Connection lost');
+      expect(f.type()).toBe(FieldType.Verification);
+
+      // The dialog may be closed by the time Cloud answers. The records are gone, so the column must follow.
+      let open = true;
+      const assertEditable = () => { if (!open) throw new Error('Reopen the property editor'); };
+
+      await act(async () => {
+        await f.switchType(fieldId, target, { ...f.guard, assertEditable, beforeChange: async () => { open = false; } });
+      });
+      expect(f.type()).toBe(target);
+    });
+
+    it('does not touch a column that was connected to another property meanwhile', async () => {
+      const f = setupOffscreen();
+      const rebind = async () => {
+        f.field.get(YjsDatabaseKey.type_option).get(String(FieldType.Verification)).set(YjsDatabaseKey.property_id, 'b');
+      };
+
+      await expect(f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange: rebind })).rejects.toThrow('changed');
+      expect(f.type()).toBe(FieldType.Verification);
+    });
+
+    it('does not load rows for a change that does not need them', async () => {
+      const f = setupOffscreen();
+
+      delete f.documents[otherRowId];
+      await act(async () => { await f.switchType(fieldId, FieldType.Number, { ...f.guard, beforeChange: async () => undefined }); });
+      expect(f.ensureRow).not.toHaveBeenCalled();
+      expect(f.type()).toBe(FieldType.Number);
+    });
   });
 
   it('does not materialize Formula output on entry, and uses its original source on exit', async () => {

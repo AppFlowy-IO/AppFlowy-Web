@@ -3468,10 +3468,13 @@ async function loadFieldSwitchRowDocs({
   rowMap,
   rowIds,
   ensureRow,
+  onUnavailable,
 }: {
   rowMap: Record<RowId, YDoc>;
   rowIds: RowId[];
   ensureRow?: (rowId: RowId) => Promise<YDoc | undefined> | void;
+  /** Leaves such a row out, instead of failing. */
+  onUnavailable?: (rowId: RowId) => void;
 }): Promise<Record<RowId, YDoc>> {
   const rowDocs = { ...rowMap };
   const missingRowIds = rowIds.filter((rowId) => !getFieldSwitchDatabaseRow(rowDocs[rowId]));
@@ -3479,29 +3482,33 @@ async function loadFieldSwitchRowDocs({
   if (missingRowIds.length === 0) return rowDocs;
   if (!ensureRow) throw new Error('Cannot switch field type before every database row is available');
 
+  const load = async (rowId: RowId) => {
+    const openedRowDoc = await ensureRow(rowId);
+
+    if (!openedRowDoc) {
+      throw new Error(`Database row ${rowId} could not be opened for the field-type switch`);
+    }
+
+    const rowDoc = await waitForDatabaseRowHydration(openedRowDoc);
+
+    if (!rowDoc) {
+      throw new Error(`Database row ${rowId} did not hydrate before the field-type switch`);
+    }
+
+    rowDocs[rowId] = rowDoc;
+  };
+
   for (let index = 0; index < missingRowIds.length; index += FIELD_SWITCH_ROW_LOAD_CONCURRENCY) {
     const batch = missingRowIds.slice(index, index + FIELD_SWITCH_ROW_LOAD_CONCURRENCY);
-    const loaded = await Promise.all(
-      batch.map(async (rowId) => {
-        const openedRowDoc = await ensureRow(rowId);
 
-        if (!openedRowDoc) {
-          throw new Error(`Database row ${rowId} could not be opened for the field-type switch`);
-        }
-
-        const rowDoc = await waitForDatabaseRowHydration(openedRowDoc);
-
-        if (!rowDoc) {
-          throw new Error(`Database row ${rowId} did not hydrate before the field-type switch`);
-        }
-
-        return [rowId, rowDoc] as const;
-      })
+    await Promise.all(
+      batch.map((rowId) =>
+        load(rowId).catch((error: unknown) => {
+          if (!onUnavailable) throw error;
+          onUnavailable(rowId);
+        })
+      )
     );
-
-    loaded.forEach(([rowId, rowDoc]) => {
-      rowDocs[rowId] = rowDoc;
-    });
   }
 
   return rowDocs;
@@ -3534,25 +3541,30 @@ export function useSwitchPropertyType() {
       const sourceType = actualSourceType === FieldType.Verification ? getVerificationSourceType(field) : actualSourceType;
       const verificationSwitch = actualSourceType === FieldType.Verification || fieldType === FieldType.Verification;
       const skipsRelationHistory = sourceType === FieldType.Relation || fieldType === FieldType.Relation;
+      const historyPolicy = verificationSwitch && !guard.undoable ? 'skip' : 'capture';
       const requestVersion = beginFieldSwitchRequest(database, fieldId);
 
       if (verificationSwitch && (fieldType === FieldType.Verification || sourceType === fieldType)) {
-        executeOperations(sharedRoot, [() => {
+        const change = (currentGuard: VerificationFieldGuard) => executeOperations(sharedRoot, [() => {
           const current = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
-          assertFieldMutation(current, guard);
+          assertFieldMutation(current, currentGuard);
           if (fieldType === FieldType.Verification) {
             bindVerificationField(database, current, guard.verificationPropertyId ?? '');
           } else {
             current.set(YjsDatabaseKey.type, fieldType);
           }
-        }], 'switchVerificationPropertyType', { type: 'field.switch-verification', policy: 'skip' });
+        }], 'switchVerificationPropertyType', { type: 'field.switch-verification', policy: historyPolicy });
+
+        if (guard.beforeChange) return guard.beforeChange().then(() => change({ ...guard, assertEditable: undefined }));
+        change(guard);
         return Promise.resolve();
       }
 
       if (actualSourceType === fieldType) return Promise.resolve();
 
       const rowIds = collectDatabaseRowIds(database, rowMap);
+      let changeGuard = guard;
 
       const performSwitch = (resolvedRowMap: Record<RowId, YDoc>, formulaContexts?: Map<RowId, ReadFieldValueContext>) => {
         const rows = Object.keys(resolvedRowMap);
@@ -3613,7 +3625,7 @@ export function useSwitchPropertyType() {
                 throw new Error(`Field not found`);
               }
 
-              assertFieldMutation(field, guard);
+              assertFieldMutation(field, changeGuard);
               const oldFieldType = sourceType;
 
               let typeOptionMap = field?.get(YjsDatabaseKey.type_option);
@@ -3933,7 +3945,7 @@ export function useSwitchPropertyType() {
           'switchPropertyType',
           skipsRelationHistory
             ? { type: 'relation.switch-field-type', fieldId, fieldType: FieldType.Relation, policy: 'skip' }
-            : { type: 'database.switch-field-type', fieldId, policy: verificationSwitch ? 'skip' : 'capture' }
+            : { type: 'database.switch-field-type', fieldId, policy: historyPolicy }
         );
 
         if (relationOptionToCleanUp) {
@@ -3959,7 +3971,9 @@ export function useSwitchPropertyType() {
           (formulaReferences.people || formulaReferences.relations.length || formulaReferences.rollups.length)
       );
 
-      if ((!requiresEveryRow || everyRowIsLoaded) && !requiresExternalValues) {
+      const requiresLoading = requiresEveryRow || requiresExternalValues;
+
+      if ((!requiresEveryRow || everyRowIsLoaded) && !requiresExternalValues && !guard.beforeChange) {
         performSwitch(rowMap);
         return Promise.resolve();
       }
@@ -3970,16 +3984,23 @@ export function useSwitchPropertyType() {
       const loadRowsAndSwitch = async () => {
         let resolvedRowMap = rowMap;
         let rowSetIsStable = false;
+        let beforeChange = guard.beforeChange;
+        // After the last step nothing that arrives late can stop the change any more.
+        let isLastStepDone = false;
+        const unavailableRowIds = new Set<RowId>();
         const formulaContexts = new Map<RowId, ReadFieldValueContext>();
 
         while (!rowSetIsStable) {
           const latestRowIds = collectDatabaseRowIds(database, resolvedRowMap);
 
-          resolvedRowMap = await loadFieldSwitchRowDocs({
-            rowMap: resolvedRowMap,
-            rowIds: latestRowIds,
-            ensureRow,
-          });
+          if (requiresLoading) {
+            resolvedRowMap = await loadFieldSwitchRowDocs({
+              rowMap: resolvedRowMap,
+              rowIds: latestRowIds.filter((rowId) => !unavailableRowIds.has(rowId)),
+              ensureRow,
+              onUnavailable: isLastStepDone ? (rowId) => unavailableRowIds.add(rowId) : undefined,
+            });
+          }
 
           let inputsChanged = false;
           const changed = () => {
@@ -4008,18 +4029,19 @@ export function useSwitchPropertyType() {
               for (let index = 0; index < loadedRows.length; index += FIELD_SWITCH_ROW_LOAD_CONCURRENCY) {
                 await Promise.all(
                   loadedRows.slice(index, index + FIELD_SWITCH_ROW_LOAD_CONCURRENCY).map(async ({ rowId, row }) => {
-                    formulaContexts.set(
+                    const context = await resolveFormulaRowContext({
+                      references,
+                      row,
                       rowId,
-                      await resolveFormulaRowContext({
-                        references,
-                        row,
-                        rowId,
-                        database,
-                        baseDoc: databaseDoc,
-                        workspaceId,
-                        loaders: relatedDocuments.loaders,
-                      })
-                    );
+                      database,
+                      baseDoc: databaseDoc,
+                      workspaceId,
+                      loaders: relatedDocuments.loaders,
+                    }).catch((error: unknown) => {
+                      if (!isLastStepDone) throw error;
+                    });
+
+                    if (context) formulaContexts.set(rowId, context);
                   })
                 );
               }
@@ -4043,8 +4065,24 @@ export function useSwitchPropertyType() {
           const stableRowIds = collectDatabaseRowIds(database, resolvedRowMap);
 
           rowSetIsStable =
-            !inputsChanged &&
-            stableRowIds.every((rowId) => Boolean(getFieldSwitchDatabaseRow(resolvedRowMap[rowId])));
+            !requiresLoading ||
+            (!inputsChanged &&
+              stableRowIds.every(
+                (rowId) =>
+                  unavailableRowIds.has(rowId) || Boolean(getFieldSwitchDatabaseRow(resolvedRowMap[rowId]))
+              ));
+
+          // Everything that can fail has been done, so now comes the step that cannot be taken back.
+          // It awaits: rows and inputs that change meanwhile get another round.
+          if (rowSetIsStable && beforeChange) {
+            const step = beforeChange;
+
+            beforeChange = undefined;
+            await step();
+            changeGuard = { ...guard, assertEditable: undefined };
+            isLastStepDone = true;
+            rowSetIsStable = false;
+          }
         }
 
         performSwitch(resolvedRowMap, formulaContexts);

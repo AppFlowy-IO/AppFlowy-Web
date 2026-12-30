@@ -99,3 +99,36 @@ it('preserves existing snapshots and subscriptions when rows are added or remove
     expect(batchPageVerification).toHaveBeenCalledTimes(1);
   } finally { mounted.unmount(); }
 });
+
+it('gives two columns of one property the same records, and keeps them when one column goes', async () => {
+  const databaseDoc = new Y.Doc() as YDoc;
+  const database = new Y.Map() as YDatabase;
+  const column = (id: string, property_id: string) => ({ id, name: 'Verification', type: FieldType.Verification, typeOption: { property_id } });
+  const fields = createFields([column('b', 'generation'), column('a', 'generation'), column('0', 'old-generation')]).clone() as YDatabaseFields;
+  const view = new Y.Map() as YDatabaseView;
+  const views = new Y.Map() as YDatabaseViews;
+
+  view.set(K.row_orders, Y.Array.from([{ id: 'row', height: 44 }]));
+  views.set('view', view);
+  database.set(K.id, databaseDoc.guid);
+  database.set(K.fields, fields);
+  database.set(K.views, views);
+  databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
+  const context: DatabaseContextState = { databaseDoc, databasePageId: 'view', activeViewId: 'view', workspaceId: 'two-columns', readOnly: false, rowMap: {} };
+  const property = { id: 'generation', database_id: databaseDoc.guid };
+  const state = (target_id: string): PageVerification => ({ target_id, database_id: databaseDoc.guid, property, verification: null, status: 'unverified', eligible: true, can_edit: true });
+
+  (getVerificationProperty as jest.Mock).mockResolvedValue({ property, eligible: true, can_edit: true });
+  (batchPageVerification as jest.Mock).mockImplementation((_workspace, ids: string[]) => Promise.resolve({ items: ids.map(state), targets: Object.fromEntries(ids.map((id) => [id, id])) }));
+  const mounted = render(<DatabaseContext.Provider value={context}><VerificationDatabaseValues /></DatabaseContext.Provider>);
+  const [first, second, stale] = ['a', 'b', '0'].map((id) => fields.get(id));
+
+  await waitFor(() => expect(readVerificationFieldSnapshot(first, 'row')?.status).toBe('unverified'));
+  expect(readVerificationFieldSnapshot(second, 'row')?.status).toBe('unverified');
+  expect(readVerificationFieldSnapshot(stale, 'row')).toBeUndefined();
+  (batchPageVerification as jest.Mock).mockClear();
+  await act(async () => { fields.delete('a'); });
+  expect(readVerificationFieldSnapshot(second, 'row')?.status).toBe('unverified');
+  expect(batchPageVerification).not.toHaveBeenCalled();
+  mounted.unmount();
+});

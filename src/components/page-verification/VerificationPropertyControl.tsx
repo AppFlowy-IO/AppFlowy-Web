@@ -12,7 +12,7 @@ import { VerificationUpgrade } from './VerificationUpgrade';
 /** Setup and retry only. Native fields use the same property editor as other types. */
 export function VerificationPropertyControl({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
-  const { state, nativeField, fieldId, create, readOnly } = useDatabaseVerification();
+  const { state, nativeField, fieldId, create, readOnly, isColumnCopy } = useDatabaseVerification();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -20,7 +20,7 @@ export function VerificationPropertyControl({ children }: { children?: ReactNode
   const canEdit = !!state?.can_edit && !readOnly;
   const label = t('grid.field.verificationFieldName', { defaultValue: 'Verification' });
 
-  if (!state) return null;
+  if (!state || isColumnCopy) return null;
   if (fieldId)
     return (
       <PropertyMenu fieldId={fieldId} open={open} onOpenChange={setOpen}>
@@ -66,9 +66,15 @@ export function VerificationPropertyControl({ children }: { children?: ReactNode
           ) : (
             <>
               <p className='text-sm text-text-secondary'>
-                {t('grid.verification.addPropertyDescription', {
-                  defaultValue: 'Add one Verification property across this database’s views. Rows start Unverified.',
-                })}
+                {state.property
+                  ? t('grid.verification.addPropertyAgainDescription', {
+                      defaultValue:
+                        'Show the Verification property again across this database’s views. All pages keep their verification.',
+                    })
+                  : t('grid.verification.addPropertyDescription', {
+                      defaultValue:
+                        'Add one Verification property across this database’s views. Rows start Unverified.',
+                    })}
               </p>
               <Button
                 disabled={pending}

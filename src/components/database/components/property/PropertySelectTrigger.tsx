@@ -65,7 +65,7 @@ export function PropertySelectTrigger({
   const { t } = useTranslation();
   const switchType = useSwitchPropertyType();
   const aiEnabled = useAIEnabled();
-  const { state: verification, nativeField: verificationField, readOnly } = useDatabaseVerification();
+  const { state: verification, nativeField: verificationField, readOnly, isColumnCopy } = useDatabaseVerification();
   const selectableProperties = useMemo(
     () => (aiEnabled ? properties : properties.filter((property) => !isAIFieldType(property))),
     [aiEnabled]
@@ -146,7 +146,10 @@ export function PropertySelectTrigger({
         <DropdownMenuPortal>
           <DropdownMenuSubContent className='appflowy-scroller max-h-[450px] overflow-y-auto'>
             {selectableProperties.map((property) => {
-              if (property === FieldType.Verification && (!verification || readOnly || !verification.can_edit))
+              if (
+                property === FieldType.Verification &&
+                (!verification || readOnly || isColumnCopy || !verification.can_edit)
+              )
                 return null;
               const isUnsupported = unsupportedFieldTypes.includes(property);
               const alreadyAdded =

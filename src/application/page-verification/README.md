@@ -9,8 +9,28 @@ identity and expiration never enter row cells or the content CRDT.
 conversion keeps the original field ID, source cells and source type options.
 Native calculation settings remain dormant while Cloud settings control the
 Verification aggregate. Converting back to the source type restores that data.
-Converting out revokes the captured Cloud property generation. Ordinary cell editors, templates and
-bulk writes cannot set Verification values.
+Ordinary cell editors, templates and bulk writes cannot set Verification values.
+
+A database needs one Verification field, and no client adds a second one. Two
+people who add it at the same moment still create two: Cloud gives both the same
+property. Every field bound to that property then shows the same records. Where
+one field is needed (grouping, setup, adding), all clients take the bound field
+with the smallest ID. Nothing is cleaned up on its own.
+
+Deleting the last field of the property, or giving it another type, also deletes
+the claims in Cloud. The claims stay while another field shows them, and when the
+field has an old or no `property_id`: then only the document changes, the question
+says so, and undo brings the field back. What the question promised to keep is
+never deleted, even if the other field is gone by then.
+
+Deleting claims cannot be taken back, so it is the last step before the change of
+the document: everything the change needs is loaded first, and a failure before
+that step changes nothing. After it, only another type or binding of the field can
+stop the change. A menu that is gone since the question does not stop it either.
+
+Retry connects all fields to the property that Cloud has now. A linked grid in a
+row template has only a copy of the fields: changing or deleting it there leaves
+the claims alone, and the property cannot be added there.
 
 `VerificationDatabaseValues` watches raw row orders, including rows currently
 excluded by filters. It registers authenticated, generation-checked readers

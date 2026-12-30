@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 import { DEFAULT_FIELD_WRAP } from '@/application/database-yjs/const';
 import { FieldType, FieldVisibility } from '@/application/database-yjs/database.type';
+import { createDatabaseHistoryOrigin } from '@/application/database-yjs/history';
 import { YDatabase, YDatabaseField, YDatabaseFieldTypeOption, YMapFieldTypeOption, YjsDatabaseKey } from '@/application/types';
 
 export function isVerificationField(field: YDatabaseField | null | undefined): boolean {
@@ -24,22 +25,69 @@ export function getVerificationSourceType(field: YDatabaseField): FieldType {
     : FieldType.RichText;
 }
 
-/** Ambiguous remote schemas are never resolved by guessing a property binding. */
-export function findVerificationField(database: YDatabase | undefined): YDatabaseField | undefined {
-  const fields = Array.from(database?.get(YjsDatabaseKey.fields)?.values() ?? []).filter(isVerificationField);
-
-  return fields.length === 1 ? fields[0] : undefined;
+/** Smallest field ID first: every client reads the same order from the same document. */
+function verificationFields(database: YDatabase | undefined): YDatabaseField[] {
+  return Array.from(database?.get(YjsDatabaseKey.fields)?.entries() ?? [])
+    .filter(([, field]) => isVerificationField(field))
+    .sort(([left], [right]) => (left < right ? -1 : 1))
+    .map(([, field]) => field);
 }
 
-export function ensureVerificationFieldAvailable(database: YDatabase, exceptId?: string): void {
-  database.get(YjsDatabaseKey.fields)?.forEach((field, id) => {
-    if (id !== exceptId && isVerificationField(field)) throw new Error('A Verification property already exists');
-  });
+/**
+ * The columns that show the records of a Cloud property. Two people who add it at the same moment
+ * create two of them, and both are right: a record belongs to the property, not to a column.
+ */
+export function findBoundVerificationFields(database: YDatabase | undefined, propertyId: string | undefined) {
+  if (!propertyId) return [];
+  return verificationFields(database).filter((field) => getVerificationPropertyId(field) === propertyId);
+}
+
+/**
+ * The one column that settings of a view and setup use, the same on every client: the first bound
+ * column, or the first of all while none is bound.
+ */
+export function findVerificationField(database: YDatabase | undefined, propertyId?: string): YDatabaseField | undefined {
+  return findBoundVerificationFields(database, propertyId)[0] ?? verificationFields(database)[0];
+}
+
+/** One column is enough for a database. Clients add no second one, they only cope with it. */
+export function ensureVerificationFieldAvailable(database: YDatabase): void {
+  if (verificationFields(database).length) throw new Error('A Verification property already exists');
+}
+
+/** The column that a confirmation is about, as it was when the user was asked. */
+export type VerificationColumn = {
+  fieldId: string;
+  propertyId: string;
+  /** The records outlive this column: another one shows them as well, or this one is not connected to them. */
+  keepsRecords: boolean;
+};
+
+/** Undefined for a property of another type. */
+export function readVerificationColumn(
+  database: YDatabase | undefined,
+  fieldId: string,
+  currentPropertyId?: string
+): VerificationColumn | undefined {
+  const field = database?.get(YjsDatabaseKey.fields)?.get(fieldId);
+
+  if (!field || !isVerificationField(field)) return undefined;
+  const propertyId = getVerificationPropertyId(field);
+  const isShared = findBoundVerificationFields(database, propertyId).length > 1;
+
+  return { fieldId, propertyId, keepsRecords: isShared || (!!currentPropertyId && propertyId !== currentPropertyId) };
 }
 
 export type VerificationFieldGuard = {
   /** Recheck the authenticated editor after asynchronous preparation. */
   assertEditable?: () => void;
+  /**
+   * The step that cannot be taken back, such as deleting the records in Cloud. It runs once everything
+   * the change needs is ready. After it only the column itself can stop the change.
+   */
+  beforeChange?: () => Promise<void>;
+  /** Cloud keeps the records, so that undo can bring the column back as it was. */
+  undoable?: boolean;
   expectedFieldType?: FieldType;
   expectedVerificationPropertyId?: string;
   verificationPropertyId?: string;
@@ -66,7 +114,8 @@ export function assertFieldMutation(field: YDatabaseField | undefined, guard: Ve
 export function bindVerificationField(database: YDatabase, field: YDatabaseField, propertyId: string): void {
   if (!propertyId) throw new Error('Verification requires a Cloud property generation');
   if (field.get(YjsDatabaseKey.is_primary)) throw new Error('The primary property cannot become Verification');
-  ensureVerificationFieldAvailable(database, field.get(YjsDatabaseKey.id));
+  // Reconnecting a column is not adding one: it may stay beside another.
+  if (!isVerificationField(field)) ensureVerificationFieldAvailable(database);
   let options = field.get(YjsDatabaseKey.type_option);
 
   if (!options) {
@@ -86,7 +135,12 @@ export function bindVerificationField(database: YDatabase, field: YDatabaseField
   field.set(YjsDatabaseKey.type, FieldType.Verification);
 }
 
-/** Local atomic uniqueness; concurrent remote schemas are rejected by the reader above. */
+/** Connects every column, because a restored version can have disconnected several of them. */
+export function bindVerificationFields(database: YDatabase, propertyId: string): void {
+  verificationFields(database).forEach((field) => bindVerificationField(database, field, propertyId));
+}
+
+/** Unique in this document. Another client can still add one at the same moment. */
 export function createNativeVerificationField(database: YDatabase, propertyId: string): string {
   if (!propertyId) throw new Error('Verification requires a Cloud property generation');
   const fieldId = nanoid(6);
@@ -117,7 +171,11 @@ export function createNativeVerificationField(database: YDatabase, propertyId: s
   return fieldId;
 }
 
-export function deleteNativeVerificationField(database: YDatabase, fieldId: string, propertyId: string): void {
+/** Only a deletion that leaves the records alone can be undone. */
+export function deleteNativeVerificationField(
+  database: YDatabase,
+  { fieldId, propertyId, keepsRecords }: VerificationColumn
+): void {
   database.doc!.transact(() => {
     const fields = database.get(YjsDatabaseKey.fields);
 
@@ -140,5 +198,5 @@ export function deleteNativeVerificationField(database: YDatabase, fieldId: stri
         }
       }
     });
-  }, 'verification.delete');
+  }, createDatabaseHistoryOrigin({ type: 'field.delete', fieldId, policy: keepsRecords ? 'capture' : 'skip' }));
 }

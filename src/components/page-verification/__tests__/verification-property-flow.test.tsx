@@ -5,6 +5,7 @@ import { YjsDatabaseKey } from '@/application/types';
 import GridNewProperty from '@/components/database/components/grid/grid-column/GridNewProperty';
 import PropertySelectTrigger from '@/components/database/components/property/PropertySelectTrigger';
 import { useVerificationPropertyConversion } from '@/components/page-verification/useVerificationPropertyConversion';
+import { VerificationPropertyControl } from '@/components/page-verification/VerificationPropertyControl';
 
 import type { HTMLAttributes, ReactNode } from 'react';
 
@@ -12,8 +13,9 @@ const mockNewProperty = jest.fn(() => 'new-text');
 const mockSetActiveProperty = jest.fn();
 const mockDeleteProperty = jest.fn();
 const mockCreateVerification = jest.fn();
-const mockRemoveVerification = jest.fn();
+const mockReleaseRecords = jest.fn();
 const mockSwitchType = jest.fn();
+const mockToastError = jest.fn();
 const mockField = new Map<string, unknown>();
 let mockVerification: Record<string, unknown>;
 
@@ -37,11 +39,13 @@ jest.mock('@/components/database/grid/useGridContext', () => ({
   useGridContext: () => ({ setActivePropertyId: mockSetActiveProperty }),
 }));
 jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true }));
+jest.mock('sonner', () => ({ toast: { error: (message: string) => mockToastError(message) } }));
 jest.mock('@/components/database/components/field', () => ({ FieldTypeIcon: () => null }));
 jest.mock('@/components/database/components/field/FieldLabel', () => ({
   __esModule: true,
   default: ({ type }: { type: number }) => <span>Type {type}</span>,
 }));
+jest.mock('@/components/database/components/property/PropertyMenu', () => ({ __esModule: true, default: () => null }));
 jest.mock('../VerificationUpgrade', () => ({ VerificationUpgrade: () => <div>Upgrade checkout</div> }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -87,7 +91,7 @@ function Conversion({ onClose, target = FieldType.Verification }: { onClose: () 
 beforeEach(() => {
   jest.clearAllMocks();
   mockCreateVerification.mockReset().mockResolvedValue({ id: 'generation-A' });
-  mockRemoveVerification.mockReset().mockResolvedValue(undefined);
+  mockReleaseRecords.mockReset().mockResolvedValue(undefined);
   mockSwitchType.mockReset().mockResolvedValue(undefined);
   mockField.clear();
   mockField.set(YjsDatabaseKey.id, 'new-text');
@@ -99,7 +103,9 @@ beforeEach(() => {
     property: null,
     readOnly: false,
     assertEditable: jest.fn(),
-    store: { create: mockCreateVerification, remove: mockRemoveVerification },
+    store: { create: mockCreateVerification },
+    readColumn: () => undefined,
+    releaseRecords: mockReleaseRecords,
   };
 });
 
@@ -180,13 +186,14 @@ it('keeps the property when an upgrade is needed', () => {
   expect(mockDeleteProperty).not.toHaveBeenCalled();
 });
 
-function bindVerification(propertyId = 'generation-A') {
+function bindVerification(propertyId = 'generation-A', keepsRecords = false) {
   mockField.set(YjsDatabaseKey.type, FieldType.Verification);
   mockField.set(
     YjsDatabaseKey.type_option,
     new Map([[String(FieldType.Verification), new Map([[YjsDatabaseKey.property_id, propertyId]])]])
   );
   mockVerification.nativeField = mockField;
+  mockVerification.readColumn = (fieldId: string) => ({ fieldId, propertyId, keepsRecords });
 }
 
 it('routes leaving Verification through the guarded conversion flow', () => {
@@ -204,7 +211,7 @@ it('asks before leaving Verification and keeps the field on cancel', async () =>
   render(<Conversion target={FieldType.Number} onClose={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
   await screen.findByText('grid.verification.conversionTitle');
-  expect(mockRemoveVerification).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog').textContent).toContain('grid.verification.conversionDescription');
   fireEvent.click(screen.getByRole('button', { name: 'button.cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(mockSwitchType).not.toHaveBeenCalled();
@@ -218,22 +225,90 @@ it('preserves the native field ID when converting Verification to Number', async
   await waitFor(() =>
     expect(mockSwitchType).toHaveBeenCalledWith('new-text', FieldType.Number, {
       expectedFieldType: FieldType.Verification,
-      assertEditable: mockVerification.assertEditable,
+      assertEditable: expect.any(Function),
       expectedVerificationPropertyId: 'generation-A',
+      beforeChange: expect.any(Function),
+      undoable: false,
     })
   );
-  expect(mockRemoveVerification).toHaveBeenCalledWith('generation-A');
   expect(mockDeleteProperty).not.toHaveBeenCalled();
 });
 
-it('rejects a property rebound while the conversion confirmation is open', async () => {
+it('goes on after the question when the menu is gone, and still tells about a failure', async () => {
+  let fail!: (error: Error) => void;
+
+  mockSwitchType.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+  bindVerification();
+  const view = render(<Conversion target={FieldType.Number} onClose={jest.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'grid.verification.conversionConfirm' }));
+  await waitFor(() => expect(mockSwitchType).toHaveBeenCalled());
+  view.unmount();
+  mockSwitchType.mock.calls[0][2].assertEditable();
+  expect(mockVerification.assertEditable).toHaveBeenLastCalledWith(true);
+  fail(new Error('Connection lost'));
+  await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Connection lost'));
+});
+
+it('leaves it to the change when the records are deleted, for the column the user was asked about', async () => {
   bindVerification();
   render(<Conversion target={FieldType.RichText} onClose={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
   await screen.findByText('grid.verification.conversionTitle');
   bindVerification('generation-B');
   fireEvent.click(screen.getByRole('button', { name: 'grid.verification.conversionConfirm' }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Verification property changed'));
-  expect(mockRemoveVerification).not.toHaveBeenCalled();
-  expect(mockSwitchType).not.toHaveBeenCalled();
+  await waitFor(() => expect(mockSwitchType).toHaveBeenCalledTimes(1));
+  expect(mockReleaseRecords).not.toHaveBeenCalled();
+  const guard = mockSwitchType.mock.calls[0][2];
+
+  expect(guard.expectedVerificationPropertyId).toBe('generation-A');
+  await guard.beforeChange();
+  expect(mockReleaseRecords).toHaveBeenCalledWith({ fieldId: 'new-text', propertyId: 'generation-A', keepsRecords: false });
+});
+
+it('keeps the records and shows the reason when the change cannot be made', async () => {
+  bindVerification();
+  mockSwitchType.mockRejectedValue(new Error('Database row 7 could not be opened for the field-type switch'));
+  const close = jest.fn();
+
+  render(<Conversion target={FieldType.SingleSelect} onClose={close} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'grid.verification.conversionConfirm' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('could not be opened'));
+  expect(mockReleaseRecords).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+});
+
+it('says that pages keep their verification when there are two columns, and lets undo bring it back', async () => {
+  bindVerification('generation-A', true);
+  render(<Conversion target={FieldType.Number} onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  expect((await screen.findByRole('dialog')).textContent).toContain('grid.verification.conversionPropertyOnlyDescription');
+  fireEvent.click(screen.getByRole('button', { name: 'grid.verification.conversionConfirm' }));
+  await waitFor(() => expect(mockSwitchType).toHaveBeenCalledTimes(1));
+  expect(mockSwitchType.mock.calls[0][2].undoable).toBe(true);
+});
+
+it('offers no Verification where the columns are only a copy', () => {
+  mockVerification = { ...mockVerification, isColumnCopy: true };
+  render(
+    <>
+      <PropertySelectTrigger fieldId='new-text' onSelectProperty={jest.fn()} />
+      <VerificationPropertyControl />
+    </>
+  );
+  expect(screen.getByTestId(`property-type-option-${FieldType.Number}`)).toBeTruthy();
+  expect(screen.queryByTestId(`property-type-option-${FieldType.Verification}`)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Verification' })).toBeNull();
+});
+
+it.each([
+  ['pages start Unverified', null, /^Add one Verification property .* Rows start Unverified\.$/],
+  ['pages keep their verification', { id: 'generation-A' }, /^Show the Verification property again .* keep their verification\.$/],
+])('says in the settings that %s, as Cloud has it', (_, property, description) => {
+  mockVerification = { ...mockVerification, state: { can_edit: true, eligible: true, property } };
+  render(<VerificationPropertyControl />);
+  fireEvent.click(screen.getByRole('button', { name: 'Verification' }));
+  expect(screen.getByText(description)).toBeTruthy();
 });

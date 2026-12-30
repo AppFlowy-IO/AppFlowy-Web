@@ -8,23 +8,59 @@ import {
 import { getInlineViewRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { observeViewRowOrders, viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { useDatabaseVerification } from '@/application/page-verification/database';
+import { findBoundVerificationFields } from '@/application/page-verification/native';
 import { verificationFieldSnapshot, verificationSnapshotText } from '@/application/page-verification/snapshot';
-import { verificationStore } from '@/application/page-verification/store';
-import { YjsDatabaseKey } from '@/application/types';
+import { VerificationStore, verificationStore } from '@/application/page-verification/store';
+import { YDatabaseField, YjsDatabaseKey } from '@/application/types';
+
+/** Lets formulas, filters, sorts and calculations read the records through one column. */
+function VerificationColumnValues({
+  field,
+  databaseId,
+  propertyId,
+  store,
+}: {
+  field: YDatabaseField;
+  databaseId: string;
+  propertyId: string;
+  store: VerificationStore;
+}) {
+  const fields = useDatabaseFields();
+
+  useEffect(() => {
+    if (!fields) return;
+    const fieldId = field.get(YjsDatabaseKey.id);
+    const readSnapshot = (rowId: string) => {
+      if (fields.get(fieldId) !== field) return undefined;
+      return verificationFieldSnapshot(field, databaseId, propertyId, store.snapshot(rowId).data);
+    };
+
+    return registerExternalDatabaseFields(fields, [
+      {
+        field,
+        readValue: (rowId) => verificationSnapshotText(readSnapshot(rowId)),
+        readVerificationSnapshot: readSnapshot,
+      },
+    ]);
+  }, [fields, field, databaseId, propertyId, store]);
+
+  return null;
+}
 
 /** Exposes server-owned values to the existing formula and calculation readers without CRDT writes. */
 export function VerificationDatabaseValues() {
-  const { field, property, store: propertyStore } = useDatabaseVerification();
+  const { property, store: propertyStore } = useDatabaseVerification();
   const fields = useDatabaseFields();
   const database = useDatabase();
   const view = useDatabaseView();
   const inlineRows = getInlineViewRowOrders(database);
   const { rowMap } = useDatabaseContext();
   const store = propertyStore ? verificationStore(propertyStore.workspaceId, propertyStore.userId) : undefined;
+  const propertyId = property?.id;
   const [rowIds, setRowIds] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!field || !view) return;
+    if (!propertyId || !view) return;
     const refresh = () =>
       setRowIds(
         [...new Set([
@@ -41,24 +77,7 @@ export function VerificationDatabaseValues() {
       stopRows();
       inlineRows?.unobserveDeep(refresh);
     };
-  }, [field, database, view, inlineRows]);
-
-  useEffect(() => {
-    if (!fields || !field || !store || !property) return;
-    const fieldId = field.get(YjsDatabaseKey.id);
-    const readSnapshot = (rowId: string) => {
-      if (fields.get(fieldId) !== field) return undefined;
-      return verificationFieldSnapshot(field, property.database_id, property.id, store.snapshot(rowId).data);
-    };
-
-    return registerExternalDatabaseFields(fields, [
-      {
-        field,
-        readValue: (rowId) => verificationSnapshotText(readSnapshot(rowId)),
-        readVerificationSnapshot: readSnapshot,
-      },
-    ]);
-  }, [fields, field, store, property]);
+  }, [propertyId, database, view, inlineRows]);
 
   const idsKey = JSON.stringify([...new Set([...rowIds, ...Object.keys(rowMap ?? {})])].sort());
   const subscriptions = useRef(new Map<string, () => void>());
@@ -70,10 +89,10 @@ export function VerificationDatabaseValues() {
       active.forEach((stop) => stop());
       active.clear();
     };
-  }, [fields, field, store]);
+  }, [fields, propertyId, store]);
 
   useEffect(() => {
-    if (!fields || !field || !store) return;
+    if (!fields || !propertyId || !store) return;
     const ids = new Set<string>(JSON.parse(idsKey));
 
     // Membership changes must not revoke authorization for rows still present.
@@ -88,7 +107,21 @@ export function VerificationDatabaseValues() {
         subscriptions.current.set(id, store.subscribe(id, () => publishExternalDatabaseFields(fields)));
       }
     });
-  }, [fields, field, store, idsKey]);
+  }, [fields, propertyId, store, idsKey]);
 
-  return null;
+  if (!property || !store) return null;
+  return (
+    <>
+      {/* Usually one. Two people who add the property at the same moment get two that show the same records. */}
+      {findBoundVerificationFields(database, property.id).map((field) => (
+        <VerificationColumnValues
+          key={field.get(YjsDatabaseKey.id)}
+          field={field}
+          databaseId={property.database_id}
+          propertyId={property.id}
+          store={store}
+        />
+      ))}
+    </>
+  );
 }

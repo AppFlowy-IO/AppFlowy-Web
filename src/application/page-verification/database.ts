@@ -8,7 +8,17 @@ import * as api from '@/application/services/js-services/http/page-verification-
 import { YjsDatabaseKey } from '@/application/types';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 
-import { assertFieldMutation, bindVerificationField, createNativeVerificationField, deleteNativeVerificationField, ensureVerificationFieldAvailable, findVerificationField, getVerificationPropertyId } from './native';
+import {
+  assertFieldMutation,
+  bindVerificationFields,
+  createNativeVerificationField,
+  deleteNativeVerificationField,
+  ensureVerificationFieldAvailable,
+  findVerificationField,
+  getVerificationPropertyId,
+  readVerificationColumn,
+  VerificationColumn,
+} from './native';
 import { verificationStore } from './store';
 import { VerificationPropertyState, VerificationViewSettings } from './types';
 
@@ -85,11 +95,20 @@ class PropertyStore {
     await this.refreshAfterWrite().catch(() => undefined);
     return property;
   }
+  /** Returns once Cloud has deleted the records: the column has to follow at once, not after another request. */
   async remove(id: string) {
     this.revision++;
     await api.deleteVerificationProperty(this.workspaceId, this.databaseId, id);
+    // An answer that Cloud gave before that may still be on its way.
+    this.revision++;
     verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId, true);
-    await this.refreshAfterWrite().catch(() => undefined);
+    // Until the next answer nobody may bind a column to the deleted property.
+    if (this.value?.property?.id === id) {
+      this.value = { ...this.value, property: null, views: {} };
+      this.listeners.forEach((listener) => listener());
+    }
+
+    void this.refreshAfterWrite().catch(() => undefined);
   }
   async clear(id: string) {
     await api.clearVerificationProperty(this.workspaceId, this.databaseId, id);
@@ -115,6 +134,8 @@ export function useDatabaseVerification() {
   const draft = context && templatePreview(context.databaseDoc);
   // The server does not know a template's own draft database.
   const isOwnedDraft = !!draft && !draft.linked;
+  // A linked grid in a template shows the real rows and records, but changes only its own copy of the columns.
+  const isColumnCopy = !!draft?.linked;
   const enabled =
     !published && context && !context.dataSource && !isOwnedDraft && workspaceId && databaseId && userId;
   let store: PropertyStore | undefined;
@@ -142,8 +163,9 @@ export function useDatabaseVerification() {
     return () => { owner.current.active = false; };
   }, []);
   const epoch = owner.current.epoch;
-  const assertEditable = useCallback(() => {
-    if (!owner.current.active || owner.current.epoch !== epoch || !owner.current.canEdit || !owner.current.store?.value?.can_edit) {
+  /** The menu that asked may be gone as soon as the user has `confirmed` the question. */
+  const assertEditable = useCallback((confirmed = false) => {
+    if ((!confirmed && !owner.current.active) || owner.current.epoch !== epoch || !owner.current.canEdit || !owner.current.store?.value?.can_edit) {
       throw new Error('Verification permissions or workspace changed; reopen the property editor');
     }
   }, [epoch]);
@@ -159,7 +181,7 @@ export function useDatabaseVerification() {
   ).join('|'), [fields]);
 
   useSyncExternalStore(subscribeFields, schemaSnapshot, schemaSnapshot);
-  const nativeField = findVerificationField(database);
+  const nativeField = findVerificationField(database, state?.property?.id);
   const nativeFieldId = nativeField?.get(YjsDatabaseKey.id);
   const propertyId = getVerificationPropertyId(nativeField);
   const property = propertyId && state?.property?.id === propertyId ? state.property : undefined;
@@ -169,47 +191,64 @@ export function useDatabaseVerification() {
   const settings = property ? state?.views?.[viewId] ?? emptySettings : emptySettings;
   const create = useCallback(async () => {
     assertEditable();
-    if (!database || !store || !state) throw new Error('Verification is not editable');
-    ensureVerificationFieldAvailable(database, nativeFieldId);
+    if (!database || !store || isColumnCopy) throw new Error('Verification is not editable');
     const guard = { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: propertyId };
 
     if (nativeFieldId) assertFieldMutation(database.get(YjsDatabaseKey.fields)?.get(nativeFieldId), guard);
-    const created = state.property ?? await store.create();
+    else ensureVerificationFieldAvailable(database);
+    // Cloud answers with the existing property, if there is one. The last known one can be deleted already.
+    const created = await store.create();
 
     assertEditable();
 
-    // Explicit retry repairs only the captured field and preserves its source metadata.
+    // Explicit retry connects the existing columns again and preserves their source metadata.
     if (nativeFieldId) {
       database.doc!.transact(() => {
-        const current = database.get(YjsDatabaseKey.fields)?.get(nativeFieldId);
-
-        assertFieldMutation(current, guard);
-        bindVerificationField(database, current, created.id);
+        assertFieldMutation(database.get(YjsDatabaseKey.fields)?.get(nativeFieldId), guard);
+        bindVerificationFields(database, created.id);
       }, 'verification.bind');
     } else {
       createNativeVerificationField(database, created.id);
     }
-  }, [assertEditable, store, state, database, nativeFieldId, propertyId]);
-  const remove = useCallback(async () => {
-    assertEditable();
-    if (!database || !store || !nativeFieldId) throw new Error('Verification is not editable');
-    assertFieldMutation(database.get(YjsDatabaseKey.fields)?.get(nativeFieldId), {
+  }, [assertEditable, store, isColumnCopy, database, nativeFieldId, propertyId]);
+  const readColumn = useCallback((id: string) => {
+    const column = readVerificationColumn(database, id, store?.value?.property?.id);
+
+    return column && isColumnCopy ? { ...column, keepsRecords: true } : column;
+  }, [database, store, isColumnCopy]);
+  /**
+   * Deletes the records of a column that is about to be deleted or changed, unless they outlive it.
+   * The user was asked about `column`: what it promised to keep is never deleted.
+   */
+  const releaseRecords = useCallback(async (column: VerificationColumn) => {
+    assertEditable(true);
+    if (!database || !store) throw new Error('Verification is not editable');
+    assertFieldMutation(database.get(YjsDatabaseKey.fields)?.get(column.fieldId), {
       expectedFieldType: FieldType.Verification,
-      expectedVerificationPropertyId: propertyId,
+      expectedVerificationPropertyId: column.propertyId,
     });
-    if (propertyId) await store.remove(propertyId);
+    if (readColumn(column.fieldId)?.keepsRecords) return;
+    if (column.keepsRecords) throw new Error('Verification property changed; reopen the property editor');
+    if (column.propertyId) await store.remove(column.propertyId);
+  }, [assertEditable, store, database, readColumn]);
+  const remove = useCallback(async (column: VerificationColumn) => {
+    if (!database) throw new Error('Verification is not editable');
+    await releaseRecords(column);
+    // From here only another binding may keep the column, not a dialog that was closed meanwhile.
+    deleteNativeVerificationField(database, column);
+  }, [releaseRecords, database]);
+  const clear = useCallback(async (column: VerificationColumn) => {
     assertEditable();
-    deleteNativeVerificationField(database, nativeFieldId, propertyId);
-  }, [assertEditable, store, nativeFieldId, propertyId, database]);
-  const clear = useCallback(async () => {
-    assertEditable();
-    if (!database || !store || !nativeFieldId || !property) throw new Error('Verification is not editable');
-    assertFieldMutation(database.get(YjsDatabaseKey.fields)?.get(nativeFieldId), {
+    if (!database || !store || !property || property.id !== column.propertyId) {
+      throw new Error('Verification is not editable');
+    }
+
+    assertFieldMutation(database.get(YjsDatabaseKey.fields)?.get(column.fieldId), {
       expectedFieldType: FieldType.Verification,
-      expectedVerificationPropertyId: propertyId,
+      expectedVerificationPropertyId: column.propertyId,
     });
-    await store.clear(propertyId);
-  }, [assertEditable, store, nativeFieldId, property, propertyId, database]);
+    await store.clear(column.propertyId);
+  }, [assertEditable, store, property, database]);
   const updateSettings = useCallback(
     async (patch: Partial<VerificationViewSettings>) => {
       assertEditable();
@@ -219,7 +258,27 @@ export function useDatabaseVerification() {
     [assertEditable, store, viewId, settings, property]
   );
 
-  return { state, property, field, nativeField, fieldId, nativeFieldId, databaseId, settings, store, viewId, updateSettings, create, remove, clear, assertEditable, readOnly: context?.readOnly };
+  return {
+    state,
+    property,
+    field,
+    nativeField,
+    fieldId,
+    nativeFieldId,
+    databaseId,
+    settings,
+    store,
+    viewId,
+    updateSettings,
+    create,
+    readColumn,
+    releaseRecords,
+    remove,
+    clear,
+    assertEditable,
+    readOnly: context?.readOnly,
+    isColumnCopy,
+  };
 }
 
 export function invalidateActiveVerificationProperties() {
