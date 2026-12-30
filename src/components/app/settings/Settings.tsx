@@ -8,6 +8,7 @@ import { Role, SettingMenuItem } from '@/application/types';
 import { useCurrentWorkspaceId, useIsOfficialHosted, useUserWorkspaceInfo } from '@/components/app/app.hooks';
 import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { AccountAppPanel } from '@/components/app/settings/AccountAppPanel';
+import { AppearancePanel } from '@/components/app/settings/AppearancePanel';
 import { ManageDataPanel } from '@/components/app/settings/ManageDataPanel';
 import { useMcpPendingRequestCount } from '@/components/app/settings/mcp/pendingRequestCount';
 import { MembersPanel } from '@/components/app/settings/MembersPanel';
@@ -124,6 +125,7 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
       <div className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'>
         {selectedItem === SettingMenuItem.ACCOUNT && <AccountAppPanel />}
         {selectedItem === SettingMenuItem.PROFILE && <ProfilePanel />}
+        {selectedItem === SettingMenuItem.APPEARANCE && <AppearancePanel />}
         {selectedItem === SettingMenuItem.MEMBERS && <MembersPanel />}
         {selectedItem === SettingMenuItem.MANAGE_DATA && <ManageDataPanel onImport={handleImport} />}
         {open && selectedItem === SettingMenuItem.CONNECTIONS && workspaceId && (

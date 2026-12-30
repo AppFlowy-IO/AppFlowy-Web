@@ -2,7 +2,6 @@ import { Button, Divider, Portal, Tooltip } from '@mui/material';
 import Box from '@mui/material/Box';
 import { PopoverProps } from '@mui/material/Popover';
 import * as React from 'react';
-import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { WEB_CLIENT_VERSION } from '@/application/compatibility/client-version';
@@ -10,12 +9,9 @@ import { ReactComponent as BugIcon } from '@/assets/icons/bug.svg';
 import { ReactComponent as FeedbackIcon } from '@/assets/icons/feedback.svg';
 import { ReactComponent as SupportIcon } from '@/assets/icons/help.svg';
 import { ReactComponent as DocumentationIcon } from '@/assets/icons/help_&_documentation.svg';
-import { ReactComponent as MoonIcon } from '@/assets/icons/moon.svg';
 import { ReactComponent as WhatsNewIcon } from '@/assets/icons/star.svg';
-import { ReactComponent as SunIcon } from '@/assets/icons/sun.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
-import { ThemeModeContext } from '@/components/main/useAppThemeMode';
 import { copyTextToClipboard } from '@/utils/copy';
 
 const popoverProps: Partial<PopoverProps> = {
@@ -33,7 +29,6 @@ export default function Help() {
   const ref = React.useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = React.useState(false);
   const { t } = useTranslation();
-  const { isDark, setDark } = useContext(ThemeModeContext) || {};
 
   return (
     <Portal>
@@ -51,15 +46,6 @@ export default function Help() {
         </Tooltip>
         <Popover {...popoverProps} open={open} anchorEl={ref.current} onClose={() => setOpen(false)}>
           <div className={'flex h-fit w-[240px] flex-col gap-1 p-2'}>
-            <Button
-              color={'inherit'}
-              variant={'text'}
-              className={'justify-start'}
-              startIcon={isDark ? <SunIcon /> : <MoonIcon />}
-              onClick={() => setDark?.(!isDark)}
-            >
-              {isDark ? t('settings.appearance.themeMode.light') : t('settings.appearance.themeMode.dark')}
-            </Button>
             <Button
               component={'a'}
               target='_blank'

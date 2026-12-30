@@ -12,3 +12,12 @@ it('shows the full Web build label when the help menu opens', async () => {
   fireEvent.click(screen.getByLabelText('questionBubble.help'));
   expect(await screen.findByText('AppFlowy Web 0.20.11_test')).toBeTruthy();
 });
+
+it('does not keep theme controls in the help menu', async () => {
+  render(<Help />);
+  fireEvent.click(screen.getByLabelText('questionBubble.help'));
+  await screen.findByText('AppFlowy Web 0.20.11_test');
+
+  expect(screen.queryByText('settings.appearance.themeMode.light')).toBeNull();
+  expect(screen.queryByText('settings.appearance.themeMode.dark')).toBeNull();
+});

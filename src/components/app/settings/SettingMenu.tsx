@@ -5,6 +5,7 @@ import { SettingMenuItem } from '@/application/types';
 import { ReactComponent as AiAppsIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as ManageDataIcon } from '@/assets/icons/database.svg';
 import { ReactComponent as ConnectionsIcon } from '@/assets/icons/link.svg';
+import { ReactComponent as PaletteIcon } from '@/assets/icons/palette.svg';
 import { ReactComponent as BillingIcon } from '@/assets/icons/settings_credit_card.svg';
 import { ReactComponent as PlanIcon } from '@/assets/icons/settings_plan.svg';
 import { ReactComponent as ProfileIcon } from '@/assets/icons/person.svg';
@@ -43,6 +44,11 @@ function SettingMenu({
         value: SettingMenuItem.PROFILE,
         label: t('settings.accountPage.menuLabelProfile'),
         IconComponent: ProfileIcon,
+      },
+      {
+        value: SettingMenuItem.APPEARANCE,
+        label: t('settings.menu.appearance'),
+        IconComponent: PaletteIcon,
       },
       {
         value: SettingMenuItem.MEMBERS,
