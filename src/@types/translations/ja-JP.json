@@ -4983,7 +4983,8 @@
       "pdf_export": "PDFとしてエクスポート",
       "realtime_collaboration": "リアルタイムコラボレーション",
       "ai_images": "AI画像",
-      "ai_models": "高度なAIモデル"
+      "ai_models": "高度なAIモデル",
+      "page_verification": "どのページでも検証可能"
     },
     "cancelPlan": {
       "title": "去ってしまうのは残念です",

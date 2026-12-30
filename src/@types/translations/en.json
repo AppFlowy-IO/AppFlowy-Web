@@ -4998,7 +4998,8 @@
       "pdf_export": "Export as .pdf",
       "realtime_collaboration": "Real-time collaboration",
       "ai_images": "AI images",
-      "ai_models": "Advanced AI models"
+      "ai_models": "Advanced AI models",
+      "page_verification": "Verify any page"
     },
     "cancelPlan": {
       "title": "Sorry to see you go",
