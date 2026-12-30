@@ -244,6 +244,38 @@ When('I grant the temporary group Can view on its custom space', async ({ page, 
   );
 });
 
+When(
+  'I add seeded spm0622 {string} and {string} to the custom space',
+  async ({ page, request }, first: string, second: string) => {
+    const { ownerToken, workspaceId, privateSpaceId } = requireState(page);
+
+    if (!ownerToken || !workspaceId || !privateSpaceId) throw new Error('Expected a temporary custom space');
+    for (const member of [first, second]) {
+      const uid = await findWorkspaceMemberUid(request, ownerToken, workspaceId, spmAccountEmail(member));
+
+      if (!uid || !/^\d+$/.test(uid)) throw new Error('Expected a seeded space member');
+      await postRawApi<void>(
+        request,
+        ownerToken,
+        `/api/workspace/${workspaceId}/spaces/${privateSpaceId}/members`,
+        `{"uid":${uid},"role":"member","access_level":${ACCESS_LEVEL_READ_ONLY}}`
+      );
+    }
+  }
+);
+
+When(
+  'I change the inherited access of seeded spm0622 {string} to {string} and confirm unlinking',
+  async ({ page }, member: string, access: string) => {
+    const trigger = ShareSelectors.personRow(page, spmAccountEmail(member)).getByRole('button', { name: 'Can view' });
+
+    await expect(trigger).toHaveAttribute('title', /Inherited from/, { timeout: 45000 });
+    await trigger.click();
+    await page.getByRole('menuitem', { name: new RegExp('^' + access) }).click();
+    await confirmUnlink(page);
+  }
+);
+
 async function selectInheritedGroupAction(page: Page, action: 'Can comment' | 'No access') {
   const row = shareGroupRow(page, requireTemporaryGroup(page).name);
   const trigger = row.getByRole('button', { name: 'Can view' });
@@ -694,6 +726,10 @@ Then('the temporary share-menu page is read only', async ({ page }) => {
 
   await expect(editor).toBeVisible({ timeout: 30000 });
   await expect(editor).toHaveAttribute('contenteditable', 'false');
+});
+
+Then('the temporary share-menu page is editable', async ({ page }) => {
+  await expect(EditorSelectors.firstEditor(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30000 });
 });
 
 Then('the seeded group-share page is editable but share controls are read only', async ({ page }) => {
@@ -1381,7 +1417,7 @@ When('I change the inherited group to Can comment and confirm unlinking', async 
 When('I select Only people invited in General access and confirm unlinking', async ({ page }) => {
   await page.getByTestId('general-access-menu').click();
   await page.getByRole('menuitem', { name: 'Only people invited' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('Keep direct invitations');
+  await expect(page.getByRole('alertdialog')).toContainText('Everyone else loses inherited access.');
   await confirmUnlink(page);
 });
 
@@ -1566,7 +1602,11 @@ Then('I can inspect the row audience without editing the containing database', a
   const panel = ShareSelectors.sharePopover(page);
 
   await expect(panel.getByText('General access', { exact: true })).toBeVisible();
-  await expect(panel.getByTestId('share-access-list')).toBeVisible();
+  const list = panel.getByTestId('share-access-list');
+
+  await expect(list.getByTestId('share-person-row').first()).toBeVisible();
+  await expect(list.getByRole('button', { name: /Can view|Can edit|Can comment|Full access/ })).toHaveCount(0);
+  await expect(panel.getByTestId('general-access-menu')).toHaveCount(0);
   await expect(panel.getByTestId('page-sharing-policy')).toHaveCount(0);
   await expect(panel.getByRole('textbox')).toHaveCount(0);
 });

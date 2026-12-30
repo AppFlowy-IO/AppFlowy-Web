@@ -117,6 +117,7 @@ Feature: Share menu group invite
     When I collapse the temporary share-menu group in the share panel
     Then the temporary share-menu group members are hidden
 
+  @cloud-page-sharing
   Scenario: A page excludes its space group but still allows an individual group member
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -138,6 +139,7 @@ Feature: Share menu group invite
     And the temporary share-menu page is read only
     When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
 
+  @cloud-page-sharing
   Scenario: Only people invited restricts inherited access and previews restoring the space
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -161,6 +163,7 @@ Feature: Share menu group invite
     When I sign in as seeded spm0622 "member closed" and open the temporary share-menu page
     Then the temporary share-menu page is readable
 
+  @cloud-page-sharing
   Scenario: Changing an inherited group level unlinks the page and keeps the group editable
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -177,6 +180,21 @@ Feature: Share menu group invite
     And the temporary group still belongs to the custom space
     When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
 
+  @cloud-page-sharing
+  Scenario: Changing one inherited person unlinks the page and keeps everyone else
+    Given I sign in as seeded spm0622 "owner 1"
+    And I create a temporary custom-space share-menu page
+    And I add seeded spm0622 "member closed" and "member open" to the custom space
+    When I open the temporary share-menu page as owner
+    And I open the share panel
+    And I change the inherited access of seeded spm0622 "member open" to "Can edit" and confirm unlinking
+    Then the share panel shows shared person "spm0622-member-shared@appflowy.local" with "Can edit"
+    When I remove the direct invite for seeded spm0622 "member closed" from the share panel
+    And I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
+    And I sign in as seeded spm0622 "member open" and open the temporary share-menu page
+    Then the temporary share-menu page is editable
+
+  @cloud-page-sharing
   Scenario: Restore an unlinked group without changing the space
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -192,6 +210,7 @@ Feature: Share menu group invite
     Then the share panel shows the temporary share-menu group with "Can view"
     And the temporary group still belongs to the custom space
 
+  @cloud-page-sharing
   Scenario: Removing the space grant on one page protects old and new subpages but not a sibling
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -217,6 +236,7 @@ Feature: Share menu group invite
     When I open the share panel
     Then I see the inherited page settings without permission management controls
 
+  @cloud-page-sharing
   Scenario: A restore preview omits an unchanged direct invitation and cancelling leaves the page private
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -242,6 +262,7 @@ Feature: Share menu group invite
     When I sign in as seeded spm0622 "member open" and open the temporary share-menu page
     Then the temporary share-menu page is read only
 
+  @cloud-page-sharing
   Scenario: A copied group survives removal from the space until the owner confirms the loss of access
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -263,6 +284,7 @@ Feature: Share menu group invite
     Then the temporary share-menu group is not shown in the share panel
     When I sign in as seeded spm0622 "member closed" and cannot open the temporary share-menu page
 
+  @cloud-page-sharing
   Scenario: A new group member cannot gain access through a stale restore preview
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
@@ -283,6 +305,7 @@ Feature: Share menu group invite
     When I cancel restoring the unlinked page
     And I sign in as seeded spm0622 "member open" and cannot open the temporary share-menu page
 
+  @cloud-page-sharing
   Scenario: A temporary policy failure hides the general audience until retry succeeds
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary custom-space share-menu page
