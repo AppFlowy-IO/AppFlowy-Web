@@ -13,12 +13,16 @@ import { isDatabaseContainer } from '@/application/view-utils';
 import { ReactComponent as ArrowIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
+import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
 import { useAppOperations, useAppOutline, useCurrentWorkspaceId } from '@/components/app/app.hooks';
+import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
 import { useWorkspaceDatabases } from '@/components/database/dashboard/hooks/useWorkspaceDatabases';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItemTick } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SearchInput } from '@/components/ui/search-input';
+
+import { MeetingDatabaseDialog } from './MeetingDatabaseDialog';
 
 interface PickerProps {
   value?: MeetingDestination;
@@ -28,6 +32,7 @@ interface PickerProps {
   onChange: (value?: MeetingDestination) => void;
   disabled: boolean;
   container: HTMLElement | null;
+  allowCreate?: boolean;
 }
 
 export function MeetingDestinationPicker({
@@ -38,9 +43,11 @@ export function MeetingDestinationPicker({
   onChange,
   disabled,
   container,
+  allowCreate,
 }: PickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const current = value ?? inherited;
   const name =
     current?.kind === 'privateSpace'
@@ -48,39 +55,67 @@ export function MeetingDestinationPicker({
       : current?.name || t('settings.meetingNotes.chooseDatabase');
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant='outline'
-          disabled={disabled}
-          aria-label={[label ?? t('settings.meetingNotes.destination'), name].join(' ')}
-          className='h-auto min-h-8 w-full min-w-0 max-w-sm shrink justify-start whitespace-normal text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick sm:w-1/3'
-        >
-          {current?.kind === 'database' && <DatabaseIcon aria-hidden='true' className='h-4 w-4 text-text-secondary' />}
-          {current?.kind === 'privateSpace' && <LockIcon aria-hidden='true' className='h-4 w-4 text-text-secondary' />}
-          <span className='min-w-0 break-words'>{name}</span>
-          <ArrowIcon aria-hidden='true' className='ml-auto h-4 w-4 text-text-secondary' />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent container={container} align='end' className='w-80 max-w-full p-2'>
-        {open && !disabled && (
-          <MeetingDestinationOptions
-            value={current}
-            clearLabel={clearLabel}
-            onChange={(next) => {
-              onChange(next);
-              setOpen(false);
-            }}
-          />
-        )}
-      </PopoverContent>
-    </Popover>
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant='outline'
+            disabled={disabled}
+            aria-label={[label ?? t('settings.meetingNotes.destination'), name].join(' ')}
+            className='h-auto min-h-8 w-full min-w-0 max-w-sm shrink justify-start whitespace-normal text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick sm:w-1/3'
+          >
+            {current?.kind === 'database' && <DatabaseIcon aria-hidden='true' className='h-4 w-4 text-text-secondary' />}
+            {current?.kind === 'privateSpace' && <LockIcon aria-hidden='true' className='h-4 w-4 text-text-secondary' />}
+            <span className='min-w-0 break-words'>{name}</span>
+            <ArrowIcon aria-hidden='true' className='ml-auto h-4 w-4 text-text-secondary' />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent container={container} align='end' className='w-80 max-w-full p-2'>
+          {open && !disabled && (
+            <>
+              <MeetingDestinationOptions
+                value={current}
+                clearLabel={clearLabel}
+                onChange={(next) => {
+                  onChange(next);
+                  setOpen(false);
+                }}
+              />
+              {allowCreate && (
+                <CreateOption
+                  onClick={() => {
+                    setOpen(false);
+                    setCreating(true);
+                  }}
+                />
+              )}
+            </>
+          )}
+        </PopoverContent>
+      </Popover>
+      {allowCreate && creating && !disabled && (
+        <MeetingDatabaseDialog onCreated={onChange} onClose={() => setCreating(false)} />
+      )}
+    </>
+  );
+}
+
+function CreateOption({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+  const { enabled } = useMeetingDatabaseCreation();
+
+  if (!enabled) return null;
+  return (
+    <Button variant='ghost' className='mt-1 w-full justify-start' onClick={onClick}>
+      {t('settings.meetingNotes.createDatabase')}
+    </Button>
   );
 }
 
 interface DatabaseChoice {
   item: Extract<MeetingDestination, { kind: 'database' }>;
   containerId?: string;
+  display: View;
   label: string;
   fromCatalog: boolean;
 }
@@ -100,11 +135,16 @@ async function verifyChoice(workspaceId: string, loadViewMeta: LoadViewMeta, { i
   return tabs.every((tab) => tab?.view_id === item.id);
 }
 
-function MeetingDestinationOptions({
+export function MeetingDestinationOptions({
   value,
   clearLabel,
   onChange,
-}: Pick<PickerProps, 'value' | 'clearLabel' | 'onChange'>) {
+  meetingOnly,
+  sources,
+}: Pick<PickerProps, 'value' | 'clearLabel' | 'onChange'> & {
+  meetingOnly?: boolean;
+  sources?: Record<string, string>;
+}) {
   const { t } = useTranslation();
   const outline = useAppOutline();
   const { loadViewMeta } = useAppOperations();
@@ -128,9 +168,20 @@ function MeetingDestinationOptions({
       const item = meetingDestinationForView(candidate, value, entry);
 
       if (item?.kind === 'database') {
+        const container = isDatabaseContainer(view);
+        const kind = container ? view.extra?.database_kind ?? entry?.container.database_kind : undefined;
+
+        if (meetingOnly && kind !== 'meeting' && sources?.[item.databaseId] !== item.id) return;
         options.push({
           item,
-          containerId: isDatabaseContainer(view) ? view.view_id : undefined,
+          containerId: container ? view.view_id : undefined,
+          display:
+            container && entry && !view.extra?.database_kind
+              ? {
+                  ...databaseCatalogViewToView(entry.databaseId, entry.container),
+                  icon: view.icon ?? entry.container.icon,
+                }
+              : view,
           label: `${path} · ${t('settings.meetingNotes.database')}`,
           fromCatalog,
         });
@@ -156,7 +207,7 @@ function MeetingDestinationOptions({
     }
 
     return options;
-  }, [databases, outline, t, value]);
+  }, [databases, meetingOnly, outline, sources, t, value]);
   const [checking, setChecking] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const pending = useRef<DatabaseChoice>();
@@ -227,7 +278,7 @@ function MeetingDestinationOptions({
             disabled={loading || checking}
             onClick={() => void select(choice)}
           >
-            <DatabaseIcon aria-hidden='true' className='h-4 w-4 text-text-secondary' />
+            <DatabaseSourceIcon view={choice.display} className='h-4 w-4 text-text-secondary' />
             <span className='min-w-0 break-words'>{choice.label}</span>
             {choice === selected && <DropdownMenuItemTick className='shrink-0' />}
           </Button>

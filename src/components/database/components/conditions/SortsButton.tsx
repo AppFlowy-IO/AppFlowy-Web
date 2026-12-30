@@ -3,10 +3,8 @@ import { useTranslation } from 'react-i18next';
 
 import { FieldType, useConditionsReadOnly, useSortsSelector } from '@/application/database-yjs';
 import { useAddSort } from '@/application/database-yjs/dispatch';
-import { ReactComponent as SortIcon } from '@/assets/icons/sort.svg';
+import { DatabaseConditionButton } from '@/components/database/components/conditions/DatabaseConditionButton';
 import PropertiesMenu from '@/components/database/components/conditions/PropertiesMenu';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { useRollupSortableIds } from '../sorts/utils';
 
@@ -72,31 +70,15 @@ function SortsButton({ compact = false }: { compact?: boolean }) {
       asChild
     >
       <div>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              aria-label={t('grid.settings.sort')}
-              variant={'ghost'}
-              size={compact ? 'icon-sm' : 'icon'}
-              data-testid={'database-actions-sort'}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (readOnly || sorts.length > 0) {
-                  toggleExpanded?.();
-                } else {
-                  setOpen(true);
-                }
-              }}
-              style={{
-                color: active ? 'var(--icon-info-thick)' : undefined,
-              }}
-              type='button'
-            >
-              <SortIcon aria-hidden='true' className={'h-5 w-5'} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t('grid.settings.sort')}</TooltipContent>
-        </Tooltip>
+        <DatabaseConditionButton
+          kind='sort'
+          compact={compact}
+          active={active}
+          expanded={expanded}
+          readOnly={readOnly}
+          toggleExpanded={toggleExpanded}
+          openPicker={() => setOpen(true)}
+        />
       </div>
     </PropertiesMenu>
   );

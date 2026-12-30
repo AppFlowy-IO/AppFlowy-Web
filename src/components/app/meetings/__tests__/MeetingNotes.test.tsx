@@ -1,0 +1,192 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import {
+  initializePrivateMeetingDatabase,
+  openPrivateMeetingDatabase,
+} from '@/application/integrations/meeting-settings';
+
+import { MeetingNotes } from '../MeetingNotes';
+
+const mockPeek = jest.fn(async () => undefined);
+const mockUpdate = jest.fn();
+const mockRetry = jest.fn();
+const mockCreate = jest.fn();
+const mockToView = jest.fn();
+let mockFailed = false;
+let mockSupported = true;
+let mockSynced = true;
+let mockEmpty = false;
+let mockFilters = {};
+let mockSettings = {};
+
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/components/app/hooks/useServerInfo', () => ({
+  useServerInfoState: () => ({ status: 'available', info: { supports_meeting_grid: mockSupported } }),
+}));
+jest.mock('@/components/app/hooks/useMeetingDatabaseCreation', () => ({
+  useMeetingDatabaseCreation: () => ({ enabled: true }),
+}));
+jest.mock('@/components/app/app.hooks', () => ({ useAppOperations: () => ({ toView: mockToView }) }));
+jest.mock('@/components/app/settings/MeetingDatabaseDialog', () => ({ MeetingDatabaseDialog: () => null }));
+jest.mock('@/components/app/settings/MeetingDestinationPicker', () => ({ MeetingDestinationOptions: () => null }));
+jest.mock('@/application/integrations/meeting-settings', () => ({
+  initializePrivateMeetingDatabase: jest.fn(),
+  openPrivateMeetingDatabase: jest.fn(),
+}));
+jest.mock('@/application/integrations/meeting-aggregate', () => ({
+  useMeetingAggregate: () => ({
+    ready: true,
+    synced: mockSynced,
+    failed: mockFailed,
+    retry: mockRetry,
+    update: mockUpdate,
+    snapshot: { sources: mockEmpty ? {} : { db: 'tab' }, settings: mockSettings, widths: {}, filters: mockFilters },
+  }),
+}));
+jest.mock('../useMeetingSources', () => ({
+  useMeetingSources: () => ({
+    rows: mockEmpty
+      ? []
+      : [
+          {
+            rowId: 'row',
+            databaseId: 'db',
+            viewId: 'tab',
+            title: 'Source note',
+            attendees: [],
+            filedIn: 'Roadmap',
+            createdTime: 1,
+            canTrash: false,
+          },
+        ],
+    sources: mockEmpty ? [] : [{ databaseId: 'db', viewId: 'tab', name: 'Roadmap' }],
+    loading: false,
+    peek: mockPeek,
+    sourceHosts: <div>Original source</div>,
+  }),
+}));
+jest.mock('@/i18n/useAppLocale', () => ({ useAppLocale: () => 'en' }));
+jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn() } }));
+
+const view = () => <MeetingNotes workspaceId='workspace' busy={false} onCreate={mockCreate} />;
+
+const originalResizeObserver = global.ResizeObserver;
+
+beforeAll(() => {
+  global.ResizeObserver = class {
+    observe() {
+      return undefined;
+    }
+    unobserve() {
+      return undefined;
+    }
+    disconnect() {
+      return undefined;
+    }
+  };
+});
+afterAll(() => {
+  global.ResizeObserver = originalResizeObserver;
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFailed = false;
+  mockSupported = true;
+  mockSynced = true;
+  mockEmpty = false;
+  mockFilters = {};
+  mockSettings = {};
+  jest.mocked(initializePrivateMeetingDatabase).mockResolvedValue({
+    database_id: 'db',
+    view_id: 'tab',
+    container_id: 'parent',
+    space_id: 'space',
+  });
+});
+
+it('skips provisioning when a source exists, dispatches New without forcing a private Grid and peeks through the source', () => {
+  render(view());
+  expect(screen.getByText('Source note')).toBeTruthy();
+  expect(openPrivateMeetingDatabase).not.toHaveBeenCalled();
+  expect(initializePrivateMeetingDatabase).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('meetings-new'));
+  expect(mockCreate).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByTestId('row-expand-button'));
+  expect(mockPeek).toHaveBeenCalledWith(expect.objectContaining({ rowId: 'row', viewId: 'tab' }));
+  expect(screen.queryByTestId('meeting-row-more-row')).toBeNull();
+  expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('keeps cached rows on a failed refresh, and unmounts on a confirmed downgrade', () => {
+  mockFailed = true;
+  const { rerender } = render(view());
+
+  fireEvent.click(screen.getByText('button.retry'));
+  expect(mockRetry).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Source note')).toBeTruthy();
+  mockSupported = false;
+  rerender(view());
+  expect(screen.queryByText('Source note')).toBeNull();
+  expect(screen.getByText('meetings.unavailable')).toBeTruthy();
+});
+
+it('keeps search temporary, leaves source observers mounted and persists a sparse keyboard resize', async () => {
+  render(view());
+  fireEvent.keyDown(screen.getByTestId('meetings-resize-title'), { key: 'ArrowRight' });
+  expect(mockUpdate).toHaveBeenCalledWith({ widths: { title: 328 } });
+  fireEvent.click(screen.getByTestId('database-actions-search'));
+  fireEvent.change(screen.getByTestId('database-actions-search-input'), { target: { value: 'different' } });
+  await waitFor(() => expect(screen.queryByText('Source note')).toBeNull());
+  expect(screen.getByText('Original source')).toBeTruthy();
+  fireEvent.keyDown(screen.getByTestId('database-actions-search-input'), { key: 'Escape' });
+  expect(await screen.findByText('Source note')).toBeTruthy();
+  expect(mockUpdate).toHaveBeenCalledTimes(1);
+});
+
+it('only starts setup for a confirmed empty aggregate and never opens a page or creates a row', () => {
+  mockEmpty = true;
+  mockSynced = false;
+  const { rerender } = render(view());
+
+  expect(initializePrivateMeetingDatabase).not.toHaveBeenCalled();
+  expect(screen.queryByText('meetings.emptyNotes')).toBeNull();
+  expect(screen.getByTestId('meetings-new').hasAttribute('disabled')).toBe(true);
+  mockSynced = true;
+  rerender(view());
+  rerender(view());
+  expect(initializePrivateMeetingDatabase).toHaveBeenCalledTimes(1);
+  expect(initializePrivateMeetingDatabase).toHaveBeenCalledWith('workspace', expect.any(AbortSignal));
+  expect(screen.queryByText('meetings.emptyNotes')).toBeNull();
+  mockEmpty = false;
+  rerender(view());
+  expect(screen.getByText('Source note')).toBeTruthy();
+  expect(mockCreate).not.toHaveBeenCalled();
+  expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('avoids provisioning on failure, filtered results, excluded sources, offline or unsupported servers', () => {
+  mockEmpty = true;
+  mockFailed = true;
+  const { rerender } = render(view());
+
+  mockFailed = false;
+  mockFilters = { title: 'filtered' };
+  rerender(view());
+  expect(screen.getByText('meetings.noResults')).toBeTruthy();
+  mockFilters = {};
+  mockSettings = { selected: [] };
+  rerender(view());
+  mockSettings = {};
+  const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+
+  try {
+    rerender(view());
+  } finally {
+    online.mockRestore();
+  }
+
+  mockSupported = false;
+  rerender(view());
+  expect(initializePrivateMeetingDatabase).not.toHaveBeenCalled();
+});

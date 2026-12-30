@@ -491,46 +491,49 @@ describe('DatabaseSettingGroup submenu', () => {
     fixture.destroy();
   });
 
-  it('renders date conditions after the Groups rows with the field icon and dismisses the menu on select', async () => {
-    const fixture = createFixture({ fieldName: 'Due', fieldType: FieldType.DateTime });
-    const updateDateCondition = jest.fn();
-    const { unmount } = renderSettingGroup(fixture.contextValue, {
-      grouping: {
-        content: JSON.stringify({ condition: DateGroupCondition.Day, hide_empty: false }),
-        fieldId: FIELD_ID,
-        fieldName: 'Due',
-        fieldType: FieldType.DateTime,
-        groups: [createVisibilityGroup('2024/01/15', { label: 'Jan 15, 2024', rows: [{}] })],
-        hideEmptyGroups: true,
-        isGrouped: true,
-      },
-      updateDateCondition,
-    });
-    const { menu } = await openSettingGroup();
-    const conditionRows = [0, 1, 2, 3, 4].map((condition) =>
-      screen.getByTestId(`grid-date-group-condition-${condition}`)
-    );
+  it.each([FieldType.DateTime, FieldType.CreatedTime])(
+    'renders date conditions for field type %s and dismisses the menu on select',
+    async (fieldType) => {
+      const fixture = createFixture({ fieldName: 'Due', fieldType });
+      const updateDateCondition = jest.fn();
+      const { unmount } = renderSettingGroup(fixture.contextValue, {
+        grouping: {
+          content: JSON.stringify({ condition: DateGroupCondition.Day, hide_empty: false }),
+          fieldId: FIELD_ID,
+          fieldName: 'Due',
+          fieldType,
+          groups: [createVisibilityGroup('2024/01/15', { label: 'Jan 15, 2024', rows: [{}] })],
+          hideEmptyGroups: true,
+          isGrouped: true,
+        },
+        updateDateCondition,
+      });
+      const { menu } = await openSettingGroup();
+      const conditionRows = [0, 1, 2, 3, 4].map((condition) =>
+        screen.getByTestId(`grid-date-group-condition-${condition}`)
+      );
 
-    expectDomOrder([
-      screen.getByTestId('grid-hide-empty-groups-toggle'),
-      within(menu).getByText('Groups'),
-      screen.getByTestId('grid-group-visibility-2024/01/15'),
-      within(menu).getByText('Group condition'),
-      ...conditionRows,
-      screen.getByTestId('grid-remove-grouping'),
-    ]);
-    conditionRows.forEach((row, condition) => {
-      expect(within(row).getByTestId('grid-date-group-condition-field-icon').querySelector('svg')).toBeTruthy();
-      expect(hasTick(row)).toBe(condition === DateGroupCondition.Day);
-    });
-    expect(conditionRows.map((row) => row.textContent)).toEqual(['Relative', 'Day', 'Week', 'Month', 'Year']);
+      expectDomOrder([
+        screen.getByTestId('grid-hide-empty-groups-toggle'),
+        within(menu).getByText('Groups'),
+        screen.getByTestId('grid-group-visibility-2024/01/15'),
+        within(menu).getByText('Group condition'),
+        ...conditionRows,
+        screen.getByTestId('grid-remove-grouping'),
+      ]);
+      conditionRows.forEach((row, condition) => {
+        expect(within(row).getByTestId('grid-date-group-condition-field-icon').querySelector('svg')).toBeTruthy();
+        expect(hasTick(row)).toBe(condition === DateGroupCondition.Day);
+      });
+      expect(conditionRows.map((row) => row.textContent)).toEqual(['Relative', 'Day', 'Week', 'Month', 'Year']);
 
-    fireEvent.click(conditionRows[DateGroupCondition.Month]);
-    expect(updateDateCondition).toHaveBeenCalledWith(DateGroupCondition.Month);
-    await waitFor(() => expect(screen.queryByTestId('grid-group-settings-menu')).toBeNull());
-    unmount();
-    fixture.destroy();
-  });
+      fireEvent.click(conditionRows[DateGroupCondition.Month]);
+      expect(updateDateCondition).toHaveBeenCalledWith(DateGroupCondition.Month);
+      await waitFor(() => expect(screen.queryByTestId('grid-group-settings-menu')).toBeNull());
+      unmount();
+      fixture.destroy();
+    }
+  );
 
   it('labels Delete grouping with the delete icon, turns error colored only on hover or focus, and clears grouping', async () => {
     const fixture = createFixture();

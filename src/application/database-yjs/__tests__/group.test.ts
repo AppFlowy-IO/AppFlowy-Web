@@ -514,6 +514,7 @@ describe('desktop Grid dynamic grouping parity', () => {
         FieldType.SingleSelect,
         FieldType.MultiSelect,
         FieldType.DateTime,
+        FieldType.CreatedTime,
         FieldType.Relation,
         FieldType.Person,
         FieldType.CreatedBy,
@@ -595,6 +596,31 @@ describe('desktop DateTime grouping parity', () => {
     expect(getDateGroupId(localTimestamp(2026, 7, 14), DateGroupCondition.Relative, now)).toBe('2026/07/14');
     expect(getDateGroupId(localTimestamp(2026, 8, 25), DateGroupCondition.Relative, now)).toBe('2026/08/21');
     expect(getDateGroupId(localTimestamp(2026, 10, 1), DateGroupCondition.Relative, now)).toBe('2026/10/01');
+  });
+
+  it('groups Created time by row metadata, newest first, and leaves creation time computed', () => {
+    const now = new Date(2026, 7, 13);
+    const field = createField('created', FieldType.CreatedTime);
+    const rows = ['old', 'today', 'yesterday', 'missing', 'today2', 'pending'].map((id) => ({ id, height: 36 }));
+    const rowMetas = {
+      old: createRowDoc('old', 'db', {}, localTimestamp(2026, 1, 29)),
+      today: createRowDoc('today', 'db', {
+        created: createCell(FieldType.CreatedTime, localTimestamp(2025, 12, 31)),
+      }, localTimestamp(2026, 8, 13)),
+      yesterday: createRowDoc('yesterday', 'db', {}, localTimestamp(2026, 8, 12)),
+      missing: createRowDoc('missing', 'db', {}, ''),
+      today2: createRowDoc('today2', 'db', {}, localTimestamp(2026, 8, 13)),
+    };
+    const result = groupByDate(rows, rowMetas, field, undefined, now);
+
+    expect([...result.keys()]).toEqual(['created', '2026/08/13', '2026/08/12', '2026/01/01']);
+    expect(result.get('created')?.map(({ id }) => id)).toEqual(['missing']);
+    expect(result.get('2026/08/13')?.map(({ id }) => id)).toEqual(['today', 'today2']);
+    expect(getGroupLabel('2026/08/13', field, undefined, now)).toBe('Today');
+    expect(getGroupLabel('2026/08/12', field, undefined, now)).toBe('Yesterday');
+    expect(getGroupLabel('2026/01/01', field, undefined, now)).toBe('Jan 2026');
+    expect(getGroupCellData('2026/08/13', field)).toBeUndefined();
+    expect(isDynamicDatabaseGroupFieldType(FieldType.CreatedTime)).toBe(true);
   });
 
   it('keeps missing dates in the default group and sorts date groups chronologically', () => {

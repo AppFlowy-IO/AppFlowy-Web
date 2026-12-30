@@ -73,7 +73,7 @@ import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice';
 import { DatabaseRow } from '@/components/database/DatabaseRow';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
-import DatabaseViews from '@/components/database/DatabaseViews';
+import DatabaseViews, { type EmbeddedGrid } from '@/components/database/DatabaseViews';
 import { shouldUseFixedDatabaseViewport } from '@/components/database/layout';
 import { EmbeddedDatabasePermissionsResolver } from '@/components/editor/components/blocks/database/hooks/useEmbeddedDatabasePermissions';
 import { subscribeCollabDocReset } from '@/components/ws/sync/subscribeCollabDocReset';
@@ -405,6 +405,10 @@ function adoptParkedRowSync(rowKey: string): RowSyncRegistration | undefined {
 }
 
 export interface Database2Props {
+  /** Read all underlying rows with normal sync and peek, without mounting this view's Grid or applying its conditions. */
+  sourceProjection?: React.ReactElement;
+  /** A single Grid with host-supplied chrome, backed by the normal database lifecycle. */
+  embeddedGrid?: EmbeddedGrid;
   workspaceId: string;
   doc: YDoc;
   initialRowMap?: Record<RowId, YDoc>;
@@ -565,9 +569,6 @@ function Database(props: Database2Props) {
     duplicateRowDocument,
     navigateToView,
     modalRowId,
-    isDocumentBlock: _isDocumentBlock,
-    embeddedHeight,
-    isDashboardWidget,
     extraFilters,
     viewConditionsOverlay,
     onViewIdsChanged,
@@ -582,6 +583,15 @@ function Database(props: Database2Props) {
     generateAITranslateForRow,
     onLoadStateChange,
   } = props;
+  // The single-view Grid host owns its viewport. Derive the database geometry
+  // from that same source so the scroller and its parent never disagree.
+  const projecting = Boolean(props.sourceProjection);
+  const viewport = props.embeddedGrid?.options.viewport;
+  const _isDocumentBlock = viewport ? viewport.scroll === 'inner' : props.isDocumentBlock;
+  const isDashboardWidget = !viewport && props.isDashboardWidget;
+  const embeddedHeight = viewport ? viewport.height : props.embeddedHeight;
+  const paddingStart = viewport ? viewport.paddingStart : props.paddingStart;
+  const paddingEnd = viewport ? viewport.paddingEnd : props.paddingEnd;
   const shouldUseFixedViewport = shouldUseFixedDatabaseViewport({
     embeddedHeight,
     isDocumentBlock: _isDocumentBlock,
@@ -898,6 +908,7 @@ function Database(props: Database2Props) {
   const [searchActive, setSearchActive] = useState(false);
 
   const getActiveViewRowDataNeed = useCallback((): RowDataNeed => {
+    if (projecting) return 'full';
     const sharedRoot = doc.getMap(YjsEditorKey.data_section);
     const database = sharedRoot?.get(YjsEditorKey.database) as YDatabase | undefined;
     const view = database?.get(YjsDatabaseKey.views)?.get(activeViewId);
@@ -928,7 +939,7 @@ function Database(props: Database2Props) {
       (conditionsView?.get(YjsDatabaseKey.sorts)?.length ?? 0) > 0
       ? 'full'
       : 'delta';
-  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive]);
+  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive, projecting]);
 
   const activeViewRowDataNeed = useSyncExternalStore(
     useCallback(
@@ -2122,7 +2133,7 @@ function Database(props: Database2Props) {
         isDocumentBlock: Boolean(_isDocumentBlock),
         publish: props.variant === UIVariant.Publish,
         mobile: mobileContext,
-        raw: readViewOpenPagesIn(doc, activeViewId),
+        raw: projecting ? 'side_peek' : props.embeddedGrid?.options.rows?.openPagesIn ?? readViewOpenPagesIn(doc, activeViewId),
         layout: readViewLayout(doc, activeViewId),
         source: options?.source ?? (isDashboardWidget ? 'dashboard_widget' : 'view'),
       });
@@ -2226,6 +2237,8 @@ function Database(props: Database2Props) {
       onOpenRowPage,
       openRowInHostPeek,
       props.variant,
+      projecting,
+      props.embeddedGrid?.options.rows?.openPagesIn,
       props.embeddedPermissionSource,
       rowOrdersStore,
       readOnly,
@@ -2361,8 +2374,8 @@ function Database(props: Database2Props) {
       subscribeToRowPassState: rowPass.subscribe,
       getSeedsRevision: seedsProgress.getRevision,
       subscribeToSeedsProgress: seedsProgress.subscribe,
-      paddingStart: props.paddingStart,
-      paddingEnd: props.paddingEnd,
+      paddingStart,
+      paddingEnd,
       isDocumentBlock: _isDocumentBlock,
       embeddedHeight,
       isDashboardWidget,
@@ -2416,8 +2429,8 @@ function Database(props: Database2Props) {
       subscribeToCellLocalMutations,
       rowPass,
       seedsProgress,
-      props.paddingStart,
-      props.paddingEnd,
+      paddingStart,
+      paddingEnd,
       _isDocumentBlock,
       embeddedHeight,
       isDashboardWidget,
@@ -2537,6 +2550,14 @@ function Database(props: Database2Props) {
   ) : null;
 
   if (onCloseRowPeek) return rowPeek;
+  if (props.sourceProjection) {
+    return (
+      <>
+        <DatabaseContextProvider value={mainContextValue}>{props.sourceProjection}</DatabaseContextProvider>
+        {rowPeek}
+      </>
+    );
+  }
 
   return (
     <RowOrdersLoadReporterContext.Provider value={loadReporter}>
@@ -2560,6 +2581,7 @@ function Database(props: Database2Props) {
                   )}
                 >
                   <DatabaseViews
+                    embeddedGrid={props.embeddedGrid}
                     visibleViewIds={visibleViewIds}
                     databasePageId={databasePageId}
                     viewName={databaseName}

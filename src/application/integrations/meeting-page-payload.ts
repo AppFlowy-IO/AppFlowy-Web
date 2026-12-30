@@ -3,12 +3,19 @@ import { meetingApp } from '@/application/integrations/meeting-link';
 import { BlockType, type CreatePagePayload, SpacePermission, ViewLayout } from '@/application/types';
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
+import type { MeetingDestination } from './meeting-settings';
+
+export type MeetingGridDestination = Extract<MeetingDestination, { kind: 'database' }> & {
+  createFromTemplate?: (title: string) => Promise<string | null>;
+};
+
 export type MeetingSource =
   | CalendarEvent
   | {
       workspaceId: string;
       start: number;
       attendees: [];
+      grid?: MeetingGridDestination;
       connectionId?: undefined;
       seriesId?: undefined;
     };

@@ -3,15 +3,13 @@ import { v4 as uuid, v5 as uuidv5, validate } from 'uuid';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
-import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
-import { isUnsupportedRouteError } from '@/utils/errors';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import { type CalendarEvent, calendarReminderKey } from './google-calendar';
 import { shouldCoordinateMeeting } from './meeting-coordination';
 
-import type { MeetingPage } from './meeting-history';
+type MeetingPage = { viewId: string; documentId: string; rowId?: string };
 
 type Create = (beforeCreate: () => void, refreshCoordination?: () => Promise<void>) => Promise<MeetingPage>;
 type Launch = { status: 'created' | 'existing' | 'unpublished'; page: MeetingPage } | { status: 'busy' };
@@ -19,8 +17,7 @@ type Launch = { status: 'created' | 'existing' | 'unpublished'; page: MeetingPag
 export async function openCalendarMeeting(
   event: CalendarEvent,
   signal: AbortSignal,
-  create: Create,
-  operations?: AppOperationsContextType
+  create: Create
 ): Promise<Launch> {
   const account = captureTokenSession();
   const server = getCloudBaseURL();
@@ -30,59 +27,9 @@ export async function openCalendarMeeting(
     if (!current()) throw new Error('Meeting account changed');
   };
 
-  const coordinate = () => coordinateLaunch(event, signal, create, current, checkLaunch);
-
-  if (!operations || !getServerInfoSnapshot().info?.supports_meeting_notes) {
-    return coordinate();
-  }
-
-  const { resolveOccurrence, publishMeeting } = await import('./meeting-history');
-
-  checkLaunch();
-  try {
-    const existing = await resolveOccurrence(event, signal);
-
-    checkLaunch();
-    if (existing) return { status: 'existing', page: existing };
-  } catch (error) {
-    // During rolling upgrades an older replica can still serve coordination.
-    // A failed lookup on a supported route must never create a second note.
-    if (!signal.aborted && isUnsupportedRouteError(error)) return coordinate();
-    throw error;
-  }
-
-  const launch = await coordinate();
-
-  if (launch.status === 'busy') return launch;
-  checkLaunch();
-  try {
-    const saved = await publishMeeting(operations, event.workspaceId, launch.page, signal);
-
-    checkLaunch();
-
-    const winner = await resolveOccurrence(event, signal, saved.meeting_id);
-
-    checkLaunch();
-
-    if (winner && winner.documentId !== launch.page.documentId) return { status: 'existing', page: winner };
-    return winner ? launch : { status: 'unpublished', page: launch.page };
-  } catch {
-    checkLaunch();
-    // The note was committed already. Open it even when indexing failed.
-    return { status: 'unpublished', page: launch.page };
-  }
-}
-
-async function coordinateLaunch(
-  event: CalendarEvent,
-  signal: AbortSignal,
-  create: Create,
-  current: () => boolean,
-  checkLaunch: () => void
-): Promise<Launch> {
   checkLaunch();
   const supported = getServerInfoSnapshot().info?.enable_meeting_coordination !== undefined;
-  const coordinate = await shouldCoordinateMeeting(signal);
+  const coordinate = await shouldCoordinateMeeting(signal, false, 'calendar-note');
 
   checkLaunch();
   if (!coordinate) {
@@ -90,7 +37,10 @@ async function coordinateLaunch(
     // while this tab still caches it. Refresh before the last policy check.
     const refreshCoordination = async () => {
       checkLaunch();
-      if (await shouldCoordinateMeeting(signal, supported)) throw new Error('Meeting coordination changed');
+      if (await shouldCoordinateMeeting(signal, supported, 'calendar-note')) {
+        throw new Error('Meeting coordination changed');
+      }
+
       checkLaunch();
     };
 
@@ -98,7 +48,12 @@ async function coordinateLaunch(
       checkLaunch();
       const { info } = getServerInfoSnapshot();
 
-      if (!info?.enable_meeting || info.ai_enabled === false || info.enable_meeting_coordination) {
+      if (
+        !info?.enable_meeting ||
+        info.ai_enabled === false ||
+        info.enable_meeting_coordination ||
+        info.supports_meeting_grid === true
+      ) {
         throw new Error('Meeting coordination changed');
       }
     }, refreshCoordination);
@@ -123,12 +78,14 @@ async function coordinateLaunch(
     const tick = performance.now();
     // Let the bounded request finish after navigation so a late grant can
     // be returned. A lost response may also have reserved this occurrence.
-    const decision = await coordinateMeeting(workspaceId, session, { action: 'reserve', occurrence_id }).catch(
-      (error) => {
-        cancelReservation();
-        throw error;
-      }
-    );
+    const decision = await coordinateMeeting(workspaceId, session, {
+      action: 'reserve',
+      occurrence_id,
+      link_calendar_note: true,
+    }).catch((error) => {
+      cancelReservation();
+      throw error;
+    });
 
     if (decision.status === 'busy') continue;
     if (decision.status === 'existing') {

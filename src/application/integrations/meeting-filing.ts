@@ -162,6 +162,17 @@ export function resolveMeetingDestination(
 }
 
 export async function loadMeetingDestination(event: MeetingSource, signal: AbortSignal, setup = false) {
+  // The Grid's New meeting action files into the open database. Mandatory
+  // workspace policy still takes precedence, including on the pre-write check.
+  if ('grid' in event && event.grid) {
+    const policy = await getMeetingPolicy(event.workspaceId, signal);
+
+    throwIfAborted(signal);
+    return policy?.mode === 'database' && policy.required_for_all
+      ? resolveMeetingDestination(event, policy)
+      : event.grid;
+  }
+
   const [policy, personal] = await Promise.all([
     getMeetingPolicy(event.workspaceId, signal),
     getMeetingSettings(event.workspaceId, signal).catch(() => undefined),
@@ -181,7 +192,7 @@ export async function loadMeetingDestination(event: MeetingSource, signal: Abort
     !preferences.defaultDestination &&
     !hasRule &&
     policy?.mode === 'disabled' &&
-    getServerInfoSnapshot().info?.supports_meeting_notes === true
+    getServerInfoSnapshot().info?.supports_meeting_grid === true
   ) {
     await ensureDefaultMeetingDatabase(event.workspaceId, signal);
     throwIfAborted(signal);

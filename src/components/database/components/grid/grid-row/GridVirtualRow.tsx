@@ -23,6 +23,7 @@ import { ClearSortingConfirm } from '@/components/database/components/sorts/Clea
 import {
   useGridContext,
   useGridInteractionActions,
+  useGridOptions,
   useIsGridRowActive,
 } from '@/components/database/grid/useGridContext';
 import { cn } from '@/lib/utils';
@@ -56,6 +57,8 @@ function GridVirtualRow({
   const rowKey = getRenderRowKey(rowData);
   const rowType = rowData.type;
   const { isGrouped } = useGridContext();
+  const { rows } = useGridOptions();
+  const canDrag = !isGrouped && rows?.reorder !== false;
   const { setHoverRowKey } = useGridInteractionActions();
   const hasActiveCell = useIsGridRowActive(rowKey);
   const readOnly = useReadOnly();
@@ -88,7 +91,7 @@ function GridVirtualRow({
 
     // The handle mounts with the hover controls, which only an editable grid
     // renders: `readOnly` re-runs this effect when they mount or unmount.
-    if (!element || !dragHandle || !isRegularRow || isGrouped || readOnly) return;
+    if (!element || !dragHandle || !isRegularRow || !canDrag || readOnly) return;
 
     const data = {
       instanceId,
@@ -135,7 +138,7 @@ function GridVirtualRow({
         },
       })
     );
-  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, isGrouped, isRegularRow, readOnly]);
+  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, canDrag, isRegularRow, readOnly]);
 
   // Turning read-only mid-drag unregisters the row, and the adapter ends a drag (onDrop,
   // onDragLeave) only for entries still registered, so the row resets here: not in the
@@ -150,7 +153,7 @@ function GridVirtualRow({
     dragHandleRef,
     // Only an editable row has a handle. Firefox prevents text selection
     // inside a native draggable ancestor.
-    enabled: isRegularRow && !readOnly && !hasActiveCell && !isGrouped,
+    enabled: isRegularRow && !readOnly && !hasActiveCell && canDrag,
     instanceId,
     rowId,
     rowIndex,
@@ -190,7 +193,7 @@ function GridVirtualRow({
               rowKey={rowKey}
               groupFieldId={rowData.groupFieldId}
               groupId={rowData.groupId}
-              canDrag={!isGrouped}
+              canDrag={canDrag}
             />
           )}
         </div>

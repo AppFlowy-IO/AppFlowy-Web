@@ -47,7 +47,8 @@ export interface ServerInfo {
   enable_meeting?: boolean;
   /** The server can coordinate Calendar launches and active recorders across clients. */
   enable_meeting_coordination?: boolean;
-  supports_meeting_notes?: boolean;
+  /** Open the private meeting Grid and provision a missing default destination. */
+  supports_meeting_grid?: boolean;
   /**
    * Whether this deployment is self-hosted. Only the official AppFlowy cloud
    * runs the billing service, so pricing surfaces require `false`.

@@ -1,4 +1,5 @@
 import { FieldType, useFieldSelector } from '@/application/database-yjs';
+import { useProjectedFieldName } from '@/application/database-yjs/field-projection';
 import { FieldId, YjsDatabaseKey } from '@/application/types';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
 import { useRelationData } from '@/components/database/components/property/relation/useRelationData';
@@ -30,7 +31,7 @@ export function FieldDisplay({
   ...props
 }: FieldDisplayProps) {
   const { field } = useFieldSelector(fieldId);
-  const name = field?.get(YjsDatabaseKey.name);
+  const name = useProjectedFieldName(fieldId) ?? field?.get(YjsDatabaseKey.name);
   const type = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
   const isRelation = type === FieldType.Relation;
 

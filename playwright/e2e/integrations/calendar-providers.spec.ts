@@ -68,7 +68,7 @@ test('Meetings uses both Outlook and iCloud calendars and opens the existing not
   ];
   const now = Date.now();
   const occurrences: unknown[] = [];
-  let remoteNote = false;
+  const existing = '4f26227d-b27e-46fb-b555-837fa9185a84';
 
   await page.route('**/meetings-fixture', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('integrations') })
@@ -80,32 +80,15 @@ test('Meetings uses both Outlook and iCloud calendars and opens the existing not
         data: {
           enable_meeting: true,
           ai_enabled: true,
-          supports_meeting_notes: true,
+          enable_meeting_coordination: false,
+          supports_meeting_grid: true,
           connections: accounts.map(({ provider }) => provider),
         },
       },
     })
   );
-  await page.route('**/api/meeting/workspace/v2/notes**', (route) =>
-    route.fulfill({
-      json: {
-        code: 0,
-        data: {
-          items: remoteNote
-            ? [
-                {
-                  meeting_id: 'shared',
-                  started_at_ms: now + 86400000,
-                  created_at_ms: now,
-                  filing_label: '',
-                  title: 'Notes from Desktop',
-                  attendees: [],
-                },
-              ]
-            : [],
-        },
-      },
-    })
+  await page.route('**/api/workspace/workspace/v2/meeting-database/private', (route) =>
+    route.fulfill({ status: 404, json: { code: 404 } })
   );
   await page.route('**/api/integrations/connections{,?**}', (route) =>
     route.fulfill({ json: { code: 0, data: { connections: accounts } } })
@@ -161,21 +144,10 @@ test('Meetings uses both Outlook and iCloud calendars and opens the existing not
       },
     });
   });
-  await page.route('**/api/meeting/workspace/v2/occurrence', (route) => {
+  await page.route('**/api/meeting/workspace/v2/coordinate', (route) => {
     occurrences.push(route.request().postDataJSON());
     return route.fulfill({
-      json: {
-        code: 0,
-        data: {
-          note: {
-            target: {
-              view_id: 'existing',
-              document_id: 'existing',
-              block_id: 'block',
-            },
-          },
-        },
-      },
+      json: { code: 0, data: { status: 'existing', view_id: existing, document_id: existing } },
     });
   });
   await page.goto(new URL('/meetings-fixture', integrationsURL).href, { waitUntil: 'commit' });
@@ -187,20 +159,13 @@ test('Meetings uses both Outlook and iCloud calendars and opens the existing not
   await expect(page.getByText('iCloud review')).toHaveCount(0);
   release();
   await expect(page.getByText('iCloud review')).toBeVisible();
-  remoteNote = true;
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByText('Notes from Desktop')).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: 'iCloud review' });
 
   await row.getByRole('button', { name: /Prepare/ }).click();
-  await expect
-    .poll(() => occurrences)
-    .toEqual([
-      {
-        occurrence: { connection_id: 'apple', calendar_id: 'apple/+123=', event_id: 'instance' },
-      },
-    ]);
-  await expect(page.getByTestId('opened')).toHaveText('existing/block');
+  await expect.poll(() => occurrences).toEqual([
+    expect.objectContaining({ action: 'reserve', occurrence_id: expect.any(String), link_calendar_note: true }),
+  ]);
+  await expect(page.getByTestId('opened')).toHaveText(`${existing}/`);
 });
 
 test('conditional upcoming events preview a push, then reconcile changes missed by the socket', async ({ page, integrationsURL }) => {
@@ -214,11 +179,11 @@ test('conditional upcoming events preview a push, then reconcile changes missed 
   );
   await page.route('**/api/server-info**', (route) =>
     route.fulfill({ json: { code: 0, data: {
-      enable_meeting: true, ai_enabled: true, supports_meeting_notes: true, connections: ['outlook-calendar'],
+      enable_meeting: true, ai_enabled: true, supports_meeting_grid: true, connections: ['outlook-calendar'],
     } } })
   );
-  await page.route('**/api/meeting/workspace/v2/notes**', (route) =>
-    route.fulfill({ json: { code: 0, data: { items: [] } } })
+  await page.route('**/api/workspace/workspace/v2/meeting-database/private', (route) =>
+    route.fulfill({ status: 404, json: { code: 404 } })
   );
   await page.route('**/api/integrations/connections{,?**}', (route) =>
     route.fulfill({ json: { code: 0, data: { connections: [{ id: 'ms', provider: 'outlook-calendar', status: 'active' }] } } })

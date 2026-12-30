@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, Row, useDatabaseContext, useGalleryLayoutSettings, useReadOnly } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import type { GalleryCardSize, YDoc } from '@/application/types';
@@ -365,9 +366,10 @@ export function Gallery() {
 
   const isSelectGrouping =
     grouping.fieldType === FieldType.SingleSelect || grouping.fieldType === FieldType.MultiSelect;
-  // Desktop `delete_group` skips the default group and attribution fields, whose groups are derived.
+  const canCreateInGroup = !readOnly && canCreateRowInGroup(grouping.fieldType);
+  // Derived groups cannot be deleted.
   const canDeleteGroups =
-    !readOnly && grouping.fieldType !== FieldType.CreatedBy && grouping.fieldType !== FieldType.LastEditedBy;
+    canCreateInGroup && grouping.fieldType !== FieldType.CreatedBy && grouping.fieldType !== FieldType.LastEditedBy;
 
   // Each group pages on its own, so "Load more" always grows the group it was clicked in.
   const groupedGrid = grouping.isGrouped
@@ -376,7 +378,7 @@ export function Gallery() {
         const rows = group.collapsed ? [] : group.rows.slice(0, limit);
         const remaining = group.rows.length - rows.length;
         // Figma puts "New page" in the last row's free slot and falls back to the footer when the row is full.
-        const showNewPageTile = !readOnly && remaining === 0 && rows.length % columnCount !== 0;
+        const showNewPageTile = canCreateInGroup && remaining === 0 && rows.length % columnCount !== 0;
 
         return (
           <section key={group.id} className='mb-5' data-testid={`gallery-group-${group.id}`}>
@@ -417,7 +419,7 @@ export function Gallery() {
                     <GalleryLoadMore onLoadMore={() => loadMoreGroupRows(group.id)} remainingCount={remaining} />
                   ) : null}
                 </div>
-                {!readOnly && !showNewPageTile ? (
+                {canCreateInGroup && !showNewPageTile ? (
                   <div
                     className='mt-4 grid'
                     style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`, gap: GALLERY_GRID_GAP }}

@@ -17,7 +17,7 @@ jest.mock('@/components/app/app.hooks', () => ({
 }));
 jest.mock('@/components/app/hooks/useMeetingEnabled', () => ({ useMeetingEnabled: () => mockEnabled }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
-  useServerInfoState: () => ({ status: 'available', info: { supports_meeting_notes: true } }),
+  useServerInfoState: () => ({ status: 'available', info: { supports_meeting_grid: true } }),
 }));
 jest.mock('../MeetingsPanel', () => {
   throw new Error('Failed to fetch dynamically imported module');

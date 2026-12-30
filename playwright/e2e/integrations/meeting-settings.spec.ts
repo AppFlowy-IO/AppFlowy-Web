@@ -446,6 +446,29 @@ test('focus refreshes an inherited database and ignores a superseded policy read
   expect(requests).toHaveLength(0);
 });
 
+test('settings stay editable when the server disables the private Grid', async ({ page, integrationsURL }) => {
+  const setup: string[] = [];
+
+  await mockServerInfo(page, { supports_meeting_grid: false });
+  await page.route('**/api/workspace/workspace/v2/meeting-database/**', (route) => {
+    setup.push(route.request().url());
+    return route.fulfill({ status: 404 });
+  });
+  const { requests, speakers, save } = await openSettings(page, integrationsURL, preferences, {
+    meeting_database: { mode: 'disabled' },
+  });
+
+  // Reload with server discovery enabled, as on a fresh visit to Settings.
+  await page.goto(new URL('/meeting-preferences-fixture?setup', integrationsURL).href, { waitUntil: 'commit' });
+  await expect(speakers).toBeChecked();
+  await speakers.click();
+  await save.click();
+  await expect.poll(() => requests).toEqual([
+    { revision: 'one', preferences: { ...preferences, speakerLabels: false } },
+  ]);
+  expect(setup).toEqual([]);
+});
+
 test('opening settings sets up a missing private default once and reloads the winning revision', async ({
   page,
   integrationsURL,
@@ -454,7 +477,7 @@ test('opening settings sets up a missing private default once and reloads the wi
   const saved: unknown[] = [];
   let policyReads = 0;
 
-  await mockServerInfo(page, { supports_meeting_notes: true });
+  await mockServerInfo(page, { supports_meeting_grid: true });
   await page.route('**/meeting-preferences-fixture?setup', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('integrations') })
   );

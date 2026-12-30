@@ -49,12 +49,15 @@ const FormulaEditorDialog = lazy(() =>
 );
 
 function PropertyMenu({
+  configurationOnly,
   fieldId,
   open,
   onOpenChange,
   children,
 }: {
   fieldId: string;
+  /** A host controls this field's name, type and visibility. */
+  configurationOnly?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   children?: React.ReactNode;
@@ -185,6 +188,19 @@ function PropertyMenu({
         return null;
     }
   }, [fieldId, type, handleRequestFormula]);
+
+  if (configurationOnly && !isEditingDisabled) {
+    return (
+      <DropdownMenu open={open} onOpenChange={onOpenChange}>
+        <DropdownMenuTrigger asChild>
+          <div className='absolute bottom-0 left-0 w-full' />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align='start' onCloseAutoFocus={(e) => e.preventDefault()}>
+          {propertyContent}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 
   if (isEditingDisabled) {
     return children ? <>{children}</> : null;

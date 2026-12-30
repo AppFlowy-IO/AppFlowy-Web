@@ -2116,6 +2116,9 @@ export interface SpaceInfo {
  * Used to track database container views and their children.
  */
 export interface DatabaseViewExtra {
+  /** A dedicated source database keeps its kind on the folder container. */
+  database_kind?: string;
+
   /** The database_id that this view is linked to. */
   database_id?: string;
 
@@ -2620,6 +2623,8 @@ export interface ViewComponentProps {
 
 export interface CreatePagePayload {
   layout: ViewLayout;
+  /** Opt into the server's empty meeting Grid and default row template. */
+  database_kind?: 'meeting';
   name?: string;
   page_data?: unknown;
   /** Use a caller-generated view ID. The backend generates one when omitted. */

@@ -12,10 +12,11 @@ interface Props {
   title: string;
   actions: React.ReactNode;
   filters?: React.ReactNode;
+  surface?: 'card' | 'plain';
   children: React.ReactNode;
 }
 
-export function MeetingSection({ icon, title, actions, filters, children }: Props) {
+export function MeetingSection({ icon, title, actions, filters, children, surface = 'card' }: Props) {
   return (
     <section className='space-y-1.5'>
       <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-4'>
@@ -26,7 +27,7 @@ export function MeetingSection({ icon, title, actions, filters, children }: Prop
         {actions}
       </div>
       {filters}
-      <div className='rounded-400 bg-surface-container-layer-01 px-4 py-2'>{children}</div>
+      {surface === 'card' ? <div className='rounded-400 bg-surface-container-layer-01 px-4 py-2'>{children}</div> : children}
     </section>
   );
 }
@@ -52,18 +53,17 @@ export function MeetingLoading() {
   );
 }
 
-// Desktop appends the localized time to MMMEd for calendar events and MMMd for notes.
-export function useMeetingDateTime(kind: 'event' | 'note') {
+export function useMeetingEventTime() {
   const locale = useAppLocale();
 
   return useMemo(() => {
     const date = new Intl.DateTimeFormat(locale, {
-      weekday: kind === 'event' ? 'short' : undefined,
+      weekday: 'short',
       month: 'short',
       day: 'numeric',
     });
     const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
 
     return (timestamp: number) => date.format(timestamp) + ' ' + time.format(timestamp);
-  }, [locale, kind]);
+  }, [locale]);
 }

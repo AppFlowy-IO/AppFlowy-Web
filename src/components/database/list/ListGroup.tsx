@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, useDatabaseFields, useDatabaseView, useReadOnly } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import type { GridGroup } from '@/application/database-yjs';
 import {
   useClearGroupByFieldDispatch,
@@ -207,25 +208,26 @@ export function ListGroupHeader({
               </DropdownMenuContent>
             )}
           </DropdownMenu>
-          {/* Desktop GroupAddButton: AFTooltip("Create a new") around the ghost plus button. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                aria-label={t('grid.row.newRow', 'New row in group')}
-                className={actionButtonClassName}
-                data-testid='list-group-new-row'
-                disabled={pending}
-                loading={pending}
-                onClick={() => void run(createRow)}
-                size='icon'
-                type='button'
-                variant='ghost'
-              >
-                {pending ? <RowCreationSpinner /> : <PlusIcon aria-hidden='true' className={actionIconClassName} />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
-          </Tooltip>
+          {canCreateRowInGroup(fieldType) && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  aria-label={t('grid.row.newRow', 'New row in group')}
+                  className={actionButtonClassName}
+                  data-testid='list-group-new-row'
+                  disabled={pending}
+                  loading={pending}
+                  onClick={() => void run(createRow)}
+                  size='icon'
+                  type='button'
+                  variant='ghost'
+                >
+                  {pending ? <RowCreationSpinner /> : <PlusIcon aria-hidden='true' className={actionIconClassName} />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
+            </Tooltip>
+          )}
         </>
       ) : null}
     </div>

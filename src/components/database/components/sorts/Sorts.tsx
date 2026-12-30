@@ -9,8 +9,9 @@ import {
   useSortSelector,
   useSortsSelector,
 } from '@/application/database-yjs';
-import { YjsDatabaseKey } from '@/application/types';
 import { useAddSort, useClearSortingDispatch } from '@/application/database-yjs/dispatch';
+import { useProjectedFieldName } from '@/application/database-yjs/field-projection';
+import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ArrowDown } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as AscendingSvg } from '@/assets/icons/arrow_up.svg';
 import { ReactComponent as DescendingSvg } from '@/assets/icons/arrow_down.svg';
@@ -68,8 +69,9 @@ export function Sorts () {
   const singleSortRef = sorts.length === 1 ? sorts[0] : undefined;
   const singleSort = useSortSelector(singleSortRef?.id ?? '');
   const { field: singleSortField } = useFieldSelector(singleSortRef?.fieldId ?? '');
+  const projectedName = useProjectedFieldName(singleSortRef?.fieldId);
   const label = singleSortRef
-    ? singleSortField?.get(YjsDatabaseKey.name) ?? t('grid.settings.sort')
+    ? projectedName ?? singleSortField?.get(YjsDatabaseKey.name) ?? t('grid.settings.sort')
     : `${sorts.length} ${t('grid.sort.sorts')}`;
   const SortChipIcon = singleSortRef
     ? singleSort?.condition === SortCondition.Descending

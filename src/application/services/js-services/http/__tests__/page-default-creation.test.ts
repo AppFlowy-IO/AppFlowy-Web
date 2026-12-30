@@ -47,6 +47,25 @@ describe('server-owned page recipes', () => {
     expect(result.selectedViewId).not.toBe(result.request.container_id);
   });
 
+  it.each([true, false])('requests the meeting preset under a space or page (space=%s)', (is_space) => {
+    const result = prepareDefaultPage('workspace', parent({ is_space }), {
+      layout: ViewLayout.Grid, name: 'Weekly sync', database_kind: 'meeting',
+    }, ids());
+
+    if (result.kind !== 'database') throw new Error('expected database');
+    expect(result.request).toMatchObject({
+      parent_view_id: 'parent', name: 'Weekly sync', extra: { database_kind: 'meeting' }, position: { kind: 'end' },
+      database: { layout: DatabaseViewLayout.Grid, embedded: false, initial_row_ids: [] },
+    });
+    expect(result.selectedViewId).toBe(result.request.database.view_id);
+    expect(result.selectedViewId).not.toBe(result.request.container_id);
+    expect(result.gridFieldNames).toBeUndefined();
+    const normal = prepareDefaultPage('workspace', parent({ is_space }), { layout: ViewLayout.Grid }, ids());
+
+    expect(normal.request).not.toHaveProperty('extra');
+    expect(() => prepareDefaultPage('workspace', parent(), { layout: ViewLayout.Board, database_kind: 'meeting' })).toThrow();
+  });
+
   it('keeps workspace-root databases standalone and resolves insertion only against current siblings', () => {
     const result = prepareDefaultPage('workspace', parent({ view_id: 'workspace', is_space: false, children: [parent({ view_id: 'sibling' })] }), {
       layout: ViewLayout.Grid, prev_view_id: 'sibling',

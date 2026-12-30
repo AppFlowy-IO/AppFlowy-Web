@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 
-import { View, ViewLayout } from '@/application/types';
+import { AccessLevel, Role, View, ViewLayout } from '@/application/types';
 import AddPageActions from '@/components/app/view-actions/AddPageActions';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
@@ -25,11 +25,13 @@ const mockUpdatePage = jest.fn();
 const mockFlush = jest.fn();
 const mockScheduleDeferredCleanup = jest.fn();
 const mockMenuSelectPreventDefault = jest.fn();
+const mockCheckCreation = jest.fn(() => true);
+const mockUserWorkspaceInfo = jest.fn();
 
 jest.mock('@/components/app/hooks/useDatabaseViewCreation', () => ({
   useDatabaseViewCreation: () => ({
     getAction: () => ({ type: 'create' }),
-    checkCreation: () => true,
+    checkCreation: mockCheckCreation,
   }),
 }));
 
@@ -48,6 +50,7 @@ jest.mock('sonner', () => ({
 }));
 
 jest.mock('@/components/app/app.hooks', () => ({
+  useUserWorkspaceInfo: () => mockUserWorkspaceInfo(),
   useAIEnabled: () => true,
   useAppOperations: () => ({
     addPage: mockAddPage,
@@ -145,7 +148,18 @@ describe('AddPageActions', () => {
     jest.clearAllMocks();
     updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
       status: 'available',
-      info: { enable_page_history: true, self_hosted: false },
+      info: {
+        enable_page_history: true,
+        self_hosted: false,
+        enable_meeting: true,
+        supports_meeting_grid: true,
+        enable_atomic_creation: true,
+        enable_atomic_creation_defaults: true,
+      },
+    });
+    mockUserWorkspaceInfo.mockReturnValue({
+      userId: 'owner',
+      selectedWorkspace: { id: 'workspace-id', role: Role.Owner },
     });
     mockAddPage.mockReset();
     mockAddPage.mockResolvedValue({ view_id: 'chat-id' });
@@ -171,6 +185,92 @@ describe('AddPageActions', () => {
     expect(screen.getByTestId('add-grid-button')).toBeTruthy();
     expect(screen.getByTestId('add-list-button')).toBeTruthy();
     expect(mockAddPage).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('creates one dedicated meeting source under a space or page (space=%s)', async (is_space) => {
+    mockAddPage.mockResolvedValueOnce({ view_id: 'meeting-tab', database_id: 'database-id' });
+    renderActions(view({ view_id: 'parent-id', extra: { is_space } }));
+    const action = screen.getByTestId('add-meeting-database-button');
+
+    expect(action.contains(screen.getByTestId('meeting-note-database-icon'))).toBe(true);
+    fireEvent.click(action);
+    fireEvent.click(action);
+    expect(mockCheckCreation).toHaveBeenCalledWith(ViewLayout.Grid, undefined);
+    expect(mockAddPage).toHaveBeenCalledTimes(1);
+    expect(mockAddPage).toHaveBeenCalledWith('parent-id', {
+      layout: ViewLayout.Grid,
+      name: 'meetings.meetingNoteDatabase',
+      database_kind: 'meeting',
+    });
+    await waitFor(() => expect(mockToView).toHaveBeenCalledWith('meeting-tab'));
+    expect(mockOpenPageModal).not.toHaveBeenCalled();
+  });
+
+  it('honors the Grid creation check and leaves ordinary Grid requests unmarked', async () => {
+    renderActions(view());
+    mockCheckCreation.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByTestId('add-meeting-database-button'));
+    expect(mockAddPage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('add-grid-button'));
+    expect(mockAddPage).toHaveBeenCalledWith('view-id', {
+      layout: ViewLayout.Grid,
+      name: 'document.plugins.database.newDatabase',
+      prev_view_id: undefined,
+    });
+  });
+
+  it('distinguishes a failed navigation from a failed creation', async () => {
+    mockAddPage.mockResolvedValueOnce({ view_id: 'tab', database_id: 'database-id' });
+    mockToView.mockRejectedValueOnce(new Error('not available'));
+    renderActions(view());
+    fireEvent.click(screen.getByTestId('add-meeting-database-button'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('meetings.actionError'));
+    expect(mockAddPage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { is_locked: true },
+    { workspace_id: 'other' },
+    { access_level: AccessLevel.ReadOnly },
+    { layout: ViewLayout.Grid },
+  ])('hides meeting creation for an ineligible parent %j', (overrides) => {
+    renderActions(view(overrides));
+    expect(screen.queryByTestId('add-meeting-database-button')).toBeNull();
+  });
+
+  it('hides meeting creation when the active user is a guest', () => {
+    mockUserWorkspaceInfo.mockReturnValue({
+      userId: 'guest',
+      selectedWorkspace: { id: 'workspace-id', role: Role.Guest },
+    });
+    renderActions(view());
+    expect(screen.queryByTestId('add-meeting-database-button')).toBeNull();
+  });
+
+  it('keeps the normal Grid action when the server has no meeting support', () => {
+    updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+      status: 'available',
+      info: { enable_page_history: true, self_hosted: false },
+    });
+    renderActions(view());
+    expect(screen.queryByTestId('add-meeting-database-button')).toBeNull();
+    expect(screen.getByTestId('add-grid-button')).toBeTruthy();
+  });
+
+  it.each([true, false])('requires the default database recipe when self-hosted (supported=%s)', (supported) => {
+    updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+      status: 'available',
+      info: {
+        enable_page_history: true,
+        self_hosted: true,
+        enable_meeting: true,
+        supports_meeting_grid: true,
+        enable_atomic_creation: true,
+        enable_atomic_creation_defaults: supported,
+      },
+    });
+    renderActions(view());
+    expect(Boolean(screen.queryByTestId('add-meeting-database-button'))).toBe(supported);
   });
 
   it('creates a Form page and navigates to it', async () => {

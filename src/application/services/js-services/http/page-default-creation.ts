@@ -9,6 +9,7 @@ import {
   AtomicCreationPendingError,
   captureAtomicCreationOwner,
   findPendingAtomicCreation,
+  listPendingAtomicCreations,
   CreateDefaultDatabasePageRequest,
   CreateDefaultDocumentPageRequest,
   GridFieldNames,
@@ -55,6 +56,9 @@ export function prepareDefaultPage(
   | { kind: 'document'; request: CreateDefaultDocumentPageRequest; selectedViewId: string }
   | { kind: 'database'; request: CreateDefaultDatabasePageRequest; selectedViewId: string; gridFieldNames?: GridFieldNames } {
   if (!usesDefaultPageCreation(payload)) throw new Error('This page requires an authored creation request');
+  const meeting = payload.database_kind === 'meeting';
+
+  if (meeting && payload.layout !== ViewLayout.Grid) throw new Error('Meeting notes require a Grid');
   const previousIndex = payload.prev_view_id
     ? parent.children.findIndex((child) => child.view_id === payload.prev_view_id)
     : -1;
@@ -83,10 +87,10 @@ export function prepareDefaultPage(
   const layout = DATABASE_LAYOUTS[payload.layout];
 
   if (!layout) throw new Error('Unsupported default database layout');
-  const embedded = parent.view_id !== workspaceId && parent.layout === ViewLayout.Document && !isSpaceView(parent);
+  const embedded = !meeting && parent.view_id !== workspaceId && parent.layout === ViewLayout.Document && !isSpaceView(parent);
   const primaryViewId = newId();
-  const withoutInitialRows = [ViewLayout.Calendar, ViewLayout.Timeline, ViewLayout.Form].includes(payload.layout);
-  const localizeGrid = payload.layout === ViewLayout.Grid && i18next.isInitialized;
+  const withoutInitialRows = meeting || [ViewLayout.Calendar, ViewLayout.Timeline, ViewLayout.Form].includes(payload.layout);
+  const localizeGrid = !meeting && payload.layout === ViewLayout.Grid && i18next.isInitialized;
   const names = localizeGrid && {
     name: i18next.t('grid.defaultFields.name', { defaultValue: 'Name' }),
     type: i18next.t('grid.defaultFields.type', { defaultValue: 'Type' }),
@@ -96,9 +100,10 @@ export function prepareDefaultPage(
   return {
     kind: 'database',
     ...(names && (names.name !== 'Name' || names.type !== 'Type' || names.done !== 'Done') && { gridFieldNames: names }),
-    selectedViewId: embedded || payload.layout === ViewLayout.Form ? primaryViewId : viewId,
+    selectedViewId: meeting || embedded || payload.layout === ViewLayout.Form ? primaryViewId : viewId,
     request: {
       ...common,
+      ...(meeting && { extra: { database_kind: 'meeting' }, position: { kind: 'end' as const } }),
       container_id: viewId,
       database: {
         database_id: newId(),
@@ -116,6 +121,30 @@ export function prepareDefaultPage(
 
 export { verifyCreatedPage } from './created-page-hydration';
 
+async function activateCreatedPage(
+  owner: AtomicCreationOwner,
+  prepared: ReturnType<typeof prepareDefaultPage>,
+  activation: PageCreationActivation
+) {
+  const result = await verifyCreatedPage(owner, prepared);
+
+  owner.assertCurrent();
+  await activation.activate?.(result);
+  owner.assertCurrent();
+  if (prepared.kind === 'database' && prepared.request.extra?.database_kind === 'meeting') {
+    // The receipt stays in the creation journal until the local aggregate link
+    // is durable. Retrying a failed link must never publish a second Grid.
+    const { linkMeetingDatabase } = await import('@/application/integrations/meeting-aggregate');
+    const { database_id, view_id } = prepared.request.database;
+
+    owner.assertCurrent();
+    await linkMeetingDatabase(owner.workspaceId, database_id, view_id);
+    owner.assertCurrent();
+  }
+
+  return result;
+}
+
 export async function createDefaultPage(
   workspaceId: string,
   parentViewId: string,
@@ -123,6 +152,18 @@ export async function createDefaultPage(
   activation: PageCreationActivation = {}
 ): Promise<CreatePageResponse> {
   const owner = captureAtomicCreationOwner(workspaceId, activation.assertCurrent);
+
+  if (payload.database_kind === 'meeting') {
+    const records = await listPendingAtomicCreations(owner);
+    const pending = records.find((record) => {
+      if (record.kind !== 'database') return false;
+      const saved = parseAtomicCreationRequest(record as AtomicCreationRecord<'database'>);
+
+      return saved.extra?.database_kind === 'meeting' && saved.parent_view_id === parentViewId && saved.name === payload.name;
+    });
+
+    if (pending) return recoverDefaultPage(owner, pending, activation);
+  }
 
   // Create Space keeps its initial Document ID across Retry/Close. Recover that
   // exact command before preparing a new recipe or rechecking capability flags.
@@ -146,14 +187,7 @@ export async function createDefaultPage(
   if (parent.view_id !== parentViewId) throw new Error('Creation parent identity differs');
   owner.assertCurrent();
   const prepared = prepareDefaultPage(workspaceId, parent, payload);
-  const hydrate = async () => {
-    const result = await verifyCreatedPage(owner, prepared);
-
-    owner.assertCurrent();
-    await activation.activate?.(result);
-    owner.assertCurrent();
-    return result;
-  };
+  const hydrate = () => activateCreatedPage(owner, prepared, activation);
 
   return prepared.kind === 'document'
     ? runAtomicCreation({ owner, kind: 'document', request: prepared.request, logicalTarget: prepared.selectedViewId, hydrate })
@@ -167,14 +201,7 @@ export async function recoverDefaultPage(
   record: AtomicCreationRecord,
   activation: PageCreationActivation = {}
 ): Promise<CreatePageResponse> {
-  const hydrate = async (prepared: ReturnType<typeof prepareDefaultPage>) => {
-    const result = await verifyCreatedPage(owner, prepared);
-
-    owner.assertCurrent();
-    await activation.activate?.(result);
-    owner.assertCurrent();
-    return result;
-  };
+  const hydrate = (prepared: ReturnType<typeof prepareDefaultPage>) => activateCreatedPage(owner, prepared, activation);
 
   if (record.kind === 'document') {
     const documentRecord = record as AtomicCreationRecord<'document'>;

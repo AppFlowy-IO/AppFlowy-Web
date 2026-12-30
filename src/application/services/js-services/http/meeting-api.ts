@@ -132,7 +132,8 @@ export function deleteMeetingTranscript(workspaceId: string, transcriptId: strin
 
 type MeetingAction =
   | { action: 'acquire' | 'renew' | 'release' }
-  | { action: 'remind' | 'reserve' | 'cancel'; occurrence_id: string }
+  | { action: 'remind' | 'cancel'; occurrence_id: string }
+  | { action: 'reserve'; occurrence_id: string; link_calendar_note: true }
   | { action: 'publish'; occurrence_id: string; view_id: string; document_id: string; row_id?: string };
 
 export type MeetingDecision =

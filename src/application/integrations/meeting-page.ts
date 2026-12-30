@@ -86,6 +86,9 @@ export async function fileCalendarMeeting(
 
   if (destination.kind === 'database') {
     const { prepareMeetingRow } = await import('./meeting-row');
+    // The open Grid owns its template and dispatch. A mandatory destination
+    // in another database must keep its own filing and permission checks.
+    const grid = 'grid' in event ? event.grid : undefined;
 
     createRow = await prepareMeetingRow(
       operations,
@@ -94,7 +97,8 @@ export async function fileCalendarMeeting(
       destination.databaseId,
       page,
       calendarAttendees(event),
-      signal
+      signal,
+      grid && sameMeetingDestination(destination, grid) ? grid.createFromTemplate : undefined
     );
   }
 

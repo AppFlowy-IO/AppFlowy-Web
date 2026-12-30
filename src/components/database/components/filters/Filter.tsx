@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
 import { FieldType, Filter as FilterData, useFilterSelector, useConditionsReadOnly } from '@/application/database-yjs';
+import { useProjectedFieldName } from '@/application/database-yjs/field-projection';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ArrowDown } from '@/assets/icons/alt_arrow_down.svg';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
@@ -50,9 +51,10 @@ export function FilterChip({ filter, variant = 'default', parityId }: FilterChip
     fieldType
   );
 
+  const fieldName = useProjectedFieldName(filter.fieldId) ?? field?.get(YjsDatabaseKey.name) ?? '';
+
   if (!field) return null;
 
-  const fieldName = field.get(YjsDatabaseKey.name) ?? '';
   const buttonText = hasContent ? `${fieldName}: ${description}` : fieldName;
 
   const pill = variant === 'pill';

@@ -2,6 +2,7 @@ import EventEmitter from 'events';
 
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { I18nextProvider } from 'react-i18next';
 import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { createEditor, Element } from 'slate';
 import { Slate, withReact } from 'slate-react';
@@ -35,8 +36,11 @@ import { messages, type notification } from '@/proto/messages';
 import '@/styles/global.css';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
+import { meetingDatabaseFixture } from './meeting-database.fixture';
+
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 
+const meetingGrid = location.pathname === '/meetings-fixture' ? meetingDatabaseFixture() : undefined;
 const workspace = { id: 'workspace', name: 'Test workspace', role: Role.Member, createdAt: '', databaseStorageId: '', icon: '', memberCount: 1 };
 const workspaceContext = {
   currentWorkspaceId: workspace.id,
@@ -168,12 +172,12 @@ function Fixture() {
   const [payload, setPayload] = useState<CreatePagePayload>();
   const [privateSpace, setPrivateSpace] = useState<number>();
   const [parent, setParent] = useState<string>();
-  const [peek, setPeek] = useState<{ target: string; rowPeek: boolean }>();
   const [opened, setOpened] = useState<{ viewId: string; rowId?: string }>();
   const operations = useMemo(
     () =>
       ({
-        loadViewMeta: (viewId: string) => getView(workspace.id, viewId),
+        loadViewMeta: async (viewId: string) => meetingGrid?.views.get(viewId) ?? getView(workspace.id, viewId),
+        deletePage: async () => undefined,
         addPage: async (parentId: string, value: CreatePagePayload) => {
           setParent(parentId);
           setPayload(value);
@@ -184,16 +188,18 @@ function Fixture() {
         ) => {
           setPayload(value.initial_page);
           setPrivateSpace(value.space_permission);
-          if (location.pathname === '/meetings-fixture') {
-            // Let tests hold the write across navigation without relying on timing.
-            const response = await fetch('/meetings-fixture/create-space', { method: 'POST' });
-
-            return response.json();
-          }
-
           return { space: { view_id: 'private-space' }, page: { view_id: 'meeting-page' } };
         },
+        createRow: async (id: string) => {
+          const row = meetingGrid?.rows.get(id);
+
+          if (!row) throw new Error('Unknown row');
+          return row;
+        },
         loadView: async (id: string) => {
+          const db = meetingGrid?.databases.get(id);
+
+          if (db) return db;
           const doc = withTestingYDoc(id);
 
           slateContentInsertToYData(id, 0, [toSlate({ type: BlockType.AIMeetingBlock })], doc);
@@ -209,20 +215,15 @@ function Fixture() {
 
   return (
     <AuthInternalContext.Provider value={workspaceContext}>
-      <AppOutlineContext.Provider value={{ outline: [] }}>
+      <AppOutlineContext.Provider value={{ outline: meetingGrid?.outline ?? [] }}>
         <AppOperationsContext.Provider value={operations}>
           {location.pathname === '/meetings-fixture' ? (
             <AppNavigationContext.Provider value={{
-              openPageModal: (viewId, options) => setPeek({
-                target: [options?.placement, viewId, options?.rowId].join('/'),
-                rowPeek: options?.rowPeek === true,
-              }),
-              closePageModal: () => setPeek(undefined),
+              objectPermissions: meetingGrid?.objectPermissions,
             }}>
               <AppSyncContext.Provider value={{}}>
                 <MeetingsFixture />
               </AppSyncContext.Provider>
-              {peek && <output data-testid='meeting-peek' data-row-peek={peek.rowPeek}>{peek.target}</output>}
               {opened && <output data-testid='opened'>{[opened.viewId, opened.rowId].join('/')}</output>}
             </AppNavigationContext.Provider>
           ) : (
@@ -314,7 +315,9 @@ if (location.pathname === '/meeting-preferences-fixture') {
       currentUser: { uuid: 'test-user', uid, attributionUid: uid, latestWorkspaceId: workspace.id, avatar: null, name: null, email: null },
     }}>
       <MemoryRouter initialEntries={['/app/workspace/original']}>
-        <Fixture />
+        <I18nextProvider i18n={i18nInstance}>
+          <Fixture />
+        </I18nextProvider>
       </MemoryRouter>
     </AFConfigContext.Provider>
   );

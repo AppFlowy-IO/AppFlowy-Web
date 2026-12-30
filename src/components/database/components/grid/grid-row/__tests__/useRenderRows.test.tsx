@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import * as Y from 'yjs';
 
-import { DatabaseContext, DatabaseContextState, GridGrouping } from '@/application/database-yjs';
+import { DatabaseContext, DatabaseContextState, FieldType, GridGrouping } from '@/application/database-yjs';
 import { YDoc } from '@/application/types';
 
 import { RenderRowType, useRenderRows } from '../useRenderRows';
@@ -34,6 +34,28 @@ describe('useRenderRows', () => {
       RenderRowType.PlaceholderRow,
       RenderRowType.NewRow,
     ]);
+  });
+
+  it('keeps row creation outside automatically computed Created time groups', () => {
+    const grouping: GridGrouping = {
+      isGrouped: true,
+      fieldId: 'created',
+      activeGroupIds: ['today'],
+      fieldType: FieldType.CreatedTime,
+      hideEmptyGroups: true,
+      ready: true,
+      groups: [],
+      visibleGroups: [
+        {
+          id: 'today', label: 'Today', rows: [{ id: 'row-1', height: 0 }],
+          isDefault: false, visible: true, hidden: false, automaticallyHidden: false, collapsed: false,
+        },
+      ],
+    };
+    const { result } = renderHook(() => useRenderRows([], { grouping }), { wrapper: createWrapper() });
+
+    expect(result.current.rows.map((row) => row.type)).not.toContain(RenderRowType.NewRow);
+    expect(result.current.rows.map((row) => row.type)).toContain(RenderRowType.Row);
   });
 
   it('renders every visible group as one virtualized stream with repeated field headers', () => {

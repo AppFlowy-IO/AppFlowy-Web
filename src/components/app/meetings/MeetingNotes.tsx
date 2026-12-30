@@ -1,174 +1,192 @@
-import { useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { MeetingNote } from '@/application/integrations/meeting-history';
+import { useMeetingAggregate } from '@/application/integrations/meeting-aggregate';
+import {
+  initializePrivateMeetingDatabase,
+  openPrivateMeetingDatabase,
+} from '@/application/integrations/meeting-settings';
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
-import { ReactComponent as SettingsIcon } from '@/assets/icons/settings.svg';
-import { ReactComponent as SortIcon } from '@/assets/icons/sort.svg';
+import { notify } from '@/components/_shared/notify';
+import { useAppOperations } from '@/components/app/app.hooks';
+import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
+import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
+import { MeetingDatabaseDialog } from '@/components/app/settings/MeetingDatabaseDialog';
 import { DatabaseToolbarSearch } from '@/components/database/components/conditions/DatabaseSearchAction';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { cn } from '@/lib/utils';
 
-import { MeetingGrid } from './MeetingGrid';
-import { MeetingGridSettings } from './MeetingGridSettings';
-import { MeetingLocationChip, MeetingLocationFilter } from './MeetingLocationFilter';
-import { focus, MeetingLoading, MeetingRetry, MeetingSection } from './MeetingSection';
-import { useMeetingGrid } from './useMeetingGrid';
+import { meetingGridOptions } from './meeting-grid-options';
+import { MeetingLoading, MeetingRetry, MeetingSection } from './MeetingSection';
+import { MeetingTable } from './MeetingTable';
+import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
+import { useMeetingQuery } from './useMeetingQuery';
+import { useMeetingSources } from './useMeetingSources';
 
-interface ToolProps {
-  label: string;
-  children: React.ReactNode;
-  onClick: () => void;
-  active?: boolean;
-}
+type Props = {
+  workspaceId: string;
+  busy: boolean;
+  onCreate: () => void;
+  onSettings?: () => void;
+};
 
-function Tool({ label, children, onClick, active }: ToolProps) {
+export function MeetingNotes(props: Props) {
+  const { status, info } = useServerInfoState();
+  const { t } = useTranslation();
+
+  if (status === 'unsupported' || (status === 'available' && !info?.supports_meeting_grid)) {
+    return <p className='px-4 py-3 text-text-secondary'>{t('meetings.unavailable')}</p>;
+  }
+
+  if (status === 'loading') return <MeetingLoading />;
   return (
-    <Tooltip delayDuration={500}>
-      <TooltipTrigger asChild>
-        <Button
-          type='button'
-          variant='ghost'
-          size='icon'
-          aria-label={label}
-          aria-pressed={active}
-          onClick={onClick}
-          className={cn(focus, active && 'text-icon-info-thick')}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent sideOffset={4}>{label}</TooltipContent>
-    </Tooltip>
+    <MeetingNotesView
+      key={props.workspaceId}
+      {...props}
+      canProvision={status === 'available' && !!info?.supports_meeting_grid}
+    />
   );
 }
 
-interface Props {
-  workspaceId: string;
-  supported: boolean;
-  refresh: number;
-  revalidate: number;
-  busy: boolean;
-  onOpen: (note: MeetingNote) => void;
-  onPeek?: (note: MeetingNote) => void;
-  onMoveToTrash?: (note: MeetingNote) => void;
-  onCreate: () => void;
-  onSettings?: () => void;
-}
-
-export function MeetingNotes({
-  workspaceId,
-  supported,
-  refresh,
-  revalidate,
-  busy,
-  onOpen,
-  onPeek,
-  onMoveToTrash,
-  onCreate,
-  onSettings,
-}: Props) {
+function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvision }: Props & { canProvision: boolean }) {
   const { t } = useTranslation();
-  const [showFilter, setShowFilter] = useState(false);
-  const [query, setQuery] = useState('');
-  const grid = useMeetingGrid({ workspaceId, supported, refresh, revalidate }, query);
-  const { history, view, update, visibleGroups } = grid;
-  const { notes, loading, failed, hasMore, loadMore, retry } = history;
-  const newest = view.order === 'newest';
-  const showTools = supported && (notes.length > 0 || !!query || view.location !== undefined || hasMore || loading);
-  const empty = notes.length
-    ? t('meetings.groupsHidden')
-    : grid.filtered
-    ? t('meetings.noResults')
-    : t('meetings.noNotes');
+  const { enabled: canCreate } = useMeetingDatabaseCreation();
+  const { toView } = useAppOperations();
+  const { snapshot, update, ready, failed, synced, retry } = useMeetingAggregate(workspaceId, true);
+  const source = useMeetingSources(workspaceId, snapshot.sources, snapshot.settings.selected);
+  const [search, setSearch] = useState('');
+  const [creating, setCreating] = useState(false);
+  const request = useRef<AbortController>();
+  const [opening, setOpening] = useState(false);
+  const needle = useDeferredValue(search);
+  const groups = useMeetingQuery(source.rows, snapshot, needle);
 
-  function setLocation(location?: string) {
-    update({ location });
-    setShowFilter(location !== undefined);
-  }
+  useEffect(() => () => request.current?.abort(), []);
+
+  // Eligibility depends on the complete source map. Empty filtered results,
+  // a slow database or an offline cache must never provision a private Grid.
+  const filtered =
+    !!search.trim() || snapshot.settings.selected !== undefined || Object.keys(snapshot.filters).length > 0;
+  const needsSource = canProvision && !filtered && !failed && !Object.keys(snapshot.sources).length;
+  const [setupFailed, setSetupFailed] = useState(false);
+  const setupPending = needsSource && !setupFailed && navigator.onLine !== false;
+  const initialize = setupPending && ready && synced;
+
+  useEffect(() => {
+    if (!initialize) return;
+    const controller = new AbortController();
+
+    void initializePrivateMeetingDatabase(workspaceId, controller.signal).catch(() => {
+      if (!controller.signal.aborted) setSetupFailed(true);
+    });
+
+    return () => controller.abort();
+  }, [workspaceId, initialize]);
+
+  // Only the explicit Open action navigates away from the aggregate.
+  const openPrivate = async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+
+    request.current = controller;
+    setOpening(true);
+    try {
+      const result = await openPrivateMeetingDatabase(workspaceId, controller.signal);
+
+      if (!controller.signal.aborted) await toView(result.view_id);
+    } catch {
+      if (!controller.signal.aborted) notify.error(t('settings.meetingNotes.setupError'));
+    } finally {
+      request.current = undefined;
+      if (!controller.signal.aborted) setOpening(false);
+    }
+  };
+
+  const controls = {
+    snapshot,
+    update,
+    sources: source.sources,
+    rows: source.rows,
+    onSettings,
+    onCreateDatabase: canCreate ? () => setCreating(true) : undefined,
+    onPrivate: canProvision && !opening && !setupPending ? () => void openPrivate() : undefined,
+  };
+
+  const conditions = useMeetingConditions(controls);
+  const actions = {
+    filter: conditions.filter,
+    sort: conditions.sort,
+    search: <DatabaseToolbarSearch key='search' label={t('meetings.search')} query={search} setQuery={setSearch} />,
+    settings: <MeetingViewOptions key='settings' {...controls} />,
+    new: (
+      <Button
+        key='new'
+        data-testid='meetings-new'
+        disabled={busy || opening || setupPending || !canProvision}
+        onClick={onCreate}
+        className='ml-1 px-4 font-medium'
+      >
+        {t('meetings.newMeeting')}
+      </Button>
+    ),
+  };
 
   return (
-    <MeetingSection
-      title={t('meetings.recent')}
-      icon={<NotesIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />}
-      actions={
-        <div className='ml-auto flex flex-wrap items-center justify-end gap-x-0.5 gap-y-1.5'>
-          {showTools ? (
-            <>
-              <MeetingLocationFilter
-                active={view.location !== undefined}
-                visible={showFilter}
-                toggle={() => setShowFilter((visible) => !visible)}
-              />
-              <Tool
-                label={t(newest ? 'meetings.newest' : 'meetings.oldest')}
-                active={!newest}
-                onClick={() => update({ order: newest ? 'oldest' : 'newest' })}
-              >
-                <SortIcon aria-hidden='true' className='h-5 w-5' />
-              </Tool>
-              <DatabaseToolbarSearch
-                label={t('meetings.search')}
-                query={query}
-                setQuery={setQuery}
-                debounceMs={0}
-                collapseOnClear={false}
-              />
-              <MeetingGridSettings grid={grid} onSettings={onSettings} onFilter={setLocation} />
-            </>
-          ) : (
-            onSettings && (
-              <Tool label={t('meetings.settings')} onClick={onSettings}>
-                <SettingsIcon aria-hidden='true' className='h-5 w-5' />
-              </Tool>
-            )
-          )}
-          <Button
-            disabled={busy}
-            onClick={onCreate}
-            className='ml-1 px-4 font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
+    <div data-testid='meetings-recent-notes' className='min-w-0'>
+      {source.sourceHosts}
+      <MeetingSection
+        title={t('meetings.recent')}
+        icon={<NotesIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />}
+        filters={conditions.bar}
+        actions={
+          <div
+            className='ml-auto flex max-w-full flex-wrap items-center justify-end gap-0.5'
+            data-testid='database-actions'
           >
-            {t('meetings.newMeeting')}
-          </Button>
-        </div>
-      }
-      filters={
-        showTools &&
-        showFilter && <MeetingLocationChip locations={grid.locations} value={view.location} onChange={setLocation} />
-      }
-    >
-      {!supported ? (
-        <p className='py-3 text-text-secondary'>{t('meetings.unsupported')}</p>
-      ) : failed ? (
-        <MeetingRetry message={t('meetings.noteError')} retry={retry} />
-      ) : (
-        <>
-          <div className='-mx-2'>
-            <MeetingGrid
-              grid={grid}
-              onOpen={onOpen}
-              onPeek={onPeek}
-              onMoveToTrash={onMoveToTrash}
-              busy={busy}
-              searching={!!query}
-            />
+            {meetingGridOptions.toolbar.tools.map((tool) => actions[tool])}
           </div>
-          {!visibleGroups.length && !loading && !hasMore && (
-            <p role='status' className='py-3 text-text-secondary'>
-              {empty}
+        }
+      >
+        {failed && (
+          <div data-testid='meetings-sync-error'>
+            <MeetingRetry message={t('meetings.syncError')} retry={retry} />
+          </div>
+        )}
+        {needsSource && setupFailed && (
+          <MeetingRetry message={t('meetings.setupError')} retry={() => setSetupFailed(false)} />
+        )}
+        {source.failed && <MeetingRetry message={t('meetings.noteError')} retry={source.retry} />}
+        {groups && groups.length > 0 ? (
+          <MeetingTable
+            groups={groups}
+            sources={source.sources}
+            searching={!!needle.trim()}
+            snapshot={snapshot}
+            update={update}
+            peek={source.peek}
+            trash={source.trash}
+            onCreateDatabase={controls.onCreateDatabase}
+          />
+        ) : (
+          groups &&
+          ready &&
+          !source.loading &&
+          !failed &&
+          !source.failed &&
+          !setupPending &&
+          !(needsSource && setupFailed) && (
+            <p className='py-3 text-text-secondary'>
+              {filtered || source.rows.length ? t('meetings.noResults') : t('meetings.emptyNotes')}
             </p>
-          )}
-          {loading && !history.refreshing && <MeetingLoading />}
-          {hasMore && (
-            <div className='flex justify-center'>
-              <Button variant='ghost' className={focus} onClick={loadMore}>
-                {t('grid.row.loadMore')}
-              </Button>
-            </div>
-          )}
-        </>
+          )
+        )}
+        {(!groups || !ready || source.loading || opening || setupPending) && <MeetingLoading />}
+      </MeetingSection>
+      {creating && (
+        <MeetingDatabaseDialog
+          onCreated={(destination) => void toView(destination.id)}
+          onClose={() => setCreating(false)}
+        />
       )}
-    </MeetingSection>
+    </div>
   );
 }

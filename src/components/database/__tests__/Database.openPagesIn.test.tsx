@@ -7,6 +7,7 @@ import { OPEN_PAGES_IN_KEY } from '@/application/database-yjs/open-pages-in';
 import { getCachedRowDoc } from '@/application/services/js-services/cache';
 import { DatabaseViewLayout, UIVariant, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import Database, { Database2Props } from '@/components/database/Database';
+import { DOCUMENT_GRID_OPTIONS } from '@/components/database/grid/useGridContext';
 
 let mockDatabaseContext: DatabaseContextState | undefined;
 let mockRowDetailContext: DatabaseContextState | undefined;
@@ -135,6 +136,30 @@ describe('Database record openers (open_pages_in, WP13 §3.8)', () => {
     window.innerWidth = 1440;
     (getCachedRowDoc as jest.Mock).mockReturnValue(undefined);
     (prefetchDatabaseBlobDiff as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+  });
+
+  it('uses one custom Grid viewport and side peek without changing the stored full-page choice', async () => {
+    const { onOpenRowPage } = renderDatabase({
+      openPagesIn: 'full_page',
+      embeddedGrid: {
+        options: {
+          ...DOCUMENT_GRID_OPTIONS,
+          viewport: { scroll: 'inner', height: 600, paddingStart: 0, paddingEnd: 8 },
+          rows: { openPagesIn: 'side_peek' },
+        },
+        render: (body) => body,
+      },
+    });
+
+    await openRow('r1');
+    expect(mockDatabaseContext).toMatchObject({
+      isDocumentBlock: true, embeddedHeight: 600, paddingStart: 0, paddingEnd: 8,
+    });
+    expect(screen.getByTestId('side-peek').getAttribute('data-row-id')).toBe('r1');
+    expect(onOpenRowPage).not.toHaveBeenCalled();
+    const database = mockDatabaseContext?.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database);
+
+    expect(database?.get(YjsDatabaseKey.views)?.get(VIEW_ID)?.get(OPEN_PAGES_IN_KEY)).toBe('full_page');
   });
 
   it('opens a dashboard widget record in a side peek when nothing is stored', async () => {

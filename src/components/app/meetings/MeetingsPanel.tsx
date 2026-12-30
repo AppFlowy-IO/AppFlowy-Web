@@ -13,7 +13,6 @@ import {
   previewUpcomingChange,
 } from '@/application/integrations/google-calendar';
 import { openCalendarMeeting } from '@/application/integrations/meeting-calendar-launch';
-import { getMeetingPage, type MeetingNote, publishMeeting } from '@/application/integrations/meeting-history';
 import { calendarMeetingPage, fileCalendarMeeting } from '@/application/integrations/meeting-page';
 import type { MeetingSource } from '@/application/integrations/meeting-page-payload';
 import {
@@ -21,46 +20,43 @@ import {
   subscribeMeetingSettingsSupport,
 } from '@/application/integrations/meeting-settings';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
-import { SettingMenuItem } from '@/application/types';
+import { DateFormat, SettingMenuItem, TimeFormat } from '@/application/types';
+import { MetadataKey } from '@/application/user-metadata';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as RefreshIcon } from '@/assets/icons/reload.svg';
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import { notify } from '@/components/_shared/notify';
-import { useAppOperations, useOpenPageModal, useScheduleDeferredCleanup } from '@/components/app/app.hooks';
+import { useAppOperations } from '@/components/app/app.hooks';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
-import { MeetingRecorderContext } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
+import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
 
-import { MeetingHistoryPreview } from './meeting-history-preview';
 import { MeetingNotes } from './MeetingNotes';
-import { focus, MeetingLoading, MeetingRetry, MeetingSection, useMeetingDateTime } from './MeetingSection';
+import { focus, MeetingLoading, MeetingRetry, MeetingSection, useMeetingEventTime } from './MeetingSection';
+import { UpcomingEventsPreview } from './upcoming-events-preview';
 
 type Schedule = Awaited<ReturnType<typeof loadUpcomingMeetings>> & { cached?: boolean };
 type Props = {
   workspaceId: string;
   userId: string;
-  supported: boolean;
   onSavingChange: (saving: boolean) => void;
 };
 
-export default function MeetingsPanel({ workspaceId, userId, supported, onSavingChange }: Props) {
+export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: Props) {
   const { t, i18n } = useTranslation();
-  const formatStart = useMeetingDateTime('event');
+  const formatStart = useMeetingEventTime();
   const profile = useCurrentUserOptional();
-  const historyPreview = useContext(MeetingHistoryPreview);
+  const upcomingPreview = useContext(UpcomingEventsPreview);
   const operations = useAppOperations();
-  const openPageModal = useOpenPageModal();
   const peekLayout = useRowPeekLayout();
-  const scheduleDeferredCleanup = useScheduleDeferredCleanup();
-  const recorder = useContext(MeetingRecorderContext);
   const [, setSearch] = useSearchParams();
   const noSettings = useSyncExternalStore(subscribeMeetingSettingsSupport, isMeetingSettingsUnsupported);
   const updates = useContext(AppEventEmitterContext);
@@ -71,17 +67,14 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
   const [preview, setPreview] = useState<CalendarEvent[]>([]);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [version, setVersion] = useState(0);
-  const [historyReset, setHistoryReset] = useState(0);
   const [busy, setBusy] = useState(false);
   const launch = useRef<AbortController>();
   const publishing = useRef(false);
-  const refresh = () => setVersion((n) => n + 1);
+  const refresh = () => reloadCalendar((n) => n + 1);
 
   useEffect(() => {
-    // A note may have been published on Desktop while this tab was away.
     const stopFocus = onMeetingFocus(() => {
-      if (!launch.current) setVersion((value) => value + 1);
+      if (!launch.current) refresh();
     });
     const unsubscribe = onConnectionsChanged(workspaceId, () => {
       launch.current?.abort();
@@ -94,8 +87,8 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
     return () => {
       stopFocus();
       unsubscribe();
-      // Navigation cancels lookups. A dispatched creation still has to publish
-      // its history entry, but loses permission to navigate when the page leaves.
+      // A committed calendar write still needs to finish its reservation.
+      // Navigation cancels lookups and prevents late navigation back to the note.
       if (!publishing.current) launch.current?.abort();
       launch.current = undefined;
       onSavingChange(false);
@@ -142,8 +135,8 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
 
   useLayoutEffect(() => {
     setPreview([]);
-    setSchedule(historyPreview?.readUpcoming(workspaceId));
-  }, [historyPreview, workspaceId, userId]);
+    setSchedule(upcomingPreview?.readUpcoming(workspaceId));
+  }, [upcomingPreview, workspaceId, userId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -153,29 +146,31 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
     setLoading(true);
     setFailed(false);
     setPreview([]);
-    void loadUpcomingMeetings(workspaceId, signal, setPreview).then(
-      (result) => {
-        if (signal.aborted) return;
-        setPreview([]);
-        historyPreview?.replaceUpcoming(result);
-        setSchedule(result);
-        setFailed(result.incomplete);
-      },
-      () => {
-        if (signal.aborted) return;
-        setPreview([]);
-        historyPreview?.clearUpcoming();
-        setSchedule(undefined);
-        setFailed(true);
-      }
-    ).finally(() => {
-      if (calendarRequest.current === controller) {
-        calendarRequest.current = undefined;
-        if (!signal.aborted) setLoading(false);
-      }
-    });
+    void loadUpcomingMeetings(workspaceId, signal, setPreview)
+      .then(
+        (result) => {
+          if (signal.aborted) return;
+          setPreview([]);
+          upcomingPreview?.replaceUpcoming(result);
+          setSchedule(result);
+          setFailed(result.incomplete);
+        },
+        () => {
+          if (signal.aborted) return;
+          setPreview([]);
+          upcomingPreview?.clearUpcoming();
+          setSchedule(undefined);
+          setFailed(true);
+        }
+      )
+      .finally(() => {
+        if (calendarRequest.current === controller) {
+          calendarRequest.current = undefined;
+          if (!signal.aborted) setLoading(false);
+        }
+      });
     return () => controller.abort();
-  }, [workspaceId, userId, version, calendarRevision, historyPreview]);
+  }, [workspaceId, userId, calendarRevision, upcomingPreview]);
 
   const settings = (item: SettingMenuItem) => {
     setSearch((previous) => {
@@ -186,49 +181,7 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
     });
   };
 
-  const invalidateNotes = () => {
-    historyPreview?.clear();
-    setHistoryReset((n) => n + 1);
-    refresh();
-  };
-
-  const moveToTrash = async (note: MeetingNote) => {
-    if (launch.current || !note.target?.row_id) return;
-    const request = new AbortController();
-
-    launch.current = request;
-    setBusy(true);
-    onSavingChange(true);
-    try {
-      const { moveMeetingRowToTrash } = await import('@/application/integrations/meeting-row-trash');
-
-      await moveMeetingRowToTrash({
-        operations,
-        workspaceId,
-        userId,
-        note,
-        signal: request.signal,
-        scheduleDeferredCleanup,
-        isRecording: () => {
-          const active = recorder?.getSnapshot().active;
-
-          return active?.viewId === note.target.document_id || active?.blockId === note.target.block_id;
-        },
-      });
-    } catch {
-      if (!request.signal.aborted) notify.error(t('meetings.trashError'));
-    } finally {
-      // A moved note or a revoked permission invalidates the old result too.
-      if (!request.signal.aborted) invalidateNotes();
-      if (launch.current === request) {
-        onSavingChange(false);
-        launch.current = undefined;
-        setBusy(false);
-      }
-    }
-  };
-
-  const open = async (event?: CalendarEvent, meetingId?: string, peek = false) => {
+  const open = async (event?: CalendarEvent) => {
     if (launch.current) return;
     const request = new AbortController();
     const { signal } = request;
@@ -239,57 +192,55 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
     setBusy(true);
     try {
       if (profile && profile.uuid !== userId) throw new Error('Meeting account changed');
-      let page = meetingId ? await getMeetingPage(workspaceId, meetingId, signal) : undefined;
+      let page: Awaited<ReturnType<typeof fileCalendarMeeting>>;
+      const latest = event && (await fetchCalendarEvent(event, signal));
 
-      if (!page) {
-        const latest = event && (await fetchCalendarEvent(event, signal));
+      throwIfAborted(signal);
+      if (event && (!latest || calendarReminderKey(latest) !== calendarReminderKey(event))) {
+        refresh();
+        throw new Error('Calendar event changed');
+      }
+
+      const source: MeetingSource = latest ?? { workspaceId, start: Date.now(), attendees: [] };
+      // Match Desktop's date and time preferences for ad hoc notes. Event
+      // titles already identify the meeting and use its scheduled start.
+      const timestamp = latest
+        ? new Date(source.start).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })
+        : renderDate(
+            source.start,
+            [
+              getDateFormat(Number(profile?.metadata?.[MetadataKey.DateFormat] ?? DateFormat.Friendly)),
+              getTimeFormat(Number(profile?.metadata?.[MetadataKey.TimeFormat] ?? TimeFormat.TwentyFourHour)),
+            ].join(' ')
+          );
+      const title = [latest?.summary || t('document.aiMeeting.titleDefault'), timestamp].join(' - ');
+      const create = (beforeCreate?: () => void, refreshCoordination?: () => Promise<void>) =>
+        fileCalendarMeeting(
+          operations,
+          source,
+          profile?.attributionUid,
+          calendarMeetingPage(source, title, t('document.aiMeeting.attendees')),
+          t('document.aiMeeting.meetingSpace'),
+          signal,
+          () => {
+            beforeCreate?.();
+            publishing.current = true;
+            onSavingChange(true);
+          },
+          refreshCoordination
+        );
+
+      if (latest) {
+        const result = await openCalendarMeeting(latest, signal, create);
 
         throwIfAborted(signal);
-        if (event && (!latest || calendarReminderKey(latest) !== calendarReminderKey(event))) {
-          refresh();
-          throw new Error('Calendar event changed');
-        }
-
-        const source: MeetingSource = latest ?? { workspaceId, start: Date.now(), attendees: [] };
-        const title = [
-          latest?.summary || t('document.aiMeeting.titleDefault'),
-          new Date(source.start).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }),
-        ].join(' - ');
-        const create = (beforeCreate?: () => void, refreshCoordination?: () => Promise<void>) =>
-          fileCalendarMeeting(
-            operations,
-            source,
-            profile?.attributionUid,
-            calendarMeetingPage(source, title, t('document.aiMeeting.attendees')),
-            t('document.aiMeeting.meetingSpace'),
-            signal,
-            () => {
-              beforeCreate?.();
-              publishing.current = true;
-              onSavingChange(true);
-            },
-            refreshCoordination
-          );
-
-        if (latest) {
-          const result = await openCalendarMeeting(latest, signal, create, operations);
-
-          throwIfAborted(signal);
-          if (launch.current !== request) return;
-          if (result.status === 'busy') return notify.warning(t('document.aiMeeting.creatingElsewhere'));
-          if (result.status === 'unpublished') notify.warning(t('meetings.linkFailed'));
-          page = result.page;
-        } else {
-          page = await create();
-          if (!isTokenSessionCurrent(account) || server !== getCloudBaseURL()) return;
-          if (supported && !signal.aborted) {
-            try {
-              await publishMeeting(operations, workspaceId, page, signal);
-            } catch {
-              if (launch.current === request && !signal.aborted) notify.warning(t('meetings.linkFailed'));
-            }
-          }
-        }
+        if (launch.current !== request) return;
+        if (result.status === 'busy') return notify.warning(t('document.aiMeeting.creatingElsewhere'));
+        if (result.status === 'unpublished') notify.warning(t('meetings.linkFailed'));
+        page = result.page;
+      } else {
+        page = await create();
+        if (!isTokenSessionCurrent(account) || server !== getCloudBaseURL()) return;
       }
 
       if (launch.current !== request || signal.aborted) return;
@@ -299,24 +250,9 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
         if (!saved || launch.current !== request || signal.aborted) return;
       }
 
-      if (peek && openPageModal) {
-        openPageModal(
-          page.viewId,
-          page.rowId && peekLayout
-            ? { placement: 'side', rowId: page.rowId, rowPeek: true }
-            : { placement: 'side', rowId: page.rowId }
-        );
-        return;
-      }
-
-      await operations.toView(page.viewId, page.rowId ?? page.blockId);
+      await operations.toView(page.viewId, page.rowId);
     } catch {
       if (launch.current === request && !signal.aborted) {
-        if (meetingId) {
-          // The note may no longer be shared. Drop the titles before checking again.
-          invalidateNotes();
-        }
-
         notify.error(t('meetings.actionError'));
       }
     } finally {
@@ -424,15 +360,8 @@ export default function MeetingsPanel({ workspaceId, userId, supported, onSaving
         )}
       </MeetingSection>
       <MeetingNotes
-        key={JSON.stringify([workspaceId, userId, supported])}
         workspaceId={workspaceId}
-        supported={supported}
-        refresh={historyReset}
-        revalidate={version}
         busy={busy}
-        onOpen={(note) => void open(undefined, note.meeting_id)}
-        onPeek={(note) => void open(undefined, note.meeting_id, true)}
-        onMoveToTrash={(note) => void moveToTrash(note)}
         onCreate={() => void open()}
         onSettings={noSettings || busy ? undefined : () => settings(SettingMenuItem.MEETING_NOTES)}
       />

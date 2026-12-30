@@ -5,6 +5,7 @@ import { FieldVisibility } from '@/application/database-yjs/database.type';
 import { useFieldsSelector } from '@/application/database-yjs/selector';
 import { FieldId } from '@/application/types';
 import { useAIEnabled } from '@/components/app/app.hooks';
+import type { GridOptions } from '@/components/database/grid/useGridContext';
 
 export enum GridColumnType {
   Field,
@@ -21,8 +22,9 @@ export type RenderColumn = {
   isPrimary?: boolean;
 };
 
-export function useRenderFields () {
+export function useRenderFields(options?: GridOptions) {
   const fields = useFieldsSelector();
+  const fixed = options?.fields?.structure === 'fixed';
   const aiEnabled = useAIEnabled();
 
   const readOnly = useReadOnly();
@@ -34,7 +36,7 @@ export function useRenderFields () {
         type: GridColumnType.Field,
       }));
 
-    if (!readOnly) {
+    if (!readOnly && !fixed) {
       data.push({
         type: GridColumnType.NewProperty,
         width: 150,
@@ -43,7 +45,7 @@ export function useRenderFields () {
     }
 
     return data;
-  }, [aiEnabled, fields, readOnly]);
+  }, [aiEnabled, fixed, fields, readOnly]);
 
   return {
     fields: renderColumns,

@@ -37,7 +37,7 @@ jest.mock('@/components/database/components/grid/drag-and-drop/GridDragContext',
 }));
 jest.mock('@/components/database/grid/useGridContext', () => ({
   useGridContext: () => ({ isGrouped: false }),
-  useGridOptions: () => ({}),
+  useGridOptions: () => ({ viewport: { scroll: 'inner', pinColumnHeader: mockDatabaseContext.isDashboardWidget } }),
   useGridInteractionActions: () => ({ setHoverRowKey: jest.fn() }),
   useIsGridRowActive: () => false,
 }));

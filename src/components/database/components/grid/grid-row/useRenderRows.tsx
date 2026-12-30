@@ -2,6 +2,8 @@ import { useMemo, useRef } from 'react';
 
 import { FieldType, useReadOnly } from '@/application/database-yjs';
 import type { GridGrouping, Row, RowOrdersHydration, SelectOption } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
+import { useGridOptions } from '@/components/database/grid/useGridContext';
 
 export enum RenderRowType {
   Header = 'header',
@@ -51,7 +53,8 @@ export function useRenderRows(
   rows?: Row[],
   options?: { visibleRowLimit?: number; grouping?: GridGrouping; hydrating?: RowOrdersHydration }
 ) {
-  const readOnly = useReadOnly();
+  const { rows: rowActions, showCalculations = true } = useGridOptions();
+  const canCreate = !useReadOnly() && rowActions?.showAddButtons !== false;
   const visibleRowLimit = options?.visibleRowLimit;
   // An ungrouped stream only reads `rows`; a new grouping object must not rebuild it.
   const grouping = options?.grouping?.isGrouped ? options.grouping : undefined;
@@ -69,7 +72,7 @@ export function useRenderRows(
       {
         type: RenderRowType.PlaceholderRow,
       },
-      !readOnly && {
+      canCreate && {
         type: RenderRowType.NewRow,
       },
     ].filter(Boolean) as RenderRow[];
@@ -119,7 +122,8 @@ export function useRenderRows(
               }))
             : []),
           !group.collapsed &&
-            !readOnly && {
+            canCreate &&
+            canCreateRowInGroup(grouping.fieldType) && {
               key: `group:${group.id}:new`,
               type: RenderRowType.NewRow,
               groupId: group.id,
@@ -141,7 +145,7 @@ export function useRenderRows(
         });
       }
 
-      groupedRows.push({ key: 'group:calculate', type: RenderRowType.CalculateRow });
+      if (showCalculations) groupedRows.push({ key: 'group:calculate', type: RenderRowType.CalculateRow });
 
       let lastVisibleRowId: string | undefined;
 
@@ -184,16 +188,16 @@ export function useRenderRows(
           type: RenderRowType.PlaceholderRow,
         },
 
-        !readOnly && {
+        canCreate && {
           type: RenderRowType.NewRow,
         },
         // Calculations summarize the complete result only.
-        !hydrating && {
+        !hydrating && showCalculations && {
           type: RenderRowType.CalculateRow,
         },
       ].filter(Boolean) as RenderRow[],
       remainingRowCount,
       lastVisibleRowId: visibleRows[visibleRows.length - 1]?.id,
     };
-  }, [grouping, hydrating, readOnly, rows, visibleRowLimit]);
+  }, [canCreate, grouping, hydrating, rows, showCalculations, visibleRowLimit]);
 }

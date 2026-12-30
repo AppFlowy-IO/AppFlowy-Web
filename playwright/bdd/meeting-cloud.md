@@ -12,6 +12,16 @@ The opt-in suites use the full Web app and authenticated Playwright requests. Ea
 | `@meeting-gateway` | Valid, foreign, released and omitted session IDs plus a one-second usage update |
 | [@meeting-legacy](features/editor/meeting-cloud-legacy.feature) | Older Web server-info without coordination and an unavailable meeting settings endpoint |
 
+## Meeting Grid sync
+
+[The two-browser Grid test](../e2e/app/meeting-grid-realtime.spec.ts) signs in to the same test workspace from two isolated browser contexts. It checks the private Grid identity, row creation and title edits, side peek, and removal after Move to trash. It fails if a receiving client reloads, reopens the database, or calls the old history endpoints.
+
+This test only needs a local Web app connected to Cloud, GoTrue and realtime. With the four loopback URLs below set for the test process, run
+
+```sh
+RUN_MEETING_CLOUD=1 pnpm exec playwright test playwright/e2e/app/meeting-grid-realtime.spec.ts --project=chromium
+```
+
 ## Prepare disposable services
 
 Use loopback HTTP endpoints with GoTrue password signup and automatic email confirmation. Use an isolated PostgreSQL database, Redis and object storage. The suite leaves its test accounts and documents on that stack. Discard the stack after testing.

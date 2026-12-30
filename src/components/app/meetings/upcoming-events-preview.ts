@@ -4,7 +4,6 @@ import { APP_EVENTS } from '@/application/constants';
 import type { UpcomingChange } from '@/application/integrations/calendar-events';
 import { onConnectionsChanged } from '@/application/integrations/connection-events';
 import type { loadUpcomingMeetings } from '@/application/integrations/google-calendar';
-import type { MeetingNote } from '@/application/integrations/meeting-history';
 import { captureTokenSession, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
@@ -15,8 +14,7 @@ type PreviewScope = TokenSessionWitness & { workspaceId: string; server: string;
 
 type Schedule = Awaited<ReturnType<typeof loadUpcomingMeetings>>;
 
-// The workspace keeps one confirmed result of each kind for the current login.
-// Neither cursor chains nor meeting links go to persistent browser storage.
+// Invitations stay in memory for this login and workspace only.
 function createPreview(scope: PreviewScope) {
   const current = () => isTokenSessionCurrent(scope) && getCloudBaseURL() === scope.server;
   const fresh = (workspace: string, fetched: number) => {
@@ -25,19 +23,9 @@ function createPreview(scope: PreviewScope) {
     return workspace === scope.workspaceId && age >= 0 && age < previewLifetime && current();
   };
 
-  let page: { notes: MeetingNote[]; fetched: number } | undefined;
   let upcoming: { schedule: Schedule; fetched: number } | undefined;
 
   return {
-    read(workspace: string) {
-      if (page && fresh(workspace, page.fetched)) return page.notes;
-    },
-    replace(notes: MeetingNote[]) {
-      page = notes.length && current() ? { notes, fetched: Date.now() } : undefined;
-    },
-    clear() {
-      page = undefined;
-    },
     readUpcoming(workspace: string) {
       if (!upcoming || !fresh(workspace, upcoming.fetched)) return;
       const { schedule } = upcoming;
@@ -57,9 +45,9 @@ function createPreview(scope: PreviewScope) {
   };
 }
 
-export const MeetingHistoryPreview = createContext<ReturnType<typeof createPreview> | undefined>(undefined);
+export const UpcomingEventsPreview = createContext<ReturnType<typeof createPreview> | undefined>(undefined);
 
-export function useMeetingHistoryPreview(workspaceId: string, userId: string, enabled: boolean) {
+export function useUpcomingEventsPreview(workspaceId: string, userId: string, enabled: boolean) {
   const updates = useContext(AppEventEmitterContext);
   const [revision, setRevision] = useState(0);
   const { generation, userId: account } = captureTokenSession();
@@ -77,7 +65,6 @@ export function useMeetingHistoryPreview(workspaceId: string, userId: string, en
     };
   }, [enabled, updates]);
 
-  // Replacing the preview also cancels any request started before access changed.
   const preview = useMemo(() => {
     if (enabled && account === userId) return createPreview({ workspaceId, userId, generation, server, revision });
   }, [enabled, workspaceId, userId, account, generation, server, revision]);

@@ -2,7 +2,11 @@ import { Node } from 'slate';
 import { v5 as uuidv5 } from 'uuid';
 import * as Y from 'yjs';
 
-import { createCloudRow, CloudRowCreationIntent } from '@/application/database-yjs/creation/create-row';
+import {
+  CommittedRowActivationError,
+  createCloudRow,
+  CloudRowCreationIntent,
+} from '@/application/database-yjs/creation/create-row';
 import { decodeCreatedRowCollab } from '@/application/database-yjs/creation/encoded-collab';
 import { prepareTemplateRowGraph } from '@/application/database-yjs/creation/row-template-graph';
 import { FieldType } from '@/application/database-yjs/database.type';
@@ -301,6 +305,67 @@ it('does not share a note if the owner policy changes during the destination loo
   expect(createCloudRow).not.toHaveBeenCalled();
 });
 
+describe('New meeting in the private Grid', () => {
+  const rowId = '20845718-dcf1-4c80-a1bb-50f25a7be30f';
+  const createFromTemplate = jest.fn();
+  const grid = { ...tab, createFromTemplate };
+  const ops = {
+    loadViewMeta: jest.fn().mockResolvedValue(target),
+    loadView: jest.fn(),
+  };
+  const create = () =>
+    fileCalendarMeeting(
+      ops as unknown as AppOperationsContextType,
+      { workspaceId: event.workspaceId, start: event.start, attendees: [], grid },
+      'private',
+      page,
+      'Meetings',
+      new AbortController().signal
+    );
+
+  it('opens the one committed row without issuing an authored create after an activation error', async () => {
+    createFromTemplate.mockRejectedValueOnce(new CommittedRowActivationError(rowId, new Error('delayed')));
+    await expect(create()).resolves.toEqual({ viewId, rowId, documentId: uuidv5('document_id', rowId) });
+    expect(getMeetingPolicy).toHaveBeenCalledTimes(2);
+    expect(createFromTemplate).toHaveBeenCalledWith(page.name);
+    expect(createFromTemplate).toHaveBeenCalledTimes(1);
+    expect(ops.loadView).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('does not retry a failed template with a second authored row', async () => {
+    createFromTemplate.mockRejectedValueOnce(new Error('template unavailable'));
+    await expect(create()).rejects.toThrow('template unavailable');
+    expect(createFromTemplate).toHaveBeenCalledTimes(1);
+    expect(ops.loadView).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('rechecks mandatory workspace policy before dispatching the selected template', async () => {
+    jest
+      .mocked(getMeetingPolicy)
+      .mockResolvedValueOnce(database)
+      .mockResolvedValueOnce({
+        ...database,
+        view_id: 'other',
+        required_for_all: true,
+      });
+    await expect(create()).rejects.toThrow('Meeting destination changed');
+    expect(createFromTemplate).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('uses the enforced destination instead of dispatching on the private Grid', async () => {
+    jest.mocked(getMeetingPolicy).mockResolvedValue({ ...database, view_id: 'other', required_for_all: true });
+    ops.loadViewMeta.mockResolvedValueOnce({ ...target, view_id: 'other' });
+    ops.loadView.mockRejectedValueOnce(new Error('enforced database unavailable'));
+    await expect(create()).rejects.toThrow('enforced database unavailable');
+    expect(ops.loadView).toHaveBeenCalledWith('other', false, false, expect.objectContaining({ databaseId }));
+    expect(createFromTemplate).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+});
+
 it('publishes one titled row and the real meeting document together, with fresh recording IDs', async () => {
   const doc = new Y.Doc({ guid: databaseId }) as YDoc;
   const db = new Y.Map();
@@ -489,11 +554,23 @@ it('publishes one titled row and the real meeting document together, with fresh 
   doc.destroy();
 });
 
-it('provisions only when filing and reads back the winning personal or workspace destination', async () => {
+it.each([{}, { supports_meeting_grid: false }])('skips default setup without Grid support (%j)', async (info) => {
+  jest.mocked(getServerInfoSnapshot).mockReturnValueOnce({
+    status: 'available',
+    info: { ...info, enable_page_history: false },
+  });
+  jest.mocked(getMeetingPolicy).mockResolvedValueOnce({ mode: 'disabled' });
+  await expect(loadMeetingDestination(event, new AbortController().signal, true)).resolves.toEqual({
+    kind: 'privateSpace',
+  });
+  expect(ensureDefaultMeetingDatabase).not.toHaveBeenCalled();
+});
+
+it('provisions only when filing and reads back the winning destination with Grid support', async () => {
   jest.mocked(getServerInfoSnapshot).mockReturnValue({
     status: 'available',
-    info: { supports_meeting_notes: true },
-  } as ReturnType<typeof getServerInfoSnapshot>);
+    info: { enable_page_history: false, supports_meeting_grid: true },
+  });
   const signal = new AbortController().signal;
   const disabled = { mode: 'disabled' as const };
 
@@ -534,4 +611,16 @@ it('provisions only when filing and reads back the winning personal or workspace
   expect(ensureDefaultMeetingDatabase).toHaveBeenCalledTimes(2);
   jest.mocked(ensureDefaultMeetingDatabase).mockRejectedValueOnce(new Error('Setup unavailable'));
   await expect(loadMeetingDestination(event, signal, true)).rejects.toThrow('Setup unavailable');
+});
+
+it('files ad hoc notes in the opened Grid unless a mandatory workspace rule applies', async () => {
+  const signal = new AbortController().signal;
+  const grid = { ...tab, id: 'private-tab', databaseId: 'private-db' };
+  const request = { workspaceId: 'workspace', start: 123, attendees: [] as [], grid };
+
+  await expect(loadMeetingDestination(request, signal, true)).resolves.toEqual(grid);
+  jest.mocked(getMeetingPolicy).mockResolvedValueOnce({ ...database, required_for_all: true });
+  await expect(loadMeetingDestination(request, signal)).resolves.toMatchObject({ id: viewId, databaseId });
+  expect(getMeetingSettings).not.toHaveBeenCalled();
+  expect(ensureDefaultMeetingDatabase).not.toHaveBeenCalled();
 });

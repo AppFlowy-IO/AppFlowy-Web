@@ -9,7 +9,7 @@ export interface MockServerInfo {
   ai_enabled: boolean;
   enable_meeting?: boolean;
   enable_meeting_coordination?: boolean;
-  supports_meeting_notes?: boolean;
+  supports_meeting_grid?: boolean;
   enable_atomic_creation?: boolean;
   enable_atomic_creation_defaults?: boolean;
 }

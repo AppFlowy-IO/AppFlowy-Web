@@ -100,7 +100,8 @@ export default function MeetingNotesPanel({
   const [saveFailed, setSaveFailed] = useState(false);
   const { policy, acceptSavedPolicy, retry } = useMeetingLocationPolicy(workspaceId);
   const workspacePolicy = typeof policy === 'object' ? policy : undefined;
-  const supported = useServerInfoState().info?.supports_meeting_notes === true;
+  const server = useServerInfoState();
+  const supported = server.info?.supports_meeting_grid === true;
   const [setup, setSetup] = useState<'initial' | 'done' | 'failed'>('initial');
   const ready = !!settings && policy !== 'loading' && policy !== 'failed' && !paused;
   const missing = !settings?.preferences.defaultDestination && workspacePolicy?.mode === 'disabled';
@@ -110,7 +111,7 @@ export default function MeetingNotesPanel({
   // Only set up on opening this panel. Clearing a default during this visit
   // must not immediately recreate it, even after a focus refresh.
   useEffect(() => {
-    if (setup !== 'initial' || !ready) return;
+    if (setup !== 'initial' || !ready || server.status === 'loading') return;
     if (!provisioning) {
       setSetup('done');
       return;
@@ -130,7 +131,7 @@ export default function MeetingNotesPanel({
       }
     );
     return () => controller.abort();
-  }, [workspaceId, provisioning, ready, setup, reload, retry]);
+  }, [workspaceId, provisioning, ready, setup, reload, retry, server.status]);
   const database = useWorkspaceMeetingDatabase(workspaceId, workspacePolicy);
   const required = workspacePolicy?.mode === 'database' && workspacePolicy.required_for_all;
   const [selected, select] = useState<string>();
@@ -346,6 +347,7 @@ export default function MeetingNotesPanel({
                         <span className='max-w-full break-words'>{database?.name}</span>
                       ) : (
                         <MeetingDestinationPicker
+                          allowCreate={supported}
                           value={preferences.defaultDestination}
                           inherited={database}
                           clearLabel={

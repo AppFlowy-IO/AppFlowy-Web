@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { View, ViewLayout } from '@/application/types';
+import { ReactComponent as MeetingNoteSvg } from '@/assets/icons/meeting_note.svg';
 import { ReactComponent as UploadIcon } from '@/assets/icons/upload.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
 import { ViewIcon } from '@/components/_shared/view-icon';
@@ -16,6 +17,7 @@ import {
   useToView,
 } from '@/components/app/app.hooks';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
+import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
 import { DropdownMenuGroup } from '@/components/ui/dropdown-menu';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -34,6 +36,7 @@ function AddPageActions({
   const toView = useToView();
   const aiEnabled = useAIEnabled();
   const currentWorkspaceId = useCurrentWorkspaceId();
+  const { create: createMeeting, canCreateIn } = useMeetingDatabaseCreation();
   const { getAction, checkCreation } = useDatabaseViewCreation({
     getSubscriptions,
     workspaceId: currentWorkspaceId,
@@ -193,6 +196,43 @@ function AddPageActions({
           void handleAddPage(ViewLayout.Feed, t('document.plugins.database.newDatabase'));
         },
       },
+      ...(canCreateIn(view)
+        ? [
+            {
+              label: t('meetings.meetingNoteDatabase'),
+              icon: (
+                <MeetingNoteSvg
+                  aria-hidden='true'
+                  data-testid='meeting-note-database-icon'
+                  className='h-5 w-5 text-icon-primary'
+                />
+              ),
+              testId: 'add-meeting-database-button',
+              layout: ViewLayout.Grid,
+              onSelect: async () => {
+                if (!checkCreation(ViewLayout.Grid, onClose)) return;
+                const loading = toast.loading(t('document.creating'));
+                let created = false;
+
+                try {
+                  const source = await createMeeting(view, t('meetings.meetingNoteDatabase'));
+
+                  if (!source) return;
+                  created = true;
+                  await toView(source.id);
+                } catch (error) {
+                  toast.error(
+                    created
+                      ? t('meetings.actionError')
+                      : getErrorMessage(error, t('settings.meetingNotes.creationFailed'))
+                  );
+                } finally {
+                  toast.dismiss(loading);
+                }
+              },
+            },
+          ]
+        : []),
       {
         label: t('moreAction.import'),
         icon: <UploadIcon className='h-5 w-5 text-icon-primary' />,
@@ -202,7 +242,7 @@ function AddPageActions({
         },
       },
     ],
-    [aiEnabled, handleAddPage, t, onImportClick, view]
+    [aiEnabled, handleAddPage, t, onImportClick, view, canCreateIn, checkCreation, createMeeting, onClose, toView]
   );
 
   return (

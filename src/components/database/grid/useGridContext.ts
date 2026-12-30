@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
 
-import type { Row, RowOrdersHydration } from '@/application/database-yjs';
+import type { Column, Row, RowOrdersHydration } from '@/application/database-yjs';
+import type { OpenPagesIn } from '@/application/database-yjs/open-pages-in';
+import type { DeleteRowConfirmation } from '@/components/database/components/database-row/DeleteRowConfirm';
 import type { RenderRow } from '@/components/database/components/grid/grid-row';
+import type { WidgetTool } from '@/components/database/dashboard/widget-tools';
 
 export type GridActiveCell = {
   rowId: string;
@@ -180,9 +183,34 @@ export function useGridHydration() {
 
 /**
  * What the host of a grid asks of it, so the rows and cells never ask who the
- * host is. `Grid` sets it once for the view it renders.
+ * host is. `GridProvider` sets it once for the view it renders.
  */
 export type GridOptions = {
+  viewport: {
+    scroll: 'page' | 'inner';
+    height?: number;
+    paddingStart?: number;
+    paddingEnd?: number;
+    /** Let a group toggle occupy the same gutter as the row handles. */
+    groupPaddingStart?: number;
+    pinColumnHeader?: boolean;
+  };
+  toolbar?: { tools: readonly WidgetTool[]; openAsPage: boolean };
+  /** Project existing properties by ID without editing the shared view. */
+  fields?: {
+    select?: (fields: Column[]) => Column[];
+    structure: 'fixed' | 'editable';
+  };
+  rows?: {
+    showAddButtons?: boolean;
+    reorder?: boolean;
+    menu?: 'all' | 'deleteOnly';
+    openPagesIn?: OpenPagesIn;
+    openPrimary?: (rowId: string) => void;
+    deleteConfirmation?: DeleteRowConfirmation;
+  };
+  showCalculations?: boolean;
+  showGroupMenu?: boolean;
   /**
    * What a row's height is measured on: its cells (`cell`), or its cells with
    * their 1px divider (`row`), so the pitch is the height the row draws. A
@@ -203,7 +231,16 @@ export type GridOptions = {
 export const DEFAULT_GRID_ROW_OVERSCAN = 10;
 export const DEFAULT_GRID_COLUMN_OVERSCAN = 5;
 
-export const DEFAULT_GRID_OPTIONS: GridOptions = Object.freeze({ rowMeasure: 'cell', headerIcons: 'field' });
+export const DEFAULT_GRID_OPTIONS: GridOptions = Object.freeze<GridOptions>({
+  viewport: { scroll: 'page' },
+  rowMeasure: 'cell',
+  headerIcons: 'field',
+});
+
+export const DOCUMENT_GRID_OPTIONS: GridOptions = Object.freeze<GridOptions>({
+  ...DEFAULT_GRID_OPTIONS,
+  viewport: { scroll: 'inner' },
+});
 
 /**
  * The grid of a dashboard widget: dashboard chrome, the divider-inclusive row
@@ -211,7 +248,8 @@ export const DEFAULT_GRID_OPTIONS: GridOptions = Object.freeze({ rowMeasure: 'ce
  * columns (W18: rows mounted are at most the visible rows plus 6, cells per
  * row at most the visible columns plus 4).
  */
-export const DASHBOARD_WIDGET_GRID_OPTIONS: GridOptions = Object.freeze({
+export const DASHBOARD_WIDGET_GRID_OPTIONS: GridOptions = Object.freeze<GridOptions>({
+  viewport: { scroll: 'inner', pinColumnHeader: true },
   rowMeasure: 'row',
   headerIcons: 'dashboard',
   rowOverscan: 3,

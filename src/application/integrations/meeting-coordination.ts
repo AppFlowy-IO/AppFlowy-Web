@@ -3,7 +3,11 @@ import { throwIfAborted } from '@/application/utils/shared-request';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 /** For new actions only. An existing owner always finishes on its original lease. */
-export async function shouldCoordinateMeeting(signal: AbortSignal, previouslySupported = false): Promise<boolean> {
+export async function shouldCoordinateMeeting(
+  signal: AbortSignal,
+  previouslySupported = false,
+  purpose: 'session' | 'calendar-note' = 'session'
+): Promise<boolean> {
   const { info } = getServerInfoSnapshot();
 
   // A failed discovery request is not evidence of an older server.
@@ -12,7 +16,9 @@ export async function shouldCoordinateMeeting(signal: AbortSignal, previouslySup
 
   // Legacy servers omit the flag. An explicit off can change to active or
   // drain while a tab is asleep, before the normal five-minute refresh.
-  if (cached === true) return true;
+  // Calendar notes share the occurrence link even when recorder leases and
+  // reminder ownership are disabled. Drain is still decided by the server.
+  if (cached === true || (purpose === 'calendar-note' && info.supports_meeting_grid === true)) return true;
   if (cached === undefined && !previouslySupported) return false;
   const latest = await getServerInfo(signal);
 
@@ -25,5 +31,11 @@ export async function shouldCoordinateMeeting(signal: AbortSignal, previouslySup
     throw new Error('Meeting coordination unavailable');
   }
 
-  return latest.enable_meeting_coordination || getServerInfoSnapshot().info?.enable_meeting_coordination === true;
+  const current = getServerInfoSnapshot().info;
+
+  return (
+    latest.enable_meeting_coordination ||
+    current?.enable_meeting_coordination === true ||
+    (purpose === 'calendar-note' && (latest.supports_meeting_grid === true || current?.supports_meeting_grid === true))
+  );
 }

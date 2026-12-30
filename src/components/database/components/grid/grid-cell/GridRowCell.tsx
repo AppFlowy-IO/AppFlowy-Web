@@ -7,7 +7,7 @@ import { FieldId, YjsDatabaseKey } from '@/application/types';
 import { Cell, CellValue } from '@/components/database/components/cell';
 import { PrimaryCell } from '@/components/database/components/cell/primary';
 import { GridCellFrame } from '@/components/database/components/grid/GridFrames';
-import { useGridInteractionActions, useIsGridCellActive } from '@/components/database/grid/useGridContext';
+import { useGridInteractionActions, useGridOptions, useIsGridCellActive } from '@/components/database/grid/useGridContext';
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
 
 export interface GridCellProps {
@@ -25,7 +25,9 @@ export function GridRowCell({ rowId, rowKey, fieldId }: GridCellProps) {
   const readOnly = useReadOnly();
   const isPrimary = field?.get(YjsDatabaseKey.is_primary);
   const disableRelationRollupEdit = isFieldEditingDisabled(fieldType as FieldType);
-  const isReadOnlyCell = readOnly || disableRelationRollupEdit;
+  const openPrimary = useGridOptions().rows?.openPrimary;
+  const open = isPrimary ? openPrimary : undefined;
+  const isReadOnlyCell = readOnly || disableRelationRollupEdit || Boolean(open);
   const isRowLoaded = useIsRowLoaded(rowId);
 
   const { setActiveCell } = useGridInteractionActions();
@@ -126,7 +128,22 @@ export function GridRowCell({ rowId, rowKey, fieldId }: GridCellProps) {
   }
 
   return (
-    <GridCellFrame ref={ref} data-testid={`grid-cell-${rowId}-${fieldId}`} className={paddingVertical}>
+    <GridCellFrame
+      ref={ref}
+      data-testid={`grid-cell-${rowId}-${fieldId}`}
+      className={open ? `${paddingVertical} cursor-pointer hover:text-text-action` : paddingVertical}
+      role={open ? 'link' : undefined}
+      tabIndex={open ? 0 : undefined}
+      onClickCapture={open && ((event) => {
+        event.stopPropagation();
+        open(rowId);
+      })}
+      onKeyDown={open && ((event) => {
+        if (event.key !== 'Enter') return;
+        event.stopPropagation();
+        open(rowId);
+      })}
+    >
       {/* Only Rollup and Formula cells run the rollup and formula hooks (W17). */}
       <CellValue rowId={rowId} fieldId={fieldId} fieldType={fieldType as FieldType}>
         {renderCell}

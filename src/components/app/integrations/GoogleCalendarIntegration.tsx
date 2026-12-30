@@ -211,8 +211,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
             signal,
             beforeCreate,
             refreshCoordination
-          ),
-        operations
+          )
       );
 
       if (signal.aborted || !available.current) {

@@ -37,6 +37,14 @@ function createFixture() {
 }
 
 describe('grouped row insertion', () => {
+  it('cannot prefill a computed Created time, even in the missing-value group', () => {
+    const { fields, view } = createFixture();
+
+    fields.get('amount')?.set(YjsDatabaseKey.type, FieldType.CreatedTime);
+    expect(getGroupRowCellsData(fields, 'amount', '2026/01/01', view)).toBeUndefined();
+    expect(getGroupRowCellsData(fields, 'amount', 'amount', view)).toBeUndefined();
+  });
+
   it('uses decimal boundaries and reads changed overflow intervals at insertion time', () => {
     const { fields, view, configure } = createFixture();
     const prefill = (id: string) => getGroupRowCellsData(fields, 'amount', id, view);

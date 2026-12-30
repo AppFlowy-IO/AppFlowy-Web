@@ -1,22 +1,47 @@
 import { expect, type Page } from '@playwright/test';
+import * as Y from 'yjs';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
 import { mockServerInfo } from '../../support/server-info-helpers';
 
+import type { MeetingFixtureSource } from '../../support/meeting-database.fixture';
+
+const sources: MeetingFixtureSource[] = [
+  {
+    databaseId: '10000000-0000-4000-b000-000000000001',
+    containerId: '20000000-0000-4000-b000-000000000001',
+    viewId: '30000000-0000-4000-b000-000000000001',
+    rowId: '40000000-0000-4000-b000-000000000001',
+    name: 'My meetings',
+    rowTitle: 'Planning notes',
+  },
+  {
+    databaseId: '10000000-0000-4000-b000-000000000002',
+    containerId: '20000000-0000-4000-b000-000000000002',
+    viewId: '30000000-0000-4000-b000-000000000002',
+    rowId: '40000000-0000-4000-b000-000000000002',
+    name: 'Engineering',
+    rowTitle: 'Design review',
+  },
+];
+
 async function setup(
   page: Page,
   url: string,
-  { supported = true, secondEvent = 'Weekly sync for upcoming releases', temporaryFailures = 0 } = {}
+  {
+    secondEvent = 'Weekly sync for upcoming releases',
+    temporaryFailures = 0,
+    setupFailures = 0,
+    empty = false,
+    fixtureSources = sources,
+  } = {}
 ) {
   // Anchor both calendars in the browser's time zone, including runs crossing midnight.
-  const created = await page.evaluate(() => [
-    new Date(2026, 11, 15, 10).getTime(),
-    new Date(2026, 11, 14, 11).getTime(),
-    new Date(2025, 11, 10, 12).getTime(),
-  ]);
+  const created = await page.evaluate(() => new Date(2026, 11, 15, 10).getTime());
 
-  await page.clock.setFixedTime(created[0]);
-  await mockServerInfo(page, { version: '1.0.0', supports_meeting_notes: supported });
+  await page.clock.setFixedTime(created);
+  await page.route('**/api/**', (route) => route.fulfill({ status: 404, json: { code: 404 } }));
+  await mockServerInfo(page, { version: '1.0.0', supports_meeting_grid: true });
   await page.route('**/meetings-fixture', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('integrations') })
   );
@@ -47,60 +72,79 @@ async function setup(
               id: 'event-' + n,
               summary,
               hangoutLink: 'https://meet.google.com/abc-defg-hij',
-              start: { dateTime: new Date(created[0] + (n + 1) * 3600000).toISOString() },
+              start: { dateTime: new Date(created + (n + 1) * 3600000).toISOString() },
             })),
           },
         },
       },
     })
   );
-  const requests: URL[] = [];
-  let revoked = false;
+  const requests: string[] = [];
+  const history: string[] = [];
+  const preferenceWrites: string[] = [];
+  const provisioning: unknown[] = [];
+  const aggregate = new Y.Doc();
 
-  await page.route('**/api/meeting/workspace/v2/notes**', (route) => {
-    const request = new URL(route.request().url());
+  await page.addInitScript((meetingSources) => {
+    Object.assign(window, { meetingSources });
+    localStorage.setItem(
+      'token',
+      JSON.stringify({
+        user: { id: 'test-user' },
+        access_token: 'fixture',
+        refresh_token: 'fixture',
+        expires_at: 4100000000,
+      })
+    );
+  }, fixtureSources);
+  page.on('request', (request) => {
+    if (
+      request.method() !== 'GET' &&
+      /\/(?:settings(?:\/meeting-notes)?|private\/default)$/.test(new URL(request.url()).pathname)
+    ) {
+      preferenceWrites.push(request.url());
+    }
 
-    requests.push(request);
+    if (/\/v2\/(notes|occurrence)\b/.test(request.url())) history.push(request.url());
+  });
+  if (!empty) {
+    aggregate.getMap('aggregate').set('kind', 'meeting_notes');
+    for (const source of fixtureSources) aggregate.getMap('sources').set(source.databaseId, source.viewId);
+  }
+
+  await page.route('**/api/workspace/workspace/aggregate-databases/meeting_notes', (route) => {
+    const method = route.request().method();
+
+    requests.push(method);
     if (requests.length <= temporaryFailures) {
-      return route.fulfill({ json: { code: 1054, message: 'Meeting note temporarily unavailable' } });
+      return route.fulfill({ status: 403, json: { code: 403, message: 'Permission denied' } });
     }
 
-    if (revoked) return route.fulfill({ status: 403, json: { code: 403, message: 'Permission denied' } });
-    if (request.pathname.endsWith('/notes/note-2')) {
-      return route.fulfill({
-        json: {
-          code: 0,
-          data: {
-            meeting_id: 'note-2',
-            target: {
-              view_id: 'moved-database',
-              row_id: 'moved-row',
-              document_id: 'moved-document',
-              block_id: 'meeting',
-            },
-          },
+    if (method === 'PUT') Y.applyUpdate(aggregate, Buffer.from(route.request().postDataJSON(), 'base64'));
+    else expect(method).toBe('GET');
+    const data = aggregate.share.size ? Buffer.from(Y.encodeStateAsUpdate(aggregate)).toString('base64') : '';
+
+    return route.fulfill({ json: { code: 0, data } });
+  });
+  await page.route('**/api/workspace/workspace/v2/meeting-database/private', (route) => {
+    const source = fixtureSources[0];
+
+    provisioning.push(route.request().postDataJSON());
+    if (provisioning.length <= setupFailures) {
+      return route.fulfill({ status: 403, json: { code: 403, message: 'Permission denied' } });
+    }
+
+    return route.fulfill({
+      json: {
+        code: 0,
+        data: {
+          database_id: source.databaseId,
+          view_id: source.viewId,
+          container_id: source.containerId,
+          space_id: 'space',
         },
-      });
-    }
-
-    const params = request.searchParams;
-    const titles = ['Daily Sync', 'Weekly sync for upcoming releases', 'Research interviews'];
-    const attendees = [['Ada Lee (ada@example.com)', 'grace@example.net'], ['grace@example.net'], []];
-    const items = titles
-      .map((title, i) => ({
-        title,
-        meeting_id: 'note-' + i,
-        started_at_ms: created[0] + (i + 1) * 86400000,
-        created_at_ms: created[i],
-        attendees: attendees[i],
-        target: { view_id: 'database', row_id: 'row-' + i, document_id: 'document', block_id: 'meeting' },
-        filing_label: i === 2 ? 'Product research' : 'Team meetings',
-      }))
-      .filter((note) => !params.has('filing_label') || note.filing_label === params.get('filing_label'))
-      .filter((note) => note.title.toLowerCase().includes(params.get('query') || ''));
-
-    if (params.get('order') === 'oldest') items.reverse();
-    return route.fulfill({ json: { code: 0, data: { items } } });
+      },
+    });
   });
   await page.goto(new URL('/meetings-fixture', url).href, { waitUntil: 'commit' });
   const trigger = page.getByRole('button', { name: 'Meetings', exact: true });
@@ -110,13 +154,7 @@ async function setup(
   const meetings = page.getByRole('region', { name: 'Meetings', exact: true });
 
   await expect(meetings.getByText('Design team standup')).toBeVisible();
-  return {
-    meetings,
-    requests,
-    revoke: () => {
-      revoked = true;
-    },
-  };
+  return { meetings, requests, history, provisioning, aggregate, preferenceWrites };
 }
 
 test('Meetings replaces the workspace page, keeps the sidebar usable and supports Back', async ({
@@ -153,113 +191,407 @@ test('Meetings replaces the workspace page, keeps the sidebar usable and support
   await expect(content).toBeVisible();
 });
 
-test('temporary history errors recover without a manual retry', async ({ page, integrationsURL }) => {
-  const { meetings, requests } = await setup(page, integrationsURL, { temporaryFailures: 2 });
-
-  await expect(meetings.getByText('Research interviews')).toBeVisible();
-  expect(requests).toHaveLength(3);
-  await expect(meetings.getByRole('alert')).toHaveCount(0);
-});
-
-test('reopening shows the first page while revalidating, then clears removed notes', async ({
+test('first open links an empty My meetings database without navigating or creating a note', async ({
   page,
   integrationsURL,
 }) => {
-  // The synthetic workspace has no sign-in screen. Give it an isolated login lifetime.
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      'token',
-      JSON.stringify({
-        access_token: 'fixture',
-        refresh_token: 'fixture',
-        expires_at: 2000000000,
-        user: { id: 'test-user' },
-      })
-    );
-  });
-  const { meetings } = await setup(page, integrationsURL);
-  const title = meetings.getByText('Research interviews');
-  const trigger = page.getByRole('button', { name: 'Meetings', exact: true });
-
-  await expect(title).toBeVisible();
-  await page.getByRole('link', { name: 'Workspace page' }).click();
-  await expect(meetings).not.toBeVisible();
-
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
+  const { meetings, requests, provisioning, aggregate, preferenceWrites } = await setup(page, integrationsURL, {
+    empty: true,
+    fixtureSources: [{ ...sources[0], empty: true }],
   });
 
-  await page.route('**/api/meeting/workspace/v2/notes?**', async (route) => {
-    await held;
-    await route.fulfill({ json: { code: 0, data: { items: [] } } });
-  });
-  const refresh = page.waitForRequest('**/api/meeting/workspace/v2/notes?**');
+  const emptyState = 'No meeting notes yet. Choose New meeting or add a row to a linked meeting database.';
+  await expect.poll(() => provisioning.length).toBe(1);
+  await expect.poll(() => aggregate.getMap('sources').get(sources[0].databaseId)).toBe(sources[0].viewId);
+  await expect(meetings.getByText(emptyState, { exact: true })).toBeVisible();
+  await expect(page.getByTestId('opened')).toHaveCount(0);
+  await expect(meetings.getByRole('row')).toHaveCount(0);
+  expect(provisioning).toEqual([{ name: 'My meetings', template_name: 'AI Meeting Notes' }]);
+  expect(requests).toEqual(['GET', 'PUT']);
+  expect(preferenceWrites).toEqual([]);
 
-  await trigger.click();
-  await refresh;
-  try {
-    await expect(title).toBeVisible();
-    const history = meetings.locator('section').filter({ hasText: 'Meeting notes' });
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await expect.poll(() => requests.filter((m) => m === 'GET').length).toBeGreaterThan(1);
+  await expect(meetings.getByText(emptyState, { exact: true })).toBeVisible();
+  expect(provisioning).toHaveLength(1);
 
-    await expect(history.locator('.animate-progress-container')).toHaveCount(0);
-  } finally {
-    release();
-  }
-
-  await expect(title).toHaveCount(0);
-  await expect(meetings.getByRole('alert')).toHaveCount(0);
-  await expect(meetings.getByRole('status')).toBeVisible();
+  await meetings.getByTestId('database-actions-settings').click();
+  await page.getByRole('menuitem', { name: 'Open My meetings' }).click();
+  await expect(page.getByTestId('opened')).toHaveText(sources[0].viewId + '/');
+  expect(provisioning).toHaveLength(2);
 });
 
-test('a workspace frame refreshes only personal history in an open grid', async ({ page, integrationsURL }) => {
-  let calendarReads = 0;
+test('failed setup waits for Retry and links the existing private database', async ({ page, integrationsURL }) => {
+  const { meetings, requests, provisioning } = await setup(page, integrationsURL, { empty: true, setupFailures: 1 });
 
-  page.on('request', (request) => {
-    if (request.url().includes('/api/integrations/')) calendarReads += 1;
-  });
+  await expect(meetings.getByText(/set up My meetings/)).toBeVisible();
+  expect(provisioning).toHaveLength(1);
+  expect(requests).toEqual(['GET']);
+  await meetings.getByRole('button', { name: 'Retry' }).click();
+  await expect(meetings.getByText(sources[0].rowTitle)).toBeVisible();
+  expect(provisioning).toHaveLength(2);
+  await expect(page.getByTestId('opened')).toHaveCount(0);
+});
+
+test('combines linked sources, opens the original row and filters across locations', async ({
+  page,
+  integrationsURL,
+}, info) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { meetings, requests, history, provisioning, aggregate } = await setup(page, integrationsURL);
+  const grid = meetings.getByTestId('meeting-aggregate-table');
+  const [first, second] = sources;
+  const row = grid.getByTestId(`meeting-row-${first.rowId}`);
+  const other = grid.getByTestId(`meeting-row-${second.rowId}`);
+
+  await expect(row).toContainText(first.rowTitle, { timeout: 30_000 });
+  await expect(other).toContainText(second.rowTitle);
+  await expect(row.getByTestId(`meeting-filed-in-${first.rowId}`)).toHaveText(first.name);
+  await expect(other.getByTestId(`meeting-filed-in-${second.rowId}`)).toHaveText(second.name);
+  await expect(grid.getByText('hidden')).toHaveCount(0);
+  await expect(row).toContainText('Guest A');
+  const headers = grid.getByRole('table').first().getByRole('columnheader');
+  await expect(headers).toHaveText(['Title', 'Attendees', 'Created time', 'Filed in']);
+  await expect(headers.locator('svg')).toHaveCount(4);
+  await expect(row.getByRole('cell').first().getByRole('button').first().locator('svg')).toHaveCount(1);
+  await expect(
+    row.getByTestId(`meeting-filed-in-${first.rowId}`).getByTestId('meeting-note-database-icon')
+  ).toBeVisible();
+  await expect(headers.getByTestId('meeting-note-database-icon')).toHaveCount(0);
+  await expect(row.locator('time')).toHaveText('Just now');
+  await expect(other.locator('time')).toHaveText('Dec 14');
+  await expect(meetings.getByTestId('database-actions-sort')).toHaveAttribute('style', /--icon-info-thick/);
+  await expect(meetings.getByTestId('database-actions-filter')).not.toHaveAttribute('style', /--icon-info-thick/);
+  await expect(row.getByTestId('row-expand-button')).toBeHidden();
+  await expect(grid.getByRole('button', { name: /Today/ })).toBeVisible();
+  await expect(grid.getByRole('button', { name: /Yesterday/ })).toBeVisible();
+  await meetings.getByRole('button', { name: 'Refresh meetings' }).click();
+  await expect(meetings.getByRole('button', { name: 'Refresh meetings' })).toBeEnabled();
+  await row.hover();
+  const open = row.getByTestId('row-expand-button');
+
+  await expect(open).toBeVisible();
+  await page.screenshot({ path: info.outputPath('meeting-aggregate.png'), animations: 'disabled' });
+  await open.click();
+  const side = page.getByTestId('database-side-peek');
+
+  await expect(side).toBeVisible();
+  await expect(side.getByTestId('row-title-input')).toHaveText(first.rowTitle);
+  await expect(row).toBeInViewport();
+  await side.getByTestId('row-detail-close').click();
+  await expect(side).toBeHidden();
+  await row.hover();
+  await row.getByTestId(`meeting-row-more-${first.rowId}`).click();
+  await expect(page.getByTestId(`meeting-row-trash-${first.rowId}`)).toHaveText('Move to trash');
+  await expect(page.getByRole('menu')).toHaveAttribute('data-side', 'right');
+  await expect(page.getByRole('menuitem')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  await meetings.getByTestId('database-actions-search').click();
+  const search = meetings.getByTestId('database-actions-search-input');
+
+  await expect(search).toBeFocused();
+  await search.fill('review');
+  await expect(row).toHaveCount(0);
+  await expect(other).toBeVisible();
+  await search.press('Escape');
+  await expect(row).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-meeting-title', { detail: 'Edited title' })));
+  await expect(row).toContainText('Edited title');
+  expect(requests).not.toContain('PUT');
+  expect(provisioning).toEqual([]);
+  expect(history).toEqual([]);
+  await meetings.getByTestId('database-actions-filter').click();
+  const picker = page.getByRole('dialog');
+
+  await expect(picker.getByRole('button', { name: 'Filed in' })).toBeVisible();
+  await picker.getByRole('button', { name: 'Title', exact: true }).click();
+  await page.getByTestId('meetings-filter-title').getByRole('button', { name: 'Edited title' }).click();
+  await expect(meetings.getByTestId('database-filter-condition')).toContainText('Edited title');
+  await expect(other).toHaveCount(0);
+  await expect(row).toBeVisible();
+  await expect.poll(() => aggregate.getMap('filters').get('title')).toBe('Edited title');
+  await expect(meetings.getByTestId('database-actions-filter')).toHaveAttribute('style', /--icon-info-thick/);
+  await meetings.getByTestId('database-actions-filter').click();
+  await expect(meetings.getByTestId('database-filter-condition')).not.toBeVisible();
+  await meetings.getByTestId('database-actions-filter').click();
+  await meetings.getByTestId('database-filter-condition').click();
+  await page.getByRole('button', { name: 'Delete filter' }).click();
+  await expect(other).toBeVisible();
+});
+
+test('Meeting row hover highlights only the active control and preserves Grid geometry', async ({
+  page,
+  integrationsURL,
+}, info) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
   const { meetings } = await setup(page, integrationsURL);
 
-  await expect(meetings.getByText('Daily Sync', { exact: true })).toBeVisible();
-  const originalReads = calendarReads;
-  let historyReads = 0;
+  await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
+  const grid = meetings.getByTestId('meeting-aggregate-table');
+  const [first, second] = sources;
+  const row = grid.getByTestId(`meeting-row-${first.rowId}`);
+  const other = grid.getByTestId(`meeting-row-${second.rowId}`);
+  const title = row.getByRole('button', { name: first.rowTitle });
+  const peek = row.getByTestId('row-expand-button');
+  const menu = row.getByTestId(`meeting-row-more-${first.rowId}`);
+  const filedIn = row.getByTestId(`meeting-filed-in-${first.rowId}`);
+  const clear = 'rgba(0, 0, 0, 0)';
 
-  await page.route('**/api/meeting/workspace/v2/notes**', (route) => {
-    historyReads += 1;
-    const note = {
-      title: 'Published on Desktop',
-      meeting_id: 'desktop-id',
-      created_at_ms: Date.now(),
-      started_at_ms: Date.now(),
-      target: { view_id: 'view', document_id: 'document', block_id: 'block' },
-      filing_label: 'My meetings',
-    };
+  await expect(title).toBeVisible({ timeout: 30_000 });
+  await meetings.getByTestId('meetings-new').hover();
+  const idleWidth = (await title.boundingBox())!.width;
+  const initialRow = await row.boundingBox();
 
-    return route.fulfill({ json: { code: 0, data: { items: [note] } } });
+  await title.hover();
+  await grid.screenshot({ path: info.outputPath('title-hover.png'), animations: 'disabled' });
+  await expect(row).toHaveCSS('background-color', clear);
+  await expect(title).not.toHaveCSS('background-color', clear);
+  await expect(filedIn).toHaveCSS('background-color', clear);
+  await expect(menu).toHaveCSS('opacity', '1');
+  await expect(peek).toBeVisible();
+  expect((await peek.boundingBox())!.width).toBe(26);
+  expect((await title.boundingBox())!.width).toBe(idleWidth - 26);
+  expect(await row.boundingBox()).toEqual(initialRow);
+  await expect(other.getByTestId('row-expand-button')).toBeHidden();
+  await expect(other.getByTestId(`meeting-row-more-${second.rowId}`)).toHaveCSS('opacity', '0');
+
+  await row.locator('time').hover();
+  await expect(row).toHaveCSS('background-color', clear);
+  await expect(title).toHaveCSS('background-color', clear);
+  await expect(peek).toBeVisible();
+  await filedIn.hover();
+  await expect(filedIn).not.toHaveCSS('background-color', clear);
+  await expect(filedIn).toHaveCSS('text-decoration-line', 'none');
+  await expect(title).toHaveCSS('background-color', clear);
+  await grid.screenshot({ path: info.outputPath('filed-in-hover.png'), animations: 'disabled' });
+
+  await meetings.getByTestId('meetings-new').hover();
+  await expect(peek).toBeHidden();
+  await expect(menu).toHaveCSS('opacity', '0');
+  expect((await title.boundingBox())!.width).toBe(idleWidth);
+  await title.focus();
+  await expect(menu).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Tab');
+  await expect(peek).toBeFocused();
+  await expect(other.getByTestId('row-expand-button')).toBeHidden();
+});
+
+test('Grid conditions and settings preserve aggregate group and property choices', async ({
+  page,
+  integrationsURL,
+}, info) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { meetings, aggregate } = await setup(page, integrationsURL);
+  const table = meetings.getByTestId('meeting-aggregate-table');
+  const first = table.getByTestId(`meeting-row-${sources[0].rowId}`);
+
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  const settings = meetings.getByTestId('database-actions-settings');
+
+  await settings.click();
+  await expect(page.getByRole('menu')).toHaveAttribute('data-side', 'bottom');
+  await expect(page.getByRole('menu')).toHaveAttribute('data-align', 'end');
+  await page.getByTestId('database-properties-settings-trigger').hover();
+  await expect(page.getByTestId('database-property-title')).toHaveAttribute('aria-disabled', 'true');
+  await page.screenshot({ path: info.outputPath('meeting-properties.png'), animations: 'disabled' });
+  await page.getByTestId('database-property-attendees').click();
+  await expect.poll(() => aggregate.getMap('settings').get('columns')).toEqual(['title', 'createdTime', 'filedIn']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(first.getByRole('cell')).toHaveCount(3);
+  await table.getByRole('button', { name: /Today/ }).click();
+  await expect(first).toHaveCount(0);
+  await meetings.getByTestId('database-actions-search').click();
+  await meetings.getByTestId('database-actions-search-input').fill('Planning');
+  await expect(first).toBeVisible();
+  await expect(table.getByRole('button', { name: /Today/ })).toBeDisabled();
+  await meetings.getByTestId('database-actions-search-clear').click();
+  await expect(first).toHaveCount(0);
+  await table.getByRole('button', { name: /Today/ }).click();
+  await meetings.getByTestId('database-actions-sort').click();
+  await meetings.getByTestId('database-sort-condition').click();
+  await page.getByTestId('sort-condition').getByRole('button', { name: 'Descending' }).click();
+  await page.getByRole('menuitem', { name: 'Ascending' }).click();
+  await expect(page.getByTestId('sort-condition').getByRole('button', { name: 'Ascending' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(table.getByRole('table').first()).toHaveAccessibleName('Yesterday');
+  await meetings.getByTestId('database-add-filter-button').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Filed in' }).click();
+  await page.getByTestId('meetings-filter-filedIn').getByRole('button', { name: 'Engineering' }).click();
+  await expect(first).toHaveCount(0);
+  await expect.poll(() => aggregate.getMap('filters').get('filedIn')).toBe(sources[1].databaseId);
+  await page.screenshot({ path: info.outputPath('meeting-conditions.png'), animations: 'disabled' });
+});
+
+test('reconciles remote source selection and trashes only the original database row', async ({
+  page,
+  integrationsURL,
+}) => {
+  const { meetings, aggregate, requests } = await setup(page, integrationsURL);
+  const [first, second] = sources;
+  const row = meetings.getByTestId(`meeting-row-${first.rowId}`);
+  const other = meetings.getByTestId(`meeting-row-${second.rowId}`);
+
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(other).toBeVisible();
+  aggregate.getMap('settings').set('selected', [first.databaseId]);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(other).toHaveCount(0);
+  await expect(row).toBeVisible();
+  aggregate.getMap('settings').delete('selected');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(other).toBeVisible();
+  await page.route(`**/api/workspace/workspace/collab/${first.databaseId}/permission?**`, (route) =>
+    route.fulfill({
+      json: {
+        code: 0,
+        data: {
+          object_id: first.databaseId,
+          governing_view_id: first.viewId,
+          collab_type: 1,
+          can_read: true,
+          can_write: true,
+          can_comment: true,
+          can_share: true,
+          access_level: 50,
+        },
+      },
+    })
+  );
+  const targets: unknown[] = [];
+
+  await page.route('**/api/workspace/workspace/orphaned-view', (route) => {
+    targets.push(route.request().postDataJSON().row_document_source);
+    return route.fulfill({ json: { code: 0, data: [] } });
   });
-  await page.evaluate(() => {
-    // Message.notification (2), WorkspaceNotification.meeting_history_changed (14), workspace_id (1).
-    const detail = new Uint8Array([0x12, 13, 0x72, 11, 0x0a, 9, ...new TextEncoder().encode('workspace')]);
+  await page.route('**/api/workspace/workspace/page-view/*/update-name', (route) =>
+    route.fulfill({ json: { code: 0 } })
+  );
+  await row.hover();
+  await row.getByTestId(`meeting-row-more-${first.rowId}`).click();
+  await page.getByTestId(`meeting-row-trash-${first.rowId}`).click();
+  await expect(page.getByRole('alertdialog')).toContainText(first.rowTitle);
+  await page.getByTestId('delete-row-confirm-button').click();
+  await expect(row).toHaveCount(0);
+  await expect(other).toContainText(second.rowTitle);
+  expect(targets).toEqual([{ database_id: first.databaseId, database_view_id: first.viewId, row_id: first.rowId }]);
+  expect(requests).not.toContain('PUT');
+});
 
-    window.dispatchEvent(new CustomEvent('test-workspace-frame', { detail }));
+test('a large source uses the query worker to sort and search beyond the first page', async ({
+  page,
+  integrationsURL,
+}) => {
+  const extraRows = Array.from({ length: 501 }, (_, i) => ({
+    id: `50000000-0000-4000-b000-${String(i + 1).padStart(12, '0')}`,
+    title: `Session ${String(i + 1).padStart(4, '0')}`,
+  }));
+  const workers: string[] = [];
+
+  page.on('worker', (worker) => {
+    if (worker.url().includes('meeting-query.worker')) workers.push(worker.url());
   });
-  await expect(meetings.getByText('Published on Desktop')).toBeVisible();
-  await expect(meetings.getByText('Design team standup')).toBeVisible();
-  expect(historyReads).toBe(1);
-  expect(calendarReads).toBe(originalReads);
+  const { meetings } = await setup(page, integrationsURL, { fixtureSources: [{ ...sources[0], extraRows }] });
+  const table = meetings.getByTestId('meeting-aggregate-table');
+  const rows = table.locator('[role=row][data-testid^="meeting-row-"]');
+
+  await expect(table.getByRole('button', { name: /Today 502/ })).toBeVisible({ timeout: 30_000 });
+  await expect(rows).toHaveCount(100);
+  await expect(rows.first()).toContainText('Planning notes');
+  await expect(table.getByText('Session 0501')).toHaveCount(0);
+  expect(workers.length).toBeGreaterThan(0);
+
+  await meetings.getByTestId('database-actions-sort').click();
+  await meetings.getByTestId('database-sort-condition').click();
+  await page.getByTestId('sort-condition').getByRole('button', { name: 'Created time' }).click();
+  await page.getByRole('button', { name: 'Title', exact: true }).click();
+  await expect(page.getByTestId('sort-condition').getByRole('button', { name: 'Title' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(meetings.getByTestId('database-sort-condition')).toHaveText('Title');
+  await expect(rows.first()).toContainText('Session 0501');
+  await expect(rows.last()).toContainText('Session 0402');
+  const beforeSearch = workers.length;
+
+  await meetings.getByTestId('database-actions-search').click();
+  await meetings.getByTestId('database-actions-search-input').fill('Session 0007');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Session 0007');
+  // A worker startup error silently switches to the synchronous fallback.
+  expect(workers.length).toBeGreaterThan(beforeSearch);
+});
+
+test('grouped tables share column widths, align inside the toolbar and keep horizontal scrolling local', async ({
+  page,
+  integrationsURL,
+}) => {
+  const { meetings, aggregate } = await setup(page, integrationsURL);
+  const grid = meetings.getByTestId('meeting-aggregate-table');
+  const row = grid.getByTestId(`meeting-row-${sources[0].rowId}`);
+  const title = row.getByRole('cell').first();
+  const header = grid.getByRole('columnheader').first();
+  const create = meetings.getByTestId('meetings-new');
+  const handles = grid.getByTestId('meetings-resize-title');
+
+  await expect(handles).toHaveCount(2, { timeout: 30_000 });
+  const before = Number(await handles.first().getAttribute('aria-valuenow'));
+  const handle = (await handles.first().boundingBox())!;
+
+  await page.mouse.move(handle.x + 2, handle.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 82, handle.y + 10);
+  await page.mouse.up();
+  for (const separator of await handles.all()) {
+    await expect(separator).toHaveAttribute('aria-valuenow', String(before + 80));
+  }
+
+  await expect.poll(() => aggregate.getMap('widths').get('title')).toBe(before + 80);
+  for (const width of [1400, 980]) {
+    await page.setViewportSize({ width, height: 900 });
+    await title.hover();
+    const section = (await meetings.boundingBox())!;
+    const table = (await grid.boundingBox())!;
+    const action = (await create.boundingBox())!;
+    const menu = (await row.getByTestId(`meeting-row-more-${sources[0].rowId}`).boundingBox())!;
+    const cell = (await title.boundingBox())!;
+
+    expect(table.x - section.x).toBe(36);
+    expect(table.width).toBe(section.width - 72);
+    expect(table.x + table.width).toBeCloseTo(action.x + action.width, 0);
+    expect(cell.x - table.x).toBe(28);
+    expect((await header.boundingBox())!.x).toBe(cell.x);
+    expect(menu.x).toBeGreaterThanOrEqual(table.x);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(cell.x);
+  }
+
+  const toolbarButton = await create.boundingBox();
+  const left = (await title.boundingBox())!.x;
+
+  await grid.evaluate((node) => node.scrollTo(120, 0));
+  await expect.poll(async () => (await title.boundingBox())!.x).toBe(left - 120);
+  expect((await header.boundingBox())!.x).toBe(left - 120);
+  expect(await create.boundingBox()).toEqual(toolbarButton);
+  await meetings.getByTestId('database-actions-settings').click();
+  await page.getByTestId('grid-group-settings-trigger').hover();
+  await page.getByTestId('grid-group-by-field-none').click();
+  await expect(handles).toHaveCount(1);
+  await expect.poll(() => aggregate.getMap('settings').get('group')).toBe('none');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await expect(handles).toHaveCount(1);
+  await expect(handles).toHaveAttribute('aria-valuenow', String(before + 80));
 });
 
 test('refresh aligns with event actions and Retry on the Meetings page', async ({ page, integrationsURL }, info) => {
   await page.setViewportSize({ width: 1400, height: 768 });
-  const { meetings, revoke } = await setup(page, integrationsURL);
+  const { meetings, requests, provisioning } = await setup(page, integrationsURL, { temporaryFailures: 1 });
   const refresh = meetings.getByRole('button', { name: 'Refresh meetings' });
   const tooltip = page.locator('[data-slot="tooltip-content"]').filter({ hasText: 'Refresh meetings' });
 
   await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
-  await expect(meetings.getByRole('button', { name: 'Today' })).toBeVisible();
-  revoke();
   await refresh.click();
-  await expect(meetings.getByRole('alert')).toContainText('load recent notes');
+  await expect(meetings.getByTestId('meetings-sync-error')).toBeVisible();
   await expect(refresh).toBeEnabled();
   await expect(refresh).toHaveCSS('width', '36px');
   await expect(refresh.locator('svg')).toHaveCSS('width', '20px');
@@ -285,6 +617,12 @@ test('refresh aligns with event actions and Retry on the Meetings page', async (
 
     expect(action.x + action.width).toBeCloseTo(button.x + button.width, 0);
   }
+
+  expect(requests).toHaveLength(1);
+  await meetings.getByRole('button', { name: 'Retry' }).click();
+  await expect(meetings.getByTestId('meeting-aggregate-table')).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(provisioning).toEqual([]);
 });
 
 test('refresh shows progress and prevents repeated clicks until Calendar finishes', async ({
@@ -341,517 +679,4 @@ test('compact Calendar keeps actions below clipped titles and reveals them on fo
   await page.setViewportSize({ width: 1120, height: 820 });
   await expect(title).not.toHaveAttribute('tabindex', '0');
   await expect(hint).not.toBeVisible();
-});
-
-test('expanding Attendees reveals more people without changing a note', async ({ page, integrationsURL }) => {
-  const { meetings } = await setup(page, integrationsURL);
-  const today = meetings.getByRole('table', { name: 'Today' });
-  const handle = today.getByRole('separator', { name: 'Resize Attendees' });
-  const guest = today.getByTitle('grace@example.net', { exact: true });
-
-  await expect(today.getByText('+1', { exact: true })).toBeVisible();
-  await expect(guest).not.toBeVisible();
-  await handle.press('ArrowRight');
-  await handle.press('ArrowRight');
-  await expect(guest).toBeVisible();
-  await expect(today.getByText('+1', { exact: true })).not.toBeVisible();
-});
-
-for (const theme of ['light', 'dark']) {
-  test('meetings align, search, sort, collapse and open rows in ' + theme, async ({ page, integrationsURL }, info) => {
-    const { meetings, requests } = await setup(page, integrationsURL);
-
-    await page.evaluate(
-      (dark) => document.documentElement.setAttribute('data-dark-mode', String(dark)),
-      theme === 'dark'
-    );
-    const sidebar = page.getByRole('button', { name: 'Meetings', exact: true });
-
-    expect(
-      await sidebar.evaluate((node) => {
-        const icon = node.querySelector('svg')!;
-
-        return [getComputedStyle(icon).color === getComputedStyle(node).color, icon.getBoundingClientRect().width];
-      })
-    ).toEqual([true, 20]);
-    const today = meetings.getByRole('button', { name: 'Today', exact: true });
-    const daily = meetings.getByRole('button', { name: 'Daily Sync', exact: true });
-    const research = meetings.getByRole('button', { name: 'Research interviews', exact: true });
-    const prepare = meetings.getByRole('button', { name: 'Prepare notes' });
-
-    await expect(today).toBeVisible();
-    await expect(meetings.getByTitle('Ada Lee', { exact: true })).toBeVisible();
-    await expect(meetings.getByText('+1', { exact: true })).toBeVisible();
-    await expect(meetings.getByRole('button', { name: 'Yesterday', exact: true })).toBeVisible();
-    await expect(meetings.getByRole('button', { name: 'Dec 2025', exact: true })).toBeVisible();
-    await expect(meetings.getByRole('button', { name: 'Open notes' })).toHaveCount(0);
-    await expect(prepare).toHaveCount(2);
-    for (const width of [1120, 380]) {
-      await page.setViewportSize({ width, height: 820 });
-      await expect(daily).toBeVisible();
-      await expect(research).toBeVisible();
-      await expect(meetings.getByText('Created at', { exact: true })).toHaveCount(width === 1120 ? 3 : 0);
-      if (width === 1120) {
-        await expect(meetings.getByRole('columnheader', { name: /^Filed in/ }).first()).toBeInViewport({ ratio: 0.99 });
-      }
-
-      await expect
-        .poll(() =>
-          meetings.evaluate((node) =>
-            node.getBoundingClientRect().right <= innerWidth &&
-            node.scrollWidth <= node.clientWidth &&
-            document.documentElement.scrollWidth <= innerWidth
-          )
-        )
-        .toBe(true);
-      const edges = await prepare.evaluateAll((buttons) =>
-        buttons.map((button) => button.getBoundingClientRect().right)
-      );
-
-      expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
-      await page.screenshot({
-        path: info.outputPath('meetings-' + theme + '-' + width + '.png'),
-        animations: 'disabled',
-      });
-    }
-
-    await today.click();
-    await expect(daily).not.toBeVisible();
-    await expect(research).toBeVisible();
-    await today.click();
-    await expect(daily).toBeVisible();
-    await meetings.getByRole('button', { name: 'Newest first' }).click();
-    await expect.poll(() => requests.at(-1)?.searchParams.get('order')).toBe('oldest');
-    await meetings.getByRole('button', { name: 'Search meeting notes' }).click();
-    const input = meetings.getByRole('textbox', { name: 'Search meeting notes' });
-
-    await expect(input).toBeFocused();
-    expect(await meetings.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await input.fill('research');
-    await expect.poll(() => requests.at(-1)?.searchParams.get('query')).toBe('research');
-    await expect(research).toBeVisible();
-    await expect(daily).not.toBeVisible();
-    await research.click();
-    await expect(page.getByTestId('opened')).toHaveText('moved-database/moved-row');
-    await expect(meetings).not.toBeVisible();
-  });
-}
-
-test('group and property settings control the shared meeting grid', async ({ page, integrationsURL }, info) => {
-  const { meetings } = await setup(page, integrationsURL);
-  const handles = meetings.getByRole('separator', { name: 'Resize Title', exact: true });
-  const settings = meetings.getByRole('button', { name: 'View settings' });
-  const group = page.getByRole('menuitem', { name: /^Group\b/ });
-  const daily = meetings.getByRole('button', { name: 'Daily Sync', exact: true });
-
-  await expect(handles).toHaveCount(3);
-  const width = Number(await handles.first().getAttribute('aria-valuenow'));
-
-  const handleBox = (await handles.first().boundingBox())!;
-  const x = handleBox.x + handleBox.width / 2;
-  const y = handleBox.y + handleBox.height / 2;
-
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 80, y, { steps: 5 });
-  await page.mouse.up();
-  for (const handle of await handles.all()) {
-    await expect(handle).toHaveAttribute('aria-valuenow', String(Math.round(width + 80)));
-  }
-
-  await handles.first().press('ArrowRight');
-  for (const handle of await handles.all()) {
-    await expect(handle).toHaveAttribute('aria-valuenow', String(Math.round(width + 80) + 8));
-  }
-
-  await settings.click();
-  await group.click();
-  await page.getByRole('menuitem', { name: /^Date by/ }).click();
-  await expect(page.getByRole('menuitemradio', { name: 'Relative' })).toBeChecked();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem', { name: 'Date by' })).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await page.getByRole('menuitemradio', { name: 'Year', exact: true }).click();
-  const thisYear = page.getByRole('menuitemcheckbox', { name: '2026', exact: true });
-
-  await expect(thisYear).toBeChecked();
-  await page.screenshot({ path: info.outputPath('meetings-group-menu.png'), animations: 'disabled' });
-  await thisYear.click();
-  await expect(thisYear).not.toBeChecked();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).not.toBeVisible();
-  await expect(meetings.getByRole('button', { name: '2025', exact: true })).toBeVisible();
-  await expect(daily).not.toBeVisible();
-  await settings.click();
-  await group.click();
-  await thisYear.click();
-  await page.keyboard.press('Escape');
-  await expect(daily).toBeVisible();
-  await expect(handles).toHaveCount(2);
-  await expect(meetings.getByText('Attendees', { exact: true })).toHaveCount(2);
-  await settings.click();
-  await page.getByRole('menuitem', { name: /^Property visibility/ }).click();
-  const attendees = page.getByRole('menuitemcheckbox', { name: 'Attendees' });
-
-  await attendees.click();
-  await expect(attendees).not.toBeChecked();
-  await page.keyboard.press('Escape');
-  await expect(meetings.getByText('Attendees', { exact: true })).toHaveCount(0);
-  await expect(meetings.getByText('Created at', { exact: true })).toHaveCount(2);
-});
-
-test('filed-in filtering and sort choices stay in sync with history requests', async ({ page, integrationsURL }, info) => {
-  const { meetings, requests } = await setup(page, integrationsURL);
-  const filter = meetings.getByRole('button', { name: 'Filter' });
-  const daily = meetings.getByRole('button', { name: 'Daily Sync', exact: true });
-  const research = meetings.getByRole('button', { name: 'Research interviews', exact: true });
-  const settings = meetings.getByRole('button', { name: 'View settings' });
-  const sort = page.getByRole('menuitem', { name: /^Sort\b/ });
-
-  await expect(daily).toBeVisible();
-  await filter.click();
-  const property = page.getByRole('button', { name: 'Filed in', exact: true });
-  const picker = page.getByRole('textbox', { name: /^Filter by/ });
-
-  await expect(picker).toBeFocused();
-  await picker.press('ArrowDown');
-  await picker.fill('attendees');
-  await expect(property).toBeHidden();
-  await picker.press('Enter');
-  await expect(picker).toBeFocused();
-  await picker.fill('file');
-  await expect(property).toBeVisible();
-  await picker.press('ArrowDown');
-  await picker.press('Enter');
-  await page.getByRole('menuitemradio', { name: 'Product research' }).click();
-  const chip = meetings.getByRole('button', { name: 'Filed in: Product research' });
-
-  await expect(chip).toBeVisible();
-  await expect.poll(() => requests.at(-1)?.searchParams.get('filing_label')).toBe('Product research');
-  await expect(research).toBeVisible();
-  await expect(daily).not.toBeVisible();
-  await meetings.screenshot({ path: info.outputPath('meetings-filed-in-chip.png'), animations: 'disabled' });
-  await settings.click();
-  await page.getByRole('menuitem', { name: 'Group', exact: true }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'Hide empty groups' }).click();
-  await page.keyboard.press('Escape');
-  await expect(meetings.getByTestId('grid-group-collapse-toggle').first()).toHaveAttribute('aria-label', 'Today');
-  await expect(meetings.getByTestId('grid-group-row-count').first()).toHaveText('0');
-  await expect(meetings.getByRole('table')).toHaveCount(1);
-  await filter.click();
-  await expect(chip).toBeHidden();
-  await expect(daily).toBeHidden();
-  await filter.click();
-  await chip.click();
-  await page.getByRole('menuitem', { name: 'Clear selection' }).click();
-  await expect(chip).toBeHidden();
-  await expect.poll(() => requests.at(-1)?.searchParams.has('filing_label')).toBe(false);
-  await expect(daily).toBeVisible();
-  await settings.click();
-  await page.getByRole('menuitem', { name: 'Group', exact: true }).click();
-  await sort.click();
-  await page.getByRole('menuitemradio', { name: 'Oldest first' }).click();
-  await page.keyboard.press('Escape');
-  await expect.poll(() => requests.at(-1)?.searchParams.get('order')).toBe('oldest');
-  await expect(meetings.getByTestId('grid-group-collapse-toggle').first()).toHaveAttribute('aria-label', 'Dec 2025');
-  await meetings.getByRole('button', { name: 'Oldest first' }).click();
-  await expect.poll(() => requests.at(-1)?.searchParams.get('order')).toBe('newest');
-  await settings.click();
-  await page.getByRole('menuitem', { name: 'Group', exact: true }).click();
-  await sort.click();
-  await expect(page.getByRole('menuitemradio', { name: 'Newest first' })).toBeChecked();
-  await page.keyboard.press('Escape');
-});
-
-test('attendee groups include guests and can be hidden, restored or removed', async ({ page, integrationsURL }) => {
-  const { meetings } = await setup(page, integrationsURL);
-  const settings = meetings.getByRole('button', { name: 'View settings' });
-  const group = page.getByRole('menuitem', { name: 'Group', exact: true });
-  const daily = meetings.getByRole('button', { name: 'Daily Sync', exact: true });
-
-  await expect(daily).toBeVisible();
-  await settings.click();
-  await group.click();
-  await page.getByRole('menuitem', { name: 'Group by' }).click();
-  await page.getByRole('menuitemradio', { name: 'Attendees' }).click();
-  await expect(page.getByRole('menuitemcheckbox', { name: 'Ada Lee' })).toBeChecked();
-  await expect(page.getByRole('menuitemcheckbox', { name: 'grace@example.net' })).toBeChecked();
-  await expect(page.getByRole('menuitemcheckbox', { name: 'No attendees' })).toBeChecked();
-  await page.getByRole('menuitem', { name: 'Hide all' }).click();
-  await page.keyboard.press('Escape');
-  await expect(meetings.getByText('All matching groups are hidden.')).toBeVisible();
-  await settings.click();
-  await group.click();
-  await page.getByRole('menuitem', { name: 'Show all' }).click();
-  await page.keyboard.press('Escape');
-  await expect(daily).toHaveCount(2);
-  await expect(meetings.getByRole('table', { name: 'grace@example.net' }).getByRole('row')).toHaveCount(3);
-  await settings.click();
-  await group.click();
-  await page.getByRole('menuitem', { name: 'Remove grouping' }).click();
-  await page.keyboard.press('Escape');
-  await expect(daily).toHaveCount(1);
-  await expect(meetings.getByRole('table')).toHaveCount(1);
-  await expect(meetings.getByTestId('grid-group-collapse-toggle')).toHaveCount(0);
-});
-
-test('search temporarily expands matches and Escape restores the folded group', async ({ page, integrationsURL }, info) => {
-  const { meetings } = await setup(page, integrationsURL);
-  const today = meetings.getByRole('button', { name: 'Today', exact: true });
-  const daily = meetings.getByRole('button', { name: 'Daily Sync', exact: true });
-
-  await today.click();
-  await expect(daily).toHaveCount(0);
-  await meetings.getByRole('button', { name: 'Search meeting notes' }).click();
-  const search = meetings.getByRole('textbox', { name: 'Search meeting notes' });
-
-  await search.fill('daily');
-  await expect(daily).toBeVisible();
-  await expect(today).toBeDisabled();
-  await meetings.screenshot({ path: info.outputPath('meetings-inline-search.png'), animations: 'disabled' });
-  await meetings.getByRole('button', { name: 'Clear', exact: true }).click();
-  await expect(search).toBeFocused();
-  await expect(search).toHaveValue('');
-  await expect(daily).toHaveCount(0);
-  await search.fill('daily');
-  await expect(daily).toBeVisible();
-  await search.press('Escape');
-  await expect(search).toHaveCount(0);
-  await expect(today).toHaveAttribute('aria-expanded', 'false');
-  await expect(daily).toHaveCount(0);
-});
-
-test('a long list of months scrolls within a short viewport', async ({ page, integrationsURL }) => {
-  const { meetings } = await setup(page, integrationsURL);
-  const items = Array.from({ length: 20 }, (_, index) => ({
-    title: 'Meeting ' + index,
-    meeting_id: 'past-' + index,
-    started_at_ms: Date.UTC(2025, 11 - index, 15),
-    filing_label: 'Team meetings',
-  }));
-
-  await expect(meetings.getByText('Daily Sync')).toBeVisible();
-  await page.route('**/api/meeting/workspace/v2/notes**', (route) =>
-    route.fulfill({ json: { code: 0, data: { items } } })
-  );
-  await page.setViewportSize({ width: 1024, height: 600 });
-  await meetings.getByRole('button', { name: 'Refresh meetings' }).click();
-  await expect(meetings.getByText('Date', { exact: true })).toHaveCount(20);
-  await meetings.getByRole('button', { name: 'View settings' }).click();
-  await page.getByRole('menuitem', { name: 'Group', exact: true }).click();
-  const menu = page.getByRole('menu');
-  const last = menu.getByRole('menuitemcheckbox', { name: 'May 2024' });
-
-  await expect(last).toBeChecked();
-  await expect
-    .poll(() =>
-      menu.evaluate((el) => el.scrollHeight > el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight)
-    )
-    .toBe(true);
-  await last.click();
-  await expect(last).not.toBeChecked();
-  await page.keyboard.press('Escape');
-  await expect(meetings.getByText('Date', { exact: true })).toHaveCount(19);
-});
-
-test('an older server keeps Calendar and creation without querying history', async ({ page, integrationsURL }) => {
-  const { meetings, requests } = await setup(page, integrationsURL, { supported: false });
-
-  await expect(meetings.getByText(/Meeting history requires/)).toBeVisible();
-  await expect(meetings.getByRole('button', { name: 'New meeting' })).toBeEnabled();
-  await expect(meetings.getByRole('button', { name: 'Search meeting notes' })).toHaveCount(0);
-  expect(requests).toHaveLength(0);
-  await page.getByRole('link', { name: 'Workspace page' }).click();
-  await expect(meetings).not.toBeVisible();
-});
-
-test('a permission failure on open clears private titles without opening the old target', async ({
-  page,
-  integrationsURL,
-}) => {
-  const { meetings, revoke } = await setup(page, integrationsURL);
-
-  await expect(meetings.getByText('Research interviews')).toBeVisible();
-  revoke();
-  await meetings.getByRole('button', { name: 'Research interviews', exact: true }).click();
-  await expect(page.getByTestId('opened')).toHaveCount(0);
-  await expect(meetings.getByRole('alert')).toContainText('load recent notes');
-  await expect(meetings.getByText('Research interviews')).toHaveCount(0);
-});
-
-async function mockMeetingCreation(page: Page, delay?: Promise<void>) {
-  await page.route('**/api/workspace/workspace/settings', (route) =>
-    route.fulfill({ json: { code: 0, data: { meeting_database: { mode: 'disabled' } } } })
-  );
-  await page.route('**/api/workspace/workspace/settings/meeting-notes', (route) => route.fulfill({ status: 404 }));
-  await page.route('**/api/workspace/workspace/view/workspace?**', (route) =>
-    route.fulfill({ json: { code: 0, data: { view_id: 'workspace', children: [] } } })
-  );
-  await page.route('**/meetings-fixture/create-space', async (route) => {
-    await delay;
-    await route.fulfill({
-      json: { space: { view_id: 'private-space' }, page: { view_id: '00000000-0000-4000-8000-000000000001' } },
-    });
-  });
-}
-
-test('leaving Meetings during a write still publishes the new note without navigating back', async ({
-  page,
-  integrationsURL,
-}) => {
-  const { meetings } = await setup(page, integrationsURL);
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  await mockMeetingCreation(page, held);
-  await page.route('**/api/meeting/workspace/v2/notes/*', (route) =>
-    route.fulfill({ json: { code: 0, data: route.request().postDataJSON() } })
-  );
-
-  const creating = page.waitForRequest('**/meetings-fixture/create-space');
-  const workspacePage = page.getByRole('heading', { name: 'Workspace content' });
-
-  try {
-    await meetings.getByRole('button', { name: 'New meeting' }).click();
-    await creating;
-    await expect(meetings).toHaveAttribute('aria-busy', 'true');
-    await page.getByRole('link', { name: 'Workspace page' }).click();
-    await expect(workspacePage).toBeVisible();
-    await expect(meetings).toHaveCount(0);
-  } finally {
-    release();
-  }
-
-  const published = await page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/v2/notes/'));
-
-  expect(await published.finished()).toBeNull();
-  expect(published.request().postDataJSON().target.document_id).toBe('00000000-0000-4000-8000-000000000001');
-  await expect(workspacePage).toBeVisible();
-  await expect(page.getByTestId('opened')).toHaveCount(0);
-});
-
-test('an in-flight save publishes the note before navigating to it', async ({ page, integrationsURL }) => {
-  const { meetings } = await setup(page, integrationsURL);
-
-  await mockMeetingCreation(page);
-  let finish!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-
-  await page.route('**/api/meeting/workspace/v2/notes/*', async (route) => {
-    await pending;
-    await route.fulfill({ json: { code: 0, data: route.request().postDataJSON() } });
-  });
-  const publication = page.waitForRequest((req) => req.method() === 'PUT' && req.url().includes('/v2/notes/'), {
-    timeout: 10000,
-  });
-
-  await expect(meetings.getByText('Research interviews')).toBeVisible();
-  const height = await meetings.evaluate((el) => el.clientHeight);
-
-  await meetings.getByRole('button', { name: 'New meeting' }).click();
-  const request = await publication;
-
-  try {
-    expect(request.postDataJSON().target.document_id).toBe('00000000-0000-4000-8000-000000000001');
-    await expect(meetings).toHaveAttribute('aria-busy', 'true');
-    const refresh = meetings.getByRole('button', { name: 'Refresh meetings' });
-
-    await expect(refresh).toBeDisabled();
-    await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
-    await expect(refresh.locator('.animate-progress-container')).toHaveCount(0);
-    expect(await meetings.evaluate((el) => el.clientHeight)).toBe(height);
-    await page.keyboard.press('Escape');
-    await expect(meetings).toBeVisible();
-    await expect(meetings.getByRole('button', { name: 'New meeting' })).toBeDisabled();
-  } finally {
-    finish();
-  }
-
-  await expect(page.getByTestId('opened')).toContainText('00000000-0000-4000-8000-000000000001');
-  await expect(meetings).not.toBeVisible();
-});
-
-test('meeting hover actions peek at fresh targets and only offer trash for database rows', async ({
-  page,
-  integrationsURL,
-}, info) => {
-  const { meetings, requests } = await setup(page, integrationsURL);
-  const row = meetings.getByRole('row').filter({ hasText: 'Research interviews' });
-  const peek = row.getByRole('button', { name: 'Open as side peek' });
-
-  await expect(row).toBeVisible();
-  await expect(peek).not.toBeVisible();
-  await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
-  await row.hover();
-  await expect(peek).toBeVisible();
-  await meetings.screenshot({ path: info.outputPath('meeting-hover.png'), animations: 'disabled' });
-  await row.getByRole('button', { name: 'Click to open menu' }).click();
-  await expect(page.getByRole('menuitem')).toHaveCount(1);
-  await expect(page.getByRole('menuitem', { name: 'Move to trash' })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('meeting-more.png'), animations: 'disabled' });
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem')).toHaveCount(0);
-  const refresh = meetings.getByRole('button', { name: 'Refresh meetings' });
-  let finish!: () => void;
-  const lookup = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-
-  await page.route('**/api/meeting/workspace/v2/notes/note-2', async (route) => {
-    await lookup;
-    await route.fallback();
-  });
-  await expect(refresh).toBeEnabled();
-  const historyReads = requests.length;
-
-  await row.hover();
-  await peek.click();
-  try {
-    await expect(refresh).toBeDisabled();
-    await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
-    await expect(refresh.locator('.animate-progress-container')).toHaveCount(0);
-  } finally {
-    finish();
-  }
-
-  await expect(page.getByTestId('meeting-peek')).toHaveText('side/moved-database/moved-row');
-  await expect(page.getByTestId('meeting-peek')).toHaveAttribute('data-row-peek', 'true');
-  await expect(page.getByTestId('opened')).toHaveCount(0);
-  await expect(row).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Workspace content' })).toHaveCount(0);
-  await expect(refresh).toBeEnabled();
-  expect(requests.slice(historyReads).map((url) => url.pathname)).toEqual(['/api/meeting/workspace/v2/notes/note-2']);
-
-  const note = {
-    meeting_id: 'page-note',
-    title: 'Standalone meeting',
-    started_at_ms: Date.now(),
-    filing_label: 'Personal',
-    target: { view_id: 'my-page', document_id: 'my-page', block_id: 'block' },
-  };
-
-  await page.route('**/api/meeting/workspace/v2/notes**', (route) => route.fulfill({
-    json: { code: 0, data: route.request().url().endsWith('/page-note') ? note : { items: [note] } },
-  }));
-  await refresh.click();
-  await page.setViewportSize({ width: 380, height: 850 });
-  await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'false'));
-  // ResizeObserver replaces the table rows with list items. Wait for that
-  // change before tabbing so the focused button stays mounted.
-  const title = meetings.getByRole('listitem').getByRole('button', { name: 'Standalone meeting' });
-
-  await title.focus();
-  await expect(meetings.getByRole('button', { name: 'Click to open menu' })).toHaveCount(0);
-  await page.keyboard.press('Tab');
-  await expect(meetings.getByRole('button', { name: 'Open as side peek' })).toBeFocused();
-  await meetings.screenshot({ path: info.outputPath('meeting-compact.png'), animations: 'disabled' });
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('meeting-peek')).toHaveText('side/my-page/');
-  await expect(page.getByTestId('meeting-peek')).toHaveAttribute('data-row-peek', 'false');
-  await expect(title).toBeVisible();
-  await expect(page.getByTestId('opened')).toHaveCount(0);
 });

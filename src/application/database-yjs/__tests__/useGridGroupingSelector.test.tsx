@@ -676,6 +676,53 @@ describe('useGridGroupingSelector refresh behavior', () => {
     fixture.databaseDoc.destroy();
   });
 
+  it('groups by Created time metadata and updates when the sort, timestamp or date condition changes', async () => {
+    const fixture = createGridGroupingFixture({ fieldType: FieldType.CreatedTime });
+    const setCreatedAt = (doc: YDoc, day: number) => {
+      const row = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+      row.set(YjsDatabaseKey.created_at, String(new Date(2024, 0, day, 12).getTime() / 1000));
+    };
+
+    setCreatedAt(fixture.rowA, 10);
+    setCreatedAt(fixture.rowB, 15);
+    fixture.groups.delete(0);
+    const { result, unmount } = renderHook(
+      () => ({
+        groupBy: useGroupByFieldDispatch(),
+        grouping: useGroupingWithMetadataSync(),
+        updateDateCondition: useUpdateDateGroupConditionDispatch(),
+      }),
+      { wrapper: fixture.wrapper }
+    );
+    const ids = () => result.current.grouping.visibleGroups.map(({ id }) => id);
+
+    act(() => result.current.groupBy(fixture.fieldId));
+    await waitFor(() => expect(ids()).toEqual(['2024/01/01']));
+    const group = fixture.groups.get(0);
+
+    expect(JSON.parse(group.get(YjsDatabaseKey.content))).toEqual({ condition: DateGroupCondition.Relative, hide_empty: false });
+    act(() => result.current.updateDateCondition(DateGroupCondition.Day));
+    await waitFor(() => expect(ids()).toEqual(['2024/01/15', '2024/01/10']));
+
+    const sort = new Y.Map() as YDatabaseSort;
+
+    sort.set(YjsDatabaseKey.id, 'creation-sort');
+    sort.set(YjsDatabaseKey.field_id, fixture.fieldId);
+    sort.set(YjsDatabaseKey.condition, SortCondition.Ascending);
+    act(() => fixture.sorts.push([sort]));
+    await waitFor(() => expect(ids()).toEqual(['2024/01/10', '2024/01/15']));
+    await act(() => sort.set(YjsDatabaseKey.condition, SortCondition.Descending));
+    await waitFor(() => expect(ids()).toEqual(['2024/01/15', '2024/01/10']));
+
+    act(() => setCreatedAt(fixture.rowA, 15));
+    await waitFor(() => expect(ids()).toEqual(['2024/01/15']));
+    act(() => result.current.updateDateCondition(DateGroupCondition.Month));
+    await waitFor(() => expect(ids()).toEqual(['2024/01/01']));
+    expect(fixture.groups.get(0)).toBe(group);
+    unmount();
+  });
+
   it('rewrites Date metadata in place when the grouping condition changes', async () => {
     const localTimestamp = (year: number, month: number, day: number) =>
       String(Math.floor(new Date(year, month - 1, day, 12).getTime() / 1000));

@@ -14,6 +14,7 @@ import {
   useGridDragContext,
 } from '@/components/database/components/grid/drag-and-drop/GridDragContext';
 import { GridColumnType, RenderColumn } from '@/components/database/components/grid/grid-column';
+import { useGridOptions } from '@/components/database/grid/useGridContext';
 import { cn } from '@/lib/utils';
 
 const idleState: ItemState = { type: GridDragState.IDLE };
@@ -29,7 +30,8 @@ function GridDragColumn ({ columnIndex, column, children }: {
   const dragHandleRef = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<ItemState>(idleState);
   const { fieldId } = column;
-  const readOnly = useReadOnly();
+  const fixed = useGridOptions().fields?.structure === 'fixed';
+  const readOnly = useReadOnly() || fixed;
   const isRegularColumn = column.type === GridColumnType.Field;
 
   useEffect(() => {

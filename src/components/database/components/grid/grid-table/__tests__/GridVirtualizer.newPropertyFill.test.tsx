@@ -375,6 +375,12 @@ test("an embedded grid's New property column follows the document's edges and th
     resizeGrid(900);
     expect(newPropertyWidths()).toEqual(['336px']);
     expect(totalWidth()).toBe('900px');
+
+    // A presentation supplies zero insets explicitly. It gets all 900 pixels.
+    rendered.rerender(renderGrid(0, 0));
+    await act(() => jest.runOnlyPendingTimers());
+    expect(newPropertyWidths()).toEqual(['600px']);
+    expect(totalWidth()).toBe('900px');
   } finally {
     rendered.unmount();
     data.destroy();

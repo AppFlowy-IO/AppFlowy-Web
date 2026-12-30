@@ -7,11 +7,14 @@ import { DatabaseViewLayout } from '@/application/types';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import { Log } from '@/utils/log';
 
+export type DeleteRowConfirmation = { label: string; description: string };
+
 interface DeleteRowConfirmProps {
   open: boolean;
   onClose: () => void;
   rowIds: string[];
   onDeleted?: () => void;
+  confirmation?: DeleteRowConfirmation;
 }
 
 /**
@@ -26,7 +29,7 @@ export function DeleteRowConfirm(props: DeleteRowConfirmProps) {
   return opened ? <DeleteRowConfirmModal {...props} /> : null;
 }
 
-function DeleteRowConfirmModal({ open, onClose, rowIds, onDeleted }: DeleteRowConfirmProps) {
+function DeleteRowConfirmModal({ open, onClose, rowIds, onDeleted, confirmation }: DeleteRowConfirmProps) {
   const { t } = useTranslation();
   const deleteRowsDispatch = useTrashAwareDeleteRowsDispatch();
 
@@ -43,13 +46,15 @@ function DeleteRowConfirmModal({ open, onClose, rowIds, onDeleted }: DeleteRowCo
     <ConfirmModal
       open={open}
       onClose={onClose}
-      title={t('grid.row.delete')}
-      description={t(
-        layout === DatabaseViewLayout.Calendar ? 'calendar.deleteEventPrompt' : 'grid.row.deleteRowPrompt',
-        { count: rowIds.length }
-      )}
+      title={confirmation?.label ?? t('grid.row.delete')}
+      description={
+        confirmation?.description ??
+        t(layout === DatabaseViewLayout.Calendar ? 'calendar.deleteEventPrompt' : 'grid.row.deleteRowPrompt', {
+          count: rowIds.length,
+        })
+      }
       cancelText={t('button.cancel')}
-      confirmText={t('button.delete')}
+      confirmText={confirmation?.label ?? t('button.delete')}
       onConfirm={handleDelete}
       confirmTestId='delete-row-confirm-button'
     />

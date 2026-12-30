@@ -12,7 +12,7 @@ export interface MeetingTarget {
   databaseViewId?: string;
 }
 
-export interface UnfinishedTurn {
+interface UnfinishedTurn {
   text: string;
   turn?: MeetingTurn;
   after?: string;

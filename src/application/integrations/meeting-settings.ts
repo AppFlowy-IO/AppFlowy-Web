@@ -1,6 +1,10 @@
 import { t } from 'i18next';
 
+import { linkMeetingDatabase } from '@/application/integrations/meeting-aggregate';
 import { executeAPIRequest, getAxios } from '@/application/services/js-services/http/core';
+import { captureTokenSession, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
+import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
+import { createSharedRequest, type SharedRequest, throwIfAborted } from '@/application/utils/shared-request';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
@@ -117,11 +121,11 @@ export function saveMeetingSettings(workspaceId: string, settings: MeetingSettin
   ).then(validateSettings);
 }
 
-// Only an explicit settings visit or a first filing may create a database.
-// A null binding is also success: another device selected a destination first.
-export async function ensureDefaultMeetingDatabase(workspaceId: string, signal: AbortSignal) {
-  const url = `/api/workspace/${encodeURIComponent(workspaceId)}/v2/meeting-database/private/default`;
-  const response = await executeAPIRequest<{ database: { database_id: string; view_id: string } | null }>(
+function privateMeetingDatabase<T>(workspaceId: string, action: 'open' | 'default', signal: AbortSignal) {
+  const path = `/api/workspace/${encodeURIComponent(workspaceId)}/v2/meeting-database/private`;
+  const url = action === 'default' ? `${path}/default` : path;
+
+  return executeAPIRequest<T>(
     () =>
       getAxios()?.post(
         url,
@@ -133,10 +137,115 @@ export async function ensureDefaultMeetingDatabase(workspaceId: string, signal: 
       ),
     privateResponse
   );
+}
 
-  if (response?.database !== null && (!response?.database?.database_id || !response.database.view_id)) {
+type PrivateMeetingDatabase = { database_id: string; view_id: string; container_id: string; space_id: string };
+
+// Only cache the last binding for this login. Grid owns all row data and sync.
+// Refused, missing or invalid bindings must never fall back to a previous one.
+let lastGrid:
+  | {
+      session: TokenSessionWitness;
+      server: string;
+      workspaceId: string;
+      binding: PrivateMeetingDatabase;
+    }
+  | undefined;
+
+const firstOpens = new Map<string, SharedRequest<PrivateMeetingDatabase>>();
+
+// Concurrent surfaces share one request per login. A cached binding cannot
+// confirm that a new source was linked, so only manual navigation may use it.
+export function initializePrivateMeetingDatabase(workspaceId: string, signal: AbortSignal) {
+  const session = captureTokenSession();
+  const server = getCloudBaseURL();
+  const key = JSON.stringify([server, session.userId, session.generation, workspaceId]);
+  let request = firstOpens.get(key);
+
+  if (!request || request.signal.aborted) {
+    request = createSharedRequest((sharedSignal) => {
+      if (!isTokenSessionCurrent(session) || server !== getCloudBaseURL()) throw new Error('Meeting account changed');
+      return openPrivateMeetingDatabase(workspaceId, sharedSignal, false);
+    });
+    firstOpens.set(key, request);
+    const release = () => {
+      if (firstOpens.get(key) === request) firstOpens.delete(key);
+    };
+
+    void request.promise.then(release, release);
+  }
+
+  return request.join(signal);
+}
+
+export async function openPrivateMeetingDatabase(workspaceId: string, signal: AbortSignal, allowCached = true) {
+  const session = captureTokenSession();
+  const server = getCloudBaseURL();
+  const current = () => isTokenSessionCurrent(session) && server === getCloudBaseURL();
+  const cached = () =>
+    lastGrid?.workspaceId === workspaceId && lastGrid.server === server && isTokenSessionCurrent(lastGrid.session)
+      ? lastGrid.binding
+      : undefined;
+
+  throwIfAborted(signal);
+  const offline = allowCached && navigator.onLine === false && cached();
+
+  if (offline) return offline;
+  try {
+    const binding = await privateMeetingDatabase<PrivateMeetingDatabase>(workspaceId, 'open', signal);
+
+    throwIfAborted(signal);
+    if (!current()) throw new Error('Meeting account changed');
+    if (
+      ![binding?.database_id, binding?.view_id, binding?.container_id, binding?.space_id].every(
+        (id) => typeof id === 'string' && id.trim().length
+      )
+    )
+      throw new Error('Invalid private meeting database');
+    await linkMeetingDatabase(workspaceId, binding.database_id, binding.view_id);
+    throwIfAborted(signal);
+    if (!current()) throw new Error('Meeting account changed');
+    if (session.userId) lastGrid = { session, server, workspaceId, binding };
+    return binding;
+  } catch (error) {
+    throwIfAborted(signal);
+    const previous = current() && cached();
+
+    if (previous && determineErrorType(error).type === ErrorType.NetworkError) {
+      if (allowCached) return previous;
+      throw error;
+    }
+
+    if (previous) lastGrid = undefined;
+    throw error;
+  }
+}
+
+// Only an explicit settings visit or a first filing may set a default.
+// A null binding is also success: another device selected a destination first.
+export async function ensureDefaultMeetingDatabase(workspaceId: string, signal: AbortSignal) {
+  const session = captureTokenSession();
+  const server = getCloudBaseURL();
+
+  throwIfAborted(signal);
+  const response = await privateMeetingDatabase<{ database: { database_id: string; view_id: string } | null }>(
+    workspaceId,
+    'default',
+    signal
+  );
+
+  throwIfAborted(signal);
+  if (!isTokenSessionCurrent(session) || server !== getCloudBaseURL()) throw new Error('Meeting account changed');
+  const binding = response?.database;
+
+  if (binding === null) return;
+  if (![binding?.database_id, binding?.view_id].every((id) => typeof id === 'string' && id.trim())) {
     throw new Error('Invalid meeting database response');
   }
+
+  await linkMeetingDatabase(workspaceId, binding.database_id, binding.view_id);
+  throwIfAborted(signal);
+  if (!isTokenSessionCurrent(session) || server !== getCloudBaseURL()) throw new Error('Meeting account changed');
 }
 
 export async function getMeetingPolicy(workspaceId: string, signal?: AbortSignal) {

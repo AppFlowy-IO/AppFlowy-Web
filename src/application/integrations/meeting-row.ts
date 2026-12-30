@@ -30,7 +30,7 @@ import { canonicalizeUserUid } from '@/application/user-uid';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
-import type { calendarAttendees, calendarMeetingPage } from './meeting-page-payload';
+import type { calendarAttendees, calendarMeetingPage, MeetingGridDestination } from './meeting-page-payload';
 
 type CalendarPage = ReturnType<typeof calendarMeetingPage>;
 
@@ -154,6 +154,21 @@ function meetingRowDocument(rowId: string, page: CalendarPage, defaultCells: Rec
   }
 }
 
+async function publishMeetingRow(viewId: string, create: () => Promise<string | null>) {
+  let rowId: string | null;
+
+  try {
+    rowId = await create();
+  } catch (error) {
+    // The server already saved this meeting. Never retry it with a second row ID.
+    if (!(error instanceof CommittedRowActivationError)) throw error;
+    rowId = error.rowId;
+  }
+
+  if (!rowId) throw new Error('Meeting row creation is unavailable');
+  return { viewId, rowId, documentId: uuidv5('document_id', rowId) };
+}
+
 export async function prepareMeetingRow(
   operations: AppOperationsContextType,
   workspaceId: string,
@@ -161,8 +176,11 @@ export async function prepareMeetingRow(
   databaseId: string,
   page: CalendarPage,
   people: Attendees,
-  signal: AbortSignal
+  signal: AbortSignal,
+  createFromTemplate?: MeetingGridDestination['createFromTemplate']
 ) {
+  if (createFromTemplate) return () => publishMeetingRow(view.view_id, () => createFromTemplate(page.name));
+
   const databaseDoc = await operations.loadView(view.view_id, false, false, {
     signal,
     databaseId,
@@ -178,11 +196,9 @@ export async function prepareMeetingRow(
       ? await workspaceMembers(workspaceId, signal)
       : undefined;
 
-  return async () => {
-    let rowId: string | null;
-
-    try {
-      rowId = await createRowInRelatedDatabase({
+  return () =>
+    publishMeetingRow(view.view_id, () =>
+      createRowInRelatedDatabase({
         workspaceId,
         sourceViewId: view.view_id,
         relatedDatabaseDoc: databaseDoc,
@@ -193,14 +209,6 @@ export async function prepareMeetingRow(
         bindViewSync: operations.bindViewSync,
         assertCurrent: () => throwIfAborted(signal),
         initialDocument: (id) => meetingRowDocument(id, page, meetingProperties(database, page, people, members)),
-      });
-    } catch (error) {
-      // The server already saved this meeting. Never retry it with a second row ID.
-      if (!(error instanceof CommittedRowActivationError)) throw error;
-      rowId = error.rowId;
-    }
-
-    if (!rowId) throw new Error('Meeting row creation is unavailable');
-    return { viewId: view.view_id, rowId, documentId: uuidv5('document_id', rowId) };
-  };
+      })
+    );
 }

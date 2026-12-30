@@ -3,13 +3,14 @@ import { useTranslation } from 'react-i18next';
 
 import { FieldType, Filter, useFieldSelector, useConditionsReadOnly } from '@/application/database-yjs';
 import { FilterType } from '@/application/database-yjs/database.type';
-import { predicateFieldTypeForResult } from '@/application/database-yjs/formula/filter';
-import { useFormulaResultType } from '@/application/database-yjs/selector';
 import {
   useRemoveAdvancedFilterAndRebuild,
   useUpdateAdvancedFilter,
   useUpdateAdvancedFilterAndRebuild,
 } from '@/application/database-yjs/dispatch';
+import { useProjectedFieldName } from '@/application/database-yjs/field-projection';
+import { predicateFieldTypeForResult } from '@/application/database-yjs/formula/filter';
+import { useFormulaResultType } from '@/application/database-yjs/selector';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ArrowDownSvg } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
@@ -86,9 +87,10 @@ export function FilterPanelRow({ filter, isFirst, onOperatorChange }: FilterPane
     [filter.id, filter.fieldId, updateFilterValue]
   );
 
+  const fieldName = useProjectedFieldName(filter.fieldId) ?? field?.get(YjsDatabaseKey.name) ?? '';
+
   if (!field) return null;
 
-  const fieldName = field.get(YjsDatabaseKey.name) ?? '';
 
   return (
     <div className='flex items-center gap-1.5 px-2' data-testid='advanced-filter-row'>

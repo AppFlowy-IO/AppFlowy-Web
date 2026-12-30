@@ -25,12 +25,14 @@ test('renders the native linked grid with filters, sorting, colors, hidden field
   page,
 }) => {
   const errors: string[] = [];
+
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
   await openFixture(page);
   const main = page.getByRole('main', { name: /^Slide/ });
+
   await expect(main.getByTestId('database-grid')).toBeVisible();
   await expect(main.getByText('Milestone 35', { exact: true })).toBeVisible();
   await expect(main.getByTestId('database-grid')).toHaveAttribute('data-row-count', '35');
@@ -41,6 +43,7 @@ test('renders the native linked grid with filters, sorting, colors, hidden field
   await expect(main.getByTestId('database-actions-container')).toBeHidden();
   const bounds = await main.locator('.ps-document-database').boundingBox();
   const slideBounds = await main.boundingBox();
+
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(slideBounds!.y + slideBounds!.height);
   await expect(main.locator('[style*="--tag-fill-07-light"]').first()).not.toHaveCSS(
     'background-color',
@@ -75,6 +78,23 @@ test('renders the native linked grid with filters, sorting, colors, hidden field
   await expect(main).toContainText('The next part of the presentation.');
   await expect(page.locator('.ps-document-database')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('the linked Grid tab, header and first row share the slide content edge', async ({ page }) => {
+  await openFixture(page);
+  const slide = page.getByRole('main', { name: /^Slide/ });
+  const grid = slide.getByTestId('database-grid');
+  const tab = slide.getByRole('tab', { name: 'Milestones', exact: true });
+  const column = grid.locator('[data-column-id="name"]');
+  const header = column.filter({ has: page.getByTestId('grid-field-header-name') });
+  const firstRow = column.filter({ hasText: 'Milestone 35' });
+
+  await expect(firstRow).toBeInViewport({ timeout: 30_000 });
+  const left = (await grid.boundingBox())!.x;
+
+  expect((await tab.boundingBox())!.x).toBeCloseTo(left, 0);
+  expect((await header.boundingBox())!.x).toBeCloseTo(left, 0);
+  expect((await firstRow.boundingBox())!.x).toBeCloseTo(left, 0);
 });
 
 test('honors legacy linked view IDs', async ({ page }) => {

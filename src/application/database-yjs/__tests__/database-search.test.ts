@@ -131,6 +131,14 @@ describe('database search (layouts/search.json)', () => {
     expect(searchable).toEqual(expect.arrayContaining(['f_stage', 'f_tags', 'f_site', 'f_notes', 'f_amount']));
   });
 
+  it('searches only the projected columns without changing saved visibility', () => {
+    const options = { searchFieldIds: new Set(['f_name', 'f_hidden']) };
+
+    expect(searchRows(db.rows, 'secretword', db.fields, db.view, db.rowDocs, options)).toHaveLength(1);
+    expect(searchRows(db.rows, 'urgent, q3', db.fields, db.view, db.rowDocs, options)).toHaveLength(0);
+    expect(searchRows(db.rows, 'secretword', db.fields, db.view, db.rowDocs)).toHaveLength(0);
+  });
+
   it('keeps the primary field searchable even when the view hides it', () => {
     const setting = new Y.Map();
 

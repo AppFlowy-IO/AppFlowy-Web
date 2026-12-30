@@ -16,7 +16,7 @@ import { RowsLoadingRow } from '@/components/database/components/loading/RowsLoa
 import DatabaseStickyBottomOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyBottomOverlay';
 import DatabaseStickyHorizontalScrollbar from '@/components/database/components/sticky-overlay/DatabaseStickyHorizontalScrollbar';
 import DatabaseStickyTopOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyTopOverlay';
-import { useGridContext, useGridHydration } from '@/components/database/grid/useGridContext';
+import { useGridContext, useGridHydration, useGridOptions } from '@/components/database/grid/useGridContext';
 import { getEmbeddedGridViewportStyle } from '@/components/database/layout';
 import { TooltipGroupProvider } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -43,7 +43,9 @@ function GridLoadingRow() {
 function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
   const { rows: data, rowOrders } = useGridContext();
   const { handleResizeStart, isResizing } = useColumnResize(columns);
-  const { dataSource, embeddedHeight, isDocumentBlock, paddingEnd } = useDatabaseContext();
+  const { dataSource } = useDatabaseContext();
+  const { scroll, height: embeddedHeight, paddingEnd, groupPaddingStart } = useGridOptions().viewport;
+  const isDocumentBlock = scroll === 'inner';
   const isHistoryPreview = dataSource?.type === 'history';
 
   const { parentRef, virtualizer, columnVirtualizer, getColumnWidth, scrollMarginTop, isReady, pinColumnHeader } =
@@ -180,11 +182,10 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
               const rowId = rowData.rowId;
               const isPlaceholderRow = rowData.type === RenderRowType.PlaceholderRow;
               const isPinnedHeader = pinColumnHeader && rowData.type === RenderRowType.Header;
+              const isGroupHeading =
+                rowData.type === RenderRowType.GroupHeader || rowData.type === RenderRowType.GroupSeparator;
               const isFullWidthControlRow =
-                rowData.type === RenderRowType.NewRow ||
-                rowData.type === RenderRowType.LoadMoreRow ||
-                rowData.type === RenderRowType.GroupHeader ||
-                rowData.type === RenderRowType.GroupSeparator;
+                rowData.type === RenderRowType.NewRow || rowData.type === RenderRowType.LoadMoreRow || isGroupHeading;
 
               return (
                 <div
@@ -213,7 +214,7 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
                   ) : isFullWidthControlRow ? (
                     <div
                       style={{
-                        paddingLeft: columnItems[0]?.start,
+                        paddingLeft: isGroupHeading ? groupPaddingStart ?? columnItems[0]?.start : columnItems[0]?.start,
                         paddingRight: isDocumentBlock ? 0 : PADDING_INLINE,
                         width: totalSize - (paddingEnd ?? 0),
                       }}

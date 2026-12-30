@@ -1286,7 +1286,7 @@ describe('http_api client (unit)', () => {
     expect(cachedResponse.data).toEqual(cachedData);
   });
 
-  it('replays only the matching meeting page and drops data on logout or denied access', async () => {
+  it('replays only the matching private page and drops data on logout or denied access', async () => {
     const { initAPIService, clearHttpResponseCaches } = await import('../core');
 
     initAPIService(baseConfig);
@@ -1295,14 +1295,14 @@ describe('http_api client (unit)', () => {
     const page = (userId = 'me', generation = 1, cursor = 'first', from = 0, workspace = 'work') =>
       request({
         method: 'get',
-        url: '/api/meeting/' + workspace + '/v2/notes',
+        url: '/api/workspace/' + workspace + '/private-pages',
         params: { cursor, from_ms: from, query: 'call' },
         headers: {},
         sessionResponseCache: true,
         authSessionWitness: { userId, generation },
       });
     const data = { code: 0, data: { items: [{ title: 'Call' }], next_cursor: 'next' } };
-    const etag = 'W/"meeting-page"';
+    const etag = 'W/"private-page"';
     const store = () => save({ config: page(), headers: { etag }, data });
     const error = (status: number, tag = etag) => ({
       isAxiosError: true,

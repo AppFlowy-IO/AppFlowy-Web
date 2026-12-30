@@ -8,6 +8,8 @@ export interface WorkspaceDatabaseViewItem {
   view_id: string;
   layout: import('@/application/types').ViewLayout;
   is_container: boolean;
+  /** Source type on a database container, absent on ordinary databases and tabs. */
+  database_kind?: string;
   embedded: boolean;
   name: string;
   icon: import('@/application/types').ViewIcon | null;

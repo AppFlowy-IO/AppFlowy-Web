@@ -11,7 +11,8 @@ import {
   useUpdateDateGroupConditionDispatch,
   useUpdateNumberGroupConfigurationDispatch,
 } from '@/application/database-yjs/dispatch';
-import { DATABASE_GROUPABLE_FIELD_TYPES, parseDateGroupConfiguration } from '@/application/database-yjs/group';
+import { useProjectedFieldName } from '@/application/database-yjs/field-projection';
+import { DATABASE_GROUPABLE_FIELD_TYPES, isDateGroupFieldType, parseDateGroupConfiguration } from '@/application/database-yjs/group';
 import {
   type NumberGroupConfiguration,
   parseNumberGroupConfiguration,
@@ -111,6 +112,8 @@ export function useGroupableProperties() {
 
 /** Grid/List/Timeline grouping state reduced to the menu's props contract. */
 export function useDatabaseSettingGrouping(grouping: GridGrouping): DatabaseSettingGrouping {
+  const projectedName = useProjectedFieldName(grouping.fieldId);
+
   return useMemo(() => {
     const { isGrouped, fieldId, fieldType, fieldName, content, hideEmptyGroups } = grouping;
 
@@ -118,12 +121,12 @@ export function useDatabaseSettingGrouping(grouping: GridGrouping): DatabaseSett
       isGrouped,
       fieldId,
       fieldType,
-      fieldName,
+      fieldName: projectedName ?? fieldName,
       content,
       hideEmptyGroups,
       groups: getDatabaseGroupVisibilityGroups(grouping),
     };
-  }, [grouping]);
+  }, [grouping, projectedName]);
 }
 
 function keepSubmenuOpenOnPointerLeave(contentRef: RefObject<HTMLDivElement | null>) {
@@ -215,7 +218,7 @@ export function DatabaseSettingGroup({
   const groupByContentRef = useRef<HTMLDivElement>(null);
   const isBoard = layout === DatabaseViewLayout.Board;
   const isNumber = grouping.fieldType === FieldType.Number;
-  const dateFieldId = grouping.fieldType === FieldType.DateTime ? grouping.fieldId : undefined;
+  const dateFieldId = isDateGroupFieldType(grouping.fieldType) ? grouping.fieldId : undefined;
   const currentDateCondition = parseDateGroupConfiguration(grouping.content).condition;
   const isGrouped = grouping.isGrouped;
   const wasGrouped = useRef(isGrouped);

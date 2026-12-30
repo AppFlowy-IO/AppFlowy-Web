@@ -504,7 +504,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   useEffect(() => {
     if (!currentWorkspaceId || !requesterId) return;
 
-    // Nothing offers to finish a page creation that a reload interrupted.
+    // The journal keeps interrupted creations that still need explicit recovery.
     discardPageCreationsFromEarlierLoads(currentWorkspaceId).catch((error) => {
       Log.warn('[AtomicCreation] Could not discard page creations from an earlier load', {
         message: getErrorMessage(error),

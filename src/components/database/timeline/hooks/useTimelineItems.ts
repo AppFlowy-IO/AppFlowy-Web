@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import type { DatabaseGrouping, GridGroup } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 
 import { TimelineRowModel } from './useTimelineRows';
 
@@ -33,9 +34,11 @@ export function useTimelineItems(
 
         if (row) items.push({ kind: 'row', key: `row:${group.id}:${id}`, row, groupId: group.id });
       });
-      if (withFooters) items.push({ kind: 'footer', key: `footer:${group.id}`, group });
+      if (withFooters && canCreateRowInGroup(grouping.fieldType)) {
+        items.push({ kind: 'footer', key: `footer:${group.id}`, group });
+      }
     });
 
     return items;
-  }, [grouping.isGrouped, grouping.visibleGroups, rows, withFooters]);
+  }, [grouping.fieldType, grouping.isGrouped, grouping.visibleGroups, rows, withFooters]);
 }

@@ -1,3 +1,4 @@
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import { getGroupCellData } from '@/application/database-yjs/group';
 import { YjsDatabaseKey } from '@/application/types';
 import type { FieldId, YDatabaseFields, YDatabaseView } from '@/application/types';
@@ -11,6 +12,7 @@ export function getGroupRowCellsData(
   const field = groupFieldId ? fields?.get(groupFieldId) : undefined;
 
   if (!groupFieldId || !field || !groupId) return undefined;
+  if (!canCreateRowInGroup(Number(field.get(YjsDatabaseKey.type)))) return undefined;
 
   if (groupId === field.get(YjsDatabaseKey.id)) {
     // An explicit missing-value group must override same-field filter prefills.

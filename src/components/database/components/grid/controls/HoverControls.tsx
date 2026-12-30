@@ -13,6 +13,7 @@ import { HoverControlsProvider } from '@/components/database/components/grid/con
 import RowMenu from '@/components/database/components/grid/controls/RowMenu';
 import { ItemState } from '@/components/database/components/grid/drag-and-drop/GridDragContext';
 import ClearSortingConfirm from '@/components/database/components/sorts/ClearSortingConfirm';
+import { useGridOptions } from '@/components/database/grid/useGridContext';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
@@ -84,6 +85,7 @@ function HoverControlsImpl({
   state: ItemState;
 }) {
   const { ref } = useHoverControlsDisplay(rowKey);
+  const { rows } = useGridOptions();
 
   // The controls outlive the menu and its sorting confirmation. Atomic row
   // creation must keep its owner mounted until the server commits.
@@ -132,7 +134,7 @@ function HoverControlsImpl({
           compact ? 'pt-1.5' : 'py-1.5'
         )}
       >
-        {compact ? null : (
+        {compact || rows?.showAddButtons === false ? null : (
           <Tooltip disableHoverableContent>
             <TooltipTrigger asChild>
               <Button
@@ -229,6 +231,7 @@ function HoverControlsImpl({
       {deleteConfirmMounted && (
         <DeleteRowConfirm
           open={deleteConfirmOpen}
+          confirmation={rows?.deleteConfirmation}
           onClose={() => {
             setDeleteConfirmOpen(false);
           }}

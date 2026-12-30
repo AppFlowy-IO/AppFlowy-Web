@@ -1,4 +1,4 @@
-import { Page, Locator, expect } from '@playwright/test';
+import { Page, expect } from '@playwright/test';
 
 /**
  * AI Meeting Block E2E test helpers.
@@ -10,7 +10,7 @@ import { Page, Locator, expect } from '@playwright/test';
  * data-ai-meeting-active, text content) — no data-testid attributes required.
  */
 
-export interface SpeakerInput {
+interface SpeakerInput {
   id: string;
   name?: string;
   email?: string;
@@ -18,7 +18,7 @@ export interface SpeakerInput {
   content: string;
 }
 
-export interface AIMeetingBlockOptions {
+interface AIMeetingBlockOptions {
   title?: string;
   summary?: string;
   notes?: string;
@@ -228,33 +228,6 @@ export async function setupEditorWithCleanPage(
   // Create a fresh blank document page instead of using "Getting started"
   await createDocumentPageAndNavigate(page);
   await page.waitForTimeout(1000);
-}
-
-/**
- * Clear editor content without re-signing in. Use between tests in the same
- * session to quickly reset the editor for the next block injection.
- */
-export async function clearEditorContent(page: Page) {
-  const { EditorSelectors } = await import('./selectors');
-
-  const editor = EditorSelectors.slateEditor(page);
-  await editor.click({ force: true });
-  await page.keyboard.press('Meta+A');
-  await page.keyboard.press('Backspace');
-  await page.waitForTimeout(500);
-}
-
-/**
- * Navigate to the Getting Started page (if not already there) and clear it.
- * Much faster than full setupEditorWithCleanPage since it skips sign-in.
- */
-export async function navigateAndClearEditor(page: Page) {
-  // Click Getting started in sidebar
-  await page.getByTestId('page-name').filter({ hasText: 'Getting started' }).first().click();
-  await page.waitForTimeout(1000);
-
-  await page.keyboard.press('Escape');
-  await clearEditorContent(page);
 }
 
 /**

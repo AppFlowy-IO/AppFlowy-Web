@@ -2,6 +2,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, useReadOnly } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import {
   useClearGroupByFieldDispatch,
   useSetGridGroupVisibilityDispatch,
@@ -14,6 +15,7 @@ import { Tag } from '@/components/_shared/tag';
 import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/database/components/cell/cell.const';
 import type { RenderRow } from '@/components/database/components/grid/grid-row';
 import { useCreateGridGroupRow } from '@/components/database/components/grid/grid-row/GridNewRow';
+import { useGridOptions } from '@/components/database/grid/useGridContext';
 import { RowCreationSpinner, useRowCreationAction } from '@/components/database/hooks/useRowCreationAction';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -23,6 +25,7 @@ import { GridGroupHeading } from './GridGroupHeading';
 
 function GridGroupHeader({ data }: { data: RenderRow }) {
   const { t } = useTranslation();
+  const { rows, showGroupMenu = true } = useGridOptions();
   const readOnly = useReadOnly();
   const toggleCollapsed = useToggleGridGroupCollapsedDispatch(data.groupConfigId);
   const setVisibility = useSetGridGroupVisibilityDispatch(data.groupConfigId, data.groupFieldId);
@@ -77,49 +80,48 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
       groupId={data.groupId}
       label={label}
     >
-      {!readOnly && (
-        <>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                aria-label={t('button.more', 'Group actions')}
-                className='flex h-7 w-7 items-center justify-center rounded-300 opacity-0 hover:bg-fill-content-hover focus-visible:opacity-100 group-focus-within/grid-group-header:opacity-100 group-hover/grid-group-header:opacity-100 data-[state=open]:opacity-100'
-                data-testid='grid-group-actions'
-                type='button'
-              >
-                <MoreIcon className='h-4 w-4' />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align='start' className='min-w-[180px]'>
-              <DropdownMenuItem
-                data-testid='grid-hide-group'
-                onSelect={() => data.groupId && setVisibility(data.groupId, false)}
-              >
-                {t('grid.settings.hideGroup', 'Hide group')}
-              </DropdownMenuItem>
-              <DropdownMenuItem data-testid='grid-remove-grouping' onSelect={clearGrouping} variant='destructive'>
-                {t('board.removeGrouping', 'Remove grouping')}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {/* Desktop GroupAddButton: AFTooltip("Create a new") around the ghost plus button. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                aria-label={t('grid.row.newRow', 'New page')}
-                className='flex h-7 w-7 items-center justify-center rounded-300 opacity-0 hover:bg-fill-content-hover focus-visible:opacity-100 group-focus-within/grid-group-header:opacity-100 group-hover/grid-group-header:opacity-100'
-                data-testid='grid-group-new-row'
-                disabled={pending}
-                aria-busy={pending}
-                onClick={() => void run(createRow)}
-                type='button'
-              >
-                {pending ? <RowCreationSpinner /> : <PlusIcon className='h-4 w-4' />}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
-          </Tooltip>
-        </>
+      {!readOnly && showGroupMenu && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label={t('button.more', 'Group actions')}
+              className='flex h-7 w-7 items-center justify-center rounded-300 opacity-0 hover:bg-fill-content-hover focus-visible:opacity-100 group-focus-within/grid-group-header:opacity-100 group-hover/grid-group-header:opacity-100 data-[state=open]:opacity-100'
+              data-testid='grid-group-actions'
+              type='button'
+            >
+              <MoreIcon className='h-4 w-4' />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align='start' className='min-w-[180px]'>
+            <DropdownMenuItem
+              data-testid='grid-hide-group'
+              onSelect={() => data.groupId && setVisibility(data.groupId, false)}
+            >
+              {t('grid.settings.hideGroup', 'Hide group')}
+            </DropdownMenuItem>
+            <DropdownMenuItem data-testid='grid-remove-grouping' onSelect={clearGrouping} variant='destructive'>
+              {t('board.removeGrouping', 'Remove grouping')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {!readOnly && rows?.showAddButtons !== false && canCreateRowInGroup(data.groupFieldType) && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              aria-label={t('grid.row.newRow', 'New page')}
+              className='flex h-7 w-7 items-center justify-center rounded-300 opacity-0 hover:bg-fill-content-hover focus-visible:opacity-100 group-focus-within/grid-group-header:opacity-100 group-hover/grid-group-header:opacity-100'
+              data-testid='grid-group-new-row'
+              disabled={pending}
+              aria-busy={pending}
+              onClick={() => void run(createRow)}
+              type='button'
+            >
+              {pending ? <RowCreationSpinner /> : <PlusIcon className='h-4 w-4' />}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
+        </Tooltip>
       )}
     </GridGroupHeading>
   );

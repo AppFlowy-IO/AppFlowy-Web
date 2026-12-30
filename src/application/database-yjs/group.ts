@@ -25,6 +25,7 @@ export const DATABASE_GROUPABLE_FIELD_TYPES: readonly FieldType[] = [
   FieldType.SingleSelect,
   FieldType.MultiSelect,
   FieldType.DateTime,
+  FieldType.CreatedTime,
   FieldType.Relation,
   FieldType.Person,
   FieldType.CreatedBy,
@@ -36,6 +37,7 @@ export const DATABASE_DYNAMIC_GROUP_FIELD_TYPES: readonly FieldType[] = [
   FieldType.Number,
   FieldType.URL,
   FieldType.DateTime,
+  FieldType.CreatedTime,
   FieldType.Relation,
   FieldType.Person,
   FieldType.CreatedBy,
@@ -45,6 +47,10 @@ export const DATABASE_DYNAMIC_GROUP_FIELD_TYPES: readonly FieldType[] = [
 export interface DateGroupConfiguration {
   condition: DateGroupCondition;
   hide_empty: boolean;
+}
+
+export function isDateGroupFieldType(fieldType?: FieldType) {
+  return fieldType === FieldType.DateTime || fieldType === FieldType.CreatedTime;
 }
 
 export function isDatabaseGroupableFieldType(fieldType: FieldType): boolean {
@@ -121,7 +127,7 @@ export function groupByField(
     return groupByNumber(rows, rowMetas, field, groupContent);
   }
 
-  if (fieldType === FieldType.DateTime) {
+  if (isDateGroupFieldType(fieldType)) {
     return groupByDate(rows, rowMetas, field, groupContent);
   }
 
@@ -425,13 +431,19 @@ export function groupByDate(
 ) {
   const fieldId = field.get(YjsDatabaseKey.id);
   const configuration = parseDateGroupConfiguration(groupContent);
+  const createdTime = Number(field.get(YjsDatabaseKey.type)) === FieldType.CreatedTime;
   const dynamicGroups = new Map<string, Row[]>();
   const ungroupedRows: Row[] = [];
 
   rows.forEach((row) => {
     if (!hasRowConditionData(rowMetas[row.id])) return;
 
-    const groupId = getDateGroupId(getGroupingCellData(row.id, rowMetas, field), configuration.condition, now);
+    // A Created time property is computed from the row, even when a legacy
+    // cell with the same field id is present.
+    const timestamp = createdTime
+      ? getRowConditionSnapshot(rowMetas[row.id])?.row.get(YjsDatabaseKey.created_at)
+      : getGroupingCellData(row.id, rowMetas, field);
+    const groupId = getDateGroupId(timestamp, configuration.condition, now);
 
     if (!groupId) {
       ungroupedRows.push(row);
@@ -447,7 +459,7 @@ export function groupByDate(
   const result = new Map<string, Row[]>([[fieldId, ungroupedRows]]);
 
   [...dynamicGroups.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => (createdTime ? right.localeCompare(left) : left.localeCompare(right)))
     .forEach(([groupId, groupRows]) => result.set(groupId, groupRows));
 
   return result;
@@ -461,6 +473,12 @@ function parseDateGroupId(groupId: string): Date | null {
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function isValidDateGroupId(id: string, condition: DateGroupCondition): boolean {
+  const date = parseDateGroupId(id);
+
+  return date !== null && getDateGroupId(date.getTime() / 1000, condition) === id;
 }
 
 function formatMonthDay(date: Date, includeYear = true) {
@@ -509,7 +527,7 @@ export function getGroupLabel(
     return getNumberGroupLabel(groupId) ?? groupId;
   }
 
-  if (fieldType === FieldType.DateTime) {
+  if (isDateGroupFieldType(fieldType)) {
     const date = parseDateGroupId(groupId);
 
     if (!date) return groupId;
@@ -570,7 +588,9 @@ export function getGroupCellData(groupId: string, field: YDatabaseField, groupCo
     return JSON.stringify([groupId]);
   }
 
-  if (fieldType === FieldType.CreatedBy || fieldType === FieldType.LastEditedBy) return undefined;
+  if (fieldType === FieldType.CreatedTime || fieldType === FieldType.CreatedBy || fieldType === FieldType.LastEditedBy) {
+    return undefined;
+  }
 
   return groupId;
 }

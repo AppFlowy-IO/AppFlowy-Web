@@ -2,22 +2,18 @@ import { randomUUID } from 'node:crypto';
 
 import type { Page } from '@playwright/test';
 
-export function newMeetingCalendarEvent(summary = 'Cloud planning') {
+// Only replace the external calendar and conference. All meeting, settings,
+// workspace, coordination and collab requests still go to the isolated Cloud.
+export async function mockMeetingCalendar(page: Page) {
   const start = Date.now() + 60_000;
-
-  return {
+  const event = {
     id: randomUUID(),
-    summary,
+    summary: 'Cloud planning',
     hangoutLink: 'https://meet.google.com/abc-defg-hij',
     start: { dateTime: new Date(start).toISOString() },
     end: { dateTime: new Date(start + 30 * 60_000).toISOString() },
     attendees: [{ email: 'attendee@example.test', displayName: 'Meeting attendee' }],
   };
-}
-
-// Only replace the external calendar and conference. All meeting, settings,
-// workspace, coordination and collab requests still go to the isolated Cloud.
-export async function mockMeetingCalendar(page: Page, event = newMeetingCalendarEvent()) {
   const connection = { id: 'meeting-calendar', provider: 'google-calendar', status: 'active' };
   const events = '/calendar/v3/calendars/primary/events';
 
