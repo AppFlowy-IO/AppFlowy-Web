@@ -43,6 +43,17 @@ describe('Tooltip providers (W8)', () => {
     expect(mockProviderDelays).toEqual([0]);
   });
 
+  it('shares a delayed provider with labels requesting the same delay', () => {
+    render(
+      <TooltipGroupProvider delayDuration={500}>
+        {rowTooltips(3)}
+        {rowTooltips(18, 500)}
+      </TooltipGroupProvider>
+    );
+
+    expect(mockProviderDelays).toEqual([500]);
+  });
+
   it('keeps its own provider for a tooltip with its own delay, so no other tooltip shortens it', () => {
     render(
       <TooltipGroupProvider>

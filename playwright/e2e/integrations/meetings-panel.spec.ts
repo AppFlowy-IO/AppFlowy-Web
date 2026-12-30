@@ -568,7 +568,7 @@ test('a large source uses the query worker to sort and search beyond the first p
   page.on('worker', (worker) => {
     if (worker.url().includes('meeting-query.worker')) workers.push(worker.url());
   });
-  const { meetings } = await setup(page, integrationsURL, { fixtureSources: [{ ...sources[0], extraRows }] });
+  const { meetings, aggregate } = await setup(page, integrationsURL, { fixtureSources: [{ ...sources[0], extraRows }] });
   const table = meetings.getByTestId('meeting-aggregate-table');
   const rows = table.locator('[role=row][data-testid^="meeting-row-"]');
 
@@ -577,6 +577,18 @@ test('a large source uses the query worker to sort and search beyond the first p
   await expect(rows.first()).toContainText('Planning notes');
   await expect(table.getByText('Session 0501')).toHaveCount(0);
   expect(workers.length).toBeGreaterThan(0);
+
+  await meetings.getByRole('button', { name: 'Show 402 more' }).click();
+  await expect(rows).toHaveCount(200);
+  const handle = table.getByTestId('meetings-resize-title');
+  const width = Number(await handle.getAttribute('aria-valuenow'));
+  const beforeResize = workers.length;
+
+  await handle.press('ArrowRight');
+  await expect.poll(() => aggregate.getMap('widths').get('title')).toBe(width + 8);
+  await expect(handle).toBeFocused();
+  await expect(rows).toHaveCount(200);
+  expect(workers).toHaveLength(beforeResize);
 
   await meetings.getByTestId('database-actions-sort').click();
   await meetings.getByTestId('database-sort-condition').click();
@@ -639,6 +651,8 @@ test('grouped tables share column widths, align inside the toolbar and keep hori
   await page.mouse.move(handle.x + 2, handle.y + 10);
   await page.mouse.down();
   await page.mouse.move(handle.x + 82, handle.y + 10);
+  await expect(header).toHaveCSS('width', `${before + 80}px`);
+  await expect(title).toHaveCSS('width', `${before + 80}px`);
   await page.mouse.up();
   for (const separator of await handles.all()) {
     await expect(separator).toHaveAttribute('aria-valuenow', String(before + 80));

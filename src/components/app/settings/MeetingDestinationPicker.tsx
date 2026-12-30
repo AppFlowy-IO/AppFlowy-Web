@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  meetingDatabaseView,
   meetingDestinationForView,
-  meetingFilingView,
+  type MeetingDestinationPurpose,
   sameMeetingDestination,
 } from '@/application/integrations/meeting-filing';
 import type { MeetingDestination } from '@/application/integrations/meeting-settings';
@@ -130,13 +131,18 @@ interface DatabaseChoice {
 
 // An unloaded database may have been removed, locked or made read-only since
 // the last catalog refresh. Both its folder and its row tab must still agree.
-async function verifyChoice(workspaceId: string, loadViewMeta: LoadViewMeta, { item, containerId }: DatabaseChoice) {
+async function verifyChoice(
+  workspaceId: string,
+  loadViewMeta: LoadViewMeta,
+  { item, containerId }: DatabaseChoice,
+  purpose: MeetingDestinationPurpose
+) {
   const ids = containerId ? [containerId, item.id] : [item.id];
   const tabs = await Promise.all(
     ids.map(async (id) => {
       const meta = await loadViewMeta(id, undefined, { authoritative: true });
 
-      return meetingFilingView(workspaceId, meta, { ...item, id });
+      return meetingDatabaseView(workspaceId, meta, { ...item, id }, purpose);
     })
   );
 
@@ -147,10 +153,10 @@ export function MeetingDestinationOptions({
   value,
   clearLabel,
   onChange,
-  meetingOnly,
+  purpose = 'file',
   sources,
 }: Pick<PickerProps, 'value' | 'clearLabel' | 'onChange'> & {
-  meetingOnly?: boolean;
+  purpose?: MeetingDestinationPurpose;
   sources?: Record<string, string>;
 }) {
   const { t } = useTranslation();
@@ -173,13 +179,13 @@ export function MeetingDestinationOptions({
         fromCatalog && entry && isDatabaseContainer(view)
           ? { ...view, children: [databaseCatalogViewToView(entry.databaseId, entry.primaryView)] }
           : view;
-      const item = meetingDestinationForView(candidate, value, entry);
+      const item = meetingDestinationForView(candidate, value, entry, purpose);
 
       if (item?.kind === 'database') {
         const container = isDatabaseContainer(view);
         const kind = container ? view.extra?.database_kind ?? entry?.container.database_kind : undefined;
 
-        if (meetingOnly && kind !== 'meeting' && sources?.[item.databaseId] !== item.id) return;
+        if (purpose === 'open' && kind !== 'meeting' && sources?.[item.databaseId] !== item.id) return;
         options.push({
           item,
           containerId: container ? view.view_id : undefined,
@@ -215,7 +221,7 @@ export function MeetingDestinationOptions({
     }
 
     return options;
-  }, [databases, meetingOnly, outline, sources, t, value]);
+  }, [databases, purpose, outline, sources, t, value]);
   const [checking, setChecking] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const pending = useRef<DatabaseChoice>();
@@ -233,7 +239,7 @@ export function MeetingDestinationOptions({
       pending.current = choice;
       setChecking(true);
       setUnavailable(false);
-      const verified = workspaceId && (await verifyChoice(workspaceId, loadViewMeta, choice).catch(() => false));
+      const verified = workspaceId && (await verifyChoice(workspaceId, loadViewMeta, choice, purpose).catch(() => false));
 
       if (pending.current !== choice) return;
       pending.current = undefined;

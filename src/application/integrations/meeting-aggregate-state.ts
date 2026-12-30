@@ -87,8 +87,18 @@ function encode(doc: Y.Doc) {
   return toBase64(bytes);
 }
 
-export function readAggregate(state: string) {
-  return snapshot(open(state));
+export function readAggregate(state: string, previous?: AggregateSnapshot) {
+  const next = snapshot(open(state));
+
+  // Yjs decodes fresh objects even for a width-only edit. Keep unchanged
+  // query inputs and source links stable for their React consumers.
+  if (previous) {
+    if (isEqual(next.settings, previous.settings)) next.settings = previous.settings;
+    if (isEqual(next.filters, previous.filters)) next.filters = previous.filters;
+    if (isEqual(next.sources, previous.sources)) next.sources = previous.sources;
+  }
+
+  return next;
 }
 
 export function editAggregate(state: string | undefined, patch: AggregatePatch) {

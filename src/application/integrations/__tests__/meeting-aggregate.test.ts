@@ -38,7 +38,7 @@ const link = { [database]: view };
 const initial = editAggregate(undefined, { sources: link, settings: { group: 'month' } })!;
 
 beforeAll(() => {
-  if (!globalThis.structuredClone) globalThis.structuredClone = (value) => deserialize(serialize(value));
+  if (!globalThis.structuredClone) globalThis.structuredClone = <T>(value: T) => deserialize(serialize(value)) as T;
 });
 
 beforeEach(() => {
@@ -149,6 +149,33 @@ it('merges a concurrent remote filter and preserves a second edit during an in-f
     widths: { title: 425 },
     filters: { title: 'remote' },
   });
+});
+
+it('keeps new links unsynced until their own upload is acknowledged', async () => {
+  mockGet.mockResolvedValue(initial);
+  const acknowledgements: Array<() => void> = [];
+
+  mockPut.mockImplementation((_path, body: string) => new Promise((resolve) => {
+    acknowledgements.push(() => resolve(JSON.parse(body)));
+  }));
+  const { result } = renderHook(() => useMeetingAggregate('pending-link', true));
+
+  await waitFor(() => expect(result.current.synced).toBe(true));
+  const before = result.current.snapshot;
+
+  result.current.update({ widths: { title: 408 } });
+  await waitFor(() => expect(acknowledgements).toHaveLength(1));
+  expect(result.current.snapshot.settings).toBe(before.settings);
+  expect(result.current.snapshot.filters).toBe(before.filters);
+  expect(result.current.snapshot.sources).toBe(before.sources);
+
+  await linkMeetingDatabase('pending-link', view, database);
+  await waitFor(() => expect(result.current.snapshot.sources[view]).toBe(database));
+  acknowledgements[0]();
+  await waitFor(() => expect(acknowledgements).toHaveLength(2));
+  expect(result.current.synced).toBe(false);
+  acknowledgements[1]();
+  await waitFor(() => expect(result.current.synced).toBe(true));
 });
 
 it('rejects an empty acknowledgement and retries the same pending state', async () => {

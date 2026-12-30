@@ -2,9 +2,13 @@ import { v4 as uuid, v5 as uuidv5 } from 'uuid';
 
 import { getConfiguredProviders, listConnections, queryIntegration } from '@/application/services/domains/integration';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
+import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import { createSharedRequest, type SharedRequest } from '@/application/utils/shared-request';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 import { type CalendarRead, changedOccurrences, readSelectedCalendars, refreshCloudEvent, type UpcomingChange } from './calendar-events';
 import { selectedCalendars } from './calendar-selection';
+import { connectionsRevision } from './connection-events';
 import { shouldCoordinateMeeting } from './meeting-coordination';
 import { meetingApp } from './meeting-link';
 import { accountLabel, type CalendarConnection, type CalendarProvider, isActiveCalendar } from './types';
@@ -127,15 +131,46 @@ function checkCalendarRequest(signal: AbortSignal) {
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
 }
 
+// Reminders, the upcoming list and the series picker use different event
+// windows. Only their in-flight discovery reads can be shared.
+const discoveries = new Map<string, SharedRequest<CalendarConnection[]>>();
+
 async function calendarConnections(workspaceId: string, signal: AbortSignal) {
   checkCalendarRequest(signal);
-  const [connections, enabled] = await Promise.all([
-    listConnections(workspaceId, signal),
-    getConfiguredProviders(signal),
-  ]);
+  const session = captureTokenSession();
+  const server = getCloudBaseURL();
+  const revision = connectionsRevision(workspaceId);
+  const key = JSON.stringify([server, session.userId, session.generation, workspaceId, revision]);
+  const checkScope = () => {
+    if (!isTokenSessionCurrent(session) || server !== getCloudBaseURL() || revision !== connectionsRevision(workspaceId))
+      throw new DOMException('Calendar connections changed', 'AbortError');
+  };
+
+  let request = discoveries.get(key);
+
+  if (!request || request.signal.aborted) {
+    request = createSharedRequest(async (sharedSignal) => {
+      checkScope();
+      const [connections, enabled] = await Promise.all([
+        listConnections(workspaceId, sharedSignal),
+        getConfiguredProviders(sharedSignal),
+      ]);
+
+      return connections.filter(isActiveCalendar).filter(({ provider }) => enabled.includes(provider));
+    });
+    discoveries.set(key, request);
+    const release = () => {
+      if (discoveries.get(key) === request) discoveries.delete(key);
+    };
+
+    void request.promise.then(release, release);
+  }
+
+  const connections = await request.join(signal);
 
   checkCalendarRequest(signal);
-  return connections.filter(isActiveCalendar).filter(({ provider }) => enabled.includes(provider));
+  checkScope();
+  return connections;
 }
 
 async function upcomingEvents(

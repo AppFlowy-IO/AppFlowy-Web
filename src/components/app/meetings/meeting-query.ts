@@ -11,7 +11,6 @@ export const fields = [
   'createdBy',
   'editedTime',
   'editedBy',
-  'visitedTime',
 ] as const;
 
 export type Field = (typeof fields)[number];
@@ -52,9 +51,10 @@ export function filterValues(row: MeetingRecord, field: Field) {
 }
 
 export function sortSetting({ sort }: AggregateSnapshot['settings']) {
+  if (!sort || !isField(sort.field)) return { field: 'createdTime' as const, descending: true };
   return {
-    field: sort && isField(sort.field) ? sort.field : ('createdTime' as const),
-    descending: sort?.descending ?? true,
+    field: sort.field,
+    descending: sort.descending,
   };
 }
 
@@ -73,7 +73,7 @@ export interface MeetingGroup {
 // are independent of the member's aggregate settings.
 export function queryMeetings(
   records: MeetingRecord[],
-  snapshot: AggregateSnapshot,
+  snapshot: Pick<AggregateSnapshot, 'settings' | 'filters'>,
   search: string,
   locale: string,
   now: Date,

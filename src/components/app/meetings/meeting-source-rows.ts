@@ -41,7 +41,6 @@ export interface MeetingRecord {
   filedIn: string;
   canTrash: boolean;
   editedTime?: number;
-  visitedTime?: number;
   createdBy?: string;
   editedBy?: string;
 }

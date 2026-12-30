@@ -29,11 +29,15 @@ const rowLayouts = new Set([
   ViewLayout.Feed,
 ]);
 
-function eligible(view: View) {
+export type MeetingDestinationPurpose = 'file' | 'open';
+
+function eligible(view: View, purpose: MeetingDestinationPurpose) {
+  const minimum = purpose === 'open' ? AccessLevel.ReadOnly : AccessLevel.ReadAndWrite;
+
   return Boolean(
     view.view_id &&
-      !view.is_locked &&
-      (view.access_level === undefined || view.access_level >= AccessLevel.ReadAndWrite) &&
+      (purpose === 'open' || !view.is_locked) &&
+      (view.access_level === undefined || view.access_level >= minimum) &&
       !isDashboardOwnedView(view) &&
       !view.extra?.linked_dashboard_source &&
       !view.extra?.database_row_template &&
@@ -41,26 +45,31 @@ function eligible(view: View) {
   );
 }
 
-function isRowTab(view: View) {
-  return eligible(view) && !isDatabaseContainer(view) && !isSpaceView(view) && rowLayouts.has(view.layout);
+function isRowTab(view: View, purpose: MeetingDestinationPurpose) {
+  return eligible(view, purpose) && !isDatabaseContainer(view) && !isSpaceView(view) && rowLayouts.has(view.layout);
 }
 
-// A database container owns navigation, not rows. Restrict the catalog hint
-// to writable, visible children; a linked view elsewhere may have different access.
-function meetingDatabaseTarget(view: View, preferred?: MeetingDestination, entry?: DatabaseContainerCatalogEntry) {
-  if (!eligible(view) || isSpaceView(view)) return;
+// Check both the folder and its own tab. A linked view elsewhere can have
+// different access, and only filing requires a writable, unlocked destination.
+function meetingDatabaseTarget(
+  view: View,
+  purpose: MeetingDestinationPurpose,
+  preferred?: MeetingDestination,
+  entry?: DatabaseContainerCatalogEntry
+) {
+  if (!eligible(view, purpose) || isSpaceView(view)) return;
   if (entry && (entry.container.view_id !== view.view_id || entry.container.dashboard_owner)) return;
   const knownId = view.extra?.database_id || entry?.databaseId;
 
   if (entry && entry.databaseId !== knownId) return;
   if (!isDatabaseContainer(view)) {
-    return isRowTab(view) && knownId ? { tab: view, databaseId: knownId } : undefined;
+    return isRowTab(view, purpose) && knownId ? { tab: view, databaseId: knownId } : undefined;
   }
 
   const primary = entry?.primaryView;
   const tabs = (view.children ?? []).filter(
     (child) =>
-      isRowTab(child) &&
+      isRowTab(child, purpose) &&
       (child.view_id !== primary?.view_id ||
         (!primary.dashboard_owner && (!primary.parent_view_id || primary.parent_view_id === view.view_id))) &&
       (child.parent_view_id ? child.parent_view_id === view.view_id : !isEmbeddedView(child)) &&
@@ -88,7 +97,8 @@ function meetingDatabaseTarget(view: View, preferred?: MeetingDestination, entry
 export function meetingDestinationForView(
   view: View,
   preferred?: MeetingDestination,
-  entry?: DatabaseContainerCatalogEntry
+  entry?: DatabaseContainerCatalogEntry,
+  purpose: MeetingDestinationPurpose = 'file'
 ): MeetingDestination | undefined {
   const name = view.name.trim();
 
@@ -96,10 +106,10 @@ export function meetingDestinationForView(
   // Offer the container once, but allow filing into the exact saved tab below.
   if (!name || (isEmbeddedView(view) && !isDatabaseContainer(view))) return;
   if (view.layout === ViewLayout.Document && !isDatabaseContainer(view)) {
-    return eligible(view) ? { kind: 'page', id: view.view_id, name } : undefined;
+    return purpose === 'file' && eligible(view, purpose) ? { kind: 'page', id: view.view_id, name } : undefined;
   }
 
-  const target = meetingDatabaseTarget(view, preferred, entry);
+  const target = meetingDatabaseTarget(view, purpose, preferred, entry);
 
   if (target) return { kind: 'database', id: target.tab.view_id, name, databaseId: target.databaseId };
 }
@@ -109,10 +119,21 @@ export async function meetingFilingView(
   view: View | null | undefined,
   destination: Exclude<MeetingDestination, { kind: 'privateSpace' }>
 ): Promise<View | undefined> {
-  if (!view || view.view_id !== destination.id || (view.workspace_id && view.workspace_id !== workspaceId)) return;
-  if (destination.kind === 'page')
+  if (destination.kind === 'page') {
+    if (!view || view.view_id !== destination.id || (view.workspace_id && view.workspace_id !== workspaceId)) return;
     return sameMeetingDestination(destination, meetingDestinationForView(view)) ? view : undefined;
+  }
 
+  return meetingDatabaseView(workspaceId, view, destination, 'file');
+}
+
+export async function meetingDatabaseView(
+  workspaceId: string,
+  view: View | null | undefined,
+  destination: Extract<MeetingDestination, { kind: 'database' }>,
+  purpose: MeetingDestinationPurpose
+): Promise<View | undefined> {
+  if (!view || view.view_id !== destination.id || (view.workspace_id && view.workspace_id !== workspaceId)) return;
   let entry: DatabaseContainerCatalogEntry | undefined;
 
   // Older saved rules name the folder container, and some legacy tabs lack
@@ -127,14 +148,14 @@ export async function meetingFilingView(
     if (database && !isDatabaseContainer(view)) {
       const tab = database.views.find((item) => item.view_id === view.view_id);
 
-      if (tab && !tab.is_container && !tab.dashboard_owner && isRowTab(view)) return view;
+      if (tab && !tab.is_container && !tab.dashboard_owner && isRowTab(view, purpose)) return view;
       return;
     }
 
     entry = getDatabaseContainerEntries(catalog).find((item) => item.container.view_id === view.view_id);
   }
 
-  const target = meetingDatabaseTarget(view, destination, entry);
+  const target = meetingDatabaseTarget(view, purpose, destination, entry);
 
   if (target?.databaseId !== destination.databaseId) return;
   if (target.tab.workspace_id && target.tab.workspace_id !== workspaceId) return;

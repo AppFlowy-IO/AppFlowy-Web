@@ -359,7 +359,8 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
   const { selected } = snapshot.settings;
   const groups = ['none', 'relative', 'month', 'filedIn'] as const;
   const group = groups.find((key) => key === snapshot.settings.group) ?? 'relative';
-  const columns = visibleFields(snapshot.settings.columns);
+  // Leave columns supplied by other clients intact when toggling a web field.
+  const columns = snapshot.settings.columns ?? visibleFields();
 
   return (
     <GridSettingsMenu
@@ -389,7 +390,7 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
         <DropdownMenuPortal>
           <DropdownMenuSubContent className='appflowy-scroller max-h-[450px] max-w-[240px] overflow-y-auto'>
             {fields.map((key) => {
-              const visible = columns.includes(key);
+              const visible = key === 'title' || columns.includes(key);
               const toggle = () =>
                 update({ settings: { columns: visible ? columns.filter((c) => c !== key) : [...columns, key] } });
 

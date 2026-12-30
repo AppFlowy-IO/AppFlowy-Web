@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MeetingDestination } from '@/application/integrations/meeting-settings';
@@ -95,7 +95,7 @@ function Location({
           <MeetingDestinationOptions
             value={current}
             sources={sources}
-            meetingOnly
+            purpose='open'
             onChange={(value) => {
               if (value?.kind !== 'database') return;
               setOpen(false);
@@ -127,7 +127,7 @@ function RowMenuButton({ row, onDelete }: { row: MeetingRecord; onDelete: () => 
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <Tooltip delayDuration={500} disableHoverableContent>
+      <Tooltip disableHoverableContent>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger
             asChild
@@ -203,19 +203,18 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
   const [deleting, setDeleting] = useState<MeetingRecord>();
   const [limit, setLimit] = useState(pageSize);
   const [collapsed, setCollapsed] = useState(new Set<string>());
-  const [drag, setDrag] = useState<{ id: string; width: number }>();
+  const resizeFrame = useRef<number>();
   const [container, { width }] = useElementSize();
   const displays = new Map(sources.map((source) => [source.databaseId, source.display]));
   const columns = visibleFields(snapshot.settings.columns);
   const unit = (width - viewport.paddingStart) / columns.reduce((sum, key) => sum + weight(key), 0);
-  // Saved widths replace only the resized property. Each group uses the same
-  // tracks, even while dragging and before the width is written to the collab.
   const widths = columns.map((key) =>
-    columnWidth(
-      key,
-      drag?.id === key ? drag.width : snapshot.widths[key] ?? (width ? Math.floor(unit * weight(key)) : undefined)
-    )
+    columnWidth(key, snapshot.widths[key] ?? (width ? Math.floor(unit * weight(key)) : undefined))
   );
+  const tracks = [
+    viewport.paddingStart + 'px',
+    ...columns.map((key, i) => `var(--meeting-resize-${key}, ${widths[i]}px)`),
+  ];
   const attendeeWidth = widths[columns.indexOf('attendees')];
   const open = (row: MeetingRecord) => void peek(row).catch(() => notify.error(t('meetings.actionError')));
   const folded = (id: string) => !searching && collapsed.has(id);
@@ -227,6 +226,24 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
 
     return () => window.clearInterval(timer);
   }, []);
+
+  // All groups inherit the same preview. The handle clears it on commit,
+  // cancellation and unmount, without rerendering cells on pointer movement.
+  function previewWidth(key: Field, next: number | null) {
+    const property = `--meeting-resize-${key}`;
+
+    if (resizeFrame.current !== undefined) cancelAnimationFrame(resizeFrame.current);
+    if (next === null) {
+      resizeFrame.current = undefined;
+      container.current?.style.removeProperty(property);
+      return;
+    }
+
+    resizeFrame.current = requestAnimationFrame(() => {
+      resizeFrame.current = undefined;
+      container.current?.style.setProperty(property, columnWidth(key, next) + 'px');
+    });
+  }
 
   function cell(row: MeetingRecord, key: Field) {
     const value = row[key];
@@ -262,7 +279,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
         return <Attendees names={row.attendees} width={attendeeWidth} />;
       default:
         return typeof value === 'number' ? (
-          <Tooltip delayDuration={500}>
+          <Tooltip>
             <TooltipTrigger asChild>
               <time className={`truncate ${rowFocus}`} tabIndex={0} dateTime={new Date(value).toISOString()}>
                 {date.label(value, now, t('time.justNow'))}
@@ -283,13 +300,13 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
         className='appflowy-scroller max-h-[max(180px,72vh)] overflow-auto'
         data-testid='meeting-aggregate-table'
       >
-        <TooltipGroupProvider>
+        <TooltipGroupProvider delayDuration={500}>
           <div
             className='text-sm text-text-secondary'
             style={
               {
-                '--meeting-columns': [viewport.paddingStart, ...widths].map((w) => w + 'px').join(' '),
-                minWidth: count > 0 ? widths.reduce((total, w) => total + w, viewport.paddingStart) : undefined,
+                '--meeting-columns': tracks.join(' '),
+                minWidth: count > 0 ? `calc(${tracks.join(' + ')})` : undefined,
               } as CSSProperties
             }
           >
@@ -344,7 +361,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
                               minWidth={columnWidth(key, 0)}
                               label={label(key)}
                               data-testid={`meetings-resize-${key}`}
-                              onResize={(id, width) => setDrag(width === null ? undefined : { id, width })}
+                              onResize={(_, width) => previewWidth(key, width)}
                               onCommit={(_, width) => update({ widths: { [key]: columnWidth(key, width) } })}
                             />
                           </GridHeaderFrame>

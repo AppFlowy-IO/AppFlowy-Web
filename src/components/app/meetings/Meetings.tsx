@@ -1,14 +1,16 @@
-import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { useMatch, useNavigate, useParams } from 'react-router-dom';
 
+import { captureTokenSession } from '@/application/session/token';
 import { ReactComponent as MeetingIcon } from '@/assets/icons/ai_meeting.svg';
 import { useMeetingsAccess } from '@/components/app/hooks/useMeetingsAccess';
 import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { sidebarActionClass, sidebarActionLabelClass } from '@/components/app/sidebarAction';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 import { MeetingLoading, MeetingRetry } from './MeetingSection';
 import { MEETINGS_ROUTE, meetingsPath } from './route';
@@ -16,10 +18,26 @@ import { UpcomingEventsPreview, useUpcomingEventsPreview } from './upcoming-even
 
 const MeetingsPanel = lazy(() => import('./MeetingsPanel'));
 
+// Keep an open view through a failed capability refresh. A new view or a
+// different login must still wait for an affirmative server response.
+function useMeetingsView() {
+  const access = useMeetingsAccess();
+  const { status } = useServerInfoState();
+  const scope = JSON.stringify([getCloudBaseURL(), captureTokenSession().generation, access.userId, access.workspaceId]);
+  const [confirmed, setConfirmed] = useState(access.available ? scope : undefined);
+  const canView = access.available || (access.eligible && status === 'unavailable' && confirmed === scope);
+
+  useEffect(() => {
+    setConfirmed(canView ? scope : undefined);
+  }, [canView, scope]);
+
+  return { ...access, scope, status, canView };
+}
+
 // Keep the last confirmed schedule across navigation, scoped to the active login and workspace.
 export function MeetingsProvider({ children }: { children: ReactNode }) {
-  const { workspaceId, userId, available } = useMeetingsAccess();
-  const preview = useUpcomingEventsPreview(workspaceId ?? '', userId ?? '', available);
+  const { workspaceId, userId, canView } = useMeetingsView();
+  const preview = useUpcomingEventsPreview(workspaceId ?? '', userId ?? '', canView);
 
   return <UpcomingEventsPreview.Provider value={preview}>{children}</UpcomingEventsPreview.Provider>;
 }
@@ -49,9 +67,8 @@ export function Meetings() {
 
 export function MeetingsPage() {
   const { t } = useTranslation();
-  const { workspaceId, userId, ready, available } = useMeetingsAccess();
+  const { workspaceId, userId, ready, available, canView, status, scope } = useMeetingsView();
   const { workspaceId: routeWorkspaceId } = useParams();
-  const { status } = useServerInfoState();
   const [saving, setSaving] = useState(false);
 
   if (!ready || !workspaceId || workspaceId !== routeWorkspaceId || !userId || status === 'loading') {
@@ -64,7 +81,7 @@ export function MeetingsPage() {
       aria-busy={saving}
       className='mx-auto w-full min-w-0 max-w-[1080px] p-5 text-text-primary'
     >
-      {!available ? (
+      {!canView ? (
         <p role='status' className='text-sm text-text-secondary'>{t('meetings.unavailable')}</p>
       ) : (
         <ErrorBoundary
@@ -78,7 +95,8 @@ export function MeetingsPage() {
         >
           <Suspense fallback={<MeetingLoading />}>
             <MeetingsPanel
-              key={JSON.stringify([workspaceId, userId])}
+              key={scope}
+              canCreate={available}
               workspaceId={workspaceId}
               userId={userId}
               onSavingChange={setSaving}

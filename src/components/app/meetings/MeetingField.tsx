@@ -19,7 +19,6 @@ const types = {
   editedBy: FieldType.LastEditedBy,
   createdTime: FieldType.Time,
   editedTime: FieldType.Time,
-  visitedTime: FieldType.Time,
 };
 
 export function MeetingFieldIcon({

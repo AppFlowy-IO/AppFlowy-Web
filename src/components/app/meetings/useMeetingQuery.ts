@@ -58,9 +58,10 @@ export function useMeetingQuery(
   const yesterday = t('meetings.yesterday');
   const [result, setResult] = useState<{ request: Request; groups: MeetingGroup[] }>();
   const [fallback, setFallback] = useState(false);
+  const { settings, filters } = snapshot;
   const request = useMemo<Request>(
-    () => [rows, snapshot, search, locale, new Date(day), today, yesterday, indexed],
-    [rows, snapshot, search, locale, day, today, yesterday, indexed]
+    () => [rows, { settings, filters }, search, locale, new Date(day), today, yesterday, indexed],
+    [rows, settings, filters, search, locale, day, today, yesterday, indexed]
   );
   const offload = rows.length >= 500 && !fallback && typeof Worker !== 'undefined';
   const immediate = useMemo(() => (offload ? undefined : queryMeetings(...request)), [offload, request]);

@@ -16,6 +16,7 @@ import { DatabaseToolbarSearch } from '@/components/database/components/conditio
 import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
+import { isField } from './meeting-query';
 import { focus, MeetingLoading, MeetingRetry, MeetingSection } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
 import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
@@ -67,7 +68,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   // Eligibility depends on the complete source map. Empty filtered results,
   // a slow database or an offline cache must never provision a private Grid.
   const filtered =
-    !!search.trim() || snapshot.settings.selected !== undefined || Object.keys(snapshot.filters).length > 0;
+    !!search.trim() || snapshot.settings.selected !== undefined || Object.keys(snapshot.filters).some(isField);
   const needsSource = canProvision && !filtered && !failed && !Object.keys(snapshot.sources).length;
   const [setupFailed, setSetupFailed] = useState(false);
   const setupPending = needsSource && !setupFailed && navigator.onLine !== false;

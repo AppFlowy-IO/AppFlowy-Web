@@ -23,7 +23,7 @@ const records = [
 const query = (settings: AggregateSnapshot['settings'], filters: AggregateSnapshot['filters'] = {}, search = '') =>
   queryMeetings(
     records,
-    { settings, filters, sources: { one: '1', two: '2' }, widths: {} },
+    { settings, filters },
     search,
     'en',
     now,
@@ -62,6 +62,13 @@ it('keeps title first and ignores future columns without mutating the saved layo
   expect([columnWidth('title', 20), columnWidth('filedIn', 1500)]).toEqual([120, 1200]);
 });
 
+it('ignores saved visit history conditions until web has per-row visit timestamps', () => {
+  const settings = { columns: ['title', 'visitedTime'], sort: { field: 'visitedTime', descending: false } };
+
+  expect(visibleFields(settings.columns)).toEqual(['title']);
+  expect(query(settings, { visitedTime: '2026-12-30' })).toEqual(query({}));
+});
+
 it('unions local and indexed matches only for visible rows, then honors selection, filters and sort', () => {
   const indexed = new Map([
     ['one', new Set(['c', 'b', 'missing'])],
@@ -72,7 +79,7 @@ it('unions local and indexed matches only for visible rows, then honors selectio
       records,
       {
         settings: { selected, group: 'none', sort: { field: 'title', descending: false } },
-        sources: { one: '1', two: '2' }, widths: {}, filters,
+        filters,
       },
       search, 'en', now, 'Today', 'Yesterday', indexed
     ).flatMap((group) => group.rows.map((row) => row.rowId));

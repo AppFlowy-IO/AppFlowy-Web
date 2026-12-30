@@ -95,9 +95,9 @@ class MeetingAggregate {
         if (!this.current() || !replica || this.displayed === replica.state) return;
         try {
           this.setState({
-            snapshot: readAggregate(replica.state),
+            snapshot: readAggregate(replica.state, this.state.snapshot),
             ready: true,
-            synced: this.confirmed === replica.state,
+            synced: !replica.pending && this.confirmed === replica.state && navigator.onLine !== false,
           });
           this.displayed = replica.state;
         } catch {
@@ -208,32 +208,35 @@ class MeetingAggregate {
       if (request.signal.aborted) return;
       this.assertCurrent();
       if (typeof incoming !== 'string' || (sent && !incoming)) throw new Error('Missing meeting aggregate response');
-      let confirmed = replica?.state;
+      let merged = replica;
 
       if (incoming) {
-        confirmed = await storage.transaction('rw', storage.replicas, async () => {
+        merged = await storage.transaction('rw', storage.replicas, async () => {
           const latest = await storage.replicas.get(this.key);
 
           if (request.signal.aborted) return;
           this.assertCurrent();
           const state = mergeAggregate(latest?.state, incoming);
           const pending = !!latest?.pending && latest.state !== sent;
+          const next = { key: this.key, state, pending };
 
           if (state !== latest?.state || pending !== latest.pending) {
-            await storage.replicas.put({ key: this.key, state, pending });
+            await storage.replicas.put(next);
             this.assertCurrent();
           }
 
-          return state;
+          return next;
         });
       }
 
       if (!request.signal.aborted && this.current()) {
-        this.confirmed = confirmed;
+        // A later local edit may already be in the merged document. Indexed
+        // search must wait for the upload that actually includes that edit.
+        this.confirmed = merged?.pending ? undefined : merged?.state;
         this.setState({
-          ready: this.state.ready || !confirmed,
+          ready: this.state.ready || !merged,
           failed: false,
-          synced: this.displayed === confirmed && navigator.onLine !== false,
+          synced: !merged?.pending && this.displayed === this.confirmed && navigator.onLine !== false,
         });
       }
     } catch (error) {

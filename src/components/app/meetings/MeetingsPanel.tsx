@@ -47,10 +47,11 @@ type Schedule = Awaited<ReturnType<typeof loadUpcomingMeetings>> & { cached?: bo
 type Props = {
   workspaceId: string;
   userId: string;
+  canCreate: boolean;
   onSavingChange: (saving: boolean) => void;
 };
 
-export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: Props) {
+export default function MeetingsPanel({ workspaceId, userId, canCreate, onSavingChange }: Props) {
   const { t, i18n } = useTranslation();
   const formatStart = useMeetingEventTime();
   const profile = useCurrentUserOptional();
@@ -182,7 +183,7 @@ export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: P
   };
 
   const open = async (event?: CalendarEvent) => {
-    if (launch.current) return;
+    if (!canCreate || launch.current) return;
     const request = new AbortController();
     const { signal } = request;
     const account = captureTokenSession();
@@ -343,7 +344,7 @@ export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: P
                   <Button
                     variant='outline'
                     className={cn(focus, 'h-8 px-4 font-medium')}
-                    disabled={calendarBusy}
+                    disabled={calendarBusy || !canCreate}
                     onClick={() => void open(event)}
                   >
                     {t('meetings.prepare')}
@@ -361,7 +362,7 @@ export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: P
       </MeetingSection>
       <MeetingNotes
         workspaceId={workspaceId}
-        busy={busy}
+        busy={busy || !canCreate}
         onCreate={() => void open()}
         onSettings={noSettings || busy ? undefined : () => settings(SettingMenuItem.MEETING_NOTES)}
       />

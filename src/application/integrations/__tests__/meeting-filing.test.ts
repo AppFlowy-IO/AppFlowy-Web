@@ -29,6 +29,7 @@ import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import {
   loadMeetingDestination,
+  meetingDatabaseView,
   meetingDestinationForView,
   meetingFilingView,
   resolveMeetingDestination,
@@ -125,6 +126,20 @@ it('enforces required filing and matches series by connection and ID before pers
   expect(resolveMeetingDestination(event, database, defaults)).toMatchObject({ kind: 'database', databaseId });
   expect(resolveMeetingDestination(event, database, undefined)).toEqual({ kind: 'privateSpace' });
   expect(meetingDestinationForView({ ...target, access_level: AccessLevel.ReadOnly })).toBeUndefined();
+});
+
+it('opens a readable locked database without offering it as a filing destination', async () => {
+  const readOnly = { ...target, access_level: AccessLevel.ReadOnly };
+  const folder = { ...container, is_locked: true, children: [readOnly] };
+
+  expect(meetingDestinationForView(folder, tab, undefined, 'open')).toEqual(tab);
+  expect(meetingDestinationForView(readOnly, tab, undefined, 'open')).toEqual({ ...tab, name: readOnly.name });
+  await expect(meetingDatabaseView(event.workspaceId, folder, saved, 'open')).resolves.toBe(readOnly);
+  await expect(meetingDatabaseView(event.workspaceId, readOnly, tab, 'open')).resolves.toBe(readOnly);
+  await expect(meetingDatabaseView('other', { ...readOnly, workspace_id: event.workspaceId }, tab, 'open'))
+    .resolves.toBeUndefined();
+  expect(meetingDestinationForView(folder, tab)).toBeUndefined();
+  await expect(meetingFilingView(event.workspaceId, readOnly, tab)).resolves.toBeUndefined();
 });
 
 it('selects a visible, writable row tab and keeps previously saved tab IDs', () => {

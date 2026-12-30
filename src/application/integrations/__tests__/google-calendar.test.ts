@@ -1,7 +1,8 @@
 import { getServerInfo } from '@/application/services/js-services/http/auth-api';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
+import { notifyConnectionsChanged } from '../connection-events';
 import { calendarReminderKey, CalendarReminders, loadMeetingSeries, loadUpcomingMeetings, parseCalendarEvent } from '../google-calendar';
-import { listConnections, queryIntegration } from '@/application/services/domains/integration';
+import { getConfiguredProviders, listConnections, queryIntegration } from '@/application/services/domains/integration';
 
 jest.mock('@/application/services/domains/integration', () => ({
   getConfiguredProviders: jest.fn(async () => ['google-calendar']),
@@ -96,7 +97,7 @@ describe('Google Calendar recurring meeting choices', () => {
         start: now + 60 * 60_000,
       },
     ]);
-    expect(api.listConnections).toHaveBeenCalledWith('workspace', signal);
+    expect(api.listConnections).toHaveBeenCalledWith('workspace', expect.any(AbortSignal));
     expect(api.queryIntegration).toHaveBeenCalledTimes(3);
     for (const [index, pageToken] of [undefined, 'next', 'last'].entries()) {
       expect(api.queryIntegration).toHaveBeenNthCalledWith(
@@ -224,6 +225,63 @@ describe('Google Calendar meeting reminders', () => {
 
     expect(recurring).toMatchObject({ id: 'event', connectionId: 'calendar', seriesId: 'weekly' });
     expect(parseCalendarEvent(event(), 'workspace', 'calendar')?.seriesId).toBeUndefined();
+  });
+
+  it('shares only outstanding discovery reads between reminders and the upcoming list', async () => {
+    service.start();
+    const { signal } = new AbortController();
+
+    await loadUpcomingMeetings('workspace', signal);
+    expect(api.listConnections).toHaveBeenCalledTimes(1);
+    expect(getConfiguredProviders).toHaveBeenCalledTimes(1);
+    expect(api.queryIntegration).toHaveBeenCalledTimes(2);
+    expect(api.queryIntegration.mock.calls.map((call) => call[3]?.timeMax)).toEqual(
+      expect.arrayContaining([
+        new Date(now + 30 * 60_000).toISOString(),
+        new Date(now + 7 * 86_400_000).toISOString(),
+      ])
+    );
+    await loadUpcomingMeetings('workspace', signal);
+    expect(api.listConnections).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a list cancel without interrupting reminders waiting on the same connections', async () => {
+    let finish!: () => void;
+
+    api.listConnections.mockImplementationOnce(
+      () => new Promise((resolve) => { finish = () => resolve([connection]); })
+    );
+    const list = new AbortController();
+    const pending = loadUpcomingMeetings('workspace', list.signal);
+
+    service.start();
+    await flush();
+    list.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(api.listConnections).toHaveBeenCalledTimes(1);
+    expect(api.listConnections.mock.calls[0][1]?.aborted).toBe(false);
+    finish();
+    await flush();
+    expect(api.queryIntegration).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards stale discovery after a connection change without reusing it for new reads', async () => {
+    let finish!: () => void;
+
+    api.listConnections.mockImplementationOnce(
+      () => new Promise((resolve) => { finish = () => resolve([connection]); })
+    );
+    const { signal } = new AbortController();
+    const oldList = loadUpcomingMeetings('workspace', signal);
+
+    await flush();
+    notifyConnectionsChanged('workspace');
+    api.listConnections.mockResolvedValueOnce([]);
+    await expect(loadUpcomingMeetings('workspace', signal)).resolves.toMatchObject({ connected: false });
+    finish();
+    await expect(oldList).rejects.toMatchObject({ name: 'AbortError' });
+    expect(api.listConnections).toHaveBeenCalledTimes(2);
+    expect(api.queryIntegration).not.toHaveBeenCalled();
   });
 
   it('reads primary-calendar events and refreshes before reminding 90 seconds before start', async () => {
@@ -428,9 +486,16 @@ describe('Google Calendar meeting reminders', () => {
     await flush();
     await jest.advanceTimersByTimeAsync(210_000);
     expect(show).not.toHaveBeenCalled();
+    // Only a still-pending discovery belongs to the consumer being disposed.
+    api.listConnections.mockImplementationOnce(() => new Promise(() => undefined));
+    const refresh = service.refresh();
+
+    await flush();
     const signal = api.listConnections.mock.calls.at(-1)?.[1];
 
+    expect(signal?.aborted).toBe(false);
     service.dispose();
+    await refresh;
     expect(signal?.aborted).toBe(true);
     expect(jest.getTimerCount()).toBe(0);
   });

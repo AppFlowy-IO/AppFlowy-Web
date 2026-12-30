@@ -5,6 +5,7 @@ import {
   openPrivateMeetingDatabase,
 } from '@/application/integrations/meeting-settings';
 import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
+import * as gridFrames from '@/components/database/components/grid/GridFrames';
 
 import { MeetingNotes } from '../MeetingNotes';
 
@@ -145,6 +146,46 @@ it('keeps search temporary, leaves source observers mounted and persists a spars
   fireEvent.keyDown(screen.getByTestId('database-actions-search-input'), { key: 'Escape' });
   expect(await screen.findByText('Source note')).toBeTruthy();
   expect(mockUpdate).toHaveBeenCalledTimes(1);
+});
+
+it('previews a resize without rendering rows, cancels cleanly and commits only the final width', () => {
+  jest.useFakeTimers();
+  const rows = jest.spyOn(gridFrames, 'GridRowFrame');
+
+  try {
+    render(view());
+    const handle = screen.getByTestId('meetings-resize-title');
+    const table = screen.getByTestId('meeting-aggregate-table');
+    const preview = () => table.style.getPropertyValue('--meeting-resize-title');
+    const pointer = (type: string, clientX: number) =>
+      fireEvent(handle, new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+
+    handle.setPointerCapture = jest.fn();
+    handle.hasPointerCapture = () => false;
+    expect(rows).toHaveBeenCalled();
+    pointer('pointerdown', 10);
+    rows.mockClear();
+    pointer('pointermove', 20);
+    pointer('pointermove', 35);
+    act(() => { jest.advanceTimersByTime(32); });
+    expect(preview()).toBe('345px');
+    expect(rows).not.toHaveBeenCalled();
+    pointer('pointermove', 40);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    act(() => { jest.advanceTimersByTime(32); });
+    expect(preview()).toBe('');
+    expect(mockUpdate).not.toHaveBeenCalled();
+    pointer('pointerdown', 10);
+    pointer('pointermove', 90);
+    pointer('pointerup', 90);
+    act(() => { jest.advanceTimersByTime(32); });
+    expect(preview()).toBe('');
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledWith({ widths: { title: 400 } });
+  } finally {
+    rows.mockRestore();
+    jest.useRealTimers();
+  }
 });
 
 it('shows a transcript-only match in the source Grid once the selected links are synced', async () => {

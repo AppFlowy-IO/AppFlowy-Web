@@ -11,5 +11,7 @@ export function useMeetingsAccess() {
   const member = selectedWorkspace?.role === Role.Owner || selectedWorkspace?.role === Role.Member;
   const ready = !!workspaceId && selectedWorkspace?.id === workspaceId && !!userId;
 
-  return { workspaceId, userId, ready, available: ready && member && WEB_LIVE_MEETINGS_ENABLED && enabled && ai };
+  const eligible = ready && member && WEB_LIVE_MEETINGS_ENABLED && ai;
+
+  return { workspaceId, userId, ready, eligible, available: eligible && enabled };
 }

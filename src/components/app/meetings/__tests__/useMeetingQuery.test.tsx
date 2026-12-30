@@ -54,15 +54,16 @@ it('cancels a stale worker and projects the current result onto original records
     return worker;
   });
   try {
-    const { result, rerender, unmount } = renderHook((search: string) => useMeetingQuery(rows, snapshot, search), {
-      initialProps: '',
-    });
+    const { result, rerender, unmount } = renderHook(
+      ({ search, width }) => useMeetingQuery(rows, { ...snapshot, widths: { title: width } }, search),
+      { initialProps: { search: '', width: 320 } }
+    );
 
     act(() => {
       jest.advanceTimersByTime(55);
     });
     expect(workers[0].postMessage).toHaveBeenCalledTimes(1);
-    rerender('meeting 2');
+    rerender({ search: 'meeting 2', width: 320 });
     expect(workers[0].terminate).toHaveBeenCalled();
     expect(result.current).toBeUndefined();
     act(() => {
@@ -72,7 +73,15 @@ it('cancels a stale worker and projects the current result onto original records
       workers[1].onmessage?.(new MessageEvent('message', { data: [{ indices: [2], id: 'all', label: '', rank: 0 }] }));
     });
     expect(result.current?.[0].rows[0]).toBe(rows[2]);
-    rerender('another search');
+    const groups = result.current;
+
+    rerender({ search: 'meeting 2', width: 400 });
+    expect(result.current).toBe(groups);
+    act(() => {
+      jest.advanceTimersByTime(55);
+    });
+    expect(workers).toHaveLength(2);
+    rerender({ search: 'another search', width: 400 });
     expect(result.current).toBeUndefined();
     unmount();
     act(() => {
