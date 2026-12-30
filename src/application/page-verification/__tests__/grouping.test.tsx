@@ -4,7 +4,11 @@ import * as Y from 'yjs';
 
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
-import { useClearGroupByFieldDispatch, useGroupByFieldDispatch } from '@/application/database-yjs/dispatch';
+import {
+  useClearGroupByFieldDispatch,
+  useGroupByFieldDispatch,
+  useUpdateDatabaseLayout,
+} from '@/application/database-yjs/dispatch';
 import { createFields } from '@/application/database-yjs/fields/formula/__tests__/fixture';
 import { useGroupsSelector } from '@/application/database-yjs/selector';
 import {
@@ -13,8 +17,12 @@ import {
   setVerificationViewSettings,
 } from '@/application/services/js-services/http/page-verification-api';
 import {
+  DatabaseViewLayout,
   YDatabase,
+  YDatabaseField,
   YDatabaseFields,
+  YDatabaseGroup,
+  YDatabaseGroups,
   YDatabaseView,
   YDatabaseViews,
   YDoc,
@@ -25,7 +33,7 @@ import { notify } from '@/components/_shared/notify';
 import { VerificationDatabaseValues } from '@/components/page-verification/VerificationDatabaseValues';
 
 import { useVerificationGroupActions, useVerificationGrouping } from '../grouping';
-import { verificationStore } from '../store';
+import { addNewPage, verificationStore } from '../store';
 import { PageVerification } from '../types';
 
 jest.mock('i18next', () => ({ ...jest.requireActual('i18next'), t: (key: string) => key }));
@@ -53,6 +61,7 @@ function newDatabase() {
   const views = new Y.Map() as YDatabaseViews;
 
   view.set(K.row_orders, Y.Array.from(viewRows));
+  view.set(K.field_orders, Y.Array.from([{ id: 'field' }]) as never);
   views.set('view', view);
   database.set(K.id, databaseId);
   database.set(
@@ -131,6 +140,7 @@ function open(
         ...useVerificationGroupActions(),
         clear: useClearGroupByFieldDispatch(),
         groupBy: useGroupByFieldDispatch(),
+        updateLayout: useUpdateDatabaseLayout('view'),
         grouping: useVerificationGrouping(rows),
         groupIds: useGroupsSelector(),
       }),
@@ -235,14 +245,72 @@ describe('groups by Verification', () => {
     unmount();
   });
 
-  it('keeps the groups of a view without rows', async () => {
-    const { result, rerender, unmount } = open(new Promise<never>(() => undefined));
+  it('keeps the groups of a view without rows, also while its first one loads', async () => {
+    const { result, rerender, store, unmount } = open(new Promise<never>(() => undefined));
 
     rerender({ rows: [] });
     await waitFor(() => expect(result.current.grouping?.ready).toBe(true));
     expect(result.current.grouping?.unavailable).toBeFalsy();
     expect(result.current.grouping?.rowOrders).toEqual([]);
+
+    // Somebody else has added it.
+    rerender({ rows: [viewRows[0]] });
+    expect(result.current.grouping).toMatchObject({ ready: true, unavailable: false });
+    await act(async () => store().invalidate());
+    expect(result.current.grouping?.ready).toBe(true);
     unmount();
+  });
+
+  describe('a page that this client has created', () => {
+    it('stands in "Unverified" until Cloud has answered for it', async () => {
+      const mine = { id: 'mine', height: 36 };
+      const answers: Record<string, 'verified' | 'unverified'> = { a: 'verified', b: 'unverified' };
+      const databaseDoc = newDatabase();
+      const { result, rerender, store, unmount } = open(answers, viewRows, databaseDoc);
+
+      await waitFor(() => expect(result.current.grouping?.ready).toBe(true));
+      addNewPage(mine.id);
+      await act(async () => {
+        const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+
+        database.get(K.views).get('view').get(K.row_orders).push([mine]);
+        rerender({ rows: [...viewRows, mine] });
+      });
+      // The answer left it out, as it does for a row that Cloud does not know yet.
+      expect(shown(result.current.grouping)).toEqual([
+        ['verified', ['a']],
+        ['unverified', ['b', 'mine']],
+      ]);
+
+      answers.mine = 'verified';
+      await act(async () => store().invalidate());
+      await waitFor(() =>
+        expect(shown(result.current.grouping)).toEqual([
+          ['verified', ['a', 'mine']],
+          ['unverified', ['b']],
+        ])
+      );
+
+      // From then on, a missing answer means for it what it means for the others.
+      batch.mockReturnValue(new Promise(() => undefined));
+      act(() => store().invalidate(true));
+      await waitFor(() => expect(result.current.grouping?.ready).toBe(false));
+      expect(result.current.grouping?.groups.flatMap(({ rows }) => rows)).toEqual([]);
+      unmount();
+    });
+
+    it('leaves the groups of an empty view where they are', async () => {
+      const mine = { id: 'first', height: 36 };
+      const { result, rerender, unmount } = open(new Error('Request failed with status code 503'));
+
+      rerender({ rows: [] });
+      await waitFor(() => expect(result.current.grouping?.ready).toBe(true));
+      addNewPage(mine.id);
+      rerender({ rows: [mine] });
+      expect(result.current.grouping).toMatchObject({ ready: true, unavailable: false });
+      expect(shown(result.current.grouping)).toEqual([['unverified', ['first']]]);
+      unmount();
+    });
   });
 
   describe('when a view opens again', () => {
@@ -319,6 +387,101 @@ describe('groups by Verification', () => {
 
       expect(view.result.current.grouping).toBeUndefined();
       view.unmount();
+    });
+  });
+
+  describe('when the property that groups the view became Verification', () => {
+    /** The groups that Yjs keeps still name the column. */
+    function convertedDatabase(databaseDoc = newDatabase()) {
+      const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+      const groups = new Y.Array() as YDatabaseGroups;
+      const group = new Y.Map() as YDatabaseGroup;
+
+      group.set(K.id, 'group');
+      group.set(K.field_id, 'field');
+      groups.push([group]);
+      database.get(K.views).get('view')?.set(K.groups, groups);
+      return databaseDoc;
+    }
+
+    const answers = { a: 'verified', b: 'unverified' } as const;
+
+    it('shows all groups by status, and nothing else before', async () => {
+      const { result } = open(answers, viewRows, convertedDatabase(), Promise.resolve({}));
+
+      expect(result.current.grouping).toMatchObject({ isGrouped: true, ready: false });
+      await waitFor(() => expect(result.current.grouping?.ready).toBe(true));
+      expect(result.current.grouping?.visibleGroups.map(({ id, rows }) => [id, rows.length])).toEqual([
+        ['verified', 1],
+        ['expired', 0],
+        ['unverified', 1],
+      ]);
+      expect(result.current.groupIds).toEqual(['field']);
+    });
+
+    it('keeps its groups as a board', async () => {
+      const databaseDoc = convertedDatabase();
+      const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+      const { result } = open(answers, viewRows, databaseDoc, Promise.resolve({}));
+
+      await waitFor(() => expect(result.current.grouping?.ready).toBe(true));
+      await act(async () => result.current.updateLayout(DatabaseViewLayout.Board));
+      expect(database.get(K.views).get('view').get(K.layout)).toBe(DatabaseViewLayout.Board);
+      expect(shownIds({ result } as ReturnType<typeof open>)).toEqual(['verified', 'expired', 'unverified']);
+      // A board without a property for its groups would get "Status".
+      expect([...database.get(K.fields).keys()]).toEqual(['field']);
+    });
+
+    it('gives a board other groups if the property has no connection to Cloud', async () => {
+      const databaseDoc = convertedDatabase();
+      const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+      const field = database.get(K.fields).get('field');
+      const groupedBy = () => database.get(K.views).get('view').get(K.groups).toArray().map((group) => group.get(K.field_id));
+
+      // As in a copy of the database, which names no property.
+      field.get(K.type_option).get(String(FieldType.Verification)).set(K.property_id, '');
+      const { result } = open(answers, viewRows, databaseDoc, Promise.resolve({}));
+
+      await waitFor(() => expect(getVerificationProperty).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(result.current.grouping).toBeUndefined();
+      await act(async () => result.current.updateLayout(DatabaseViewLayout.Board));
+      expect(groupedBy()).toEqual([]);
+    });
+
+    it('is an ordinary grouping again when that property has another type again', async () => {
+      const databaseDoc = convertedDatabase();
+      const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+      const fields = database.get(K.fields);
+      const other = createFields([
+        { id: 'other', name: 'Verification', type: FieldType.Verification, typeOption: { property_id: 'property' } },
+      ]).get('other');
+
+      // Somebody else had added the property, too. The options of the first column stay in it.
+      fields.set('other', other.clone() as YDatabaseField);
+      fields.get('field').set(K.type, FieldType.SingleSelect);
+      const { result } = open(answers, viewRows, databaseDoc, Promise.resolve({}));
+
+      expect(result.current.grouping).toBeUndefined();
+      await waitFor(() => expect(getVerificationProperty).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(result.current.grouping).toBeUndefined();
+      expect(result.current.groupIds).toEqual(['group']);
+    });
+
+    it('can be changed and removed like any other grouping', async () => {
+      const { result } = open(answers, viewRows, convertedDatabase(), Promise.resolve({}));
+
+      await waitFor(() => expect(result.current.grouping?.ready).toBe(true));
+      await act(async () => result.current.update({ hide_empty: true }));
+      expect(setVerificationViewSettings).toHaveBeenLastCalledWith(
+        expect.anything(), expect.anything(), 'property', 'view', { grouping: { hide_empty: true } }
+      );
+
+      (setVerificationViewSettings as jest.Mock).mockClear();
+      await act(async () => result.current.clear());
+      await waitFor(() => expect(result.current.grouping).toBeUndefined());
+      expect(result.current.groupIds).toEqual([]);
     });
   });
 

@@ -58,7 +58,7 @@ export function useVerificationGrouping(rows?: Row[]): DatabaseGrouping | undefi
   const { settings, field, fieldId, nativeField, nativeFieldId, awaitingGroups, store } = useDatabaseVerification();
   const config = field ? settings.grouping : undefined;
   const revision = useDatabaseFieldsVersion(Boolean(config));
-  const shownField = useRef<typeof field>(undefined);
+  const onScreen = useRef<{ field: typeof field; withoutRows: boolean }>();
 
   return useMemo(() => {
     void revision;
@@ -86,11 +86,13 @@ export function useVerificationGrouping(rows?: Row[]): DatabaseGrouping | undefi
       else pending ||= isExternalFieldPending(field, row.id);
     });
     // The server leaves out rows that it does not know or may not show. They must not hide the others,
-    // and groups that are on screen stay there while a single row, such as a new one, is loading.
-    const ready = rows !== undefined && (!pending || (known > 0 && shownField.current === field));
+    // and groups that are on screen stay there while a single row, such as a new one, is loading. It may
+    // be the first row that they get.
+    const isOnScreen = onScreen.current?.field === field && (known > 0 || onScreen.current.withoutRows);
+    const ready = rows !== undefined && (!pending || isOnScreen);
     const unavailable = ready && !known && failed;
 
-    if (ready) shownField.current = field;
+    if (ready) onScreen.current = { field, withoutRows: !known };
     const groups = order.map((id) => {
       const groupRows = buckets.get(id) ?? [];
       const hidden = config.hidden?.includes(id) ?? false;

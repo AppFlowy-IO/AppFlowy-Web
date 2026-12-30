@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { notify } from '@/components/_shared/notify';
+import { stopRepeatedPress, useOpeningPress } from '@/components/page-verification/useDoublePressGuard';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -40,6 +41,7 @@ export function PropertyActionConfirm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(true);
+  const isOpeningPress = useOpeningPress();
 
   useEffect(() => {
     mounted.current = true;
@@ -78,6 +80,14 @@ export function PropertyActionConfirm({
         showCloseButton={!pending}
         aria-busy={pending}
         onCloseAutoFocus={(event) => event.preventDefault()}
+        // Nobody has read the question yet.
+        onClickCapture={(event) => {
+          if (event.detail && isOpeningPress(event)) event.stopPropagation();
+        }}
+        onPointerDownOutside={(event) => {
+          if (isOpeningPress(event.detail.originalEvent)) event.preventDefault();
+        }}
+        onKeyDownCapture={stopRepeatedPress}
       >
         <DialogHeader>
           <DialogTitle className='pr-8'>{title}</DialogTitle>

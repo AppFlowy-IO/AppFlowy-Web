@@ -25,6 +25,17 @@ export const POLL_MS = 30_000;
 export const RETRY_MS = 5_000;
 const EMPTY: Snapshot = Object.freeze({ loading: true });
 
+/** Pages that this client has created and Cloud has not answered for yet. Nobody can have verified them. */
+const newPages = new Set<string>();
+
+export function addNewPage(id: string) {
+  newPages.add(id);
+}
+
+export function isNewPage(id: string) {
+  return newPages.has(id);
+}
+
 /** Only such an answer takes a status away. A request that failed says nothing about it. */
 export function isAccessError(error: unknown) {
   const code = (error as { code?: number } | undefined)?.code;
@@ -137,6 +148,7 @@ export class VerificationStore {
       if (fromBatch && id !== alias && !entry.listeners.size) continue;
       if (id === alias || id === data.target_id || entry.snapshot.data?.target_id === data.target_id) {
         if (!fromBatch) entry.claimVersion = Symbol();
+        newPages.delete(id);
         entry.fetchedAt = Date.now();
         this.publish(entry, { data: { ...data, status: verificationStatus(data.verification) }, loading: false });
       }

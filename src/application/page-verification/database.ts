@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import { useDatabaseOptional, useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
@@ -6,7 +6,7 @@ import { templatePreview } from '@/application/database-yjs/template/draft-datab
 import { ClientValidationError } from '@/application/errors/client-validation-error';
 import { usePublishContext } from '@/application/publish';
 import * as api from '@/application/services/js-services/http/page-verification-api';
-import { YjsDatabaseKey } from '@/application/types';
+import { YDatabase, YjsDatabaseKey } from '@/application/types';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 
 import { useMayKnowVerification } from './capability';
@@ -18,18 +18,30 @@ import {
   ensureVerificationFieldAvailable,
   findVerificationField,
   getVerificationPropertyId,
+  isVerificationField,
   readVerificationColumn,
   VerificationColumn,
 } from './native';
 import { isAccessError, POLL_MS, RETRY_MS, verificationStore } from './store';
-import { VerificationPropertyState, VerificationViewSettings } from './types';
+import { VerificationGroupSettings, VerificationPropertyState, VerificationViewSettings } from './types';
 
-export { isVerificationField } from './native';
+export { isVerificationField };
 
 const emptySettings: VerificationViewSettings = Object.freeze({});
+const allGroups: VerificationGroupSettings = Object.freeze({});
 const GROUPED_VIEWS_PREFIX = 'verification-grouped-views:';
 /** A failed request is only reported after several tries, which is too long to hold back the rows. */
 const MAX_WAIT_MS = 2_000;
+
+/** Not empty when the view was grouped by a property that became Verification since then. */
+function readGroupedPropertyId(database: YDatabase | undefined, viewId: string) {
+  const group = database?.get(YjsDatabaseKey.views)?.get(viewId)?.get(YjsDatabaseKey.groups)?.toArray()[0];
+  const fieldId = group?.get(YjsDatabaseKey.field_id);
+  const field = fieldId ? database?.get(YjsDatabaseKey.fields)?.get(fieldId) : undefined;
+
+  // A column that has another type again still knows the property.
+  return isVerificationField(field) ? getVerificationPropertyId(field) : '';
+}
 
 /** The views that this browser last saw grouped by status. Nothing else about the property is kept. */
 function readGroupedViews(key: string): string[] {
@@ -102,10 +114,10 @@ class PropertyStore {
    * A view that was grouped by status waits for its settings, because it would first show its other
    * grouping for a moment. All other views show their rows without waiting.
    */
-  awaitsGroups = (viewId: string) => {
+  awaitsGroups = (viewId: string, hasGroupedColumn: boolean) => {
     if (!this.isLoading() || this.gaveUp) return false;
     this.groupedViews ??= readGroupedViews(this.key);
-    return this.groupedViews.includes(viewId);
+    return hasGroupedColumn || this.groupedViews.includes(viewId);
   };
   private stopWaiting = () => {
     if (this.value || this.gaveUp) return;
@@ -269,7 +281,11 @@ export function useDatabaseVerification() {
   const state = useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.snapshot ?? noSnapshot, noSnapshot);
   const loading = useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.isLoading ?? notLoading, notLoading);
   const viewId = context?.activeViewId ?? '';
-  const awaitsGroups = useCallback(() => store?.awaitsGroups(viewId) ?? false, [store, viewId]);
+  const groupedPropertyId = readGroupedPropertyId(database, viewId);
+  const awaitsGroups = useCallback(
+    () => store?.awaitsGroups(viewId, Boolean(groupedPropertyId)) ?? false,
+    [store, viewId, groupedPropertyId]
+  );
   const awaitingGroups = useSyncExternalStore(store?.subscribe ?? noopSubscribe, awaitsGroups, notLoading);
   const canEdit = !!store && !!state?.can_edit && !context?.readOnly;
   const owner = useRef({ store, database, canEdit, epoch: 0, active: true });
@@ -309,7 +325,12 @@ export function useDatabaseVerification() {
   const property = propertyId && state?.property?.id === propertyId ? state.property : undefined;
   const field = property ? nativeField : undefined;
   const fieldId = field?.get(YjsDatabaseKey.id);
-  const settings = property ? state?.views?.[viewId] ?? emptySettings : emptySettings;
+  const savedSettings = property ? state?.views?.[viewId] ?? emptySettings : emptySettings;
+  const becameGrouped = !!property && !savedSettings.grouping && groupedPropertyId === property.id;
+  const settings = useMemo(
+    () => (becameGrouped ? { ...savedSettings, grouping: allGroups } : savedSettings),
+    [becameGrouped, savedSettings]
+  );
   const create = useCallback(async () => {
     assertEditable();
     if (!database || !store || isColumnCopy) throw new Error('Verification is not editable');

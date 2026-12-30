@@ -106,6 +106,14 @@ export async function chooseMarkInBar(page: Page, name: string) {
   await link.getByRole('img', { name: /^Verified by / }).click(WAIT);
 }
 
+/** The status of the open page itself. Without its word, it still says it to a screen reader. */
+export async function expectMarkInBar(page: Page, status: string, { withWord }: { withWord: boolean }) {
+  const mark = button(BreadcrumbSelectors.navigation(page), status);
+
+  await expect(mark.locator('svg')).toBeInViewport({ ratio: 1, ...WAIT });
+  await expect(mark.getByText(status)).toBeVisible({ visible: withWord });
+}
+
 export async function expectOpenPage(page: Page, name: string) {
   await expect(page).toHaveURL(new RegExp(pageIdOf(page, name)), WAIT);
   await expectTitle(page, name);
@@ -364,8 +372,7 @@ export async function doubleClickInDetails(page: Page, name: string) {
 
 export async function askToRemove(page: Page, status?: Locator) {
   await withDetails(page, (details) => actions(details, 'Remove verification').click(SOON), status);
-  await expect(dialog(page)).toBeVisible(WAIT);
-  await afterDoubleClick(page);
+  await expectQuestionReady(page);
 }
 
 export async function removeVerification(page: Page, status?: Locator) {
@@ -474,6 +481,15 @@ function rowIdOf(root: Page, row: string): string {
 
   if (!rowId) throw new Error(`The scenario has no row "${row}"`);
   return rowId;
+}
+
+function propertyIdOf(page: Page, name: string): string {
+  const fieldId = Object.values(dashboardWorld(page).databases)
+    .map(({ fieldIds }) => fieldIds[name])
+    .find(Boolean);
+
+  if (!fieldId) throw new Error(`The scenario has no property "${name}"`);
+  return fieldId;
 }
 
 /** "Until today + 90" with the date that a cell shows for it. */
@@ -599,22 +615,65 @@ export async function removeOnRowPage(page: Page) {
 
 const dialog = (page: Page) => page.getByRole('dialog').filter({ has: page.locator('[data-slot="dialog-title"]') });
 
+/** For a moment, a click at the same place is still the second one of a double click. */
+async function expectQuestionReady(page: Page) {
+  await expect(dialog(page)).toBeVisible(WAIT);
+  await afterDoubleClick(page);
+}
+
+const openMenuOf = (page: Page, fieldId: string) => GridFieldSelectors.fieldHeader(page, fieldId).last().click();
+
 async function openColumnMenu(page: Page, position: 'first' | 'second') {
-  await GridFieldSelectors.fieldHeader(page, await column(page, position))
-    .last()
-    .click();
+  await openMenuOf(page, await column(page, position));
 }
 
 export async function askToDelete(page: Page, position: 'first' | 'second' = 'first') {
   await openColumnMenu(page, position);
   await page.getByTestId('grid-field-delete').click();
-  await expect(dialog(page)).toBeVisible(WAIT);
+  await expectQuestionReady(page);
+}
+
+async function centerOf(target: Locator) {
+  const box = await target.boundingBox();
+
+  if (!box) throw new Error('It is not on the screen');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/**
+ * The question opens in the middle of the window. In a window of the right size, "Delete" in the
+ * question comes to the place of "Delete" in the menu, where the second click still goes.
+ */
+export async function doubleClickDelete(page: Page) {
+  const item = page.getByTestId('grid-field-delete');
+
+  await openColumnMenu(page, 'first');
+  const place = await centerOf(item);
+
+  await item.click();
+  await expectQuestionReady(page);
+  const first = await centerOf(button(dialog(page), 'Delete'));
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+
+  await answer(page, 'Cancel');
+  await expectDialogClosed(page);
+  await page.setViewportSize({
+    width: Math.round(width + 2 * (place.x - first.x)),
+    height: Math.round(height + 2 * (place.y - first.y)),
+  });
+  await openColumnMenu(page, 'first');
+  await item.dblclick();
+  await expect(dialog(page)).toBeVisible();
+  const second = await centerOf(button(dialog(page), 'Delete'));
+
+  // Otherwise the scenario would prove nothing.
+  expect(Math.hypot(second.x - place.x, second.y - place.y)).toBeLessThan(10);
 }
 
 export async function askToClear(page: Page) {
   await openColumnMenu(page, 'first');
   await page.getByTestId('grid-field-clear').click();
-  await expect(dialog(page)).toBeVisible(WAIT);
+  await expectQuestionReady(page);
 }
 
 const TYPES: Record<string, FieldType> = { Number: FieldType.Number, Select: FieldType.SingleSelect };
@@ -628,7 +687,17 @@ export async function askToChangeType(page: Page, position: 'first' | 'second', 
   await page.getByTestId('grid-field-edit-property').click();
   await page.getByTestId('property-type-trigger').first().click();
   await page.getByTestId(`property-type-option-${TYPES[type]}`).click();
-  await expect(dialog(page)).toBeVisible(WAIT);
+  await expectQuestionReady(page);
+}
+
+/** Nobody is asked, because no verification can get lost. */
+export async function changeTypeToVerification(page: Page, name: string) {
+  await openMenuOf(page, propertyIdOf(page, name));
+  await page.getByTestId('grid-field-edit-property').click();
+  await page.getByTestId('property-type-trigger').first().click();
+  await page.getByTestId(`property-type-option-${FieldType.Verification}`).click();
+  await expectColumns(page, 1);
+  await expectDialogClosed(page);
 }
 
 export async function expectChangedColumn(page: Page, type: string) {
@@ -750,8 +819,14 @@ export async function undo(page: Page) {
 }
 
 export async function groupByVerification(page: Page, position: 'first' | 'second') {
-  const fieldId = await column(page, position);
+  await groupByColumn(page, await column(page, position));
+}
 
+export async function groupByProperty(page: Page, name: string) {
+  await groupByColumn(page, propertyIdOf(page, name));
+}
+
+async function groupByColumn(page: Page, fieldId: string) {
   await page.getByTestId('database-actions-settings').click();
   // A table without groups offers the properties at once.
   await page.getByTestId('grid-group-settings-trigger').click();
