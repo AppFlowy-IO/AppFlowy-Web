@@ -28,6 +28,9 @@ the document: everything the change needs is loaded first, and a failure before
 that step changes nothing. After it, only another type or binding of the field can
 stop the change. A menu that is gone since the question does not stop it either.
 
+A server that does not say `enable_page_verification` is an older one: once its answer
+is known, it is not asked about verification, and nothing of it is shown.
+
 Only the official AppFlowy Cloud ties verification to a paid plan. There, `eligible`
 in Cloud's answers says whether the plan includes it. A self-hosted server has no
 limit, and as long as the hosting is not known, no plan is advertised and the server

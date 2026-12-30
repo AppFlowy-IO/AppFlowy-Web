@@ -8,6 +8,7 @@ import * as api from '@/application/services/js-services/http/page-verification-
 import { YjsDatabaseKey } from '@/application/types';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 
+import { useMayKnowVerification } from './capability';
 import {
   assertFieldMutation,
   bindVerificationFields,
@@ -129,6 +130,7 @@ export function useDatabaseVerification() {
   const context = useDatabaseContextOptional();
   const database = useDatabaseOptional();
   const userId = useAuthenticatedUserIdOptional();
+  const mayKnow = useMayKnowVerification();
   const databaseId = database?.get(YjsDatabaseKey.id);
   const workspaceId = context?.workspaceId;
   const draft = context && templatePreview(context.databaseDoc);
@@ -137,7 +139,7 @@ export function useDatabaseVerification() {
   // A linked grid in a template shows the real rows and records, but changes only its own copy of the columns.
   const isColumnCopy = !!draft?.linked;
   const enabled =
-    !published && context && !context.dataSource && !isOwnedDraft && workspaceId && databaseId && userId;
+    mayKnow && !published && context && !context.dataSource && !isOwnedDraft && workspaceId && databaseId && userId;
   let store: PropertyStore | undefined;
 
   if (enabled) {

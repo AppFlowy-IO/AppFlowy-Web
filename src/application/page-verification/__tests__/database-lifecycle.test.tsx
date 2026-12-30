@@ -18,6 +18,8 @@ import {
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
+import { updateServerInfo } from '@/utils/server-info';
 
 import { useDatabaseVerification } from '../database';
 import {
@@ -73,6 +75,24 @@ describe('authenticated native Verification lifecycle', () => {
     expect(result.current.store).toBeUndefined();
     expect(result.current.field).toBeUndefined();
     expect(api.getVerificationProperty).not.toHaveBeenCalled();
+  });
+
+  it('does not ask an older server, but asks it after its update', async () => {
+    const f = fixture();
+    const say = (enable_page_verification?: boolean) =>
+      updateServerInfo(getCloudBaseURL(), {
+        status: 'available',
+        info: { enable_page_history: true, enable_page_verification },
+      });
+
+    say();
+    const { result } = renderHook(useDatabaseVerification, { wrapper: f.wrapper });
+
+    expect(result.current.store).toBeUndefined();
+    expect(api.getVerificationProperty).not.toHaveBeenCalled();
+    act(() => say(true));
+    await waitFor(() => expect(result.current.state?.can_edit).toBe(true));
+    expect(api.getVerificationProperty).toHaveBeenCalledTimes(1);
   });
 
   it('does not commit a created Cloud binding after editing permission is lost', async () => {

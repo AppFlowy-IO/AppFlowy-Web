@@ -80,7 +80,10 @@ jest.mock('@/components/ui/dropdown-menu', () => {
 });
 
 function hostServer(self_hosted: boolean) {
-  updateServerInfo(getCloudBaseURL(), { status: 'available', info: { enable_page_history: true, self_hosted } });
+  updateServerInfo(getCloudBaseURL(), {
+    status: 'available',
+    info: { enable_page_history: true, enable_page_verification: true, self_hosted },
+  });
 }
 
 function Conversion({ onClose, target = FieldType.Verification }: { onClose: () => void; target?: FieldType }) {

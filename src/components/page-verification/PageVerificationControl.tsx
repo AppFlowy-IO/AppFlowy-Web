@@ -6,6 +6,7 @@ import { addDays, endOfDay } from 'date-fns';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useMayKnowVerification } from '@/application/page-verification/capability';
 import { useDatabaseVerification } from '@/application/page-verification/database';
 import { verificationStore, useVerification } from '@/application/page-verification/store';
 import { VerificationExpiration, verificationTooltip } from '@/application/page-verification/types';
@@ -78,7 +79,8 @@ export function PageVerificationControl({
   const workspaceId = workspaceProp ?? currentWorkspaceId;
   const userId = useAuthenticatedUserIdOptional();
   const published = usePublishContext();
-  const store = !published && workspaceId && userId ? verificationStore(workspaceId, userId) : undefined;
+  const mayKnow = useMayKnowVerification();
+  const store = mayKnow && !published && workspaceId && userId ? verificationStore(workspaceId, userId) : undefined;
   const { data } = useVerification(store, targetId);
   const databaseVerification = useDatabaseVerification();
   const [open, setOpen] = useState(false);

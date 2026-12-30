@@ -37,7 +37,7 @@ jest.mock('@/application/page-verification/database', () => ({
 }));
 jest.mock('@/application/page-verification/store', () => ({
   verificationStore: () => mockStore,
-  useVerification: () => ({ data: mockData }),
+  useVerification: (store: unknown) => ({ data: store && mockData }),
 }));
 jest.mock('@/application/publish', () => ({ usePublishContext: () => undefined }));
 jest.mock('@/application/services/js-services/http/page-verification-api', () => ({
@@ -399,7 +399,7 @@ it('rejects a delayed verify after the claim changes and returns to the same emp
 describe('without a plan that includes verification', () => {
   const hosting = (self_hosted: boolean): ServerInfoState => ({
     status: 'available',
-    info: { enable_page_history: true, self_hosted },
+    info: { enable_page_history: true, enable_page_verification: true, self_hosted },
   });
 
   beforeEach(() => {
@@ -432,4 +432,17 @@ describe('without a plan that includes verification', () => {
     expect(action === 'verify' ? mockVerify : mockRemoveVerification).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/\bPro\b/)).toBeNull();
   });
+});
+
+it('shows nothing on a server that does not know verification', () => {
+  updateServerInfo(getCloudBaseURL(), { status: 'available', info: { enable_page_history: true } });
+  render(<PageVerificationControl targetId='page' />);
+  expect(screen.queryByRole('button')).toBeNull();
+  act(() =>
+    updateServerInfo(getCloudBaseURL(), {
+      status: 'available',
+      info: { enable_page_history: true, enable_page_verification: true },
+    })
+  );
+  expect(screen.getByRole('button', { name: 'Verified' })).toBeTruthy();
 });
