@@ -16,9 +16,11 @@ import { VerificationMark } from '@/components/page-verification/VerificationMar
 
 import { blockReferenceText } from './block-reference-text';
 import { CellMentionContext } from './CellMentionContext';
-import { CellPagePreview } from './CellMentionPreviews';
+import { cellPageMentionClassName, CellPagePreview } from './CellMentionPreviews';
 import { MentionPageIcon, pageMentionClassName, PageMentionLabel } from './MentionLabel';
+import { PageMentionPreview } from './PageMentionPreview';
 import { PageReferenceError } from './PageReferenceError';
+import { useMentionParent } from './useMentionParent';
 import { usePageReferenceMetadata } from './usePageReferenceMetadata';
 
 function MentionPage({
@@ -32,7 +34,8 @@ function MentionPage({
   type?: MentionType;
 }) {
   const context = useEditorContext();
-  const cell = useContext(CellMentionContext) && !blockId;
+  const cellContext = useContext(CellMentionContext);
+  const cell = cellContext && !blockId;
   const editor = useSlate();
   const currentViewId = context.viewId;
   const eventEmitter = context.eventEmitter;
@@ -42,6 +45,7 @@ function MentionPage({
     view: meta,
     error: metadataError,
     loading,
+    accessFenced,
     accessRevision,
     retry,
   } = usePageReferenceMetadata({
@@ -67,9 +71,10 @@ function MentionPage({
   // metadata failure must not hide it (including in detached editor surfaces).
   const hasCurrentBlockContent = Boolean(currentBlockText);
   const error = hasCurrentBlockContent ? null : metadataError;
-  const pageName = meta?.name || t('menuAppHeader.defaultNewPageName');
+  const parent = useMentionParent(meta);
+  const pageName = (parent.container ?? meta)?.name?.trim() || t('menuAppHeader.defaultNewPageName');
   const externalBlockText =
-    externalBlock?.pageId === pageId && externalBlock.blockId === blockId ? externalBlock.text : '';
+    metadataAvailable && externalBlock?.pageId === pageId && externalBlock.blockId === blockId ? externalBlock.text : '';
   const content =
     currentViewId === pageId
       ? currentBlockText || pageName
@@ -129,11 +134,12 @@ function MentionPage({
       <MentionPageIcon
         view={{ icon, layout: meta?.layout || ViewLayout.Document }}
         linked={type === MentionType.PageRef}
+        documentLabel={!cell}
       />
     );
-  }, [blockId, currentViewId, icon, meta?.layout, pageId, type]);
+  }, [blockId, cell, currentViewId, icon, meta?.layout, pageId, type]);
 
-  return (
+  const trigger = (
     <span
       onClick={(e) => {
         e.stopPropagation();
@@ -163,11 +169,12 @@ function MentionPage({
       }}
       className={
         cell
-          ? `mention-inline !inline ![white-space:inherit] cursor-pointer underline ${error ? 'text-text-tertiary' : 'text-text-primary'}`
-          : `${pageMentionClassName} cursor-pointer select-none`
+          ? `${cellPageMentionClassName} ${error ? 'text-text-tertiary' : 'text-text-primary'}`
+          : `${pageMentionClassName} ${error ? 'mention-reference-status' : 'mention-page-label'} cursor-pointer select-none`
       }
       contentEditable={false}
       data-mention-id={pageId}
+      data-cell-copy-label={cellContext && accessFenced && !error ? content : undefined}
     >
       {cell && error !== 'load_failed' ? (
         <>
@@ -179,6 +186,7 @@ function MentionPage({
           key={`${pageId}:${error}`}
           pageId={pageId}
           error={error}
+          accessFenced={accessFenced}
           loading={loading}
           retry={retry}
           loadTrashViews={context.loadTrashViews}
@@ -191,6 +199,10 @@ function MentionPage({
       )}
     </span>
   );
+
+  if (error || !meta) return trigger;
+
+  return <PageMentionPreview key={pageId} view={meta} parent={parent} isBlock={!!blockId}>{trigger}</PageMentionPreview>;
 }
 
 export default MentionPage;

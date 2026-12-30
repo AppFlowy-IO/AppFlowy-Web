@@ -152,7 +152,7 @@ export function richTextToSlateValue(delta: RichTextDelta): Descendant[] {
   ];
 }
 
-export function slateValueToRichText(nodes: Descendant[]): RichTextDelta {
+export function slateValueToRichText(nodes: Descendant[], copyLabels?: ReadonlyMap<string, string>): RichTextDelta {
   const delta: RichTextDelta = [];
 
   nodes.forEach((node, index) => {
@@ -160,6 +160,13 @@ export function slateValueToRichText(nodes: Descendant[]): RichTextDelta {
 
     for (const [text] of Node.texts(node)) {
       if (!text.text) continue;
+      const label = copyLabels?.get(atomKeyOf(text) ?? '');
+
+      if (label) {
+        delta.push({ insert: label });
+        continue;
+      }
+
       const { text: insert, ...rest } = text;
       const op = nodeInsert(insert, rest as Record<string, unknown>);
       const last = delta[delta.length - 1];
@@ -252,6 +259,28 @@ export function flattenFragmentToTexts(fragment: Node[], lineBreak = '\n'): Text
   return result;
 }
 
+// The visible page label includes the readable container name or access
+// status. Match by occurrence so two references to one tab stay independent.
+function selectedPageLabels(editor: ReactEditor, selection: Range) {
+  const labels = new Map<string, string>();
+
+  for (const [text] of Editor.nodes<Text>(editor, { at: selection, match: Text.isText })) {
+    const key = atomKeyOf(text);
+
+    if (!key || !text.mention) continue;
+    try {
+      const leaf = ReactEditor.toDOMNode(editor, text);
+      const label = leaf.querySelector<HTMLElement>('[data-cell-copy-label]')?.dataset.cellCopyLabel;
+
+      if (label) labels.set(key, label);
+    } catch {
+      // Unmounted Slate nodes have no DOM label. Use the normal resolver.
+    }
+  }
+
+  return labels;
+}
+
 /**
  * Copying from a Text cell (its editor or its read-only display) puts the
  * selected runs on the clipboard in the document's block shape, a paragraph
@@ -269,7 +298,7 @@ export function withRichTextCellCopy<T extends ReactEditor>(
     const { selection } = editor;
 
     if (!selection || Range.isCollapsed(selection)) return;
-    const delta = slateValueToRichText(Node.fragment(editor, selection));
+    const delta = slateValueToRichText(Node.fragment(editor, selection), selectedPageLabels(editor, selection));
 
     // Keep Slate's rich fragment/HTML, but serialize readable text from the
     // selection: atom DOM contains both a hidden placeholder and its label.

@@ -10,8 +10,9 @@ import { DatabaseContext, DatabaseContextState } from '@/application/database-yj
 import { withYjs, YjsEditor } from '@/application/slate-yjs';
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
-import { BlockType, CollabOrigin, MentionType, YjsEditorKey } from '@/application/types';
+import { BlockType, CollabOrigin, MentionType, ViewLayout, YjsEditorKey } from '@/application/types';
 import { Leaf } from '@/components/editor/components/leaf/Leaf';
+import { CellMentionContext } from '@/components/editor/components/leaf/mention/CellMentionContext';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
 import { clipboardFormatKey, withCopy } from '@/components/editor/plugins/withCopy';
 import { withInsertData } from '@/components/editor/plugins/withInsertData';
@@ -244,6 +245,49 @@ describe('copying from a Text cell into a document', () => {
     });
 
     expect(clipboard.getData('text/plain')).toBe('k @Ada n');
+  });
+
+  it('copies only the selected tab using its live container name from a read-only cell', async () => {
+    let editor!: ReactEditor;
+    const copy = richTextSlate.withRichTextCellCopy;
+
+    jest.spyOn(richTextSlate, 'withRichTextCellCopy').mockImplementation((value, plainTextOf) => {
+      editor = value;
+      return copy(value, plainTextOf);
+    });
+    const context = {
+      workspaceId: 'workspace',
+      activeViewId: 'database',
+      loadViewMeta: async (id: string) => id === 'tab'
+        ? { view_id: 'tab', name: 'Board', layout: ViewLayout.Board, parent_view_id: 'owner' }
+        : { view_id: 'owner', name: 'Launch planner', extra: { is_database_container: true } },
+    } as unknown as DatabaseContextState;
+    const mention = { type: MentionType.PageRef, database_id: 'db', database_view_id: 'tab', data: { title: 'Saved' } };
+    const { container, findByText } = render(
+      <DatabaseContext.Provider value={context}>
+        <CellMentionContext.Provider value={{}}>
+          <RichTextCellDocument
+            rowId='row'
+            lineClassName=''
+            delta={[
+              { insert: 'Before ' },
+              { insert: '@', attributes: { mention } },
+              { insert: ' after' },
+            ]}
+          />
+        </CellMentionContext.Provider>
+      </DatabaseContext.Provider>
+    );
+
+    await findByText('Launch planner');
+    const editable = container.querySelector('[data-slate-editor]')!;
+    const clipboard = clipboardData();
+
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    await act(async () => Transforms.select(editor, Editor.range(editor, [0, 1])));
+    await act(async () => fireEvent.copy(editable, { clipboardData: clipboard }));
+    expect(clipboard.getData('text/plain')).toBe('Launch planner');
+    expect(slateValueToRichText(editor.children)[1].attributes?.mention).toEqual(mention);
   });
 
   it('keeps a saved page label when copying a read-only cell without a cached name', async () => {

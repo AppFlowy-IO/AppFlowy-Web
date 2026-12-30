@@ -8,7 +8,7 @@ import { findView } from '@/components/_shared/outline/utils';
 import type { EditorContextState } from '@/components/editor/EditorContext';
 
 export type ReferenceError = 'not_found' | 'in_trash' | 'deleted' | 'denied' | 'unauthorized' | 'load_failed';
-type Metadata = { pageId: string; view: View | null; error: ReferenceError | null; loading: boolean };
+type Metadata = { pageId: string; view: View | null; error: ReferenceError | null; loading: boolean; accessFenced?: boolean };
 type Options = Pick<EditorContextState, 'loadViewMeta' | 'eventEmitter' | 'onPageMentionNameResolved'> & {
   pageId: string;
   metadataOnly?: boolean;
@@ -54,9 +54,10 @@ export function usePageReferenceMetadata({
 
     setMetadata((previous) => ({
       pageId,
-      view: previous?.pageId === pageId ? previous.view : null,
+      view: !requireAuthoritative && previous?.pageId === pageId ? previous.view : null,
       error: previous?.pageId === pageId ? previous.error : null,
       loading: true,
+      accessFenced: requireAuthoritative,
     }));
     try {
       if (!loadViewMeta) throw new Error('Page metadata lookup is unavailable');
@@ -68,7 +69,8 @@ export function usePageReferenceMetadata({
         : await loadViewMeta(pageId);
 
       if (requestVersion.current === version) {
-        if (requireAuthoritative && view) accessFencedPageId.current = null;
+        if (!view) accessFencedPageId.current = pageId;
+        else if (requireAuthoritative) accessFencedPageId.current = null;
         // Let a card retry a protected image after an explicit access check,
         // including when the resolver returned the same cover URL.
         if (metadataOnly && requireAuthoritative && view) setAccessRevision((revision) => revision + 1);
@@ -76,7 +78,14 @@ export function usePageReferenceMetadata({
       }
     } catch (error) {
       if (requestVersion.current === version) {
-        setMetadata({ pageId, view: null, error: referenceError(error), loading: false });
+        const reason = referenceError(error);
+
+        // A denial or removal can be learned from the lookup itself, without
+        // a separate revoke event. A cached rename cannot undo that result.
+        if (reason !== 'load_failed') accessFencedPageId.current = pageId;
+        // A failed permission recheck cannot make a stored title safe to copy.
+        // An ordinary first-load failure still allows the saved fallback.
+        setMetadata({ pageId, view: null, error: reason, loading: false, accessFenced: accessFencedPageId.current === pageId });
         onPageMentionNameResolved?.(pageId, undefined);
       }
     }
@@ -139,6 +148,21 @@ export function usePageReferenceMetadata({
       onPageMentionNameResolved?.(pageId, undefined);
     };
 
+    const handlePermissionChanged = () => {
+      // The affected object can be a group or an ancestor absent from the
+      // shallow outline. Reconfirm mounted references against the server.
+      accessFencedPageId.current = pageId;
+      setMetadata((previous) => ({
+        pageId,
+        view: null,
+        error: previous?.pageId === pageId ? previous.error : null,
+        loading: true,
+        accessFenced: true,
+      }));
+      setAccessRevision((revision) => revision + 1);
+      recheckAccess();
+    };
+
     const handleAccessRestored = (payload?: { viewId?: string | null }) => {
       if (payload?.viewId !== pageId) return;
       // A cached outline or view notification cannot establish restored access.
@@ -147,6 +171,7 @@ export function usePageReferenceMetadata({
       recheckAccess();
     };
 
+    eventEmitter?.on(APP_EVENTS.PERMISSION_CHANGED, handlePermissionChanged);
     eventEmitter?.on(APP_EVENTS.OUTLINE_LOADED, handleOutlineLoaded);
     eventEmitter?.on(APP_EVENTS.VIEW_META_CHANGED, handleView);
     eventEmitter?.on(APP_EVENTS.VIEW_ACCESS_REVOKED, handleAccessRevoked);
@@ -155,6 +180,7 @@ export function usePageReferenceMetadata({
     return () => {
       scheduledRecheck = undefined;
       requestVersion.current += 1;
+      eventEmitter?.off(APP_EVENTS.PERMISSION_CHANGED, handlePermissionChanged);
       eventEmitter?.off(APP_EVENTS.OUTLINE_LOADED, handleOutlineLoaded);
       eventEmitter?.off(APP_EVENTS.VIEW_META_CHANGED, handleView);
       eventEmitter?.off(APP_EVENTS.VIEW_ACCESS_REVOKED, handleAccessRevoked);
@@ -165,5 +191,12 @@ export function usePageReferenceMetadata({
   const retry = useCallback(() => { void load(true); }, [load]);
   const current = metadata?.pageId === pageId ? metadata : null;
 
-  return { view: current?.view ?? null, error: current?.error ?? null, loading: current?.loading ?? true, accessRevision, retry };
+  return {
+    view: current?.view ?? null,
+    error: current?.error ?? null,
+    loading: current?.loading ?? true,
+    accessFenced: current?.accessFenced ?? false,
+    accessRevision,
+    retry,
+  };
 }

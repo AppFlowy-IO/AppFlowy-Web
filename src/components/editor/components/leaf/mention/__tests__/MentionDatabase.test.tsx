@@ -7,6 +7,7 @@ import { UIVariant, View, ViewLayout } from '@/application/types';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { type EditorContextState } from '@/components/editor/EditorContext';
 
+import { CellMentionContext } from '../CellMentionContext';
 import MentionDatabase from '../MentionDatabase';
 
 const mockNotifyError = jest.fn();
@@ -91,6 +92,19 @@ describe('the verification badge', () => {
 
   beforeEach(() => {
     mockContext = { workspaceId: 'workspace' };
+  });
+
+  it('keeps the container badge in a cell after the tab title loads', async () => {
+    mockContext.loadViewMeta = jest.fn().mockResolvedValue({ ...view('board', {}), name: 'Board' });
+    render(
+      <AppOutlineContext.Provider value={{ outline }}>
+        <CellMentionContext.Provider value={{}}>
+          <MentionDatabase databaseViewId='board' title='Old title' />
+        </CellMentionContext.Provider>
+      </AppOutlineContext.Provider>
+    );
+    await screen.findByText('Board');
+    expect(screen.getByRole('status').textContent).toBe('tasks-container');
   });
 
   it.each([

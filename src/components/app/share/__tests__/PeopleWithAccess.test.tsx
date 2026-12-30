@@ -524,11 +524,11 @@ describe('PeopleWithAccess', () => {
 
     await waitFor(() => expect(mockGroupMutationResult).toHaveBeenCalledWith(AccessLevel.ReadOnly));
   });
-  it('folds people whose only access comes from a listed group into the group row', () => {
-    render(
+  it('folds a member into the group when a direct grant is revoked and the source changes', () => {
+    const roster = (person: IPeopleWithAccessType) => (
       <PeopleWithAccess
         viewId='view-1'
-        people={[groupOnlyPerson, directPerson, removedPerson]}
+        people={[groupOnlyPerson, person, removedPerson]}
         groups={[sharedGroup]}
         editableGroupIds={new Set([sharedGroup.group_id])}
         isLoading={false}
@@ -543,11 +543,22 @@ describe('PeopleWithAccess', () => {
       />
     );
 
+    const { rerender } = render(roster(directPerson));
+
     expect(screen.queryByText(groupOnlyPerson.email)).toBeNull();
     expect(screen.getByText(directPerson.email)).toBeTruthy();
     // Rows from older servers carry no source and must keep rendering.
     expect(screen.getByText(removedPerson.email)).toBeTruthy();
     expect(screen.getByText(sharedGroup.name)).toBeTruthy();
+
+    rerender(roster({ ...directPerson, access_source: SharedUserAccessSource.WorkspaceGroup }));
+    expect(screen.queryByText(directPerson.email)).toBeNull();
+    expect(screen.queryByText(groupOnlyPerson.email)).toBeNull();
+    expect(screen.getByText(removedPerson.email)).toBeTruthy();
+    expect(screen.getByText(sharedGroup.name)).toBeTruthy();
+
+    rerender(roster(directPerson));
+    expect(screen.getByText(directPerson.email)).toBeTruthy();
   });
 
   it('keeps group-sourced people listed when no group row can represent them', () => {
