@@ -33,7 +33,13 @@ import {
 import { USE_CASE_TIMEOUT } from './dashboard-usecase-helpers';
 import { addFilterByFieldName, clickFilterChip } from './filter-test-helpers';
 import { openRowDetailByRowId } from './row-detail-helpers';
-import { DatabaseFilterSelectors, DatabaseGridSelectors, GridFieldSelectors, RowDetailSelectors } from './selectors';
+import {
+  BreadcrumbSelectors,
+  DatabaseFilterSelectors,
+  DatabaseGridSelectors,
+  GridFieldSelectors,
+  RowDetailSelectors,
+} from './selectors';
 import { visibleRowTitles } from './side-peek-helpers';
 import { TestConfig } from './test-config';
 
@@ -42,6 +48,8 @@ const WAIT = { timeout: USE_CASE_TIMEOUT };
 const SOON = { timeout: 2000 };
 /** An open page asks Cloud again every 30 seconds. What another person did must arrive long before that. */
 const AT_ONCE = { timeout: 10_000 };
+/** How an account that has chosen no date format sees a day. */
+const DAY = 'MM/DD/YYYY';
 
 // ---------------------------------------------------------------------------
 // People and pages
@@ -64,8 +72,10 @@ function documentsOf(page: Page) {
   return known;
 }
 
-export async function addDocumentPage(page: Page, request: APIRequestContext, name: string) {
-  documentsOf(page).set(name, await createDocumentPage(page, request, name));
+export async function addDocumentPage(page: Page, request: APIRequestContext, name: string, parent?: string) {
+  const parentId = parent && pageIdOf(page, parent);
+
+  documentsOf(page).set(name, await createDocumentPage(page, request, name, parentId));
 }
 
 /** The page of a document or a database. */
@@ -82,8 +92,23 @@ export async function openPage(page: Page, person: string, name: string) {
   else await openPathAsMember(page, path);
   const scope = pageOf(page, person);
 
-  if (isDocument) await expect(scope.locator('h1').filter({ hasText: name })).toBeVisible(WAIT);
+  if (isDocument) await expectTitle(scope, name);
   else await expect(DatabaseGridSelectors.dataRows(scope).first()).toBeVisible(WAIT);
+}
+
+const expectTitle = (page: Page, name: string) =>
+  expect(page.locator('h1').filter({ hasText: name })).toBeVisible(WAIT);
+
+/** The bar shows a page above the open one with its mark, which says who verified it and is part of the link. */
+export async function chooseMarkInBar(page: Page, name: string) {
+  const link = BreadcrumbSelectors.items(page).filter({ hasText: name });
+
+  await link.getByRole('img', { name: /^Verified by / }).click(WAIT);
+}
+
+export async function expectOpenPage(page: Page, name: string) {
+  await expect(page).toHaveURL(new RegExp(pageIdOf(page, name)), WAIT);
+  await expectTitle(page, name);
 }
 
 // ---------------------------------------------------------------------------
@@ -186,8 +211,12 @@ export async function verifiedRows(page: Page, request: APIRequestContext, datab
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
 const badge = (scope: Page | Locator, status: string) => button(scope, status).first();
 const verifyButton = (scope: Page | Locator) => button(scope, 'Verify').first();
-/** The open popover of a badge or of an empty cell. */
-const popover = (page: Page) => page.locator('[data-slot="popover-content"]:visible').last();
+/** The open popover of a badge or of an empty cell. On phones it is a sheet. */
+const popover = (page: Page) =>
+  page.locator('[data-slot="popover-content"]:visible, [data-sheet="verification"]:visible').last();
+/** What a person can do with a verification: rows of a menu, and buttons in the sheet of a phone. */
+const actions = (details: Locator, name?: string) =>
+  details.getByRole('menuitem', { name, exact: true }).or(details.getByRole('button', { name, exact: true }));
 
 /**
  * Opens a menu and chooses in it. Another change of the workspace, such as the row verified just
@@ -203,6 +232,9 @@ async function chooseIn(page: Page, open: () => Promise<void>, name: string) {
   await expect(choice).toHaveCount(0, WAIT);
 }
 
+/** A click that follows another one within half a second at the same place counts as a double click. */
+const afterDoubleClick = (page: Page) => page.waitForTimeout(500);
+
 /** The action appears while the pointer is over the title. */
 export async function askToVerifyPage(page: Page) {
   await page.locator('h1').first().hover();
@@ -216,20 +248,45 @@ export async function verifyPageFor(page: Page, period: string) {
 /** The 15th is in every month, and never a day of the month before or after that the calendar also shows. */
 export const fifteenthOfNextMonth = () => dayjs().add(1, 'month').date(15).endOf('day');
 
+async function openCalendar(page: Page) {
+  const calendar = popover(page).getByRole('grid');
+
+  await expect(async () => {
+    if (await calendar.isVisible()) return;
+    // The calendar has the name of this choice as its title.
+    const choice = actions(popover(page), 'Pick a date');
+
+    if (!(await choice.isVisible())) await askToVerifyPage(page);
+    await choice.click(SOON);
+    await expect(calendar).toBeVisible(SOON);
+  }).toPass(WAIT);
+  await afterDoubleClick(page);
+}
+
+async function verifyUntilChosenDay(page: Page) {
+  await button(popover(page), 'Verify').click();
+  await expect(badge(page, 'Verified')).toBeVisible(WAIT);
+}
+
 export async function verifyPageUntilFifteenth(page: Page) {
-  await chooseIn(page, () => askToVerifyPage(page), 'Pick a date');
+  await openCalendar(page);
   // The calendar opens at the month of the day it suggests, which may be the next one already.
   const month = popover(page).getByText(fifteenthOfNextMonth().format('MMMM YYYY'));
 
-  await expect(popover(page).getByRole('grid')).toBeVisible(WAIT);
   if (!(await month.isVisible()))
     await popover(page)
       .getByRole('button', { name: /next month/i })
       .click();
   await expect(month).toBeVisible(WAIT);
   await popover(page).getByText('15', { exact: true }).click();
-  await button(popover(page), 'Verify').click();
-  await expect(badge(page, 'Verified')).toBeVisible(WAIT);
+  await verifyUntilChosenDay(page);
+}
+
+/** The text stays as it is typed until the button takes the focus. */
+export async function verifyPageUntilTyped(page: Page, day: string) {
+  await openCalendar(page);
+  await popover(page).getByTestId('datetime-date-input').fill(day);
+  await verifyUntilChosenDay(page);
 }
 
 export async function expectBadge(page: Page, status: string, atOnce: boolean) {
@@ -261,14 +318,17 @@ async function withDetails(
 async function closePopover(page: Page) {
   await page.keyboard.press('Escape');
   await expect(popover(page)).toHaveCount(0, SOON);
+  // The keyboard goes on from the control that opened it.
+  await expect(page.locator(':focus')).toHaveAttribute('aria-haspopup', 'dialog', SOON);
 }
 
 /** "today + 30", "Indefinitely" or an exact time, as the details show them. */
 function expirationText(expires: string | Dayjs): string {
-  if (typeof expires !== 'string') return expires.toDate().toLocaleString('en-US');
+  if (typeof expires !== 'string') return expires.format(`${DAY} h:mm A`);
+  if (expires === 'Indefinitely') return 'Never';
   const days = /^today \+ (\d+)$/.exec(expires);
 
-  return days ? dayjs().add(Number(days[1]), 'day').toDate().toLocaleDateString('en-US') : expires;
+  return days ? dayjs().add(Number(days[1]), 'day').format(DAY) : expires;
 }
 
 export async function expectDetails(
@@ -282,7 +342,8 @@ export async function expectDetails(
   const { name } = await templatePerson(root, request, isTeammate(verifier) ? verifier : 'me');
 
   await withDetails(page, async (details) => {
-    await expect(details.locator('dd').nth(0)).toHaveText(name, SOON);
+    // The letter of the picture stands before the name.
+    await expect(details.locator('dd').nth(0)).toContainText(name, SOON);
     await expect(details.locator('dd').nth(2)).toContainText(expirationText(expires), SOON);
   });
   await closePopover(page);
@@ -293,16 +354,28 @@ export async function renewVerification(page: Page, period: string) {
 }
 
 export async function askToRenew(page: Page) {
-  await withDetails(page, (details) => button(details, 'Renew verification').click(SOON));
+  await withDetails(page, (details) => actions(details, 'Renew verification').click(SOON));
+  await afterDoubleClick(page);
+}
+
+export async function doubleClickInDetails(page: Page, name: string) {
+  await withDetails(page, (details) => actions(details, name).dblclick(SOON));
+}
+
+export async function askToRemove(page: Page, status?: Locator) {
+  await withDetails(page, (details) => actions(details, 'Remove verification').click(SOON), status);
+  await expect(dialog(page)).toBeVisible(WAIT);
+  await afterDoubleClick(page);
 }
 
 export async function removeVerification(page: Page, status?: Locator) {
-  await withDetails(page, (details) => button(details, 'Remove verification').click(SOON), status);
-  await expect(popover(page)).toHaveCount(0, WAIT);
+  await askToRemove(page, status);
+  await answer(page, 'Remove');
+  await expectDialogClosed(page);
 }
 
 export async function expectNoActionInDetails(page: Page) {
-  await withDetails(page, (details) => expect(details.getByRole('button')).toHaveCount(0));
+  await withDetails(page, (details) => expect(actions(details)).toHaveCount(0));
   await closePopover(page);
 }
 
@@ -331,6 +404,13 @@ export async function expectUpgrade(page: Page) {
   await expect(button(popover(page), 'Upgrade to Pro')).toBeVisible(WAIT);
   await expect(popover(page).getByText('For 90 days')).toHaveCount(0);
   await closePopover(page);
+}
+
+/** The comparison is wider than a phone, so it must start at the plan that is offered. */
+export async function compareThePlans(page: Page) {
+  await button(popover(page), 'Upgrade to Pro').click(WAIT);
+  await expect(page.getByRole('dialog').getByText('Compare & select plan')).toBeVisible(WAIT);
+  await expect(page.getByTestId('pricing-plan-pro').getByRole('button', { name: 'Upgrade' })).toBeInViewport(WAIT);
 }
 
 export async function expectChoices(page: Page) {
@@ -399,12 +479,7 @@ function rowIdOf(root: Page, row: string): string {
 /** "Until today + 90" with the date that a cell shows for it. */
 function cellText(verification: string): RegExp {
   const days = /^Until today \+ (\d+)$/.exec(verification);
-  const text = days
-    ? `Until ${dayjs()
-        .add(Number(days[1]), 'day')
-        .toDate()
-        .toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' })}`
-    : verification;
+  const text = days ? `Until ${dayjs().add(Number(days[1]), 'day').format(DAY)}` : verification;
 
   return new RegExp(`^\\s*${escapeRegExp(text)}\\s*$`);
 }
@@ -508,7 +583,7 @@ export async function verifyOpenRowPage(page: Page, period: string) {
 
 /** The page of a row shows its verification as the value of the property. */
 const rowPageValue = (page: Page, verification: string | RegExp) =>
-  RowDetailSelectors.modal(page).getByRole('button', { name: verification });
+  RowDetailSelectors.modal(page).getByRole('button').filter({ hasText: verification });
 
 export async function expectRowPageValue(page: Page, verification: string) {
   await expect(rowPageValue(page, cellText(verification))).toBeVisible(WAIT);
@@ -585,7 +660,7 @@ export async function expectDialogClosed(page: Page) {
 }
 
 export async function expectChangeRefused(page: Page) {
-  await expect(dialog(page)).toContainText('Could not change property', WAIT);
+  await expect(dialog(page)).toContainText('Could not update this property. Please try again.', WAIT);
 }
 
 // ---------------------------------------------------------------------------
@@ -598,7 +673,8 @@ const STATUSES = ['Unverified', 'Verified', 'Expired'];
 async function chooseFilter(page: Page, condition: string, status: string) {
   const menu = page.getByTestId('verification-filter');
 
-  await menu.getByTestId(`filter-condition-${CONDITIONS.indexOf(condition)}`).click();
+  await menu.getByTestId('filter-condition-trigger').click();
+  await page.getByTestId(`filter-condition-${CONDITIONS.indexOf(condition)}`).click();
   await menu.getByTestId(`verification-filter-${STATUSES.indexOf(status)}`).click();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
@@ -659,16 +735,13 @@ async function moveTo(page: Page, target: Locator) {
 
 /** Connects the columns with a new property in Cloud. */
 export async function connectPropertyAgain(page: Page) {
-  const entry = button(page, 'Verification').last();
-  const retry = button(popover(page), 'Retry');
+  const entry = page.getByTestId('verification-setup');
 
   await page.getByTestId('database-actions-settings').click();
   await moveTo(page, page.getByTestId('database-properties-settings-trigger'));
   await moveTo(page, entry);
   await entry.click();
-  await moveTo(page, retry);
-  await retry.click();
-  await expect(retry).toHaveCount(0, WAIT);
+  await answer(page, 'Reconnect Verification');
   await expectDialogClosed(page);
 }
 
