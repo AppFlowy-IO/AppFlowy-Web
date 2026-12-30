@@ -5,6 +5,8 @@ export {
   approveRequestAccess,
   sendRequestAccess,
   getShareDetail,
+  getPageSharingSettings,
+  updatePageSharingSettings,
   invalidateShareDetailCache,
   getObjectPermission,
   invalidateObjectPermissionRequests,

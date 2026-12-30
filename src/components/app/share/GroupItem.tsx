@@ -33,7 +33,7 @@ interface GroupItemProps {
   currentUserHasFullAccess: boolean;
   canManageFullAccess: boolean;
   onAccessLevelChange: (groupId: string, accessLevel: AccessLevel) => Promise<AccessLevel | null | undefined>;
-  onRemoveAccess: (groupId: string) => Promise<AccessLevel | null | undefined>;
+  onRemoveAccess: (groupId: string, inheritedSpaceId?: string) => Promise<AccessLevel | null | undefined>;
 }
 
 function normalizeEmail(email: string) {
@@ -111,7 +111,15 @@ export function GroupItem({
     return () => {
       cancelled = true;
     };
-  }, [currentWorkspaceId, group.group_id, group.member_count, loadFailedMessage, membersRevision, rosterStale, showMembers]);
+  }, [
+    currentWorkspaceId,
+    group.group_id,
+    group.member_count,
+    loadFailedMessage,
+    membersRevision,
+    rosterStale,
+    showMembers,
+  ]);
 
   const toggleExpanded = useCallback(() => setExpanded((value) => !value), []);
   const toggleLabel = t(expanded ? 'shareAction.hideGroupMembers' : 'shareAction.showGroupMembers', {
@@ -186,7 +194,7 @@ export function GroupItem({
         data-testid={`share-group-row-${group.group_id}`}
         // `group` keeps the row addressable by the same `.group` row selector as person rows.
         className={cn(
-          'group group/row flex w-full items-center gap-2 rounded-300 px-2 py-1.5 hover:bg-fill-content-hover',
+          'group/row group flex w-full items-center gap-2 rounded-300 px-2 py-1.5 hover:bg-fill-content-hover',
           showMembers && 'bg-fill-content-hover'
         )}
       >
@@ -206,12 +214,12 @@ export function GroupItem({
             >
               <WorkspaceGroupIcon
                 variant='chip'
-                className={cn('h-5 w-5', expanded ? 'hidden' : 'group-hover/row:hidden group-focus-within/row:hidden')}
+                className={cn('h-5 w-5', expanded ? 'hidden' : 'group-focus-within/row:hidden group-hover/row:hidden')}
               />
               <ArrowRightIcon
                 className={cn(
                   'h-4 w-4 text-icon-secondary transition-transform',
-                  expanded ? 'rotate-90' : 'hidden group-hover/row:block group-focus-within/row:block'
+                  expanded ? 'rotate-90' : 'hidden group-focus-within/row:block group-hover/row:block'
                 )}
               />
             </span>

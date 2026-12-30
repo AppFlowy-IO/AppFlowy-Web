@@ -215,12 +215,13 @@ describe('SharePanel', () => {
     expect(mockPeopleWithAccessProps).toHaveBeenCalledWith(expect.objectContaining({ canExploreGroupMembers: true }));
   });
 
-  it('forwards the database row-page person access restriction', async () => {
-    renderSharePanel(AccessLevel.ReadOnly, jest.fn(), true, true, null, true);
+  it('keeps the containing database read-only when sharing a full-page row', () => {
+    renderSharePanel(AccessLevel.FullAccess, jest.fn(), true, true, null, true, true);
 
-    await waitFor(() => expect(mockLoadMentionableUsers).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('invite-guest')).toBeNull();
+    expect(screen.queryByTestId('page-sharing-policy')).toBeNull();
     expect(mockPeopleWithAccessProps).toHaveBeenCalledWith(
-      expect.objectContaining({ disablePersonAccessChanges: true })
+      expect.objectContaining({ disablePersonAccessChanges: true, canManageGroupAccess: false })
     );
   });
 
