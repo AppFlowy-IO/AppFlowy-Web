@@ -1,5 +1,5 @@
 import { Tooltip } from '@mui/material';
-import { useContext, useMemo } from 'react';
+import { ReactNode, useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
@@ -18,11 +18,14 @@ function BreadcrumbItem({
   disableClick = false,
   toView,
   variant,
+  children,
 }: {
   crumb: View;
   disableClick?: boolean;
   toView?: (viewId: string) => Promise<void>;
   variant?: UIVariant;
+  /** Stands behind the name and belongs to its link. */
+  children?: ReactNode;
 }) {
   const { view_id, extra, is_published } = crumb;
   const name = useBreadcrumbTitle(crumb, variant);
@@ -81,6 +84,7 @@ function BreadcrumbItem({
         </span>
       </Tooltip>
       {!(extra?.database_id && !extra?.is_database_container) && <PublishIcon variant={variant} view={crumb} />}
+      {children}
     </div>
   );
 }

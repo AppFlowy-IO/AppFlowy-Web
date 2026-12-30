@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useConditionsReadOnly, useSortsSelector } from '@/application/database-yjs';
 import { useReorderSorts } from '@/application/database-yjs/dispatch';
@@ -7,6 +8,7 @@ import { useDragContextValue, DragContext } from '@/components/database/componen
 import Sort from '@/components/database/components/sorts/Sort';
 
 function SortList() {
+  const { t } = useTranslation();
   const sorts = useSortsSelector();
   const readOnly = useConditionsReadOnly();
 
@@ -69,7 +71,7 @@ function SortList() {
             <DragItem
               id={sort.id}
               key={sort.id}
-              dragHandleLabel='Reorder sort'
+              dragHandleLabel={t('grid.sort.reorder')}
               onMoveUp={() => move(index, index - 1)}
               onMoveDown={() => move(index, index + 1)}
             >

@@ -1,11 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { FieldType } from '@/application/database-yjs';
 import { YjsDatabaseKey } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 import GridNewProperty from '@/components/database/components/grid/grid-column/GridNewProperty';
 import PropertySelectTrigger from '@/components/database/components/property/PropertySelectTrigger';
 import { useVerificationPropertyConversion } from '@/components/page-verification/useVerificationPropertyConversion';
-import { VerificationPropertyControl } from '@/components/page-verification/VerificationPropertyControl';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { SERVER_INFO_LOADING, updateServerInfo } from '@/utils/server-info';
 
@@ -17,7 +17,6 @@ const mockDeleteProperty = jest.fn();
 const mockCreateVerification = jest.fn();
 const mockReleaseRecords = jest.fn();
 const mockSwitchType = jest.fn();
-const mockToastError = jest.fn();
 const mockField = new Map<string, unknown>();
 let mockVerification: Record<string, unknown>;
 
@@ -41,7 +40,7 @@ jest.mock('@/components/database/grid/useGridContext', () => ({
   useGridContext: () => ({ setActivePropertyId: mockSetActiveProperty }),
 }));
 jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true }));
-jest.mock('sonner', () => ({ toast: { error: (message: string) => mockToastError(message) } }));
+jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn() } }));
 jest.mock('@/components/database/components/field', () => ({ FieldTypeIcon: () => null }));
 jest.mock('@/components/database/components/field/FieldLabel', () => ({
   __esModule: true,
@@ -52,7 +51,7 @@ jest.mock('../VerificationUpgrade', () => ({ VerificationUpgrade: () => <div>Upg
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-  TooltipContent: () => null,
+  TooltipContent: ({ children }: { children: ReactNode }) => <div role='tooltip'>{children}</div>,
 }));
 jest.mock('@/components/ui/dropdown-menu', () => {
   const Wrapper = ({ children }: { children: ReactNode }) => <div>{children}</div>;
@@ -86,12 +85,20 @@ function hostServer(self_hosted: boolean) {
   });
 }
 
-function Conversion({ onClose, target = FieldType.Verification }: { onClose: () => void; target?: FieldType }) {
+function Conversion({
+  onClose,
+  onResult,
+  target = FieldType.Verification,
+}: {
+  onClose: () => void;
+  onResult?: (converted: boolean) => void;
+  target?: FieldType;
+}) {
   const { convert, feedback } = useVerificationPropertyConversion('new-text', onClose);
 
   return (
     <>
-      <button onClick={() => void convert(target)}>Switch</button>
+      <button onClick={() => void convert(target).then(onResult)}>Switch</button>
       {feedback}
     </>
   );
@@ -137,13 +144,28 @@ it('offers Verification alongside the ordinary field types', () => {
   expect(mockSwitchType).not.toHaveBeenCalled();
 });
 
-it('does not offer a second Verification property', () => {
+it('says that the database already has a Verification property instead of offering a second one', () => {
   mockVerification.nativeField = new Map([[YjsDatabaseKey.id, 'existing']]);
   const request = jest.fn();
 
   render(<PropertySelectTrigger fieldId='new-text' onRequestVerification={request} />);
-  fireEvent.click(screen.getByTestId(`property-type-option-${FieldType.Verification}`));
+  const option = screen.getByTestId(`property-type-option-${FieldType.Verification}`);
+
+  expect(option.textContent).toContain('grid.verification.alreadyAdded');
+  fireEvent.click(option);
   expect(request).not.toHaveBeenCalled();
+});
+
+it('tells the person when the type could not be changed', async () => {
+  mockSwitchType.mockRejectedValue(new Error('Field not found'));
+  render(<PropertySelectTrigger fieldId='new-text' />);
+  fireEvent.click(screen.getByTestId(`property-type-option-${FieldType.Number}`));
+  await waitFor(() => expect(notify.error).toHaveBeenCalledWith('grid.verification.conversionError'));
+});
+
+it('explains the fixed type of the primary property with the translated sentence', () => {
+  render(<PropertySelectTrigger fieldId='new-text' disabled />);
+  expect(screen.getByText('grid.field.switchPrimaryFieldTooltip')).toBeTruthy();
 });
 
 it('preserves the original property until creation succeeds', async () => {
@@ -179,8 +201,22 @@ it('keeps the original property when the server rejects creation', async () => {
   mockCreateVerification.mockRejectedValue(new Error('Connection lost'));
   render(<Conversion onClose={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Connection lost'));
+  await waitFor(() => expect(notify.error).toHaveBeenCalledWith('grid.verification.conversionError'));
+  expect(mockSwitchType).not.toHaveBeenCalled();
   expect(mockDeleteProperty).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['the status cannot be read', undefined, 'grid.verification.conversionError'],
+  ['the person may not edit', { can_edit: false, eligible: true }, 'grid.verification.editPermissionRequired'],
+])('says why the type stays when %s', async (_case, state, message) => {
+  bindVerification();
+  mockVerification.state = state;
+  render(<Conversion target={FieldType.Number} onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  await waitFor(() => expect(notify.error).toHaveBeenCalledWith(message));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(mockSwitchType).not.toHaveBeenCalled();
 });
 
 afterEach(() => updateServerInfo(getCloudBaseURL(), SERVER_INFO_LOADING));
@@ -207,19 +243,6 @@ it('changes the type on a self-hosted server without any plan', async () => {
   expect(screen.queryByText('Upgrade checkout')).toBeNull();
 });
 
-it.each([
-  ['asks for Pro on the official Cloud', false, 'Upgrade to Pro'],
-  ['adds the property on a self-hosted server', true, 'Add Verification'],
-])('%s when the workspace has no plan', (_, selfHosted, action) => {
-  mockVerification.state = { can_edit: true, eligible: false };
-  render(<VerificationPropertyControl />);
-  fireEvent.click(screen.getByRole('button', { name: 'Verification' }));
-  // The answer about the hosting may arrive while the menu is open.
-  act(() => hostServer(selfHosted));
-  expect(screen.getByRole('button', { name: action })).toBeTruthy();
-  expect(screen.queryAllByText(/\bPro\b/).length === 0).toBe(selfHosted);
-});
-
 function bindVerification(propertyId = 'generation-A', keepsRecords = false) {
   mockField.set(YjsDatabaseKey.type, FieldType.Verification);
   mockField.set(
@@ -242,13 +265,53 @@ it('routes leaving Verification through the guarded conversion flow', () => {
 
 it('asks before leaving Verification and keeps the field on cancel', async () => {
   bindVerification();
-  render(<Conversion target={FieldType.Number} onClose={jest.fn()} />);
+  const converted = jest.fn();
+
+  render(<Conversion target={FieldType.Number} onClose={jest.fn()} onResult={converted} />);
   fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
   await screen.findByText('grid.verification.conversionTitle');
   expect(screen.getByRole('dialog').textContent).toContain('grid.verification.conversionDescription');
   fireEvent.click(screen.getByRole('button', { name: 'button.cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(converted).toHaveBeenCalledWith(false);
   expect(mockSwitchType).not.toHaveBeenCalled();
+});
+
+it('keeps the question open until the property has changed', async () => {
+  bindVerification();
+  let finish!: () => void;
+  const close = jest.fn();
+
+  mockSwitchType.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  render(<Conversion target={FieldType.Number} onClose={close} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'grid.verification.conversionConfirm' }));
+  await waitFor(() => expect(mockSwitchType).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('dialog').getAttribute('aria-busy')).toBe('true');
+  expect(close).not.toHaveBeenCalled();
+  finish();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the records and shows a failure in the question itself, which can be tried again from there', async () => {
+  bindVerification();
+  mockSwitchType.mockRejectedValueOnce(new Error('Connection lost'));
+  const converted = jest.fn();
+
+  render(<Conversion target={FieldType.Number} onClose={jest.fn()} onResult={converted} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  const confirm = await screen.findByRole('button', { name: 'grid.verification.conversionConfirm' });
+
+  fireEvent.click(confirm);
+  expect((await screen.findByRole('alert')).textContent).toBe('grid.verification.conversionError');
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(mockReleaseRecords).not.toHaveBeenCalled();
+  expect(converted).not.toHaveBeenCalled();
+
+  fireEvent.click(confirm);
+  await waitFor(() => expect(converted).toHaveBeenCalledWith(true));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('preserves the native field ID when converting Verification to Number', async () => {
@@ -282,7 +345,7 @@ it('goes on after the question when the menu is gone, and still tells about a fa
   mockSwitchType.mock.calls[0][2].assertEditable();
   expect(mockVerification.assertEditable).toHaveBeenLastCalledWith(true);
   fail(new Error('Connection lost'));
-  await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Connection lost'));
+  await waitFor(() => expect(notify.error).toHaveBeenCalledWith('grid.verification.conversionError'));
 });
 
 it('leaves it to the change when the records are deleted, for the column the user was asked about', async () => {
@@ -301,19 +364,6 @@ it('leaves it to the change when the records are deleted, for the column the use
   expect(mockReleaseRecords).toHaveBeenCalledWith({ fieldId: 'new-text', propertyId: 'generation-A', keepsRecords: false });
 });
 
-it('keeps the records and shows the reason when the change cannot be made', async () => {
-  bindVerification();
-  mockSwitchType.mockRejectedValue(new Error('Database row 7 could not be opened for the field-type switch'));
-  const close = jest.fn();
-
-  render(<Conversion target={FieldType.SingleSelect} onClose={close} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'grid.verification.conversionConfirm' }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('could not be opened'));
-  expect(mockReleaseRecords).not.toHaveBeenCalled();
-  expect(close).not.toHaveBeenCalled();
-});
-
 it('says that pages keep their verification when there are two columns, and lets undo bring it back', async () => {
   bindVerification('generation-A', true);
   render(<Conversion target={FieldType.Number} onClose={jest.fn()} />);
@@ -326,23 +376,7 @@ it('says that pages keep their verification when there are two columns, and lets
 
 it('offers no Verification where the columns are only a copy', () => {
   mockVerification = { ...mockVerification, isColumnCopy: true };
-  render(
-    <>
-      <PropertySelectTrigger fieldId='new-text' onSelectProperty={jest.fn()} />
-      <VerificationPropertyControl />
-    </>
-  );
+  render(<PropertySelectTrigger fieldId='new-text' onSelectProperty={jest.fn()} />);
   expect(screen.getByTestId(`property-type-option-${FieldType.Number}`)).toBeTruthy();
   expect(screen.queryByTestId(`property-type-option-${FieldType.Verification}`)).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Verification' })).toBeNull();
-});
-
-it.each([
-  ['pages start Unverified', null, /^Add one Verification property .* Rows start Unverified\.$/],
-  ['pages keep their verification', { id: 'generation-A' }, /^Show the Verification property again .* keep their verification\.$/],
-])('says in the settings that %s, as Cloud has it', (_, property, description) => {
-  mockVerification = { ...mockVerification, state: { can_edit: true, eligible: true, property } };
-  render(<VerificationPropertyControl />);
-  fireEvent.click(screen.getByRole('button', { name: 'Verification' }));
-  expect(screen.getByText(description)).toBeTruthy();
 });

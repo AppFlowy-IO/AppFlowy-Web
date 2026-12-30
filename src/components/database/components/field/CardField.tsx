@@ -98,10 +98,15 @@ export function CardField({
         );
       }
 
+      // None of these is stored in a cell.
       if (
-        [FieldType.LastEditedTime, FieldType.CreatedTime, FieldType.CreatedBy, FieldType.LastEditedBy].includes(
-          Number(type)
-        )
+        [
+          FieldType.LastEditedTime,
+          FieldType.CreatedTime,
+          FieldType.CreatedBy,
+          FieldType.LastEditedBy,
+          FieldType.Verification,
+        ].includes(Number(type))
       ) {
         return <Cell style={style} readOnly rowId={rowId} fieldId={fieldId} wrap />;
       }

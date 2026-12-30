@@ -1,6 +1,13 @@
+import { WEB_CLIENT_REPORTED_VERSION } from '@/application/compatibility/client-version';
 import { AFNotificationListResponse, AFUnreadCountResponse } from '@/components/notifications/types';
 
 import { APIResponse, executeAPIRequest, executeAPIVoidRequest, getAxios } from './core';
+
+/**
+ * The server leaves newer kinds of notifications, such as verification reminders, out of the
+ * list and the count unless the client says that it is the web app.
+ */
+const NOTIFICATION_HEADERS = { 'client-version': WEB_CLIENT_REPORTED_VERSION, 'x-platform': 'web' };
 
 export async function listNotifications(
   workspaceId: string,
@@ -22,7 +29,7 @@ export async function listNotifications(
   const url = `/api/workspace/${workspaceId}/notifications${query ? `?${query}` : ''}`;
 
   return executeAPIRequest<AFNotificationListResponse>(() =>
-    getAxios()?.get<APIResponse<AFNotificationListResponse>>(url)
+    getAxios()?.get<APIResponse<AFNotificationListResponse>>(url, { headers: NOTIFICATION_HEADERS })
   );
 }
 
@@ -30,7 +37,7 @@ export async function getUnreadCount(workspaceId: string): Promise<AFUnreadCount
   const url = `/api/workspace/${workspaceId}/notifications/unread-count`;
 
   return executeAPIRequest<AFUnreadCountResponse>(() =>
-    getAxios()?.get<APIResponse<AFUnreadCountResponse>>(url)
+    getAxios()?.get<APIResponse<AFUnreadCountResponse>>(url, { headers: NOTIFICATION_HEADERS })
   );
 }
 

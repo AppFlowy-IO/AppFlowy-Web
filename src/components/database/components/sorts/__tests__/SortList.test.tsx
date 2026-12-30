@@ -2,10 +2,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import SortList from '../SortList';
 
+const handleName = 'grid.sort.reorder';
 const mockReorder = jest.fn();
 let mockSortIds = ['verification-sort', 'owner', 'date'];
 let mockReadOnly = false;
 
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/database-yjs', () => ({
   useConditionsReadOnly: () => mockReadOnly,
   useSortsSelector: () => mockSortIds.map((id) => ({ id })),
@@ -18,7 +20,7 @@ jest.mock('@atlaskit/pragmatic-drag-and-drop-auto-scroll/element', () => ({
 }));
 
 function dragSort(sourceIndex: number, targetIndex: number, edge: 'top' | 'bottom') {
-  const handles = screen.getAllByRole('button', { name: 'Reorder sort' });
+  const handles = screen.getAllByRole('button', { name: handleName });
   const source = handles[sourceIndex].parentElement!;
   const target = handles[targetIndex].parentElement!;
   const hitTest = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
@@ -91,21 +93,21 @@ beforeEach(() => {
 
 it('moves native Verification with the same command and persisted order as other sorts', () => {
   const { rerender } = render(<SortList />);
-  const handles = screen.getAllByRole('button', { name: 'Reorder sort' });
+  const handles = screen.getAllByRole('button', { name: handleName });
 
   expect(handles).toHaveLength(3);
   fireEvent.keyDown(handles[0], { key: 'ArrowDown' });
   expect(mockReorder).toHaveBeenCalledWith('verification-sort', 'owner');
   mockSortIds = ['owner', 'verification-sort', 'date'];
   rerender(<SortList />);
-  expect(screen.getAllByRole('button', { name: 'Reorder sort' })[1].parentElement?.textContent).toBe(
+  expect(screen.getAllByRole('button', { name: handleName })[1].parentElement?.textContent).toBe(
     'verification-sort'
   );
 });
 
 it('reorders an ordinary sort across Verification in one native list', () => {
   render(<SortList />);
-  fireEvent.keyDown(screen.getAllByRole('button', { name: 'Reorder sort' })[1], { key: 'ArrowUp' });
+  fireEvent.keyDown(screen.getAllByRole('button', { name: handleName })[1], { key: 'ArrowUp' });
   expect(mockReorder).toHaveBeenCalledWith('owner', undefined);
 });
 
@@ -122,7 +124,7 @@ it.each([
 
 it.each([0, 2])('ignores keyboard movement beyond list boundary %i', (index) => {
   render(<SortList />);
-  fireEvent.keyDown(screen.getAllByRole('button', { name: 'Reorder sort' })[index], {
+  fireEvent.keyDown(screen.getAllByRole('button', { name: handleName })[index], {
     key: index === 0 ? 'ArrowUp' : 'ArrowDown',
   });
   expect(mockReorder).not.toHaveBeenCalled();
@@ -131,5 +133,5 @@ it.each([0, 2])('ignores keyboard movement beyond list boundary %i', (index) => 
 it('omits edit handles in read-only views', () => {
   mockReadOnly = true;
   render(<SortList />);
-  expect(screen.queryByRole('button', { name: 'Reorder sort' })).toBeNull();
+  expect(screen.queryByRole('button', { name: handleName })).toBeNull();
 });

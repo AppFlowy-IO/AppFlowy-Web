@@ -14,10 +14,15 @@ import {
 import { NumberFilterCondition } from '../fields/number/number.type';
 import { TextFilterCondition } from '../fields/text/text.type';
 import { serializeVerificationFilter, VerificationFilterCondition, VerificationFilterStatus, VerificationSnapshot } from '../fields/verification';
-import { useAdvancedFiltersSelector, useFieldCellsByRowsSelector, useRowOrdersSelector } from '../selector';
+import {
+  useAdvancedFiltersSelector,
+  useFieldCellsByRowsSelector,
+  useProgressiveRowOrdersSelector,
+  useRowOrdersSelector,
+} from '../selector';
 import { YDatabase, YDatabaseFields, YDatabaseFilters, YDatabaseSorts, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey as K, YjsEditorKey } from '@/application/types';
 
-function fixture(withRows = true) {
+function fixture(withRows = true, isPending?: (rowId: string) => boolean) {
   const databaseDoc = new Y.Doc() as YDoc;
   const database = new Y.Map() as YDatabase;
   const fields = createFields([
@@ -56,6 +61,7 @@ function fixture(withRows = true) {
   const snapshots = new Map<string, VerificationSnapshot>([['row-0', { status: 'verified', expiresAtMicros: null }]]);
   const unregister = registerExternalDatabaseFields(fields, [{
     field: fields.get('verification'),
+    isPending,
     readVerificationSnapshot: (id) => snapshots.get(id),
     readValue: (id) => { const value = snapshots.get(id);
 
@@ -81,6 +87,64 @@ it.each([false, true])('evaluates Cloud-only filters before/after row document l
   await act(async () => { f.unregister(); await Promise.resolve(); });
   await waitFor(() => expect(opened.result.current).toEqual([]));
   opened.unmount();
+});
+
+describe('while the statuses are on their way', () => {
+  const pending = new Set<string>();
+  const arrive = (f: ReturnType<typeof fixture>, id: string, status: VerificationSnapshot['status']) =>
+    act(async () => {
+      f.snapshots.set(id, { status, expiresAtMicros: null });
+      pending.delete(id);
+      publishExternalDatabaseFields(f.fields);
+      await Promise.resolve();
+    });
+
+  beforeEach(() => {
+    pending.clear();
+    ['row-0', 'row-1', 'row-2'].forEach((id) => pending.add(id));
+  });
+
+  it('shows the matches found so far and never an empty view', async () => {
+    const f = fixture(true, (id) => pending.has(id));
+    const opened = renderHook(() => useProgressiveRowOrdersSelector(), { wrapper: f.wrapper });
+    const ids = () => opened.result.current.rows?.map(({ id }) => id);
+
+    f.sorts.delete(0);
+    f.snapshots.clear();
+    await waitFor(() => expect(opened.result.current.hydrating).toEqual({ ready: 0, total: 3 }));
+    await arrive(f, 'row-0', 'unverified');
+    await waitFor(() => expect(opened.result.current.hydrating).toEqual({ ready: 1, total: 3 }));
+    expect(ids()).toEqual([]);
+    await arrive(f, 'row-1', 'verified');
+    await waitFor(() => expect(ids()).toEqual(['row-1']));
+    expect(opened.result.current.hydrating).toEqual({ ready: 2, total: 3 });
+    await arrive(f, 'row-2', 'expired');
+    await waitFor(() => expect(opened.result.current.hydrating).toBeUndefined());
+    expect(ids()).toEqual(['row-1']);
+    opened.unmount();
+    f.unregister();
+  });
+
+  it('gives a view that needs every row nothing until then, and keeps its rows while a new one loads', async () => {
+    const f = fixture(true, (id) => pending.has(id));
+    const opened = renderHook(useIds, { wrapper: f.wrapper });
+
+    await arrive(f, 'row-1', 'verified');
+    await arrive(f, 'row-2', 'unverified');
+    expect(opened.result.current).toBeUndefined();
+    await arrive(f, 'row-0', 'verified');
+    await waitFor(() => expect(opened.result.current).toEqual(['row-0', 'row-1']));
+
+    pending.add('row-3');
+    act(() => (f.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase)
+      .get(K.views).get('view').get(K.row_orders).push([{ id: 'row-3', height: 44 }]));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
+    expect(opened.result.current).toEqual(['row-0', 'row-1']);
+    await arrive(f, 'row-3', 'verified');
+    await waitFor(() => expect(opened.result.current).toHaveLength(3));
+    opened.unmount();
+    f.unregister();
+  });
 });
 
 it('recomputes the complete OR tree on claim changes and after reopening', async () => {

@@ -2,7 +2,6 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldVisibility, useFieldsSelector } from '@/application/database-yjs';
-import { useDatabaseVerification } from '@/application/page-verification/database';
 import { ReactComponent as Checklist } from '@/assets/icons/database/checklist.svg';
 import { ReactComponent as ShowIcon } from '@/assets/icons/show.svg';
 import Property from '@/components/database/components/settings/Property';
@@ -23,7 +22,6 @@ const allVisibilities = [FieldVisibility.AlwaysShown, FieldVisibility.HideWhenEm
 function Properties({ excludeFieldId, gallery = false }: { excludeFieldId?: string; gallery?: boolean }) {
   const { t } = useTranslation();
   const fields = useFieldsSelector(allVisibilities);
-  const { fieldId: verificationFieldId } = useDatabaseVerification();
   const properties = React.useMemo(
     () => fields.filter((field) => field.fieldId !== excludeFieldId).map((field) => ({
       id: field.fieldId,
@@ -51,7 +49,7 @@ function Properties({ excludeFieldId, gallery = false }: { excludeFieldId?: stri
             {properties.map((property) => (
               <Property key={property.id} property={property} />
             ))}
-            {!verificationFieldId && <VerificationPropertyControl />}
+            <VerificationPropertyControl />
           </PropertyDragContext.Provider>
         </DropdownMenuSubContent>
       </DropdownMenuPortal>

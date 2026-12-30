@@ -8,6 +8,8 @@ import { UIVariant } from '@/application/types';
 import { ReactComponent as RefPageIcon } from '@/assets/icons/ref_page.svg';
 import { notify } from '@/components/_shared/notify';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { useVerificationTarget } from '@/components/page-verification/useVerificationTarget';
+import { VerificationMark } from '@/components/page-verification/VerificationMark';
 import { cn } from '@/lib/utils';
 
 import { CellMentionContext } from './CellMentionContext';
@@ -39,6 +41,7 @@ function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, tit
   const [fetchedView, setFetchedView] = useState<{ key: string; viewId?: string } | null>(null);
   const resolvedViewId =
     databaseViewId || (fetchedView && fetchedView.key === fallbackKey ? fetchedView.viewId : undefined);
+  const databaseTarget = useVerificationTarget(resolvedViewId);
   const { view, error, loading, retry, accessFenced } = usePageReferenceMetadata({
     pageId: rowId || !loadViewMeta ? '' : resolvedViewId || '',
     loadViewMeta,
@@ -160,6 +163,7 @@ function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, tit
           data-mention-id={databaseId}
         >
           <CellPagePreview pageId={resolvedViewId} view={view} name={content} error={null} />
+          <VerificationMark targetId={databaseTarget} workspaceId={workspaceId} />
         </span>
       </PageMentionPreview>
     );
@@ -185,6 +189,7 @@ function MentionDatabase({ databaseId, databaseViewId, rowId, rowDocumentId, tit
         )}
       </span>
       <span className={cn('mention-content max-w-[330px] truncate', !cell && 'opacity-80')}>{content}</span>
+      <VerificationMark targetId={rowId || databaseTarget} workspaceId={workspaceId} />
     </span>
   );
 

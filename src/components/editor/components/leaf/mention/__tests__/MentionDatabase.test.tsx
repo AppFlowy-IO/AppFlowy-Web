@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ERROR_CODE } from '@/application/constants';
 import { CONNECTION_LOST, serverError } from '@/application/database-yjs/__tests__/database-documents';
 import { ViewMetadataError } from '@/application/errors/view-metadata-error';
-import { UIVariant } from '@/application/types';
+import { UIVariant, View, ViewLayout } from '@/application/types';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { type EditorContextState } from '@/components/editor/EditorContext';
 
+import { CellMentionContext } from '../CellMentionContext';
 import MentionDatabase from '../MentionDatabase';
 
 const mockNotifyError = jest.fn();
@@ -15,6 +17,9 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/application/services/domains', () => ({ PageService: {}, ViewService: {} }));
 jest.mock('@/components/_shared/notify', () => ({ notify: { error: (text: string) => mockNotifyError(text) } }));
 jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => mockContext }));
+jest.mock('@/components/page-verification/VerificationMark', () => ({
+  VerificationMark: ({ targetId }: { targetId?: string }) => <output>{targetId}</output>,
+}));
 
 const navigateToView = jest.fn();
 const loadViewMeta = jest.fn();
@@ -77,5 +82,41 @@ describe('the mention of a row', () => {
       await Promise.resolve();
     });
     expect(mockNotifyError).toHaveBeenCalledWith('chat.openPagePreviewFailedToast');
+  });
+});
+
+describe('the verification badge', () => {
+  const view = (view_id: string, extra: object, children: View[] = []) =>
+    ({ view_id, layout: ViewLayout.Grid, extra, children } as unknown as View);
+  const outline = [view('tasks-container', { is_database_container: true }, [view('board', {})])];
+
+  beforeEach(() => {
+    mockContext = { workspaceId: 'workspace' };
+  });
+
+  it('keeps the container badge in a cell after the tab title loads', async () => {
+    mockContext.loadViewMeta = jest.fn().mockResolvedValue({ ...view('board', {}), name: 'Board' });
+    render(
+      <AppOutlineContext.Provider value={{ outline }}>
+        <CellMentionContext.Provider value={{}}>
+          <MentionDatabase databaseViewId='board' title='Old title' />
+        </CellMentionContext.Provider>
+      </AppOutlineContext.Provider>
+    );
+    await screen.findByText('Board');
+    expect(screen.getByRole('status').textContent).toBe('tasks-container');
+  });
+
+  it.each([
+    ['a row shows the row', { databaseViewId: 'board', rowId: 'row' }, 'row'],
+    ['a database shows its container', { databaseViewId: 'board' }, 'tasks-container'],
+    ['a database outside the outline shows the view it names', { databaseViewId: 'other' }, 'other'],
+  ])('of the mention of %s', (_name, mention, target) => {
+    render(
+      <AppOutlineContext.Provider value={{ outline }}>
+        <MentionDatabase {...mention} title='Tasks' />
+      </AppOutlineContext.Provider>
+    );
+    expect(screen.getByRole('status').textContent).toBe(target);
   });
 });

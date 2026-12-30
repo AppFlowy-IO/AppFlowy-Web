@@ -588,7 +588,12 @@ function dashboardBlocks(page: Page, name: string): Locator {
 }
 
 /** A new document page in the space of the use case. */
-export async function createDocumentPage(page: Page, request: APIRequestContext, name: string): Promise<string> {
+export async function createDocumentPage(
+  page: Page,
+  request: APIRequestContext,
+  name: string,
+  parentId?: string
+): Promise<string> {
   const world = dashboardWorld(page);
   let lastError: unknown;
 
@@ -598,7 +603,7 @@ export async function createDocumentPage(page: Page, request: APIRequestContext,
         request,
         world.owner.accessToken,
         `/api/workspace/${world.workspaceId}/page-view`,
-        { parent_view_id: world.spaceId, layout: ViewLayout.Document, name }
+        { parent_view_id: parentId ?? world.spaceId, layout: ViewLayout.Document, name }
       );
 
       return created.view_id;

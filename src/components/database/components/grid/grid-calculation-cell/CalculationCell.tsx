@@ -13,6 +13,7 @@ import { NumberFormat } from '@/application/database-yjs/fields/number/number.ty
 import { useCalculationFieldType } from '@/application/database-yjs/selector';
 import { YjsDatabaseKey } from '@/application/types';
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 export interface ICalculationCell {
   value: string;
@@ -122,7 +123,8 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     <Tooltip delayDuration={1500}>
       <TooltipTrigger asChild>
         <div className={'h-full text-sm w-full overflow-hidden items-center px-2 text-right flex gap-[10px] uppercase leading-[36px] text-text-secondary'}>
-          <span className={'flex-1 text-xs'}>{prefix}</span>
+          {/* These names can be wider than a column, and the number must stay readable. */}
+          <span className={cn('flex-1 text-xs', (isCount || isPercent) && 'truncate')}>{prefix}</span>
           <span className={'font-medium text-text-primary truncate'}>{num}</span>
         </div>
       </TooltipTrigger>

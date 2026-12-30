@@ -6,6 +6,7 @@ import { NumberFilterCondition } from '@/application/database-yjs/fields/number/
 import { PersonFilterCondition } from '@/application/database-yjs/fields/person/person.type';
 import { SelectOptionFilterCondition } from '@/application/database-yjs/fields/select-option/select_option.type';
 import { TextFilterCondition } from '@/application/database-yjs/fields/text/text.type';
+import { VerificationFilterCondition } from '@/application/database-yjs/fields/verification';
 
 /**
  * The condition lists of the filter editors, per property type: the values a
@@ -79,6 +80,15 @@ export function checklistFilterConditions(t: Translate): FilterConditionOption[]
   return [
     { value: ChecklistFilterCondition.IsComplete, text: t('grid.checklistFilter.isComplete') },
     { value: ChecklistFilterCondition.IsIncomplete, text: t('grid.checklistFilter.isIncomplted') },
+  ];
+}
+
+export function verificationFilterConditions(t: Translate): FilterConditionOption[] {
+  return [
+    { value: VerificationFilterCondition.Is, text: t('grid.textFilter.is') },
+    { value: VerificationFilterCondition.IsNot, text: t('grid.textFilter.isNot') },
+    { value: VerificationFilterCondition.IsEmpty, text: t('grid.textFilter.isEmpty') },
+    { value: VerificationFilterCondition.IsNotEmpty, text: t('grid.textFilter.isNotEmpty') },
   ];
 }
 

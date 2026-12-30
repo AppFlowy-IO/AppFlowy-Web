@@ -17,10 +17,12 @@ import { useDatabaseVerification } from '@/application/page-verification/databas
 import { VerificationViewSettings } from '@/application/page-verification/types';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as DropdownIcon } from '@/assets/icons/alt_arrow_down.svg';
+import { notify } from '@/components/_shared/notify';
 import { CalculationCell, ICalculationCell } from '@/components/database/components/grid/grid-calculation-cell';
 import CalcationMenu from '@/components/database/components/grid/grid-calculation-cell/CalcationMenu';
 import { GridContext } from '@/components/database/grid/useGridContext';
 import { cn } from '@/lib/utils';
+import { getErrorMessage } from '@/utils/errors';
 
 const verificationCalculations: Partial<Record<CalculationType, VerificationViewSettings['calculation']>> = {
   [CalculationType.Count]: 'count',
@@ -82,7 +84,6 @@ export function GridCalculateRowCellWithValues({
   const databaseView = useDatabaseView();
   const verification = useDatabaseVerification();
   const external = fieldType === FieldType.Verification;
-  const [error, setError] = useState<string>();
   const [calculation, setCalculation] = useState<ICalculationCell>();
   const readOnly = useReadOnly();
   const calculate = useCalculateFieldDispatch(fieldId);
@@ -144,10 +145,11 @@ export function GridCalculateRowCellWithValues({
   }, [cells, external, localOnly, readOnly, ready, calculate, calculationType, computed]);
 
   const shownCalculation = useMemo(() => {
-    if (external) return computed && { id: fieldId, fieldId, type: computed.type, value: String(computed.value ?? '') };
+    const value = String(computed?.value ?? '');
 
-    return calculation && showLocalValue ? { ...calculation, value: String(computed?.value ?? '') } : calculation;
-  }, [calculation, external, fieldId, showLocalValue, computed]);
+    if (external) return calculationType === undefined ? undefined : { id: fieldId, fieldId, type: calculationType, value };
+    return calculation && showLocalValue ? { ...calculation, value } : calculation;
+  }, [calculation, calculationType, external, fieldId, showLocalValue, computed]);
 
   const [isHovered, setHovered] = useState(false);
 
@@ -156,10 +158,9 @@ export function GridCalculateRowCellWithValues({
   const updateCalculation = useUpdateCalculate(fieldId);
   const clearCalculation = useClearCalculate(fieldId);
   const saveCalculation = (calculation: VerificationViewSettings['calculation']) => {
-    setError(undefined);
     void verification
       .updateSettings({ calculation })
-      .catch((error: unknown) => setError(error instanceof Error ? error.message : 'Could not update calculation.'));
+      .catch((error: unknown) => notify.error(getErrorMessage(error, t('grid.verification.updateFailed'))));
   };
 
   return (
@@ -201,11 +202,6 @@ export function GridCalculateRowCellWithValues({
           />
         )}
       </div>
-      {error && (
-        <span role='alert' className='text-xs text-text-error'>
-          {error}
-        </span>
-      )}
     </>
   );
 }

@@ -41,8 +41,8 @@ it('opens the plan comparison for the owner of the workspace', () => {
   expect(toast.error).not.toHaveBeenCalled();
 });
 
-it('tells a member that the workspace has to be upgraded', () => {
+it('tells a member whom to ask', () => {
   upgrade(Role.Member);
   expect(screen.getByRole('status').textContent).toBe('?r=row');
-  expect(toast.error).toHaveBeenCalledWith('billingLimits.workspaceProRequired');
+  expect(toast.error).toHaveBeenCalledWith('presentationErrors.askOwner');
 });

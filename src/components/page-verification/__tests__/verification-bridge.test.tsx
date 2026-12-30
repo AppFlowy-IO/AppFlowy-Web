@@ -3,7 +3,11 @@ import * as Y from 'yjs';
 
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
-import { readVerificationFieldSnapshot } from '@/application/database-yjs/external-fields';
+import {
+  isExternalFieldPending,
+  readsExternalField,
+  readVerificationFieldSnapshot,
+} from '@/application/database-yjs/external-fields';
 import { createFields } from '@/application/database-yjs/fields/formula/__tests__/fixture';
 import { PageVerification } from '@/application/page-verification/types';
 import { batchPageVerification, getVerificationProperty } from '@/application/services/js-services/http/page-verification-api';
@@ -98,6 +102,68 @@ it('preserves existing snapshots and subscriptions when rows are added or remove
     expect(readVerificationFieldSnapshot(field, 'existing')?.status).toBe('unverified');
     expect(batchPageVerification).toHaveBeenCalledTimes(1);
   } finally { mounted.unmount(); }
+});
+
+describe('a status counts as on its way', () => {
+  function open(workspaceId: string) {
+    const databaseDoc = new Y.Doc() as YDoc;
+    const database = new Y.Map() as YDatabase;
+    // Two people who add the property at the same moment get two columns.
+    const fields = createFields(
+      ['first', 'second'].map((id) => ({
+        id,
+        name: 'Verification',
+        type: FieldType.Verification,
+        typeOption: { property_id: 'generation' },
+      }))
+    ).clone() as YDatabaseFields;
+    const view = new Y.Map() as YDatabaseView;
+    const views = new Y.Map() as YDatabaseViews;
+
+    view.set(K.row_orders, Y.Array.from([{ id: 'row', height: 44 }]));
+    views.set('view', view);
+    database.set(K.id, databaseDoc.guid);
+    database.set(K.fields, fields);
+    database.set(K.views, views);
+    databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
+    const context: DatabaseContextState = { databaseDoc, databasePageId: 'view', activeViewId: 'view', workspaceId, readOnly: false, rowMap: {} };
+    const isLoading = () =>
+      ['first', 'second'].map((id) => {
+        const field = fields.get(id);
+
+        return readsExternalField(field) && isExternalFieldPending(field, 'row');
+      });
+    const mounted = render(<DatabaseContext.Provider value={context}><VerificationDatabaseValues /></DatabaseContext.Provider>);
+
+    return { ...mounted, isLoading, property: { id: 'generation', database_id: databaseDoc.guid } };
+  }
+
+  it('from the start until the answer for the row', async () => {
+    let answerProperty!: (value: unknown) => void;
+    let answerRows!: (value: unknown) => void;
+
+    (getVerificationProperty as jest.Mock).mockReturnValue(new Promise((resolve) => { answerProperty = resolve; }));
+    (batchPageVerification as jest.Mock).mockReturnValue(new Promise((resolve) => { answerRows = resolve; }));
+    const { isLoading, property, unmount } = open('loading-workspace');
+
+    await waitFor(() => expect(answerProperty).toBeDefined());
+    expect(isLoading()).toEqual([true, true]);
+    await act(async () => answerProperty({ property, eligible: true, can_edit: true }));
+    await waitFor(() => expect(answerRows).toBeDefined());
+    expect(isLoading()).toEqual([true, true]);
+    // The server leaves out a row that it does not know.
+    await act(async () => answerRows({ items: [], targets: {} }));
+    await waitFor(() => expect(isLoading()).toEqual([false, false]));
+    unmount();
+  });
+
+  it('but not without the permission to read it', async () => {
+    (getVerificationProperty as jest.Mock).mockRejectedValue({ code: 1012, message: 'Not enough permissions' });
+    const { isLoading, unmount } = open('denied-workspace');
+
+    await waitFor(() => expect(isLoading()).toEqual([false, false]));
+    unmount();
+  });
 });
 
 it('gives two columns of one property the same records, and keeps them when one column goes', async () => {

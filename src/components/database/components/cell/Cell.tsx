@@ -204,8 +204,10 @@ export function Cell(props: CellProps<CellType>) {
     const propertyId = field && getVerificationPropertyId(field);
 
     if (!propertyId || context?.templateEditingRowId === rowId || context?.dataSource?.type === 'history') {
-      return <span className='text-text-tertiary'>—</span>;
+      return style ? null : <span className='text-text-tertiary'>—</span>;
     }
+
+    const readOnly = props.readOnly || context?.readOnly;
 
     return (
       <PageVerificationControl
@@ -213,8 +215,11 @@ export function Cell(props: CellProps<CellType>) {
         expectedPropertyId={propertyId}
         displayMode='cell'
         placeholder={props.placeholder}
+        style={style}
         wrap={wrap}
-        readOnly={props.readOnly || context?.readOnly}
+        readOnly={readOnly}
+        editing={props.editing}
+        setEditing={readOnly ? undefined : props.setEditing}
       />
     );
   }

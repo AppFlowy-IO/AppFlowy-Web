@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { YjsDatabaseKey } from '@/application/types';
@@ -61,4 +61,15 @@ describe('Filter variant="pill" (the drill-down chip, WP13 §3.4)', () => {
     expect(chip.className).toContain('border');
     expect(chip.getAttribute('data-parity-id')).toBeNull();
   });
+});
+
+it.each(['default', 'pill'] as const)('shows the whole text of a %s chip that is cut on hover', async (variant) => {
+  const chip = await renderFilter(variant);
+  const text = chip.textContent ?? '';
+  const label = screen.getByText(text);
+
+  Object.defineProperties(label, { clientWidth: { value: 200 }, scrollWidth: { value: 320 } });
+  fireEvent.pointerMove(label);
+
+  expect((await screen.findByRole('tooltip')).textContent).toBe(text);
 });

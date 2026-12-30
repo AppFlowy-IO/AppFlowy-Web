@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
+import { ERROR_CODE } from '@/application/constants';
 import {
   batchPageVerification,
   getPageVerification,
@@ -16,10 +17,20 @@ interface Entry {
   snapshot: Snapshot;
   listeners: Set<() => void>;
   fetchedAt: number;
+  failures: number;
   subscriptionEpoch: number;
   claimVersion: symbol;
 }
+export const POLL_MS = 30_000;
+export const RETRY_MS = 5_000;
 const EMPTY: Snapshot = Object.freeze({ loading: true });
+
+/** Only such an answer takes a status away. A request that failed says nothing about it. */
+export function isAccessError(error: unknown) {
+  const code = (error as { code?: number } | undefined)?.code;
+
+  return code === ERROR_CODE.NOT_HAS_PERMISSION || code === ERROR_CODE.RECORD_NOT_FOUND || code === ERROR_CODE.WORKSPACE_NOT_FOUND;
+}
 
 /** An authenticated workspace owns one cache. Row/document aliases publish into the same state. */
 export class VerificationStore {
@@ -30,6 +41,7 @@ export class VerificationStore {
   private queued = false;
   private flushing = false;
   private mutationRevision = 0;
+  private hintRevision = 0;
   private onFocus = () => this.invalidate();
 
   constructor(readonly workspaceId: string) {}
@@ -38,7 +50,7 @@ export class VerificationStore {
     let entry = this.entries.get(id);
 
     if (!entry) {
-      entry = { snapshot: EMPTY, listeners: new Set(), fetchedAt: 0, subscriptionEpoch: 0, claimVersion: Symbol() };
+      entry = { snapshot: EMPTY, listeners: new Set(), fetchedAt: 0, failures: 0, subscriptionEpoch: 0, claimVersion: Symbol() };
       this.entries.set(id, entry);
     }
 
@@ -133,26 +145,45 @@ export class VerificationStore {
 
   async refresh(id: string): Promise<PageVerification> {
     const revision = this.mutationRevision;
+    const hint = this.hintRevision;
     const entry = this.entry(id);
     const epoch = entry.subscriptionEpoch;
     const data = await getPageVerification(this.workspaceId, id);
 
-    // A read is not a mutation: unrelated concurrent reads may both publish.
-    if (revision === this.mutationRevision && this.entries.get(id) === entry && epoch === entry.subscriptionEpoch) {
+    // A read is not a mutation: unrelated concurrent reads may both publish. After a hint, this answer may
+    // be older than the change that somebody else just made, and the page has already been asked for again.
+    if (
+      revision === this.mutationRevision &&
+      hint === this.hintRevision &&
+      this.entries.get(id) === entry &&
+      epoch === entry.subscriptionEpoch
+    ) {
       this.accept(data, id, true);
     }
 
     return data;
   }
 
-  invalidateDatabase(databaseId: string, deleted = false) {
-    this.mutationRevision++;
-    for (const [id, entry] of this.entries) {
-      if (entry.snapshot.data?.database_id !== databaseId) continue;
-      if (deleted)
+  /**
+   * The rows ask again. What already belongs to the property `currentId` stays, and so does a request on its
+   * way when the property is no news but the first answer about it.
+   */
+  invalidateDatabase(
+    databaseId: string,
+    { deleted = false, currentId, isFirst = false }: { deleted?: boolean; currentId?: string; isFirst?: boolean } = {}
+  ) {
+    const outdated = [...this.entries].filter(
+      ([, { snapshot: { data } }]) => data?.database_id === databaseId && (!currentId || data.property?.id !== currentId)
+    );
+
+    if (!isFirst || outdated.length) this.mutationRevision++;
+    for (const [id, entry] of outdated) {
+      const { data } = entry.snapshot;
+
+      if (deleted && data)
         this.publish(entry, {
           loading: false,
-          data: { ...entry.snapshot.data, property: null, verification: null, status: 'unverified' },
+          data: { ...data, property: null, verification: null, status: 'unverified' },
         });
       else this.publish(entry, EMPTY);
       entry.fetchedAt = 0;
@@ -160,8 +191,10 @@ export class VerificationStore {
     }
   }
 
+  /** Ask for everything again. What is shown stays until the answer arrives, unless permissions changed. */
   invalidate(clear = false) {
-    this.mutationRevision++;
+    if (clear) this.mutationRevision++;
+    else this.hintRevision++;
     for (const [id, entry] of this.entries) {
       entry.fetchedAt = 0;
       if (clear) this.publish(entry, EMPTY);
@@ -178,15 +211,20 @@ export class VerificationStore {
         this.publish(entry, { ...entry.snapshot, data: { ...data, status: verificationStatus(data.verification) } });
       }
 
-      if (Date.now() - entry.fetchedAt > 30_000) this.queue(id);
+      if (Date.now() - entry.fetchedAt > POLL_MS) this.queue(id);
     }
+  }
+
+  /** Ask again after 5, 10 and 20 seconds, then at the normal pace. */
+  private retrySoon(entry: Entry) {
+    entry.fetchedAt = Date.now() - POLL_MS + Math.min(POLL_MS, RETRY_MS * 2 ** entry.failures++);
   }
 
   private queue(id: string) {
     const entry = this.entry(id);
     const request = this.inFlight.get(id);
 
-    if (Date.now() - entry.fetchedAt < 30_000) return;
+    if (Date.now() - entry.fetchedAt < POLL_MS) return;
     // Share the current read, but allow a fresh read after invalidation or a
     // close/reopen cycle even while an obsolete request is still finishing.
     if (request?.entry === entry && request.epoch === entry.subscriptionEpoch && request.revision === this.mutationRevision) return;
@@ -208,13 +246,14 @@ export class VerificationStore {
         this.pending.delete(id);
         const entry = this.entries.get(id);
 
-        if (entry?.listeners.size && Date.now() - entry.fetchedAt >= 30_000) ids.push(id);
+        if (entry?.listeners.size && Date.now() - entry.fetchedAt >= POLL_MS) ids.push(id);
         if (ids.length === 200) break;
       }
 
       if (!ids.length) continue;
 
       const revision = this.mutationRevision;
+      const hint = this.hintRevision;
       const epochs = new Map(ids.map((id) => [id, this.entry(id).subscriptionEpoch]));
       const entries = new Map(ids.map((id) => [id, this.entry(id)]));
 
@@ -237,9 +276,20 @@ export class VerificationStore {
           if (!entry?.listeners.size || entry !== entries.get(id) || entry.subscriptionEpoch !== epochs.get(id)) continue;
           const data = items.get(result.targets[id]);
 
-          this.entry(id).fetchedAt = Date.now();
-          if (data) this.accept(data, id, true);
-          else this.publish(this.entry(id), { loading: false });
+          if (data) {
+            entry.failures = 0;
+            this.accept(data, id, true);
+          } else {
+            // Often a new row that has not reached the server yet.
+            this.retrySoon(entry);
+            this.publish(entry, { loading: false });
+          }
+
+          // The answer may be older than the change that somebody else just made.
+          if (hint !== this.hintRevision) {
+            entry.fetchedAt = 0;
+            this.pending.add(id);
+          }
         }
       } catch (error) {
         // An obsolete failure must not erase a newer Verify/Unverify response
@@ -255,8 +305,9 @@ export class VerificationStore {
           const entry = this.entry(id);
 
           if (!entry.listeners.size || entry !== entries.get(id) || entry.subscriptionEpoch !== epochs.get(id)) continue;
-          entry.fetchedAt = Date.now();
+          this.retrySoon(entry);
           this.publish(entry, {
+            data: isAccessError(error) ? undefined : entry.snapshot.data,
             loading: false,
             error: error instanceof Error ? error.message : 'Could not load verification',
           });
@@ -294,6 +345,7 @@ export function useVerification(store: VerificationStore | undefined, targetId: 
   return useSyncExternalStore(subscribe, snapshot, () => EMPTY);
 }
 
-export function invalidateActiveVerifications() {
-  stores.forEach((store) => store.invalidate(true));
+/** Somebody changed a verification (nothing is hidden meanwhile) or a permission (everything is, until it is checked). */
+export function invalidateActiveVerifications(permissionChanged: boolean) {
+  stores.forEach((store) => store.invalidate(permissionChanged));
 }
