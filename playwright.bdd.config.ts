@@ -55,6 +55,8 @@ function optInSuites(): RegExp | undefined {
     // Needs a Cloud whose server info has `enable_conditional_colors`.
     // Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_CONDITIONAL_COLOR ? [] : ['@conditional-color']),
+    // Needs AppFlowy-Cloud-Premium#1744 (page verification). Remove once CI's Cloud image includes it.
+    ...(process.env.RUN_CLOUD_PAGE_VERIFICATION ? [] : ['@page-verification']),
     ...(process.env.RUN_PAGE_STARTER_LOCAL === '1' ? [] : ['@page-starter-live', '@page-source-boundary']),
     // Needs a Cloud whose AI service and Search take chat mentions, which no released image has yet.
     // Remove once CI's Cloud image includes them.

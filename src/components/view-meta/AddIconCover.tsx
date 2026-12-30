@@ -1,4 +1,4 @@
-import { Button } from '@mui/material';
+import { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ViewIconType } from '@/application/types';
@@ -7,6 +7,8 @@ import { ReactComponent as AddCover } from '@/assets/icons/image.svg';
 import { ReactComponent as SmileIcon } from '@/assets/icons/smile.svg';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import { cn } from '@/lib/utils';
+
+import HeaderToolbarButton from './HeaderToolbarButton';
 
 function AddIconCover({
   hasIcon,
@@ -20,6 +22,8 @@ function AddIconCover({
   defaultIconTab,
   contentClassName,
   variant = 'default',
+  readOnly = false,
+  children,
 }: {
   visible: boolean;
   hasIcon: boolean;
@@ -32,28 +36,33 @@ function AddIconCover({
   defaultIconTab?: 'emoji' | 'icon' | 'upload';
   contentClassName?: string;
   variant?: 'default' | 'peek';
+  readOnly?: boolean;
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const addCover = !hasCover ? (
-    <Button size='small' color='inherit' onClick={onAddCover} startIcon={<AddCover />}>
-      {t('document.plugins.cover.addCover')}
-    </Button>
-  ) : null;
+  const buttonClassName = cn('max-sm:!hidden', !visible && 'invisible');
+  const addCover =
+    !readOnly && !hasCover ? (
+      <HeaderToolbarButton className={buttonClassName} onClick={onAddCover}>
+        <AddCover className='h-5 w-5 text-icon-primary' />
+        {t('document.plugins.cover.addCover')}
+      </HeaderToolbarButton>
+    ) : null;
 
   return (
     <div
       style={{
         width: maxWidth ? `${maxWidth}px` : '100%',
-        visibility: visible ? 'visible' : 'hidden',
       }}
       className={cn(
-        'flex h-full min-w-0 max-w-full items-end justify-start gap-2 px-24 max-sm:hidden max-sm:px-6',
+        'flex h-full min-w-0 max-w-full items-end justify-start gap-2 px-24 max-sm:px-6',
+        !children && 'max-sm:hidden',
         variant === 'peek' && 'row-peek-banner-controls',
         contentClassName
       )}
     >
       {variant === 'peek' ? addCover : null}
-      {!hasIcon && (
+      {!readOnly && !hasIcon && (
         <CustomIconPopover
           tabs={iconTabs}
           defaultActiveTab={defaultIconTab}
@@ -77,17 +86,18 @@ function AddIconCover({
           }}
           onUploadFile={onUploadFile}
         >
-          <Button
-            data-testid='add-icon-button'
-            color='inherit'
-            size='small'
-            startIcon={variant === 'peek' ? <SmileIcon /> : <AddIcon />}
-          >
+          <HeaderToolbarButton className={buttonClassName} data-testid='add-icon-button'>
+            {variant === 'peek' ? (
+              <SmileIcon className='h-5 w-5 text-icon-primary' />
+            ) : (
+              <AddIcon className='h-5 w-5 text-icon-primary' />
+            )}
             {t('document.plugins.cover.addIcon')}
-          </Button>
+          </HeaderToolbarButton>
         </CustomIconPopover>
       )}
       {variant === 'default' ? addCover : null}
+      {children && <div className='flex items-center'>{children}</div>}
     </div>
   );
 }

@@ -11,14 +11,31 @@ import {
   useReadOnly,
 } from '@/application/database-yjs';
 import { calculateFieldValue } from '@/application/database-yjs/calculation';
-import { CalculationType } from '@/application/database-yjs/database.type';
+import { CalculationType, FieldType } from '@/application/database-yjs/database.type';
 import { useCalculateFieldDispatch, useClearCalculate, useUpdateCalculate } from '@/application/database-yjs/dispatch';
+import { useDatabaseVerification } from '@/application/page-verification/database';
+import { VerificationViewSettings } from '@/application/page-verification/types';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as DropdownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { CalculationCell, ICalculationCell } from '@/components/database/components/grid/grid-calculation-cell';
 import CalcationMenu from '@/components/database/components/grid/grid-calculation-cell/CalcationMenu';
 import { GridContext } from '@/components/database/grid/useGridContext';
 import { cn } from '@/lib/utils';
+
+const verificationCalculations: Partial<Record<CalculationType, VerificationViewSettings['calculation']>> = {
+  [CalculationType.Count]: 'count',
+  [CalculationType.CountEmpty]: 'count_empty',
+  [CalculationType.CountNonEmpty]: 'count_non_empty',
+  [CalculationType.CountUnique]: 'count_unique',
+  [CalculationType.PercentEmpty]: 'percent_empty',
+  [CalculationType.PercentNotEmpty]: 'percent_not_empty',
+};
+
+function verificationCalculationType(selected: VerificationViewSettings['calculation']): CalculationType | undefined {
+  const entry = Object.entries(verificationCalculations).find(([, calculation]) => calculation === selected);
+
+  return entry && Number(entry[0]);
+}
 
 export interface GridCalculateRowCellProps {
   fieldId: string;
@@ -63,6 +80,9 @@ export function GridCalculateRowCellWithValues({
   const localOnly = Boolean(isDashboardWidget) || searching;
   const fieldType = useCalculationFieldType(fieldId);
   const databaseView = useDatabaseView();
+  const verification = useDatabaseVerification();
+  const external = fieldType === FieldType.Verification;
+  const [error, setError] = useState<string>();
   const [calculation, setCalculation] = useState<ICalculationCell>();
   const readOnly = useReadOnly();
   const calculate = useCalculateFieldDispatch(fieldId);
@@ -104,10 +124,12 @@ export function GridCalculateRowCellWithValues({
     };
   }, [calculations, fieldId, handleObserver]);
 
-  const calculationType = calculation?.type;
+  // Verification uses only its Cloud selection. Keep native calculations dormant
+  // so converting back restores the original field's calculation.
+  const calculationType = external ? verificationCalculationType(verification.settings.calculation) : calculation?.type;
   // A saved formula total can include linked rows this viewer cannot read.
   // Even editors should only see results from their own resolved rows.
-  const showLocalValue = localOnly || isFormula;
+  const showLocalValue = external || localOnly || isFormula;
   const computed = useMemo(() => {
     if (!showLocalValue || !ready || !cells || calculationType === undefined) return;
     const value = calculateFieldValue({ fieldType, calculationType, cellValues: cells.values() });
@@ -116,15 +138,16 @@ export function GridCalculateRowCellWithValues({
   }, [calculationType, cells, fieldType, showLocalValue, ready]);
 
   useEffect(() => {
-    if (localOnly || readOnly || !ready || !cells || calculationType === undefined) return;
+    if (external || localOnly || readOnly || !ready || !cells || calculationType === undefined) return;
 
     calculate(cells, computed);
-  }, [cells, localOnly, readOnly, ready, calculate, calculationType, computed]);
+  }, [cells, external, localOnly, readOnly, ready, calculate, calculationType, computed]);
 
-  const shownCalculation = useMemo(
-    () => (calculation && showLocalValue ? { ...calculation, value: String(computed?.value ?? '') } : calculation),
-    [calculation, showLocalValue, computed]
-  );
+  const shownCalculation = useMemo(() => {
+    if (external) return computed && { id: fieldId, fieldId, type: computed.type, value: String(computed.value ?? '') };
+
+    return calculation && showLocalValue ? { ...calculation, value: String(computed?.value ?? '') } : calculation;
+  }, [calculation, external, fieldId, showLocalValue, computed]);
 
   const [isHovered, setHovered] = useState(false);
 
@@ -132,6 +155,12 @@ export function GridCalculateRowCellWithValues({
 
   const updateCalculation = useUpdateCalculate(fieldId);
   const clearCalculation = useClearCalculate(fieldId);
+  const saveCalculation = (calculation: VerificationViewSettings['calculation']) => {
+    setError(undefined);
+    void verification
+      .updateSettings({ calculation })
+      .catch((error: unknown) => setError(error instanceof Error ? error.message : 'Could not update calculation.'));
+  };
 
   return (
     <>
@@ -153,7 +182,7 @@ export function GridCalculateRowCellWithValues({
           'relative flex h-full w-full items-center justify-end'
         )}
       >
-        {!calculation && isHovered ? (
+        {!shownCalculation && isHovered ? (
           <div className={'flex items-center gap-1.5 px-2 text-sm text-text-secondary'}>
             {t('grid.calculate')}
             <DropdownIcon className={'h-5 w-5'} />
@@ -166,12 +195,17 @@ export function GridCalculateRowCellWithValues({
             fieldId={fieldId}
             open={open}
             onOpenChange={setOpen}
-            calculation={calculation}
-            onClear={clearCalculation}
-            onChangeType={updateCalculation}
+            calculation={shownCalculation}
+            onClear={external ? () => saveCalculation(null) : clearCalculation}
+            onChangeType={external ? (type) => saveCalculation(verificationCalculations[type]) : updateCalculation}
           />
         )}
       </div>
+      {error && (
+        <span role='alert' className='text-xs text-text-error'>
+          {error}
+        </span>
+      )}
     </>
   );
 }

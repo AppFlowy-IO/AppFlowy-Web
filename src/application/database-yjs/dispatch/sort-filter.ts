@@ -850,7 +850,7 @@ function createDataFilterNode(draft: FilterDraft): YDatabaseFilter {
   node.set(YjsDatabaseKey.id, draft.id);
   node.set(YjsDatabaseKey.field_id, draft.fieldId);
   node.set(YjsDatabaseKey.filter_type, FilterType.Data);
-  node.set(YjsDatabaseKey.type, draft.fieldType);
+  node.set(YjsDatabaseKey.type, draft.pausedType ?? draft.fieldType);
   node.set(YjsDatabaseKey.condition, draft.condition);
 
   if (draft.rollupTargetFieldType !== undefined) {
@@ -940,6 +940,7 @@ function buildFilterTreeFromDrafts(drafts: FilterDraft[]): YDatabaseFilter {
 export function useRebuildFilterTree() {
   const view = useDatabaseView();
   const sharedRoot = useSharedRoot();
+  const fields = useDatabaseFields();
 
   return useCallback(
     (drafts: FilterDraft[]) => {
@@ -953,6 +954,14 @@ export function useRebuildFilterTree() {
 
             if (!filters) return;
 
+            // The drafts come from an editor, which reads each rule with the type that its property has now.
+            // A rule without effect was saved for another type and stays as it was.
+            const paused = new Map(
+              flattenFilterTree(filters, fields)
+                .filter((draft) => draft.pausedType !== undefined)
+                .map((draft) => [draft.id, draft])
+            );
+
             // Clear existing tree
             filters.delete(0, filters.length);
 
@@ -961,7 +970,9 @@ export function useRebuildFilterTree() {
               return;
             }
 
-            const rootNode = buildFilterTreeFromDrafts(drafts);
+            const rootNode = buildFilterTreeFromDrafts(
+              drafts.map((draft) => ({ ...(paused.get(draft.id) ?? draft), operator: draft.operator }))
+            );
 
             filters.push([rootNode]);
 
@@ -971,7 +982,7 @@ export function useRebuildFilterTree() {
         'rebuildFilterTree'
       );
     },
-    [view, sharedRoot]
+    [view, sharedRoot, fields]
   );
 }
 
@@ -1141,7 +1152,7 @@ export function useUpdateAdvancedFilterAndRebuild() {
               return;
             }
 
-            const draft = { ...currentDrafts[idx] };
+            const draft = { ...currentDrafts[idx], pausedType: undefined };
 
             if (fieldId) {
               draft.fieldId = fieldId;

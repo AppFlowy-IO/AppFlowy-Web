@@ -11,6 +11,7 @@ import { MentionType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/applicatio
 import { ReactComponent as ParagraphIcon } from '@/assets/icons/paragraph.svg';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { revealDocumentElement } from '@/components/editor/utils/reveal-document-block';
+import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
 
 import { blockReferenceText } from './block-reference-text';
 import { CellMentionContext } from './CellMentionContext';
@@ -167,7 +168,15 @@ function MentionPage({
       data-mention-id={pageId}
     >
       {cell && error !== 'load_failed' ? (
-        <CellPagePreview pageId={pageId} view={meta} error={error} name={content} />
+        <>
+          <CellPagePreview pageId={pageId} view={meta} error={error} name={content} />
+          {!error && (
+            // The badge is taller than a line of cell text.
+            <span className='-my-1.5 inline-flex align-middle'>
+              <PageVerificationControl targetId={pageId} workspaceId={context.workspaceId} badgeOnly />
+            </span>
+          )}
+        </>
       ) : error ? (
         <PageReferenceError
           key={`${pageId}:${error}`}
@@ -178,7 +187,10 @@ function MentionPage({
           loadTrashViews={context.loadTrashViews}
         />
       ) : (
-        <PageMentionLabel icon={mentionIcon}>{content}</PageMentionLabel>
+        <>
+          <PageMentionLabel icon={mentionIcon}>{content}</PageMentionLabel>
+          <PageVerificationControl targetId={pageId} workspaceId={context.workspaceId} badgeOnly />
+        </>
       )}
     </span>
   );

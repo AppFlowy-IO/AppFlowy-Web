@@ -13,6 +13,7 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
+import { registerExternalDatabaseFields } from '@/application/database-yjs/external-fields';
 import { filterBy } from '@/application/database-yjs/filter';
 import { memberNames } from '@/application/database-yjs/formula/read-context';
 import { Row } from '@/application/database-yjs/selector';
@@ -125,6 +126,7 @@ const FIELDS: FieldSpec[] = [
   },
   { id: 'f-created-by', name: 'Author', type: FieldType.CreatedBy },
   { id: 'f-edited-by', name: 'Editor', type: FieldType.LastEditedBy },
+  { id: 'f-verification', name: 'Verification', type: FieldType.Verification },
 ];
 
 function buildDatabase(formulas: Record<string, string>) {
@@ -737,6 +739,33 @@ describe('Created by and Last edited by', () => {
   it('are empty lists without an actor', () => {
     expect(run('prop("Author").length()', emptyRow()).text).toBe('0');
     expect(run('empty(prop("Editor"))', emptyRow()).rawBoolean).toBe(true);
+  });
+});
+
+describe('Verification', () => {
+  it('reads the status that Cloud reports and never a row cell', () => {
+    const { fields, schema } = buildDatabase({ probe: 'if(prop("Verification") == "Verified", "trusted", "check")' });
+    const statuses: Record<string, string> = { trusted: 'Verified', blank: '' };
+    // A cell can only hold what the property had before its type was changed.
+    const read = (rowId: string) =>
+      evaluateFormulaCell({
+        ...LOADED,
+        schema,
+        field: fields.get('formula-probe'),
+        fieldId: 'formula-probe',
+        row: createRow(rowId, { 'f-verification': { type: FieldType.RichText, data: 'Verified' } }).row,
+        rowId,
+        now: () => NOW,
+      });
+    const unregister = registerExternalDatabaseFields(fields, [
+      { field: fields.get('f-verification'), readValue: (rowId) => statuses[rowId] },
+    ]);
+
+    expect(read('trusted').text).toBe('trusted');
+    expect(read('blank').text).toBe('check');
+    expect(read('unknown').error).toBe('Verification is unavailable or still loading.');
+    unregister();
+    expect(read('trusted').error).toBe('Verification is unavailable or still loading.');
   });
 });
 

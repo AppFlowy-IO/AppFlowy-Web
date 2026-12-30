@@ -3,16 +3,24 @@ import * as Y from 'yjs';
 
 import { DatabaseContext, DatabaseContextState, FieldType } from '@/application/database-yjs';
 import { getCellDataText, parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
-import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
+import {
+  useDeleteGroupColumnDispatch,
+  useDeletePropertyDispatch,
+  useDuplicatePropertyDispatch,
+  useSwitchPropertyType,
+} from '@/application/database-yjs/dispatch';
+import * as relationDispatch from '@/application/database-yjs/dispatch/relation';
 import { NumberFormat, parseSelectOptionTypeOptions, SelectOptionColor } from '@/application/database-yjs/fields';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { useCellSelector } from '@/application/database-yjs/selector';
+import { bindVerificationField } from '@/application/page-verification/native';
 import {
   YDatabase,
   YDatabaseCell,
   YDatabaseField,
   YDatabaseFields,
   YDatabaseRow,
+  YDatabaseRowOrders,
   YDatabaseView,
   YDatabaseViews,
   YDoc,
@@ -816,4 +824,376 @@ describe('round-trip A -> B -> A preserves cell data (desktop parity)', () => {
     expect(cellOf().get(YjsDatabaseKey.field_type)).toBe(typeA);
     expect(cellOf().get(YjsDatabaseKey.source_field_type)).toBeUndefined();
   });
+});
+
+
+describe('native Verification conversion', () => {
+  it('preserves field ID, cells and existing options through a same-source round trip', async () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const cell = getCell(rowDoc);
+    const cellBefore = cell.toJSON();
+    const originalOptions = field.get(YjsDatabaseKey.type_option).get(String(FieldType.MultiSelect));
+
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, {
+        expectedFieldType: FieldType.MultiSelect,
+        verificationPropertyId: 'generation-a',
+      });
+    });
+    expect(getField(databaseDoc)).toBe(field);
+    expect(cell.toJSON()).toEqual(cellBefore);
+    await act(async () => {
+      await switchType(fieldId, FieldType.MultiSelect, {
+        expectedFieldType: FieldType.Verification,
+        expectedVerificationPropertyId: 'generation-a',
+      });
+    });
+    expect(getField(databaseDoc)).toBe(field);
+    expect(cell.toJSON()).toEqual(cellBefore);
+    expect(field.get(YjsDatabaseKey.type_option).get(String(FieldType.MultiSelect))).toBe(originalOptions);
+    expect(getCellDataText(cell, field)).toBe('0,60,82');
+  });
+
+  it.each([
+    ['Text', '1000', 'Verification'],
+    ['Text', '2000', 'Text'],
+    ['Reviewed', '1000', 'Reviewed'],
+  ])('names a property "%s", last changed at %s, like every other type: "%s"', async (name, lastModified, expected) => {
+    const { databaseDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      field.set(YjsDatabaseKey.name, name);
+      field.set(YjsDatabaseKey.last_modified, lastModified);
+    });
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, {
+        expectedFieldType: FieldType.RichText,
+        verificationPropertyId: 'a',
+      });
+    });
+    expect(field.get(YjsDatabaseKey.name)).toBe(expected);
+    expect(field.get(YjsDatabaseKey.last_modified)).not.toBe(lastModified);
+  });
+
+  it.each([FieldType.SingleSelect, FieldType.MultiSelect])('converts original text through Verification to %s using ordinary select transformation', async (target) => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const cell = getCell(rowDoc);
+
+    act(() => {
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
+      cell.set(YjsDatabaseKey.data, 'Red,Blue');
+    });
+    const before = cell.toJSON();
+
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.RichText, verificationPropertyId: 'a' });
+      await switchType(fieldId, FieldType.Verification, {
+        expectedFieldType: FieldType.Verification,
+        expectedVerificationPropertyId: 'a',
+        verificationPropertyId: 'b',
+      });
+      await switchType(fieldId, target, {
+        expectedFieldType: FieldType.Verification,
+        expectedVerificationPropertyId: 'b',
+      });
+    });
+    const names = parseSelectOptionTypeOptions(field)?.options?.map((option) => option.name);
+
+    expect(names).toEqual(expect.arrayContaining(['Red', 'Blue']));
+    expect(cell.toJSON()).toEqual(before);
+    // The existing text-to-select decoder retains the original comma-separated text.
+    expect(getCellDataText(cell, field)).toBe('Red,Blue');
+  });
+
+  it('makes one option of an amount that a former Number property holds, also through Verification', async () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      const euro = new Y.Map();
+
+      euro.set(YjsDatabaseKey.format, NumberFormat.EUR);
+      field.get(YjsDatabaseKey.type_option).set(String(FieldType.Number), euro);
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      getCell(rowDoc).set(YjsDatabaseKey.field_type, FieldType.Number);
+      getCell(rowDoc).set(YjsDatabaseKey.data, '2500');
+    });
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.RichText, verificationPropertyId: 'a' });
+      await switchType(fieldId, FieldType.SingleSelect, {
+        expectedFieldType: FieldType.Verification,
+        expectedVerificationPropertyId: 'a',
+      });
+    });
+
+    expect(parseSelectOptionTypeOptions(field).options.map(({ name }) => name)).toEqual(['€2,500.00']);
+  });
+
+  it('rejects unguarded and stale-generation switches, including a stale ordinary editor', async () => {
+    const { databaseDoc, switchType } = setup();
+
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, { verificationPropertyId: 'new', expectedFieldType: FieldType.MultiSelect });
+    });
+    expect(() => switchType(fieldId, FieldType.RichText)).toThrow('changed');
+    expect(() => switchType(fieldId, FieldType.RichText, { expectedFieldType: FieldType.MultiSelect })).toThrow('changed');
+    expect(() => switchType(fieldId, FieldType.RichText, {
+      expectedFieldType: FieldType.Verification,
+      expectedVerificationPropertyId: 'old',
+    })).toThrow('changed');
+    expect(Number(getField(databaseDoc).get(YjsDatabaseKey.type))).toBe(FieldType.Verification);
+  });
+});
+
+
+describe('Verification conversion asynchronous safety', () => {
+  it('rejects a rebind while loading original source rows for a select conversion', async () => {
+    const databaseDoc = createDatabaseDoc();
+    const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const field = getField(databaseDoc);
+    const rowDoc = createRowDoc(rowId, databaseId, { [fieldId]: { fieldType: FieldType.RichText, data: 'Saved' } });
+    let resolveRow!: (doc: YDoc) => void;
+    const ensureRow = jest.fn(() => new Promise<YDoc>((resolve) => { resolveRow = resolve; }));
+
+    field.set(YjsDatabaseKey.type, FieldType.RichText);
+    database.get(YjsDatabaseKey.views).get(viewId).set(YjsDatabaseKey.row_orders, Y.Array.from([{ id: rowId, height: 36 }]));
+    const context = { databaseDoc, databasePageId: viewId, activeViewId: viewId, readOnly: false, workspaceId: 'workspace', rowMap: {}, ensureRow } as DatabaseContextState;
+    const wrapper = ({ children }: { children: React.ReactNode }) => <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>;
+    const { result } = renderHook(useSwitchPropertyType, { wrapper });
+
+    await act(async () => {
+      await result.current(fieldId, FieldType.Verification, { expectedFieldType: FieldType.RichText, verificationPropertyId: 'a' });
+    });
+    let converting!: Promise<void>;
+
+    act(() => {
+      converting = result.current(fieldId, FieldType.SingleSelect, { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: 'a' });
+    });
+    expect(ensureRow).toHaveBeenCalled();
+    // The field stays Verification while lazy rows load; a remote client rebinds it.
+    field.get(YjsDatabaseKey.type_option).get(String(FieldType.Verification)).set(YjsDatabaseKey.property_id, 'b');
+    await act(async () => {
+      resolveRow(rowDoc);
+      await expect(converting).rejects.toThrow('changed');
+    });
+    expect(Number(field.get(YjsDatabaseKey.type))).toBe(FieldType.Verification);
+    expect(getCell(rowDoc).get(YjsDatabaseKey.data)).toBe('Saved');
+  });
+
+  describe('the step that cannot be taken back', () => {
+    const otherRowId = 'other-row-id';
+
+    /** A Verification column that was text, with one row on screen and one that has to be loaded. */
+    function setupOffscreen() {
+      const databaseDoc = createDatabaseDoc();
+      const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+      const field = getField(databaseDoc);
+      const text = (id: string, data: string) =>
+        createRowDoc(id, databaseId, { [fieldId]: { fieldType: FieldType.RichText, data } });
+      const rowDoc = text(rowId, 'Loaded');
+      const rowOrders = Y.Array.from([{ id: rowId, height: 36 }, { id: otherRowId, height: 36 }]);
+      const documents: Record<string, YDoc> = { [otherRowId]: text(otherRowId, 'Off-screen') };
+      const ensureRow = jest.fn(async (id: string): Promise<YDoc | undefined> => documents[id]);
+
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      field.get(YjsDatabaseKey.type_option).delete(String(FieldType.MultiSelect));
+      database.get(YjsDatabaseKey.views).get(viewId).set(YjsDatabaseKey.row_orders, rowOrders);
+      bindVerificationField(database, field, 'a');
+      const context = { databaseDoc, databasePageId: viewId, activeViewId: viewId, readOnly: false, workspaceId: 'workspace', rowMap: { [rowId]: rowDoc }, ensureRow } as unknown as DatabaseContextState;
+      const wrapper = ({ children }: { children: React.ReactNode }) => <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>;
+      const { result } = renderHook(useSwitchPropertyType, { wrapper });
+      const guard = { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: 'a' };
+      const type = () => Number(field.get(YjsDatabaseKey.type)) as FieldType;
+      const addRow = (id: string, data: string) => {
+        documents[id] = text(id, data);
+        rowOrders.push([{ id, height: 36 }]);
+      };
+
+      return { databaseDoc, field, documents, ensureRow, switchType: result.current, guard, type, addRow };
+    }
+
+    it('does not run when a row cannot be opened', async () => {
+      const f = setupOffscreen();
+      const beforeChange = jest.fn(async () => undefined);
+
+      delete f.documents[otherRowId];
+      await expect(f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange })).rejects.toThrow('could not be opened');
+      expect(beforeChange).not.toHaveBeenCalled();
+      expect(f.type()).toBe(FieldType.Verification);
+    });
+
+    it('runs once, after every row is loaded and before the change, and new rows still count', async () => {
+      const f = setupOffscreen();
+      const beforeChange = jest.fn(async () => {
+        expect(f.ensureRow).toHaveBeenCalledWith(otherRowId);
+        expect(f.type()).toBe(FieldType.Verification);
+        f.addRow('late-row-id', 'Added meanwhile');
+      });
+
+      await act(async () => { await f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange }); });
+      expect(beforeChange).toHaveBeenCalledTimes(1);
+      expect(f.type()).toBe(FieldType.SingleSelect);
+      expect(parseSelectOptionTypeOptions(f.field).options.map(({ name }) => name)).toEqual(['Loaded', 'Off-screen', 'Added meanwhile']);
+    });
+
+    it('is not stopped any more by a row that arrives late and cannot be opened', async () => {
+      const f = setupOffscreen();
+      const beforeChange = async () => {
+        f.addRow('late-row-id', 'Added meanwhile');
+        delete f.documents['late-row-id'];
+      };
+
+      await act(async () => { await f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange }); });
+      expect(f.type()).toBe(FieldType.SingleSelect);
+      expect(parseSelectOptionTypeOptions(f.field).options.map(({ name }) => name)).toEqual(['Loaded', 'Off-screen']);
+    });
+
+    it.each([
+      { target: FieldType.Number, undoable: true },
+      { target: FieldType.Number, undoable: false },
+      { target: FieldType.RichText, undoable: true },
+      { target: FieldType.RichText, undoable: false },
+    ])('undo brings the column back only when its records were kept (%j)', async ({ target, undoable }) => {
+      const f = setupOffscreen();
+      const history = getOrCreateDatabaseHistoryManager(f.databaseDoc);
+
+      await act(async () => {
+        await f.switchType(fieldId, target, { ...f.guard, undoable, beforeChange: async () => undefined });
+      });
+      expect(f.type()).toBe(target);
+      act(() => { history.undo(); });
+      expect(f.type()).toBe(undoable ? FieldType.Verification : target);
+    });
+
+    it.each([
+      { target: FieldType.SingleSelect, title: 'with rows to load' },
+      { target: FieldType.Number, title: 'without rows to load' },
+      { target: FieldType.RichText, title: 'back to the original type' },
+    ])('$title: keeps the column when the step fails, and finishes once it succeeded', async ({ target }) => {
+      const f = setupOffscreen();
+
+      await expect(
+        f.switchType(fieldId, target, { ...f.guard, beforeChange: () => Promise.reject(new Error('Connection lost')) })
+      ).rejects.toThrow('Connection lost');
+      expect(f.type()).toBe(FieldType.Verification);
+
+      // The dialog may be closed by the time Cloud answers. The records are gone, so the column must follow.
+      let open = true;
+      const assertEditable = () => { if (!open) throw new Error('Reopen the property editor'); };
+
+      await act(async () => {
+        await f.switchType(fieldId, target, { ...f.guard, assertEditable, beforeChange: async () => { open = false; } });
+      });
+      expect(f.type()).toBe(target);
+    });
+
+    it('does not touch a column that was connected to another property meanwhile', async () => {
+      const f = setupOffscreen();
+      const rebind = async () => {
+        f.field.get(YjsDatabaseKey.type_option).get(String(FieldType.Verification)).set(YjsDatabaseKey.property_id, 'b');
+      };
+
+      await expect(f.switchType(fieldId, FieldType.SingleSelect, { ...f.guard, beforeChange: rebind })).rejects.toThrow('changed');
+      expect(f.type()).toBe(FieldType.Verification);
+    });
+
+    it('does not load rows for a change that does not need them', async () => {
+      const f = setupOffscreen();
+
+      delete f.documents[otherRowId];
+      await act(async () => { await f.switchType(fieldId, FieldType.Number, { ...f.guard, beforeChange: async () => undefined }); });
+      expect(f.ensureRow).not.toHaveBeenCalled();
+      expect(f.type()).toBe(FieldType.Number);
+    });
+  });
+
+  it('does not materialize Formula output on entry, and uses its original source on exit', async () => {
+    const { databaseDoc, rowDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const option = new Y.Map();
+
+    option.set(YjsDatabaseKey.expression, '42');
+    act(() => {
+      field.get(YjsDatabaseKey.type_option).set(String(FieldType.Formula), option);
+      field.set(YjsDatabaseKey.type, FieldType.Formula);
+    });
+    const before = getCell(rowDoc).toJSON();
+
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.Formula, verificationPropertyId: 'a' });
+    });
+    expect(getCell(rowDoc).toJSON()).toEqual(before);
+    await act(async () => {
+      await switchType(fieldId, FieldType.Number, { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: 'a' });
+    });
+    expect(getCell(rowDoc).get(YjsDatabaseKey.data)).toBe('42');
+  });
+
+  it('blocks ordinary deletion and duplication of a native Verification field', async () => {
+    const { databaseDoc, switchType } = setup();
+    const context = { databaseDoc, databasePageId: viewId, activeViewId: viewId, readOnly: false, workspaceId: 'workspace', rowMap: {} } as DatabaseContextState;
+    const wrapper = ({ children }: { children: React.ReactNode }) => <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>;
+    const { result } = renderHook(() => ({ remove: useDeletePropertyDispatch(), duplicate: useDuplicatePropertyDispatch() }), { wrapper });
+
+    await act(async () => { await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.MultiSelect, verificationPropertyId: 'a' }); });
+    expect(() => result.current.remove(fieldId)).toThrow('changed');
+    expect(() => result.current.duplicate(fieldId)).toThrow('cannot be duplicated');
+    expect(getField(databaseDoc).get(YjsDatabaseKey.id)).toBe(fieldId);
+  });
+
+  it('keeps the pages of a Verification group, where deleting an ordinary group deletes them', async () => {
+    const { databaseDoc, switchType } = setup();
+    const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const rowOrders = new Y.Array() as YDatabaseRowOrders;
+    const context = { databaseDoc, databasePageId: viewId, activeViewId: viewId, readOnly: false, workspaceId: 'workspace', rowMap: {} } as DatabaseContextState;
+    const wrapper = ({ children }: { children: React.ReactNode }) => <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>;
+
+    database.get(YjsDatabaseKey.views).get(viewId).set(YjsDatabaseKey.row_orders, rowOrders);
+    rowOrders.push([{ id: rowId, height: 36 }]);
+    await act(async () => { await switchType(fieldId, FieldType.Checkbox); });
+    await act(async () => { await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.Checkbox, verificationPropertyId: 'a' }); });
+    const { result } = renderHook(() => useDeleteGroupColumnDispatch(fieldId, 'verified', fieldId), { wrapper });
+
+    act(() => result.current([rowId]));
+    expect(rowOrders.toArray().map(({ id }) => id)).toEqual([rowId]);
+
+    await act(async () => { await switchType(fieldId, FieldType.Checkbox, { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: 'a' }); });
+    act(() => result.current([rowId]));
+    expect(rowOrders.toArray()).toEqual([]);
+  });
+});
+
+
+it('cleans up the original reciprocal when switching Relation through Verification to Text', async () => {
+  const { databaseDoc, switchType } = setup();
+  const field = getField(databaseDoc);
+  const relation = new Y.Map();
+  const cleanup = jest.spyOn(relationDispatch, 'deleteReciprocalRelationField').mockResolvedValue(undefined);
+
+  relation.set(YjsDatabaseKey.database_id, 'related-database');
+  relation.set(YjsDatabaseKey.is_two_way, true);
+  relation.set(YjsDatabaseKey.reciprocal_field_id, 'reciprocal-field');
+  act(() => {
+    field.get(YjsDatabaseKey.type_option).set(String(FieldType.Relation), relation);
+    field.set(YjsDatabaseKey.type, FieldType.Relation);
+  });
+  try {
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.Relation, verificationPropertyId: 'a' });
+    });
+    expect(cleanup).not.toHaveBeenCalled();
+    await act(async () => {
+      await switchType(fieldId, FieldType.RichText, { expectedFieldType: FieldType.Verification, expectedVerificationPropertyId: 'a' });
+    });
+    expect(cleanup).toHaveBeenCalledWith(expect.objectContaining({
+      relationOption: expect.objectContaining({ database_id: 'related-database', reciprocal_field_id: 'reciprocal-field', is_two_way: true }),
+    }));
+  } finally {
+    cleanup.mockRestore();
+  }
 });

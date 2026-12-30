@@ -6,6 +6,8 @@ import { BoardProvider, useBoardActions, useBoardSelection } from '@/components/
 import ColumnHeader from '@/components/database/components/board/column/ColumnHeaderPrimitive';
 
 jest.mock('@/application/database-yjs', () => ({
+  FieldType: { Verification: 20 },
+  useFieldType: () => 3,
   useReadOnly: () => false,
   useGroupsSelector: () => ['group'],
   useBoardLayoutSettings: () => ({ fieldId: 'status' }),

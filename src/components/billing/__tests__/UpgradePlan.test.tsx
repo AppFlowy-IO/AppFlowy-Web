@@ -284,8 +284,10 @@ describe('UpgradePlan', () => {
     expect(within(proColumn).getByText('Unlimited')).toBeTruthy();
     expect(within(freeColumn).getByText('5 GB')).toBeTruthy();
     expect(within(freeColumn).getAllByTestId('feature-included')).toHaveLength(1);
-    expect(within(freeColumn).getAllByTestId('feature-excluded')).toHaveLength(1);
-    expect(within(proColumn).getAllByTestId('feature-included')).toHaveLength(1);
+    // The last row is page verification, which the catalog does not list.
+    expect(within(table).getByText('Verify any page')).toBeTruthy();
+    expect(within(freeColumn).getAllByTestId('feature-excluded')).toHaveLength(2);
+    expect(within(proColumn).getAllByTestId('feature-included')).toHaveLength(2);
 
     // Pro opens monthly Checkout directly; Stripe offers the annual upsell.
     expect(within(freeColumn).queryByTestId('pricing-downgrade-free')).toBeNull();

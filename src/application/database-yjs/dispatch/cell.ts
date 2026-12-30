@@ -14,6 +14,7 @@ import { AttributionUid, resolveUserAttributionUid, touchRowAttribution } from '
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs/context';
+import { getDatabaseFromDoc } from '@/application/database-yjs/database-view-doc-ops';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { clearMultiSelect, prepareMultiSelect, writeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import {
@@ -30,6 +31,7 @@ import {
 } from '@/application/database-yjs/history';
 import type { DatabaseHistoryPolicy } from '@/application/database-yjs/history';
 import { useFieldSelector } from '@/application/database-yjs/selector';
+import { isVerificationField } from '@/application/page-verification/native';
 import {
   YDatabaseCell,
   YDatabaseCells,
@@ -228,6 +230,8 @@ export function writeCellToRow({
   historyOptions?: CellHistoryOptions;
   actorUid?: AttributionUid;
 }): CellWriteStatus {
+  if (fieldType === FieldType.Verification) return 'cancelled';
+
   const { richText: requestedRichText, shouldWrite, displayedIds, ...historyDescriptor } = historyOptions ?? {};
   // Formatting belongs to Text cells only (URL cells share the text editor).
   const richText = fieldType === FieldType.RichText ? requestedRichText : undefined;
@@ -351,13 +355,18 @@ export function useUpdateCellDispatch(rowId: string, fieldId: string) {
         // database-wide history stack.
         getOrCreateDatabaseHistoryManager(databaseDoc).registerRowDoc(rowId, rowDoc);
 
+        // Read from the document, not with useDatabase: every cell would
+        // re-render for any change of the database.
+        const currentField = getDatabaseFromDoc(databaseDoc)?.get(YjsDatabaseKey.fields)?.get(fieldId);
+
+        if (!currentField || isVerificationField(currentField)) return 'cancelled';
         const status = writeCellToRow({
           rowDoc,
           row: target.row,
           cells: target.cells,
           fieldId,
-          field,
-          fieldType: Number(field.get(YjsDatabaseKey.type)) as FieldType,
+          field: currentField,
+          fieldType: Number(currentField.get(YjsDatabaseKey.type)) as FieldType,
           rowId,
           data,
           dateOpts,
@@ -417,13 +426,16 @@ export function useUpdateAnyCellDispatch() {
 
         getOrCreateDatabaseHistoryManager(databaseDoc).registerRowDoc(rowId, rowDoc);
 
+        const currentField = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+
+        if (!currentField || isVerificationField(currentField)) return 'cancelled';
         const status = writeCellToRow({
           rowDoc,
           row: target.row,
           cells: target.cells,
           fieldId,
-          field,
-          fieldType: Number(field.get(YjsDatabaseKey.type)) as FieldType,
+          field: currentField,
+          fieldType: Number(currentField.get(YjsDatabaseKey.type)) as FieldType,
           rowId,
           data,
           historyOptions,
@@ -538,6 +550,10 @@ export function useUpdateStartEndTimeCells() {
             finish();
           }
         }
+
+        const fields = getDatabaseFromDoc(databaseDoc)?.get(YjsDatabaseKey.fields);
+
+        if (updates.some(({ fieldId }) => isVerificationField(fields?.get(fieldId)))) return;
 
         const targets = new Map<string, WritableRowTarget>();
 

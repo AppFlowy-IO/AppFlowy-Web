@@ -52,6 +52,8 @@ export function getFieldTypeName(type: FieldType, t: Translate): string {
       return t('grid.field.rollupFieldName', { defaultValue: 'Rollup' });
     case FieldType.Formula:
       return t('grid.field.formulaFieldName', { defaultValue: 'Formula' });
+    case FieldType.Verification:
+      return t('grid.field.verificationFieldName', { defaultValue: 'Verification' });
     default:
       return '';
   }

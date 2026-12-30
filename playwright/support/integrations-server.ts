@@ -49,6 +49,7 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/person-cell.fixture.tsx',
             'playwright/support/row-text-page-link.fixture.tsx',
             'playwright/support/calendar-event-drag.fixture.tsx',
+            'playwright/support/verification.fixture.tsx',
           ],
         },
         server: {
@@ -92,6 +93,7 @@ export function fixtureHTML(
     | 'row-text-page-link'
     | 'mention-styles'
     | 'calendar-event-drag'
+    | 'verification'
 ) {
   return `<!doctype html><html lang="en"><head><title>AppFlowy integration tests</title></head>
   <body id="body"><div id="root"></div><script type="module">

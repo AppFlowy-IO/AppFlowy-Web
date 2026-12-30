@@ -7,6 +7,7 @@ import { getGroupLabel } from '@/application/database-yjs/group';
 import type { DatabaseGroupColumn } from '@/application/database-yjs/group-column';
 import { useFieldSelector, useGroupsSelector, useRowsByGroup } from '@/application/database-yjs/selector';
 import type { Row } from '@/application/database-yjs/selector';
+import { verificationGroupLabels } from '@/application/page-verification/grouping';
 import { YjsDatabaseKey } from '@/application/types';
 import type { YDatabaseField } from '@/application/types';
 
@@ -72,7 +73,10 @@ export function resolveBoardGroupVisibilityRows({
       id: column.id,
       isDefault: column.id === fieldId,
       // `getGroupLabel` re-parses the options per column; a known option is its name.
-      label: option?.name ?? getGroupLabel(column.id, field),
+      label:
+        fieldType === FieldType.Verification
+          ? verificationGroupLabels[column.id]
+          : option?.name ?? getGroupLabel(column.id, field),
       option,
       rows: getRows(column.id),
       visible: renderedColumnIds.has(column.id),

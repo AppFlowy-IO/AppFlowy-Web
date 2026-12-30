@@ -9,6 +9,7 @@ import {
 } from '@/application/database-yjs';
 import { CalculationType } from '@/application/database-yjs/database.type';
 import EnhancedBigStats from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { useCalculationFieldType } from '@/application/database-yjs/selector';
 import { YjsDatabaseKey } from '@/application/types';
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@/components/ui/tooltip';
@@ -84,6 +85,12 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
         return t('grid.calculationTypeLabel.countNonEmptyShort');
       }
 
+      case CalculationType.CountUnique:
+        return t('grid.calculationTypeLabel.countUnique');
+      case CalculationType.PercentEmpty:
+        return t('grid.calculationTypeLabel.percentEmpty');
+      case CalculationType.PercentNotEmpty:
+        return t('grid.calculationTypeLabel.percentNotEmpty');
       case CalculationType.Median:
         return t('grid.calculationTypeLabel.median');
       default:
@@ -97,14 +104,19 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     return (
       cell.type === CalculationType.Count ||
       cell.type === CalculationType.CountEmpty ||
+      cell.type === CalculationType.CountUnique ||
       cell.type === CalculationType.CountNonEmpty
     );
   }, [cell]);
+  const isPercent = cell?.type === CalculationType.PercentEmpty || cell?.type === CalculationType.PercentNotEmpty;
 
-  const num = useMemo(
-    () => prefix && cell?.value ? EnhancedBigStats.formatCalculation(cell.value, isCount ? undefined : format) : '',
-    [cell?.value, format, prefix, isCount]
-  );
+  const num = useMemo(() => {
+    if (!prefix || !cell?.value) return '';
+    // The value is in points (66.67), but the percent format expects a fraction.
+    if (isPercent) return EnhancedBigStats.formatCalculation(String(Number(cell.value) / 100), NumberFormat.Percent);
+
+    return EnhancedBigStats.formatCalculation(cell.value, isCount ? undefined : format);
+  }, [cell?.value, format, prefix, isCount, isPercent]);
 
   return (
     <Tooltip delayDuration={1500}>
