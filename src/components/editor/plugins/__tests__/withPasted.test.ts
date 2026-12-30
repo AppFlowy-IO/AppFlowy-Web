@@ -3,10 +3,10 @@ import { ReactEditor, withReact } from 'slate-react';
 
 import { BlockType, MentionType } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
+import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
+import { withPasted } from '@/components/editor/plugins/withPasted';
 import * as insert from '@/components/editor/utils/insert-blocks-at-caret';
 import * as server from '@/utils/server-info';
-import { withPasted } from '@/components/editor/plugins/withPasted';
-import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 
 jest.mock('@/components/editor/parsers/html-parser', () => ({
   parseHTML: jest.fn(),
@@ -111,7 +111,20 @@ describe('withPasted', () => {
     });
   });
 
-  it('keeps a row deep link as a plain link so the row target is not dropped', () => {
+  it.each([[5, 13], [13, 5]])('replaces the selected text from %i to %i with a page mention', (anchor, focus) => {
+    const editor = createEditorWithParagraph('Left Original Right');
+    const url = `http://localhost:3000/app/${workspaceId}/${databaseViewId}`;
+
+    editor.selection = { anchor: { path: [0, 0], offset: anchor }, focus: { path: [0, 0], offset: focus } };
+    expect(editor.insertTextData(createPasteData(url))).toBe(true);
+    expect(paragraphLeaves(editor)).toEqual([
+      { text: 'Left ' },
+      { text: '@', mention: { type: MentionType.PageRef, page_id: databaseViewId } },
+      { text: ' Right' },
+    ]);
+  });
+
+  it('keeps a row deep link as a plain link until Paste as can verify its target', () => {
     const editor = createEditorWithEmptyParagraph();
     const url = `http://localhost:3000/app/${workspaceId}/${databaseViewId}?r=${databaseRowId}`;
 

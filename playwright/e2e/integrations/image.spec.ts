@@ -1,5 +1,6 @@
 
 import { asset, block, embed, expect, fixturePath, insert, more, snapshot, test } from '../../support/image';
+import { pasteBlockLinkAsMention } from '../../support/paste-as-mention';
 
 test('slash picker uses Figma geometry, neutral selection and auto uploads from the file chooser', async ({
   page,
@@ -688,7 +689,7 @@ test('copied image block links paste as filename mentions with the standard trun
 
   await editor.click({ position: { x: 20, y: bounds.height - 200 } });
   await editor.locator('[data-block-type="paragraph"]').last().click();
-  await page.keyboard.press('ControlOrMeta+v');
+  await pasteBlockLinkAsMention(page);
   const mention = editor.locator('.mention-inline');
   const label = mention.locator('.mention-content');
 
@@ -939,6 +940,7 @@ test('Photo Gallery keeps its height while the carousel loads', async ({ page, i
   } finally {
     release();
   }
+
   await expect(gallery.locator('.images-carousel .carousel-container')).toBeVisible();
   await expect(gallery).toHaveCSS('height', '360px');
   await page.setViewportSize({ width: 1280, height: 800 });

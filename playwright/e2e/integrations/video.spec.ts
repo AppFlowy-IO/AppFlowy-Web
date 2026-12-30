@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { Page } from '@playwright/test';
 
 import { checkCaptionExit } from '../../support/block-caption';
-import { asset, block, embed, expect, fixturePath, insert, more, snapshot, test } from '../../support/video';
+import { asset, block, embed, expect, fixturePath, insert, more, pickSpeed, snapshot, test } from '../../support/video';
 
 async function seed(page: Page, data: Record<string, unknown>, options: Record<string, string> = {}) {
   await page.evaluate(() => localStorage.removeItem('video-fixture'));
@@ -74,8 +74,7 @@ test('Flutter embedded video plays, pauses, seeks, changes volume and all playba
   await page.keyboard.press('Escape');
   for (const rate of [0.5, 0.75, 1, 1.25, 1.5, 2]) {
     await block(page).getByRole('button', { name: 'Playback speed', exact: true }).click();
-    await page.getByRole('menuitemradio', { name: rate === 1 ? 'Default' : `${rate}x`, exact: true }).click();
-    await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.playbackRate)).toBe(rate);
+    await pickSpeed(page, rate);
   }
   await seek.focus();
   await seek.press('End');
@@ -525,8 +524,7 @@ test('Retry keeps the selected playback speed in sync with the native player', a
   await embed(page);
   const video = block(page).locator('.video-preview > video');
   await block(page).getByRole('button', { name: 'Playback speed', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '2x', exact: true }).click();
-  await expect(video).toHaveJSProperty('playbackRate', 2);
+  await pickSpeed(page, 2);
   await video.dispatchEvent('error');
   await block(page).getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(block(page).getByRole('slider', { name: 'Seek video', exact: true })).toBeEnabled();
@@ -577,7 +575,7 @@ test('protected video Retry acquires a fresh blob and retains its playback speed
   expect(original).toMatch(/^blob:/);
   await block(page).hover();
   await block(page).getByRole('button', { name: 'Playback speed', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '1.5x', exact: true }).click();
+  await pickSpeed(page, 1.5);
   await video.dispatchEvent('error');
   await block(page).getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(video).not.toHaveAttribute('src', original!);

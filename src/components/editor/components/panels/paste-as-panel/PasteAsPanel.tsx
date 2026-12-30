@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Editor, Element, Range, Transforms } from 'slate';
+import { Editor, Element, Point, Range, Text, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { Mention, MentionType } from '@/application/types';
+import { MentionType } from '@/application/types';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
-import { LinkFormatIcon } from '@/components/editor/components/blocks/link-preview/LinkFormatIcon';
 import { inlineLinkBlock, replaceInlineLinkWithBlock } from '@/components/editor/components/blocks/link-preview/inline-link-block';
+import { LinkFormatIcon } from '@/components/editor/components/blocks/link-preview/LinkFormatIcon';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { useEditorContext } from '@/components/editor/EditorContext';
-import { parseAppFlowyPageLink, processUrl } from '@/utils/url';
+import { parseAppFlowyPageRoute, processUrl } from '@/utils/url';
 
 import { PasteAsMenuType } from './constants';
-import { resolveDatabaseRowPageMention } from './databaseRowMention';
+import { resolvePageLinkMention } from './pageLinkMention';
 
 import type { PasteAsMenuPayload } from './constants';
 
@@ -41,38 +41,72 @@ function isValidPasteRange(editor: YjsEditor, payload: PasteAsMenuPayload) {
     return false;
   }
 
+  if (payload.insertedPage) {
+    const [leaf] = Editor.node(editor, range.anchor.path);
+
+    return Text.isText(leaf) && leaf.mention?.type === MentionType.PageRef &&
+      leaf.mention.page_id === payload.insertedPage.pageId && leaf.mention.block_id === payload.insertedPage.blockId &&
+      !leaf.mention.row_id && !leaf.mention.database_row_id && editor.string(range) === '@';
+  }
+
   return editor.string(range) === url;
 }
 
 export function PasteAsPanel() {
   const { closePanel, getPasteAsPayload, isPanelOpen, panelPosition } = usePanelContext();
   const editor = useSlateStatic() as YjsEditor;
-  const { loadView, workspaceId } = useEditorContext();
+  const { loadView, loadViewMeta, workspaceId } = useEditorContext();
   const { t } = useTranslation();
   const open = isPanelOpen(PanelType.PasteAs);
+  const activePaste = open ? getPasteAsPayload() : undefined;
+  const route = useMemo(
+    () => activePaste && parseAppFlowyPageRoute(activePaste.url, window.location.hostname),
+    [activePaste]
+  );
+  const mentionFirst = Boolean(activePaste?.insertedPage || (route && route.workspaceId === workspaceId.toLowerCase()));
   const [selectedType, setSelectedType] = useState<PasteAsMenuType>(PasteAsMenuType.Url);
   const selectedTypeRef = useRef<PasteAsMenuType>(PasteAsMenuType.Url);
   const pasteOperationRef = useRef(0);
   const mountedRef = useRef(true);
 
   const handleSelect = useCallback(
-    async (type: PasteAsMenuType) => {
-      const operationId = ++pasteOperationRef.current;
+    async (type: PasteAsMenuType, dismissed = false) => {
       const payload = getPasteAsPayload();
+
+      if (!payload) return;
+      const operationId = ++pasteOperationRef.current;
 
       closePanel();
 
-      if (!payload || editor.readOnly || !isValidPasteRange(editor, payload)) return;
+      if (editor.readOnly || !isValidPasteRange(editor, payload)) return;
       const block = editor.above<Element>({
         at: payload.range.anchor,
         match: (node) => Element.isElement(node) && !!node.blockId,
       })?.[0];
 
       if (!block || editor.isElementReadOnly(block)) return;
-      ReactEditor.focus(editor);
-      Transforms.select(editor, payload.range);
+      if (!dismissed) {
+        ReactEditor.focus(editor);
+        Transforms.select(editor, payload.range);
+      }
+
+      if (payload.insertedPage && type === PasteAsMenuType.Mention) {
+        Transforms.collapse(editor, { edge: 'end' });
+        return;
+      }
 
       if (type === PasteAsMenuType.Url) {
+        if (payload.insertedPage) {
+          editor.flushLocalChanges();
+          if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+          Editor.withoutNormalizing(editor, () => {
+            Transforms.delete(editor);
+            Transforms.insertNodes(editor, { text: payload.url, href: payload.url }, { select: true });
+          });
+          editor.flushLocalChanges();
+          if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+        }
+
         Transforms.collapse(editor, { edge: 'end' });
         return;
       }
@@ -84,24 +118,13 @@ export function PasteAsPanel() {
         // plain Range becomes stale when local or remote edits happen before
         // the URL during the request.
         const pasteRangeRef = Editor.rangeRef(editor, payload.range, { affinity: 'inward' });
-        let mention: Mention = {
-          type: MentionType.externalLink,
-          url,
-        };
-        const appFlowyLink = parseAppFlowyPageLink(url, window.location.hostname);
-
-        if (loadView && appFlowyLink?.rowId && appFlowyLink.workspaceId.toLowerCase() === workspaceId.toLowerCase()) {
-          try {
-            mention = (await resolveDatabaseRowPageMention(workspaceId, appFlowyLink, loadView)) ?? mention;
-          } catch {
-            // Preserve the existing external-link mention fallback when the
-            // database or row cannot be resolved with the current permission.
-          }
-        }
-
+        const resolved = await resolvePageLinkMention(url, { workspaceId, loadView, loadViewMeta });
         const pasteRange = pasteRangeRef.unref();
 
+        // Dismissing an unverified tab or row must keep the complete URL.
+        if (dismissed && !resolved) return;
         if (editor.readOnly || !mountedRef.current || operationId !== pasteOperationRef.current || !pasteRange) return;
+        const mention = resolved ?? { type: MentionType.externalLink, url };
 
         // Resolution is asynchronous. Confirm the original pasted URL still
         // occupies the tracked range before replacing any user content. Do not
@@ -115,6 +138,13 @@ export function PasteAsPanel() {
           return;
         }
 
+        // Removing the hyperlink can leave the visible text unchanged.
+        if (dismissed) {
+          for (const [leaf] of Editor.nodes<Text>(editor, { at: pasteRange, match: Text.isText })) {
+            if (leaf.href !== url) return;
+          }
+        }
+
         const currentBlock = editor.above<Element>({
           at: pasteRange.anchor,
           match: (node) => Element.isElement(node) && !!node.blockId,
@@ -126,7 +156,10 @@ export function PasteAsPanel() {
           editor.undoManager.stopCapturing();
         }
 
-        const shouldSelectMention = Boolean(editor.selection && Range.equals(editor.selection, pasteRange));
+        const shouldSelectMention =
+          editor.selection &&
+          (Range.equals(editor.selection, pasteRange) ||
+            (Range.isCollapsed(editor.selection) && Point.equals(editor.selection.focus, Range.end(pasteRange))));
         const liveSelectionRef =
           !shouldSelectMention && editor.selection
             ? Editor.rangeRef(editor, editor.selection, { affinity: 'forward' })
@@ -175,15 +208,29 @@ export function PasteAsPanel() {
       replaceInlineLinkWithBlock(editor, block.blockId, payload.range, target);
       if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     },
-    [closePanel, editor, getPasteAsPayload, loadView, workspaceId]
+    [closePanel, editor, getPasteAsPayload, loadView, loadViewMeta, workspaceId]
   );
 
+  const dismiss = useCallback(() => {
+    // Ordinary pages are already mentions. Rows and tabs start as links
+    // because a native mention needs their verified database target.
+    if (mentionFirst && !activePaste?.insertedPage && !route?.ambiguous) {
+      void handleSelect(PasteAsMenuType.Mention, true);
+    } else {
+      closePanel();
+    }
+  }, [activePaste, closePanel, handleSelect, mentionFirst, route]);
+
   const options = useMemo(
-    () => [PasteAsMenuType.Url, PasteAsMenuType.Mention, PasteAsMenuType.Bookmark, PasteAsMenuType.Embed].map(type => ({
+    () => [
+      ...(mentionFirst ? [PasteAsMenuType.Mention, PasteAsMenuType.Url] : [PasteAsMenuType.Url, PasteAsMenuType.Mention]),
+      PasteAsMenuType.Bookmark,
+      PasteAsMenuType.Embed,
+    ].map(type => ({
       type,
       label: t(`document.plugins.urlPreview.pasteAs.${type}`),
     })),
-    [t]
+    [mentionFirst, t]
   );
 
   const selectOption = (type: PasteAsMenuType) => {
@@ -205,9 +252,9 @@ export function PasteAsPanel() {
       // Reopening the panel means a newer URL was pasted. Invalidate any row
       // lookup still running for the previous paste operation.
       pasteOperationRef.current += 1;
-      selectOption(PasteAsMenuType.Url);
+      selectOption(mentionFirst ? PasteAsMenuType.Mention : PasteAsMenuType.Url);
     }
-  }, [open]);
+  }, [open, activePaste, mentionFirst]);
 
   const transformOrigin = useMemo(() => {
     if (!open || !panelPosition) return;
@@ -231,7 +278,7 @@ export function PasteAsPanel() {
         case 'Escape':
           e.preventDefault();
           e.stopPropagation();
-          closePanel();
+          dismiss();
           break;
         case 'Enter':
           e.preventDefault();
@@ -261,11 +308,11 @@ export function PasteAsPanel() {
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown);
     };
-  }, [closePanel, editor, handleSelect, open, options]);
+  }, [dismiss, editor, handleSelect, open, options]);
 
   return (
     <Popover
-      PaperProps={{ className: 'rounded-xl border border-border-primary bg-surface-primary shadow-md' }}
+      PaperProps={{ className: 'rounded-xl bg-surface-primary shadow-md ring-1 ring-inset ring-border-primary' }}
       adjustOrigins={false}
       anchorPosition={panelPosition}
       anchorReference={'anchorPosition'}
@@ -273,7 +320,7 @@ export function PasteAsPanel() {
       disableAutoFocus={true}
       disableEnforceFocus={true}
       disableRestoreFocus={true}
-      onClose={closePanel}
+      onClose={dismiss}
       onMouseDown={(e) => e.preventDefault()}
       open={open}
       transformOrigin={transformOrigin}

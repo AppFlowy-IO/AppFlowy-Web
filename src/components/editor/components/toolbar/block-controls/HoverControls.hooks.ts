@@ -87,8 +87,16 @@ export function useHoverControls({ disabled }: { disabled: boolean }) {
       let node: Element | null = null;
 
       try {
-        range = ReactEditor.findEventRange(editor, e);
-        if (!range) {
+        // Slate can snap a pointer over a void card to text in the next
+        // column. Its block controls would then cover this card's menu.
+        const card = e.target instanceof globalThis.Element && e.target.closest(
+          `[data-block-type="${BlockType.ColumnBlock}"] [data-block-type="${BlockType.LinkPreview}"]`
+        );
+        const target = card && ReactEditor.toSlateNode(editor, card);
+
+        if (target && Element.isElement(target)) node = target;
+        else range = ReactEditor.findEventRange(editor, e);
+        if (!range && !node) {
           throw new Error('No range found');
         }
       } catch {

@@ -3,8 +3,8 @@ import { ReactEditor } from 'slate-react';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { writeVideoBlock } from '@/application/slate-yjs/utils/serialize-block-data';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { writeVideoBlock } from '@/application/slate-yjs/utils/serialize-block-data';
 import {
   createBlock,
   deleteBlock,
@@ -14,10 +14,13 @@ import {
   getText,
   updateBlockParent,
 } from '@/application/slate-yjs/utils/yjs';
-import { AlignType, BlockType, LinkPreviewType, MentionType, VideoType, YjsEditorKey } from '@/application/types';
+import { AlignType, BlockType, LinkPreviewType, Mention, MentionType, VideoType, YjsEditorKey } from '@/application/types';
+import { PageMentionContext, resolvePageLinkMention } from '@/components/editor/components/panels/paste-as-panel/pageLinkMention';
 import { LinkPreviewNode } from '@/components/editor/editor.type';
 import { processUrl } from '@/utils/url';
 import { parseVideoLink, videoTypeData } from '@/utils/video-url';
+
+import { captureMentionFocus, preserveLinkSelection } from './mention-focus';
 
 export const BOOKMARK_ACTION_EVENT = 'appflowy:bookmark-action';
 export type BookmarkAction = 'reload' | 'caption' | 'ask' | 'fullscreen';
@@ -79,18 +82,31 @@ export function embedBookmarkVideo(editor: YjsEditor, node: LinkPreviewNode, url
   return true;
 }
 
+export async function convertBookmarkToMention(editor: YjsEditor, blockId: string, context: PageMentionContext) {
+  const source = writableBookmark(editor, blockId);
+
+  if (!source?.data.url) return;
+  const shouldFocus = captureMentionFocus(editor);
+  const mention = await resolvePageLinkMention(source.data.url, context);
+
+  // Row and tab metadata may arrive after a replacement, Undo or document switch.
+  if (!YjsEditor.connected(editor) || writableBookmark(editor, blockId) !== source) return;
+  convertBookmark(editor, blockId, 'mention', { mention, focus: shouldFocus() });
+}
+
 /** Flutter's Convert to and Remove link are separate from Turn into Page. */
 export function convertBookmark(
   editor: YjsEditor,
   blockId: string,
-  target: 'embed' | 'bookmark' | 'mention' | 'url' | 'text'
+  target: 'embed' | 'bookmark' | 'mention' | 'url' | 'text',
+  { mention, focus = true }: { mention?: Mention | null; focus?: boolean } = {}
 ) {
   const node = writableBookmark(editor, blockId);
 
   if (!node?.data.url) return;
   // Portaled menu buttons can take DOM focus while Slate still considers the
   // editor focused. Clear that stale state so focus() restores keyboard history.
-  ReactEditor.blur(editor);
+  if (focus) ReactEditor.blur(editor);
   editor.flushLocalChanges();
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
   if (target === 'embed' || target === 'bookmark') {
@@ -112,7 +128,7 @@ export function convertBookmark(
   const attributes =
     target === 'mention'
       ? {
-          mention: {
+          mention: mention ?? {
             type: MentionType.externalLink,
             url,
             ...(link_name && { link_name }),
@@ -125,7 +141,7 @@ export function convertBookmark(
 
   // Both the block swap and its text belong to one Yjs transaction. Mixing a
   // direct block command with Slate text insertion can target the old text map.
-  executeOperations(
+  const replace = () => executeOperations(
     editor.sharedRoot,
     [
       () => {
@@ -145,10 +161,13 @@ export function convertBookmark(
     ],
     'convertBookmark'
   );
-  const entry = id && findSlateEntryByBlockId(editor, id);
+
+  if (focus) replace();
+  else preserveLinkSelection(editor, replace);
+  const entry = focus && id && findSlateEntryByBlockId(editor, id);
 
   if (entry) editor.select(editor.end(entry[1]));
   editor.flushLocalChanges();
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-  ReactEditor.focus(editor);
+  if (focus) ReactEditor.focus(editor);
 }

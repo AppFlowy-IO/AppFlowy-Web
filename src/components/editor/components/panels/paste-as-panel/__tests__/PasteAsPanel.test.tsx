@@ -159,7 +159,23 @@ describe('PasteAsPanel async mention resolution', () => {
     expect(mockEditor.string([])).toBe(rowPageUrl);
   });
 
-  it('replaces the tracked URL without moving a selection the user made while resolving', async () => {
+  it('leaves an unlinked URL alone when the default mention resolves late', async () => {
+    const resolution = deferred<Mention | null>();
+
+    mockResolveDatabaseRowPageMention.mockReturnValue(resolution.promise);
+    render(<PasteAsPanel />);
+    fireEvent.keyDown(mockSlateDom, { key: 'Escape' });
+    expect(mockResolveDatabaseRowPageMention).toHaveBeenCalledTimes(1);
+    Transforms.unsetNodes(mockEditor, 'href', { at: [0, 0] });
+    await act(async () => {
+      resolution.resolve({ type: MentionType.PageRef, page_id: databaseViewId, row_id: rowId });
+      await resolution.promise;
+    });
+    expect(mockFocus).not.toHaveBeenCalled();
+    expect(mockEditor.children[0].children).toEqual([{ text: rowPageUrl }]);
+  });
+
+  it.each(['click', 'escape'])('keeps the newer selection during a delayed mention via %s', async method => {
     const resolution = deferred<Mention | null>();
     const prefix = 'Inside a Project page (example: ';
 
@@ -181,7 +197,8 @@ describe('PasteAsPanel async mention resolution', () => {
 
     render(<PasteAsPanel />);
 
-    fireEvent.click(screen.getByTestId(`paste-as-${PasteAsMenuType.Mention}`));
+    if (method === 'click') fireEvent.click(screen.getByTestId(`paste-as-${PasteAsMenuType.Mention}`));
+    else fireEvent.keyDown(mockSlateDom, { key: 'Escape' });
 
     const liveSelection = {
       anchor: { path: [0, 2], offset: 6 },
@@ -201,7 +218,7 @@ describe('PasteAsPanel async mention resolution', () => {
       await resolution.promise;
     });
 
-    expect(mockFocus).toHaveBeenCalledTimes(1);
+    expect(mockFocus).toHaveBeenCalledTimes(method === 'click' ? 1 : 0);
     expect(mockEditor.selection).toEqual(expectedSelectionRef.unref());
     expect(mockEditor.string([])).toBe(`${prefix}@ keep editing`);
     const mentionNode = Editor.nodes(mockEditor, {

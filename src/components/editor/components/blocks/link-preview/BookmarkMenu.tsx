@@ -20,10 +20,10 @@ import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
 
-import { DriveAlignItems } from '../google-drive/DriveMenuItems';
+import { DriveAlignItems, DriveIcon } from '../google-drive/DriveMenuItems';
 import { pdfIcons, PDFMenuAIIcon, PDFMenuRow, pdfMenuPaper } from '../pdf/PDFMenuItems';
 
-import { bookmarkAction, BookmarkAction, bookmarkUrl, convertBookmark, writableBookmark } from './bookmark-actions';
+import { bookmarkAction, BookmarkAction, bookmarkUrl, convertBookmark, convertBookmarkToMention, writableBookmark } from './bookmark-actions';
 import { canContainBookmarkPage, turnBookmarkIntoPage } from './turn-bookmark-into-page';
 
 export function BookmarkMenu({
@@ -234,7 +234,7 @@ export function BookmarkMenu({
                 {t('document.plugins.pdf.fullScreen')}
               </PDFMenuRow>
             )}
-            {source && (
+            {isEmbed && source && (
               <PDFMenuRow icon={pdfIcons.open} onClick={() => transfer(() => openUrl(source, '_blank'))}>
                 {t('document.plugins.pdf.openInBrowser')}
               </PDFMenuRow>
@@ -280,12 +280,18 @@ export function BookmarkMenu({
             )}
           </>
         )}
-        {!readOnly && ai && (
+        {!readOnly && (
           <>
             {divider}
-            <PDFMenuRow icon={<PDFMenuAIIcon />} onClick={() => act('ask')}>
-              {t('document.plugins.pdf.askAI')}
+            {/* A void card has no selectable text to anchor an inline comment. */}
+            <PDFMenuRow icon={<DriveIcon name='comment' />} disabled>
+              {t('document.plugins.optionAction.comment', { defaultValue: 'Comment' })}
             </PDFMenuRow>
+            {ai && (
+              <PDFMenuRow icon={<PDFMenuAIIcon />} onClick={() => act('ask')}>
+                {t('document.plugins.pdf.askAI')}
+              </PDFMenuRow>
+            )}
           </>
         )}
       </div>
@@ -333,7 +339,7 @@ export function BookmarkMenu({
               >
                 {t(node.data.preview_type === LinkPreviewType.Embed ? 'web.bookmark.bookmark' : 'web.bookmark.embed')}
               </PDFMenuRow>
-              <PDFMenuRow onClick={() => run(() => convertBookmark(editor, node.blockId, 'mention'))}>
+              <PDFMenuRow onClick={() => transfer(() => convertBookmarkToMention(editor, node.blockId, context))}>
                 {t('web.bookmark.mention')}
               </PDFMenuRow>
               <PDFMenuRow onClick={() => run(() => convertBookmark(editor, node.blockId, 'url'))}>URL</PDFMenuRow>

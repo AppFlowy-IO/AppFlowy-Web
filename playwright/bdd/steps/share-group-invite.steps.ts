@@ -588,7 +588,7 @@ async function expectShareWrite(
   expect((await response.json()).code).toBe(0);
 }
 
-When('I send the share panel invites', async ({ page }) => {
+async function sendSharePanelInvites(page: Page) {
   const state = requireState(page);
   const { group, viewId, workspaceId, pendingInviteEmail } = state;
   const inviteButton = ShareSelectors.inviteButton(page);
@@ -613,6 +613,14 @@ When('I send the share panel invites', async ({ page }) => {
 
   await Promise.all([...grants, inviteButton.click()]);
   state.pendingInviteEmail = undefined;
+
+  // The direct grants are read again after the writes. Invite stays busy
+  // until that refresh is done.
+  await expect(inviteButton).not.toHaveAttribute('aria-busy', 'true', { timeout: 60000 });
+}
+
+When('I send the share panel invites', async ({ page }) => {
+  await sendSharePanelInvites(page);
 });
 
 Then(
@@ -645,8 +653,7 @@ When('I invite the temporary share-menu group from the share panel', async ({ pa
   const group = requireTemporaryGroup(page);
 
   await selectShareInviteSuggestion(page, group.name);
-  await expect(ShareSelectors.inviteButton(page)).toBeEnabled({ timeout: 15000 });
-  await ShareSelectors.inviteButton(page).click();
+  await sendSharePanelInvites(page);
 });
 
 Then('the share panel shows the temporary share-menu group with {string}', async ({ page }, accessText: string) => {

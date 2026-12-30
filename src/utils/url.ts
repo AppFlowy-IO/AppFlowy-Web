@@ -83,7 +83,13 @@ export function parseAppFlowyPageRoute(input: string, appHostname: string) {
     const viewId = normalizeAppRouteId(decodeURIComponent(match[2]));
 
     if (!workspaceId || !viewId) return;
-    return { workspaceId, viewId, searchParams: url.searchParams };
+    // Keep the route recognizable as private even when a native mention
+    // cannot encode every part of its destination.
+    const keys = Array.from(url.searchParams.keys());
+    const ambiguous = Boolean(url.hash || url.username || url.password) ||
+      new Set(keys).size !== keys.length || Array.from(url.searchParams.values()).some(value => !value.trim());
+
+    return { workspaceId, viewId, searchParams: url.searchParams, ambiguous };
   } catch {
     return;
   }
@@ -98,13 +104,12 @@ export function parseAppFlowyPageRoute(input: string, appHostname: string) {
  *
  * Database-row routes keep their row and selected database-view targets so
  * Paste as → Mention can resolve the row title and build a database-row
- * reference. A `v` tab target without a row still cannot be represented by a
- * page mention and remains a plain link.
+ * reference. A tab-only target requires a separate parent metadata check.
  */
 export function parseAppFlowyPageLink(input: string, appHostname: string): AppFlowyPageLink | undefined {
   const route = parseAppFlowyPageRoute(input, appHostname);
 
-  if (!route) return;
+  if (!route || route.ambiguous) return;
   const { workspaceId, viewId, searchParams } = route;
   const blockId = searchParams.get('blockId')?.trim();
   const rowId = searchParams.get('r')?.trim();

@@ -1,4 +1,5 @@
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react';
+import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Editor, Element, Text, Transforms } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
@@ -18,13 +19,16 @@ import {
   prepareInlineLinkEdit,
   removeInlineLink,
 } from '@/components/editor/components/leaf/href/inline-link-range';
+import { resolvePageLinkMention } from '@/components/editor/components/panels/paste-as-panel/pageLinkMention';
+import { EditorContext } from '@/components/editor/EditorContext';
 import { copyTextToClipboard } from '@/utils/copy';
 
 import { PDFMenuRow } from '../pdf/PDFMenuItems';
 
+import { inlineLinkBlock, replaceInlineLinkWithBlock } from './inline-link-block';
 import { LinkFormatIcon } from './LinkFormatIcon';
 import { LinkToolbarButton, LinkToolbarTooltip } from './LinkToolbar';
-import { inlineLinkBlock, replaceInlineLinkWithBlock } from './inline-link-block';
+import { captureMentionFocus, preserveLinkSelection } from './mention-focus';
 
 /** The URL/mention hover actions corresponding to Flutter's link-preview conversions. */
 export function InlineLinkActions({
@@ -41,6 +45,8 @@ export function InlineLinkActions({
   const editor = useSlateStatic();
   const readOnly = useReadOnly() || editor.isElementReadOnly(text as unknown as Element);
   const { t } = useTranslation();
+  const { workspaceId, loadView, loadViewMeta } = useContext(EditorContext) ?? {};
+
   const isMention = !!text.mention;
   const sideMenu = rich && !readOnly;
   const { refs, floatingStyles, update } = useFloating({
@@ -52,11 +58,21 @@ export function InlineLinkActions({
   // Text cells share this leaf renderer but have no document blocks to convert.
   if (!YjsEditor.isYjsEditor(editor)) return null;
 
-  const convert = (target: 'bookmark' | 'embed' | 'mention' | 'url' | 'text') => {
+  const convert = async (target: 'bookmark' | 'embed' | 'mention' | 'url' | 'text') => {
     if (editor.readOnly || editor.isElementReadOnly(text as unknown as Element)) return;
+    const shouldFocus = captureMentionFocus(editor);
+
+    // Dismiss the toolbar immediately. Its lifetime is independent of the editor
+    // command, which remains valid only while the original leaf is writable.
+    onClose();
+    const mention = target === 'mention' && workspaceId
+      ? await resolvePageLinkMention(url, { workspaceId, loadView, loadViewMeta })
+      : null;
+
+    if (!YjsEditor.connected(editor) || editor.readOnly || editor.isElementReadOnly(text as unknown as Element)) return;
     const range = inlineLinkRange(editor, text);
 
-    if (!range) return onClose();
+    if (!range) return;
     const block = getBlockEntry(editor, range.anchor)?.[0];
     const identity = text.mention || text;
     const label = isMention ? identity.link_name : Editor.string(editor, range);
@@ -67,13 +83,15 @@ export function InlineLinkActions({
     };
 
     if (!block?.blockId || editor.isElementReadOnly(block)) return;
-    ReactEditor.blur(editor);
+    const focus = shouldFocus();
+
+    if (focus) ReactEditor.blur(editor);
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     if (target === 'bookmark' || target === 'embed') {
       replaceInlineLinkWithBlock(editor, block.blockId, range, inlineLinkBlock(url, target, linkIdentity));
     } else {
-      Editor.withoutNormalizing(editor, () => {
+      const replace = () => Editor.withoutNormalizing(editor, () => {
         prepareInlineLinkEdit(editor, range);
         Transforms.select(editor, range);
         if (target === 'text' && !isMention) {
@@ -86,18 +104,21 @@ export function InlineLinkActions({
         Transforms.insertNodes(
           editor,
           target === 'mention'
-            ? { text: '@', mention: { type: MentionType.externalLink, url, ...linkIdentity } }
+            ? { text: '@', mention: mention ?? { type: MentionType.externalLink, url, ...linkIdentity } }
             : target === 'url'
             ? { text: name || url, href: url, ...linkIdentity }
             : { text: url },
           { select: true }
         );
       });
+
+      if (focus) replace();
+      else preserveLinkSelection(editor, replace);
     }
 
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-    onClose();
+    if (!focus) return;
     ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });
     ReactEditor.focus(editor);
   };

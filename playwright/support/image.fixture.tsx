@@ -73,6 +73,13 @@ else {
 const events = new EventEmitter();
 let editor: YjsEditor;
 
+const acquireRow = async (key: string) => (await import('./bookmark-row')).acquireRow(key);
+const releaseRow = (id: string) => {
+  if (id === '00000000-0000-4000-8000-000000000004') {
+    document.body.dataset.rowOwners = String(Number(document.body.dataset.rowOwners) - 1);
+  }
+};
+
 const linkPage = (view_id: string, name: string, overrides: Partial<View> = {}): View => ({
   view_id,
   name,
@@ -88,7 +95,9 @@ const loadPreviewPage = async (id: string) => {
   const response = await fetch('/fixtures/page-meta/' + id);
 
   if (!response.ok) throw new Error('Page unavailable');
-  return linkPage(id, 'Project plan', { extra: await response.json() });
+  const { layout = ViewLayout.Document, parent_view_id, name = 'Project plan', ...extra } = await response.json();
+
+  return linkPage(id, name, { layout, parent_view_id, extra });
 };
 
 const rowBreadcrumb = query.has('row-breadcrumb') ? {
@@ -123,6 +132,7 @@ const loadBreadcrumbPage = async (id: string) => {
 
   return index < 0 ? null : { ...breadcrumbPages[index], parent_view_id: breadcrumbPages[index - 1]?.view_id };
 };
+
 const loadViewMeta = targetBlockType === BlockType.BreadcrumbBlock
   ? loadBreadcrumbPage
   : query.has('page-preview') ? loadPreviewPage : undefined;
@@ -185,9 +195,17 @@ function Fixture({ onNavigate }: { onNavigate?: (id: string) => void } = {}) {
       events.emit(allowed ? APP_EVENTS.VIEW_ACCESS_RESTORED : APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId });
     };
 
+    const metadata = (event: Event) => {
+      const { id, name, parent_view_id } = (event as CustomEvent).detail;
+
+      events.emit(APP_EVENTS.VIEW_META_CHANGED, linkPage(id, name, { parent_view_id }));
+    };
+
+    document.addEventListener('test-page-meta', metadata);
     document.addEventListener('test-image-update', update);
     document.addEventListener('test-page-access', access);
     return () => {
+      document.removeEventListener('test-page-meta', metadata);
       document.removeEventListener('test-image-update', update);
       document.removeEventListener('test-page-access', access);
     };
@@ -281,10 +299,13 @@ function Fixture({ onNavigate }: { onNavigate?: (id: string) => void } = {}) {
                 viewId='00000000-0000-4000-8000-000000000002'
                 readOnly={readOnly}
                 loadViews={loadLinkViews}
+                createRow={query.has('row-link') ? acquireRow : undefined}
+                scheduleDeferredCleanup={query.has('row-link') ? releaseRow : undefined}
+                loadView={query.has('row-link') ? async () => (await import('./bookmark-row')).database : undefined}
                 mentionContext={rowBreadcrumb ? { row_id: 'row', database_id: 'db', database_view_id: 'grid' } : undefined}
                 loadViewMeta={loadViewMeta}
                 openPageModal={query.has('navigation-only') ? undefined : setOpenedPage}
-                navigateToView={async (id) => (onNavigate ?? setOpenedPage)(id)}
+                navigateToView={async (id, row) => (onNavigate ?? setOpenedPage)(query.has('row-link') ? `${id}:${row}` : id)}
                 eventEmitter={events}
                 uploadFile={async (file) => {
                   if (query.has('controlled-upload')) {
@@ -354,6 +375,27 @@ function BreadcrumbPreviewFixture() {
   );
 }
 
+function EmbedWorkspaceFixture() {
+  const selectedWorkspace = {
+    id: '00000000-0000-4000-8000-000000000001',
+    name: 'Design workspace',
+    memberCount: 1,
+    icon: '',
+    createdAt: '',
+    databaseStorageId: '',
+  };
+
+  return (
+    <AuthInternalContext.Provider value={{
+      isAuthenticated: true,
+      userWorkspaceInfo: { selectedWorkspace, userId: 'test', workspaces: [selectedWorkspace] },
+      onChangeWorkspace: async () => undefined,
+    }}>
+      <Fixture />
+    </AuthInternalContext.Provider>
+  );
+}
+
 function AIAvailabilityFixture() {
   const [aiEnabled, setAIEnabled] = useState(true);
 
@@ -369,12 +411,12 @@ function AIAvailabilityFixture() {
 }
 
 i18nInstance.addResourceBundle('en', 'translation', en, true, true);
-void i18nInstance.changeLanguage('en').then(() =>
+void Promise.all([i18nInstance.changeLanguage('en'), query.has('row-link') && import('./bookmark-row')]).then(() =>
   createRoot(document.getElementById('root')!).render(
     <AppTheme>
       <div className='min-h-screen bg-surface-primary text-text-primary' style={{ minHeight: '100vh' }}>
         <AppNavigationContext.Provider value={rowBreadcrumb}>
-          {query.has('preview-breadcrumb') ? <BreadcrumbPreviewFixture /> : query.has('ai-setting') ? <AIAvailabilityFixture /> : <Fixture />}
+          {query.has('preview-breadcrumb') ? <BreadcrumbPreviewFixture /> : query.has('ai-setting') ? <AIAvailabilityFixture /> : query.has('embed-path') ? <EmbedWorkspaceFixture /> : <Fixture />}
         </AppNavigationContext.Provider>
         <Toaster />
       </div>
