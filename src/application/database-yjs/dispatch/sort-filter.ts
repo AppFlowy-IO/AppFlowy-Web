@@ -205,19 +205,8 @@ export function useReorderSorts() {
 
             const sort = sorts.get(sourceIndex);
 
-            const newSort = new Y.Map() as YDatabaseSort;
-
-            sort.forEach((value, key) => {
-              let newValue = value;
-
-              // Because rust uses bigint for enum or some other values, so we need to convert it to string
-              // Yjs cannot set bigint value directly
-              if (typeof value === 'bigint') {
-                newValue = value.toString();
-              }
-
-              newSort.set(key, newValue);
-            });
+            // A copy Yjs can insert (native clients store enums as bigints).
+            const newSort = cloneYValue(sort) as YDatabaseSort;
 
             sorts.delete(sourceIndex);
 
@@ -471,20 +460,7 @@ export function useEnterAdvancedMode() {
                       // Move sibling filters (index 1 onwards) into children
                       const siblingFilters = filters.toArray().slice(1);
 
-                      siblingFilters.forEach((f) => {
-                        const clone = new Y.Map() as YDatabaseFilter;
-
-                        f.forEach((val, key) => {
-                          let newValue = val;
-
-                          if (typeof val === 'bigint') {
-                            newValue = val.toString();
-                          }
-
-                          clone.set(key, newValue);
-                        });
-                        children.push([clone]);
-                      });
+                      siblingFilters.forEach((filter) => children.push([cloneYValue(filter) as YDatabaseFilter]));
 
                       // Delete the sibling filters (keep only the root)
                       filters.delete(1, filters.length - 1);
@@ -507,20 +483,8 @@ export function useEnterAdvancedMode() {
                 const children = new Y.Array() as YDatabaseFilters;
                 const existingFilters = filters.toArray();
 
-                existingFilters.forEach((f) => {
-                  const clone = new Y.Map() as YDatabaseFilter;
-
-                  f.forEach((val, key) => {
-                    let newValue = val;
-
-                    if (typeof val === 'bigint') {
-                      newValue = val.toString();
-                    }
-
-                    clone.set(key, newValue);
-                  });
-                  children.push([clone]);
-                });
+                // Copies Yjs can insert (native clients store enums as bigints).
+                existingFilters.forEach((filter) => children.push([cloneYValue(filter) as YDatabaseFilter]));
                 rootFilter.set(YjsDatabaseKey.children, children);
 
                 // Replace with root filter
@@ -822,20 +786,7 @@ export function useExitAdvancedMode() {
           const childArray = children.toArray();
           const clonedFilters: YDatabaseFilter[] = [];
 
-          childArray.forEach((f) => {
-            const clone = new Y.Map() as YDatabaseFilter;
-
-            f.forEach((val, key) => {
-              let newValue = val;
-
-              if (typeof val === 'bigint') {
-                newValue = val.toString();
-              }
-
-              clone.set(key, newValue);
-            });
-            clonedFilters.push(clone);
-          });
+          childArray.forEach((filter) => clonedFilters.push(cloneYValue(filter) as YDatabaseFilter));
 
           filters.delete(0, filters.length);
           if (clonedFilters.length > 0) {
@@ -899,7 +850,7 @@ function createDataFilterNode(draft: FilterDraft): YDatabaseFilter {
   node.set(YjsDatabaseKey.id, draft.id);
   node.set(YjsDatabaseKey.field_id, draft.fieldId);
   node.set(YjsDatabaseKey.filter_type, FilterType.Data);
-  node.set(YjsDatabaseKey.type, draft.fieldType);
+  node.set(YjsDatabaseKey.type, draft.pausedType ?? draft.fieldType);
   node.set(YjsDatabaseKey.condition, draft.condition);
 
   if (draft.rollupTargetFieldType !== undefined) {
@@ -989,6 +940,7 @@ function buildFilterTreeFromDrafts(drafts: FilterDraft[]): YDatabaseFilter {
 export function useRebuildFilterTree() {
   const view = useDatabaseView();
   const sharedRoot = useSharedRoot();
+  const fields = useDatabaseFields();
 
   return useCallback(
     (drafts: FilterDraft[]) => {
@@ -1002,6 +954,14 @@ export function useRebuildFilterTree() {
 
             if (!filters) return;
 
+            // The drafts come from an editor, which reads each rule with the type that its property has now.
+            // A rule without effect was saved for another type and stays as it was.
+            const paused = new Map(
+              flattenFilterTree(filters, fields)
+                .filter((draft) => draft.pausedType !== undefined)
+                .map((draft) => [draft.id, draft])
+            );
+
             // Clear existing tree
             filters.delete(0, filters.length);
 
@@ -1010,7 +970,9 @@ export function useRebuildFilterTree() {
               return;
             }
 
-            const rootNode = buildFilterTreeFromDrafts(drafts);
+            const rootNode = buildFilterTreeFromDrafts(
+              drafts.map((draft) => ({ ...(paused.get(draft.id) ?? draft), operator: draft.operator }))
+            );
 
             filters.push([rootNode]);
 
@@ -1020,7 +982,7 @@ export function useRebuildFilterTree() {
         'rebuildFilterTree'
       );
     },
-    [view, sharedRoot]
+    [view, sharedRoot, fields]
   );
 }
 
@@ -1190,7 +1152,7 @@ export function useUpdateAdvancedFilterAndRebuild() {
               return;
             }
 
-            const draft = { ...currentDrafts[idx] };
+            const draft = { ...currentDrafts[idx], pausedType: undefined };
 
             if (fieldId) {
               draft.fieldId = fieldId;

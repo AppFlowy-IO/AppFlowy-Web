@@ -5,11 +5,17 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { alignTableAxis, canReorderTable, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
+import {
+  alignTableAxis,
+  canReorderTable,
+  mergeTableCells,
+  replaceTableCells,
+  requiresUnmergeForDeletion,
+  unmergeTableCells,
+} from '@/application/slate-yjs/utils/simple-table-operations';
+import { selectedCellIds } from '@/application/slate-yjs/utils/simple-table-range';
 import { AlignType } from '@/application/types';
 import { ReactComponent as More } from '@/assets/icons/more.svg';
-import { ReactComponent as Palette } from '@/assets/icons/palette.svg';
-import type { SimpleTableNode } from '@/components/editor/editor.type';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -18,6 +24,7 @@ import { renderColor } from '@/utils/color';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 import { resizeSimpleTable } from './SimpleTable.layout';
+import { canMergeTableCells } from './SimpleTable.merge';
 import { useSimpleTableContext } from './SimpleTableContext';
 import { SimpleTableMenuIcons as icons } from './SimpleTableMenuIcons';
 import { TableAlignmentMenu, TableSubmenu } from './TableAlignmentMenu';
@@ -56,7 +63,7 @@ function Colors({
     <TableSubmenu
       label={label}
       axisMenu={axisMenu}
-      icon={axisMenu ? icons.color : <Palette className='h-5 w-5 text-icon-primary' />}
+      icon={axisMenu ? icons.color : text ? icons.textColor : icons.cellBackground}
     >
       <div className='simple-table-color-picker p-1.5'>
         <div className='mb-2 text-xs text-text-secondary'>
@@ -106,14 +113,16 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const context = useSimpleTableContext();
   const editor = useSlateStatic() as YjsEditor;
   const { t } = useTranslation();
-  const open = context?.interaction === axis;
+  const active = context?.interaction;
+  const snapshot = active && active !== 'drag' && active.axis === axis ? active : undefined;
+  const open = !!snapshot;
+  const selectedRange = snapshot?.range;
   const trigger = useRef<HTMLButtonElement>(null);
-  const opened = useRef<{ table: SimpleTableNode; index: number; column?: number }>();
   const drag = useTableDrag();
   const setMenu = context?.setInteraction;
 
   useEffect(() => {
-    if (open) return () => setMenu?.((active) => (active === axis ? null : active));
+    if (open) return () => setMenu?.((current) => (current && current !== 'drag' && current.axis === axis ? null : current));
   }, [axis, open, setMenu]);
 
   if (!context || context.readOnly) return null;
@@ -126,6 +135,26 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
       : undefined;
 
   if (axis === 'cell' && !cell) return null;
+  const canMerge = selectedRange && canMergeTableCells(
+    table.children.filter(isSimpleTableRowNode).map(({ children }) => children.filter(isSimpleTableCellNode).map(({ blockId }) => blockId)),
+    context.spans ?? new Map(),
+    selectedRange
+  );
+  let requiresUnmerge = false;
+
+  if (open && axis !== 'cell' && context.spans) {
+    for (const [cellId, span] of context.spans) {
+      const position = context.cellPositionById.get(cellId);
+
+      if ((row ? position?.row : position?.col) !== index) continue;
+      if (cellId !== span.anchor && !span.visibleMembers?.includes(cellId)) continue;
+      if (requiresUnmergeForDeletion(editor, axis, span)) {
+        requiresUnmerge = true;
+        break;
+      }
+    }
+  }
+
   const target = row ? { row: index } : cell ? { row: index, column } : { column: index };
   const header = row ? 'enable_header_row' : 'enable_header_column';
   const colorKey = row ? 'row_colors' : 'column_colors';
@@ -138,19 +167,19 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const update = (data: Record<string, unknown>) => CustomEditor.updateTableData(editor, cell?.blockId ?? id, data);
   const toggle = (next: boolean) => {
     if (!next && !open) return;
-    opened.current = next ? { table, index, column } : undefined;
+
+    const range = next && cell ? selectedCellIds(editor, cell.blockId) : undefined;
+
+    context.setInteraction(next ? { axis, table, index, column, range } : null);
     // The menu owns the target highlight until it closes. Release any prior cell range.
     if (next && editor.selection && Editor.above(editor, { at: editor.selection.anchor, match: isSimpleTableCellNode })) {
       Transforms.deselect(editor);
     }
 
-    context.setInteraction(next ? axis : null);
     if (!next) context.setHoveringCell(null);
   };
 
   const run = (command: () => void) => {
-    const snapshot = opened.current;
-
     if (snapshot && snapshot.table.blockId === id && snapshot.index === index && snapshot.column === column) {
       tableCommand(editor, command, snapshot.table);
     }
@@ -323,8 +352,14 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
               {item(label('duplicate', 'Duplicate'), icons.duplicate, () => duplicate(editor, id, index))}
             </>
           )}
+          {cell && canMerge && item(label('mergeCells', 'Merge cells'), icons.mergeCells, () =>
+            mergeTableCells(editor, id, selectedRange)
+          )}
+          {cell && context.spans?.has(cell.blockId) && item(label('unmergeCells', 'Unmerge cells'), icons.unmergeCells, () =>
+            unmergeTableCells(editor, id, cell.blockId)
+          )}
           {item(label('clearContents', 'Clear contents'), icons.clearContents, () =>
-            cell ? replaceTableCells(editor, [cell.blockId], '') : clear(editor, id, index)
+            cell ? replaceTableCells(editor, selectedRange?.flat() ?? [cell.blockId], '') : clear(editor, id, index)
           )}
           {!cell &&
             item(
@@ -332,8 +367,13 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
               row ? icons.deleteRow : icons.deleteColumn,
               () => remove(editor, id, index),
               true,
-              (row ? rowCount : columnCount) <= 1
+              requiresUnmerge || (row ? rowCount : columnCount) <= 1
             )}
+          {requiresUnmerge && (
+            <p className='px-2 py-1 text-xs text-text-secondary'>
+              {label('unmergeBeforeDelete', 'Unmerge cells and move any text you want to keep before deleting.')}
+            </p>
+          )}
         </PopoverContent>
       </Popover>
     </>

@@ -49,6 +49,22 @@ describe('Email login with a managed domain', () => {
     discover.mockResolvedValue({ providers, requiredProvider });
   });
 
+  it('connects the visible email label and validation feedback to the input', () => {
+    renderEmailLogin();
+    const email = screen.getByRole('textbox', { name: 'signIn.emailHint' });
+
+    fireEvent.change(email, { target: { value: 'incomplete' } });
+    fireEvent.click(screen.getByTestId('login-password-button'));
+
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(email.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+    expect(discover).not.toHaveBeenCalled();
+
+    fireEvent.change(email, { target: { value: 'alice@example.test' } });
+    expect(email.getAttribute('aria-invalid')).toBe('false');
+    expect(email.hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it.each(['login-magic-link-button', 'login-password-button'])(
     'explains enforced SSO before redirecting from %s',
     async (button) => {

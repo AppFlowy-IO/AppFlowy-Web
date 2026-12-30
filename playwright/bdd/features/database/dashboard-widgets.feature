@@ -1,8 +1,8 @@
 @dashboard @cloud
 Feature: Dashboard widgets
   Widgets render existing database views from the host database or any other
-  database in the workspace. The picker adds existing views or creates a new
-  one, the widget menu opens the data source, duplicates and deletes widgets,
+  database in the workspace. The picker copies existing settings or creates
+  a new view, the widget menu opens the data source, duplicates and deletes widgets,
   and dashboards retain every widget regardless of row size.
   Widgets whose view is gone or not accessible keep their
   place and explain why.
@@ -16,13 +16,13 @@ Feature: Dashboard widgets
     And I pick the "Projects Grid" view in the widget picker
     Then the dashboard shows 1 widget
     And the "Projects Grid" widget shows the rows "Website launch, Mobile app, API cleanup"
-    And the dashboard layout setting references the "Projects Grid" view in row 1
+    And the dashboard layout references a copy of the "Projects Grid" view in row 1
 
   Scenario: Searching the picker adds a view from another database
     When I open the widget picker
     And I search the widget picker for "Tasks" and pick the "Tasks Grid" view
     Then the "Tasks Grid" widget shows the rows "Write launch plan, Review, Ship"
-    And the dashboard layout setting references the "Tasks Grid" view in row 1
+    And the dashboard layout references a copy of the "Tasks Grid" view in row 1
 
   Scenario: The picker creates a new board view for the dashboard
     When I open the widget picker
@@ -48,14 +48,16 @@ Feature: Dashboard widgets
     And I choose "view-data-source" in the "Tasks Grid" widget menu
     Then the "Tasks Grid" view is open outside the dashboard
 
-  Scenario: Change view swaps the widget's view in place from its view settings
+  Scenario: Source changes the widget's database in place from its view settings
     Given the dashboard has these widgets:
       | row | widget        |
       | 1   | Projects Grid |
       | 1   | Tasks Grid    |
-    When I change the "Projects Grid" widget to the "Notes Grid" view from its view settings
+    When I change the source of the "Projects Grid" widget to the "Notes" database from its view settings
     Then the dashboard shows 2 widgets
     And dashboard row 1 has 1 widgets showing the "Notes Grid" view
+    And the view of widget 1 belongs to the dashboard
+    And the "Notes Grid" widget shows the rows "Idea board, Reading list"
     And dashboard row 1 has 1 widgets showing the "Tasks Grid" view
     And the widths of dashboard row 1 are "6, 6"
 

@@ -24,9 +24,43 @@ Read-time validation also avoids relying on [Yjs observer delivery order](https:
 
 Regression tests cover cache hits, local and remote edits, transitive/schema changes, conversion and formatting, transaction-time reads, copied schemas, result mutation, eviction, excluded dependencies, first-render freshness after reopen, filtered/sorted footer recovery, and rapid database switching without computation for closed consumers.
 
+Server-owned properties use the document-scoped external-field registry. Verification is exposed
+as text (`Verified`, `Expired`, or an empty string for an unverified row), with the property
+generation ID retained in stored formula references. Metadata updates and expiration invalidate
+formula readers without changing CRDT fields or cells. External inputs bypass the result cache;
+unavailable/unauthorized values produce a formula error rather than an unverified result. The
+provider is mounted only for authenticated live databases, including when the property is hidden.
+Footer calculations read the same projection and wait for complete authorized metadata.
+
 ## Date arithmetic precision
 
 `dateAdd` and `dateSubtract` preserve the input's time setting for calendar units (days through
 years). Explicit hour, minute, or second shifts produce time-enabled values, even from `today()`
 or another date-only input. This keeps the calculated time meaningful in comparisons, list
 deduplication, formatting, and subsequent date arithmetic. Both range endpoints retain that precision.
+
+## Reading related rows
+
+A Relation with a target database supplies a `list<page>`. Each page keeps the database and row
+IDs for property access and equality. It still displays and compares to text using its title.
+Relations without a target database supply only titles and reject page property access.
+
+For example, this expression sums hours from completed tasks.
+
+```js
+prop("Tasks").filter(current.prop("Done")).map(current.prop("Hours")).sum()
+```
+
+The editor stores the local `Tasks` reference by field ID. It preserves `Done` and `Hours` as
+written because they belong to the task database. A nested `map` or `filter` binds `current` to
+the row at that level.
+
+The host supplies synchronous schema and row snapshots through `FormulaRelatedContext`.
+`compileFormula` records each target and property in `relatedAccesses` so the host can load
+the next schema and discover nested dependencies. An unknown schema temporarily gives the
+property type `any`. Cached compilations check the target schema signatures before reuse.
+
+During evaluation a `null` row is excluded, while an `undefined` row is pending. Reading a
+property that is still loading returns a pending cell with no partial numeric result. Related
+formulas share the calling cell's evaluation budget. Cycle detection uses the database, row
+and field IDs so the same formula can run on different rows along a finite chain.

@@ -154,13 +154,20 @@ test.describe('Chat Input Tests', () => {
 
     // The plain input, or the editor with an @ menu where the server allows mentions.
     const messageBox = ChatSelectors.messageBox(page);
+    const clearDraft = async () => {
+      // fill('') can send Delete before Slate receives the browser's selectionchange.
+      await messageBox.press('ControlOrMeta+a');
+      await messageBox.evaluate(() => new Promise<number>((resolve) => requestAnimationFrame(resolve)));
+      await messageBox.press('Backspace');
+      await expectChatMessageBoxText(page, '');
+    };
 
     // Test 1: Check the message box exists and is ready
     await expect(messageBox).toBeVisible();
+    await expectChatMessageBoxText(page, '');
 
     // Test 2: Keyboard interactions
     await expect(messageBox).toBeEnabled();
-    await messageBox.fill('');
     await messageBox.fill('First line');
     await expectChatMessageBoxText(page, /First line/);
 
@@ -173,7 +180,8 @@ test.describe('Chat Input Tests', () => {
     // Test 3: The message box grows with its lines
     const initialBox = await messageBox.boundingBox();
     const initialHeight = initialBox?.height ?? 0;
-    await messageBox.fill('');
+
+    await clearDraft();
     await messageBox.fill('Line 1');
     await messageBox.press('Shift+Enter');
     await messageBox.type('Line 2');
@@ -189,19 +197,12 @@ test.describe('Chat Input Tests', () => {
     expect(newHeight).toBeGreaterThanOrEqual(initialHeight);
 
     // Test 4: Button states
-    await messageBox.fill('');
-    await page.waitForTimeout(500);
-
     const sendButton = ChatSelectors.sendButton(page);
-    await expect(sendButton).toBeAttached();
-    const isDisabled = await sendButton.isDisabled();
-    expect(isDisabled).toBe(true);
 
+    await clearDraft();
+    await expect(sendButton).toBeDisabled();
     await messageBox.fill('Test message');
-    await page.waitForTimeout(500);
-
-    const isDisabledAfterType = await sendButton.isDisabled();
-    expect(isDisabledAfterType).toBe(false);
+    await expect(sendButton).toBeEnabled();
 
     // Test 5: Message sending
     await messageBox.fill('Hello world');
@@ -224,8 +225,7 @@ test.describe('Chat Input Tests', () => {
     await expectChatMessageBoxText(page, specialMessage);
 
     // Test 7: Enter sends message
-    await messageBox.fill('');
-    await page.waitForTimeout(500);
+    await clearDraft();
 
     const questionPromise2 = page.waitForRequest('**/api/chat/**/message/question{,?**}');
     await messageBox.fill('Quick test');

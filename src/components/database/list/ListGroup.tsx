@@ -10,6 +10,7 @@ import {
   useSetListGroupVisibilityDispatch,
   useToggleListGroupCollapsedDispatch,
 } from '@/application/database-yjs/dispatch';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import { ReactComponent as ArrowDownFilledIcon } from '@/assets/icons/arrow_down_filled.svg';
 import { ReactComponent as ArrowRightFilledIcon } from '@/assets/icons/arrow_right_filled.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
@@ -208,7 +209,8 @@ export function ListGroupHeader({
               </DropdownMenuContent>
             )}
           </DropdownMenu>
-          {canCreateRowInGroup(fieldType) && (
+          {/* Desktop GroupAddButton: AFTooltip("Create a new") around the ghost plus button. */}
+          {canCreateRowInGroup(fieldType) && groupTakesNewRows(fieldType, group.id) ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -227,7 +229,7 @@ export function ListGroupHeader({
               </TooltipTrigger>
               <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
             </Tooltip>
-          )}
+          ) : null}
         </>
       ) : null}
     </div>

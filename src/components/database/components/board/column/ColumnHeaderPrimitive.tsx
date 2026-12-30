@@ -1,7 +1,7 @@
 import { forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Row, useReadOnly } from '@/application/database-yjs';
+import { FieldType, Row, useFieldType, useReadOnly } from '@/application/database-yjs';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as AddIcon } from '@/assets/icons/plus.svg';
 import { BoardColumnAggregate } from '@/components/database/components/board/column/BoardColumnAggregate';
@@ -36,6 +36,7 @@ function ColumnHeaderPrimitive(
   const { header, tint, renameEnabled, deleteEnabled, hideEnabled } = useRenderColumn(id, fieldId);
   const { t } = useTranslation();
   const readOnly = useReadOnly();
+  const fieldType = useFieldType(fieldId);
   const { pendingColumnId } = useBoardSelection();
   const pending = pendingColumnId === id;
 
@@ -85,7 +86,10 @@ function ColumnHeaderPrimitive(
                   e.preventDefault();
                   addCardBefore(id);
                 }}
-                className={'text-icon-secondary'}
+                className={cn(
+                  'text-icon-secondary',
+                  fieldType === FieldType.Verification && id !== 'unverified' && 'hidden'
+                )}
               >
                 {pending ? <RowCreationSpinner className='h-5 w-5' /> : <AddIcon className={'h-5 w-5'} />}
               </Button>

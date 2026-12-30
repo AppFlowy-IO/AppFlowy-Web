@@ -5,7 +5,7 @@ import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 
 import { MIN_WIDTH, RESIZE_HANDLE_WIDTH } from './const';
-import { useSimpleTableContext } from './SimpleTableContext';
+import { useSimpleTableCellContext } from './SimpleTableContext';
 
 interface SimpleTableColumnResizerProps {
   colIndex: number;
@@ -19,7 +19,7 @@ interface SimpleTableColumnResizerProps {
  * Shows a full-height highlight line during drag.
  */
 export function SimpleTableColumnResizer({ colIndex, initialWidth }: SimpleTableColumnResizerProps) {
-  const context = useSimpleTableContext();
+  const context = useSimpleTableCellContext();
   const editor = useSlateStatic() as YjsEditor;
   const [isDragging, setIsDragging] = useState(false);
   const startXRef = useRef(0);
@@ -109,9 +109,9 @@ export function SimpleTableColumnResizer({ colIndex, initialWidth }: SimpleTable
       if (!context) return;
 
       // Persist to Yjs
-      const existingWidths = context.tableNode.data.column_widths || {};
+      const existingWidths = context.data.column_widths || {};
 
-      CustomEditor.updateTableData(editor, context.tableNode.blockId, {
+      CustomEditor.updateTableData(editor, context.tableId, {
         column_widths: {
           ...existingWidths,
           [colIndex]: newWidth,

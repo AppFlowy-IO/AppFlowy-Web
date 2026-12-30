@@ -1,18 +1,12 @@
 import { seedDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
-import {
-  copyDashboardLayoutSetting,
-  assertKnownOwnedDashboardCopiesOnline,
-  duplicateDashboardOwnedWidgets,
-} from '@/application/database-yjs/dashboard-owned-view-ops';
+import { copyLinkedDashboardLayout } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
 import { getDatabaseFromDoc } from '@/application/database-yjs/database-view-doc-ops';
 import { removeCreatedDatabaseView } from '@/application/database-yjs/list-layout';
-import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import {
   BindViewSync,
   CreateDatabaseViewPayload,
   CreateDatabaseViewResponse,
-  CreatePageResponse,
   LoadView,
   LoadViewMeta,
   UpdatePagePayload,
@@ -21,125 +15,13 @@ import {
   YDoc,
   YjsDatabaseKey,
 } from '@/application/types';
+import { assertDashboardViewCreationOnline } from '@/application/view-online-policy';
 import { applyYDoc } from '@/application/ydoc/apply';
 import { Log } from '@/utils/log';
 
-export const NEW_DASHBOARD_VIEW_NAME = 'Dashboard';
-
-/**
- * `/dashboard` in a document: a new database whose first tab is a dashboard.
- *
- * The server does not create a page as a dashboard (a dashboard is always a
- * view of an existing database), so this creates the document's embedded
- * Grid first and then adds a Dashboard view next to it, exactly as the tab
- * bar's "+" does. The returned `view_id` is the dashboard's, so the document
- * block shows the dashboard; the Grid stays as its data tab.
- */
-export async function createDatabaseDashboardPageViaGrid(params: {
-  parentViewId: string;
-  name?: string;
-  prevViewId?: string;
-  addPage: (
-    parentId: string,
-    payload: { layout: ViewLayout; name?: string; prev_view_id?: string }
-  ) => Promise<CreatePageResponse>;
-  loadView: LoadView;
-  bindViewSync: (doc: YDoc) => SyncContext | null;
-  createDatabaseView: (viewId: string, payload: CreateDatabaseViewPayload) => Promise<CreateDatabaseViewResponse>;
-  deletePage: (viewId: string) => Promise<void>;
-  scheduleDeferredCleanup?: (objectId: string, delayMs?: number) => void;
-}): Promise<CreatePageResponse> {
-  const response = await params.addPage(params.parentViewId, {
-    layout: ViewLayout.Grid,
-    name: params.name,
-    prev_view_id: params.prevViewId,
-  });
-  let syncOwnerDoc: YDoc | null = null;
-  // The dashboard tab is a sibling page of the grid under the document, so a
-  // failure after it exists must remove it as well.
-  let createdDashboardViewId: string | null = null;
-
-  try {
-    if (!response.database_id) throw new Error('The server did not return a database ID for the new dashboard');
-
-    const gridViewId = response.view_id;
-    const databaseDoc = await params.loadView(gridViewId, false, false, {
-      databaseId: response.database_id,
-      forceFetch: true,
-    });
-    const syncContext = params.bindViewSync(databaseDoc);
-
-    if (!syncContext) throw new Error('The new dashboard database could not be connected for persistence');
-    syncOwnerDoc = databaseDoc;
-
-    const existingViewIds = new Set(getDatabaseFromDoc(databaseDoc)?.get(YjsDatabaseKey.views)?.keys() ?? []);
-
-    // An embedded database without a container attaches its tabs under the document.
-    const dashboardResponse = await params.createDatabaseView(gridViewId, {
-      parent_view_id: params.parentViewId,
-      prev_view_id: gridViewId,
-      database_id: response.database_id,
-      layout: ViewLayout.Dashboard,
-      name: NEW_DASHBOARD_VIEW_NAME,
-      embedded: true,
-    });
-
-    if (dashboardResponse.view_id && dashboardResponse.view_id !== gridViewId) {
-      createdDashboardViewId = dashboardResponse.view_id;
-    }
-
-    if (
-      !dashboardResponse.view_id ||
-      existingViewIds.has(dashboardResponse.view_id) ||
-      dashboardResponse.database_id !== response.database_id
-    ) {
-      throw new Error('The server returned invalid metadata for the new Dashboard view');
-    }
-
-    if (dashboardResponse.database_update?.length) {
-      applyYDoc(databaseDoc, new Uint8Array(dashboardResponse.database_update));
-    }
-
-    const dashboardView = getDatabaseFromDoc(databaseDoc)?.get(YjsDatabaseKey.views)?.get(dashboardResponse.view_id);
-
-    if (!dashboardView) throw new Error('The server did not return the new Dashboard view');
-
-    // The server writes no dashboard settings; seed the empty rows / global
-    // filters so every reader sees a stable shape from the first render.
-    seedDashboardLayoutSetting(databaseDoc, dashboardView);
-    void syncContext.flush?.();
-    // R-MODE: a dashboard created here opens in Edit mode on its first load.
-    markDashboardCreatedThisSession(dashboardResponse.view_id);
-
-    return { ...response, view_id: dashboardResponse.view_id };
-  } catch (error) {
-    const partial = createdDashboardViewId ? [createdDashboardViewId, response.view_id] : [response.view_id];
-
-    for (const viewId of partial) {
-      try {
-        await params.deletePage(viewId);
-      } catch (cleanupError) {
-        Log.warn('[Dashboard creation] failed to remove a partially created page', { viewId, error: cleanupError });
-      }
-    }
-
-    throw error;
-  } finally {
-    if (syncOwnerDoc && params.scheduleDeferredCleanup) {
-      try {
-        params.scheduleDeferredCleanup(syncOwnerDoc.guid);
-      } catch (cleanupError) {
-        Log.warn('[Dashboard creation] failed to release a temporary sync owner', {
-          objectId: syncOwnerDoc.guid,
-          error: cleanupError,
-        });
-      }
-    }
-  }
-}
-
 /** What both linked Dashboard creations need. */
 export interface LinkedDashboardViewParams {
+  workspaceId?: string;
   requestViewId: string;
   payload: Omit<CreateDatabaseViewPayload, 'layout'>;
   createDatabaseView: (viewId: string, payload: CreateDatabaseViewPayload) => Promise<CreateDatabaseViewResponse>;
@@ -223,8 +105,7 @@ export async function createLinkedDatabaseDashboardView(
 /**
  * The linked Dashboard view of a duplicated block, or of an existing dashboard
  * picked in `/Linked Dashboard`: the new dashboard copies the whole layout
- * setting of `sourceViewId` and gets its own copies of the views the source's
- * widgets own (WP05 §1.7). The copy either succeeds
+ * setting of `sourceViewId` and gets a separate view for each widget. The copy either succeeds
  * completely or the new view is removed and the error rethrown: no partial
  * dashboards. That guarantee is why every dependency is required here.
  *
@@ -244,30 +125,26 @@ export async function duplicateLinkedDatabaseDashboardView(
   const { bindViewSync, createDatabaseView, deletePage, loadView, loadViewMeta, scheduleDeferredCleanup, sourceViewId } =
     params;
 
-  // An offline copy can use an already cached source; do not reject an empty
-  // dashboard or shared references that do not create owned views.
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const sourceDoc = await loadView(sourceViewId, false, false, { databaseId: params.payload.database_id });
-
-    assertKnownOwnedDashboardCopiesOnline(sourceDoc, sourceViewId);
-  }
+  assertDashboardViewCreationOnline();
 
   const response = await createDatabaseView(params.requestViewId, {
     ...params.payload,
     layout: ViewLayout.Dashboard,
   });
 
+  // A malformed reply must never turn rollback into deletion of the source.
+  if (response.view_id === sourceViewId || (response.database_id && response.database_id !== params.payload.database_id)) {
+    throw new Error('The linked dashboard was not created in the selected database');
+  }
+
   try {
     if (!response.view_id) throw new Error('The linked dashboard could not be duplicated right now');
 
     await writeLinkedDashboardView(response, params, async (databaseDoc, dashboardView) => {
       try {
-        if (!copyDashboardLayoutSetting(databaseDoc, sourceViewId, response.view_id)) {
-          seedDashboardLayoutSetting(databaseDoc, dashboardView);
-        }
-
-        await duplicateDashboardOwnedWidgets(
+        const copied = await copyLinkedDashboardLayout(
           {
+            workspaceId: params.workspaceId,
             databaseDoc,
             databasePageId: response.view_id,
             activeViewId: response.view_id,
@@ -279,8 +156,11 @@ export async function duplicateLinkedDatabaseDashboardView(
             bindViewSync,
             scheduleDeferredCleanup,
           },
-          { sourceDashboardViewId: sourceViewId, targetDashboardViewId: response.view_id }
+          sourceViewId,
+          response.view_id
         );
+
+        if (!copied) seedDashboardLayoutSetting(databaseDoc, dashboardView);
       } catch (error) {
         removeCreatedDatabaseView(databaseDoc, response.view_id);
         throw error;

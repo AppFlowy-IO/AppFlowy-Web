@@ -6,6 +6,7 @@ import { CodeLiteralContext } from '@/components/editor/components/blocks/code/C
 import FormulaLeaf from '@/components/editor/components/leaf/formula/FormulaLeaf';
 import { Href } from '@/components/editor/components/leaf/href';
 import { applyRegisteredMarks } from '@/components/editor/components/leaf/mark-style';
+import { CellMentionContext } from '@/components/editor/components/leaf/mention/CellMentionContext';
 import MentionLeaf from '@/components/editor/components/leaf/mention/MentionLeaf';
 import { InlineReference } from '@/components/editor/components/leaf/reference/InlineReference';
 import { parseInlineReference } from '@/components/editor/components/leaf/reference/utils';
@@ -45,6 +46,7 @@ function inlineCommentHighlightColor(alpha: number): string {
 
 export function Leaf({ attributes, children, leaf, text }: RenderLeafProps) {
   const inlineComments = useInlineCommentLeafContextOptional();
+  const cell = useContext(CellMentionContext);
   const literalCode = useContext(CodeLiteralContext);
 
   if (literalCode)
@@ -97,7 +99,11 @@ export function Leaf({ attributes, children, leaf, text }: RenderLeafProps) {
 
   if (text.text && (leaf.mention || leaf.formula || referenceData)) {
     style['position'] = 'relative';
-    if (leaf.mention || referenceData) {
+    if (cell && leaf.mention) {
+      // Let a long mention flow across lines with the surrounding cell text.
+      // Unwrapped grid cells still inherit white-space: nowrap.
+      style.overflowWrap = 'anywhere';
+    } else if (leaf.mention || referenceData) {
       style['display'] = 'inline-block';
     }
 

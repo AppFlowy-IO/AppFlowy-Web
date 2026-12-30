@@ -82,7 +82,7 @@ export interface WidgetMenuEntry {
  * `dashboard-parity/wrap-and-split.json` `menu`.
  *
  * - View mode (every role, writers included): "View data source" only.
- * - Edit mode: "Edit view"; "Move left" / "Move right" where the widget has a
+ * - Edit mode: "View data source", "Edit view"; "Move left" / "Move right" where the widget has a
  *   neighbour on that side; "Move to row" with "Create new row above / below"
  *   (disabled for a widget alone in its row); "Duplicate" (disabled on a full
  *   dashboard, with the reason); "Delete".
@@ -97,7 +97,10 @@ export function buildWidgetMenuEntries({
   moveTargets: WidgetMoveTargets;
 }): WidgetMenuEntry[] {
   if (!editing) return [{ id: 'view-data-source', group: 'navigate', disabled: false }];
-  const entries: WidgetMenuEntry[] = [{ id: 'edit-view', group: 'settings', disabled: false }];
+  const entries: WidgetMenuEntry[] = [
+    { id: 'view-data-source', group: 'settings', disabled: false },
+    { id: 'edit-view', group: 'settings', disabled: false },
+  ];
 
   if (moveTargets.left) entries.push({ id: 'move-left', group: 'move', disabled: false });
   if (moveTargets.right) entries.push({ id: 'move-right', group: 'move', disabled: false });

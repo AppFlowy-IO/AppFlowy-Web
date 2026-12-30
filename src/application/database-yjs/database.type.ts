@@ -29,6 +29,7 @@ export enum FieldType {
   CreatedBy = 17,
   LastEditedBy = 18,
   Formula = 19,
+  Verification = 20,
 }
 
 // Creation time is assigned by the row itself. The toolbar can still create

@@ -246,6 +246,24 @@ describe('mentionLocalIndex candidates', () => {
     expect(local('overview')?.navKey).toBe('database:-:overview');
   });
 
+  it('stands for a database with its first tab, also when the view of a dashboard widget is older', () => {
+    const outline = fixtureOutline();
+    const tasks = outline[0].children[1];
+    const widget = view('older-widget', {
+      layout: ViewLayout.Grid,
+      extra: extra({ database_id: 'db-1', dashboard_owner: 'overview' }),
+    });
+
+    tasks.children = [widget, ...tasks.children];
+    refreshOutline(outline);
+
+    expect(local('tasks')?.databaseViewId).toBe('tasks-grid');
+
+    // Without a tab the database has no view to name. Its page opens it.
+    refreshOutline([{ ...outline[0], children: [{ ...tasks, children: [widget] }] }]);
+    expect(local('tasks')?.databaseViewId).toBeUndefined();
+  });
+
   it('takes last_viewed_at from the recent views and lists recent views the outline does not hold', () => {
     refreshOutline(fixtureOutline(), {
       trash: [...TRASH, view('recent-trashed')],

@@ -123,7 +123,6 @@ function inputOf(fixtureCase: FixtureCase): BuildWidgetPickerSectionsInput {
   return {
     primaryDatabaseId: input.host_database.id,
     primaryDatabaseName: input.host_database.name,
-    primaryIsHost: true,
     primaryViews: input.host_views.map<HostViewEntry>((view) => ({
       viewId: view.id,
       name: view.name,
@@ -240,7 +239,7 @@ const HOST_VIEWS: HostViewEntry[] = [
   { viewId: 'embedded-tab', name: 'Linked', layout: ViewLayout.Grid, embedded: true },
   { viewId: 'embedded-owned', name: 'Owned board', layout: ViewLayout.Board, embedded: true },
   { viewId: 'embedded-loose', name: 'Inline copy', layout: ViewLayout.Grid, embedded: true },
-  { viewId: 'other-owned', name: 'Other board', layout: ViewLayout.Board, embedded: false },
+  { viewId: 'other-owned', name: 'Other board', layout: ViewLayout.Board, embedded: true },
 ];
 
 const OWNERS: Record<string, string> = { 'embedded-owned': 'dash', 'other-owned': 'dash-2', flow: 'dash' };
@@ -249,7 +248,6 @@ function sections(overrides: Partial<BuildWidgetPickerSectionsInput> = {}) {
   return buildWidgetPickerSections({
     primaryDatabaseId: 'host-db',
     primaryDatabaseName: 'Projects',
-    primaryIsHost: true,
     primaryViews: HOST_VIEWS,
     hostTabViewIds: ['host-grid', 'embedded-tab'],
     ownerOf: (viewId) => OWNERS[viewId] ?? null,
@@ -295,26 +293,30 @@ describe('widget picker sections', () => {
     expect(ids).not.toContain('flow');
   });
 
-  // WP05 §1.9: views owned by this dashboard are offered (even embedded ones that are no tab), another dashboard's never.
-  it("offers this dashboard's own views, embedded host views only as tabs, and hides another dashboard's", () => {
+  it('offers accessible dashboard-owned views alongside regular and embedded tabs', () => {
     expect(sections().host?.options.map((option) => option.viewId)).toEqual([
       'host-grid',
       'embedded-tab',
       'embedded-owned',
+      'other-owned',
     ]);
     expect(sections({ hostTabViewIds: [] }).host?.options.map((option) => option.viewId)).toEqual([
       'host-grid',
       'embedded-owned',
+      'other-owned',
     ]);
   });
 
-  it('hides views another dashboard owns in other databases and in search', () => {
+  it('keeps another dashboard’s results grouped under their source database in search', () => {
     const result = sections({
       ownerOf: (viewId) => (({ 'tasks-calendar': 'dash-2' } as Record<string, string>)[viewId] ?? null),
       query: 'tasks',
     });
 
-    expect(result.other.groups.map((group) => group.options.map((option) => option.viewId))).toEqual([['tasks-grid']]);
+    expect(result.other.groups.map((group) => group.options.map((option) => option.viewId))).toEqual([
+      ['tasks-grid', 'tasks-calendar'],
+    ]);
+    expect(result.host).toBeNull();
   });
 
   it('keeps catalog icons and names untitled views after their layout', () => {
@@ -386,25 +388,11 @@ describe('widget picker sections', () => {
     expect(result.host?.options.map((option) => option.viewId)).toEqual(['cafe']);
   });
 
-  it('lists no New view section in replace mode (Settings › Source)', () => {
+  it('lists nothing to create while only an existing view can be chosen', () => {
     const result = sections({ includeNewView: false });
 
     expect(result.newView).toEqual([]);
     expect(result.other.groups.every((group) => !group.newInDatabase)).toBe(true);
-  });
-
-  it('lists a foreign primary database from the catalog without the host tab rule', () => {
-    const result = sections({
-      primaryDatabaseId: 'tasks-db',
-      primaryDatabaseName: 'Tasks',
-      primaryIsHost: false,
-      primaryViews: [{ viewId: 'tasks-grid', name: 'Tasks Grid', layout: ViewLayout.Grid, embedded: true }],
-      includeNewView: false,
-    });
-
-    expect(result.host?.options.map((option) => option.viewId)).toEqual(['tasks-grid']);
-    // The primary database is not listed again under Other data sources; the host is.
-    expect(result.other.groups.map((group) => group.databaseId)).toEqual(['host-db']);
   });
 });
 

@@ -15,6 +15,14 @@ export function normalizeDashboardText(value: string): string {
   return value.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '').trim();
 }
 
+/**
+ * `text` with ordinary spaces in place of no-break ones, for comparing it with something typed. The
+ * amount `NOK 2,500.00` has a no-break space, but nobody types one.
+ */
+export function withOrdinarySpaces(text: string): string {
+  return text.replace(/[\u00a0\u202f]/g, ' ');
+}
+
 /** Orders two strings by UTF-16 code unit, as `<` does: the same in every locale. */
 export function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;

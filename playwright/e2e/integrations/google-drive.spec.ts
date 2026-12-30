@@ -1,5 +1,6 @@
 import { expect, Page } from '@playwright/test';
 
+import { checkCaptionExit } from '../../support/block-caption';
 import { completeDriveAuthorization, mockDriveAuthorization, startDriveAuthorization } from '../../support/drive-authorization';
 import { googlePickerFrame, mockGooglePicker, pickDriveFile } from '../../support/google-picker';
 import { fixtureHTML, test } from '../../support/integrations-server';
@@ -912,7 +913,10 @@ test('Drive caption triple-click selects the entire multiline caption', async ({
   const caption = page.getByRole('textbox', { name: 'Google Drive caption' });
   const text = 'First caption line\nSecond caption line';
 
-  await caption.pressSequentially(text);
+  await caption.pressSequentially('First caption line');
+  await caption.press('Shift+Enter');
+  await caption.pressSequentially('Second caption line');
+  await expect(caption).toHaveValue(text);
   await caption.click({ clickCount: 3, position: { x: 12, y: 8 } });
   await expect
     .poll(() => caption.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd]))
@@ -986,9 +990,9 @@ test('Drive caption retains composed text and multiline edits', async ({ page })
   await input.send('Input.insertText', { text: '你好' });
   await expect(caption).toHaveValue('My 你好caption');
   await expect.poll(() => caption.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(5);
-  await caption.press('Enter');
+  await caption.press('Shift+Enter');
   await caption.pressSequentially('second line ');
-  await expect(caption).toHaveValue('My 你好\nsecond line caption');
+  await checkCaptionExit(caption, 'My 你好\nsecond line caption');
   await input.detach();
   await page.reload();
   await expect(caption).toHaveValue('My 你好\nsecond line caption');

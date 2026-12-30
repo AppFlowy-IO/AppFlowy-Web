@@ -10,6 +10,7 @@ import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { canManageWorkspaceBilling } from '@/utils/subscription';
 
 import { entitlementForStatus, getPresentationStatus } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 
 import type { PresentationStatus } from './server-contract';
 
@@ -52,7 +53,7 @@ export function usePresentationAccess(enabled = true) {
   const onUpgrade = useCallback(async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
     if (!canManageWorkspaceBilling(workspace, user?.uid, isHosted)) {
-      toast.info('Ask your workspace owner to upgrade to Pro.');
+      toast.info(presentationMessage('askOwner'));
       return;
     }
 

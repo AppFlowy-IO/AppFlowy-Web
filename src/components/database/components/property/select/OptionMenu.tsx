@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SelectOption, SelectOptionColor, useDatabaseContext } from '@/application/database-yjs';
 import { useDeleteSelectOption, useUpdateSelectOption } from '@/application/database-yjs/dispatch';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ColorTile } from '@/components/_shared/color-picker';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
+import { useWorkspaceSubscriptionPlan } from '@/components/app/hooks/useWorkspaceSubscriptionPlan';
 import { SelectOptionColorMap } from '@/components/database/components/cell/cell.const';
+import { selectNameOnMount } from '@/components/database/components/property/focusMenuInput';
 import { useSelectOptionName } from '@/components/database/components/property/select/useSelectOptionName';
 import {
   DropdownMenu,
@@ -31,13 +32,14 @@ function OptionMenu({
   option: SelectOption;
   fieldId: string;
 }) {
-  const { getSubscriptions } = useDatabaseContext();
+  const { workspaceId, getSubscriptions } = useDatabaseContext();
   const { t } = useTranslation();
 
   const onDelete = useDeleteSelectOption(fieldId);
   const onUpdate = useUpdateSelectOption(fieldId);
 
-  const { isPro } = useSubscriptionPlan(getSubscriptions);
+  // Every visible option mounts a menu, but only the open one needs the palette.
+  const { isPro } = useWorkspaceSubscriptionPlan({ workspaceId, getSubscriptions, enabled: open });
 
   const colors = useMemo(() => {
     const baseColors = [
@@ -154,23 +156,6 @@ function OptionMenu({
   const { value, setValue, commit, reset } = useSelectOptionName(fieldId, option);
   const [editing, setEditing] = useState(false);
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      const timer = setTimeout(() => {
-        const el = inputRef.current;
-
-        if (el) {
-          el.focus();
-          el.setSelectionRange(0, el.value.length);
-        }
-      }, 100);
-
-      return () => clearTimeout(timer);
-    }
-  }, [open]);
-
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
@@ -192,7 +177,7 @@ function OptionMenu({
               e.stopPropagation();
             }}
             className='w-full'
-            ref={inputRef}
+            ref={selectNameOnMount}
             value={value}
             onKeyDown={(e) => {
               e.stopPropagation();

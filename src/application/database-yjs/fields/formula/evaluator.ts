@@ -8,6 +8,7 @@ import { joinText } from './styled-text';
 import { bool, compareDateTimes, EMPTY, FormulaValue, list, num, text, valuesEqual } from './values';
 
 export interface EvaluateOptions {
+  getPageProp?: EvalContext['getPageProp'];
   getProp: (ref: string, position: SourcePosition) => FormulaValue;
   now?: () => number;
   rowId?: string;
@@ -16,7 +17,7 @@ export interface EvaluateOptions {
 
 function compareOrdered(left: FormulaValue, right: FormulaValue, position: SourcePosition): number | null {
   if (left.type === 'empty' || right.type === 'empty') return null;
-  if (left.type === 'text' || right.type === 'text') {
+  if (left.type === 'text' || right.type === 'text' || left.type === 'page' || right.type === 'page') {
     return asText(left).localeCompare(asText(right));
   }
 
@@ -44,6 +45,7 @@ export function evaluateFormula(root: FormulaNode, options: EvaluateOptions): Fo
   };
 
   const ctx: EvalContext = {
+    getPageProp: options.getPageProp,
     getProp: (ref, position) => options.getProp(ref, position ?? root.position),
     now,
     rowId: options.rowId,

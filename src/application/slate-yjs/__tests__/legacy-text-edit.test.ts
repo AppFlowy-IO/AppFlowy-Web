@@ -1,10 +1,11 @@
 import { createEditor, Editor, Node, Text, Transforms } from 'slate';
 import * as Y from 'yjs';
 
+import { CustomEditor } from '@/application/slate-yjs/command';
 import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
 import { withYjs } from '@/application/slate-yjs/plugins/withYjs';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
-import { CollabOrigin, YDoc, YjsEditorKey } from '@/application/types';
+import { BlockType, CollabOrigin, YDoc, YjsEditorKey } from '@/application/types';
 
 import { getTestingDocData, insertBlock, withTestingYDoc } from './withTestingYjsEditor';
 
@@ -213,6 +214,65 @@ it.each([4, 6])('restores a mid-line selection ending at %i after the first Undo
     editor.undo();
     expect(Node.string(editor.children[1])).toBe(source);
     expect(editor.selection).toEqual(range);
+  } finally {
+    editor.disconnect();
+    editor.undoManager.destroy();
+    doc.destroy();
+  }
+});
+
+it.each<[string, (editor: Editor) => void]>([
+  [
+    'Backspace in it',
+    (editor) => {
+      Transforms.select(editor, Editor.start(editor, [1]));
+      CustomEditor.deleteBlockBackward(editor);
+    },
+  ],
+  [
+    'Delete at the end of the line above',
+    (editor) => {
+      Transforms.select(editor, Editor.end(editor, [0]));
+      CustomEditor.deleteBlockForward(editor);
+    },
+  ],
+])('removes a blank line below a row that has not been edited yet with %s', (_name, press) => {
+  const doc = withTestingYDoc('page') as YDoc;
+  const { blocks, childrenMap } = getTestingDocData(doc);
+
+  for (const [index, id] of ['old', 'blank', 'end'].entries()) {
+    const block = insertBlock({
+      doc,
+      prevBlockId: ['old', 'blank', 'end'][index - 1],
+      blockObject: {
+        id,
+        ty: BlockType.Paragraph,
+        relation_id: id + '-children',
+        text_id: id,
+        data: JSON.stringify(id === 'old' ? { delta: [{ insert: source }] } : {}),
+      },
+    });
+
+    blocks.get(id).set(YjsEditorKey.block_parent, 'page');
+    childrenMap.set(id + '-children', new Y.Array());
+    if (id === 'old') blocks.get(id).delete(YjsEditorKey.block_external_id);
+    else block.applyDelta(id === 'end' ? [{ insert: 'End' }] : []);
+  }
+
+  const editor = withYHistory(withYjs(createEditor(), doc, { readOnly: false, localOrigin: CollabOrigin.Local }));
+  const lines = () => editor.children.map((node) => Node.string(node));
+
+  editor.connect();
+  try {
+    expect(lines()).toEqual([source, '', 'End']);
+    press(editor);
+    editor.flushLocalChanges();
+    expect(lines()).toEqual([source, 'End']);
+    editor.undo();
+    expect(lines()).toEqual([source, '', 'End']);
+    editor.redo();
+    expect(lines()).toEqual([source, 'End']);
+    expect(yDocToSlateContent(doc)?.children.map((node) => Node.string(node))).toEqual([source, 'End']);
   } finally {
     editor.disconnect();
     editor.undoManager.destroy();

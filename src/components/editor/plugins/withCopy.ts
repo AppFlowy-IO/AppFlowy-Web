@@ -1,12 +1,15 @@
-import { Element, Node, Range, Text } from 'slate';
+import { Editor, Element, Node, Range, Text } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { isEmbedBlockTypes, TEXT_BLOCK_TYPES } from '@/application/slate-yjs/command/const';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
+import { fragmentOfCell } from '@/application/slate-yjs/utils/simple-table-range';
 import { BlockType, YjsEditorKey } from '@/application/types';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { mathFragmentText } from '@/components/editor/clipboard/math-equation';
+import { extractTSVFromTableFragment } from '@/components/editor/clipboard/table-fragment';
+import { isSimpleTableCellNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
 import { markSubpageClipboard } from '@/components/editor/subpage/subpage-operations';
 
 export const clipboardFormatKey = 'x-appflowy-fragment';
@@ -53,6 +56,13 @@ function unwrapUnselectedTextBlockAncestors(nodes: Node[]): Node[] {
   });
 }
 
+/** What is selected in one table cell is copied like the content of a page. Only several cells are a table. */
+function getSelectedFragment(editor: ReactEditor, selection: Range): Node[] {
+  const cell = Editor.above<Element>(editor, { at: selection, match: isSimpleTableCellNode });
+
+  return cell ? fragmentOfCell(cell, selection) : editor.getFragment();
+}
+
 export const withCopy = (editor: ReactEditor) => {
   const { setFragmentData } = editor;
 
@@ -71,7 +81,10 @@ export const withCopy = (editor: ReactEditor) => {
       const [node] = entry;
 
       if (node && isEmbedBlockTypes(node.type as BlockType)) {
-        const fragment = markSubpageClipboard(stripInlineCommentIds(editor.getFragment()), origin === 'cut');
+        const fragment = markSubpageClipboard(
+          stripInlineCommentIds(getSelectedFragment(editor, selection)),
+          origin === 'cut'
+        );
         const string = JSON.stringify(fragment);
         const encoded = window.btoa(encodeURIComponent(string));
 
@@ -85,7 +98,7 @@ export const withCopy = (editor: ReactEditor) => {
     }
 
     const fragment = markSubpageClipboard(
-      stripInlineCommentIds(unwrapUnselectedTextBlockAncestors(editor.getFragment())),
+      stripInlineCommentIds(unwrapUnselectedTextBlockAncestors(getSelectedFragment(editor, selection))),
       origin === 'cut'
     );
     const tsvText = fragmentToTSV(fragment);
@@ -126,20 +139,8 @@ function fragmentToTSV(fragment: Node[]): string | null {
     return texts.join('\t');
   }
 
-  // Case 2: Fragment contains SimpleTableRowBlock nodes
-  const allRows = fragment.every((n) => Element.isElement(n) && n.type === BlockType.SimpleTableRowBlock);
-
-  if (allRows) {
-    const rows = fragment.map((rowNode) => {
-      const cells = (rowNode as Element).children || [];
-
-      return cells.map((cell) => Node.string(cell)).join('\t');
-    });
-
-    return rows.join('\n');
-  }
-
-  // Case 3: Fragment contains a mix — check if any are table-related
+  // Rows and whole tables in mixed selections use the same projection as
+  // a paste into an existing grid.
   const tableTypes: string[] = [
     BlockType.SimpleTableBlock,
     BlockType.SimpleTableRowBlock,
@@ -147,31 +148,5 @@ function fragmentToTSV(fragment: Node[]): string | null {
   ];
   const hasTableContent = fragment.some((n) => Element.isElement(n) && tableTypes.includes(n.type as string));
 
-  if (hasTableContent) {
-    // Extract all text, treating table structure as TSV
-    const rows: string[] = [];
-
-    for (const node of fragment) {
-      if (!Element.isElement(node)) continue;
-
-      if (node.type === BlockType.SimpleTableBlock) {
-        for (const row of node.children) {
-          if (Element.isElement(row)) {
-            rows.push(row.children.map((c: Node) => Node.string(c)).join('\t'));
-          }
-        }
-      } else if (node.type === BlockType.SimpleTableRowBlock) {
-        rows.push(node.children.map((c: Node) => Node.string(c)).join('\t'));
-      } else if (node.type === BlockType.SimpleTableCellBlock) {
-        rows.push(Node.string(node));
-      } else {
-        rows.push(Node.string(node));
-      }
-    }
-
-    return rows.join('\n');
-  }
-
-  // Not table content
-  return null;
+  return hasTableContent ? extractTSVFromTableFragment(fragment) : null;
 }

@@ -29,7 +29,7 @@ import { parsedBlockToSlateElement } from '@/components/editor/parsers/parsed-bl
 import { insertBlocksAtCaret } from '@/components/editor/utils/insert-blocks-at-caret';
 import { Button } from '@/components/ui/button';
 
-import { codePrompts, extractGeneratedCode } from './code-ai';
+import { extractGeneratedCode } from './code-ai';
 import { CodeAILoading } from './CodeAILoading';
 import { CodeResponse } from './CodeResponse';
 import { normalizeCodeLanguage } from './constants';
@@ -115,7 +115,7 @@ export default function CodeAI({
           {
             inputText: input,
             assistantType: AIAssistantType.CustomPrompt,
-            customPrompt: codePrompts[action],
+            editorPrompt: { block: 'code', action },
             ragIds: [],
             completionHistory: previous,
             modelName,

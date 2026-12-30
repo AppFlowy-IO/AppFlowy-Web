@@ -37,6 +37,7 @@ import {
   readRowWrites,
   startCountingRowWrites,
   readProgressPercent,
+  setDateRangeDirect,
   setTextCellDirect,
   TIMELINE_SIDEBAR_WIDTH,
   TimelineLayout,
@@ -93,6 +94,11 @@ async function remember(page: Page, ...titles: string[]) {
   for (const title of titles) state.before.set(title, await barBox(page, title));
 }
 
+/** Every row that the background of the scenario has given dates. */
+async function rememberBars(page: Page) {
+  await remember(page, ...scenario(page).rowIdByTitle.keys());
+}
+
 function before(page: Page, title: string): BarBox {
   const box = scenario(page).before.get(title);
 
@@ -120,6 +126,22 @@ Given(
       { title: second, offsetDays: offset },
     ]);
     scenarios.set(page, { rowIds: [], rowIdByTitle: new Map(), before: new Map() });
+  }
+);
+
+/** For timelines of other backgrounds: the row gets its bar, and the steps below know it. */
+Given(
+  'the {string} row has a {string} date range from {int} through {int} days from today',
+  async ({ page }, title: string, property: string, start: number, end: number) => {
+    const bar = TimelineSelectors.barByTitle(page, title);
+
+    await expect(bar).toBeVisible({ timeout: 15_000 });
+    const id = ((await bar.getAttribute('data-testid')) ?? '').replace('timeline-bar-', '');
+
+    await setDateRangeDirect(page, id, property, start, end);
+    if (!scenarios.has(page)) scenarios.set(page, { rowIds: [], rowIdByTitle: new Map(), before: new Map() });
+    scenario(page).rowIdByTitle.set(title, id);
+    await expect(TimelineSelectors.barByTitle(page, title)).toBeVisible({ timeout: 15_000 });
   }
 );
 
@@ -255,12 +277,12 @@ When('I click the timeline Today button', async ({ page }) => {
 });
 
 When('I drag the {string} bar {int} columns later', async ({ page }, title, columns) => {
-  await remember(page, 'Design', 'Build');
+  await rememberBars(page);
   await dragBarBy(page, title, columns * MONTH_COLUMN_WIDTH);
 });
 
 When('I drag the {string} bar {int} columns earlier', async ({ page }, title, columns) => {
-  await remember(page, 'Design', 'Build');
+  await rememberBars(page);
   await dragBarBy(page, title, -columns * MONTH_COLUMN_WIDTH);
 });
 
@@ -270,7 +292,7 @@ Then('the {string} bar moved {int} columns later', async ({ page }, title, colum
 
 When('I drag the {string} bar {int} columns later while sampling its position', async ({ page }, title, columns) => {
   await fitBarsInCanvas(page, [title], columns * MONTH_COLUMN_WIDTH);
-  await remember(page, 'Design', 'Build');
+  await rememberBars(page);
   await startBarSampler(page, title);
   await dragBarBy(page, title, columns * MONTH_COLUMN_WIDTH);
   // Long enough to cover the selectors' 150 ms remote debounce, which is where a snap-back would show.
@@ -306,7 +328,7 @@ Then('the {string} bar is back where it started', async ({ page }, title) => {
 });
 
 When('I drag the end handle of {string} {int} columns later', async ({ page }, title, columns) => {
-  await remember(page, 'Design', 'Build');
+  await rememberBars(page);
   await dragHandleBy(page, TimelineSelectors.handleEnd(page, rowId(page, title)), columns * MONTH_COLUMN_WIDTH);
 });
 
@@ -578,7 +600,7 @@ Then('the {string} bar starts {int} columns before the {string} bar', async ({ p
  * it on Monday instead. `columns` is at least 2 so Build actually overlaps.
  */
 When('I drag the {string} bar so that {string} would land on a Saturday', async ({ page }, title, follower) => {
-  await remember(page, 'Design', 'Build');
+  await rememberBars(page);
   const today = new Date().getDay();
   let columns = (12 - today) % 7; // (today + 1 + columns) % 7 === 6
 
@@ -1169,7 +1191,7 @@ When('I start counting writes to {string} and {string}', async ({ page }, first,
 });
 
 When('I press the {string} bar and move it {int} columns later without releasing', async ({ page }, title, columns) => {
-  await remember(page, 'Design', 'Build');
+  await rememberBars(page);
   await pressAndMoveBar(page, title, columns * MONTH_COLUMN_WIDTH);
 });
 
@@ -1311,6 +1333,9 @@ const LAYOUT_BY_NAME: Record<string, DatabaseViewLayout> = {
   Grid: DatabaseViewLayout.Grid,
   Board: DatabaseViewLayout.Board,
   Calendar: DatabaseViewLayout.Calendar,
+  List: DatabaseViewLayout.List,
+  Gallery: DatabaseViewLayout.Gallery,
+  Feed: DatabaseViewLayout.Feed,
   Timeline: DatabaseViewLayout.Timeline,
 };
 
@@ -1434,7 +1459,17 @@ Then('the timeline quarter labels fall on Mondays', async ({ page }) => {
 });
 
 When('I switch to the {string} view tab', async ({ page }, name) => {
-  await DatabaseViewSelectors.viewTab(page).filter({ hasText: name }).first().click();
+  const tabs = DatabaseViewSelectors.viewTab(page);
+  const like = tabs.filter({ hasText: name });
+
+  await expect(like.first()).toBeVisible({ timeout: 15_000 });
+  // The name of a view is also part of the name of its copy.
+  const named = (await tabs.allTextContents()).findIndex((text) => text.trim() === name);
+  const tab = named === -1 ? like.first() : tabs.nth(named);
+
+  await tab.click();
+  // Until then, the page shows the view before it: its settings would open.
+  await expect(tab).toHaveAttribute('data-state', 'active', { timeout: 15_000 });
 });
 
 When('I change the view layout to {string}', async ({ page }, name) => {

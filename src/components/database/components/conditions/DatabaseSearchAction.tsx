@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
@@ -11,6 +11,75 @@ import { cn } from '@/lib/utils';
 
 /** The committed query follows the typing after this pause (both clients). */
 export const DATABASE_SEARCH_DEBOUNCE_MS = 300;
+
+/** Mount only while expanded, so a dismissal cancels any pending query. */
+export function DatabaseSearchInput({
+  value,
+  onChange,
+  onEscape,
+  setQuery,
+  inputRef,
+  label,
+  debounceMs = DATABASE_SEARCH_DEBOUNCE_MS,
+  mobile = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onEscape: () => void;
+  setQuery: (query: string) => void;
+  inputRef?: Ref<HTMLInputElement>;
+  label?: string;
+  debounceMs?: number;
+  mobile?: boolean;
+}) {
+  const { t } = useTranslation();
+  const [composing, setComposing] = useState(false);
+
+  useEffect(() => {
+    if (composing) return;
+    if (!debounceMs) {
+      setQuery(value.trim());
+      return;
+    }
+
+    const timeout = window.setTimeout(() => setQuery(value.trim()), debounceMs);
+
+    return () => window.clearTimeout(timeout);
+  }, [composing, value, setQuery, debounceMs]);
+
+  return (
+    <input
+      ref={inputRef}
+      aria-label={label ?? t('search.label')}
+      autoFocus
+      className={cn(
+        'h-full min-w-0 flex-1 bg-transparent text-text-primary outline-none placeholder:text-text-tertiary',
+        mobile ? 'text-base leading-6' : 'text-sm'
+      )}
+      data-testid='database-actions-search-input'
+      enterKeyHint='search'
+      onChange={(event) => onChange(event.target.value)}
+      onCompositionStart={() => setComposing(true)}
+      onCompositionEnd={(event) => {
+        onChange(event.currentTarget.value);
+        setComposing(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+
+        // Escape belongs to the candidate window while composing.
+        event.stopPropagation();
+        if (composing || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+
+        event.preventDefault();
+        onEscape();
+      }}
+      placeholder={t('databaseSearch.placeholder')}
+      type='text'
+      value={value}
+    />
+  );
+}
 
 export type DatabaseSearchActionVariant = 'toolbar' | 'widget';
 
@@ -70,43 +139,29 @@ export function DatabaseToolbarSearch({
   const { t } = useTranslation();
   const searchLabel = label ?? t('search.label');
   const inputRef = useRef<HTMLInputElement>(null);
-  const [composing, setComposing] = useState(false);
   const [expanded, setExpanded] = useState(() => Boolean(query));
   const [inputValue, setInputValue] = useState(query);
   const [handledClearToken, setHandledClearToken] = useState(clearToken);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const handledFocusTokenRef = useRef(focusSearchToken);
+  const returnFocusOnEscape = useRef(false);
   const widget = variant === 'widget';
 
   // "Clear search", or Edit mode, cleared the query: reset the field and collapse it.
   if (handledClearToken !== clearToken) {
     setHandledClearToken(clearToken);
-    setComposing(false);
     setInputValue('');
     setExpanded(false);
   }
 
-  useEffect(() => {
-    if (!expanded || composing) return;
-    if (!debounceMs) {
-      setQuery(inputValue.trim());
-      return;
-    }
-
-    const timeout = window.setTimeout(() => setQuery(inputValue.trim()), debounceMs);
-
-    return () => window.clearTimeout(timeout);
-  }, [expanded, inputValue, setQuery, composing, debounceMs]);
-
-  // The focus returns to the Search button once the field has collapsed.
-  useEffect(() => {
-    if (expanded || handledFocusTokenRef.current === focusSearchToken) return;
+  useLayoutEffect(() => {
+    if (expanded || (!returnFocusOnEscape.current && handledFocusTokenRef.current === focusSearchToken)) return;
     handledFocusTokenRef.current = focusSearchToken;
-    buttonRef.current?.focus();
+    buttonRef.current?.focus({ preventScroll: true });
+    returnFocusOnEscape.current = false;
   }, [expanded, focusSearchToken]);
 
   const clearSearch = (collapse = true) => {
-    setComposing(false);
     setInputValue('');
     setQuery('');
     if (collapse) setExpanded(false);
@@ -116,7 +171,12 @@ export function DatabaseToolbarSearch({
   if (!expanded) {
     return (
       <Tooltip disableHoverableContent={widget}>
-        <TooltipTrigger asChild onFocus={widget ? preventTooltipOnFocus : undefined}>
+        <TooltipTrigger
+          asChild
+          onFocus={(event) => {
+            if (widget || returnFocusOnEscape.current) preventTooltipOnFocus(event);
+          }}
+        >
           <Button
             aria-label={searchLabel}
             className={cn(widget && DASHBOARD_ICON_BUTTON_CLASS)}
@@ -146,7 +206,7 @@ export function DatabaseToolbarSearch({
   return (
     <div
       className={cn(
-        'flex h-6 items-center gap-1 border border-border-primary bg-fill-content px-1.5 text-sm leading-5 transition-[width,opacity] duration-150 ease-in-out motion-reduce:transition-none',
+        'flex h-6 items-center gap-1 border border-border-primary bg-fill-content px-1.5 text-sm leading-5',
         widget
           ? 'h-8 w-[min(200px,45cqw)] min-w-0 max-w-[45%] gap-1.5 rounded-200 px-2 focus-within:border-border-theme-thick focus-within:ring-1 focus-within:ring-border-theme-thick hover:border-border-primary-hover supports-[width:1cqw]:max-w-full'
           : 'w-[200px] rounded-300'
@@ -169,29 +229,17 @@ export function DatabaseToolbarSearch({
         className={cn('shrink-0 text-icon-secondary', widget ? 'h-5 w-5' : 'h-4 w-4')}
         data-parity-id={widget ? 'dash-widget-search-field__icon' : undefined}
       />
-      <input
-        aria-label={searchLabel}
-        autoFocus
-        className='h-full min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-tertiary'
-        data-testid='database-actions-search-input'
-        onChange={(event) => setInputValue(event.target.value)}
-        ref={inputRef}
-        onCompositionStart={() => setComposing(true)}
-        onCompositionEnd={(event) => {
-          setInputValue(event.currentTarget.value);
-          setComposing(false);
-        }}
-        onKeyDown={(event) => {
-          if (composing || event.nativeEvent.isComposing || event.key !== 'Escape') return;
-
-          event.preventDefault();
-          event.stopPropagation();
+      <DatabaseSearchInput
+        inputRef={inputRef}
+        label={searchLabel}
+        debounceMs={debounceMs}
+        setQuery={setQuery}
+        value={inputValue}
+        onChange={setInputValue}
+        onEscape={() => {
+          returnFocusOnEscape.current = true;
           clearSearch();
         }}
-        placeholder={t('databaseSearch.placeholder')}
-        enterKeyHint='search'
-        type='text'
-        value={inputValue}
       />
       {inputValue ? (
         <Button

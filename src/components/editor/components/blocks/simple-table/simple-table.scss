@@ -525,6 +525,10 @@
     mask-size: contain;
   }
 
+  .simple-table-menu-icon.clear-contents {
+    mask-size: 16px;
+  }
+
   > button:focus-visible {
     outline: 2px solid var(--border-theme-thick);
     outline-offset: -2px;

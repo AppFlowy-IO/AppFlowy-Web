@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 
@@ -206,8 +207,68 @@ test('reads each distinct image once, at most four at a time', async () => {
   expect(assetCalls().map((args) => args[3])).toEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => `asset-${id}`));
 });
 
+describe('the page of a template behind a slide', () => {
+  const page = (assetId: string) => ({ ...image('template-page', assetId, ''), bounds: { x: 0, y: 0, width: 1280, height: 720 } });
+  const dark = { ...slide('opening', [page('page-dark'), text('title', 'White words')]), background: '0B1F3A' };
+
+  test('is decoration without a name that nobody can drag away', async () => {
+    jest.mocked(getArtifactScene).mockResolvedValue(sceneWith([dark, slide('content', [page('page-light'), text('words', 'Dark words')])]));
+    jest.mocked(getArtifactAsset).mockImplementation(async () => png());
+    render(<Preview />);
+    await waitFor(() => expect(document.querySelectorAll('.ps-scene > img')).toHaveLength(2));
+    for (const picture of document.querySelectorAll<HTMLImageElement>('.ps-scene > img')) {
+      expect(picture).toMatchObject({ alt: '', draggable: false });
+      // The words come later in the slide, so they stand on the page.
+      expect(picture.nextElementSibling?.textContent).toMatch(/words/);
+    }
+
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  test('leaves its plain color while it loads and when it cannot be read', async () => {
+    const read = deferred<Blob>();
+    const frames = () => screen.getAllByRole('img').map((frame) => frame.getAttribute('aria-label'));
+
+    jest.mocked(getArtifactScene).mockResolvedValue(
+      sceneWith([{ ...dark, elements: [...dark.elements, image('photo', 'asset-a', 'Team photo')] }, slide('content', [])])
+    );
+    jest.mocked(getArtifactAsset).mockReturnValue(read.promise);
+    render(<Preview />);
+    const canvas = (await screen.findByText('White words')).parentElement!;
+
+    // Only the photo, which is content, has a frame that says what it waits for.
+    expect(frames()).toEqual(['Team photo']);
+    await act(async () => read.reject(new Error('Network unavailable')));
+    expect(frames()).toEqual(['Image unavailable']);
+    expect(canvas.style.background).toBe('rgb(11, 31, 58)');
+  });
+
+  test('is read before the pictures on the slides', async () => {
+    jest.mocked(getArtifactScene).mockResolvedValue(sceneWith([
+      slide('one', [page('page-light'), ...['a', 'b', 'c', 'd'].map((id) => image(id, `photo-${id}`, `Photo ${id}`))]),
+      dark,
+      slide('three', [page('page-light')]),
+    ]));
+    jest.mocked(getArtifactAsset).mockImplementation(async () => png());
+    render(<Preview />);
+    await waitFor(() => expect(assetCalls()).toHaveLength(6));
+    expect(assetCalls().map((args) => args[3])).toEqual(['page-light', 'page-dark', 'photo-a', 'photo-b', 'photo-c', 'photo-d']);
+  });
+});
+
 test('memoized thumbnails do not re-render when only the selected slide changes', async () => {
-  const known = sceneWith([slide('one', [text('one', 'First slide')]), slide('two', [text('two', 'Second slide')])]);
+  const first = slide('one', [text('one', 'First slide')]);
+  const { elements } = first;
+  let drawn = 0;
+
+  // A canvas reads the elements of its slide whenever it renders.
+  Object.defineProperty(first, 'elements', {
+    get: () => {
+      drawn++;
+      return elements;
+    },
+  });
+  const known = sceneWith([first, slide('two', [text('two', 'Second slide')])]);
   const deck = {
     id: 'deck',
     version: 3,
@@ -227,17 +288,13 @@ test('memoized thumbnails do not re-render when only the selected slide changes'
     );
   }
 
-  // Each canvas render reads the scene context once.
-  const reads = jest.spyOn(jest.requireActual<typeof import('react')>('react'), 'useContext');
-
   render(<Workflow />);
   await waitFor(() => expect(screen.getAllByText('First slide')).toHaveLength(2));
-  reads.mockClear();
+  drawn = 0;
   fireEvent.click(screen.getByRole('button', { name: 'Select second' }));
+  // The main canvas moved on to the second slide. The thumbnail of the first is left alone.
   expect(screen.getAllByText('Second slide')).toHaveLength(2);
-  // Only the main canvas, whose index changed, rendered again.
-  expect(reads).toHaveBeenCalledTimes(1);
-  reads.mockRestore();
+  expect(drawn).toBe(0);
 });
 
 test('an image completion redraws only that asset, leaving other images and text-only slides untouched', async () => {

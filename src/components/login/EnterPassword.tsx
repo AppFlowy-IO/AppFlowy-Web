@@ -2,11 +2,12 @@ import { getErrorMessage } from '@/utils/errors';
 import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { AuthService } from '@/application/services/domains';
 import { buildLoginUrl } from '@/application/session/sign_in';
 import { LOGIN_ACTION } from '@/components/login/const';
+import { LoginStep } from '@/components/login/LoginStep';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
@@ -38,17 +39,8 @@ export function EnterPassword({ email, redirectTo }: { email: string; redirectTo
   };
 
   return (
-    <div className={'flex w-[320px] flex-col items-center justify-center gap-5 text-text-primary'}>
-      <div
-        onClick={() => {
-          window.location.href = '/';
-        }}
-        className={'flex cursor-pointer'}
-      >
-        <Logo className={'h-10 w-10'} />
-      </div>
-      <div className={'text-xl font-semibold text-text-primary'}>{t('signIn.enterPassword')}</div>
-      <div className={'flex w-full items-center justify-center gap-1.5 text-center text-sm'}>
+    <LoginStep title={t('signIn.enterPassword')}>
+      <div className={'w-full text-center text-sm'}>
         <Trans
           i18nKey='signIn.enterPasswordTip'
           components={{ email: <span className={'font-semibold'}>{email}</span> }}
@@ -56,7 +48,9 @@ export function EnterPassword({ email, redirectTo }: { email: string; redirectTo
       </div>
       <div className={'flex w-full flex-col gap-2'}>
         <div className={'flex flex-col gap-1'}>
+          <Label htmlFor='login-password'>{t('signIn.passwordHint')}</Label>
           <PasswordInput
+            id='login-password'
             data-testid='password-input'
             autoFocus
             size={'md'}
@@ -87,7 +81,7 @@ export function EnterPassword({ email, redirectTo }: { email: string; redirectTo
             });
           }}
           disabled={loading}
-          className={'w-full justify-start px-0 text-sm'}
+          className='self-end p-0 text-sm'
         >
           {t('signIn.forgotPassword')}
         </Button>
@@ -118,6 +112,6 @@ export function EnterPassword({ email, redirectTo }: { email: string; redirectTo
       >
         {t('backToLogin')}
       </Button>
-    </div>
+    </LoginStep>
   );
 }

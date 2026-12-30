@@ -2,9 +2,10 @@ import { useEffect } from 'react';
 
 import { AUTOMATION_ATTRIBUTION, normalizeAttributionUid } from '@/application/database-yjs/attribution';
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
+import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useFieldType, useRowDataSelector } from '@/application/database-yjs/selector';
-import { YjsDatabaseKey } from '@/application/types';
+import { UIVariant, YjsDatabaseKey } from '@/application/types';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 
@@ -18,13 +19,15 @@ export function AttributionCell({ fieldId, onTextChange, rowId, style, wrap }: C
   const automation = uid === AUTOMATION_ATTRIBUTION.uid ? AUTOMATION_ATTRIBUTION : undefined;
   const { usersByUid } = useMentionableUsersWithAutoFetch(uid !== null && !automation, uid);
   const user = automation ?? (uid === null ? undefined : usersByUid.get(uid));
-  const displayName = user?.name || user?.email || (uid === null ? '' : `User ${uid}`);
+  // A published page has no member list: a stand-in for the name would stay there for good.
+  const isPublished = useDatabaseContextOptional()?.variant === UIVariant.Publish;
+  const displayName = user?.name || user?.email || (uid === null || isPublished ? '' : `User ${uid}`);
 
   useEffect(() => {
     onTextChange?.(displayName);
   }, [displayName, onTextChange]);
 
-  if (uid === null) return null;
+  if (!displayName) return null;
 
   return (
     <div

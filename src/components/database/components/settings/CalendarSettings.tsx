@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { DatabaseViewLayout } from '@/application/types';
+import { ColorRulesSettings } from '@/components/database/components/conditional-color/settings/ColorRulesSettings';
 import CalendarLayoutSettings from '@/components/database/components/settings/CalendarLayoutSettings';
 import Layout from '@/components/database/components/settings/Layout';
 import Properties from '@/components/database/components/settings/Properties';
@@ -17,6 +18,7 @@ export function CalendarSettingsItems() {
     <>
       <Properties />
       <Layout currentLayout={DatabaseViewLayout.Calendar} />
+      <ColorRulesSettings />
       <CalendarLayoutSettings />
     </>
   );

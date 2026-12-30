@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 
 import { UIVariant, View } from '@/application/types';
+import { getListedChildren } from '@/application/view-utils';
 import { ReactComponent as PrivateIcon } from '@/assets/icons/lock.svg';
 import OutlineIcon from '@/components/_shared/outline/OutlineIcon';
 import OutlineItemContent from '@/components/_shared/outline/OutlineItemContent';
@@ -39,7 +40,7 @@ function OutlineItem({
               'flex w-full items-center gap-1 rounded-[8px] px-1 py-2 text-lg focus:bg-fill-theme-select focus:outline-none'
             }
           >
-            {item.children?.length ? getIcon() : null}
+            {getListedChildren(item).length ? getIcon() : null}
 
             <OutlineItemContent
               variant={variant}
@@ -56,7 +57,7 @@ function OutlineItem({
     [getIcon, level, navigateToView, variant, selected]
   );
 
-  const children = useMemo(() => view.children || [], [view.children]);
+  const children = useMemo(() => getListedChildren(view), [view]);
 
   const renderChildren = useMemo(() => {
     return (

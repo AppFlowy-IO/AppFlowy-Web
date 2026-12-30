@@ -1,4 +1,4 @@
-import { isDatabaseLayout, isSpaceView } from '@/application/view-utils';
+import { isDashboardOwnedView, isDatabaseLayout, isSpaceView } from '@/application/view-utils';
 import { type ChatSourceMode, ViewLayout } from '@/components/chat/types/request';
 
 export { isSpaceView };
@@ -24,6 +24,7 @@ export interface RagScopeView {
   extra?: {
     is_space?: boolean;
     database_id?: string;
+    dashboard_owner?: string;
   } | null;
   children: RagScopeView[];
   has_children?: boolean;
@@ -68,12 +69,13 @@ export function isChatSourceLayout(layout: number): boolean {
   return layout === ViewLayout.Document || isDatabaseLayout(layout);
 }
 
-/** Direct sources in sidebar order for a chat created under this page. */
+/** Direct sources in sidebar order for a chat created under this page. The sidebar shows no view of a widget. */
 export function inheritedChatSourceIds(parent: RagScopeView): string[] {
   if (isSpaceView(parent)) return [];
 
   const ids = parent.children
-    .filter((child) => child.view_id !== parent.view_id && !isSpaceView(child) && isChatSourceLayout(child.layout))
+    .filter((child) => child.view_id !== parent.view_id && !isSpaceView(child) && !isDashboardOwnedView(child))
+    .filter((child) => isChatSourceLayout(child.layout))
     .map((child) => child.view_id);
 
   return Array.from(new Set(ids));

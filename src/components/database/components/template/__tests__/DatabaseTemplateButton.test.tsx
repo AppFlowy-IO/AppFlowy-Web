@@ -31,6 +31,7 @@ import {
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 
+import NumberCellEditing from '../../cell/number/NumberCellEditing';
 import TextCellEditing from '../../cell/text/TextCellEditing';
 import { DatabaseRowProperties } from '../../database-row/DatabaseRowProperties';
 import { ApplyTemplate } from '../ApplyTemplate';
@@ -85,6 +86,7 @@ jest.mock('@/components/database/components/header/DatabaseRowHeader', () => ({
 }));
 
 let mockDescription = false;
+let mockAmount = false;
 let mockRow: YDoc;
 let mockBody: YDoc;
 let mockFlush: (() => void) | undefined;
@@ -119,7 +121,14 @@ jest.mock('@/components/database/components/database-row', () => ({
     <div data-testid='mock-template-properties' data-template-style={String(Boolean(templateStyle))}>
       {rowId}
       {mockDescription && <TextCellEditing rowId={rowId} fieldId='description' templateStyle={templateStyle} />}
+      {mockAmount && <NumberCellEditing rowId={rowId} fieldId='amount' defaultValue='' />}
     </div>
+  ),
+}));
+
+jest.mock('../TemplateRepeatDialog', () => ({
+  TemplateRepeatDialog: ({ scope }: { scope: { viewId: string } }) => (
+    <div data-testid='mock-repeat-dialog'>{scope.viewId}</div>
   ),
 }));
 
@@ -227,6 +236,7 @@ describe('DatabaseTemplateButton', () => {
     jest.mocked(getCachedProviderDoc).mockReset();
     mockFlush = undefined;
     mockDescription = false;
+    mockAmount = false;
   });
 
   async function openMenu() {
@@ -265,14 +275,23 @@ describe('DatabaseTemplateButton', () => {
     expect(banner.textContent).toBe("You're editing a template in Editorial planning");
   });
 
-  it.each(['Escape', 'backdrop'])('saves a focused text property before dismissal by %s', async (dismiss) => {
+  it.each([
+    ['text', 'Escape'],
+    ['text', 'backdrop'],
+    ['number', 'Escape'],
+    ['number', 'backdrop'],
+  ])('saves a focused %s property before dismissal by %s', async (type, dismiss) => {
     const { Wrapper, database } = setup();
     const field = new Y.Map() as YDatabaseField;
+    const isNumber = type === 'number';
+    const fieldId = isNumber ? 'amount' : 'description';
+    const value = isNumber ? '42' : 'Final draft';
 
-    field.set(YjsDatabaseKey.id, 'description');
-    field.set(YjsDatabaseKey.type, FieldType.RichText);
-    database.get(YjsDatabaseKey.fields).set('description', field);
-    mockDescription = true;
+    field.set(YjsDatabaseKey.id, fieldId);
+    field.set(YjsDatabaseKey.type, isNumber ? FieldType.Number : FieldType.RichText);
+    database.get(YjsDatabaseKey.fields).set(fieldId, field);
+    mockAmount = isNumber;
+    mockDescription = !isNumber;
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     await openMenu();
     fireEvent.click(screen.getByTestId('database-template-create'));
@@ -280,14 +299,14 @@ describe('DatabaseTemplateButton', () => {
     const input = within(editor).getByRole('textbox');
 
     act(() => input.focus());
-    fireEvent.change(input, { target: { value: 'Final draft' } });
+    fireEvent.change(input, { target: { value } });
     if (dismiss === 'Escape') fireEvent.keyDown(input, { key: 'Escape' });
     else fireEvent.pointerDown(document.querySelector('.bg-surface-overlay')!, { pointerType: 'mouse' });
 
     await waitFor(() => expect(screen.queryByTestId('database-template-editor')).toBeNull());
     const saved = new DatabaseRowTemplateStore(database).read().templates[0];
 
-    expect(saved.defaultCells.description).toEqual({ type: 'text', value: 'Final draft' });
+    expect(saved.defaultCells[fieldId]).toEqual({ type, value });
   });
 
   it('opens a private template draft without publishing a row or document', async () => {
@@ -689,6 +708,34 @@ describe('DatabaseTemplateButton', () => {
       expect.objectContaining({ template: expect.objectContaining({ templateId: template.templateId }) })
     );
     expect(navigateToRow).toHaveBeenCalledWith(rowId, undefined, { source: 'new_row' });
+  });
+
+  it.each([viewId, 'widget-view'])('repeats a template of %s through a view that stays', async (activeViewId) => {
+    const { Wrapper, context, database } = setup();
+    const widgetView = new Y.Map() as YDatabaseView;
+
+    widgetView.set(YjsDatabaseKey.dashboard_owner, 'dashboard-id');
+    widgetView.set(YjsDatabaseKey.layout, DatabaseViewLayout.Grid);
+    database.get(YjsDatabaseKey.views).set('widget-view', widgetView);
+    new DatabaseRowTemplateStore(database).upsert({
+      templateId: 'weekly',
+      name: 'Weekly',
+      docViewId: 'document',
+      isDocumentEmpty: true,
+      embeddedDatabases: [],
+      defaultCells: {},
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    });
+    render(
+      <DatabaseContext.Provider value={{ ...context, activeViewId }}>
+        <DatabaseTemplateButton />
+      </DatabaseContext.Provider>,
+      { wrapper: Wrapper }
+    );
+    await openTemplateActions('weekly');
+    fireEvent.click(await screen.findByTestId('database-template-repeat-weekly'));
+    expect((await screen.findByTestId('mock-repeat-dialog')).textContent).toBe(viewId);
   });
 
   it('sets defaults, duplicates next to the source, reorders, and deletes templates', async () => {

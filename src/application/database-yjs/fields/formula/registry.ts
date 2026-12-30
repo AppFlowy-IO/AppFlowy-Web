@@ -1,12 +1,14 @@
 import { FormulaNode } from './ast';
 import { SourcePosition } from './errors';
-import { FormulaType, FormulaValue } from './values';
+import { FormulaPage, FormulaType, FormulaValue } from './values';
 
 export type FormulaFunctionCategory = 'logic' | 'text' | 'number' | 'date' | 'list' | 'variable' | 'page';
 
 export interface FormulaFunctionExample {
   expression: string;
   result: string;
+  /** Localize explanations in the editor without changing example values in the formula matrix. */
+  resultKey?: string;
 }
 
 export interface FormulaParam {
@@ -22,6 +24,7 @@ export interface FormulaParam {
 export interface EvalContext {
   /** Resolves `prop("ref")` for the row being evaluated. */
   getProp(ref: string, position?: SourcePosition): FormulaValue;
+  getPageProp?: (page: FormulaPage, ref: string, position: SourcePosition) => FormulaValue;
   /** Current time in unix milliseconds (injectable for tests). */
   now(): number;
   /** The id of the row being evaluated, for `id()`. */
@@ -40,6 +43,7 @@ export interface EvalContext {
 
 /** What the type checker hands to a function's `check` hook. */
 export interface TypeCheckContext {
+  getPagePropType?: (databaseId: string, ref: string, position: SourcePosition, path: string) => FormulaType;
   getPropType(ref: string, position?: SourcePosition): FormulaType;
   env: ReadonlyMap<string, FormulaType>;
   infer(node: FormulaNode): FormulaType;
@@ -52,6 +56,7 @@ export interface FormulaFunctionSpec {
   /** Signature shown in the editor docs panel, e.g. `if(condition, valueIfTrue, valueIfFalse)`. */
   signature: string;
   description: string;
+  descriptionKey?: string;
   examples: FormulaFunctionExample[];
   /** Parameters checked statically for eager functions. Ignored when `check` is given. */
   params: FormulaParam[];

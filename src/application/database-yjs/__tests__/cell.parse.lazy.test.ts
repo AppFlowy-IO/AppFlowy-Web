@@ -25,6 +25,13 @@ function createField(type: FieldType, typeOptionContent?: unknown): YDatabaseFie
   return field;
 }
 
+function createNumberField(format: NumberFormat): YDatabaseField {
+  const field = createField(FieldType.Number, {});
+
+  field.get(YjsDatabaseKey.type_option).get(String(FieldType.Number)).set(YjsDatabaseKey.format, format);
+  return field;
+}
+
 function createCell(data: unknown, currentType: FieldType, sourceType?: FieldType): YDatabaseCell {
   const doc = new Y.Doc();
   const cell = doc.getMap('cell') as YDatabaseCell;
@@ -126,6 +133,31 @@ describe('Number field type conversions', () => {
     const cell = createCell(input, FieldType.Number, FieldType.RichText);
 
     expect(getCellDataText(cell, field)).toBe(expected);
+  });
+
+  it.each([
+    ['2,500 NOK', NumberFormat.NorwegianKrone, '2500'],
+    ['12,34,567', NumberFormat.Rupee, '1234567'],
+    ['50%', NumberFormat.Percent, '0.5'],
+    ['50%', NumberFormat.Num, ''],
+  ])('reads the text %s in format %i as if it were typed', (input, format, expected) => {
+    const field = createNumberField(format);
+
+    expect(parseYDatabaseCellToCell(createCell(input, FieldType.Number, FieldType.RichText), field).data).toBe(expected);
+  });
+
+  it.each([
+    ['$1,234.50', NumberFormat.USD, '1234.5'],
+    ['50%', NumberFormat.Percent, '0.5'],
+    ['+5', NumberFormat.Num, '5'],
+    [' 5 ', NumberFormat.Num, '5'],
+    ['1234.50', NumberFormat.USD, '1234.50'],
+    ['about 5', NumberFormat.USD, 'about 5'],
+    ['', NumberFormat.USD, ''],
+  ])('reads %s in a Number cell of an older app', (stored, format, expected) => {
+    const cell = createCell(stored, FieldType.Number);
+
+    expect(parseYDatabaseCellToCell(cell, createNumberField(format)).data).toBe(expected);
   });
 
   it('handles empty string from RichText to Number', () => {
@@ -618,5 +650,29 @@ describe('Multi-hop conversion data preservation', () => {
     const backToNumber = createCell(originalData, FieldType.Number, FieldType.SingleSelect);
     expect(getCellDataText(backToNumber, numberField)).toBe('');
     expect(backToNumber.get(YjsDatabaseKey.data)).toBe(originalData);
+  });
+});
+
+describe('localized amounts in a saved row', () => {
+  it.each([
+    [NumberFormat.Num, '1234567.89'],
+    [NumberFormat.USD, '$1,234,567.89'],
+    [NumberFormat.EUR, '€1,234,567.89'],
+  ] as const)('survives a Yjs round trip and undo in format %s', (format, expected) => {
+    const field = createField(FieldType.Number);
+    const cell = createCell('42', FieldType.Number);
+    const undo = new Y.UndoManager(cell);
+    const value = EnhancedBigStats.parse('1.234.567,89');
+
+    cell.set(YjsDatabaseKey.data, value);
+    const reopened = new Y.Doc();
+
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(cell.doc!));
+    const restored = reopened.getMap('cell') as YDatabaseCell;
+
+    expect(restored.get(YjsDatabaseKey.data)).toBe('1234567.89');
+    expect(EnhancedBigStats.parse(getCellDataText(restored, field), format)).toBe(expected);
+    undo.undo();
+    expect(getCellDataText(cell, field)).toBe('42');
   });
 });

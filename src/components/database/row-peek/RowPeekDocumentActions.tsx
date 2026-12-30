@@ -7,6 +7,7 @@ import {
   useRowDataSelector,
   useRowMetaSelector,
 } from '@/application/database-yjs';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import {
   ensureRowDocumentView,
   rowDocumentIdFromRowId,
@@ -73,6 +74,8 @@ function DocumentActions({
   const database = useDatabase();
   const databaseId = database?.get(YjsDatabaseKey.id) as string | undefined;
   const documentId = meta?.documentId || rowDocumentIdFromRowId(rowId);
+  const lastingViewId = useLastingViewId();
+  const sharedViewId = useMemo(() => lastingViewId(databasePageId), [databasePageId, lastingViewId]);
   // Commits a focused title, then registers the row page under the row title so
   // server-side favorites and exports see it. Resolves false when not ready.
   const prepareRowDocument = useCallback(async () => {
@@ -80,7 +83,7 @@ function DocumentActions({
 
     const created = await ensureRowDocumentView(workspaceId, documentId, {
       database_id: databaseId,
-      database_view_id: databaseViewId,
+      database_view_id: lastingViewId(databaseViewId),
       row_id: rowId,
     });
 
@@ -91,7 +94,7 @@ function DocumentActions({
 
     if (title) await syncRowDocumentViewName(workspaceId, documentId, title);
     return true;
-  }, [databaseId, databaseViewId, documentId, fieldId, prepare, row, rowId, workspaceId]);
+  }, [databaseId, databaseViewId, documentId, fieldId, lastingViewId, prepare, row, rowId, workspaceId]);
   const beforeFavorite = useCallback(async () => {
     if (!(await prepareRowDocument())) throw new Error('Row is not ready to favorite');
   }, [prepareRowDocument]);
@@ -111,7 +114,7 @@ function DocumentActions({
       {documentId ? <Users viewId={documentId} maxVisibleUsers={3} className='row-peek-collaborators' /> : null}
       {/* Access is inherited from the database; the copied link opens this row. */}
       <ShareButton
-        viewId={databasePageId}
+        viewId={sharedViewId}
         hidePublish
         exportTarget={exportTarget}
         shareUrl={shareUrl}

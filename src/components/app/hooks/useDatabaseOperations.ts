@@ -2,7 +2,11 @@ import { useCallback, useMemo } from 'react';
 
 import { FieldType } from '@/application/database-yjs';
 import { getCellDataText } from '@/application/database-yjs/cell.parse';
-import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import {
+  getInlineViewRowOrders,
+  materializeVisibleRowOrders,
+  readVisibleRowOrders,
+} from '@/application/database-yjs/row-order-visibility';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import { AIService, ViewService } from '@/application/services/domains';
@@ -137,10 +141,9 @@ export function useDatabaseOperations(
       if (!getPromptRow || promptLoaders.current.currentWorkspaceId !== currentWorkspaceId) return [];
 
       // The picker can save a folder container ID. Only a confirmed container
-      // uses the inline rows. A missing or empty tab must not expand to all rows.
+      // uses the inline rows. A missing tab must not expand to all rows, and a
+      // tab gives the rows it shows, whichever way it stores them.
       const view = database.get(YjsDatabaseKey.views).get(viewId);
-      const inline = getInlineViewRowOrders(database);
-      const selected = view?.get(YjsDatabaseKey.row_orders);
 
       if (!view) {
         const meta = await promptLoaders.current.loadViewMeta?.(viewId);
@@ -153,7 +156,8 @@ export function useDatabaseOperations(
       const { createRow: acquire, currentWorkspaceId: activeId } = promptLoaders.current;
 
       if (!acquire || activeId !== currentWorkspaceId) return [];
-      const orders = materializeVisibleRowOrders((view ? selected : inline)?.toArray(), inline?.toArray()) ?? [];
+      const inline = view ? undefined : getInlineViewRowOrders(database)?.toArray();
+      const orders = (view ? readVisibleRowOrders(database, view) : materializeVisibleRowOrders(inline, inline)) ?? [];
 
       return Promise.all(orders.map(async ({ id }) => {
         const row = await getPromptRow(getRowKey(guid, id), acquire);

@@ -1390,7 +1390,8 @@
       "addFilter": "Ajouter un filtre",
       "cannotFindCreatableField": "Impossible de trouver un champ approprié pour filtrer",
       "conditon": "Condition",
-      "where": "Où"
+      "where": "Où",
+      "selectProperty": "Choisir une propriété"
     },
     "textFilter": {
       "contains": "Contient",
@@ -1456,6 +1457,12 @@
       "greaterThan": "Est plus que",
       "lessThanOrEqualTo": "Est inférieur ou égal à",
       "greaterThanOrEqualTo": "Est supérieur ou égal à ",
+      "isEmpty": "Est vide",
+      "isNotEmpty": "N'est pas vide"
+    },
+    "personFilter": {
+      "contains": "Contient",
+      "doesNotContain": "Ne contient pas",
       "isEmpty": "Est vide",
       "isNotEmpty": "N'est pas vide"
     },
@@ -1571,7 +1578,7 @@
       "action": "Action",
       "add": "Cliquez sur ajouter ci-dessous",
       "drag": "Glisser pour déplacer",
-      "deleteRowPrompt": "Etes-vous sûr de vouloir supprimer cette ligne ? Cette action ne peut pas être annulée",
+      "deleteRowPrompt": "Etes-vous sûr de vouloir supprimer cette ligne ?",
       "deleteCardPrompt": "Etes-vous sûr de vouloir supprimer cette carte ? Cette action ne peut pas être annulée",
       "dragAndClick": "Faites glisser pour déplacer, cliquez pour ouvrir le menu",
       "insertRecordAbove": "Insérer l'enregistrement ci-dessus",
@@ -1668,6 +1675,26 @@
       "sidePeek": "Aperçu latéral",
       "centerPeek": "Aperçu centré",
       "fullPage": "Pleine page"
+    },
+    "conditionalColor": {
+      "name": "Couleur conditionnelle",
+      "empty": "Colorez les lignes qui remplissent une condition, comme les tâches en retard.",
+      "order": "Si plusieurs règles s'appliquent à une ligne, la première de la liste l'emporte.",
+      "rule": "Règle de couleur",
+      "chooseAValue": "Choisir une valeur",
+      "matchOption": "Couleur de l'option",
+      "matchFirstOption": "Couleur de la première option",
+      "applyTo": "Appliquer à",
+      "entireRow": "Toute la ligne",
+      "thisProperty": "Cette propriété",
+      "deletedProperty": "Propriété supprimée",
+      "propertyDeleted": "La propriété a été supprimée. Choisissez-en une autre.",
+      "propertyChanged": "La propriété a changé. Choisissez à nouveau une condition.",
+      "chooseAnotherProperty": "La propriété a changé. Choisissez-en une autre.",
+      "needsNewerVersion": "Mettez à jour AppFlowy pour utiliser cette règle.",
+      "onlyInTables": "Colore une seule propriété et ne s'affiche donc que dans les grilles.",
+      "dragToReorder": "Faites glisser pour réorganiser, ou appuyez sur {{key}} + une touche fléchée",
+      "movedTo": "Déplacée en position {{position}} sur {{count}}"
     }
   },
   "document": {
@@ -3407,6 +3434,9 @@
       "viewCount_many": "{{count}} vues",
       "viewCount_other": "{{count}} vues"
     }
+  },
+  "presentationErrors": {
+    "general": "Une erreur s'est produite. Actualisez la page et réessayez."
   },
   "databaseSearch": {
     "clearSearch": "Effacer la recherche",

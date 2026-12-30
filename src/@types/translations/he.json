@@ -1089,9 +1089,12 @@
       "between": "בין",
       "empty": "ריק",
       "notEmpty": "לא ריק",
+      "startDate": "תאריך התחלה",
+      "endDate": "תאריך סיום",
       "choicechipPrefix": {
         "before": "לפני",
         "after": "אחרי",
+        "between": "בין",
         "onOrBefore": "בתאריך או לפני",
         "onOrAfter": "בתאריך או אחרי",
         "isEmpty": "ריק",
@@ -1212,7 +1215,7 @@
       "action": "פעולה",
       "add": "לחיצה תוסיף להלן",
       "drag": "גרירה להזזה",
-      "deleteRowPrompt": "למחוק את השורה הזאת? זאת פעולה בלתי הפיכה",
+      "deleteRowPrompt": "למחוק את השורה הזאת?",
       "deleteCardPrompt": "למחוק את הכרטיס הזה? זאת פעולה בלתי הפיכה",
       "dragAndClick": "גרירה להזזה, לחיצה לפתיחת התפריט",
       "insertRecordAbove": "הוספת רשומה למעלה",
@@ -1288,6 +1291,47 @@
       "sidePeek": "חלונית צד",
       "centerPeek": "חלון במרכז",
       "fullPage": "עמוד מלא"
+    },
+    "filter": {
+      "selectProperty": "בחירת מאפיין",
+      "chooseCondition": "בחירת תנאי"
+    },
+    "personFilter": {
+      "contains": "מכיל",
+      "doesNotContain": "לא מכיל",
+      "isEmpty": "ריק",
+      "isNotEmpty": "לא ריק"
+    },
+    "person": {
+      "count_one": "אדם {{count}}",
+      "count_two": "{{count}} אנשים",
+      "count_other": "{{count}} אנשים"
+    },
+    "rollup": {
+      "filterModeAny": "כל אחד",
+      "filterModeNone": "אף אחד",
+      "filterModeEvery": "כולם",
+      "filterModeTitle": "מצב"
+    },
+    "conditionalColor": {
+      "name": "צביעה מותנית",
+      "empty": "אפשר לצבוע שורות שעומדות בתנאי מסוים, כגון משימות באיחור.",
+      "order": "אם כמה כללים חלים על אותה שורה, הכלל העליון ברשימה קובע.",
+      "rule": "כלל צביעה",
+      "chooseAValue": "בחירת ערך",
+      "matchOption": "שימוש בצבע האפשרות",
+      "matchFirstOption": "שימוש בצבע האפשרות הראשונה",
+      "applyTo": "חל על",
+      "entireRow": "כל השורה",
+      "thisProperty": "מאפיין זה",
+      "deletedProperty": "מאפיין שנמחק",
+      "propertyDeleted": "המאפיין נמחק. יש לבחור מאפיין אחר.",
+      "propertyChanged": "המאפיין השתנה. יש לבחור תנאי מחדש.",
+      "chooseAnotherProperty": "המאפיין השתנה. יש לבחור מאפיין אחר.",
+      "needsNewerVersion": "יש לעדכן את AppFlowy כדי להשתמש בכלל הזה.",
+      "onlyInTables": "הכלל צובע מאפיין יחיד, ולכן הצבע מוצג רק בטבלאות.",
+      "dragToReorder": "גרירה לשינוי הסדר, או לחיצה על {{key}} יחד עם מקש חץ",
+      "movedTo": "הועבר למקום {{position}} מתוך {{count}}"
     }
   },
   "document": {
@@ -1762,6 +1806,9 @@
     "yesterday": "אתמול",
     "today": "היום",
     "tomorrow": "מחר",
+    "thisWeek": "השבוע",
+    "lastWeek": "שבוע שעבר",
+    "nextWeek": "שבוע הבא",
     "oneWeek": "שבוע"
   },
   "notificationHub": {
@@ -2534,6 +2581,9 @@
       "viewCount_two": "{{count}} תצוגות",
       "viewCount_other": "{{count}} תצוגות"
     }
+  },
+  "presentationErrors": {
+    "general": "משהו השתבש. נא לרענן את העמוד ולנסות שוב."
   },
   "databaseSearch": {
     "clearSearch": "ניקוי החיפוש",

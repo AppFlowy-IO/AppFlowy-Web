@@ -10,9 +10,8 @@ Feature: On-call handbook with an embedded incident dashboard
   published for customers.
 
   # Copies follow Notion:
-  # - The block menu's Duplicate copies the linked dashboard with its widgets
-  #   (createLinkedDatabaseViewForLayout with duplicate: true); widgets on
-  #   shared views keep pointing at them, so deleting the copy keeps them.
+  # - The block menu's Duplicate creates a dashboard with its own copy of
+  #   each widget view. Deleting the copy leaves the original views intact.
   # - Duplicating the page copies the dashboard view with its layout (the
   #   server's page duplicate), so the copy shows the same widgets.
   # Readers never add global filters: they give a saved filter a value of

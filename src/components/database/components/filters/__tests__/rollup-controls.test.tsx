@@ -289,6 +289,34 @@ test.each<[boolean, FieldType]>([
   expect(screen.getByTestId('rollup-filter-mode').textContent).toBe('Every');
 });
 
+test.each([false, true])('a number filter stores the plain number of an amount (advanced=%s)', (advanced) => {
+  setup(FieldType.Number);
+  const mounted = render(<Harness advanced={advanced} />);
+  const input = screen.getByTestId('advanced-filter-number-input');
+
+  fireEvent.change(input, { target: { value: '$2,500.00 ' } });
+  expect(input.value).toBe('$2,500.00 ');
+  mounted.unmount();
+  expect(mockFilters.get(0).get(K.content)).toBe('2500');
+});
+
+// Percentages are stored as fractions. Only the share that a rollup counts goes to 100.
+test.each<[boolean, CalculationType, string]>([
+  [false, CalculationType.Average, '0.5'],
+  [true, CalculationType.Average, '0.5'],
+  [false, CalculationType.PercentChecked, '50'],
+  [true, CalculationType.PercentChecked, '50'],
+])('a rollup filter saves the number of 50%% (advanced=%s, calculation=%s)', (advanced, calculation, saved) => {
+  const node = setup(FieldType.Number, RollupDisplayMode.Calculated, calculation);
+
+  render(<Harness advanced={advanced} />);
+  const input = screen.getByRole('textbox');
+
+  ['5', '50', '50%'].forEach((value) => fireEvent.change(input, { target: { value } }));
+  fireEvent.blur(input);
+  expect(node.get(K.content)).toBe(saved);
+});
+
 test('compact editor inlines the mode, endpoint and condition in its header above the value', async () => {
   setup(FieldType.DateTime);
   const mounted = render(<Harness />);

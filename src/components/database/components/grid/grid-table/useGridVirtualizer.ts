@@ -1,5 +1,5 @@
 import { defaultRangeExtractor, measureElement, type Range, useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { PADDING_END } from '@/application/database-yjs';
 import { RenderColumn } from '@/components/database/components/grid/grid-column';
@@ -27,6 +27,16 @@ const logDebug = (..._args: Parameters<typeof console.debug>) => {
   // console.debug(..._args);
 };
 
+/** Locate the focused draft by row key and field id, even after sorting or resizing. */
+function getUnsavedCell(grid: HTMLElement | null, composing: Node | null) {
+  if (!grid) return undefined;
+  const editor = document.activeElement;
+
+  if (!editor || !grid.contains(editor)) return undefined;
+  if (editor.getAttribute('data-unsaved') !== 'true' && !editor.contains(composing)) return undefined;
+  return editor.closest<HTMLElement>('[data-row-key]')?.dataset;
+}
+
 export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[]; data: RenderRow[] }) {
   const {
     viewport: { scroll, pinColumnHeader: pinHeader, paddingStart, paddingEnd },
@@ -41,6 +51,26 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
   const rafIdRef = useRef<number>();
   const isInitialMountRef = useRef(true);
   const [isReady, setIsReady] = useState(false);
+  // Where an input method composes text. An editor learns of this text only when the composition ends.
+  const composingRef = useRef<Node | null>(null);
+
+  useEffect(() => {
+    const grid = parentRef.current;
+    const onStart = (event: CompositionEvent) => {
+      composingRef.current = event.target as Node;
+    };
+
+    const onEnd = () => {
+      composingRef.current = null;
+    };
+
+    grid?.addEventListener('compositionstart', onStart);
+    grid?.addEventListener('compositionend', onEnd);
+    return () => {
+      grid?.removeEventListener('compositionstart', onStart);
+      grid?.removeEventListener('compositionend', onEnd);
+    };
+  }, []);
 
   const getScrollElement = useCallback(() => {
     if (!parentRef.current) return null;
@@ -166,13 +196,31 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
   // Keep one real header in the card's scrollable content so CSS can pin it.
   // Grouped streams begin with a group header and keep their existing layout.
   const pinColumnHeader = Boolean(pinHeader && data[0]?.type === RenderRowType.Header);
+  // A row with unsaved input stays rendered, also when it moves or the user scrolls away: its editor holds the only
+  // copy of what was typed.
   const rangeExtractor = useCallback(
     (range: Range) => {
       const indexes = defaultRangeExtractor(range);
+      const draft = getUnsavedCell(parentRef.current, composingRef.current);
 
-      return pinColumnHeader && indexes[0] !== 0 ? [0, ...indexes] : indexes;
+      if (pinColumnHeader && indexes[0] !== 0) indexes.unshift(0);
+      if (!draft?.rowKey) return indexes;
+      // Scrolling leaves the index unchanged. Search only when the row moved.
+      let index = Number(draft.gridRow);
+
+      if (!data[index] || getRenderRowKey(data[index]) !== draft.rowKey) {
+        index = data.findIndex((row) => getRenderRowKey(row) === draft.rowKey);
+      }
+
+      if (index >= 0 && !indexes.includes(index)) {
+        const after = indexes.findIndex((i) => i > index);
+
+        indexes.splice(after === -1 ? indexes.length : after, 0, index);
+      }
+
+      return indexes;
     },
-    [pinColumnHeader]
+    [data, pinColumnHeader]
   );
   const virtualizer = useVirtualizer({
     count: data.length,
@@ -317,6 +365,7 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
 
   return {
     parentRef,
+    unsavedCell: getUnsavedCell(parentRef.current, composingRef.current),
     virtualizer,
     columnVirtualizer,
     // The columns' `estimateSize`: a new function whenever a column's width may change.

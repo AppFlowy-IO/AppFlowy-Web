@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { NumberFilter, NumberFilterCondition, useConditionsReadOnly } from '@/application/database-yjs';
 import { useUpdateFilter } from '@/application/database-yjs/dispatch';
+import { isRollupPercentCalculation } from '@/application/database-yjs/fields/rollup/visualization';
 import { numberFilterConditions } from '@/components/database/components/filters/filter-conditions';
 import FieldMenuTitle from '@/components/database/components/filters/filter-menu/FieldMenuTitle';
 import FilterConditionsSelect from '@/components/database/components/filters/filter-menu/FilterConditionsSelect';
@@ -51,6 +52,7 @@ function NumberFilterMenu({
         <FilterTextValueInput
           autoFocus
           numeric
+          percentAsFraction={!isRollupPercentCalculation(filter.rollupMetadata?.rollup_calculation_type)}
           data-testid='text-filter-input'
           disabled={readOnly}
           filterId={filter.id}

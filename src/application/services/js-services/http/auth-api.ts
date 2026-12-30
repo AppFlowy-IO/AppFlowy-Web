@@ -28,6 +28,8 @@ export interface ServerInfo {
   enable_page_history: boolean;
   /** Batch permission reads preserve singleton repair and typed per-item errors. */
   enable_object_permission_batch?: boolean;
+  /** The server writes the meeting, code and equation AI instructions. Absent on older servers. */
+  enable_server_prompts?: boolean;
   /** Absent on legacy servers; transport pacing must not wait for unsupported ACKs. */
   supports_realtime_update_ack?: boolean;
   /** Both flags must be literal true before a compact atomic command is submitted. */
@@ -42,6 +44,10 @@ export interface ServerInfo {
    * Missing on existing servers, so new-format writes stay disabled.
    */
   enable_relative_date_comparisons?: boolean;
+  /** Whether the server colors the rows of views, and describes the settings for that. */
+  enable_conditional_colors?: boolean;
+  /** Whether the server knows page verification. Absent on older servers, which answer its routes with 404. */
+  enable_page_verification?: boolean;
   ai_enabled?: boolean;
   /** Explicit opt-in for meeting transcription. Older servers omit it. */
   enable_meeting?: boolean;

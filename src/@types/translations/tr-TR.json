@@ -1206,7 +1206,8 @@
       "numberOfVisibleFields": "{} gösteriliyor"
     },
     "filter": {
-      "addFilter": "Filtre ekle"
+      "addFilter": "Filtre ekle",
+      "selectProperty": "Bir özellik seçin"
     },
     "textFilter": {
       "contains": "İçerir",
@@ -1253,9 +1254,12 @@
       "between": "Şunlar arasında",
       "empty": "Boş",
       "notEmpty": "Boş değil",
+      "startDate": "Başlangıç tarihi",
+      "endDate": "Bitiş tarihi",
       "choicechipPrefix": {
         "before": "Önce",
         "after": "Sonra",
+        "between": "Arasında",
         "onOrBefore": "Şunda veya önce",
         "onOrAfter": "Şunda veya sonra",
         "isEmpty": "Boş",
@@ -1271,6 +1275,12 @@
       "greaterThanOrEqualTo": "Şundan büyük veya eşittir",
       "isEmpty": "Boş",
       "isNotEmpty": "Boş değil"
+    },
+    "personFilter": {
+      "contains": "İçerir",
+      "doesNotContain": "İçermez",
+      "isEmpty": "Boştur",
+      "isNotEmpty": "Boş değildir"
     },
     "field": {
       "hide": "Gizle",
@@ -1375,7 +1385,7 @@
       "action": "Eylem",
       "add": "Alta eklemek için tıklayın",
       "drag": "Taşımak için sürükleyin",
-      "deleteRowPrompt": "Bu satırı silmek istediğinizden emin misiniz? Bu işlem geri alınamaz",
+      "deleteRowPrompt": "Bu satırı silmek istediğinizden emin misiniz?",
       "deleteCardPrompt": "Bu kartı silmek istediğinizden emin misiniz? Bu işlem geri alınamaz",
       "dragAndClick": "Taşımak için sürükleyin, menüyü açmak için tıklayın",
       "insertRecordAbove": "Üste kayıt ekle",
@@ -1460,6 +1470,26 @@
       "sidePeek": "Yan panel",
       "centerPeek": "Orta panel",
       "fullPage": "Tam sayfa"
+    },
+    "conditionalColor": {
+      "name": "Koşullu renklendirme",
+      "empty": "Bir koşulu karşılayan satırları (örneğin gecikmiş görevleri) renklendirin.",
+      "order": "Bir satır birden fazla kurala uyuyorsa en üstteki kural geçerli olur.",
+      "rule": "Renk kuralı",
+      "chooseAValue": "Bir değer seçin",
+      "matchOption": "Seçeneğin rengini kullan",
+      "matchFirstOption": "İlk seçeneğin rengini kullan",
+      "applyTo": "Kapsam",
+      "entireRow": "Tüm satır",
+      "thisProperty": "Bu özellik",
+      "deletedProperty": "Silinmiş özellik",
+      "propertyDeleted": "Özellik silindi. Başka bir özellik seçin.",
+      "propertyChanged": "Özellik değişti. Koşulu yeniden seçin.",
+      "chooseAnotherProperty": "Özellik değişti. Başka bir özellik seçin.",
+      "needsNewerVersion": "Bu kuralı kullanmak için AppFlowy'yi güncelleyin.",
+      "onlyInTables": "Yalnızca tablolarda çalışır, çünkü tek bir özelliği renklendirir.",
+      "dragToReorder": "Yeniden sıralamak için sürükleyin veya {{key}} ile birlikte bir ok tuşuna basın",
+      "movedTo": "{{count}} kural arasında {{position}}. sıraya taşındı"
     }
   },
   "document": {
@@ -2735,6 +2765,9 @@
       "viewCount_one": "{{count}} görünüm",
       "viewCount_other": "{{count}} görünüm"
     }
+  },
+  "presentationErrors": {
+    "general": "Bir şeyler yanlış gitti. Sayfayı yenileyip tekrar deneyin."
   },
   "databaseSearch": {
     "clearSearch": "Aramayı temizle",

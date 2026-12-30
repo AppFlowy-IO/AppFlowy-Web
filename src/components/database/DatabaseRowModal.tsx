@@ -1,9 +1,10 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { useDatabase, useDatabaseContextOptional, useDatabaseView, useReadOnly } from '@/application/database-yjs';
 import { useDuplicateRowDispatch, useTrashAwareDeleteRowsDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { DatabaseViewLayout, UIVariant, YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
@@ -106,12 +107,20 @@ function DatabaseRowModal({
   const canOpenNewTab = Boolean(
     context?.workspaceId && context?.databasePageId && context.variant !== UIVariant.Publish
   );
+  const lastingViewId = useLastingViewId();
+  const databasePageId = context?.databasePageId || '';
+  const activeViewId = context?.activeViewId || '';
+  // The link is also copied and shared, so it must not lead to the view of a widget.
+  const linked = useMemo(
+    () => ({ pageId: lastingViewId(databasePageId), viewId: lastingViewId(activeViewId) }),
+    [activeViewId, databasePageId, lastingViewId]
+  );
   const rowUrl =
     canOpenNewTab && context
-      ? new URL(`/app/${context.workspaceId}/${context.databasePageId}`, window.location.origin)
+      ? new URL(`/app/${context.workspaceId}/${linked.pageId}`, window.location.origin)
       : undefined;
 
-  rowUrl?.searchParams.set('v', context?.activeViewId || '');
+  rowUrl?.searchParams.set('v', linked.viewId);
   rowUrl?.searchParams.set('r', rowId);
   const openNewTab = () => {
     if (!rowUrl) return;
@@ -171,8 +180,10 @@ function DatabaseRowModal({
                       setDuplicateLoading(true);
                       try {
                         if (!(await prepare()) || currentRow.current !== rowId) return;
-                        await duplicateRow?.(rowId);
-                        if (currentRow.current === rowId) closeImmediately();
+                        const copy = await duplicateRow?.(rowId);
+
+                        // `null`: the person cancelled the copy.
+                        if (copy !== null && currentRow.current === rowId) closeImmediately();
                       } catch (error) {
                         toast.error(error instanceof Error ? error.message : t('error.generalError'));
                       } finally {

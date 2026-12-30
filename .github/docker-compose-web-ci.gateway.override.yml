@@ -25,6 +25,10 @@ services:
   appflowy_worker:
     environment:
       APPFLOWY_GATEWAY_INTERNAL_URL: http://appflowy_gateway:8100
+      # Some seeded workspaces miss page tree commands. The worker repairs them with the first change of a
+      # page, but it waits for this cooldown and then for its next retry: about 200 seconds in all.
+      # Remove once CI's Cloud image includes AppFlowy-Cloud-Premium#2036, which repairs them at once.
+      APPFLOWY_FOLDER_RUNTIME_SYNC_FAILURE_COOLDOWN_SECS: '0'
     depends_on:
       appflowy_gateway:
         condition: service_healthy

@@ -14,6 +14,118 @@ describe('FormBody typed-answer validation', () => {
 
   beforeEach(() => scrollIntoView.mockClear());
 
+  it('drops the hidden answer and checks required questions only in the selected branch', async () => {
+    const onPreviewSubmit = jest.fn();
+    const details = {
+      ...question('text', true),
+      show_when: { mode: 'all', conditions: [{ question_id: 'checkbox', operator: 'checked' }] },
+    } as PublicQuestion;
+
+    render(<FormBody token='preview' schema={schemaFor(question('checkbox'), details)} previewMode onPreviewSubmit={onPreviewSubmit} />);
+    expect(screen.queryByTestId('public-form-question-text')).toBeNull();
+    const toggle = screen.getByRole('checkbox');
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByTestId('public-form-submit'));
+    expect(onPreviewSubmit).not.toHaveBeenCalled();
+    fireEvent.change(await questionInput('text'), { target: { value: 'No longer relevant' } });
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId('public-form-question-text')).toBeNull();
+    fireEvent.click(screen.getByTestId('public-form-submit'));
+    expect(onPreviewSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.click(toggle);
+    expect((await questionInput('text')).value).toBe('');
+  });
+
+  it('forgets rejected answers when a branch closes and keeps unrelated errors', async () => {
+    const details: PublicQuestion = {
+      ...question('url', true),
+      show_when: { mode: 'all', conditions: [{ question_id: 'checkbox', operator: 'checked' }] },
+    };
+
+    render(<FormBody token='preview' schema={schemaFor(question('checkbox'), details, question('text', true))} previewMode />);
+    const toggle = screen.getByRole('checkbox');
+
+    fireEvent.click(toggle);
+    fireEvent.change(await questionInput('url'), { target: { value: 'bad url' } });
+    fireEvent.click(screen.getByTestId('public-form-submit'));
+    expect(screen.getByText(/Enter a valid URL/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('2 answers');
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect((await questionInput('url')).value).toBe('');
+    expect(screen.queryByText(/Enter a valid URL/)).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('1 answer');
+  });
+
+  it('announces just the newly revealed questions in a nested branch', () => {
+    const skills: PublicQuestion = {
+      ...question('checkbox'),
+      id: 'skills',
+      label: 'Programming',
+      show_when: { mode: 'all', conditions: [{ question_id: 'checkbox', operator: 'checked' }] },
+    };
+    const details: PublicQuestion = {
+      ...question('text'),
+      label: 'Repository',
+      show_when: { mode: 'all', conditions: [{ question_id: 'skills', operator: 'checked' }] },
+    };
+
+    render(<FormBody token='preview' schema={schemaFor(question('checkbox'), skills, details)} previewMode />);
+    const toggle = screen.getByRole('checkbox');
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('status').textContent).toBe('Programming');
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    expect(screen.getByRole('status').textContent).toBe('Repository');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.queryByTestId('public-form-question-text')).toBeNull();
+  });
+
+  it('omits hidden answers from published submissions', async () => {
+    const submit = jest.spyOn(formApi, 'submitPublicForm').mockResolvedValueOnce({
+      kind: 'submitted', submission_id: 'fixture', status: 'accepted',
+    });
+    const details: PublicQuestion = {
+      ...question('text', true),
+      show_when: { mode: 'all', conditions: [{ question_id: 'checkbox', operator: 'checked' }] },
+    };
+
+    try {
+      render(<FormBody token='shared' schema={schemaFor(question('checkbox'), details)} />);
+      fireEvent.click(screen.getByRole('checkbox'));
+      fireEvent.change(await questionInput('text'), { target: { value: 'stale' } });
+      fireEvent.click(screen.getByRole('checkbox'));
+      fireEvent.click(screen.getByTestId('public-form-submit'));
+      await screen.findByTestId('public-form-confirmation');
+      expect(submit).toHaveBeenCalledWith('shared', {
+        answers: { checkbox: { kind: 'checkbox', value: false } },
+      }, expect.any(String));
+    } finally {
+      submit.mockRestore();
+    }
+  });
+
+  it('asks for review and keeps compatible answers after a schema change', async () => {
+    const submit = jest.spyOn(formApi, 'submitPublicForm').mockRejectedValueOnce({ publicCode: 'invalid_answers' });
+    const latest = schemaFor(question('text'), question('phone', true));
+
+    try {
+      const { rerender } = render(<FormBody token='shared' schema={schemaFor(question('text'))} refreshSchema={async () => latest} />);
+
+      fireEvent.change(await questionInput('text'), { target: { value: 'keep' } });
+      fireEvent.click(screen.getByTestId('public-form-submit'));
+      await screen.findByText(/The form changed/);
+      rerender(<FormBody token='shared' schema={latest} />);
+      expect((await questionInput('text')).value).toBe('keep');
+      expect((await questionInput('phone')).value).toBe('');
+      expect(submit).toHaveBeenCalledTimes(1);
+    } finally {
+      submit.mockRestore();
+    }
+  });
+
   it('keeps validated desktop preview answers visible and invokes feedback without submitting', async () => {
     const onPreviewSubmit = jest.fn();
     const submit = jest.spyOn(formApi, 'submitPublicForm');

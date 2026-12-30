@@ -777,7 +777,10 @@ export async function gridCell(page: Page, rowTitle: string, fieldName: string):
 
 export async function reloadDatabasePage(page: Page): Promise<void> {
   await page.reload();
-  await expect(DatabaseViewSelectors.viewTab(page).first()).toBeVisible({ timeout: 30_000 });
+  // A narrow window has one button for its views instead of tabs.
+  await expect(DatabaseViewSelectors.viewTab(page).or(page.getByTestId('database-view-pill')).first()).toBeVisible({
+    timeout: 30_000,
+  });
   if (await DatabaseViewSelectors.gridView(page).isVisible()) await waitForGridReady(page);
   await waitForDatabaseTestContext(page);
 }

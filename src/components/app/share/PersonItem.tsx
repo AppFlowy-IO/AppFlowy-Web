@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 
 import { AccessLevelDropdown } from './AccessLevelDropdown';
+import { usePagePermissions } from './PagePermissions';
 import { PersonAvatar } from './PersonAvatar';
 
 interface PersonItemProps {
@@ -38,9 +39,11 @@ export function PersonItem({
   onTurnIntoMember,
 }: PersonItemProps) {
   const { t } = useTranslation();
+  const sharing = usePagePermissions();
   const canModifyThisPerson =
+    !sharing?.unavailable &&
     !permissionChangeDisabledReason &&
-    !isInheritedWorkspaceAccess &&
+    (!isInheritedWorkspaceAccess || Boolean(sharing?.direct)) &&
     currentUserHasFullAccess &&
     !isYou &&
     person.role !== Role.Owner &&
@@ -58,6 +61,7 @@ export function PersonItem({
   return (
     <div
       key={person.email}
+      data-testid='share-person-row'
       className='group flex w-full items-center gap-2 rounded-300 px-2 py-1.5 hover:bg-fill-content-hover'
     >
       <div className='flex w-full flex-row items-center gap-2 overflow-hidden'>

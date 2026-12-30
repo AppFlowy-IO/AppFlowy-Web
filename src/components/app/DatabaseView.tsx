@@ -260,7 +260,7 @@ function DatabaseView(props: DatabaseViewProps) {
   const readOnlyTab = useUnlistedDatabaseTabReadOnly({
     workspaceId: props.workspaceId,
     databaseId: unlistedTab && databaseViews?.has(unlistedTab) ? database?.get(YjsDatabaseKey.id) : undefined,
-    viewId: props.readOnly || props.canWrite === false ? undefined : unlistedTab,
+    viewId: (props.readOnly && !props.canEditMobileCalendar) || props.canWrite === false ? undefined : unlistedTab,
     outline,
     loadViewMeta: props.loadViewMeta,
   });
@@ -578,7 +578,8 @@ function DatabaseView(props: DatabaseViewProps) {
         <>
           <ViewMetaPreview
             {...pageMeta}
-            readOnly={props.readOnly}
+            databaseTitleContext={props}
+            readOnly={props.readOnly || props.canWrite === false}
             updatePage={props.updatePage}
             updatePageIcon={props.updatePageIcon}
             updatePageName={props.updatePageName}
@@ -611,6 +612,9 @@ function DatabaseView(props: DatabaseViewProps) {
           activeViewId={activeViewId}
           readOnly={props.readOnly || readOnlyTab}
           canWrite={readOnlyTab ? false : props.canWrite}
+          canEditMobileCalendar={
+            props.canEditMobileCalendar && !readOnlyTab && !findView(outline ?? [], activeViewId)?.is_locked
+          }
           rowId={rowId}
           shareResources={onCloseRowPeek ? false : undefined}
           showActions={true}

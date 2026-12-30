@@ -1079,6 +1079,25 @@ describe('RichTextCellEditor', () => {
     });
   });
 
+  it.each(['Hello', 'Hello\nthere', ''])('has the cursor behind %j when it gets the focus', async (value) => {
+    const textsBeforeCursor: string[] = [];
+    const onFocus = () => {
+      const selection = window.getSelection();
+      const range = document.createRange();
+
+      if (!selection?.focusNode) return;
+      range.selectNodeContents(screen.getByTestId('rich-text-cell-editor'));
+      range.setEnd(selection.focusNode, selection.focusOffset);
+      textsBeforeCursor.push(range.toString().replace('\uFEFF', ''));
+    };
+
+    document.addEventListener('focusin', onFocus);
+    await renderEditor({ value });
+    document.removeEventListener('focusin', onFocus);
+    // A key pressed at once goes to where the browser has the cursor.
+    expect(textsBeforeCursor).toEqual([value]);
+  });
+
   it('tells end-to-end tests which text Slate holds selected', async () => {
     const { editor, editable } = await renderEditor({ value: 'Hello world' });
 
@@ -1178,6 +1197,24 @@ describe('RichTextCellEditor', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+
+    it.each(['grid-view', 'widget-view'])('names a view that stays when %s shows the title', async (activeViewId) => {
+      const root = (mockContext.databaseDoc as Y.Doc).getMap<Y.Map<unknown>>(YjsEditorKey.data_section);
+      const widgetView = new Y.Map([[YjsDatabaseKey.dashboard_owner, 'dashboard']]);
+
+      root.get(YjsEditorKey.database)?.set(
+        YjsDatabaseKey.views,
+        new Y.Map([['widget-view', widgetView], ['grid-view', new Y.Map()]])
+      );
+      mockContext = { ...mockContext, activeViewId, databasePageId: activeViewId };
+      const { editor, editable } = await renderEditor({ variant: 'title', value: '' });
+
+      mockPersonPicked('ada', true);
+      await act(async () => Transforms.insertFragment(editor, richTextToSlateValue([person])));
+      await pressEnter(editable);
+      expect(mockNotifyPerson).toHaveBeenCalledTimes(1);
+      expect(mockNotifyPerson.mock.calls[0]).toContainEqual(expect.objectContaining({ viewId: 'grid-view' }));
     });
 
     it.each(['delete', 'outside undo'])('cancels the notification after %s during the burst', async (remove) => {
@@ -1506,6 +1543,8 @@ describe('RichTextCellEditor', () => {
       expect(mockUpdateCell).not.toHaveBeenCalled();
       expect(onExit).not.toHaveBeenCalled();
       expect(mockNotifyError).toHaveBeenCalledWith('grid.row.textTooLong');
+      expect(editable.getAttribute('aria-invalid')).toBe('true');
+      expect(editable.getAttribute('data-unsaved')).toBe('true');
 
       // Trimming it back under the limit saves.
       await act(async () => {
@@ -1513,8 +1552,10 @@ describe('RichTextCellEditor', () => {
         editor.deleteBackward('character');
         editor.deleteBackward('character');
       });
+      expect(editable.hasAttribute('aria-invalid')).toBe(false);
       await pressEnter(editable);
       expect(savedTexts()).toEqual(['a'.repeat(9_999)]);
+      expect(editable.hasAttribute('data-unsaved')).toBe(false);
     });
 
     it('cleans unpaired surrogates out of what it saves (R21)', async () => {

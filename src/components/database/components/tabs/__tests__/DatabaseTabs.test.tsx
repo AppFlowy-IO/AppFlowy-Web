@@ -1,13 +1,21 @@
+import 'fake-indexeddb/auto';
+import { deserialize, serialize } from 'v8';
+
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
+import { AtomicCreationPendingError } from '@/application/atomic-creation/journal';
+import type { AtomicCreationRecord } from '@/application/atomic-creation/types';
+import { ERROR_CODE } from '@/application/constants';
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs';
 import { DatabaseContextState } from '@/application/database-yjs/context';
 import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import { useDuplicateDatabaseView, useUpdateDatabaseView } from '@/application/database-yjs/dispatch';
+import { db } from '@/application/db';
 import { DatabaseViewLayout, UIVariant, View, ViewLayout, YDatabase, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { DatabaseTabs } from '@/components/database/components/tabs/DatabaseTabs';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
 
@@ -212,16 +220,25 @@ describe('DatabaseTabs', () => {
         onReorderTabs={onReorderTabs}
         onBeforeViewAddedToDatabase={onBeforeViewAddedToDatabase}
         onAfterViewAddedToDatabase={onAfterViewAddedToDatabase}
-      />
+      />, { wrapper: FreshDesktopReminder }
     );
 
     await waitFor(() => {
       expect(screen.getByTestId('database-view-tabs').textContent).toContain('Gallery');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate view' }));
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(duplicateView).not.toHaveBeenCalled();
+    expect(onBeforeViewAddedToDatabase).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate view' }));
+    const confirm = await desktopReminderButton('continue');
+
+    expect(duplicateView).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
 
     await waitFor(() => {
       expect(duplicateView).toHaveBeenCalledWith(databaseView.view_id, 'Gallery (Copy)');
+      expect(duplicateView).toHaveBeenCalledTimes(1);
       expect(onViewAddedToDatabase).toHaveBeenCalledWith(duplicatedViewId);
       expect(onViewIdsChanged).toHaveBeenCalledWith([duplicatedViewId, databaseView.view_id]);
       expect(onReorderTabs).toHaveBeenCalledWith({
@@ -320,6 +337,44 @@ describe('DatabaseTabs', () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(onBeforeViewAddedToDatabase).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(onAfterViewAddedToDatabase).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ['says why the server refused to duplicate a view, and does not ask for the same again',
+      { code: ERROR_CODE.RECORD_DELETED, message: 'Refused' }, 'This content was deleted.', 0],
+    ['keeps the request of a duplicate whose reply was lost, to repeat it',
+      new Error('Network Error'), 'Creation is pending. Retry the original request to finish.', 1],
+  ] as const)('%s', async (_name, cause, message, keptRequests) => {
+    const record: AtomicCreationRecord = {
+      id: 'record', serverUrl: 'https://test.appflowy.cloud', userId: 'user', workspaceId: 'workspace', kind: 'database-view',
+      logicalTarget: 'target', requestId: 'request', requestJson: '{}', state: 'pending', createdAt: 1,
+    };
+    const views = new Map([[databaseView.view_id, { get: () => undefined }]]);
+
+    Object.assign(globalThis, { structuredClone: (value: unknown) => deserialize(serialize(value)) });
+    await db.atomic_creation.clear();
+    await db.atomic_creation.add(record);
+    (useDatabase as jest.Mock).mockReturnValue({ get: () => views });
+    (useDuplicateDatabaseView as jest.Mock).mockReturnValue(
+      jest.fn().mockRejectedValue(new AtomicCreationPendingError(record, cause))
+    );
+    (useDatabaseContext as jest.Mock).mockReturnValue({
+      workspaceId: 'workspace', canWrite: true, isDocumentBlock: true, readOnly: false, showActions: true,
+      loadViewMeta: jest.fn(async () => databaseContainer),
+    } as unknown as DatabaseContextState);
+    render(
+      <DatabaseTabs
+        databasePageId={databaseView.view_id}
+        selectedViewId={databaseView.view_id}
+        viewIds={[databaseView.view_id]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate view' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(await db.atomic_creation.count()).toBe(keptRequests);
   });
 
   it('names the widget that stopped a dashboard from being duplicated', async () => {

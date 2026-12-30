@@ -414,6 +414,12 @@
     "dateFilter": {
       "is": "Da"
     },
+    "personFilter": {
+      "contains": "Duen",
+      "doesNotContain": "Ez dauka",
+      "isEmpty": "Hutsa dago",
+      "isNotEmpty": "Ez dago hutsik"
+    },
     "openPagesIn": {
       "title": "Ireki orriak hemen:",
       "sidePeek": "Alboko aurrebista",
@@ -423,6 +429,29 @@
     "rowPage": {
       "openInCenterPeek": "Ireki erdiko aurrebistan",
       "resizeSidePeek": "Aldatu alboko aurrebistaren tamaina"
+    },
+    "filter": {
+      "selectProperty": "Hautatu propietate bat"
+    },
+    "conditionalColor": {
+      "name": "Baldintzapeko kolorea",
+      "empty": "Koloreztatu baldintza bat betetzen duten errenkadak, adibidez, epez kanpoko zereginak.",
+      "order": "Errenkada batek hainbat arau betetzen baditu, goikoena aplikatzen da.",
+      "rule": "Kolore-araua",
+      "chooseAValue": "Hautatu balio bat",
+      "matchOption": "Erabili aukeraren kolorea",
+      "matchFirstOption": "Erabili lehen aukeraren kolorea",
+      "applyTo": "Aplikatu honi",
+      "entireRow": "Errenkada osoa",
+      "thisProperty": "Propietate hau",
+      "deletedProperty": "Ezabatutako propietatea",
+      "propertyDeleted": "Propietatea ezabatu egin da. Hautatu beste bat.",
+      "propertyChanged": "Propietatea aldatu egin da. Hautatu baldintza bat berriro.",
+      "chooseAnotherProperty": "Propietatea aldatu egin da. Hautatu beste bat.",
+      "needsNewerVersion": "Eguneratu AppFlowy arau hau erabiltzeko.",
+      "onlyInTables": "Propietate bakar bat koloreztatzen du; beraz, tauletan soilik ikusten da.",
+      "dragToReorder": "Arrastatu berrantolatzeko, edo sakatu {{key}} + gezi-tekla bat",
+      "movedTo": "{{position}}. posiziora mugitu da (guztira {{count}})"
     }
   },
   "document": {
@@ -1049,6 +1078,9 @@
       "viewCount_one": "{{count}} ikuspegi",
       "viewCount_other": "{{count}} ikuspegi"
     }
+  },
+  "presentationErrors": {
+    "general": "Zerbait gaizki joan da. Freskatu orria eta saiatu berriro."
   },
   "databaseSearch": {
     "clearSearch": "Garbitu bilaketa",

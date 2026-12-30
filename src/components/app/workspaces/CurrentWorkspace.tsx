@@ -18,8 +18,8 @@ function CurrentWorkspace({
 }) {
   if (!userWorkspaceInfo || !selectedWorkspace) {
     return (
-      <div
-        className={'flex  h-[48px] cursor-pointer items-center gap-1 p-1 text-text-primary'}
+      <span
+        className={'flex h-[48px] cursor-pointer items-center gap-1 p-1 text-text-primary'}
         onClick={async () => {
           const selectedId = userWorkspaceInfo?.selectedWorkspace?.id || userWorkspaceInfo?.workspaces[0]?.id;
 
@@ -29,12 +29,12 @@ function CurrentWorkspace({
         }}
       >
         <AppFlowyLogo className='!h-full !w-[118px]' />
-      </div>
+      </span>
     );
   }
 
   return (
-    <div className={'flex w-full min-h-[48px] items-center gap-2'}>
+    <span className={'flex min-h-[48px] min-w-0 flex-1 items-center gap-2'}>
       {(
         <Avatar shape={'square'} size={avatarSize}>
           <AvatarImage src={selectedWorkspace.icon} alt={''} />
@@ -44,11 +44,11 @@ function CurrentWorkspace({
         </Avatar>
       )}
 
-      <div data-testid='current-workspace-name' className={'flex-1 truncate font-medium text-text-primary'}>
+      <span data-testid='current-workspace-name' className={'flex-1 truncate font-semibold text-text-primary'}>
         {selectedWorkspace.name}
-      </div>
+      </span>
       {changeLoading && <Progress variant={'primary'} />}
-    </div>
+    </span>
   );
 }
 

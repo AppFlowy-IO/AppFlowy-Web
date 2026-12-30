@@ -1,10 +1,12 @@
 import { ComponentProps, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
-import { DashboardExtraFilter } from '@/application/database-yjs/dashboard.type';
 import { isDatabaseSourceResident } from '@/application/database-blob';
+import { DashboardExtraFilter } from '@/application/database-yjs/dashboard.type';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
+import { databaseOfView, viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { setOverlaySuspended } from '@/application/database-yjs/view-conditions-overlay';
 import { getPublishedDatabaseRenderRowMap } from '@/application/publish-snapshot/database-yjs-render-bridge';
-import { UIVariant, ViewLayout, YDatabaseView, YDoc, YjsDatabaseKey } from '@/application/types';
+import { UIVariant, ViewLayout, YDatabaseView, YDoc } from '@/application/types';
 import { Database } from '@/components/database';
 import {
   EmbeddedDatabasePermissions,
@@ -105,11 +107,13 @@ function NestedDatabase({
   }, [editing, overlayView]);
   const visibleViewIds = useMemo(() => [viewId], [viewId]);
   const initialRowMap = useMemo(() => (isPublish ? getPublishedDatabaseRenderRowMap(doc) : undefined), [doc, isPublish]);
+  const lastingViewId = useLastingViewId(doc);
+  // The address of the page is kept and shared, so it leads to a tab of the database.
   const handleOpenRowPage = useCallback(
     (rowId: string) => {
-      void navigateToView?.(viewId, rowId);
+      void navigateToView?.(lastingViewId(viewId), rowId);
     },
-    [navigateToView, viewId]
+    [lastingViewId, navigateToView, viewId]
   );
   // A grid's rows show their hover controls in the start gutter, which the
   // widget padding cannot hold (the card would clip them): an editable grid
@@ -270,7 +274,10 @@ export function WidgetDatabaseHost({ frame, viewportHeight, onLoadStateChange }:
   );
 
   // The open source's size, for the dashboard's row budget.
-  useReportSourceRows(databaseId, source.snapshot.view?.get(YjsDatabaseKey.row_orders)?.length);
+  useReportSourceRows(
+    databaseId,
+    viewMembershipRowOrders(databaseOfView(source.snapshot.view), source.snapshot.view)?.length
+  );
   // The host's permissions are those of its database, which is the widget's.
   const hostPermissions = useMemo<EmbeddedDatabasePermissions>(
     () => ({

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import {
   applyPrivateGlobalValues,
@@ -19,6 +19,8 @@ import type {
   DashboardPrivateSummary,
   DashboardSourcesContextValue,
 } from '@/components/database/dashboard/DashboardContext';
+
+import { usePopupActivation } from '@/components/ui/popup-motion';
 
 import {
   GlobalFilterMenu,
@@ -612,6 +614,49 @@ describe('GlobalFilterMenu', () => {
     });
     expect(onPersist).not.toHaveBeenCalled();
     expect(getPendingGlobalFilterEditor()).toBe('gf:status');
+  });
+
+  it('reverses a sheet push on Back and skips motion for keyboard navigation', () => {
+    function Sheet() {
+      usePopupActivation();
+      const [back, setBack] = useState<(() => void) | null>(null);
+      const reportBack = useCallback((handler: (() => void) | null) => setBack(() => handler), []);
+
+      return (
+        <>
+          <button onClick={() => back?.()}>Back</button>
+          <Harness
+            canEdit
+            initial={[]}
+            isEditing={false}
+            onPersist={jest.fn()}
+            onPrivate={jest.fn()}
+            onSheetBackChange={reportBack}
+            variant='sheet'
+          />
+        </>
+      );
+    }
+
+    render(<Sheet />);
+    const menu = screen.getByTestId('dashboard-global-filter-menu');
+    const cancel = jest.fn();
+
+    menu.animate = jest.fn(() => ({ cancel } as unknown as Animation));
+    fireEvent.click(screen.getByTestId('dashboard-global-filter-multiple-sources'), { detail: 1 });
+    expect(menu.animate).toHaveBeenCalledWith(
+      [expect.objectContaining({ transform: 'translateX(16px)' }), expect.anything()],
+      expect.objectContaining({ duration: 150 })
+    );
+    fireEvent.click(screen.getByText('Back'), { detail: 1 });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(menu.animate).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ transform: 'translateX(-16px)' }), expect.anything()],
+      expect.anything()
+    );
+    fireEvent.click(screen.getByTestId('dashboard-global-filter-multiple-sources'), { detail: 0 });
+    expect(menu.dataset.screen).toBe('multi-intro');
+    expect(menu.animate).toHaveBeenCalledTimes(2);
   });
 
   it('draws the screen its popover holds and reports pushes to it, without a sheet-back effect', () => {

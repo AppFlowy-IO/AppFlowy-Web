@@ -1,4 +1,5 @@
 import { captureAtomicCreationOwner } from '@/application/atomic-creation';
+import { discardRefusedCreation } from '@/application/atomic-creation/refusal';
 import type { SyncContext } from '@/application/services/js-services/sync-protocol';
 import {
   CreateDatabaseViewPayload,
@@ -85,6 +86,9 @@ export async function createLinkedDefaultDatabaseView(
     if (created.recovered) created = await create(false);
     owner.assertCurrent();
     return { view_id: created.viewId, database_id: intent.payload.database_id };
+  } catch (error) {
+    await discardRefusedCreation(error);
+    throw error;
   } finally {
     if (source) {
       try {

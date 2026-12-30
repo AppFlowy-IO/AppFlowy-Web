@@ -51,14 +51,28 @@ export const EMBEDDED_GRID_LOAD_MORE_INCREMENT = 25;
  */
 export function useRenderRows(
   rows?: Row[],
-  options?: { visibleRowLimit?: number; grouping?: GridGrouping; hydrating?: RowOrdersHydration }
+  options?: {
+    visibleRowLimit?: number;
+    /** The row in which the user edits. It is shown behind the limit too: a new value can sort it there. */
+    editedRowId?: string;
+    grouping?: GridGrouping;
+    hydrating?: RowOrdersHydration;
+  }
 ) {
   const { rows: rowActions, showCalculations = true } = useGridOptions();
   const canCreate = !useReadOnly() && rowActions?.showAddButtons !== false;
   const visibleRowLimit = options?.visibleRowLimit;
+  const editedRowId = options?.editedRowId;
   // An ungrouped stream only reads `rows`; a new grouping object must not rebuild it.
   const grouping = options?.grouping?.isGrouped ? options.grouping : undefined;
   const hydrating = Boolean(options?.hydrating);
+  // Only a row behind the limit, so that editing in any other row does not rebuild the stream.
+  const extraRowId = useMemo(() => {
+    if (editedRowId === undefined || visibleRowLimit === undefined) return undefined;
+    const limitedRows = grouping?.visibleGroups.flatMap((group) => (group.collapsed ? [] : group.rows)) ?? rows ?? [];
+
+    return limitedRows.findIndex((row) => row.id === editedRowId) < visibleRowLimit ? undefined : editedRowId;
+  }, [editedRowId, grouping, rows, visibleRowLimit]);
   // The render row of each data row of the ungrouped stream, by row id. Only
   // an identity cache: a row found here is equal to a freshly built one, so a
   // render that is thrown away cannot leave anything wrong behind.
@@ -86,7 +100,9 @@ export function useRenderRows(
       let visibleRowsRemaining = visibleRowLimit ?? Number.POSITIVE_INFINITY;
       let hiddenRowCount = 0;
       const groupedRows = grouping.visibleGroups.flatMap((group): RenderRow[] => {
-        const visibleRows = group.collapsed ? [] : group.rows.slice(0, visibleRowsRemaining);
+        const visibleRows = group.collapsed
+          ? []
+          : group.rows.filter((row, index) => index < visibleRowsRemaining || row.id === extraRowId);
 
         if (!group.collapsed) {
           visibleRowsRemaining -= visibleRows.length;
@@ -123,7 +139,8 @@ export function useRenderRows(
             : []),
           !group.collapsed &&
             canCreate &&
-            canCreateRowInGroup(grouping.fieldType) && {
+            canCreateRowInGroup(grouping.fieldType) &&
+            (grouping.fieldType !== FieldType.Verification || group.id === 'unverified') && {
               key: `group:${group.id}:new`,
               type: RenderRowType.NewRow,
               groupId: group.id,
@@ -150,7 +167,7 @@ export function useRenderRows(
       let lastVisibleRowId: string | undefined;
 
       for (let index = groupedRows.length - 1; index >= 0; index -= 1) {
-        if (groupedRows[index].type === RenderRowType.Row) {
+        if (groupedRows[index].type === RenderRowType.Row && groupedRows[index].rowId !== extraRowId) {
           lastVisibleRowId = groupedRows[index].rowId;
           break;
         }
@@ -159,7 +176,10 @@ export function useRenderRows(
       return { rows: groupedRows, remainingRowCount: hiddenRowCount, lastVisibleRowId };
     }
 
-    const visibleRows = visibleRowLimit === undefined ? rows : rows.slice(0, visibleRowLimit);
+    const visibleRows =
+      visibleRowLimit === undefined
+        ? rows
+        : rows.filter((row, index) => index < visibleRowLimit || row.id === extraRowId);
     const remainingRowCount = rows.length - visibleRows.length;
     const previousDataRows = dataRowsRef.current;
     const dataRows = new Map<string, RenderRow>();
@@ -197,7 +217,7 @@ export function useRenderRows(
         },
       ].filter(Boolean) as RenderRow[],
       remainingRowCount,
-      lastVisibleRowId: visibleRows[visibleRows.length - 1]?.id,
+      lastVisibleRowId: visibleRows[visibleRows.length - (extraRowId ? 2 : 1)]?.id,
     };
-  }, [canCreate, grouping, hydrating, rows, showCalculations, visibleRowLimit]);
+  }, [canCreate, extraRowId, grouping, hydrating, rows, showCalculations, visibleRowLimit]);
 }

@@ -34,6 +34,13 @@ import { registerDatabaseHistoryRowDoc, registerDatabaseHistoryRowDocs } from '@
 import { shareCanonicalRowDoc } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
 import { readViewLayout, readViewOpenPagesIn, resolveRecordOpening } from '@/application/database-yjs/open-pages-in';
 import { createRowOrdersStore } from '@/application/database-yjs/row-orders-store';
+import {
+  isAnchoredView,
+  observeViewRowOrders,
+  showsDefaultOrder,
+  viewMembershipRowOrders,
+  viewRowOrderEntries,
+} from '@/application/database-yjs/row-placements-doc';
 import { ROW_SYNC_RETRY_DELAYS_MS } from '@/application/database-yjs/row-sync';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import {
@@ -71,6 +78,7 @@ import {
 } from '@/application/types';
 import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice';
+import { useHoldWidgetView } from '@/components/database/dashboard/WidgetContext';
 import { DatabaseRow } from '@/components/database/DatabaseRow';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 import DatabaseViews, { type EmbeddedGrid } from '@/components/database/DatabaseViews';
@@ -425,6 +433,8 @@ export interface Database2Props {
   canComment?: boolean;
   /** Canonical server write permission for row-document comment anchors. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server permission to change sharing and public Form access. */
   canShare?: boolean;
   createRow?: CreateRow;
@@ -808,6 +818,13 @@ function Database(props: Database2Props) {
     const sharedRoot = doc.getMap(YjsEditorKey.data_section);
     const database = sharedRoot?.get(YjsEditorKey.database) as YDatabase | undefined;
     const view = database?.get(YjsDatabaseKey.views)?.get(activeViewId);
+
+    if (isAnchoredView(view) || showsDefaultOrder(database, view)) {
+      // The first rows of an anchored view follow its placements, not an array of its own, and
+      // a view without rows of its own shows the storage view's.
+      return (viewRowOrderEntries(database, view) ?? []).slice(0, PRIORITY_ROW_SEED_LIMIT).map((row) => row.id);
+    }
+
     const rowOrders = view?.get(YjsDatabaseKey.row_orders);
 
     if (!rowOrders || rowOrders.length === 0) return [];
@@ -831,7 +848,7 @@ function Database(props: Database2Props) {
     const sharedRoot = doc.getMap(YjsEditorKey.data_section);
     const database = sharedRoot?.get(YjsEditorKey.database) as YDatabase | undefined;
 
-    return database?.get(YjsDatabaseKey.views)?.get(activeViewId)?.get(YjsDatabaseKey.row_orders)?.length;
+    return viewMembershipRowOrders(database, database?.get(YjsDatabaseKey.views)?.get(activeViewId))?.length;
   }, [doc, activeViewId]);
 
   /**
@@ -1929,22 +1946,21 @@ function Database(props: Database2Props) {
     const sharedRoot = doc.getMap(YjsEditorKey.data_section);
     const database = sharedRoot.get(YjsEditorKey.database) as YDatabase | undefined;
     const view = database?.get(YjsDatabaseKey.views)?.get(activeViewId);
-    const rowOrders = view?.get(YjsDatabaseKey.row_orders);
 
-    if (!rowOrders) return;
+    if (!view) return;
 
-    let knownOrderedRowIds = new Set(
-      (rowOrders.toJSON() as { id: string; is_deleted?: boolean }[])
-        .filter((row) => !row.is_deleted)
-        .map((row) => row.id)
-    );
-
-    const handleRowOrdersChange: Parameters<typeof rowOrders.observeDeep>[0] = (_events, transaction) => {
-      const nextOrderedRowIds = new Set(
-        (rowOrders.toJSON() as { id: string; is_deleted?: boolean }[])
+    // An anchored view, and a view without rows of its own, holds the rows of the Database,
+    // which the storage view lists. An empty Database can have no list yet.
+    const readOrderedRowIds = () =>
+      new Set(
+        ((viewMembershipRowOrders(database, view)?.toJSON() ?? []) as { id: string; is_deleted?: boolean }[])
           .filter((row) => !row.is_deleted)
           .map((row) => row.id)
       );
+    let knownOrderedRowIds = readOrderedRowIds();
+
+    const handleRowOrdersChange = (transaction: { local: boolean }) => {
+      const nextOrderedRowIds = readOrderedRowIds();
       const lifecycleReconciliationRows = remoteRowsNeedingReconciliationRef.current;
 
       if (!transaction.local) {
@@ -1963,10 +1979,7 @@ function Database(props: Database2Props) {
       knownOrderedRowIds = nextOrderedRowIds;
     };
 
-    rowOrders.observeDeep(handleRowOrdersChange);
-    return () => {
-      rowOrders.unobserveDeep(handleRowOrdersChange);
-    };
+    return observeViewRowOrders(database, view, handleRowOrdersChange);
   }, [activeViewId, createRow, doc, readOnly]);
 
   useLayoutEffect(() => {
@@ -2301,6 +2314,8 @@ function Database(props: Database2Props) {
     onCloseRowPeek?.();
   }, [onCloseRowPeek]);
 
+  useHoldWidgetView(modalState.rowId !== null);
+
   // Desktop #1531: switching tabs closes the peek opened from the previous
   // tab, once its pending edits pass the save barrier the close button uses.
   // A failed save keeps it open, and a row opened from another view (a
@@ -2479,11 +2494,13 @@ function Database(props: Database2Props) {
       databasePageId,
       activeViewId,
       tabStructureReadOnly: props.tabStructureReadOnly,
+      canEditMobileCalendar: props.canEditMobileCalendar && !rowId && !localPreview && props.variant !== UIVariant.Publish,
       rowMap,
       ensureRow: rowId ? ensurePageRow : ensureRow,
       isDatabaseRowPage: !!rowId,
     };
-  }, [sharedContextProps, doc, databasePageId, activeViewId, props.tabStructureReadOnly, rowMap, rowId, ensurePageRow, ensureRow]);
+  }, [sharedContextProps, doc, databasePageId, activeViewId, props.tabStructureReadOnly,
+    props.canEditMobileCalendar, localPreview, props.variant, rowMap, rowId, ensurePageRow, ensureRow]);
 
   usePublishMountedDatabase(mainContextValue, databaseName, props.shareResources);
 

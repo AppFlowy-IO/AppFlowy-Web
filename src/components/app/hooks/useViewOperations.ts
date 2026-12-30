@@ -4,6 +4,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 
 import { APP_EVENTS } from '@/application/constants';
+import { loadStoredRowView } from '@/application/row-document/stored-view';
 import { CollabService, ViewService, WorkspaceService } from '@/application/services/domains';
 import {
   AccessLevel,
@@ -19,6 +20,7 @@ import { openView } from '@/application/view-loader';
 import {
   getDatabaseIdFromExtra,
   getFirstChildView,
+  isDashboardOwnedView,
   isDatabaseContainer,
   isDatabaseLayout,
 } from '@/application/view-utils';
@@ -49,11 +51,12 @@ export function getViewReadOnlyStatus(
   viewId: string,
   outline?: View[],
   fallbackView?: View | null,
-  permission?: ViewObjectCapabilities
+  permission?: ViewObjectCapabilities,
+  surface: 'editor' | 'calendar' = 'editor'
 ) {
-  const isMobile = getPlatform().isMobile;
-
-  if (isMobile) return true; // Mobile has highest priority - always readonly
+  // Only the touch calendar has mobile write controls. Require an explicit
+  // permission and keep both the direct-URL and outline lock checks below.
+  if (getPlatform().isMobile && (surface !== 'calendar' || !permission?.can_write)) return true;
 
   // Lock check uses the resolved view first, falling back to the outline so
   // direct-URL loads (before outline arrives) still honor the lock.
@@ -199,14 +202,6 @@ export function useViewOperations({
     loadDatabaseRelations,
   });
 
-  // Check if view should be readonly based on access permissions
-  const getViewReadOnlyStatusFromOutline = useCallback(
-    (viewId: string, outline?: View[], fallbackView?: View | null, permission?: ViewObjectCapabilities) => {
-      return getViewReadOnlyStatus(viewId, outline, fallbackView, permission);
-    },
-    []
-  );
-
   /**
    * Load view document WITHOUT binding sync.
    *
@@ -252,6 +247,10 @@ export function useViewOperations({
         if (loadAwareness) {
           // The mention picker's local candidates count this open at once.
           recordMentionViewOpened(currentWorkspaceId, viewId);
+        }
+
+        // The view of a dashboard widget goes away with its widget, so it is no recent page.
+        if (loadAwareness && !isDashboardOwnedView(view)) {
           // Add recent pages when view is loaded (fire and forget)
           void (async () => {
             try {
@@ -438,8 +437,13 @@ export function useViewOperations({
       // If meta is unavailable (e.g. outline not loaded yet), fall back to a direct server fetch so we can
       // still resolve database containers and block routing.
       if (!view && currentWorkspaceId) {
+        const loadFromServer = (id: string) => ViewService.get(currentWorkspaceId, id);
+
         try {
-          view = await ViewService.get(currentWorkspaceId, viewId);
+          // `blockId` is a row if the view shows a database, and the row can outlive that view.
+          view = blockId
+            ? await loadStoredRowView({ viewId, rowId: blockId }, { loadView: loadFromServer, getViewIdFromDatabaseId })
+            : await loadFromServer(viewId);
         } catch (e) {
           Log.warn('[toView] Failed to fetch view from server', {
             viewId,
@@ -457,7 +461,7 @@ export function useViewOperations({
 
       // If this is a database container, navigate to the first child view instead
       // This matches Desktop/Flutter behavior where clicking a container opens its first child
-      let targetViewId = viewId;
+      let targetViewId = view?.view_id ?? viewId;
       let targetView = view;
 
       if (isDatabaseContainer(view)) {
@@ -466,7 +470,7 @@ export function useViewOperations({
         // Fallback: fetch the container subtree from server to resolve first child.
         if (!firstChild) {
           try {
-            const remote = await ViewService.get(resolvedWorkspaceId, viewId);
+            const remote = await ViewService.get(resolvedWorkspaceId, targetViewId);
 
             // Update local variable so blockId routing below uses the correct layout.
             view = remote;
@@ -532,7 +536,7 @@ export function useViewOperations({
 
       navigate(url);
     },
-    [currentWorkspaceId, navigate]
+    [currentWorkspaceId, getViewIdFromDatabaseId, navigate]
   );
 
   const getCollabHistory = useCallback(
@@ -595,7 +599,7 @@ export function useViewOperations({
     awarenessMap,
     getDatabaseIdForViewId,
     getViewIdFromDatabaseId,
-    getViewReadOnlyStatus: getViewReadOnlyStatusFromOutline,
+    getViewReadOnlyStatus,
     getCollabHistory,
     previewCollabVersion,
   };

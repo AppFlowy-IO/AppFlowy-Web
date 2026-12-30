@@ -17,10 +17,11 @@ import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
 import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
-import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
+import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { isUngroupedColumnHidden, resolveBoardColumnVisibility } from '@/application/database-yjs/board-visibility';
 import { createCalendarLayoutStore } from '@/application/database-yjs/calendar-layout';
+import { getStoredCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DateTimeCell, FormulaCell, RollupCell } from '@/application/database-yjs/cell.type';
 import { hasRowConditionData, invalidateRowConditionCache } from '@/application/database-yjs/condition-value-cache';
@@ -46,6 +47,7 @@ import { DASHBOARD_LOADING } from '@/application/database-yjs/dashboard-loading'
 import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { getSearchableFields, normalizeSearchQuery, searchRows, type SearchTextOptions } from '@/application/database-yjs/database-search';
 import { decodeCellToText } from '@/application/database-yjs/decode';
+import { readExternalFieldValue } from '@/application/database-yjs/external-fields';
 import {
   collectFormulaExternalReferences,
   compileFormula,
@@ -66,14 +68,18 @@ import {
   parseRollupTypeOption,
   parseRollupVisualizationOption,
   parseSelectOptionTypeOptions,
+  RollupTypeOption,
   SelectOption,
 } from '@/application/database-yjs/fields';
+import { calendarDateFromText } from '@/application/database-yjs/fields/date/desktop-parse';
+import { multiSelectChanged, observeMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import {
   combineFilters,
   filterBy,
   type FilterList,
   flattenFilterTree,
   getEffectiveFiltersSnapshot,
+  getFilterChildren,
   hasEffectiveFilters,
   normalizeFilterNode,
   parseFilter,
@@ -86,6 +92,7 @@ import {
   memberNames,
   useFormulaReadContext,
 } from '@/application/database-yjs/formula/read-context';
+import { useFormulaPages } from '@/application/database-yjs/formula/useFormulaPages';
 import { FormulaRowSources, useFormulaRelationTitles } from '@/application/database-yjs/formula/useFormulaRelationTitles';
 import { DEFAULT_GALLERY_LAYOUT_SETTINGS } from '@/application/database-yjs/gallery-layout';
 import {
@@ -109,9 +116,11 @@ import {
   useRollupFieldObservers,
 } from '@/application/database-yjs/hooks';
 import { useTimelineRowSource } from '@/application/database-yjs/hooks/TimelineRowValuesProvider';
+import { useMissingDatabases } from '@/application/database-yjs/hooks/useMissingDatabases';
 import { useTimelineRowValuesSnapshot } from '@/application/database-yjs/hooks/useTimelineRowValues';
 import { createLocalFirstObserver } from '@/application/database-yjs/local-first-observer';
 import { createNumberGroupingPolicy, NumberGroupingPolicy } from '@/application/database-yjs/number-grouping';
+import { observedSources } from '@/application/database-yjs/related-databases';
 import {
   ensureRelationGroupLabel,
   getRelationGroupLabelRevision,
@@ -127,6 +136,7 @@ import { readHistoricalRelationText } from '@/application/database-yjs/relation/
 import { useDatabaseDependencyRestoreRevision } from '@/application/database-yjs/restore-dependencies';
 import {
   invalidateRollupCell,
+  isRollupValueReady,
   readRollupCell,
   readRollupCellSync,
   RollupCellValue,
@@ -136,12 +146,14 @@ import {
 import { observeRollupCell } from '@/application/database-yjs/rollup/observe';
 import { retainRollupSource } from '@/application/database-yjs/rollup/source-sync';
 import { captureRowDocRevision, hasRowDocRevision, RowDocRevision } from '@/application/database-yjs/row-doc-revision';
-import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { getInlineViewRowOrders, readVisibleRowOrders as readViewRows } from '@/application/database-yjs/row-order-visibility';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import { getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
 import { sortBy } from '@/application/database-yjs/sort';
 import { createTimelineLayoutStore } from '@/application/database-yjs/timeline-layout';
+import { useDatabaseVerification } from '@/application/page-verification/database';
+import { useVerificationGrouping, verificationGroupOrder } from '@/application/page-verification/grouping';
 import {
   DatabaseViewLayout,
   FieldId,
@@ -152,6 +164,7 @@ import {
   RowId,
   SortId,
   TimeFormat,
+  UIVariant,
   YDatabase,
   YDatabaseField,
   YDatabaseFields,
@@ -275,11 +288,24 @@ function getComputedConditionFieldIds(sorts?: YDatabaseSorts, filters?: FilterLi
   };
 }
 
+/**
+ * Whether the conditions read Verification, whose values come from the Cloud
+ * server and need no row doc: `all` of them, `some`, or none (undefined).
+ */
+function getCloudConditions(sorts?: YDatabaseSorts, filters?: FilterList, fields?: YDatabaseFields) {
+  const types = [...getConditionFieldIds(sorts, filters, fields)]
+    .map((fieldId) => fields?.get(fieldId))
+    .filter((field): field is YDatabaseField => Boolean(field))
+    .map((field) => Number(field.get(YjsDatabaseKey.type)));
+
+  if (!types.includes(FieldType.Verification)) return undefined;
+  return types.every((type) => type === FieldType.Verification) ? 'all' : 'some';
+}
+
 const CONDITION_ROW_LOAD_BATCH_SIZE = 24;
 
 /** Remote changes (sync, other tabs) arrive in bursts: the conditions recompute once they pause. */
 export const CONDITION_REMOTE_CHANGE_DEBOUNCE_MS = 200;
-const ROLLUP_CELL_OBSERVER_POOL_SIZE = 4;
 
 /** What ran a scheduled recompute: the next frame after the user's own write, or the trailing debounce. */
 type ConditionChangeTrigger = 'frame' | 'debounce';
@@ -849,9 +875,6 @@ export function useFieldsSelector(visibilitys: FieldVisibility[] = defaultVisibl
             wrap: setting?.get(YjsDatabaseKey.wrap) ?? DEFAULT_FIELD_WRAP,
             fieldType: Number(field?.get(YjsDatabaseKey.type)) as FieldType,
           };
-        })
-        .filter((column) => {
-          return visibilitys.includes(column.visibility);
         });
     };
 
@@ -887,9 +910,12 @@ export function useFieldsSelector(visibilitys: FieldVisibility[] = defaultVisibl
       fieldSettings?.unobserveDeep(observerEvent);
       fields?.unobserveDeep(observerEvent);
     };
-  }, [database, view, visibilitys, projection]);
+  }, [database, view, projection]);
 
-  return projection?.columns ?? columns;
+  return useMemo(
+    () => projection?.columns ?? columns.filter((column) => visibilitys.includes(column.visibility)),
+    [columns, projection, visibilitys]
+  );
 }
 
 /**
@@ -1133,7 +1159,9 @@ export function useFilterSelector(filterId: string) {
       const next = parseFilter(fieldType, filter, fields);
 
       // Edits to other filters leave this one's value, and its chip, alone.
-      setFilterValue((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      setFilterValue((prev) =>
+        prev && stringifyConditionSignature(prev) === stringifyConditionSignature(next) ? prev : next
+      );
     };
 
     observerEvent();
@@ -1498,12 +1526,15 @@ function readGroupIds(database: YDatabase | undefined, viewId: string) {
 }
 
 export function useGroupsSelector() {
+  const verification = useDatabaseVerification();
   const database = useDatabase();
   const viewId = useDatabaseViewId();
   // useDatabase re-renders on every database change, so read the grouping while
   // rendering. A copy kept in state trails Yjs by one render and briefly reported
   // a Board whose grouping had just been written as ungrouped.
-  const groupsKey = JSON.stringify(readGroupIds(database, viewId));
+  const groupsKey = JSON.stringify(
+    verification.fieldId && verification.settings.grouping ? [verification.fieldId] : readGroupIds(database, viewId)
+  );
 
   return useMemo(() => JSON.parse(groupsKey) as string[], [groupsKey]);
 }
@@ -1521,6 +1552,8 @@ function getFallbackGroupColumns(field?: YDatabaseField, content?: string): Grou
 }
 
 export function useGroup(groupId: string) {
+  const { fieldId: verificationFieldId, settings: verificationSettings } = useDatabaseVerification();
+  const verificationGrouping = verificationSettings.grouping;
   const database = useDatabase();
   const viewId = useDatabaseViewId();
   const view = database?.get(YjsDatabaseKey.views)?.get(viewId);
@@ -1562,6 +1595,21 @@ export function useGroup(groupId: string) {
     };
   }, [view, groupId, fields]);
 
+  const verificationGroup = useMemo(() => {
+    if (!verificationFieldId || !verificationGrouping || groupId !== verificationFieldId) return undefined;
+
+    return {
+      fieldId: verificationFieldId,
+      columns: verificationGroupOrder(verificationGrouping).map((id) => ({
+        id,
+        visible: !verificationGrouping.hidden?.includes(id),
+        visibleExplicit: true,
+      })),
+    };
+  }, [groupId, verificationFieldId, verificationGrouping]);
+
+  if (verificationGroup) return verificationGroup;
+
   return {
     columns,
     fieldId,
@@ -1582,6 +1630,7 @@ function layoutValueKey(value: unknown) {
 }
 
 export function useBoardLayoutSettings() {
+  const verification = useDatabaseVerification();
   const view = useDatabaseView();
   const fields = useDatabaseFields();
   const [isCollapsed, setIsCollapsed] = useState(true);
@@ -1691,7 +1740,7 @@ export function useBoardLayoutSettings() {
     hideUngroupedColumn: hideUnGroup,
   });
   // A field that is deleted or changes type turns the calculation back into the card count.
-  const fieldsVersion = useDatabaseFieldsVersion(rawGroupCalculation.value !== undefined);
+  const fieldsVersion = useDatabaseFieldsVersion(rawGroupCalculation.value !== undefined, { external: false });
   const groupCalculation = useMemo(() => {
     void fieldsVersion;
     if (rawGroupCalculation.value === undefined) return undefined;
@@ -1701,6 +1750,19 @@ export function useBoardLayoutSettings() {
       return field ? (Number(field.get(YjsDatabaseKey.type)) as FieldType) : undefined;
     });
   }, [fields, fieldsVersion, rawGroupCalculation]);
+
+  if (verification.fieldId && verification.settings.grouping) {
+    return {
+      isCollapsed,
+      hideUnGroup: false,
+      hideEmptyGroups: Boolean(verification.settings.grouping.hide_empty),
+      shownEmptyGroupIds,
+      fieldId: verification.fieldId,
+      ungroupedColumnHidden: false,
+      showColorColumns,
+      groupCalculation,
+    };
+  }
 
   return {
     isCollapsed,
@@ -1776,6 +1838,7 @@ export function useRowsByGroup(groupId: string) {
   const { columns, fieldId } = useGroup(groupId);
   const rows = useRowMap();
   const rowOrders = useRowOrdersSelector();
+  const verificationGrouping = useVerificationGrouping(rowOrders);
   const viewId = useDatabaseViewId();
   const { databaseDoc, dataSource, peekRowDocFromSeed } = useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
@@ -1950,6 +2013,25 @@ export function useRowsByGroup(groupId: string) {
     [columns, fieldId, groupResult, groupVisibilityReady, hideEmptyGroups, hideUnGroup, shownEmptyGroupIds]
   );
 
+  const verificationResult = useMemo(
+    () =>
+      verificationGrouping && {
+        fieldId: verificationGrouping.fieldId!,
+        groupResult: new Map(verificationGrouping.groups.map((group) => [group.id, group.rows])),
+        columns: verificationGrouping.visibleGroups.map((group) => ({
+          id: group.id,
+          visible: true,
+          visibleExplicit: true,
+        })),
+        groupRowsReady: verificationGrouping.ready,
+        hideEmptyGroups: verificationGrouping.hideEmptyGroups,
+        notFound: false,
+      },
+    [verificationGrouping]
+  );
+
+  if (verificationResult) return { ...verificationResult, allColumns: columns, groupingRows };
+
   return {
     fieldId,
     groupResult,
@@ -2040,11 +2122,7 @@ function yjsEventChangesKey(event: unknown, key: string) {
   return keysChanged?.has(key) ?? false;
 }
 
-function yjsEventTouchesGroupingCell(
-  event: { path: Array<string | number> },
-  fieldId: string,
-  fieldType?: FieldType
-) {
+function yjsEventTouchesGroupingCell(event: YEvent, fieldId: string, fieldType?: FieldType) {
   const { path } = event;
 
   if (path.length === 0) return yjsEventChangesKey(event, YjsEditorKey.database_row);
@@ -2053,7 +2131,8 @@ function yjsEventTouchesGroupingCell(
     return path.length === 1 && yjsEventChangesKey(event, YjsDatabaseKey.created_at);
   }
 
-  if (path.length === 1) return yjsEventChangesKey(event, YjsDatabaseKey.cells);
+  // A concurrent option change can survive even when its scalar cell write loses.
+  if (path.length === 1) return yjsEventChangesKey(event, YjsDatabaseKey.cells) || multiSelectChanged(event, fieldId);
   if (path[1] !== YjsDatabaseKey.cells) return false;
   if (path.length === 2) return yjsEventChangesKey(event, fieldId);
 
@@ -2064,6 +2143,7 @@ const DATABASE_GROUPING_VIEW_KEYS = new Set<string>([
   YjsDatabaseKey.groups,
   YjsDatabaseKey.layout_settings,
   YjsDatabaseKey.row_orders,
+  YjsDatabaseKey.row_placements,
   YjsDatabaseKey.sorts,
 ]);
 
@@ -2325,6 +2405,8 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   const viewId = useDatabaseViewId();
   const database = useDatabase();
   const fields = useDatabaseFields();
+  const { fieldId: verificationFieldId, settings: verificationSettings } = useDatabaseVerification();
+  const groupsByVerification = Boolean(verificationFieldId && verificationSettings.grouping);
   const persistedGroups = view?.get(YjsDatabaseKey.groups);
   const persistedGroup = persistedGroups?.toArray()?.[0];
   const fieldId = persistedGroup?.get(YjsDatabaseKey.field_id);
@@ -2334,6 +2416,7 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   // a list, a timeline and a grouped grid wait for the complete result.
   const showsPartialRows =
     layout === DatabaseViewLayout.Grid &&
+    !groupsByVerification &&
     !(persistedGroup && persistedGroupingField && isDatabaseGroupableFieldType(persistedGroupingFieldType));
   const { rows: progressiveRowOrders, hydrating } = useProgressiveRowOrdersSelector(
     layout === DatabaseViewLayout.Gallery
@@ -2342,6 +2425,7 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   );
   // Groups, their counts and their metadata need every row.
   const rowOrders = hydrating ? undefined : progressiveRowOrders;
+  const verificationGrouping = useVerificationGrouping(rowOrders);
   const rows = useRowMap();
   const isPersonGroupingField = [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(
     persistedGroupingFieldType
@@ -2440,10 +2524,8 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   const allRowOrders = useMemo(() => {
     void groupingViewRevision;
 
-    const sourceRowOrders = (rawRowOrders?.toJSON() as Row[] | undefined) ?? rowOrders;
-
-    return materializeVisibleRowOrders(sourceRowOrders, inlineRowOrders?.toJSON() as Row[] | undefined);
-  }, [groupingViewRevision, inlineRowOrders, rawRowOrders, rowOrders]);
+    return readViewRows(database, view, rowOrders);
+  }, [database, groupingViewRevision, rowOrders, view]);
   const groupingRowsSnapshot = useSyncExternalStore(
     groupingRowsStore.subscribe,
     groupingRowsStore.getSnapshot,
@@ -2735,9 +2817,18 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
     if (isHistory || !groupingField || !relationDatabaseId || !relationGroupLabelIds) return;
 
     return retainRelationGroupLabels(
-      relationGroupLabelIds.map((relatedRowId) => ({ relationField: groupingField, relatedRowId }))
+      relationGroupLabelIds.map((relatedRowId) => ({ relationField: groupingField, relatedRowId })),
+      { loadView, createRow, getViewIdFromDatabaseId }
     );
-  }, [groupingField, relationDatabaseId, relationGroupLabelIds, isHistory]);
+  }, [
+    groupingField,
+    relationDatabaseId,
+    relationGroupLabelIds,
+    isHistory,
+    loadView,
+    createRow,
+    getViewIdFromDatabaseId,
+  ]);
 
   useEffect(() => {
     // Resolving a title loads a related document, so it belongs after commit
@@ -2767,13 +2858,15 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   ]);
 
   // An ungrouped grid shows the rows read so far, followed by a loading row.
-  return useMemo(
+  const nativeGrouping = useMemo(
     () =>
       showsPartialRows && hydrating && !grouping.isGrouped
         ? { ...grouping, rowOrders: progressiveRowOrders, hydrating }
         : grouping,
     [grouping, hydrating, progressiveRowOrders, showsPartialRows]
   );
+
+  return verificationGrouping ?? nativeGrouping;
 }
 
 export function useGridGroupingSelector(): GridGrouping {
@@ -2795,7 +2888,30 @@ function conditionFormulaFields(
   filters: FilterList | undefined
 ): YDatabaseField[] {
   if (!fields || !(sorts?.length || filters?.length)) return [];
-  return Array.from(getConditionFieldIds(sorts, filters, fields))
+  const ids = getConditionFieldIds(sorts, filters, fields);
+  // A saved numeric predicate can be paused while first().prop("Hours")
+  // still has an unknown type. Resolve its schema even with no visible cells.
+  const visit = (candidate: unknown) => {
+    const node = normalizeFilterNode(candidate);
+
+    if (!node) return;
+    const id = node.get(YjsDatabaseKey.field_id);
+    const field = id ? fields.get(id) : undefined;
+
+    if (
+      field &&
+      !ids.has(id) &&
+      Number(field.get(YjsDatabaseKey.type)) === FieldType.Formula &&
+      collectFormulaExternalReferences(field, readFormulaSchema(fields)).pages?.length
+    ) {
+      ids.add(id);
+    }
+
+    getFilterChildren(node).forEach(visit);
+  };
+
+  filters?.forEach(visit);
+  return Array.from(ids)
     .map((fieldId) => fields.get(fieldId))
     .filter((field): field is YDatabaseField => Number(field?.get(YjsDatabaseKey.type)) === FieldType.Formula);
 }
@@ -2810,7 +2926,9 @@ function formulaConditionExternalReferences(
 
   return {
     clock: references.some((entry) => entry.clock),
+    external: references.some((entry) => entry.external),
     people: references.some((entry) => entry.people),
+    pages: references.flatMap((entry) => entry.pages ?? []),
     relations: references.flatMap((entry) => entry.relations),
     rollups: references.flatMap((entry) => entry.rollups),
   };
@@ -2950,6 +3068,12 @@ export interface ComputeRowOrdersInput {
   filter?: (rows: Row[]) => Row[];
   /** The partial result so far, for a caller that shows one while rows load. Advanced in place. */
   partial?: PartialFilterState;
+  /**
+   * Set when `some` or `all` conditions read Cloud values. They also decide on
+   * rows without data, for which the other conditions are false. Nothing waits
+   * for row data when they are the only conditions.
+   */
+  cloudConditions?: 'all' | 'some';
 }
 
 export interface ComputeRowOrdersResult {
@@ -2976,16 +3100,16 @@ export function computeRowOrders({
   sort,
   filter,
   partial,
+  cloudConditions,
 }: ComputeRowOrdersInput): ComputeRowOrdersResult {
   const readable: Row[] = [];
   const unresolved: Row[] = [];
 
   for (const row of rowOrders) {
-    if (hasRowConditionData(docs[row.id])) {
-      readable.push(row);
-    } else if (!unavailable.has(row.id)) {
-      unresolved.push(row);
-    }
+    const hasData = hasRowConditionData(docs[row.id]);
+
+    if (hasData || cloudConditions) readable.push(row);
+    if (!hasData && cloudConditions !== 'all' && !unavailable.has(row.id)) unresolved.push(row);
   }
 
   if (unresolved.length > 0) {
@@ -3068,6 +3192,9 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const rows = useRowMap();
   const view = useDatabaseView();
   const rowOrders = view?.get(YjsDatabaseKey.row_orders);
+  // An anchored view lists no rows of its own: its rows are the storage view's, ordered by the
+  // placements stored here (`row-placements.ts`).
+  const rowPlacements = view?.get(YjsDatabaseKey.row_placements);
   const viewId = useDatabaseViewId();
   const sorts = view?.get(YjsDatabaseKey.sorts);
   const fields = useDatabaseFields();
@@ -3085,6 +3212,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     ensureRow,
     loadRowFromSeed,
     peekRowDocFromSeed,
+    variant,
   } = databaseContext;
   const { blobPrefetchComplete, seedsReady } = useRowPassState(databaseContext);
   const extraFilters = useDatabaseExtraFilters();
@@ -3123,7 +3251,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const conditionFormulas = conditionFormulaFields(fields, sorts, filters);
   const conditionFormulaKey = conditionFormulas.map((field) => String(field.get(YjsDatabaseKey.id))).join(',');
   // Their references change with the formulas' expressions (and the fields they reach).
-  const conditionFieldsVersion = useDatabaseFieldsVersion(conditionFormulaKey !== '');
+  const conditionFieldsVersion = useDatabaseFieldsVersion(conditionFormulaKey !== '', { external: false });
   const formulaConditionReferences = useMemo(
     () => {
       void conditionFieldsVersion;
@@ -3136,51 +3264,22 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     },
     [fields, conditionFormulaKey, conditionFieldsVersion]
   );
-  const { users: conditionMentionableUsers } = useMentionableUsersWithAutoFetch(
-    !isHistory && (hasAttributionSort || formulaConditionReferences.people || searchReadsPeople)
+  // Verification changes and expires on the Cloud server, without an edit of a row or a field.
+  const cloudValuesVersion = useDatabaseFieldsVersion(
+    getCloudConditions(sorts, filters, fields) !== undefined || Boolean(formulaConditionReferences.external)
   );
-  const attributionNameByUid = useMemo(() => {
-    const names = new Map<string, string>();
-
-    if (isHistory) return names;
-    conditionMentionableUsers.forEach((person) => {
-      const name = person.name?.trim() || person.email?.trim();
-      const uid = canonicalizeUserUid(person.uid);
-
-      if (name && uid) names.set(uid, name);
-    });
-
-    return names;
-  }, [conditionMentionableUsers, isHistory]);
-  const attributionNameGetter = useCallback((uid: string) => attributionNameByUid.get(uid), [attributionNameByUid]);
-  const searchNameById = useMemo(() => {
-    // Person cells store workspace person ids; attribution fields store user uids.
-    const names = new Map(attributionNameByUid);
-
-    if (isHistory) return names;
-    conditionMentionableUsers.forEach((person) => {
-      const name = person.name?.trim() || person.email?.trim();
-
-      if (name && person.person_id) names.set(person.person_id, name);
-    });
-    return names;
-  }, [attributionNameByUid, conditionMentionableUsers, isHistory]);
-  const searchNameGetter = useCallback((id: string) => searchNameById.get(id), [searchNameById]);
-  const conditionMembers = useMemo(() => memberNames(isHistory ? [] : conditionMentionableUsers), [conditionMentionableUsers, isHistory]);
-  const conditionReadsRelatedTitles = formulaConditionReferences.relations.length > 0;
-  const formulaClock = useFormulaClock(!isHistory && formulaConditionReferences.clock);
 
   // A complete result is kept per database, view and conditions for the
   // source's residency window (`derivedRowOrders`) when the conditions
   // read only the rows' own cells: a remount (a return to the dashboard) or a
   // second consumer of the same view and conditions shows it without
-  // computing it again. A search, a formula, a relation, a rollup or a
-  // person's name reads more than the row, so those results are not kept.
+  // computing it again. A search, a formula, a relation, a rollup, a person's
+  // name or a verification reads more than the row, so those results are not kept.
   const derivedRowOrdersCacheable =
     !isHistory && !searchQuery && Boolean(peekRowDocFromSeed) && conditionFormulas.length === 0 && !hasAttributionSort;
   const derivedRowOrdersOf = useCallback(
     (visibleRowOrders: Row[], conditionStateKey: string, docs: Record<RowId, YDoc>) => {
-      if (!derivedRowOrdersCacheable) return null;
+      if (!derivedRowOrdersCacheable || getCloudConditions(sorts, filters, fields)) return null;
       const computed = getComputedConditionFieldIds(sorts, filters, fields);
 
       if (computed.relationFieldIds.length > 0 || computed.rollupFieldIds.length > 0) return null;
@@ -3233,10 +3332,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     // result in its first render, before any row doc of its own has loaded.
     const conditionSignature = getConditionSignature(sorts, filters, fields);
     const visibleRowOrders = conditionSignature
-      ? materializeVisibleRowOrders(
-          rowOrders?.toJSON() as Row[] | undefined,
-          inlineRowOrders?.toJSON() as Row[] | undefined
-        )
+      ? readViewRows(database, view)
       : undefined;
     const conditionStateKey = `${viewId ?? ''}:${conditionSignature}${searchKey}`;
     const derived = visibleRowOrders ? derivedRowOrdersOf(visibleRowOrders, conditionStateKey, rows ?? {}) : null;
@@ -3476,7 +3572,52 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       : rowDocsForConditionsRaw;
   const rowDocsForConditionsRef = useRef(rowDocsForConditions);
 
-  useFormulaRelationTitles(formulaConditionReferences.relations, { rows: rowDocsForConditions });
+  const conditionPages = useFormulaPages(formulaConditionReferences, { rows: rowDocsForConditions });
+  const formulaClock = useFormulaClock(!isHistory && (formulaConditionReferences.clock || conditionPages.clock));
+
+  const { users: conditionMentionableUsers } = useMentionableUsersWithAutoFetch(
+    !isHistory && (hasAttributionSort || formulaConditionReferences.people || conditionPages.people || searchReadsPeople)
+  );
+  const attributionNameByUid = useMemo(() => {
+    const names = new Map<string, string>();
+
+    if (isHistory) return names;
+    conditionMentionableUsers.forEach((person) => {
+      const name = person.name?.trim() || person.email?.trim();
+      const uid = canonicalizeUserUid(person.uid);
+
+      if (name && uid) names.set(uid, name);
+    });
+
+    return names;
+  }, [conditionMentionableUsers, isHistory]);
+  const searchNameById = useMemo(() => {
+    // Person cells store workspace person ids; attribution fields store user uids.
+    const names = new Map(attributionNameByUid);
+
+    if (isHistory) return names;
+    conditionMentionableUsers.forEach((person) => {
+      const name = person.name?.trim() || person.email?.trim();
+
+      if (name && person.person_id) names.set(person.person_id, name);
+    });
+    return names;
+  }, [attributionNameByUid, conditionMentionableUsers, isHistory]);
+  const searchNameGetter = useCallback(
+    (id: string) => searchNameById.get(id) ?? (variant === UIVariant.Publish ? null : undefined),
+    [searchNameById, variant]
+  );
+  const conditionMembers = useMemo(
+    () => memberNames(isHistory ? [] : conditionMentionableUsers, variant),
+    [conditionMentionableUsers, isHistory, variant]
+  );
+  const conditionReadsRelatedTitles =
+    !formulaConditionReferences.pages?.length && formulaConditionReferences.relations.length > 0;
+
+  useFormulaRelationTitles(
+    conditionReadsRelatedTitles ? formulaConditionReferences.relations : NO_EXTERNAL_REFERENCES.relations,
+    { rows: rowDocsForConditions }
+  );
 
   useEffect(() => {
     rowDocsForConditionsRef.current = rowDocsForConditions;
@@ -3498,11 +3639,13 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   );
 
   const readVisibleRowOrders = useCallback(() => {
-    const rawRowOrders = rowOrders?.toJSON() as Row[] | undefined;
-    const canonicalRowOrders = inlineRowOrders?.toJSON() as Row[] | undefined;
+    // Read again when the view changes mode or one of the lists is replaced.
+    void rowOrders;
+    void rowPlacements;
+    void inlineRowOrders;
 
-    return materializeVisibleRowOrders(rawRowOrders, canonicalRowOrders);
-  }, [inlineRowOrders, rowOrders]);
+    return readViewRows(database, view);
+  }, [database, inlineRowOrders, rowOrders, rowPlacements, view]);
 
   const syncUnconditionedRowOrders = useCallback(() => {
     const originalRowOrders = readVisibleRowOrders();
@@ -3524,7 +3667,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
 
   // Getter for relation cell text (used in sorting/filtering)
   const relationTextGetter = useCallback(
-    (rowId: string, fieldId: string) => {
+    (rowId: string, fieldId: string, onMissing?: (databaseId: string) => void) => {
       if (!fields || !database) return '';
       const field = fields.get(fieldId);
 
@@ -3539,24 +3682,27 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
           getRelationRowIdsFromCell(row.get(YjsDatabaseKey.cells)?.get(fieldId)), rowDocsForConditions);
       }
 
-      return readRelationCellText({
-        baseDoc: databaseDoc,
-        database,
-        relationField: field,
-        row,
-        rowId,
-        fieldId,
-        loadView,
-        createRow,
-        getViewIdFromDatabaseId,
-      });
+      return readRelationCellText(
+        {
+          baseDoc: databaseDoc,
+          database,
+          relationField: field,
+          row,
+          rowId,
+          fieldId,
+          loadView,
+          createRow,
+          getViewIdFromDatabaseId,
+        },
+        onMissing
+      );
     },
     [rowDocsForConditions, fields, database, databaseDoc, loadView, createRow, getViewIdFromDatabaseId, isHistory]
   );
 
   // Getter for rollup cell value (used in sorting/filtering)
   const rollupValueGetter = useCallback(
-    (rowId: string, fieldId: string) => {
+    (rowId: string, fieldId: string, onMissing?: (databaseId: string) => void) => {
       if (!fields || !database) return { value: '' };
       const field = fields.get(fieldId);
 
@@ -3566,18 +3712,21 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       const row = rowSharedRoot?.get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 
       if (!row) return { value: '' };
-      return readRollupCellSync({
-        baseDoc: databaseDoc,
-        workspaceId,
-        database,
-        rollupField: field,
-        row,
-        rowId,
-        fieldId,
-        loadView,
-        createRow,
-        getViewIdFromDatabaseId,
-      });
+      return readRollupCellSync(
+        {
+          baseDoc: databaseDoc,
+          workspaceId,
+          database,
+          rollupField: field,
+          row,
+          rowId,
+          fieldId,
+          loadView,
+          createRow,
+          getViewIdFromDatabaseId,
+        },
+        onMissing
+      );
     },
     [rowDocsForConditions, fields, database, databaseDoc, loadView, createRow, getViewIdFromDatabaseId, workspaceId]
   );
@@ -3590,13 +3739,16 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
         return historicalFormulaRowContext(rowId, row, { database, baseDoc: databaseDoc, rows: rowDocsForConditions });
       }
 
-      return formulaConditionContext(rowId, {
-        members: conditionMembers,
-        loaders: { loadView, createRow, getViewIdFromDatabaseId },
-        getRollupValue: rollupValueGetter,
-      });
+      return {
+        ...formulaConditionContext(rowId, {
+          members: conditionMembers,
+          loaders: { loadView, createRow, getViewIdFromDatabaseId },
+          getRollupValue: rollupValueGetter,
+        }),
+        ...conditionPages.context,
+      };
     },
-    [conditionMembers, loadView, createRow, getViewIdFromDatabaseId, rollupValueGetter, isHistory, rowDocsForConditions, database, databaseDoc]
+    [conditionPages, conditionMembers, loadView, createRow, getViewIdFromDatabaseId, rollupValueGetter, isHistory, rowDocsForConditions, database, databaseDoc]
   );
 
   const rollupTextGetter = useCallback(
@@ -3605,16 +3757,18 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     },
     [rollupValueGetter]
   );
+  // Other observers wait for the databases of filters and sorts.
+  const { waitFor: waitForSearchedDatabase, onOpenRef: searchAgainRef } = useMissingDatabases(searchQuery);
   // How the search reads cells that reference other rows or people.
   const searchTextOptions = useMemo<SearchTextOptions>(
     () => ({
       documentMatches,
       searchFieldIds,
-      getRelationCellText: relationTextGetter,
-      getRollupCellValue: rollupValueGetter,
+      getRelationCellText: (rowId, fieldId) => relationTextGetter(rowId, fieldId, waitForSearchedDatabase),
+      getRollupCellValue: (rowId, fieldId) => rollupValueGetter(rowId, fieldId, waitForSearchedDatabase),
       getUserName: searchNameGetter,
     }),
-    [documentMatches, searchFieldIds, relationTextGetter, rollupValueGetter, searchNameGetter]
+    [documentMatches, searchFieldIds, relationTextGetter, rollupValueGetter, searchNameGetter, waitForSearchedDatabase]
   );
 
   // Changes whenever something the conditions read, other than the row docs,
@@ -3632,6 +3786,8 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       conditionMembers,
       isHistory,
       formulaClock,
+      conditionPages,
+      cloudValuesVersion,
     }),
     [
       fields,
@@ -3645,6 +3801,8 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       conditionMembers,
       isHistory,
       formulaClock,
+      conditionPages,
+      cloudValuesVersion,
     ]
   );
 
@@ -3738,6 +3896,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       return;
     }
 
+    const cloudConditions = getCloudConditions(sorts, filters, fields);
     const result = computeRowOrders({
       rowOrders: originalRowOrders,
       docs: rowDocsForConditions,
@@ -3747,7 +3906,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
             sortBy(rows, sorts, fields, rowDocsForConditions, {
               getRelationCellText: relationTextGetter,
               getRollupCellValue: rollupValueGetter,
-              getAttributionName: attributionNameGetter,
+              getAttributionName: conditionMembers.getUserName,
               getFormulaContext: formulaContextGetter,
             })
         : undefined,
@@ -3770,6 +3929,8 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
             }
           : undefined,
       partial: partialFilter,
+      // A search reads the row, too.
+      cloudConditions: cloudConditions && searchQuery ? 'some' : cloudConditions,
     });
 
     // Keep conditioned views in an explicit loading state until every row can
@@ -3841,7 +4002,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     logConditionCompute(result.readable, result.rows?.length);
   }, [
     fields,
-    attributionNameGetter,
+    conditionMembers,
     conditionInputs,
     derivedRowOrdersOf,
     formulaContextGetter,
@@ -3873,6 +4034,10 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     [onConditionsChange]
   );
 
+  useEffect(() => {
+    searchAgainRef.current = () => refreshConditions();
+  }, [refreshConditions, searchAgainRef]);
+
   // Trigger computation when dependencies change
   useEffect(() => {
     onConditionsChange();
@@ -3881,9 +4046,10 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   // Subscribe to relation/rollup cache changes
   useEffect(() => {
     if (isHistory) return;
+    const loaders = { loadView, createRow, getViewIdFromDatabaseId };
     const handleCacheChange = debounce(refreshConditions, 200);
-    const unsubscribeRelation = subscribeRelationCache(() => handleCacheChange());
-    const unsubscribeRollup = subscribeRollupCache(() => handleCacheChange());
+    const unsubscribeRelation = subscribeRelationCache(() => handleCacheChange(), loaders);
+    const unsubscribeRollup = subscribeRollupCache(() => handleCacheChange(), loaders);
     // Formula conditions read related row titles from the group-label cache.
     const unsubscribeLabels = conditionReadsRelatedTitles
       ? subscribeRelationGroupLabels(() => handleCacheChange())
@@ -3895,7 +4061,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       unsubscribeRollup();
       unsubscribeLabels();
     };
-  }, [refreshConditions, conditionReadsRelatedTitles, isHistory]);
+  }, [refreshConditions, conditionReadsRelatedTitles, isHistory, loadView, createRow, getViewIdFromDatabaseId]);
 
   // Observe Yjs data changes
   useEffect(() => {
@@ -3939,7 +4105,11 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       }
     };
 
+    // The view counts as anchored whatever is stored here, and only a map can be observed.
+    const placements = rowPlacements instanceof YMap ? rowPlacements : undefined;
+
     rowOrders?.observeDeep(handleRowOrdersChange);
+    placements?.observeDeep(handleRowOrdersChange);
     if (inlineRowOrders !== rowOrders) {
       inlineRowOrders?.observeDeep(handleRowOrdersChange);
     }
@@ -4058,6 +4228,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
 
     return () => {
       rowOrders?.unobserveDeep(handleRowOrdersChange);
+      placements?.unobserveDeep(handleRowOrdersChange);
       if (inlineRowOrders !== rowOrders) {
         inlineRowOrders?.unobserveDeep(handleRowOrdersChange);
       }
@@ -4073,6 +4244,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     onConditionsChange,
     refreshConditions,
     rowOrders,
+    rowPlacements,
     inlineRowOrders,
     fields,
     filters,
@@ -4126,19 +4298,22 @@ export function useRowDataSelector(rowId: string) {
   };
 }
 
-function useRollupCellValue({
-  row,
-  field,
-  rowId,
-  fieldId,
-  fieldClock,
-}: {
+interface ComputedCellOptions {
   row?: YDatabaseRow;
   field?: YDatabaseField;
   rowId: string;
   fieldId: string;
   fieldClock: number;
-}) {
+}
+
+/** What a rollup computed for a row, kept up to date. Undefined for another property, and in version history. */
+export function useRollupValue({
+  row,
+  field,
+  rowId,
+  fieldId,
+  fieldClock,
+}: ComputedCellOptions): { value: RollupCellValue; option?: RollupTypeOption } | undefined {
   const database = useDatabase();
   const {
     databaseDoc,
@@ -4196,16 +4371,21 @@ function useRollupCellValue({
     // after invalidating an in-flight read.
     invalidateRollupCell(cellId);
     void readRollupCell(rollupContext).then((next) => {
-      if (!cancelled) {
+      // A blank is the end of a read that a newer one has replaced. That one tells its value below.
+      if (!cancelled && isRollupValueReady(next)) {
         setValue(next);
       }
     });
 
-    const unsubscribe = subscribeRollupCell(cellId, (next) => {
-      if (!cancelled) {
-        setValue(next);
-      }
-    });
+    const unsubscribe = subscribeRollupCell(
+      cellId,
+      (next) => {
+        if (!cancelled) {
+          setValue(next);
+        }
+      },
+      rollupContext
+    );
 
     return () => {
       cancelled = true;
@@ -4258,16 +4438,22 @@ function useRollupCellValue({
 
     let cancelled = false;
     const observerCleanups: Array<() => void> = [];
+    const report = (error: unknown) => {
+      if (cancelled) return;
+      console.error('[Database] failed to set up rollup cell observers', error);
+    };
+
+    const sources = observedSources({
+      loadView,
+      createRow,
+      getViewIdFromDatabaseId,
+      onError: report,
+      onOpen: () => setRelatedObserverRevision((revision) => revision + 1),
+    });
 
     const setupObservers = async () => {
       if (!loadView || !createRow) return;
-      const viewId = await getViewIdFromDatabaseId?.(relationOption.database_id);
-
-      if (cancelled || !viewId) return;
-      const relatedDoc = await loadView(viewId, false, false, {
-        databaseId: relationOption.database_id,
-        databaseMetadataOnly: true,
-      });
+      const relatedDoc = await sources.database(relationOption.database_id);
 
       if (cancelled || !relatedDoc) return;
       const docGuid = relatedDoc.guid;
@@ -4320,18 +4506,9 @@ function useRollupCellValue({
         subscribeSharedYjsDeep(relatedDoc.getMap(YjsEditorKey.data_section), handleRelatedSchemaChange)
       );
       const targetRelationOption = readTargetRelationOption();
-      const nestedViewId = targetRelationOption?.database_id
-        ? await getViewIdFromDatabaseId?.(targetRelationOption.database_id)
+      const nestedRelatedDoc = targetRelationOption?.database_id
+        ? await sources.database(targetRelationOption.database_id)
         : null;
-
-      if (cancelled) return;
-      const nestedRelatedDoc =
-        nestedViewId && targetRelationOption?.database_id
-          ? await loadView(nestedViewId, false, false, {
-              databaseId: targetRelationOption.database_id,
-              databaseMetadataOnly: true,
-            })
-          : null;
 
       if (cancelled) return;
       if (nestedRelatedDoc) {
@@ -4339,27 +4516,9 @@ function useRollupCellValue({
         observerCleanups.push(subscribeSharedYjsDeep(nestedRelatedDoc.getMap(YjsEditorKey.data_section), refreshRollup));
       }
 
-      const runWithPool = async <T>(items: readonly T[], task: (item: T) => Promise<void>) => {
-        let index = 0;
-        const poolSize = Math.min(ROLLUP_CELL_OBSERVER_POOL_SIZE, items.length);
-
-        await Promise.all(
-          Array.from({ length: poolSize }, async () => {
-            while (!cancelled) {
-              const currentIndex = index;
-
-              if (currentIndex >= items.length) return;
-              index += 1;
-              await task(items[currentIndex]);
-            }
-          })
-        );
-      };
-
       const nestedRowIds = new Set<string>();
-
-      await runWithPool(relatedRowIds, async (relatedRowId) => {
-        const rowDoc = await createRow(getRowKey(docGuid, relatedRowId));
+      const observeRelatedRow = async (relatedRowId: string) => {
+        const rowDoc = await sources.page(getRowKey(docGuid, relatedRowId));
 
         if (cancelled || !rowDoc) return;
         const readNestedRowIds = () => {
@@ -4389,15 +4548,19 @@ function useRollupCellValue({
 
         if (!nestedRelatedDoc) return;
         readNestedRowIds().forEach((nestedRowId) => nestedRowIds.add(nestedRowId));
-      });
+      };
+
+      await Promise.all(relatedRowIds.map(observeRelatedRow));
 
       if (nestedRelatedDoc) {
-        await runWithPool([...nestedRowIds], async (nestedRowId) => {
-          const nestedRowDoc = await createRow(getRowKey(nestedRelatedDoc.guid, nestedRowId));
+        const observeNestedRow = async (nestedRowId: string) => {
+          const nestedRowDoc = await sources.page(getRowKey(nestedRelatedDoc.guid, nestedRowId));
 
           if (cancelled || !nestedRowDoc) return;
           observerCleanups.push(subscribeSharedYjsDeep(nestedRowDoc.getMap(YjsEditorKey.data_section), refreshRollup));
-        });
+        };
+
+        await Promise.all([...nestedRowIds].map(observeNestedRow));
       }
 
       // Initial computation can finish while this asynchronous observer chain
@@ -4408,13 +4571,11 @@ function useRollupCellValue({
       }
     };
 
-    void setupObservers().catch((error: unknown) => {
-      if (cancelled) return;
-      console.error('[Database] failed to set up rollup cell observers', error);
-    });
+    void setupObservers().catch(report);
 
     return () => {
       cancelled = true;
+      sources.close();
       observerCleanups.forEach((cleanup) => cleanup());
     };
   }, [
@@ -4435,6 +4596,15 @@ function useRollupCellValue({
 
   if (!rollupContext || fieldType !== FieldType.Rollup) return undefined;
 
+  return { value, option: rollupOption };
+}
+
+function useRollupCellValue(options: ComputedCellOptions) {
+  const rollup = useRollupValue(options);
+
+  if (!rollup) return undefined;
+  const { value, option } = rollup;
+
   return {
     createdAt: 0,
     lastModified: 0,
@@ -4444,9 +4614,9 @@ function useRollupCellValue({
     list: value.list,
     listItems: value.listItems,
     targetFieldType: value.targetFieldType,
-    calculationType: (rollupOption?.calculation_type ?? CalculationType.Count) as CalculationType,
-    showAs: (rollupOption?.show_as ?? RollupDisplayMode.Calculated) as RollupDisplayMode,
-    visualization: parseRollupVisualizationOption(rollupOption),
+    calculationType: (option?.calculation_type ?? CalculationType.Count) as CalculationType,
+    showAs: (option?.show_as ?? RollupDisplayMode.Calculated) as RollupDisplayMode,
+    visualization: parseRollupVisualizationOption(option),
   } as RollupCell;
 }
 
@@ -4462,13 +4632,7 @@ export function useFormulaCellValue({
   rowId,
   fieldId,
   fieldClock,
-}: {
-  row?: YDatabaseRow;
-  field?: YDatabaseField;
-  rowId: string;
-  fieldId: string;
-  fieldClock: number;
-}): FormulaCell | undefined {
+}: ComputedCellOptions): FormulaCell | undefined {
   const fields = useDatabaseFields();
   const { dataSource } = useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
@@ -4476,7 +4640,7 @@ export function useFormulaCellValue({
   const isFormula = fieldType === FieldType.Formula;
   // Every cell runs this hook; only formula cells watch the schema, so other
   // cells do not re-render when any field is renamed or reconfigured.
-  const fieldsVersion = useDatabaseFieldsVersion(isFormula);
+  const fieldsVersion = useDatabaseFieldsVersion(isFormula, { external: false });
   // The viewer's date and time formats are applied by FormulaCell, so the
   // cells of other fields do not re-render when the user record changes.
   const [rowClock, setRowClock] = useState(0);
@@ -4489,7 +4653,13 @@ export function useFormulaCellValue({
     void fieldClock;
     return isFormula && field ? collectFormulaExternalReferences(field, schema) : NO_EXTERNAL_REFERENCES;
   }, [isFormula, field, fieldClock, schema]);
-  const { context: readContext, revision: readRevision } = useFormulaReadContext({
+  const {
+    context: readContext,
+    revision: readRevision,
+    isWaiting,
+    isPending: isContextPending,
+    isUnavailable,
+  } = useFormulaReadContext({
     references,
     row,
     rowId,
@@ -4529,6 +4699,8 @@ export function useFormulaCellValue({
       rowId,
       format: { numberFormat: typeOption.format },
     });
+    // Whatever else is on its way comes first.
+    const isPending = isContextPending || (result.pending && !isWaiting && !isUnavailable);
 
     return {
       createdAt: 0,
@@ -4542,12 +4714,30 @@ export function useFormulaCellValue({
       rawBoolean: result.rawBoolean,
       rawDate: result.rawDate,
       error: result.error,
+      issue: result.issue,
       missingPropertyRef: result.missingPropertyRef,
       isBlank: typeOption.formula.trim() === '',
+      ...(isWaiting || isPending ? { isWaiting: true } : {}),
+      ...(isPending ? { isPending } : {}),
+      ...(result.pending ? { hasNoValue: true } : {}),
       numberFormat: typeOption.format,
       visualization: parseFormulaVisualizationOption(typeOption),
     };
-  }, [isFormula, row, field, rowClock, fieldClock, readRevision, readContext, schema, fieldId, rowId]);
+  }, [
+    isFormula,
+    row,
+    field,
+    rowClock,
+    fieldClock,
+    readRevision,
+    readContext,
+    isWaiting,
+    isContextPending,
+    isUnavailable,
+    schema,
+    fieldId,
+    rowId,
+  ]);
 }
 
 /**
@@ -4575,17 +4765,23 @@ export function useFormulaResultType(fieldId: string): FormulaType {
   const { field, clock } = useFieldSelector(fieldId);
   const isFormula = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Formula;
   // Footers and filter menus call this for every column; only formulas depend on other fields.
-  const fieldsVersion = useDatabaseFieldsVersion(isFormula);
+  const fieldsVersion = useDatabaseFieldsVersion(isFormula, { external: false });
+
+  const schema = useMemo(
+    () => (isFormula ? readFormulaSchemaForVersion(fields, fieldsVersion) : []),
+    [isFormula, fields, fieldsVersion]
+  );
+  const references = useMemo(() => {
+    void clock;
+    return field && isFormula ? collectFormulaExternalReferences(field, schema) : NO_EXTERNAL_REFERENCES;
+  }, [field, isFormula, schema, clock]);
+  const pages = useFormulaPages(references);
 
   return useMemo(() => {
     void clock;
     if (!field || !isFormula) return 'any';
-    return compileFormula(
-      parseFormulaTypeOption(field).formula,
-      readFormulaSchemaForVersion(fields, fieldsVersion),
-      fieldId
-    ).resultType;
-  }, [field, isFormula, fields, fieldId, fieldsVersion, clock]);
+    return compileFormula(parseFormulaTypeOption(field).formula, schema, fieldId, undefined, pages.context).resultType;
+  }, [field, isFormula, schema, fieldId, pages, clock]);
 }
 
 // Cell components render a Text cell's formatting, so they read it too.
@@ -4632,6 +4828,7 @@ export function useCellSelector({ rowId, fieldId }: { rowId: string; fieldId: st
 
     cells.observe(onCellsChange);
     cell?.observeDeep(bump);
+    const stopObserving = observeMultiSelect(row, fieldId, fieldType, cell, bump);
 
     // A mutation can land between render (which parsed the cell) and this
     // effect (which attaches the observers), and nothing reports it. Re-render
@@ -4646,8 +4843,9 @@ export function useCellSelector({ rowId, fieldId }: { rowId: string; fieldId: st
     return () => {
       cells.unobserve(onCellsChange);
       cell?.unobserveDeep(bump);
+      stopObserving?.();
     };
-  }, [cells, cell, field, fieldId]);
+  }, [cells, cell, field, fieldId, fieldType, row]);
 
   if (fieldType === FieldType.Rollup && dataSource?.type !== 'history') {
     return rollupCell;
@@ -4668,6 +4866,13 @@ export interface CalendarEvent {
   allDay: boolean;
   rowId: string;
   isRange?: boolean;
+}
+
+function eventTimestamp(row: YDatabaseRow, fieldType: FieldType, value?: DateTimeCell) {
+  // Older rows can be missing either timestamp. Only consult the date source this view uses.
+  if (fieldType === FieldType.CreatedTime) return row.get(YjsDatabaseKey.created_at)?.toString();
+  if (fieldType === FieldType.LastEditedTime) return row.get(YjsDatabaseKey.last_modified)?.toString();
+  return value?.data;
 }
 
 export function useCalendarEventsSelector() {
@@ -4718,12 +4923,7 @@ export function useTimelineEventsSelector() {
         const cell = getCell(rowId, fieldId, docs);
         const value = cell ? (parseYDatabaseCellToCell(cell, field) as DateTimeCell) : undefined;
         const event: CalendarEvent = { id: rowId, rowId, title, allDay: !value?.includeTime };
-        const timestamp =
-          fieldType === FieldType.CreatedTime
-            ? row.get(YjsDatabaseKey.created_at)?.toString()
-            : fieldType === FieldType.LastEditedTime
-            ? row.get(YjsDatabaseKey.last_modified)?.toString()
-            : value?.data;
+        const timestamp = eventTimestamp(row, fieldType, value);
 
         if (!timestamp) return event;
         event.start = getDate(timestamp);
@@ -4805,6 +5005,12 @@ export function useDateFieldEventsSelector(fieldId: string) {
   // waited for (`failedRowIds`, bumping the version to count again).
   const failedRowIdsRef = useRef(new Set<string>());
   const [failedRowsVersion, setFailedRowsVersion] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
+  const retry = useCallback(() => {
+    failedRowIdsRef.current.clear();
+    setFailedRowsVersion((version) => version + 1);
+    setRetryCount((count) => count + 1);
+  }, []);
   const pendingRows = useMemo(() => {
     void failedRowsVersion;
     if (!rowOrders || !ensureRow) return 0;
@@ -4834,6 +5040,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
       return;
     }
 
+    let active = true;
     const failedRowIds = failedRowIdsRef.current;
     const observerEvent = () => {
       const newEvents: CalendarEvent[] = [];
@@ -4842,28 +5049,20 @@ export function useDateFieldEventsSelector(fieldId: string) {
       rowOrders?.forEach((row) => {
         const doc = rows?.[row.id];
 
-        // If row document isn't loaded yet, trigger loading and add to emptyEvents
-        // The event will move to the correct position once the document loads
+        // A row whose date has not arrived is not an unscheduled event.
         if (!doc) {
-          if (ensureRow) {
-            const promise = ensureRow(row.id);
+          if (ensureRow && !failedRowIds.has(row.id)) {
+            const markFailed = () => {
+              if (!active || failedRowIds.has(row.id)) return;
+              failedRowIds.add(row.id);
+              setFailedRowsVersion((version) => version + 1);
+            };
 
-            if (promise) {
-              promise.catch((error: unknown) => {
-                console.error('[useCalendarEventsSelector] Failed to ensure row doc:', error);
-                if (failedRowIds.has(row.id)) return;
-                failedRowIds.add(row.id);
-                setFailedRowsVersion((version) => version + 1);
-              });
-            }
+            void ensureRow(row.id)?.then((loaded) => {
+              if (!loaded) markFailed();
+            }, markFailed);
           }
 
-          emptyEvents.push({
-            id: `${row.id}`,
-            title: '',
-            allDay: true,
-            rowId: row.id,
-          });
           return;
         }
 
@@ -4877,17 +5076,11 @@ export function useDateFieldEventsSelector(fieldId: string) {
 
         if (!databaseRow) return;
 
-        const rowCreatedTime = databaseRow.get(YjsDatabaseKey.created_at).toString();
-        const rowLastEditedTime = databaseRow.get(YjsDatabaseKey.last_modified).toString();
-
         const value = cell ? (parseYDatabaseCellToCell(cell, field) as DateTimeCell) : undefined;
         const allDay = !value?.includeTime;
+        const timestamp = eventTimestamp(databaseRow, fieldType, value);
 
-        if (
-          (!value?.data && fieldType !== FieldType.CreatedTime && fieldType !== FieldType.LastEditedTime) ||
-          (fieldType === FieldType.CreatedTime && !rowCreatedTime) ||
-          (fieldType === FieldType.LastEditedTime && !rowLastEditedTime)
-        ) {
+        if (!timestamp) {
           emptyEvents.push({
             id: `${row.id}`,
             title,
@@ -4906,20 +5099,26 @@ export function useDateFieldEventsSelector(fieldId: string) {
         if ([FieldType.CreatedTime, FieldType.LastEditedTime].includes(fieldType)) {
           newEvents.push({
             id: `${row.id}`,
-            start: fieldType === FieldType.CreatedTime ? getDate(rowCreatedTime) : getDate(rowLastEditedTime),
+            start: getDate(timestamp),
             title,
             allDay,
             rowId: row.id,
           });
         } else if (value) {
+          const localDay =
+            cell && getStoredCellFieldType(cell, fieldType) === FieldType.RichText
+              ? calendarDateFromText(cell.get(YjsDatabaseKey.data))
+              : undefined;
+          const start = localDay ?? getDate(timestamp);
+
           newEvents.push({
             id: `${row.id}`,
-            start: getDate(value.data),
+            start,
             isRange: value.isRange || false,
             end:
               value.endTimestamp && value.isRange
                 ? getDate(value.endTimestamp)
-                : dayjs(getDate(value.data)).add(30, 'minute').toDate(),
+                : dayjs(start).add(30, 'minute').toDate(),
             title,
             allDay,
             rowId: row.id,
@@ -4950,6 +5149,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
     });
 
     return () => {
+      active = false;
       rowObserver.cancel();
       rowOrders?.forEach((row) => {
         const rowDoc = rows?.[row.id];
@@ -4958,14 +5158,16 @@ export function useDateFieldEventsSelector(fieldId: string) {
         rowDoc.getMap(YjsEditorKey.data_section).unobserveDeep(rowObserver);
       });
     };
-  }, [field, fieldClock, rowOrders, rows, fieldId, primaryFieldId, primaryField, primaryFieldClock, ensureRow, isHistory]);
+  }, [field, fieldClock, rowOrders, rows, fieldId, primaryFieldId, primaryField, primaryFieldClock, ensureRow, isHistory, retryCount]);
 
   // The view's rows are still being read, some of their documents have not
   // arrived, or the events have not been read from the rows on hand yet: the
   // month is not the result yet. Never a frame of an empty month in between.
   const eventsStale = rowOrders !== undefined && (eventsReadFrom?.rowOrders !== rowOrders || eventsReadFrom.rows !== rows);
 
-  return { events, emptyEvents, loading: rowOrders === undefined || pendingRows > 0 || eventsStale };
+  const failed = !!rowOrders?.some(({ id }) => !rows?.[id] && failedRowIdsRef.current.has(id));
+
+  return { events, emptyEvents, failed, retry, loading: rowOrders === undefined || pendingRows > 0 || eventsStale };
 }
 
 export function useCalendarLayoutSetting() {
@@ -5037,23 +5239,20 @@ export function useDashboardDisplaySettings() {
   );
 }
 
-export function getPrimaryFieldId(database: YDatabase) {
+export function getPrimaryFieldId(database: YDatabase | undefined) {
   const fields = database?.get(YjsDatabaseKey.fields);
 
-  return Array.from(fields?.keys() || []).find((fieldId) => {
-    return fields?.get(fieldId)?.get(YjsDatabaseKey.is_primary);
-  });
+  if (!fields) return undefined;
+  for (const fieldId of fields.keys()) {
+    if (fields.get(fieldId)?.get(YjsDatabaseKey.is_primary)) return fieldId;
+  }
+
+  return undefined;
 }
 
 export function usePrimaryFieldId() {
-  const database = useDatabase();
-  const [primaryFieldId, setPrimaryFieldId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPrimaryFieldId(getPrimaryFieldId(database) || null);
-  }, [database]);
-
-  return primaryFieldId;
+  // Yjs can hydrate or replace fields without replacing the database map.
+  return useDatabaseSelector(getPrimaryFieldId) || null;
 }
 
 function readRowMeta(rowId: string, rowDoc: YDoc | null): RowMeta | null {
@@ -5182,8 +5381,8 @@ export const useRowMetaSelector = (rowId: string) => {
 /**
  * Evaluates a formula column for footer calculations: numbers stay numeric so
  * Sum and Average work. Undefined for other fields. The evaluator changes
- * whenever results can change: the schema, member names, or related titles
- * and rollup results arriving.
+ * whenever results can change: the schema, member names, related titles and
+ * rollup results arriving, or verifications.
  */
 export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaRowSources) {
   const fields = useDatabaseFields();
@@ -5191,22 +5390,29 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
   const { field, clock: fieldClock } = useFieldSelector(fieldId);
   const isFormula = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Formula;
   // Only a formula column recalculates when another field changes.
-  const fieldsVersion = useDatabaseFieldsVersion(isFormula);
+  const fieldsVersion = useDatabaseFieldsVersion(isFormula, { external: false });
   const database = useDatabase();
-  const { databaseDoc, loadView, createRow, getViewIdFromDatabaseId, workspaceId, dataSource } = useDatabaseContext();
+  const { databaseDoc, loadView, createRow, getViewIdFromDatabaseId, workspaceId, dataSource, variant } =
+    useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
   const references = useMemo(() => {
     void fieldsVersion;
     return isFormula && field ? collectFormulaExternalReferences(field, readFormulaSchema(fields)) : NO_EXTERNAL_REFERENCES;
   }, [isFormula, field, fields, fieldsVersion]);
+  const cloudValuesVersion = useDatabaseFieldsVersion(Boolean(references.external));
 
-  useFormulaRelationTitles(references.relations, rowSources ?? { rows: rowMap });
-  const clock = useFormulaClock(!isHistory && references.clock);
-  const { users } = useMentionableUsersWithAutoFetch(!isHistory && references.people);
-  const members = useMemo(() => memberNames(isHistory ? [] : users), [users, isHistory]);
+  const pages = useFormulaPages(references, rowSources ?? { rows: rowMap });
+
+  useFormulaRelationTitles(
+    references.pages?.length ? NO_EXTERNAL_REFERENCES.relations : references.relations,
+    rowSources ?? { rows: rowMap }
+  );
+  const clock = useFormulaClock(!isHistory && (references.clock || pages.clock));
+  const { users } = useMentionableUsersWithAutoFetch(!isHistory && (references.people || pages.people));
+  const members = useMemo(() => memberNames(isHistory ? [] : users, variant), [users, isHistory, variant]);
   // Related titles and rollup results arrive asynchronously; recalculate once they settle.
   const [externalRevision, setExternalRevision] = useState(0);
-  const readsRelatedData = references.relations.length > 0 || references.rollups.length > 0;
+  const readsRelatedData = (!references.pages?.length && references.relations.length > 0) || references.rollups.length > 0;
   const rollupFieldIds = useMemo(() => references.rollups.map((entry) => entry.id), [references]);
   const refreshRollups = useCallback(() => setExternalRevision((revision) => revision + 1), []);
 
@@ -5220,29 +5426,31 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
     if (isHistory || !readsRelatedData) return;
     const bump = debounce(() => setExternalRevision((revision) => revision + 1), 300);
     const unsubscribeLabels = subscribeRelationGroupLabels(bump);
-    const unsubscribeRollups = subscribeRollupCache(bump);
+    const unsubscribeRollups = subscribeRollupCache(bump, { loadView, createRow, getViewIdFromDatabaseId });
 
     return () => {
       bump.cancel();
       unsubscribeLabels();
       unsubscribeRollups();
     };
-  }, [readsRelatedData, isHistory]);
+  }, [readsRelatedData, isHistory, loadView, createRow, getViewIdFromDatabaseId]);
 
   return useMemo(() => {
     if (!isFormula || !field) return undefined;
     void fieldClock;
     void fieldsVersion;
+    void cloudValuesVersion;
     void externalRevision;
     void clock;
     const schema = readFormulaSchema(fields);
     const loaders = { loadView, createRow, getViewIdFromDatabaseId, workspaceId };
 
-    return (rowId: string, row: YDatabaseRow): number | string => {
+    return (rowId: string, row: YDatabaseRow): number | string | undefined => {
       const result = evaluateFormulaCell({
         ...(isHistory
           ? historicalFormulaRowContext(rowId, row, { database, baseDoc: databaseDoc, rows: rowMap })
           : formulaRowContext(rowId, row, { members, database, baseDoc: databaseDoc, loaders })),
+        ...pages.context,
         schema,
         field,
         fieldId,
@@ -5250,14 +5458,18 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
         rowId,
       });
 
-      return result.rawNumeric ?? result.text;
+      // Empty strings are real inputs to Count Empty. An unresolved link
+      // instead makes the whole aggregate unavailable until it settles.
+      return result.pending ? undefined : result.rawNumeric ?? result.text;
     };
   }, [
     isFormula,
     field,
     fieldClock,
     fieldsVersion,
+    cloudValuesVersion,
     externalRevision,
+    pages,
     clock,
     fields,
     fieldId,
@@ -5274,18 +5486,37 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
 }
 
 export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
-  const [cells, setCells] = useState<Map<string, unknown> | null>(null);
   const rowMap = useRowMap();
   const { dataSource } = useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
   const { field, clock: fieldClock } = useFieldSelector(fieldId);
+  const external = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Verification;
+  const externalVersion = useDatabaseFieldsVersion(external);
   // A formula column has no stored cell; the footer calculates over its results.
   const rowIds = useMemo(() => rows?.map(({ id }) => id) ?? [], [rows]);
   const evaluateFormula = useFormulaColumnEvaluator(fieldId, { rows: rowMap, rowIds });
+  const [snapshot, setSnapshot] = useState<{
+    cells: Map<string, unknown>;
+    evaluateFormula: typeof evaluateFormula;
+    external: boolean;
+    rows: Row[];
+  }>();
 
   useEffect(() => {
+    if (external && field) {
+      const values = rows?.map((row) => [row.id, readExternalFieldValue(field, row.id)] as const);
+
+      // Unknown until every value is; the row cells can hold another type's values.
+      setSnapshot(
+        rows && values?.every(([, value]) => value !== undefined)
+          ? { cells: new Map(values), evaluateFormula, external, rows }
+          : undefined
+      );
+      return;
+    }
+
     if (!rows || !rowMap) {
-      setCells(null);
+      setSnapshot(undefined);
       return;
     }
 
@@ -5312,19 +5543,17 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
       };
 
       const observerEvent = () => {
-        setCells((prev) => {
-          const newMap = new Map(prev);
+        const value = getCellValue();
 
-          newMap.set(row.id, getCellValue());
-
-          return newMap;
-        });
+        setSnapshot((prev) => prev && { ...prev, cells: new Map(prev.cells).set(row.id, value) });
       };
 
       nextCells.set(row.id, getCellValue());
       if (isHistory) return;
       // Formula inputs include created/edited timestamps and actors on the row.
-      const observed = evaluateFormula ? databaseRow : cells;
+      const observed = evaluateFormula || Number(field?.get(YjsDatabaseKey.type)) === FieldType.MultiSelect
+        ? databaseRow
+        : cells;
 
       observed?.observeDeep(observerEvent);
 
@@ -5333,18 +5562,31 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
       });
     });
 
-    setCells(nextCells);
+    setSnapshot({ cells: nextCells, evaluateFormula, external, rows });
 
     return () => {
       unobserveCells.forEach((unobserverEvent) => {
         unobserverEvent();
       });
     };
-  }, [rows, rowMap, fieldId, field, fieldClock, evaluateFormula, isHistory]);
+  }, [rows, rowMap, fieldId, field, fieldClock, evaluateFormula, isHistory, external, externalVersion]);
 
-  return {
-    cells,
-  };
+  const cells = useMemo(() => {
+    // After a change of type the values are still those of the other source.
+    if (!snapshot || snapshot.external !== external) return null;
+    if (evaluateFormula) {
+      // Never reuse the previous evaluator's values during an access change.
+      if (snapshot.evaluateFormula !== evaluateFormula || snapshot.rows !== rows) return null;
+      if (rows.length && !snapshot.cells.size) return null;
+      for (const value of snapshot.cells.values()) {
+        if (value === undefined) return null;
+      }
+    }
+
+    return snapshot.cells;
+  }, [evaluateFormula, external, rows, snapshot]);
+
+  return { cells, isFormula: Boolean(evaluateFormula) };
 };
 
 export const useFieldCellsSelector = (fieldId: string) => {

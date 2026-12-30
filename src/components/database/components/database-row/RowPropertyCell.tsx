@@ -1,7 +1,13 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { FieldType, useCellSelector, useFieldSelector, useReadOnly } from '@/application/database-yjs';
+import {
+  FieldType,
+  useCellSelector,
+  useDatabaseContext,
+  useFieldSelector,
+  useReadOnly,
+} from '@/application/database-yjs';
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { YjsDatabaseKey } from '@/application/types';
@@ -35,14 +41,18 @@ function RowPropertyCell({
   const { t } = useTranslation();
 
   const readOnly = useReadOnly();
+  const { templateEditingRowId } = useDatabaseContext();
   const { field, clock } = useFieldSelector(fieldId);
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
+  const isVerification = fieldType === FieldType.Verification;
   const relationTarget =
     templateStyle && fieldType === FieldType.Relation && field ? parseRelationTypeOption(field).database_id : undefined;
   const dynamic =
     templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person || !!relationTarget);
   const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId, fieldType, relationTarget);
-  const isReadOnlyCell = readOnly || isFieldEditingDisabled(fieldType);
+  // A row template or a calendar draft is not a page that can be verified.
+  const isReadOnlyCell =
+    readOnly || isFieldEditingDisabled(fieldType) || (isVerification && templateEditingRowId === rowId);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const fieldName = useMemo(() => field?.get(YjsDatabaseKey.name) || '', [field, clock]);
@@ -64,11 +74,12 @@ function RowPropertyCell({
   }, [isChecklist, isFileMedia]) as React.FC<CellProps<CellType>>;
 
   const placeholder = useMemo(() => {
+    if (isVerification) return 'Click to verify';
     if (fieldType === FieldType.Rollup) return '';
     if (fieldType === FieldType.Formula) return t('grid.formula.editFormula', { defaultValue: 'Edit formula' });
     if (templateStyle) return t('grid.row.textPlaceholder', { defaultValue: 'Empty' });
     return `${t('button.add')} ${fieldName}`;
-  }, [fieldName, t, fieldType, templateStyle]);
+  }, [fieldName, t, fieldType, templateStyle, isVerification]);
 
   const pickerLabel =
     property && `${fieldName} · ${t('grid.rowTemplate.whenDuplicated', { defaultValue: 'When duplicated' })}`;
@@ -114,7 +125,10 @@ function RowPropertyCell({
       }}
       className={cn(
         'relative flex h-fit min-h-[36px] flex-1 flex-wrap items-center overflow-x-hidden rounded-300 px-2 py-2 pr-1 text-sm',
-        !isReadOnlyCell && !isChecklist && 'cursor-pointer hover:bg-fill-content-hover',
+        !isReadOnlyCell && !isChecklist && 'cursor-pointer',
+        !isReadOnlyCell && !isChecklist && !isVerification && 'hover:bg-fill-content-hover',
+        editing && fieldType === FieldType.RichText && !templateStyle &&
+          'focus-within:[outline-style:solid] focus-within:outline-1 focus-within:-outline-offset-1 focus-within:outline-border-theme-thick',
         templateStyle && 'min-h-[30px] py-1.5',
         property && 'min-w-0 flex-nowrap gap-1 py-1'
       )}

@@ -1,81 +1,111 @@
-import LightGallery from 'lightgallery/react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import lightGallery from 'lightgallery';
+import { KeyboardEvent, memo, useEffect, useLayoutEffect, useRef } from 'react';
 import 'lightgallery/css/lightgallery.css';
 import 'lightgallery/css/lg-thumbnail.css';
-import 'lightgallery/css/lg-autoplay.css';
 import './carousel.scss';
 import lgThumbnail from 'lightgallery/plugins/thumbnail';
-import lgAutoplay from 'lightgallery/plugins/autoplay';
 
-const plugins = [lgThumbnail, lgAutoplay];
+import { GalleryPhoto, LOADING_PHOTO } from './useDisplayPhotos';
 
-function Carousel ({ images, onPreview, autoplay }: {
-  images: {
-    src: string;
-    thumb: string;
-    responsive: string;
-  }[];
+const plugins = [lgThumbnail];
+
+function Carousel ({ photos, images, onPreview }: {
+  /** The gallery's own list. The viewer is built again when it changes. */
+  photos: GalleryPhoto[];
+  /** What there is to show of each of them so far. */
+  images: GalleryPhoto[];
   onPreview: (index: number) => void;
-  autoplay?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const instance = useRef<any | null>(null);
-  const [rendered, setRendered] = useState(false);
+  const instance = useRef<ReturnType<typeof lightGallery> | null>(null);
+  const imagesRef = useRef(images);
+  const previewRef = useRef(onPreview);
+
+  useLayoutEffect(() => {
+    imagesRef.current = images;
+    previewRef.current = onPreview;
+  }, [images, onPreview]);
 
   useEffect(() => {
-    setRendered(true);
+    const container = containerRef.current;
 
-  }, []);
+    if (!container || !photos.length) return;
 
+    // Each viewer needs its own event target. The old one can still be closing
+    // when the next list opens, and the React wrapper leaves its listeners behind.
+    const host = container.ownerDocument.createElement('div');
+
+    host.className = 'lg-react-element';
+    container.appendChild(host);
+    const viewer = lightGallery(host, {
+      container,
+      plugins,
+      dynamic: true,
+      dynamicEl: imagesRef.current.slice(),
+      // The viewer listens on the whole page, where these keys move the caret.
+      keyPress: false,
+      speed: 500,
+      slideDelay: 0,
+      thumbWidth: 90,
+      thumbMargin: 6,
+      closable: false,
+    });
+
+    instance.current = viewer;
+    const handleAppend = (event: Event) => {
+      const { index } = (event as CustomEvent<{ index: number }>).detail;
+
+      // Without an address the viewer keeps its spinner until the photo arrives.
+      if (imagesRef.current[index]?.src !== LOADING_PHOTO) return;
+      viewer.outer.get().querySelector(`.lg-object[data-index="${index}"]`)?.removeAttribute('src');
+    };
+
+    const handleSlide = (event: Event) => {
+      previewRef.current((event as CustomEvent<{ index: number }>).detail.index);
+    };
+
+    host.addEventListener('lgAfterAppendSlide', handleAppend);
+    // Copy, download and full screen must already target the next photo during the transition.
+    host.addEventListener('lgBeforeSlide', handleSlide);
+    viewer.openGallery(Math.ceil(photos.length / 2) - 1);
+    return () => {
+      host.removeEventListener('lgAfterAppendSlide', handleAppend);
+      host.removeEventListener('lgBeforeSlide', handleSlide);
+      viewer.destroy();
+      host.remove();
+      instance.current = null;
+    };
+  }, [photos]);
+
+  // Rendering the viewer builds it again and loses the current slide, so a photo
+  // that finishes loading goes straight into the open one.
   useEffect(() => {
-    if (!instance.current) return;
-    if (autoplay) {
-      instance.current.plugins[1].startAutoPlay();
-    } else {
-      instance.current.plugins[1].stopAutoPlay();
-    }
+    const viewer = instance.current;
 
-  }, [autoplay]);
+    if (!viewer) return;
+    const before = viewer.galleryItems;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleInit = useCallback((detail: any) => {
-    instance.current = detail.instance;
-    detail.instance.openGallery(Math.ceil(images.length / 2) - 1);
+    viewer.galleryItems = images;
+    images.forEach(({ src }, index) => {
+      if (before[index]?.src === src) return;
+      // The thumbnail, and the slide if it has been opened. The page can still
+      // hold the previous viewer, which closes with an animation.
+      viewer.outer.get()
+        .querySelectorAll(`.lg-thumb-item img[data-lg-item-id="${index}"], .lg-object[data-index="${index}"]`)
+        .forEach((image) => image.setAttribute('src', src));
+    });
   }, [images]);
 
-  const handleAfterSlide = useCallback((detail: { index: number }) => {
-    onPreview(detail.index);
-  }, [onPreview]);
-
-  const renderCarousel = useMemo(() => {
-    if (!containerRef.current || !rendered) return;
-    return <LightGallery
-      container={containerRef.current}
-      onInit={handleInit}
-      onAfterSlide={handleAfterSlide}
-      plugins={plugins}
-      dynamic={true}
-      dynamicEl={images}
-      autoplay={true}
-      progressBar={false}
-      speed={500}
-      slideDelay={0}
-      thumbWidth={90}
-      thumbMargin={6}
-      closable={false}
-    />;
-  }, [handleAfterSlide, handleInit, images, rendered]);
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    if (event.key === 'ArrowLeft') instance.current?.goToPrevSlide();
+    else instance.current?.goToNextSlide();
+  };
 
   return (
-    <div className={'flex flex-col images-carousel w-full'}>
-      <div
-        className={'relative carousel-container'}
-        ref={containerRef}
-      ></div>
-
-      {renderCarousel}
-
+    <div className='flex flex-col images-carousel w-full'>
+      <div className='relative carousel-container' ref={containerRef} onKeyDown={handleKeyDown} />
     </div>
   );
 }

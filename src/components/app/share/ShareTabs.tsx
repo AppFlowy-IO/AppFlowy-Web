@@ -1,10 +1,10 @@
-import React, { lazy, Suspense, useEffect, useMemo } from 'react';
+import { type FC, type JSX, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { ExportTarget } from '@/components/app/share/ExportPanel';
 import { ReactComponent as SuccessIcon } from '@/assets/icons/success.svg';
 import { ReactComponent as Templates } from '@/assets/icons/template.svg';
 import { useAppView } from '@/components/app/app.hooks';
+import type { ExportTarget } from '@/components/app/share/ExportPanel';
 import PublishPanel from '@/components/app/share/PublishPanel';
 import SharePanel from '@/components/app/share/SharePanel';
 import TemplatePanel from '@/components/app/share/TemplatePanel';
@@ -47,7 +47,7 @@ function ShareTabs({
 }) {
   const { t } = useTranslation();
   const view = useAppView(viewId);
-  const [value, setValue] = React.useState<TabKey>(TabKey.SHARE);
+  const [value, setValue] = useState<TabKey>(TabKey.SHARE);
   const activeValue = hidePublish && value === TabKey.PUBLISH ? TabKey.SHARE : value;
   // RightMenu uses hidePublish for full-page database rows. Their access list
   // comes from the containing database and must not be mutated from the row.
@@ -107,8 +107,8 @@ function ShareTabs({
     ].filter(Boolean) as Array<{
       value: TabKey;
       label: string;
-      icon?: React.JSX.Element;
-      Panel: React.FC<{
+      icon?: JSX.Element;
+      Panel: FC<{
         viewId: string;
         onClose: () => void;
         opened: boolean;
@@ -151,7 +151,7 @@ function ShareTabs({
                 groups={groups}
                 editableGroupIds={editableGroupIds}
                 isLoadingPeople={isLoadingPeople}
-                onPeopleChange={loadPeople}
+                onPeopleChange={(policyChanged) => loadPeople(undefined, policyChanged)}
                 onPersonRemoved={removePersonFromAccessList}
                 updateGroupInAccessList={updateGroupInAccessList}
                 hasFullAccess={canManagePageShare}

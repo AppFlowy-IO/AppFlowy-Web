@@ -15,6 +15,7 @@ import { evaluateFormulaCell, evaluateFormulaExpression, EvaluateFormulaCellOpti
 import * as evaluator from '../evaluator';
 import { FORMULA_RESULT_CACHE_LIMITS } from '../result-cache';
 import { readFormulaSchema } from '../schema';
+import { isListType } from '../values';
 
 interface FieldSpec {
   id: string;
@@ -273,7 +274,9 @@ describe('saved formula result cache', () => {
     const f = fixture('prop("input")', FieldType.Number, '$1,234.50');
 
     f.cell.set(YjsDatabaseKey.field_type, FieldType.RichText);
-    expect(f.evaluate().rawNumeric).toBe(1);
+    // A display format change invalidates the cache without changing the amount.
+    expect(f.evaluate().rawNumeric).toBe(1234.5);
+    expect(evaluateAst).toHaveBeenCalledTimes(1);
     option(f.fields.get('input')!, FieldType.Number).set('format', NumberFormat.USD);
     expect(f.evaluate().rawNumeric).toBe(1234.5);
     expect(f.evaluate().rawNumeric).toBe(1234.5);
@@ -304,10 +307,10 @@ describe('saved formula result cache', () => {
     const f = fixture();
 
     expect(f.evaluate().text).toBe('6');
-    expect(f.evaluate({ format: { numberFormat: NumberFormat.USD } }).text).toBe('$6');
+    expect(f.evaluate({ format: { numberFormat: NumberFormat.USD } }).text).toBe('$6.00');
     option(f.options.field).set('format', NumberFormat.EUR);
-    expect(f.evaluate().text).toBe('€6');
-    expect(f.evaluate().text).toBe('€6');
+    expect(f.evaluate().text).toBe('€6.00');
+    expect(f.evaluate().text).toBe('€6.00');
     expect(evaluateAst).toHaveBeenCalledTimes(3);
     expect(f.evaluate({ format: { numberFormat: undefined } }).text).toBe('6');
     expect(evaluateAst).toHaveBeenCalledTimes(4);
@@ -333,7 +336,7 @@ describe('saved formula result cache', () => {
 
     if (first.value.type !== 'list') throw new Error('expected list');
     first.value.items.length = 0;
-    if (typeof first.resultType !== 'string') first.resultType.list = 'text';
+    if (isListType(first.resultType)) first.resultType.list = 'text';
     first.text = 'poisoned';
     const cached = f.evaluate();
 

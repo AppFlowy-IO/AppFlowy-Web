@@ -3,9 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { View, ViewLayout } from '@/application/types';
+import { isDatabaseLayout } from '@/application/view-utils';
 import { ReactComponent as MeetingNoteSvg } from '@/assets/icons/meeting_note.svg';
 import { ReactComponent as UploadIcon } from '@/assets/icons/upload.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { buildInitialAIChatSettings } from '@/components/ai-chat/chat-settings';
 import { isSpaceView } from '@/components/ai-chat/rag-scope';
@@ -16,8 +18,10 @@ import {
   useOpenPageModal,
   useToView,
 } from '@/components/app/app.hooks';
+import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup } from '@/components/ui/dropdown-menu';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -35,24 +39,46 @@ function AddPageActions({
   const openPageModal = useOpenPageModal();
   const toView = useToView();
   const aiEnabled = useAIEnabled();
+  const { available: canCreateDashboard } = useDashboardCreationGate();
   const currentWorkspaceId = useCurrentWorkspaceId();
   const { create: createMeeting, canCreateIn } = useMeetingDatabaseCreation();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const { getAction, checkCreation } = useDatabaseViewCreation({
     getSubscriptions,
     workspaceId: currentWorkspaceId,
   });
+  const checkCreationRef = useLatest(checkCreation);
   const lastChildViewId = view.children?.[view.children.length - 1]?.view_id;
+  const allowCreation = useCallback(
+    async (layout: ViewLayout) => {
+      if (!checkCreationRef.current(layout, onClose)) return false;
+      if (!isDatabaseLayout(layout)) return true;
+      const confirmation = confirmViewCreation();
+
+      // The reminder can outlive the menu and the connection that allowed the click.
+      if (typeof confirmation === 'boolean') return confirmation;
+      return (await confirmation) && checkCreationRef.current(layout);
+    },
+    [checkCreationRef, confirmViewCreation, onClose]
+  );
   const handleAddPage = useCallback(
     async (layout: ViewLayout, name?: string) => {
       if (!addPage) return;
       if (layout === ViewLayout.AIChat && !aiEnabled) return;
-      if (!checkCreation(layout, onClose)) return;
+      if (!(await allowCreation(layout))) return;
+
       const loadingToastId = toast.loading(t('document.creating'));
 
       try {
         // Append after the last child so the new page appears at the bottom.
         // When prev_view_id is omitted the backend prepends (inserts at index 0).
-        const response = await addPage(view.view_id, { layout, name, prev_view_id: lastChildViewId });
+        const response = await addPage(view.view_id, {
+          layout,
+          name,
+          prev_view_id: lastChildViewId,
+          // A sidebar child is a full page even when the parent is a document.
+          ...(layout === ViewLayout.Dashboard ? { is_embedded: false } : {}),
+        });
 
         if (layout === ViewLayout.AIChat && currentWorkspaceId) {
           try {
@@ -94,7 +120,7 @@ function AddPageActions({
         toast.error(getErrorMessage(e, 'Failed to create page'));
       }
     },
-    [addPage, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreation, onClose, toView, view]
+    [addPage, allowCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, toView, view]
   );
 
   const actions: {
@@ -144,6 +170,17 @@ function AddPageActions({
           void handleAddPage(ViewLayout.Timeline, t('document.plugins.database.newDatabase'));
         },
       },
+      ...(canCreateDashboard
+        ? [
+            {
+              label: t('dashboard.menuName', { defaultValue: 'Dashboard' }),
+              icon: <ViewIcon layout={ViewLayout.Dashboard} size={'medium'} />,
+              testId: 'add-dashboard-page-button',
+              layout: ViewLayout.Dashboard,
+              onSelect: () => handleAddPage(ViewLayout.Dashboard, t('document.plugins.database.newDatabase')),
+            },
+          ]
+        : []),
       ...(aiEnabled
         ? [
             {
@@ -210,7 +247,7 @@ function AddPageActions({
               testId: 'add-meeting-database-button',
               layout: ViewLayout.Grid,
               onSelect: async () => {
-                if (!checkCreation(ViewLayout.Grid, onClose)) return;
+                if (!(await allowCreation(ViewLayout.Grid))) return;
                 const loading = toast.loading(t('document.creating'));
                 let created = false;
 
@@ -242,7 +279,7 @@ function AddPageActions({
         },
       },
     ],
-    [aiEnabled, handleAddPage, t, onImportClick, view, canCreateIn, checkCreation, createMeeting, onClose, toView]
+    [aiEnabled, canCreateDashboard, handleAddPage, t, onImportClick, view, canCreateIn, allowCreation, createMeeting, toView]
   );
 
   return (

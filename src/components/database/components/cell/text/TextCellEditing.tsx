@@ -1,7 +1,8 @@
-import { forwardRef, memo, useContext, useState, type Ref } from 'react';
+import { forwardRef, memo, useContext, useRef, useState, type Ref } from 'react';
 
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
 import { FieldId } from '@/application/types';
+import { useSaveOnRemoval } from '@/components/database/components/cell/useSaveOnRemoval';
 import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
 import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
 import { isDatabaseHistoryHotkey } from '@/components/database/hooks/useDatabaseRowHistoryHotkeys';
@@ -49,6 +50,18 @@ function TextCellEditing(
     }
   }
 
+  // Typed, and not saved yet.
+  const isUnsaved = useRef(false);
+  const save = () => {
+    if (isUnsaved.current && !inTemplate && inputValue !== defaultValue) {
+      void onUpdateCell(inputValue);
+    }
+
+    isUnsaved.current = false;
+  };
+
+  useSaveOnRemoval(rowId, fieldId, save);
+
   return (
     <DatabaseTextInput
       templateStyle={templateStyle}
@@ -56,9 +69,9 @@ function TextCellEditing(
       onMouseDown={(e) => {
         e.stopPropagation();
       }}
-      autoFocus
       value={inputValue}
       onValueChange={(value) => {
+        isUnsaved.current = true;
         setInputValue(value);
         // The dialog can close on Escape capture or backdrop pointer-down,
         // before blur. Keep its private row current, as the title does.
@@ -73,22 +86,17 @@ function TextCellEditing(
         }
 
         if (isEnterHotkey(e.nativeEvent) || isEscapeHotkey(e.nativeEvent)) {
-          if (!inTemplate && inputValue !== defaultValue) {
-            void onUpdateCell(inputValue);
-          }
-
+          save();
           onExit?.();
         }
       }}
       onBlur={() => {
-        if (!inTemplate && inputValue !== defaultValue) {
-          void onUpdateCell(inputValue);
-        }
-
+        save();
         onExit?.();
       }}
       placeholder={placeholder}
       data-database-history-hotkeys={inputValue === defaultValue ? 'true' : undefined}
+      data-unsaved={inputValue !== defaultValue || undefined}
       variant={'ghost'}
       size={'sm'}
       className={'w-full rounded-none  px-0 text-text-primary'}

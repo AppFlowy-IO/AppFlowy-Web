@@ -16,7 +16,8 @@ import {
   ViewActionSelectors,
 } from '../../../support/selectors';
 import { generateRandomEmail, setupPageErrorHandling } from '../../../support/test-config';
-import { signUpAndLoginWithPasswordViaUi } from '../../../support/auth-flow-helpers';
+import { signInAndWaitForApp } from '../../../support/auth-flow-helpers';
+import { setDesktopReminderHistory } from '../../../support/auth-utils';
 import {
   createDocumentPageAndNavigate,
   ensurePageExpandedByViewId,
@@ -228,12 +229,19 @@ async function hoverDatabaseBlock(page: Page, gridBlock: Locator): Promise<void>
 
 async function duplicateDatabaseBlockAt(page: Page, editor: Locator, blockIndex: number): Promise<void> {
   const gridBlock = databaseBlocks(editor).nth(blockIndex);
-  await expect(gridBlock).toBeVisible({ timeout: 15000 });
-  await hoverDatabaseBlock(page, gridBlock);
-  await BlockSelectors.dragHandle(page).click({ force: true });
-  await expect(BlockSelectors.controlsMenu(page)).toBeVisible({ timeout: 5000 });
-  await BlockSelectors.controlsMenuAction(page, 'duplicate').click({ force: true });
-  await page.waitForTimeout(3000);
+  const reminder = page.getByRole('dialog', { name: 'Update AppFlowy Desktop to see all rows' });
+  const originalCount = await databaseBlocks(editor).count();
+
+  await setDesktopReminderHistory(page, 'fresh');
+  for (const choice of ['Cancel', 'Continue']) {
+    await hoverDatabaseBlock(page, gridBlock);
+    await BlockSelectors.dragHandle(page).click();
+    await BlockSelectors.controlsMenuAction(page, 'duplicate').click();
+    await expect(reminder).toBeVisible();
+    await expect(databaseBlocks(editor)).toHaveCount(originalCount);
+    await reminder.getByRole('button', { name: choice }).click();
+    if (choice === 'Cancel') await expect(databaseBlocks(editor)).toHaveCount(originalCount);
+  }
 }
 
 test.describe('Embedded Database Block Duplication', () => {
@@ -245,7 +253,7 @@ test.describe('Embedded Database Block Duplication', () => {
   test('duplicates inline database blocks as deep copies with copy child pages', async ({ page, request }) => {
     const testEmail = generateRandomEmail();
 
-    await signUpAndLoginWithPasswordViaUi(page, request, testEmail);
+    await signInAndWaitForApp(page, request, testEmail);
     await expect(page).toHaveURL(/\/app/, { timeout: 30000 });
     await page.waitForTimeout(3000);
 
@@ -281,7 +289,7 @@ test.describe('Embedded Database Block Duplication', () => {
   test('duplicates linked database blocks as shared views of the same database', async ({ page, request }) => {
     const testEmail = generateRandomEmail();
 
-    await signUpAndLoginWithPasswordViaUi(page, request, testEmail);
+    await signInAndWaitForApp(page, request, testEmail);
     await expect(page).toHaveURL(/\/app/, { timeout: 30000 });
     await page.waitForTimeout(3000);
 

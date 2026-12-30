@@ -3,10 +3,24 @@ import { Table } from 'mdast';
 
 import { BlockType } from '@/application/types';
 
-import { parseHTMLTable, parseMarkdownTable } from '../table-parser';
+import { parseHTMLTable, parseMarkdownTable, TablePasteLimitError } from '../table-parser';
 
 describe('table-parser', () => {
   describe('parseHTMLTable', () => {
+    it('counts the widest row across row groups before expanding a span', () => {
+      const element = (tagName: string, children: HastElement[] = []): HastElement =>
+        ({ type: 'element', tagName, children, properties: {} });
+      const wide = { ...element('td'), properties: { colSpan: 999 } };
+      const head = element('thead', [element('tr', [wide, element('td')])]);
+      const body = element('tbody', Array.from({ length: 9 }, () => element('tr', [element('td')])));
+      const table = element('table', [head, body]);
+      const options = { onTableLimit: jest.fn() };
+
+      expect(parseHTMLTable(table, options)?.children[0].children).toHaveLength(1000);
+      body.children.push(element('tr', [element('td')]));
+      expect(() => parseHTMLTable(table, options)).toThrow(TablePasteLimitError);
+    });
+
     it('should parse simple table with thead and tbody', () => {
       const node: HastElement = {
         type: 'element',
@@ -180,6 +194,22 @@ describe('table-parser', () => {
 
       expect(firstCellContent?.text).toBe('Text with bold');
       expect(firstCellContent?.formats.some((f) => f.type === 'bold')).toBe(true);
+    });
+
+    it('keeps a line break in a rich cell and offsets the following mark', () => {
+      const element = (tagName: string, children: HastElement['children']): HastElement =>
+        ({ type: 'element', tagName, properties: {}, children });
+      const cell = element('td', [
+        { type: 'text', value: 'One' },
+        element('br', []),
+        element('strong', [{ type: 'text', value: 'Two' }]),
+      ]);
+      const table = parseHTMLTable(element('table', [element('tr', [cell])]));
+
+      expect(table?.children[0].children[0].children[0]).toMatchObject({
+        text: 'One\nTwo',
+        formats: [{ type: 'bold', start: 4, end: 7 }],
+      });
     });
 
     it('should return null for non-table element', () => {

@@ -82,6 +82,8 @@ export interface EditorContextState {
   canComment?: boolean;
   /** Canonical server write permission, independent from editor UI state. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission for embedded databases. */
   canShare?: boolean;
   layoutStyle?: EditorLayoutStyle;
@@ -136,7 +138,7 @@ export interface EditorContextState {
   awareness?: Awareness;
   getDeviceId?: () => string;
   databaseRelations?: DatabaseRelations;
-  getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
+  getViewIdFromDatabaseId?: (databaseId: string, goneViewId?: string) => Promise<string | null>;
   loadDatabaseRelations?: (options?: { refresh?: boolean }) => Promise<DatabaseRelations | undefined>;
 }
 
@@ -152,6 +154,7 @@ export const EditorContextProvider = ({
   readOnly,
   canComment,
   canWrite,
+  canEditMobileCalendar,
   canShare,
   layoutStyle,
   codeGrammars,
@@ -252,6 +255,7 @@ export const EditorContextProvider = ({
       readOnly,
       canComment,
       canWrite,
+      canEditMobileCalendar,
       canShare,
       layoutStyle,
       codeGrammars,
@@ -309,6 +313,7 @@ export const EditorContextProvider = ({
       readOnly,
       canComment,
       canWrite,
+      canEditMobileCalendar,
       canShare,
       layoutStyle,
       codeGrammars,

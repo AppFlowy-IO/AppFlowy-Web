@@ -6,11 +6,13 @@ import { FieldType } from '@/application/database-yjs';
 import { Cell, CellProps, TextCell as TextCellType } from '@/application/database-yjs/cell.type';
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
+import { useCameBackOpen } from '@/components/database/components/cell/Cell.hooks';
 import { usePlainTextCellEditing } from '@/components/database/components/cell/text/PlainTextCellEditing';
 import { RichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
 import RichTextCellContent from '@/components/database/components/cell/text/rich-text/RichTextCellContent';
 import TextCellEditing from '@/components/database/components/cell/text/TextCellEditing';
 import UrlActions from '@/components/database/components/cell/text/UrlActions';
+import { CellMentionContext, type PendingDate } from '@/components/editor/components/leaf/mention/CellMentionContext';
 import { cn } from '@/lib/utils';
 import { openUrl, processUrl } from '@/utils/url';
 
@@ -45,6 +47,7 @@ export function TextCell({
   // a request to edit shows the update notice instead (rich text spec R53).
   const requiresNewerClient = cellType === FieldType.RichText && Boolean((cell as TextCellType | undefined)?.richTextReadOnly);
   const editsAsPlainText = usePlainTextCellEditing();
+  const cameBack = useCameBackOpen(editing);
   const { t } = useTranslation();
 
   const middleware = useCallback((data: unknown) => {
@@ -70,11 +73,18 @@ export function TextCell({
       const length = el.value.length;
 
       el.setSelectionRange(length, length);
-      el.focus();
+      el.focus({ preventScroll: cameBack });
     }
-  }, []);
+  }, [cameBack]);
+
+  const pending = useRef<PendingDate | null>(null);
+  const mentions = useMemo(() => ({
+    pending,
+    edit: !readOnly && !requiresNewerClient && !editsAsPlainText && setEditing ? () => setEditing(true) : undefined,
+  }), [readOnly, requiresNewerClient, editsAsPlainText, setEditing]);
 
   const exitEditing = useCallback(() => {
+    pending.current = null;
     setEditing?.(false);
   }, [setEditing]);
 
@@ -99,7 +109,7 @@ export function TextCell({
   ) : null;
 
   return (
-    <>
+    <CellMentionContext.Provider value={mentions}>
       <div
         ref={ref}
         style={style}
@@ -154,6 +164,7 @@ export function TextCell({
               ariaLabel={fieldName || placeholder}
               fieldId={fieldId}
               rowId={rowId}
+              cameBack={cameBack}
               onExit={exitEditing}
             />
           </ErrorBoundary>
@@ -166,6 +177,6 @@ export function TextCell({
           </div>
         )}
       </div>
-    </>
+    </CellMentionContext.Provider>
   );
 }

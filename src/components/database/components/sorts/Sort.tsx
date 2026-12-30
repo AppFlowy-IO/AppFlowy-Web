@@ -30,7 +30,7 @@ function Sort ({ sortId }: { sortId: string }) {
           fieldId={sort.fieldId}
         />
       </Button>
-      <SortCondition sort={sort} />
+      <SortCondition sort={sort} disabled={readOnly} />
       {readOnly ? null : <Button
         size={'icon-sm'}
         onClick={(e) => {

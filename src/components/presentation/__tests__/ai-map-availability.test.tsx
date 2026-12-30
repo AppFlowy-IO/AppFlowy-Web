@@ -339,15 +339,33 @@ describe('Present AI mind map', () => {
     expect(screen.getByText('Loading mind map…')).toBeTruthy();
     expect(screen.queryByText(/Preparing your presentation/)).toBeNull();
     act(() => reportJob({ state: 'running' }));
-    expect(screen.getByText('Loading mind map…')).toBeTruthy();
+    expect(screen.getByText('Generating AI mind map…')).toBeTruthy();
     expect(screen.queryByText(/Presentation running/)).toBeNull();
-    expect(screen.queryByText('Cancel')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to page' })).toBeTruthy();
     const artifact = map('generated', 'AI generated map', 'ai');
 
     await act(async () => finishGeneration({ map: artifact.content, artifact, status: available }));
     expect((await screen.findByTestId('server-map')).textContent).toBe('AI generated map');
     expect(screen.queryByText('Loading mind map…')).toBeNull();
     expect(mockRunGeneration).toHaveBeenCalledTimes(1);
+  });
+
+  test('canceling during admission leaves Retry available and never silently restarts generation', async () => {
+    jest.mocked(loadPresentation).mockResolvedValue(loaded(available));
+    mockRunGeneration.mockImplementationOnce((_input, signal: AbortSignal) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new DOMException('Canceled', 'AbortError')));
+    }));
+    render(<PresentationStudio {...present()} />);
+    await waitFor(() => expect(mockRunGeneration).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const retry = await screen.findByRole('button', { name: 'Retry AI mind map' });
+
+    expect(mockRunGeneration.mock.calls[0][1].reason.name).toBe('AbortError');
+    expect(mockRunGeneration).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    await screen.findByText('AI generated map');
+    expect(mockRunGeneration).toHaveBeenCalledTimes(2);
   });
 
   test('tells readers without a saved map why no map can be shown', async () => {

@@ -11,6 +11,7 @@ import {
   getFilterChildren,
   normalizeFilterNode,
   relationFilterFillData,
+  verificationFilterTypeMismatch,
 } from '@/application/database-yjs/filter';
 import { normalizeGroupIdentifiers } from '@/application/database-yjs/group';
 import { applyTemplateCellsToRow, DatabaseRowTemplate } from '@/application/database-yjs/template';
@@ -114,7 +115,8 @@ export function populateNewRowCells({
     const fieldId = filter.get(YjsDatabaseKey.field_id);
     const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
-    if (!field) {
+    // A rule without effect says nothing about the new row.
+    if (!field || verificationFilterTypeMismatch(filter, field)) {
       return;
     }
 
@@ -132,7 +134,7 @@ export function populateNewRowCells({
 
     const type = Number(field.get(YjsDatabaseKey.type));
 
-    if (isAttributionFieldType(type)) {
+    if (isAttributionFieldType(type) || type === FieldType.Verification) {
       shouldOpenRowModal = true;
       return;
     }
@@ -214,7 +216,7 @@ export function populateNewRowCells({
 
       const type = Number(field.get(YjsDatabaseKey.type));
 
-      if (isAttributionFieldType(type)) return;
+      if (isAttributionFieldType(type) || type === FieldType.Verification) return;
 
       const rawData = typeof data === 'object' ? data.data : data;
 
@@ -262,7 +264,7 @@ export function populateNewRowCells({
       if (!field) return;
       const type = Number(field.get(YjsDatabaseKey.type));
 
-      if (isAttributionFieldType(type) || type === FieldType.CreatedTime || type === FieldType.LastEditedTime) return;
+      if (isAttributionFieldType(type) || type === FieldType.Verification || type === FieldType.CreatedTime || type === FieldType.LastEditedTime) return;
       cells.set(fieldId, cloneDatabaseCell(type, cell));
       if (type === FieldType.Relation) {
         const data = cell.get(YjsDatabaseKey.data);

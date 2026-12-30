@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { getActiveRowPage } from '@/application/row-document/row-page-state';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
@@ -10,6 +11,7 @@ import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 
 import { loadSourceSnapshot } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 import { loadDocumentPresenter, loadPresentationStudio } from './presentation-preload';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationShell from './PresentationShell';
@@ -50,6 +52,7 @@ export default function PresentationDialog({
   onClose,
   anchorEl,
 }: PresentationSourceProps & { mode: Mode; onClose: () => void; anchorEl?: HTMLElement | null }) {
+  const { t } = useTranslation();
   const view = useAppView(permissionViewId);
   const sourceView = useAppView(viewId);
   const rawCover = sourceView?.extra?.cover;
@@ -67,42 +70,45 @@ export default function PresentationDialog({
   const [readResult, setReadResult] = useState<{ identity: string; value: SourceRead }>();
   const read = readResult?.identity === identity ? readResult.value : undefined;
   const name = sourceView?.name;
-  const sourceTitle = useRef(title || name || 'Untitled');
+  const untitled = t('menuAppHeader.defaultNewPageName');
+  const sourceTitle = useRef(title || name || untitled);
 
-  sourceTitle.current = title || name || 'Untitled';
+  sourceTitle.current = title || name || untitled;
   const snapshot = useMemo(
     () =>
       read?.kind === 'document'
         ? snapshotFromSlate(
             viewId,
             // An empty row takes its title from the row, never from a view name.
-            title || read.rowTitle || (read.content && name) || 'Untitled',
+            title || read.rowTitle || (read.content && name) || untitled,
             read.content,
             isRow,
             read.properties,
             cover
           )
         : read?.snapshot,
-    [read, viewId, title, name, isRow, cover]
+    [read, viewId, title, name, untitled, isRow, cover]
   );
   const [error, setError] = useState('');
   const [setupPopover, setSetupPopover] = useState(false);
-  const { canRead, canWrite, hasLoadedViewActionPermissions } = useViewActionPermissions(view, !!mode, permissionViewId);
-  // An access notification makes the permission report "not loaded" until the server answers
-  // again. Keep presenting a source this dialog already read: only a settled answer changes read
-  // access, so a re-check never tears down the studio, its analysis, or a running generation.
-  const [readableIdentity, setReadableIdentity] = useState<string>();
-  const sourceReadable = hasLoadedViewActionPermissions ? canRead : readableIdentity === identity;
+  const permissions = useViewActionPermissions(view, !!mode, permissionViewId);
+  const { hasLoadedViewActionPermissions } = permissions;
+  // An access notification makes the permission report "not loaded" until the server answers again.
+  // The last answer for this source counts until then, so a re-check never tears down the studio,
+  // its analysis, a template upload, or a running generation. The server checks every request itself.
+  const [answered, setAnswered] = useState<{ identity: string; canRead: boolean; canWrite: boolean }>();
+  const { canRead, canWrite } =
+    !hasLoadedViewActionPermissions && answered?.identity === identity ? answered : permissions;
 
   useEffect(() => {
-    if (hasLoadedViewActionPermissions) setReadableIdentity(canRead ? identity : undefined);
-  }, [hasLoadedViewActionPermissions, canRead, identity]);
+    if (hasLoadedViewActionPermissions) setAnswered({ identity, canRead, canWrite });
+  }, [hasLoadedViewActionPermissions, canRead, canWrite, identity]);
   // Only onUpgrade and canManageStyles are used here; the studio reads presentation status itself.
   const access = usePresentationAccess(false);
 
   const readSource = useCallback(
     async (signal?: AbortSignal): Promise<SourceRead> => {
-      if (!sourceReadable) throw new Error('You no longer have access to this source page.');
+      if (!canRead) throw new Error(presentationMessage('pageAccess'));
       if (mode === 'slides') {
         // Open the scene immediately. The studio resolves citations once it knows the saved deck.
         return {
@@ -120,7 +126,7 @@ export default function PresentationDialog({
       }
 
       if (mode !== 'document') {
-        if (!workspaceId) throw new Error('Select a workspace before opening presentations.');
+        if (!workspaceId) throw new Error(presentationMessage('general'));
         // A row map may cite its properties. Read their current native revisions for the freshness check.
         const resolved = await loadSourceSnapshot(workspaceId, viewId, isRow ? { includeProperties: true } : undefined, signal);
 
@@ -141,19 +147,19 @@ export default function PresentationDialog({
             })
           : await readers.loadView(viewId, false, false);
 
-      if (!doc) throw new Error('The document snapshot is not available.');
+      if (!doc) throw new Error(presentationMessage('sourceMissing'));
       const content = yDocToSlateContent(doc);
 
-      if (!content) throw new Error('The source is still loading. Close this preview and try again.');
+      if (!content) throw new Error(presentationMessage('pageLoading'));
       return { kind: 'document', content, rowTitle: row?.title, properties: row?.getProperties?.() };
     },
     // Reader callbacks can change as background database rows load. Only the selected source
     // changes this read; callback churn must not cancel and restart expensive preparation.
-    [sourceReadable, mode, workspaceId, viewId, isRow]
+    [canRead, mode, workspaceId, viewId, isRow]
   );
 
   useEffect(() => {
-    if (!mode || !sourceReadable) return;
+    if (!mode || !canRead) return;
     const controller = new AbortController();
 
     // A refresh for the same identity keeps presenting the previous source until the new one arrives.
@@ -165,19 +171,19 @@ export default function PresentationDialog({
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
         setReadResult(undefined);
-        setError(e instanceof Error ? e.message : 'Unable to load the source.');
+        setError(e instanceof Error ? e.message : presentationMessage('general'));
       });
     return () => {
       controller.abort();
     };
-  }, [mode, sourceReadable, identity, readSource]);
+  }, [mode, canRead, identity, readSource]);
 
   function close() {
     onClose();
   }
 
   const failure =
-    error || (hasLoadedViewActionPermissions && !canRead ? 'You no longer have access to this source page.' : '');
+    error || (hasLoadedViewActionPermissions && !canRead ? presentationMessage('pageAccess') : '');
   // Mind maps and documents present full screen; a source that cannot open returns to the page
   // and says why there. The slides window is a dialog, so it shows the error in place.
   const fullScreenFailure = mode !== 'slides' && !!failure;
@@ -253,13 +259,13 @@ export default function PresentationDialog({
       anchorEl={anchorEl}
       paperClassName={mode === 'mindmap' ? 'ps-map-preview-dialog' : undefined}
     >
-      {snapshot && sourceReadable ? (
+      {snapshot && canRead ? (
         <Suspense
           fallback={
             mode === 'mindmap' ? (
               <MindMapLoading onClose={close} />
             ) : (
-              <PresentationLoading message='Loading presentation…' />
+              <PresentationLoading message={t('presentation.deck.opening')} />
             )
           }
         >
@@ -274,7 +280,7 @@ export default function PresentationDialog({
               onSetupChange={setSetupPopover}
               initialMode={mode}
               presentMindMap={mode === 'mindmap'}
-              canWrite={!!canWrite}
+              canWrite={canWrite}
               onUpgrade={access.onUpgrade}
               canManageStyles={access.canManageStyles}
               initialDeck={deck}
@@ -287,18 +293,18 @@ export default function PresentationDialog({
       ) : failure && !fullScreenFailure ? (
         <PresentationState
           variant='error'
-          title='Couldn’t open the presentation'
+          title={t('presentation.deck.openFailed')}
           message={failure}
           actions={
             <Button variant='outline' onClick={close}>
-              Back to page
+              {t('presentation.deck.backToPage')}
             </Button>
           }
         />
       ) : mode === 'mindmap' ? (
         <MindMapLoading onClose={close} />
       ) : (
-        <PresentationLoading message='Loading presentation…' onClose={mode === 'slides' ? undefined : close} />
+        <PresentationLoading message={t('presentation.deck.opening')} onClose={mode === 'slides' ? undefined : close} />
       )}
     </PresentationShell>
   );

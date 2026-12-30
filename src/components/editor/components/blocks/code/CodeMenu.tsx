@@ -8,6 +8,7 @@ import { ReactEditor, useReadOnly, useSlateSelector, useSlateStatic } from 'slat
 import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockData, BlockType } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
@@ -123,7 +124,7 @@ export function CodeMenu({
   const label = (key: string, fallback: string) => t(`document.plugins.codeBlock.${key}`, { defaultValue: fallback });
   const live = () => findSlateEntryByBlockId(editor, node.blockId);
   // Like the shared block menu, return focus to the document so shortcuts such as undo apply
-  // to menu actions. Captions, AI and page modals focus themselves after this runs.
+  // to menu actions. Add caption transfers focus directly to the textarea.
   const closeMenu = () => {
     const entry = live();
 
@@ -143,6 +144,26 @@ export function CodeMenu({
     }
 
     onClose();
+  };
+
+  const addCaption = () => {
+    const source = live()?.[0] as CodeNode | undefined;
+
+    // closeMenu can schedule a Slate focus retry that steals the first keystroke.
+    onClose();
+    if (!source || source.type !== BlockType.CodeBlock || readOnly || editor.readOnly || editor.isElementReadOnly(source)) {
+      return;
+    }
+
+    if (typeof source.data.caption !== 'string') {
+      editor.flushLocalChanges();
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+      CustomEditor.setBlockData(editor, source.blockId, { caption: '' });
+      editor.flushLocalChanges();
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+    }
+
+    openCodeBlockAction?.(source.blockId, 'caption');
   };
 
   const run = (action: () => void | Promise<void>, close = true) => {
@@ -421,9 +442,7 @@ export function CodeMenu({
             }),
           { disabled: empty }
         )}
-        {row(label('addCaption', 'Add caption'), <Icons.CaptionIcon />, () =>
-          run(() => openCodeBlockAction?.(node.blockId, 'caption'))
-        )}
+        {row(label('addCaption', 'Add caption'), <Icons.CaptionIcon />, addCaption)}
         {aiEnabled && (
           <>
             <div className='code-menu-divider' />

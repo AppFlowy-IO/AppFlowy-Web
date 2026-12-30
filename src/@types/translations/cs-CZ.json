@@ -590,11 +590,40 @@
     "dateFilter": {
       "is": "Je"
     },
+    "personFilter": {
+      "contains": "Obsahuje",
+      "doesNotContain": "Neobsahuje",
+      "isEmpty": "Je prázdné",
+      "isNotEmpty": "Není prázdný"
+    },
     "openPagesIn": {
       "title": "Otevírat stránky v",
       "sidePeek": "Postranní náhled",
       "centerPeek": "Náhled uprostřed",
       "fullPage": "Celá stránka"
+    },
+    "filter": {
+      "selectProperty": "Vyberte vlastnost"
+    },
+    "conditionalColor": {
+      "name": "Podmíněná barva",
+      "empty": "Barevně zvýrazněte řádky, které splňují podmínku, například úkoly po termínu.",
+      "order": "Pokud řádek vyhovuje více pravidlům, platí to, které je nejvýš.",
+      "rule": "Pravidlo barvy",
+      "chooseAValue": "Vyberte hodnotu",
+      "matchOption": "Použít barvu možnosti",
+      "matchFirstOption": "Použít barvu první možnosti",
+      "applyTo": "Použít na",
+      "entireRow": "Celý řádek",
+      "thisProperty": "Tuto vlastnost",
+      "deletedProperty": "Smazaná vlastnost",
+      "propertyDeleted": "Vlastnost byla smazána. Vyberte jinou.",
+      "propertyChanged": "Vlastnost se změnila. Vyberte podmínku znovu.",
+      "chooseAnotherProperty": "Vlastnost se změnila. Vyberte jinou.",
+      "needsNewerVersion": "Aktualizujte AppFlowy, abyste mohli toto pravidlo používat.",
+      "onlyInTables": "Pravidlo se projeví jen v tabulkách, protože obarvuje jedinou vlastnost.",
+      "dragToReorder": "Pořadí změníte přetažením nebo stisknutím {{key}} a klávesy se šipkou",
+      "movedTo": "Přesunuto na pozici {{position}} z {{count}}"
     }
   },
   "document": {
@@ -1567,6 +1596,9 @@
       "viewCount_many": "{{count}} pohledu",
       "viewCount_other": "{{count}} pohledů"
     }
+  },
+  "presentationErrors": {
+    "general": "Něco se pokazilo. Obnovte stránku a zkuste to znovu."
   },
   "databaseSearch": {
     "clearSearch": "Vymazat hledání",

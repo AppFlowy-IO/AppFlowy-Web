@@ -24,7 +24,7 @@ import {
 } from '@/application/types';
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
-import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
+import { findNavigationPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
 import { findParentView, findView } from '@/components/_shared/outline/utils';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AppNavigationContext, AppNavigationContextType, PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
@@ -51,6 +51,7 @@ import { useDatabaseOperations } from '../hooks/useDatabaseOperations';
 import { useMeetingAvailability } from '../hooks/useMeetingEnabled';
 import { useMentionLocalIndexSources } from '../hooks/useMentionLocalIndexSources';
 import { usePageOperations } from '../hooks/usePageOperations';
+import { useRowOfMissingView } from '../hooks/useRowOfMissingView';
 import { useRowOperations } from '../hooks/useRowOperations';
 import { useViewOperations } from '../hooks/useViewOperations';
 import { useWorkspaceData } from '../hooks/useWorkspaceData';
@@ -451,6 +452,14 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
   const viewNotFound = Boolean(viewId && !viewHasBeenDeleted && routeViewExists === false);
 
+  useRowOfMissingView({
+    workspaceId: currentWorkspaceId,
+    viewId,
+    viewNotFound,
+    trashList,
+    getViewIdFromDatabaseId,
+  });
+
   // Open-time permission gate: local-first rendering serves cached pages
   // without consulting the server, so a user whose access was revoked could
   // otherwise keep reading a page from IndexedDB indefinitely. Probe the
@@ -811,7 +820,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   // Calculate breadcrumbs based on current view
   const originalCrumbs = useMemo(() => {
     if (!outline || !breadcrumbViewId) return NO_BREADCRUMB_ANCESTORS;
-    return findBreadcrumbPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
+    return findNavigationPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
   }, [outline, breadcrumbViewId]);
 
   // Reconnecting can update the active page without delivering the sidebar
@@ -869,6 +878,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     void (async () => {
       const visited = new Set<string>();
       const chain: View[] = [];
+      const lookup = { loadView: (id: string) => ViewService.get(currentWorkspaceId, id), getViewIdFromDatabaseId };
+      let source: BreadcrumbSource | undefined;
       let cursorId: string | undefined = breadcrumbViewId;
 
       while (cursorId && cursorId !== currentWorkspaceId && !visited.has(cursorId)) {
@@ -878,7 +889,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
         if (!currentView) {
           try {
-            currentView = await ViewService.get(currentWorkspaceId, cursorId);
+            currentView = await (source ? source.loadParent(cursorId, lookup) : lookup.loadView(cursorId));
           } catch {
             break;
           }
@@ -886,7 +897,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
         if (!currentView) break;
         chain.unshift(currentView);
-        cursorId = BreadcrumbSource.fromView(currentView, UIVariant.App).parentViewId;
+        source = BreadcrumbSource.fromView(currentView, UIVariant.App);
+        cursorId = source.parentViewId;
       }
 
       if (!cancelled) {
@@ -897,7 +909,15 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [viewNoAccess, breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
+  }, [
+    viewNoAccess,
+    breadcrumbViewId,
+    originalCrumbs,
+    hasCompleteOutlinePath,
+    currentWorkspaceId,
+    stableOutlineRef,
+    getViewIdFromDatabaseId,
+  ]);
 
   const sourceCrumbs = !hasCompleteOutlinePath && fallbackCrumbs[fallbackCrumbs.length - 1]?.view_id === breadcrumbViewId
     ? fallbackCrumbs

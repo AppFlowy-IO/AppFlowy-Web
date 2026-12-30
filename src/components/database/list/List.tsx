@@ -13,6 +13,7 @@ import {
 import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import type { Row } from '@/application/database-yjs';
 import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { DatabaseSearchEmptyState } from '@/components/database/components/conditions/DatabaseSearchEmptyState';
 import { cn } from '@/lib/utils';
@@ -225,7 +226,9 @@ function ListContent() {
                   remainingCount={groupRemainingRowCount}
                 />
               ) : null}
-              {!readOnly && canCreateRowInGroup(grouping.fieldType) ? (
+              {!readOnly &&
+              canCreateRowInGroup(grouping.fieldType) &&
+              groupTakesNewRows(grouping.fieldType, group.id) ? (
                 <ListGroupFooter fieldId={grouping.fieldId} groupId={group.id} />
               ) : null}
             </>

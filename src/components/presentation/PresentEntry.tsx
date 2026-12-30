@@ -6,7 +6,7 @@ import { useAIEnabled, useAppView, useCurrentWorkspaceIdOptional, useUserWorkspa
 import { useViewActionPermissions } from '@/components/app/view-actions/useViewActionPermissions';
 import { Button } from '@/components/ui/button';
 
-import { markSlidePanelForReload, restoreSlidePanel } from './pending-slides';
+import { markGenerationPanelForReload, restoreGenerationPanel } from './pending-generation';
 import { presentationAIAccessReason } from './presentation-policy';
 import { loadPresentationDialog, preloadPresentation } from './presentation-preload';
 import PresentationMenu from './PresentationMenu';
@@ -32,13 +32,17 @@ export default function PresentEntry({
     if (!workspaceId || !aiEnabled || slidesOnly || deck) return;
     const scope = { workspaceId, pageId };
 
-    if (!mode && restoreSlidePanel(scope)) {
-      preloadPresentation('slides');
-      setMode('slides');
+    if (!mode) {
+      const pending = (['slides', 'mindmap'] as const).find((task) => restoreGenerationPanel(scope, task));
+
+      if (pending) {
+        preloadPresentation(pending);
+        setMode(pending);
+      }
     }
 
-    if (mode !== 'slides') return;
-    const remember = () => markSlidePanelForReload(scope);
+    if (mode !== 'slides' && mode !== 'mindmap') return;
+    const remember = () => markGenerationPanelForReload(scope, mode);
 
     window.addEventListener('pagehide', remember);
     return () => window.removeEventListener('pagehide', remember);

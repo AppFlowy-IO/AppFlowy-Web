@@ -1,10 +1,10 @@
 import { renderHook } from '@testing-library/react';
 import * as Y from 'yjs';
 
-import { DatabaseContext, DatabaseContextState, FieldType, GridGrouping } from '@/application/database-yjs';
+import { DatabaseContext, DatabaseContextState, FieldType, GridGrouping, Row } from '@/application/database-yjs';
 import { YDoc } from '@/application/types';
 
-import { RenderRowType, useRenderRows } from '../useRenderRows';
+import { RenderRow, RenderRowType, useRenderRows } from '../useRenderRows';
 
 import type { ReactNode } from 'react';
 
@@ -24,6 +24,32 @@ function createWrapper() {
 }
 
 describe('useRenderRows', () => {
+  it('allows row creation only in the unverified group using native type identity', () => {
+    const grouping: GridGrouping = {
+      isGrouped: true,
+      fieldId: 'ordinary-native-id',
+      fieldType: FieldType.Verification,
+      hideEmptyGroups: false,
+      ready: true,
+      groups: [],
+      visibleGroups: ['unverified', 'verified', 'expired'].map((id) => ({
+        id,
+        label: id,
+        rows: [],
+        isDefault: false,
+        visible: true,
+        hidden: false,
+        automaticallyHidden: false,
+        collapsed: false,
+      })),
+    };
+    const { result } = renderHook(() => useRenderRows([], { grouping }), { wrapper: createWrapper() });
+
+    expect(result.current.rows.filter((row) => row.type === RenderRowType.NewRow).map((row) => row.groupId)).toEqual([
+      'unverified',
+    ]);
+  });
+
   it('renders the loading placeholder above the new-row control while rows are loading', () => {
     const { result } = renderHook(() => useRenderRows(undefined), {
       wrapper: createWrapper(),
@@ -418,6 +444,94 @@ describe('useRenderRows', () => {
     ]);
     expect(result.current.remainingRowCount).toBe(2);
     expect(result.current.lastVisibleRowId).toBe('row-2');
+  });
+
+  describe('with the row that the user edits', () => {
+    const rowsOf = (...ids: string[]): Row[] => ids.map((id) => ({ id, height: 36 }));
+    const rows = rowsOf('row-1', 'row-2', 'row-3', 'row-4');
+    const rowIds = (stream: RenderRow[]) => stream.filter((row) => row.type === RenderRowType.Row).map((row) => row.rowId);
+
+    it('shows it above the load-more row when it is behind the limit', () => {
+      const { result } = renderHook(() => useRenderRows(rows, { visibleRowLimit: 2, editedRowId: 'row-4' }), {
+        wrapper: createWrapper(),
+      });
+
+      expect(result.current.rows.map((row) => row.type)).toEqual([
+        RenderRowType.Header,
+        RenderRowType.Row,
+        RenderRowType.Row,
+        RenderRowType.Row,
+        RenderRowType.LoadMoreRow,
+        RenderRowType.NewRow,
+        RenderRowType.CalculateRow,
+      ]);
+      expect(rowIds(result.current.rows)).toEqual(['row-1', 'row-2', 'row-4']);
+      expect(result.current.remainingRowCount).toBe(1);
+      // A new row goes below the rows that the limit allows, where it is shown.
+      expect(result.current.lastVisibleRowId).toBe('row-2');
+    });
+
+    it('leaves the rows as they are when it is not behind the limit, or not in the result', () => {
+      const { result, rerender } = renderHook(
+        ({ editedRowId }: { editedRowId?: string }) => useRenderRows(rows, { visibleRowLimit: 2, editedRowId }),
+        { wrapper: createWrapper(), initialProps: {} }
+      );
+      const stream = result.current.rows;
+
+      for (const editedRowId of ['row-1', 'row-2', 'filtered-out']) {
+        rerender({ editedRowId });
+        expect(result.current.rows).toBe(stream);
+      }
+    });
+
+    it('shows it at the end of its group', () => {
+      const group = (id: string, groupRows: Row[]) => ({
+        id,
+        label: id,
+        rows: groupRows,
+        isDefault: false,
+        visible: true,
+        hidden: false,
+        automaticallyHidden: false,
+        collapsed: false,
+      });
+      const grouping: GridGrouping = {
+        isGrouped: true,
+        hideEmptyGroups: true,
+        ready: true,
+        activeGroupIds: ['todo', 'done'],
+        groups: [],
+        visibleGroups: [group('todo', rows), group('done', rowsOf('row-5', 'row-6'))],
+      };
+      const { result, rerender } = renderHook(
+        ({ editedRowId }: { editedRowId: string }) =>
+          useRenderRows([], { grouping, visibleRowLimit: 2, editedRowId }),
+        { wrapper: createWrapper(), initialProps: { editedRowId: 'row-4' } }
+      );
+
+      expect(result.current.rows.map((row) => row.rowId ?? row.type)).toEqual([
+        RenderRowType.GroupHeader,
+        RenderRowType.Header,
+        'row-1',
+        'row-2',
+        'row-4',
+        RenderRowType.NewRow,
+        RenderRowType.GroupSeparator,
+        RenderRowType.GroupHeader,
+        RenderRowType.Header,
+        RenderRowType.NewRow,
+        RenderRowType.GroupSeparator,
+        RenderRowType.LoadMoreRow,
+        RenderRowType.CalculateRow,
+      ]);
+      expect(result.current.remainingRowCount).toBe(3);
+      expect(result.current.lastVisibleRowId).toBe('row-2');
+
+      rerender({ editedRowId: 'row-6' });
+      expect(rowIds(result.current.rows)).toEqual(['row-1', 'row-2', 'row-6']);
+      expect(result.current.remainingRowCount).toBe(3);
+      expect(result.current.lastVisibleRowId).toBe('row-2');
+    });
   });
 
   it('does not add a load-more row when the limit covers every row', () => {

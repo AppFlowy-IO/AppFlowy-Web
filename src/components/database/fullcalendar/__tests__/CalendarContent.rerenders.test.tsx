@@ -65,6 +65,8 @@ const sameDayEvents: CalendarEvent[] = [
   },
 ];
 let mockEvents: CalendarEvent[];
+let mockFailed = false;
+const mockRetry = jest.fn();
 let mockLayoutSetting: { fieldId: string; layout: CalendarLayout; numberOfDays?: number };
 
 // The shared lodash-es mock has no sortBy and runs debounced calls at once.
@@ -76,7 +78,7 @@ jest.mock('@/application/database-yjs', () => ({
   useDatabaseViewId: () => 'calendar',
   useReadOnly: () => false,
   useCalendarLayoutSetting: () => mockLayoutSetting,
-  useCalendarEventsSelector: () => ({ events: mockEvents, emptyEvents: mockEmptyEvents, loading: false }),
+  useCalendarEventsSelector: () => ({ events: mockEvents, emptyEvents: mockEmptyEvents, loading: false, failed: mockFailed, retry: mockRetry }),
   useCreateCalendarEvent: () => mockNoop,
   useUpdateStartEndTimeCell: () => mockNoop,
   useFieldSelector: () => ({ field: null }),
@@ -197,8 +199,19 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mockFailed = false;
   cleanup();
   jest.useRealTimers();
+});
+
+it('offers a retry for a failed row without hiding loaded events', () => {
+  mockFailed = true;
+  renderCalendar(CalendarLayout.MonthLayout);
+  fireEvent.click(screen.getByRole('button', { name: 'button.retry' }));
+  expect(mockRetry).toHaveBeenCalledTimes(1);
+  mockFailed = false;
+  fireEvent.click(screen.getByTestId('rerender-page'));
+  expect(screen.queryByText('button.retry')).toBeNull();
 });
 
 it.each([

@@ -1,11 +1,13 @@
 import './init-presentation-i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { analyzePresentationTemplate, importPresentationTemplate, reviewPresentationStyle, deleteArtifact } from '../presentation-client';
+import { deleteTemplate } from '../deletion';
+import { analyzePresentationTemplate, importPresentationTemplate, reviewPresentationStyle } from '../presentation-client';
 import { reviewedStyleToStyle } from '../server-adapter';
 import StyleSettings from '../StyleSettings';
 
-jest.mock('../presentation-client', () => ({ analyzePresentationTemplate: jest.fn(), importPresentationTemplate: jest.fn(), reviewPresentationStyle: jest.fn(), deleteArtifact: jest.fn() }));
+jest.mock('../deletion', () => ({ deleteTemplate: jest.fn() }));
+jest.mock('../presentation-client', () => ({ analyzePresentationTemplate: jest.fn(), importPresentationTemplate: jest.fn(), reviewPresentationStyle: jest.fn() }));
 jest.mock('../SlideCanvas', () => ({ __esModule: true, default: () => null }));
 
 const style = reviewedStyleToStyle({ reference: { id: 'style', version: 2 }, templateSlides: [],
@@ -20,7 +22,7 @@ beforeEach(() => {
   jest.mocked(reviewPresentationStyle).mockResolvedValue(style);
   jest.mocked(importPresentationTemplate).mockResolvedValue({ ...style, company: false });
   jest.mocked(analyzePresentationTemplate).mockResolvedValue({ ...style, company: false });
-  jest.mocked(deleteArtifact).mockResolvedValue(undefined as never);
+  jest.mocked(deleteTemplate).mockResolvedValue(undefined);
   Object.defineProperty(global, 'structuredClone', { configurable: true, value: (value: unknown) => JSON.parse(JSON.stringify(value)) });
 });
 
@@ -55,7 +57,9 @@ test('member cannot edit company configuration; owner can delete it after downgr
   expect(screen.getByLabelText<HTMLInputElement>('Import template').disabled).toBe(true);
   view.rerender(<StyleSettings scope={scope} styles={[style]} editable companyStyles={false} onChange={onChange} onUpgrade={onUpgrade} />);
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-  await waitFor(() => expect(deleteArtifact).toHaveBeenCalledWith(scope, 'style', 2, expect.any(AbortSignal)));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  expect(deleteTemplate).toHaveBeenCalledWith(scope, { id: 'style', version: 2 });
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith([]));
 });
 
 test.each([[402, true, true], [413, true, true], [413, false, false], [403, true, false], [429, true, false], [503, true, false]])('style failure %i upgradeRequired=%s shows Upgrade=%s', async (status, upgradeRequired, expected) => {

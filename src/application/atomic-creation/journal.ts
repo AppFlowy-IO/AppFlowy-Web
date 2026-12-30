@@ -92,7 +92,7 @@ export async function listPendingAtomicCreations(owner: AtomicCreationOwner): Pr
 
 function discardOnReload(record: AtomicCreationRecord): boolean {
   if (record.createdAt >= pageLoadedAt) return false;
-  if (record.kind !== 'database') return record.kind === 'document';
+  if (record.kind !== 'database') return record.kind === 'document' || record.kind === 'database-page';
 
   // Folder sync recovers ordinary pages. A meeting source still needs its
   // aggregate link, so keep its exact command even if the ACK was lost.

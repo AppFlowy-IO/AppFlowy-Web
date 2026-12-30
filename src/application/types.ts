@@ -330,6 +330,10 @@ export enum TableAlignType {
 type StoredTableAlign = TableAlignType | Lowercase<TableAlignType>;
 
 export interface SimpleTableData extends BlockData {
+  column_text_colors?: Record<string, string>;
+  row_text_colors?: Record<string, string>;
+  column_bold_attributes?: Record<string, boolean>;
+  row_bold_attributes?: Record<string, boolean>;
   column_widths?: Record<string, number>;
   enable_header_row?: boolean;
   row_colors?: Record<string, string>;
@@ -348,7 +352,15 @@ export interface TableCellBlockData extends BlockData {
   colBackgroundColor: string;
 }
 
+// Each linked source owns its embedded views. Keep the original view_ids
+// single-source for clients which only understand one database per block.
+export interface LinkedDatabaseSource {
+  database_id: string;
+  view_ids: string[];
+}
+
 export interface DatabaseNodeData extends BlockData {
+  linked_sources?: LinkedDatabaseSource[];
   view_id?: ViewId;
   view_ids?: ViewId[];
   parent_id?: ViewId;
@@ -721,6 +733,8 @@ export enum YjsDatabaseKey {
   name = 'name',
   type = 'ty',
   type_option = 'type_option',
+  property_id = 'property_id',
+  previous_field_type = 'previous_field_type',
   content = 'content',
   data = 'data',
   iid = 'iid',
@@ -759,6 +773,8 @@ export enum YjsDatabaseKey {
   layout_settings = 'layout_settings',
   modified_at = 'modified_at',
   row_orders = 'row_orders',
+  /// Present on an anchored view, which lists no rows; see `database-yjs/row-placements.ts`.
+  row_placements = 'row_placements',
   sorts = 'sorts',
   height = 'height',
   cells = 'cells',
@@ -1163,6 +1179,9 @@ export interface YDatabaseView extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.row_orders): YDatabaseRowOrders;
 
+  /// Present only on an anchored view. Read it through `database-yjs/row-placements-doc.ts`.
+  get(key: YjsDatabaseKey.row_placements): YDatabaseRowPlacements | undefined;
+
   get(key: YjsDatabaseKey.calculations): YDatabaseCalculations;
 
   get(key: YjsDatabaseKey.is_inline): boolean;
@@ -1181,6 +1200,9 @@ export type YDatabaseRowOrders = Y.Array<{
   height: number;
   is_deleted?: boolean;
 }>; // [ { id: RowId, height: number, is_deleted?: boolean } ]
+
+/// row id -> { a: anchor row id, or '' for the start slot, p: order key }
+export type YDatabaseRowPlacements = Y.Map<{ a: string; p: Uint8Array }>;
 
 export type YDatabaseGroups = Y.Array<YDatabaseGroup>;
 
@@ -1501,6 +1523,7 @@ export interface YMapFieldTypeOption extends Y.Map<unknown> {
       | YjsDatabaseKey.time_format
       | YjsDatabaseKey.date_format
       | YjsDatabaseKey.rollup_show_as_color
+      | YjsDatabaseKey.property_id
   ): string | undefined;
 
   // Relation
@@ -1514,6 +1537,7 @@ export interface YMapFieldTypeOption extends Y.Map<unknown> {
       | YjsDatabaseKey.target_limit
       | YjsDatabaseKey.rollup_show_as_type
       | YjsDatabaseKey.rollup_show_as_divisor
+      | YjsDatabaseKey.previous_field_type
   ): number | undefined;
 
   get(key: YjsDatabaseKey.calculation_type | YjsDatabaseKey.show_as): number;
@@ -2015,7 +2039,27 @@ export interface WorkspaceGroupSpacePermission {
   source: string;
 }
 
+export type PageSharingMode = 'inherit' | 'copy' | 'restricted';
+
+export interface InheritedPermissionChange {
+  target: { group_id: string } | { email: string };
+  access_level: AccessLevel | null;
+}
+
+export interface PageSharingSettings {
+  direct_grants?: { group_ids: string[]; emails: string[] };
+  mode: PageSharingMode;
+  parent_name: string | null;
+  version: string;
+  can_manage: boolean;
+  has_exceptions: boolean;
+  space_defaults_blocked: boolean;
+  changes?: Array<{ name: string; email: string; before: AccessLevel | null; after: AccessLevel | null }>;
+}
+
 export interface WorkspaceGroupViewPermission {
+  /** Only present for a removable group inherited from a Custom space. */
+  inherited_space_id?: string;
   group_id: string;
   name: string;
   access_level: AccessLevel;
@@ -2119,6 +2163,9 @@ export interface DatabaseViewExtra {
   /** A dedicated source database keeps its kind on the folder container. */
   database_kind?: string;
 
+  /** Database heading mentions. The envelope is valid only while its text matches the page name. */
+  title_rich_text?: string;
+
   /** The database_id that this view is linked to. */
   database_id?: string;
 
@@ -2144,6 +2191,9 @@ export interface DatabaseViewExtra {
 
   /** A dashboard source can have a grid layout without being a selectable tab. */
   linked_dashboard_source?: boolean;
+
+  /** Folder ID of the Responses grid created alongside this Form. */
+  form_responses_view_id?: string;
 }
 
 /**
@@ -2528,6 +2578,8 @@ export interface CreateOrphanedViewPayload {
 export type ViewMetaCover = ViewCover;
 
 export interface ViewMetaProps {
+  /** Disable live verification on snapshots, templates, and public pages. */
+  showVerification?: boolean;
   icon?: ViewMetaIcon;
   cover?: ViewMetaCover;
   name?: string;
@@ -2560,6 +2612,8 @@ export interface ViewComponentProps {
   canComment?: boolean;
   /** Canonical server write permission, independent from locks/mobile UI. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission. Never infer this from editability. */
   canShare?: boolean;
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;
@@ -2625,6 +2679,8 @@ export interface CreatePagePayload {
   layout: ViewLayout;
   /** Opt into the server's empty meeting Grid and default row template. */
   database_kind?: 'meeting';
+  /** A full-page database in a document has a page link instead of an embedded block. */
+  is_embedded?: boolean;
   name?: string;
   page_data?: unknown;
   /** Use a caller-generated view ID. The backend generates one when omitted. */
@@ -2635,6 +2691,9 @@ export interface CreatePagePayload {
 
 export interface CreatePageResponse {
   view_id: string;
+  /** Ordered, user-visible tabs of a newly authored database page. */
+  view_ids?: string[];
+  container_view_id?: string;
   database_id?: string;
 }
 
@@ -2658,7 +2717,13 @@ export interface DuplicatePageOptions {
   source?: number;
 }
 
+/** Reuse one compatibility decision across all page copies in an editor gesture. */
+export interface DatabaseCopyConfirmation {
+  decision?: boolean | Promise<boolean>;
+}
+
 export interface DuplicatePageOperationOptions extends DuplicatePageOptions {
+  databaseCopyConfirmation?: DatabaseCopyConfirmation;
   /** Registers the created view for cleanup; duplication may still fail after this callback. */
   onDuplicated?: (viewId: string) => void;
   /**

@@ -543,6 +543,13 @@
     &:not(.fc-event-open):not(.fc-event-dragging-start):not(.fc-event-dragging):not(.fc-event-resizing):hover {
       @apply bg-other-colors-filled-event-hover !important;
     }
+
+    // Events in the color of a rule paint it themselves, see .calendar-event-tint.
+    &:has(.calendar-event-tint):not(.fc-event-open):not(.fc-event-dragging-start):not(.fc-event-dragging):not(.fc-event-resizing) {
+      &, &:hover {
+        @apply bg-transparent !important;
+      }
+    }
   }
 
   
@@ -793,6 +800,35 @@ body > .fc-event[style*="z-index"] {
     .event-line,
     &.fc-timegrid-event > .fc-event-main::before {
       opacity: 0.40;
+    }
+  }
+
+  // The color that a rule of the view gives an event. One that is open or being
+  // dragged is filled with the accent color, like any other event.
+  &:not(.fc-event-open):not(.fc-event-dragging-start):not(.fc-event-dragging):not(.fc-event-resizing) {
+    .calendar-event-tint {
+      .event-content, .event-title, .time-slot {
+        color: var(--text-primary) !important;
+      }
+    }
+
+    &:not(.fc-timegrid-event) .calendar-event-tint .event-content,
+    &.fc-popover-event.event-hovered .calendar-event-tint .event-content {
+      background: var(--calendar-event-tint) !important;
+    }
+
+    // A timed event of a week is colored up to its edges, outside the padding of its content.
+    &.fc-timegrid-event .calendar-event-tint::before {
+      @apply absolute rounded-200;
+      content: '';
+      inset: -2px -4px;
+      background: var(--calendar-event-tint);
+    }
+
+    &:hover, &.event-hovered {
+      .calendar-event-tint {
+        --row-tint-hover: var(--fill-content-hover);
+      }
     }
   }
 

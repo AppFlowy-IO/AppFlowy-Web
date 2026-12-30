@@ -262,7 +262,10 @@
     "aiMistakePrompt": "AI 可能會犯錯，請檢查重要資訊。",
     "clickToMention": "單擊以提及頁面",
     "uploadFile": "上傳 PDF、md 或 txt 檔案以進行聊天",
-    "questionDetail": "{} 你好！我能為您提供什麼幫助？"
+    "questionDetail": "{} 你好！我能為您提供什麼幫助？",
+    "errors": {
+      "serverPromptsUnsupported": "此 AI 功能需要較新版本的 AppFlowy 伺服器。請洽管理員更新伺服器。"
+    }
   },
   "trash": {
     "text": "垃圾桶",
@@ -288,7 +291,8 @@
       "isDeleted": "已刪除",
       "isRestored": "已還原"
     },
-    "confirmDeleteTitle": "確定永久刪除此頁面"
+    "confirmDeleteTitle": "確定永久刪除此頁面",
+    "keptRowsInUse": "部分列已恢復使用，系統已將這些列的頁面移出垃圾桶並予以保留。"
   },
   "deletePagePrompt": {
     "text": "此頁面在垃圾桶中",
@@ -395,7 +399,9 @@
     "title": "聯絡人",
     "whatsHappening": "這週有什麼新鮮事？",
     "addContact": "新增聯絡人",
-    "editContact": "編輯聯絡人"
+    "editContact": "編輯聯絡人",
+    "contact": "聯絡人",
+    "invitedMember": "成員（已邀請）"
   },
   "button": {
     "ok": "確定",
@@ -451,7 +457,9 @@
     "download": "下載",
     "backToHome": "回首頁",
     "tryAGain": "再試一次",
-    "retry": "重試"
+    "retry": "重試",
+    "undo": "復原",
+    "loading": "載入中…"
   },
   "label": {
     "welcome": "歡迎！",
@@ -761,6 +769,19 @@
       "commands": {
         "textAlignRight": "向右對齊文字"
       }
+    },
+    "billingPage": {
+      "addons": {
+        "removeDialog": {
+          "description": "確定要移除 {plan} 嗎？你將立即失去 {plan} 的功能與權益。"
+        }
+      }
+    },
+    "comparePlanDialog": {
+      "downgradeDialog": {
+        "description": "降級方案會讓你回到免費方案。成員可能會失去此工作區的存取權，你也可能需要釋放空間以符合免費方案的儲存空間限制。",
+        "downgradeLabel": "降級方案"
+      }
     }
   },
   "grid": {
@@ -835,9 +856,21 @@
       "onOrAfter": "在……之後或當天",
       "between": "在……之間",
       "empty": "為空",
-      "notEmpty": "不為空"
+      "notEmpty": "不為空",
+      "startDate": "開始日期",
+      "endDate": "結束日期",
+      "choicechipPrefix": {
+        "before": "早於",
+        "after": "晚於",
+        "between": "介於",
+        "onOrBefore": "在或早於",
+        "onOrAfter": "在或晚於",
+        "isEmpty": "為空",
+        "isNotEmpty": "不為空"
+      }
     },
     "field": {
+      "label": "屬性",
       "hide": "隱藏",
       "show": "顯示",
       "insertLeft": "左方插入",
@@ -933,9 +966,9 @@
       "noContent": "無內容",
       "loadingRowsProgress": "正在載入列… {{loaded}}/{{total}}",
       "rowsNotLoadedYet": "部分列尚未載入",
-      "deleteRowPrompt_one": "確定要刪除 {{count}} 列嗎？此操作無法復原。",
-      "deleteRowPrompt_many": "確定要刪除 {{count}} 列嗎？此操作無法復原。",
-      "deleteRowPrompt_other": "確定要刪除 {{count}} 列嗎？此操作無法復原。"
+      "deleteRowPrompt_one": "確定要刪除 {{count}} 列嗎？",
+      "deleteRowPrompt_many": "確定要刪除 {{count}} 列嗎？",
+      "deleteRowPrompt_other": "確定要刪除 {{count}} 列嗎？"
     },
     "selectOption": {
       "create": "建立",
@@ -1072,9 +1105,113 @@
       "yearly": "每年",
       "creator": "列建立者",
       "overwriteWarning": "已儲存的屬性包含標題。此列中對應的值會被覆寫。"
+    },
+    "filter": {
+      "conditon": "條件",
+      "selectProperty": "選擇屬性",
+      "chooseCondition": "選擇一個條件"
+    },
+    "numberFilter": {
+      "equal": "等於",
+      "notEqual": "不等於",
+      "lessThan": "小於",
+      "greaterThan": "大於",
+      "lessThanOrEqualTo": "小於或等於",
+      "greaterThanOrEqualTo": "大於或等於",
+      "isEmpty": "為空",
+      "isNotEmpty": "不為空"
+    },
+    "personFilter": {
+      "contains": "包含",
+      "doesNotContain": "不包含",
+      "isEmpty": "為空",
+      "isNotEmpty": "不為空"
+    },
+    "person": {
+      "count_one": "{{count}} 位人員",
+      "count_other": "{{count}} 位人員"
+    },
+    "relation": {
+      "emptySearchResult": "找不到記錄",
+      "linkedRowListLabel": "已關聯 {{count}} 列"
+    },
+    "rollup": {
+      "filterModeAny": "任意",
+      "filterModeNone": "無",
+      "filterModeEvery": "全部",
+      "value": "值",
+      "filterModeTitle": "模式"
+    },
+    "conditionalColor": {
+      "name": "條件式著色",
+      "empty": "為符合條件的列著色，例如已逾期的任務。",
+      "order": "如果一列符合多條規則，會以最上方的規則為準。",
+      "rule": "著色規則",
+      "chooseAValue": "選擇一個值",
+      "matchOption": "使用選項的顏色",
+      "matchFirstOption": "使用第一個選項的顏色",
+      "applyTo": "套用範圍",
+      "entireRow": "整列",
+      "thisProperty": "僅此屬性",
+      "deletedProperty": "已刪除的屬性",
+      "propertyDeleted": "此屬性已被刪除，請選擇其他屬性。",
+      "propertyChanged": "此屬性已變更，請重新選擇條件。",
+      "chooseAnotherProperty": "此屬性已變更，請選擇其他屬性。",
+      "needsNewerVersion": "請更新 AppFlowy 以使用此規則。",
+      "onlyInTables": "此規則僅對單一屬性著色，因此只會在網格檢視中生效。",
+      "dragToReorder": "拖曳以重新排序，或按 {{key}}+方向鍵",
+      "movedTo": "已移至第 {{position}} 位，共 {{count}} 條規則"
+    },
+    "numberFormats": {
+      "mexicanPeso": "墨西哥披索",
+      "rand": "南非蘭特",
+      "newTaiwanDollar": "新臺幣",
+      "chileanPeso": "智利披索",
+      "numWithCommas": "含千分位分隔符號的數字"
+    },
+    "formula": {
+      "help": {
+        "prop": "讀取關聯列的屬性。在 map 或 filter 中使用 current 即可逐列讀取。",
+        "id": "傳回目前列或關聯列的 ID。",
+        "totalHours": "所有任務的總工時",
+        "completedTasks": "已完成的任務數",
+        "projectStatus": "第一個專案的狀態",
+        "taskIds": "關聯任務的 ID"
+      },
+      "dependency": {
+        "invalidFormula": "屬性「{{name}}」的公式無效。{{reason}}",
+        "propertyError": "屬性「{{name}}」發生錯誤。{{reason}}"
+      },
+      "related": {
+        "unknownProperty": "在關聯頁面中找不到屬性「{{ref}}」",
+        "invalidFormula": "關聯頁面中屬性「{{name}}」的公式無效。{{reason}}",
+        "circular": "關聯頁面的屬性「{{name}}」會參照自身",
+        "depth": "關聯最多可追溯 {{depth}} 層",
+        "propertyError": "關聯頁面的屬性「{{name}}」發生錯誤。{{reason}}",
+        "quotedName": "prop() 需要一個以引號括住的屬性名稱",
+        "pageList": "prop() 只能讀取單一頁面。若要處理頁面清單，請使用 map(current.prop(\"{{name}}\")) 或 first()",
+        "pageType": "prop() 需要一個頁面，收到的類型為 {{actual}}"
+      }
     }
   },
   "document": {
+    "inlineDatabase": {
+      "removeSource": "移除資料來源",
+      "removeSourceTitle": "從此區塊移除這個資料來源？",
+      "removeSourceDescription": "原始資料庫及其中的資料列將保持不變。",
+      "removeSourceFailed": "區塊已變更或無法編輯。請關閉此視窗，確認資料來源後再試一次。",
+      "source": "資料來源",
+      "openOriginal": "開啟原始資料庫",
+      "linkAnother": "連結其他資料庫",
+      "sharedFields": "資料列和屬性會與原始資料庫共用，篩選和排序僅適用於此檢視。",
+      "search": "搜尋資料庫",
+      "noMatch": "沒有符合的資料庫",
+      "linkFailed": "無法連結資料庫。請檢查您的存取權限後再試一次。",
+      "permissionCheckFailed": "無法檢查您對此資料庫的存取權限。",
+      "viewInTrash": "參照的資料庫在垃圾桶中",
+      "viewDeleted": "參照的資料庫已永久刪除",
+      "noAccess": "您沒有檢視此資料庫的權限"
+    },
     "menuName": "文件",
     "date": {
       "timeHintTextInTwelveHour": "01:00 PM",
@@ -1095,6 +1232,9 @@
       },
       "document": {
         "selectADocumentToLinkTo": "選擇要連結的文件"
+      },
+      "name": {
+        "dashboard": "儀表板"
       }
     },
     "selectionMenu": {
@@ -1222,7 +1362,14 @@
         "newDatabase": "新建資料庫",
         "linkToDatabase": "連結至資料庫"
       },
-      "date": "日期"
+      "date": "日期",
+      "simpleTable": {
+        "moreActions": {
+          "mergeCells": "合併儲存格",
+          "unmergeCells": "取消合併儲存格",
+          "unmergeBeforeDelete": "刪除前，請先取消合併儲存格，並將要保留的文字移至其他位置。"
+        }
+      }
     },
     "outlineBlock": {
       "placeholder": "目錄"
@@ -1351,6 +1498,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "請輸入數字，可以使用小數。"
+    },
     "column": {
       "createNewCard": "建立",
       "renameGroupTooltip": "點選以重新命名群組",
@@ -1397,6 +1547,18 @@
   },
   "calendar": {
     "menuName": "日曆",
+    "title": "日曆",
+    "today": "今天",
+    "previousMonth": "上個月",
+    "nextMonth": "下個月",
+    "allDay": "整天",
+    "move": "移動",
+    "events": "個事件",
+    "addEvent": "新增事件",
+    "noEvents": "沒有事件",
+    "unscheduled": "未排程",
+    "loadFailed": "部分事件無法載入。",
+    "saveFailed": "無法儲存事件。請檢查您的存取權限後再試一次。",
     "defaultNewCalendarTitle": "未命名",
     "newEventButtonTooltip": "新增事件",
     "navigation": {
@@ -1426,7 +1588,9 @@
       "name": "日曆設定"
     },
     "referencedCalendarPrefix": "檢視",
-    "quickJumpYear": "跳到"
+    "quickJumpYear": "跳到",
+    "deleteEventPrompt_one": "確定要刪除此活動嗎？",
+    "deleteEventPrompt_other": "確定要刪除所選活動嗎？"
   },
   "errorDialog": {
     "title": "@:appName 錯誤",
@@ -1437,7 +1601,8 @@
     "label": "搜尋",
     "placeholder": {
       "actions": "搜尋操作..."
-    }
+    },
+    "clear": "清除搜尋"
   },
   "message": {
     "copy": {
@@ -1461,7 +1626,17 @@
     "purple": "紫色",
     "pink": "粉紅色",
     "brown": "棕色",
-    "gray": "灰色"
+    "gray": "灰色",
+    "papaya": "木瓜色",
+    "mango": "芒果色",
+    "olive": "橄欖色",
+    "grass": "草綠色",
+    "jade": "翡翠色",
+    "azure": "天藍色",
+    "mauve": "淡紫色",
+    "lilac": "丁香紫",
+    "camellia": "山茶紅",
+    "iron": "鐵灰色"
   },
   "emoji": {
     "emojiTab": "表情符號",
@@ -1537,6 +1712,9 @@
     "yesterday": "昨天",
     "today": "今天",
     "tomorrow": "明天",
+    "thisWeek": "本週",
+    "lastWeek": "上週",
+    "nextWeek": "下週",
     "oneWeek": "1 週"
   },
   "notificationHub": {
@@ -1583,7 +1761,8 @@
   },
   "error": {
     "weAreSorry": "我們很抱歉",
-    "loadingViewError": "我們在載入此檢視時遇到問題。請檢查您的網路連線，重新整理應用程式，並且如果問題持續，請隨時聯絡我們的團隊。"
+    "loadingViewError": "我們在載入此檢視時遇到問題。請檢查您的網路連線，重新整理應用程式，並且如果問題持續，請隨時聯絡我們的團隊。",
+    "generalError": "發生錯誤，請稍後再試。"
   },
   "editor": {
     "bold": "粗體",
@@ -1803,7 +1982,8 @@
     "recentHistory": "最近歷史",
     "loadingTooltip": "我們正在尋找結果...",
     "betaLabel": "BETA",
-    "betaTooltip": "目前我們只支援搜尋頁面"
+    "betaTooltip": "目前我們只支援搜尋頁面",
+    "navigateHint": "切換選項"
   },
   "chart": {
     "a11y": {
@@ -2279,7 +2459,8 @@
   },
   "form": {
     "menuName": "表單",
-    "builderName": "表單編輯器"
+    "builderName": "表單編輯器",
+    "removeCondition": "{{action}}條件 {{number}}"
   },
   "list": {
     "menuName": "清單"
@@ -2312,16 +2493,90 @@
     "menuName": "時間軸"
   },
   "presentationErrors": {
+    "settingsUnavailable": "無法載入簡報設定。你可以繼續操作，但設定變更不會儲存。",
     "accountingUnavailable": "暫時無法查詢 AI 剩餘額度。請幾分鐘後再試一次。",
     "fileInvalid": "無法顯示此簡報，請嘗試重新開啟。",
     "templateInvalid": "無法匯入此範本，請選擇有效的 .pptx 或 .potx 檔案。",
     "exportFailed": "無法建立 PowerPoint 檔案，請重新匯出。",
-    "validationFailed": "產生的內容未通過驗證，請再試一次。"
+    "validationFailed": "產生的內容未通過驗證，請再試一次。",
+    "sourceChanged": "來源內容已變更。請重新整理後再繼續。",
+    "presentationChanged": "此簡報已在其他地方更新。請重新載入最新版本。",
+    "itemChanged": "此項目已在其他地方變更。請重新載入後再繼續。",
+    "templateChanged": "此範本已在其他地方更新。請重新載入後再儲存。",
+    "preferencesChanged": "你的簡報設定已在其他地方變更。請重新載入後再儲存。",
+    "requestReused": "此要求已用於其他設定。請重新開始。",
+    "figureMissing": "投影片中缺少一項重要數據。請增加投影片張數，或指定要保留的數據。",
+    "layoutFailed": "有一張投影片會難以閱讀。請再試一次，或在補充說明中要求減少每張投影片的文字。",
+    "exportMismatch": "PowerPoint 與預覽不一致。請再試一次。",
+    "exhibitMissing": "缺少要求的圖表或表格。請檢查來源中的標籤和單位。",
+    "reviewInterrupted": "投影片檢查已中斷。請再試一次。",
+    "reviewFailed": "投影片未通過最後的版面配置檢查。請再試一次。",
+    "answerUnusable": "AI 傳回的內容無法使用。請再試一次。",
+    "answerTooLarge": "AI 的回答過長，無法使用。請再試一次，或減少內容。",
+    "slideLimit": "此工作區的投影片剩餘額度不足以完成此要求。",
+    "exportLimit": "此工作區的 PowerPoint 匯出額度已用完。",
+    "slideCountPlan": "自訂投影片張數需要付費方案。",
+    "mapStylePlan": "使用此心智圖樣式需要付費方案。",
+    "companyStylePlan": "儲存或編輯公司樣式需要專業版。",
+    "planRequired": "目前方案不包含此功能。請升級工作區後繼續。",
+    "aiLimit": "此工作區的 AI 回應額度已用完。",
+    "storageLimit": "此工作區的儲存空間不足。請釋出空間或升級工作區，然後再試一次。",
+    "templatePlanLimit": "此檔案超過目前方案允許的大小。請選擇較小的檔案或升級工作區。",
+    "unavailable": "暫時無法完成此操作。請幾分鐘後再試一次。",
+    "busy": "簡報處理忙碌中。請稍後再試一次。",
+    "queueFull": "此工作區已有許多簡報正在產生。請幾分鐘後再試一次。",
+    "sourceBusy": "來源處理忙碌中。請稍後再試一次。",
+    "allowanceBusy": "其他操作正在使用此額度。請稍後再試一次。",
+    "aiBusy": "AI 服務忙碌中。請稍後再試一次。",
+    "aiUnavailable": "AI 服務目前無法使用。請稍後再試一次。",
+    "aiInterrupted": "與 AI 服務的連線已中斷。請再試一次。",
+    "attemptsExhausted": "多次嘗試後仍無法完成此操作。請稍後再試一次。",
+    "offline": "無法連線到 AppFlowy。請檢查網路連線後再試一次。",
+    "signIn": "請重新登入後繼續。",
+    "sourceAccess": "你已沒有讀取其中一個來源的權限。",
+    "sourceMissing": "此頁面或其中一個來源已無法使用。請重新整理後再試一次。",
+    "sourceEmpty": "此頁面沒有可展示的內容。請新增一些文字或資料庫列，然後再試一次。",
+    "sourceUnsupported": "此頁面包含簡報尚不支援的內容，例如不支援的資料庫設定。",
+    "sourceTooLarge": "來源內容過大。請選擇較短的媒體、較少的頁面或較小的檢視。",
+    "sourceTooLargeForAI": "來源內容超出 AI 模型的處理範圍。請選擇較少的頁面、較小的檢視或較短的媒體。",
+    "imagesUnusable": "頁面中的圖片過多，或部分圖片過大。請移除一些圖片，或使用較小的 PNG 或 JPEG 檔案。",
+    "generationTooLong": "AI 回應時間過長。請再試一次，或減少內容。",
+    "aiModelUnavailable": "此要求使用的 AI 模型目前無法使用。請再試一次。",
+    "aiNotLicensed": "此伺服器未提供 AI 功能。",
+    "itemInUse": "已儲存的簡報仍在使用此項目。請先刪除這些簡報。",
+    "slidesInUse": "正在根據此版本產生新的投影片，或正在下載此版本。請幾分鐘後再試一次。",
+    "slidesAccess": "你已沒有刪除這些投影片的權限。請聯絡工作區擁有者刪除。",
+    "templateInUse": "有投影片正在使用此範本，因此此伺服器無法刪除它。",
+    "templateAccess": "你沒有刪除此範本的權限。請聯絡工作區擁有者刪除。",
+    "templateDeleted": "所選範本已被刪除。請選擇其他範本，或讓 AI 選擇設計。",
+    "templateTooLarge": "此 PowerPoint 範本過大。請選擇較小的檔案。",
+    "templateTooComplex": "此範本過於複雜。請選擇投影片和物件較少的範本。",
+    "templateUploadSlow": "上傳時間過長。請檢查網路連線後再試一次。",
+    "templateNotSaved": "無法儲存此範本。請檢查其色彩、字型和文字後再試一次。",
+    "templateNotReviewed": "請先檢閱並儲存此範本，然後再使用。",
+    "deckUnreadable": "無法開啟此頁面最新的簡報。你可以再試一次，也可以重新產生。",
+    "templatesUnreadable": "無法載入部分範本。你可以再試一次，也可以不使用它們繼續操作。",
+    "madeByNewerVersion": "此簡報需要較新版本的 AppFlowy。你可以從此頁面重新產生。",
+    "general": "發生問題。請重新整理頁面後再試一次。",
+    "canceled": "此操作在完成前已取消。",
+    "slidesFailed": "無法建立簡報。請再試一次。",
+    "mapFailed": "無法建立心智圖。請再試一次。",
+    "resultOutdated": "來源或設定已變更。請重新產生。",
+    "controlsUnavailable": "部分功能暫時無法使用。請關閉後重新開啟。",
+    "pageAccess": "你已無法存取此來源頁面。",
+    "pageLoading": "來源仍在載入。請關閉此預覽後再試一次。",
+    "editorNeeded": "產生或下載簡報需要此頁面的編輯權限。",
+    "slidesUsedUp": "此工作區的投影片產生額度已用完。仍可使用已儲存的簡報、預覽和放映功能。",
+    "companyStyleNeedsPro": "儲存或編輯公司樣式需要專業版。你仍可在方案的上傳限額內上傳並使用一般範本。",
+    "guestsExcluded": "訪客無法使用 AI 心智圖或投影片。請聯絡工作區擁有者將你新增為成員。",
+    "editAccessNeeded": "使用 AI 心智圖或投影片需要此頁面的編輯權限。請聯絡頁面擁有者授予你編輯權限。",
+    "askOwner": "請聯絡工作區擁有者升級至專業版。"
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "無法找到該內容。",
     "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。",
-    "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。"
+    "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。",
+    "PERMISSION_REQUIRED": "你沒有權限執行此操作。"
   },
   "presentation": {
     "present": "簡報",
@@ -2329,6 +2584,21 @@
     "document": "展示文件",
     "documentHint": "以投影片放映此頁面。",
     "mindMap": "展示 AI 心智圖",
+    "map": {
+      "closeEsc": "關閉 (Esc)",
+      "retryUpdate": "重試更新",
+      "generate": "使用 AI 產生",
+      "open": "開啟心智圖",
+      "create": "產生 AI 心智圖",
+      "failed": "無法更新心智圖。正在顯示已儲存的版本。",
+      "updating": "正在更新心智圖…",
+      "stale": "頁面已變更。正在顯示已儲存的心智圖。",
+      "loading": "正在載入心智圖…",
+      "checking": "正在檢查已儲存的心智圖…",
+      "generating": "正在產生 AI 心智圖…",
+      "generateFailed": "無法產生 AI 心智圖",
+      "retry": "重新產生 AI 心智圖"
+    },
     "mindMapHint": "透過 AI 心智圖整理想法。",
     "slides": "用 AI 產生投影片",
     "slidesHint": "使用 AI 製作投影片，可直接放映或匯出。",
@@ -2416,7 +2686,175 @@
     "fewerThemes": "收合佈景主題",
     "upgradeRequired": "升級後繼續",
     "limit": "已達投影片張數上限",
-    "upgradePro": "升級至專業版"
+    "upgradePro": "升級至專業版",
+    "deck": {
+      "slide": "第 {{number}} 張投影片，共 {{total}} 張",
+      "titledSlide": "第 {{number}} 張投影片，共 {{total}} 張：{{title}}",
+      "slideCount_one": "{{count}} 張投影片",
+      "slideCount_other": "{{count}} 張投影片",
+      "saved": "已儲存的簡報",
+      "actions": "簡報預覽操作",
+      "regenerate": "重新產生",
+      "export": "匯出 PPTX",
+      "otherPage": "此簡報由其他頁面產生。",
+      "pageChanged": "此簡報儲存後，頁面內容已變更。",
+      "pageChangedWithImages": "此簡報使用較舊的頁面內容，且未包含部分圖片。",
+      "imagesOmitted": "投影片未包含部分來源圖片。",
+      "viewUncited": "此簡報未引用至少一個資料庫檢視中的任何儲存格。",
+      "regeneratePage": "請重新產生以使用最新內容。",
+      "regenerateLatestImages": "請重新產生以使用最新內容，並指定要包含的圖片。",
+      "regenerateImages": "請重新產生並指定要包含的圖片。",
+      "regenerateData": "請重新產生並指定要包含的列或欄。",
+      "regenerateImagesAndData": "請重新產生並指定要包含的圖片、列或欄。",
+      "dismissWarning": "關閉簡報警告",
+      "slideList": "投影片",
+      "previewSlide": "預覽第 {{number}} 張投影片：{{title}}",
+      "previous": "上一張投影片",
+      "next": "下一張投影片",
+      "details": "來源與演講者備忘稿",
+      "noNotes": "沒有演講者備忘稿。",
+      "loadingSlide": "正在載入已儲存的投影片…",
+      "imageUnavailable": "圖片無法使用",
+      "exit": "結束放映",
+      "backToPreview": "返回預覽",
+      "keys": "← → 切換 · Esc 結束",
+      "opening": "正在載入簡報…",
+      "loading": "正在載入已儲存的簡報…",
+      "openFailed": "無法開啟簡報",
+      "loadFailed": "無法載入你的簡報",
+      "loadFailedHint": "載入已儲存的簡報時發生問題。請再試一次。",
+      "newRequest": "請在 AI 聊天或 MCP 用戶端中重新提出請求。",
+      "backToPage": "返回頁面",
+      "comparePlans": "請開啟工作區的帳單設定來比較方案。"
+    },
+    "feedback": {
+      "rate": "評價此簡報",
+      "good": "簡報不錯",
+      "bad": "簡報不佳",
+      "thanks": "感謝你的意見回饋",
+      "failed": "無法儲存你的意見回饋。請再試一次。"
+    },
+    "history": {
+      "open": "歷史",
+      "list": "簡報歷史",
+      "latest": "最新",
+      "edited": "已編輯",
+      "otherMember": "由其他成員建立",
+      "loading": "正在載入歷史…",
+      "empty": "還沒有更早的版本。",
+      "failed": "無法載入歷史。",
+      "gone": "此版本已無法使用。",
+      "openFailed": "無法開啟此版本。請再試一次。",
+      "earlier": "更早的版本 · {{date}}",
+      "other": "其他版本 · {{date}}",
+      "backToLatest": "返回最新版本",
+      "deleteTitle": "刪除這些投影片？",
+      "deleteText": "「{{title}}」（{{date}}）將被刪除，所有能開啟此頁面的人都無法再查看。此操作無法復原。"
+    },
+    "download": {
+      "done": "PowerPoint 已下載。你可以繼續檢視和放映此簡報。",
+      "title": "你的簡報已準備就緒。",
+      "description": "下載採用所選樣式的可編輯 PowerPoint 檔案。",
+      "unavailable": "無法下載 PowerPoint",
+      "accessNeeded": "你可以檢視這份已儲存的簡報，但需要編輯權限才能下載。",
+      "reload": "下載前，請重新載入已儲存的簡報，並檢查你的工作區存取權限。",
+      "freeLimit": "免費工作區只能匯出一次 PowerPoint。升級至專業版後可多次匯出，並可匯出更大的簡報。",
+      "freeLimitSlides_one": "免費工作區只能匯出一次 PowerPoint，且最多 {{count}} 張投影片。升級至專業版後可多次匯出，並可匯出更大的簡報。",
+      "freeLimitSlides_other": "免費工作區只能匯出一次 PowerPoint，且最多 {{count}} 張投影片。升級至專業版後可多次匯出，並可匯出更大的簡報。",
+      "viewingFree": "預覽和放映仍可使用。",
+      "resume": "再試一次會繼續同一個下載要求。",
+      "cancel": "取消下載",
+      "preparing": "正在準備 PowerPoint…",
+      "retry": "重新下載",
+      "start": "下載 PowerPoint (.pptx)"
+    },
+    "source": {
+      "list": "來源",
+      "loadingList": "正在載入來源…",
+      "listFailed": "無法載入來源。",
+      "open": "開啟來源 {{number}}",
+      "number": "來源 {{number}}",
+      "retrieved": "擷取時間：{{date}}",
+      "saved": "已儲存的依據",
+      "revision": "修訂版本 {{revision}}",
+      "loadingCurrent": "正在載入目前的來源…",
+      "openCurrent": "開啟目前的來源",
+      "currentUnavailable": "目前的來源無法使用",
+      "excerptUnavailable": "已儲存的摘錄無法使用",
+      "missing": "來源無法使用",
+      "notInSnapshot": "已儲存的文件快照中沒有此位置。",
+      "originalUnavailable": "原始摘錄無法使用。",
+      "pageTitle": "文件標題",
+      "openToRead": "開啟此來源以檢視其內容。",
+      "noValue": "未填寫",
+      "database": "資料庫",
+      "web": "外部網頁來源",
+      "pdfPage": "PDF，第 {{page}} 頁",
+      "kind": {
+        "image": "圖片",
+        "video": "影片",
+        "audio": "音訊",
+        "pdf": "PDF",
+        "file": "檔案"
+      },
+      "notOnPage": "在目前的頁面中找不到此來源，因此無法從此處開啟。",
+      "cannotOpen": "無法從此處開啟此來源。",
+      "notFoundNow": "目前的頁面中找不到此來源。",
+      "contentUnavailable": "來源內容無法使用。"
+    },
+    "fullscreen": {
+      "enter": "進入全螢幕",
+      "exit": "結束全螢幕",
+      "unavailable": "此處無法使用全螢幕。請在允許全螢幕的瀏覽器分頁中開啟 AppFlowy。",
+      "enterFailed": "無法進入全螢幕。請檢查瀏覽器的全螢幕權限後再試一次。",
+      "exitFailed": "無法結束全螢幕。請檢查瀏覽器的全螢幕權限後再試一次。"
+    },
+    "window": {
+      "preview": "簡報預覽",
+      "presentation": "AI 簡報",
+      "closeSetup": "關閉產生設定",
+      "closePreview": "關閉簡報預覽"
+    },
+    "template": {
+      "formats": ".pptx 或 .potx",
+      "formatsUpTo": ".pptx 或 .potx · 最大 {{size}} MB",
+      "freeSize": "免費方案支援最大 5 MB 的 PowerPoint 範本。",
+      "maxSize": "請選擇不超過 {{size}} MB 的 PowerPoint 範本。",
+      "unreviewed": "{{name}} · 需要檢閱",
+      "delete": "刪除 {{name}}",
+      "deleteTitle": "刪除此範本？",
+      "deleteText": "「{{name}}」將被刪除，此工作區中的所有人都無法再使用。已使用它的投影片會保留原有設計。此操作無法復原。",
+      "layouts_one": "支援 {{count}} 個版面配置 · 請檢查色彩和字型。",
+      "layouts_other": "支援 {{count}} 個版面配置 · 請檢查色彩和字型。",
+      "pages": "新投影片會以這些頁面為基礎進行設計。請檢查色彩和字型。",
+      "opening": "封面",
+      "content": "內容",
+      "closing": "結尾",
+      "importAgain": "重新匯入該檔案，新投影片即可採用範本的實際設計。",
+      "analyzing": "正在用 AI 分析範本主題…",
+      "analysis": "AI 主題分析",
+      "guidance": "設計指南",
+      "analyze": "用 AI 分析主題",
+      "name": "範本名稱",
+      "accent": "強調",
+      "accentColor": "範本強調色",
+      "background": "背景",
+      "backgroundColor": "範本背景色",
+      "text": "文字",
+      "textColor": "範本文字色彩",
+      "headingFont": "標題字型",
+      "headingFontName": "範本標題字型",
+      "bodyFont": "內文字型",
+      "bodyFontName": "範本內文字型",
+      "reuse": "主題相似時沿用範本的投影片順序",
+      "sequence": "偵測到的投影片順序",
+      "notes": "匯入說明",
+      "use": "使用此範本",
+      "fontFallback": "範本未嵌入字型檔。如果某個字型無法使用，請檢查替代字型。",
+      "reviewContent": "匯入的文字僅供參考。儲存前，請檢查偵測到的設計設定、圖像和文字預留位置。",
+      "previewUnavailable": "無法繪製範本頁面。新內容會填入範例投影片。",
+      "previewBusy": "伺服器忙碌中，無法繪製範本頁面。重新匯入檔案前，新內容會填入範例投影片。"
+    }
   },
   "inlineComment": {
     "comments": "留言",
@@ -2448,5 +2886,10 @@
     "writeComment": "撰寫留言…",
     "loading": "正在載入留言…",
     "anonymous": "匿名"
-  }
+  },
+  "databaseViewCreation": {
+    "dashboardOnlineRequired": "請連上網路後再為儀表板小工具建立檢視。"
+  },
+  "searchLabel": "搜尋",
+  "untitled": "無標題"
 }

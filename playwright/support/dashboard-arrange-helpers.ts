@@ -10,12 +10,14 @@ import { expect, Locator, Page } from '@playwright/test';
 
 import { WIDGET_TIMEOUT, WIDGET_TIMEOUT_MS } from './dashboard-shared-helpers';
 import {
+  allWidgets,
   DASHBOARD_DEFAULT_ROW_HEIGHT,
   DASHBOARD_FIXTURE_DATABASES,
   DashboardSelectors,
   dashboardWorld,
   fixtureDatabase,
   hostDatabase,
+  KnownWidget,
   PersistedRow,
   readDashboardSetting,
   viewIdForLabel,
@@ -229,6 +231,36 @@ export async function dragWidgetTo(page: Page, source: Locator, to: () => Promis
   await startWidgetDrag(page, source);
   await moveWidgetDrag(page, await to());
   await releaseWidgetDrag(page);
+}
+
+/**
+ * Pick a database in the open Source panel. The panel lists databases with
+ * their location and no views. Then wait until the widget shows a new view.
+ */
+export async function pickSourceDatabase(page: Page, name: string): Promise<KnownWidget> {
+  const { databaseId, views } = fixtureDatabase(page, name);
+  const picker = DashboardSelectors.picker(page);
+  const option = DashboardSelectors.pickerDatabase(page, databaseId);
+
+  await expect(option).toBeVisible(WIDGET_TIMEOUT);
+  await expect(option).toContainText(dashboardWorld(page).spaceName);
+  await expect(DashboardSelectors.pickerOptions(page)).toHaveCount(0);
+  const widgetId = (await picker.getAttribute('data-widget-id')) ?? '';
+  const persisted = async () => allWidgets(await readDashboardSetting(page)).find((widget) => widget.id === widgetId);
+
+  await option.click();
+  await expect(picker).toBeHidden(WIDGET_TIMEOUT);
+  await expect
+    .poll(async () => (await persisted())?.database_id, {
+      ...WIDGET_TIMEOUT,
+      message: `waiting for the widget to show "${name}"`,
+    })
+    .toBe(databaseId);
+  const viewId = (await persisted())?.view_id ?? '';
+
+  expect(Object.values(views), 'the widget gets a view of its own').not.toContain(viewId);
+  await expect(DashboardSelectors.widget(page, widgetId)).toHaveAttribute('data-view-id', viewId, WIDGET_TIMEOUT);
+  return { id: widgetId, viewId, databaseId };
 }
 
 /**

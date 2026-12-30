@@ -8,6 +8,8 @@ component library and recorded interactions.
 
 | Candidate | Status | Web uses | Composition and locations | First logged |
 | --- | --- | --- | --- | --- |
+| Person mention preview | Watching | 4 | `_shared/profile/ProfileHoverCard.tsx` combines Tooltip, Avatar, PreviewBanner and profile Markdown for document bodies, row bodies, row titles and Text properties. The trigger supplies the person and workspace. The shared card checks access before showing contact details. | 2026-12-22 |
+| Page mention preview | Watching | 2 | Row title and Text property in `CellMentionPreviews.tsx` use Tooltip, PageIcon and ViewCoverContent with the outline path. | 2026-12-22 |
 | Labeled checkbox | Discuss | 4 | `TemplateChoiceField` uses `Label`, the database `CheckboxIndicator` and native input semantics. Used twice in `ApplyTemplate`, once in `TemplateTextInput` and once in `TemplateRelationFilter`. | 2026-12-15 |
 | Single-choice field | Discuss | 4 | `TemplateSelect` uses `Label`, an outlined `Button` and `DropdownMenuRadioGroup` with selected ticks. Used twice in `TemplateRepeatDialog`, once in `ApplyTemplate` and once for the transcript language in `MeetingNotesPanel`. | 2026-12-15 |
 | Truncated label | Discuss | 10 | `TemplateLabel` uses `Tooltip` for clipped names and default captions in the menu, the two-line editor banner, Repeat, Apply and the single-choice fields. It also handles keyboard focus on the enclosing control. | 2026-12-15 |
@@ -35,6 +37,12 @@ reviewed for wider use.
 | Recording controls | Watching | 2 | `MeetingRecordingControls` combines an elapsed timer with pause, resume and stop buttons in the meeting and the floating bar. | 2026-12-21 |
 | Meeting recovery | Watching | 1 | `RecoveryActions` groups transcript recovery, audio download and a discard confirmation using `AlertDialog`. | 2026-12-21 |
 | Speaker editor | Watching | 1 | `SpeakerPicker` combines a speaker name button and tooltip with a popover, editable name, workspace member results and actions for one segment or all matching segments. | 2026-12-21 |
+
+## Inline notices
+
+| Candidate | Status | Web uses | Composition and locations | First logged |
+| --- | --- | --- | --- | --- |
+| Dismissible warning | Watching | 2 | [ClientCompatibilityBanner](../../src/components/app/compatibility/ClientCompatibilityBanner.tsx) and [DeckSourceWarning](../../src/components/presentation/DeckSourceWarning.tsx) use a warning icon, a status message and a labeled ghost button to dismiss the notice. The deck preview combines warnings for the displayed version. | 2026-12-23 |
 
 ## Component gaps
 

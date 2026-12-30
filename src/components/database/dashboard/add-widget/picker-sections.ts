@@ -130,11 +130,9 @@ export function toPickerCatalog(catalog: WorkspaceDatabaseWithViews[]): PickerCa
 }
 
 export interface BuildWidgetPickerSectionsInput {
-  /** The database listed first ("Views on …"): the host in add mode, the widget's own database in replace mode. */
+  /** The database listed first ("Views on …"): the dashboard's host. */
   primaryDatabaseId: string;
   primaryDatabaseName: string;
-  /** The primary database is the dashboard's host (its embedded views follow the tab rule). */
-  primaryIsHost: boolean;
   /** The primary database's views in host order. */
   primaryViews: HostViewEntry[];
   /** Host tab ids: an embedded host view is offered when it is one of them. `null`: every view is a tab. */
@@ -153,7 +151,7 @@ export interface BuildWidgetPickerSectionsInput {
   timelineCreation: PickerCreationState;
   chartCreation: Exclude<PickerCreationState, 'hidden'>;
   canCreateInOtherDatabases: boolean;
-  /** The New view section (add mode). */
+  /** The New view section, and "New view in {database}". */
   includeNewView: boolean;
   /** The label the search matches for a New view row (the translated picker label). */
   layoutLabel: (layout: DatabaseViewLayout) => string;
@@ -225,28 +223,21 @@ function matchOptions(options: WidgetPickerOption[], databaseName: string, query
 
 /**
  * The picker's sections for one state: "Views on {primary}", "Other data
- * sources" (expanded on click or by any query) and "New view". Offered views:
- * not the dashboard itself, not the flow's own view, no Dashboard layout, and
- * only views nobody owns or this dashboard owns; an embedded host view only
- * when it is a tab or this dashboard owns it.
+ * sources" (expanded on click or by any query) and "New view". The caller
+ * supplies accessible views for each database. Dashboard-owned views can be
+ * copied even when hidden from the normal tabs.
  */
 export function buildWidgetPickerSections(input: BuildWidgetPickerSectionsInput): WidgetPickerSections {
   const query = normalizeDashboardText(input.query);
   const searching = query.length > 0;
   const excluded = new Set([input.dashboardViewId, ...(input.excludeViewIds ?? [])]);
   const tabIds = input.hostTabViewIds ? new Set(input.hostTabViewIds) : null;
-  const ownedHere = (viewId: string) => input.ownerOf(viewId) === input.dashboardViewId;
-  const offeredOwner = (viewId: string) => {
-    const owner = input.ownerOf(viewId);
-
-    return owner === null || owner === input.dashboardViewId;
-  };
 
   const primaryOptions = input.primaryViews
     .filter((view) => {
-      if (excluded.has(view.viewId) || !isWidgetSourceLayout(view.layout) || !offeredOwner(view.viewId)) return false;
-      if (!input.primaryIsHost || !view.embedded) return true;
-      return (tabIds?.has(view.viewId) ?? false) || ownedHere(view.viewId);
+      if (excluded.has(view.viewId) || !isWidgetSourceLayout(view.layout)) return false;
+      if (!view.embedded) return true;
+      return (tabIds?.has(view.viewId) ?? false) || Boolean(view.dashboardOwner || input.ownerOf(view.viewId));
     })
     .map<WidgetPickerOption>((view) => ({
       viewId: view.viewId,
@@ -273,11 +264,7 @@ export function buildWidgetPickerSections(input: BuildWidgetPickerSectionsInput)
       if (database.databaseId === input.primaryDatabaseId) return;
       const options = database.views
         .filter(
-          (view) =>
-            !view.isContainer &&
-            !excluded.has(view.viewId) &&
-            isWidgetSourceLayout(view.layout) &&
-            offeredOwner(view.viewId)
+          (view) => !view.isContainer && !excluded.has(view.viewId) && isWidgetSourceLayout(view.layout)
         )
         .map<WidgetPickerOption>((view) => ({
           viewId: view.viewId,

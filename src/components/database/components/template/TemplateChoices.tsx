@@ -164,6 +164,7 @@ export function TemplateSelect({
   disabled,
   onChange,
   showLabel = true,
+  wrapChoices = false,
 }: {
   label: string;
   testId: string;
@@ -172,6 +173,8 @@ export function TemplateSelect({
   disabled?: boolean;
   onChange: (value: string) => void;
   showLabel?: boolean;
+  /** For long choices that only differ at the end, which a shortened row would hide. */
+  wrapChoices?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -225,7 +228,11 @@ export function TemplateSelect({
                 data-value={choice.value}
                 className={cn(rowFocus, 'cursor-pointer gap-2 max-sm:min-h-10')}
               >
-                <TemplateLabel>{choice.label}</TemplateLabel>
+                {wrapChoices ? (
+                  <span className='min-w-0 break-words'>{choice.label}</span>
+                ) : (
+                  <TemplateLabel>{choice.label}</TemplateLabel>
+                )}
                 {choice.value === value && <DropdownMenuItemTick aria-hidden />}
               </DropdownMenuRadioItem>
             ))}

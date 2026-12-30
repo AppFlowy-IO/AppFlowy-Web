@@ -24,7 +24,7 @@ import { DASHBOARD_LAYOUT_KEY } from '../../src/application/database-yjs/dashboa
 import { FieldType } from '../../src/application/database-yjs/database.type';
 import { DatabaseViewLayout, ViewLayout } from '../../src/application/types';
 
-import { AuthTestUtils } from './auth-utils';
+import { AuthTestUtils, storeBrowserSession } from './auth-utils';
 import {
   CHART_AGGREGATION_BY_NAME,
   chooseChartCalculation,
@@ -49,6 +49,7 @@ import {
   waitForDashboardWidgetsLoaded,
   WIDGET_TIMEOUT_MS,
 } from './dashboard-shared-helpers';
+import { addFormViewToTabBar } from './form-test-helpers';
 import { ensurePageExpandedByViewId, expandSpaceByName } from './page-utils';
 import { DatabaseViewSelectors, SidebarSelectors, TimelineSelectors } from './selectors';
 import { grantWorkspaceProSubscription } from './subscription-test-helpers';
@@ -69,6 +70,7 @@ export const DASHBOARD_BOX_INSET = DASHBOARD_WIDGET_BOX_BLEED;
 
 const FIXTURE_TIMEOUT_MS = 45_000;
 const ACCESS_LEVEL_READ_ONLY = 10;
+const ACCESS_LEVEL_READ_AND_COMMENT = 20;
 const ACCESS_LEVEL_READ_AND_WRITE = 30;
 const ACCESS_LEVEL_FULL = 50;
 const SPACE_PERMISSION_PUBLIC = 0;
@@ -113,6 +115,9 @@ export const DashboardSelectors = {
   pickerOption: (page: Page, viewId: string) =>
     page.locator(`[data-testid="dashboard-widget-picker-option"][data-view-id="${viewId}"]`),
   pickerOptions: (page: Page) => page.getByTestId('dashboard-widget-picker-option'),
+  /** A database in the Source panel. */
+  pickerDatabase: (page: Page, databaseId: string) =>
+    page.locator(`[data-testid="dashboard-widget-picker-database"][data-database-id="${databaseId}"]`),
   pickerLayoutOption: (page: Page, layout: DatabaseViewLayout) =>
     page.locator(`[data-testid="dashboard-widget-picker-layout-option"][data-layout="${layout}"]`),
   pickerLayoutOptions: (page: Page) => page.getByTestId('dashboard-widget-picker-layout-option'),
@@ -248,6 +253,7 @@ export const LAYOUT_BY_NAME: Record<string, DatabaseViewLayout> = {
   Board: DatabaseViewLayout.Board,
   Calendar: DatabaseViewLayout.Calendar,
   Chart: DatabaseViewLayout.Chart,
+  Form: DatabaseViewLayout.Form,
   List: DatabaseViewLayout.List,
   Gallery: DatabaseViewLayout.Gallery,
   Timeline: DatabaseViewLayout.Timeline,
@@ -745,19 +751,7 @@ export async function installDashboardTestBridge(context: BrowserContext) {
 }
 
 export async function signBrowserInWithSession(page: Page, session: AuthSession) {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.evaluate((tokens) => {
-    const stored = {
-      ...tokens.tokenData,
-      access_token: tokens.tokenData.access_token || tokens.accessToken,
-      refresh_token: tokens.tokenData.refresh_token || tokens.refreshToken,
-    };
-
-    localStorage.setItem('af_auth_token', stored.access_token);
-    localStorage.setItem('af_refresh_token', stored.refresh_token);
-    if (stored.user?.id) localStorage.setItem('af_user_id', stored.user.id);
-    localStorage.setItem('token', JSON.stringify(stored));
-  }, session);
+  await storeBrowserSession(page, session);
   await page.goto('/app', { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/\/app/, { timeout: FIXTURE_TIMEOUT_MS });
   await expect(SidebarSelectors.pageHeader(page)).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
@@ -825,7 +819,7 @@ async function createFixtureDatabase(
   const fieldIds = await createFixtureFields(request, token, world.workspaceId, databaseId, spec.fields.map((field) => ({
     name: field.name,
     type: field.type,
-    typeOptionData: field.type === FieldType.SingleSelect
+    typeOptionData: field.type === FieldType.SingleSelect || field.type === FieldType.MultiSelect
       ? { content: JSON.stringify({ options: selectOptionsFor(field), disable_color: false }) }
       : {},
   })));
@@ -1356,13 +1350,17 @@ export async function addViewThroughTabs(page: Page, name: string, layoutName: s
   await openDatabasePage(page, name);
   const before = new Set((await readDatabaseViews(page, database.databaseId)).map((view) => view.id));
 
-  await DatabaseViewSelectors.addViewButton(page).click();
-  if (layout === DatabaseViewLayout.Timeline) {
-    await TimelineSelectors.addViewOption(page).click();
-  } else if (layout === DatabaseViewLayout.Dashboard) {
-    await DashboardSelectors.addDashboardViewOption(page).click();
+  if (layout === DatabaseViewLayout.Form) {
+    await addFormViewToTabBar(page);
   } else {
-    await DatabaseViewSelectors.viewTypeOption(page, layoutName).first().click();
+    await DatabaseViewSelectors.addViewButton(page).click();
+    if (layout === DatabaseViewLayout.Timeline) {
+      await TimelineSelectors.addViewOption(page).click();
+    } else if (layout === DatabaseViewLayout.Dashboard) {
+      await DashboardSelectors.addDashboardViewOption(page).click();
+    } else {
+      await DatabaseViewSelectors.viewTypeOption(page, layoutName).first().click();
+    }
   }
 
   let created: DatabaseViewSummary | undefined;
@@ -2143,15 +2141,18 @@ export async function openWidgetPicker(page: Page, trigger?: Locator) {
 
 /**
  * Pick an existing view in the open picker: searched for, or revealed with
- * "Show n more" / "Other data sources" when it is not listed. In the add
- * flow the picker's widget swaps to the view; in the Source panel (replace
- * mode) the widget it belongs to does.
+ * "Show n more" / "Other data sources" when it is not listed. Then wait for
+ * a new view of the selected database.
+ * The source ID stays available for subsequent picks of the same view.
  */
 export async function pickExistingView(page: Page, viewId: string, search?: string) {
   const picker = DashboardSelectors.picker(page);
   const option = DashboardSelectors.pickerOption(page, viewId);
-  const replace = (await picker.getAttribute('data-mode')) === 'replace';
-  const widgetId = replace ? null : await picker.getAttribute('data-widget-id');
+  const widgetId = await picker.getAttribute('data-widget-id');
+
+  if (!widgetId) throw new Error('The picker has no target widget');
+  const persisted = async () => allWidgets(await readDashboardSetting(page)).find((widget) => widget.id === widgetId);
+  const previous = (await persisted())?.view_id;
 
   if (search !== undefined) await DashboardSelectors.pickerSearch(page).fill(search);
   if (!(await option.isVisible())) {
@@ -2164,18 +2165,23 @@ export async function pickExistingView(page: Page, viewId: string, search?: stri
   }
 
   await expect(option).toBeVisible({ timeout: WIDGET_TIMEOUT_MS });
+  const databaseId = await option.getAttribute('data-database-id');
+
+  if (!databaseId) throw new Error('The selected view has no source database');
   await option.click();
   await expect(picker).toBeHidden({ timeout: WIDGET_TIMEOUT_MS });
-  if (widgetId) {
-    await expect(DashboardSelectors.widget(page, widgetId)).toHaveAttribute('data-view-id', viewId, {
-      timeout: WIDGET_TIMEOUT_MS,
-    });
-    await expect
-      .poll(async () => allWidgets(await readDashboardSetting(page)).find((widget) => widget.id === widgetId)?.view_id, {
-        timeout: WIDGET_TIMEOUT_MS,
-      })
-      .toBe(viewId);
-  }
+  await expect.poll(async () => {
+    const current = await persisted();
+
+    return current?.database_id === databaseId && !!current.view_id &&
+      current.view_id !== previous && current.view_id !== viewId;
+  }, { timeout: WIDGET_TIMEOUT_MS, message: 'waiting for the selected view to be copied' }).toBe(true);
+  const copyId = (await persisted())!.view_id;
+
+  await expect(DashboardSelectors.widget(page, widgetId)).toHaveAttribute('data-view-id', copyId, {
+    timeout: WIDGET_TIMEOUT_MS,
+  });
+  return { id: widgetId, viewId: copyId, databaseId };
 }
 
 export async function expectDashboardMode(page: Page, mode: 'View' | 'Edit') {
@@ -2402,7 +2408,7 @@ async function findMemberUid(request: APIRequestContext, token: string, workspac
 export async function inviteDashboardMember(
   page: Page,
   request: APIRequestContext,
-  access: 'read-only' | 'read-and-write' | 'none'
+  access: 'read-only' | 'read-and-comment' | 'read-and-write' | 'none'
 ) {
   const world = dashboardWorld(page);
   const email = `dashboard-member-${uuidv4()}@appflowy.io`;
@@ -2411,7 +2417,11 @@ export async function inviteDashboardMember(
   await joinWorkspace(request, world.owner, session, world.workspaceId);
   if (access !== 'none') {
     const uid = await findMemberUid(request, world.owner.accessToken, world.workspaceId, email);
-    const level = access === 'read-only' ? ACCESS_LEVEL_READ_ONLY : ACCESS_LEVEL_READ_AND_WRITE;
+    const level = {
+      'read-only': ACCESS_LEVEL_READ_ONLY,
+      'read-and-comment': ACCESS_LEVEL_READ_AND_COMMENT,
+      'read-and-write': ACCESS_LEVEL_READ_AND_WRITE,
+    }[access];
 
     // Private spaces have no roster (access to them is granted per page), so
     // the fixture space becomes a custom space: explicit members only, all at
@@ -2440,10 +2450,9 @@ export async function inviteDashboardMember(
   return world.member;
 }
 
-/** Open the scenario's dashboard in a separate browser signed in as the member. */
-export async function openDashboardAsMember(page: Page) {
-  const world = dashboardWorld(page);
-  const member = world.member;
+/** Sign the invited member in, in a browser of their own, and open `path` there. */
+export async function openPathAsMember(page: Page, path: string): Promise<Page> {
+  const member = dashboardWorld(page).member;
 
   if (!member) throw new Error('No member has been invited in this scenario');
   const browser = page.context().browser();
@@ -2458,17 +2467,23 @@ export async function openDashboardAsMember(page: Page) {
   setupPageErrorHandling(member.page);
   await mockProSubscription(member.page);
   await signBrowserInWithSession(member.page, member.session);
-  const host = hostDatabase(page);
+  await member.page.goto(path, { waitUntil: 'domcontentloaded' });
+  return member.page;
+}
 
-  await member.page.goto(`/app/${world.workspaceId}/${host.pageId}?v=${dashboardViewId(page)}`, {
-    waitUntil: 'domcontentloaded',
-  });
-  const tab = DatabaseViewSelectors.viewTab(member.page, dashboardViewId(page));
+/** Open the scenario's dashboard in a separate browser signed in as the member. */
+export async function openDashboardAsMember(page: Page) {
+  const world = dashboardWorld(page);
+  const member = await openPathAsMember(
+    page,
+    `/app/${world.workspaceId}/${hostDatabase(page).pageId}?v=${dashboardViewId(page)}`
+  );
+  const tab = DatabaseViewSelectors.viewTab(member, dashboardViewId(page));
 
   await expect(tab).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
   if ((await tab.getAttribute('data-state')) !== 'active') await tab.click();
-  await expect(DashboardSelectors.view(member.page)).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
-  return member.page;
+  await expect(DashboardSelectors.view(member)).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
+  return member;
 }
 
 export function memberPage(page: Page): Page {

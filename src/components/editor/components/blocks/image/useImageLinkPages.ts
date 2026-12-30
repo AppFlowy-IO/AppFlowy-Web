@@ -1,16 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 
 import { MentionTargetKind, UIVariant, View, ViewLayout } from '@/application/types';
-import { isDatabaseLayout, isEmbeddedView, isSpaceView } from '@/application/view-utils';
+import { isDashboardOwnedView, isDatabaseLayout, isEmbeddedView, isSpaceView } from '@/application/view-utils';
+import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
+import { withoutWidgetViews } from '@/components/editor/components/panels/mention-panel/mentionWidgetViews';
 import { useEditorContext } from '@/components/editor/EditorContext';
 
 export type ImageLinkPage = Pick<View, 'view_id' | 'name' | 'icon' | 'layout'>;
+
+/** The view of a dashboard widget goes away with its widget, so nothing may link to it. */
+function isLinkable(view: View) {
+  return !isSpaceView(view) && !isEmbeddedView(view) && !isDashboardOwnedView(view);
+}
 
 function pageViews(views: View[], currentViewId: string, recursive = false) {
   const pages = new Map<string, View>();
   const visit = (items: View[]) => {
     for (const view of items) {
-      if (view.view_id !== currentViewId && !isSpaceView(view) && !isEmbeddedView(view)) pages.set(view.view_id, view);
+      if (view.view_id !== currentViewId && isLinkable(view)) pages.set(view.view_id, view);
       if (recursive && !isDatabaseLayout(view.layout)) visit(view.children || []);
     }
   };
@@ -22,6 +29,7 @@ function pageViews(views: View[], currentViewId: string, recursive = false) {
 /** Desktop parity: five recents, then a debounced workspace-wide page search. */
 export function useImageLinkPages(query: string, isURL: boolean) {
   const { loadViews, searchMentions, loadViewMeta, viewId, workspaceId } = useEditorContext();
+  const readOutline = useContext(AppOutlineReaderContext);
   const cache = useMemo(() => ({ workspaceId, pages: new Map<string, ImageLinkPage>() }), [workspaceId]);
   const key = JSON.stringify([cache.workspaceId, viewId, query, isURL]);
   const [result, setResult] = useState<{ key: string; pages: ImageLinkPage[]; loading: boolean; failed?: boolean }>();
@@ -60,8 +68,9 @@ export function useImageLinkPages(query: string, isURL: boolean) {
 
         if (cancelled) return;
         const pages = new Map<string, ImageLinkPage>();
+        const sections = withoutWidgetViews(response.sections, readOutline?.());
 
-        for (const item of response.sections.flatMap((section) => section.items)) {
+        for (const item of sections.flatMap((section) => section.items)) {
           const id =
             item.mention.type === MentionTargetKind.Page
               ? item.mention.page_id
@@ -92,7 +101,7 @@ export function useImageLinkPages(query: string, isURL: boolean) {
               const meta = await loadViewMeta(page.view_id);
 
               if (!meta) return page;
-              if (isSpaceView(meta) || isEmbeddedView(meta)) return null;
+              if (!isLinkable(meta)) return null;
               if (!cancelled) cache.pages.set(meta.view_id, meta);
               return meta;
             } catch {
@@ -119,7 +128,7 @@ export function useImageLinkPages(query: string, isURL: boolean) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [cache, isURL, key, loadViewMeta, loadViews, query, searchMentions, viewId]);
+  }, [cache, isURL, key, loadViewMeta, loadViews, query, readOutline, searchMentions, viewId]);
 
   if (isURL) return { pages: [], loading: false, failed: false };
   return result?.key === key ? result : { pages: [], loading: true, failed: false };

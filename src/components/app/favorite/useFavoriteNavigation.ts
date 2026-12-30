@@ -1,11 +1,13 @@
-import { useCallback } from 'react';
+import { useCallback, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
+import { loadStoredRowView } from '@/application/row-document/stored-view';
 import { ViewService } from '@/application/services/domains';
 import { View } from '@/application/types';
 import { isDatabaseContainer } from '@/application/view-utils';
 import { useCurrentWorkspaceIdOptional, useToView } from '@/components/app/app.hooks';
+import { AppOperationsContext } from '@/components/app/contexts/AppOperationsContext';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { Log } from '@/utils/log';
 
@@ -17,6 +19,7 @@ export function useFavoriteNavigation(favoriteViews?: View[]) {
   const toView = useToView();
   const navigate = useNavigate();
   const workspaceId = useCurrentWorkspaceIdOptional();
+  const getViewIdFromDatabaseId = useContext(AppOperationsContext)?.getViewIdFromDatabaseId;
 
   return useCallback(
     async (targetViewId: string) => {
@@ -28,18 +31,24 @@ export function useFavoriteNavigation(favoriteViews?: View[]) {
         return;
       }
 
-      const { database_view_id, row_id } = rowDocumentSource;
+      const { database_id, database_view_id, row_id } = rowDocumentSource;
+      let viewId = database_view_id;
 
       if (workspaceId) {
+        const loadView = (id: string) => ViewService.get(workspaceId, id);
+
         try {
-          const concreteView = await ViewService.get(workspaceId, database_view_id);
-          const parentId = concreteView?.parent_view_id;
-          const parent = parentId && parentId !== database_view_id ? await ViewService.get(workspaceId, parentId) : null;
+          const concreteView = await loadStoredRowView(
+            { viewId: database_view_id, rowId: row_id, databaseId: database_id },
+            { loadView, getViewIdFromDatabaseId }
+          );
+
+          viewId = concreteView.view_id;
+          const parentId = concreteView.parent_view_id;
+          const parent = parentId && parentId !== viewId ? await loadView(parentId) : null;
 
           if (parent && isDatabaseContainer(parent)) {
-            navigate(
-              `/app/${workspaceId}/${parent.view_id}?${DATABASE_TAB_VIEW_ID_QUERY_PARAM}=${database_view_id}&r=${row_id}`
-            );
+            navigate(`/app/${workspaceId}/${parent.view_id}?${DATABASE_TAB_VIEW_ID_QUERY_PARAM}=${viewId}&r=${row_id}`);
             return;
           }
         } catch (e) {
@@ -47,8 +56,8 @@ export function useFavoriteNavigation(favoriteViews?: View[]) {
         }
       }
 
-      await toView(database_view_id, row_id);
+      await toView(viewId, row_id);
     },
-    [favoriteViews, navigate, toView, workspaceId]
+    [favoriteViews, getViewIdFromDatabaseId, navigate, toView, workspaceId]
   );
 }

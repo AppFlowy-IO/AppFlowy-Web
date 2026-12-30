@@ -8,6 +8,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Tooltip from '@mui/material/Tooltip';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -15,10 +16,16 @@ import {
   restoreSoftDeletedRowsInDatabase,
 } from '@/application/database-yjs/dispatch/row-lifecycle';
 import { runDatabaseAction } from '@/application/database-yjs/history';
+import { readDeletedFlags } from '@/application/database-yjs/row-order-visibility';
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
+import { getCurrentOutboxSessionGeneration } from '@/application/sync-outbox';
 import { AccessLevel, Role, View, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
+import { throwIfAborted } from '@/application/utils/shared-request';
+import { getDashboardOwner } from '@/application/view-utils';
 import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as RestoreIcon } from '@/assets/icons/restore.svg';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { NormalModal } from '@/components/_shared/modal';
 import { notify } from '@/components/_shared/notify';
 import TableSkeleton from '@/components/_shared/skeleton/TableSkeleton';
@@ -31,9 +38,7 @@ import {
 } from '@/components/app/app.hooks';
 import { Log } from '@/utils/log';
 
-type DeleteTarget =
-  | { workspaceId: string; scope: 'page'; viewId: string }
-  | { workspaceId: string; scope: 'all'; viewIds: ReadonlySet<string> };
+type DeleteTarget = { scope: 'page'; viewId: string; name: string } | { scope: 'all'; viewIds: ReadonlySet<string> };
 
 function TrashTimestamp({ value }: { value: string | number }) {
   const { i18n } = useTranslation();
@@ -48,7 +53,7 @@ function TrashTimestamp({ value }: { value: string | number }) {
   );
 }
 
-function TrashPage() {
+function WorkspaceTrash() {
   const { t } = useTranslation();
 
   const currentWorkspaceId = useCurrentWorkspaceId();
@@ -63,15 +68,40 @@ function TrashPage() {
   const deleteView = pendingDelete?.scope === 'page'
     ? trashList?.find((view) => view.view_id === pendingDelete.viewId)
     : undefined;
-  const canConfirmDelete = pendingDelete?.workspaceId === currentWorkspaceId && (
-    isDeletingAll
-      ? canManageAll && trashList?.length === pendingDelete.viewIds.size &&
-        trashList.every((view) => pendingDelete.viewIds.has(view.view_id))
-      : Boolean(deleteView && canManage(deleteView))
-  );
+  const canConfirmDelete = isDeletingAll
+    ? canManageAll && trashList?.length === pendingDelete.viewIds.size &&
+      trashList.every((view) => pendingDelete.viewIds.has(view.view_id))
+    : Boolean(deleteView && canManage(deleteView));
+  const latestTrash = useLatest({ trashList, canManage });
+
+  // The views of a dashboard's widgets are in no list of pages. A deleted dashboard stands for them here, as far as
+  // this person can restore and delete them. A view that was deleted alone can only be restored here, so it is listed.
+  const listedPages = trashList?.filter((view) => {
+    const dashboardId = getDashboardOwner(view);
+
+    return !dashboardId || !canManage(view) || !trashList.some((page) => page.view_id === dashboardId);
+  });
+  const getPageWithHiddenViews = useCallback((viewId: string) => {
+    const { trashList, canManage } = latestTrash.current;
+    const pageIds = new Set([viewId]);
+
+    // The view of a widget can be a dashboard, too.
+    for (const pageId of pageIds) {
+      trashList?.forEach((view) => {
+        if (getDashboardOwner(view) === pageId && canManage(view)) pageIds.add(view.view_id);
+      });
+    }
+
+    return pageIds;
+  }, [latestTrash]);
+
+  // The deletion that runs now. It can be cancelled while it still reads and has not changed anything.
+  const [deletion, setDeletion] = useState<{ reading?: AbortController }>();
+  const isDeletionFinal = Boolean(deletion && !deletion.reading);
 
   // Discard invalid intent so a later refresh cannot reopen a destructive dialog.
-  if (pendingDelete && !canConfirmDelete) setPendingDelete(undefined);
+  // A confirmed deletion goes on, although the list can change meanwhile.
+  if (pendingDelete && !canConfirmDelete && !deletion) setPendingDelete(undefined);
 
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
@@ -80,27 +110,53 @@ function TrashPage() {
   const applyRowTrashAction = useCallback(
     async (
       viewId: string | undefined,
-      mutate: (sharedRoot: YSharedRoot, database: YDatabase, rowIds: string[]) => void,
-      updateTrash?: (viewId?: string) => Promise<void>
+      mutate: (sharedRoot: YSharedRoot, database: YDatabase, pageIdsByRow: Map<string, string>) => void,
+      updateTrash?: (viewId?: string) => Promise<void>,
+      canSkipDatabase?: (error: unknown) => boolean,
+      signal?: AbortSignal
     ) => {
-      const databases = new Map<string, { viewId: string; rowIds: string[] }>();
+      const session = getCurrentOutboxSessionGeneration();
+      // Row changes are queued for the workspace that is open now. After a switch the server would not get them.
+      const assertSameSession = () => {
+        if (getCurrentOutboxSessionGeneration() !== session) throw new Error('The workspace was switched or closed');
+      };
+
+      const databases = new Map<string, { viewId: string; pageIdsByRow: Map<string, string> }>();
 
       for (const view of trashList ?? []) {
         if (viewId && view.view_id !== viewId) continue;
         const source = getRowDocumentSourceFromView(view);
 
         if (!source) continue;
-        const group = databases.get(source.database_id);
+        const group = databases.get(source.database_id) ?? {
+          viewId: source.database_view_id,
+          pageIdsByRow: new Map<string, string>(),
+        };
 
-        if (group) group.rowIds.push(source.row_id);
-        else databases.set(source.database_id, { viewId: source.database_view_id, rowIds: [source.row_id] });
+        group.pageIdsByRow.set(source.row_id, view.view_id);
+        databases.set(source.database_id, group);
       }
 
       const retained: string[] = [];
+      const changes: (() => void)[] = [];
 
       try {
+        // Read every database before the first row changes, so that all rows stay as they are when one cannot be read.
         for (const [databaseId, group] of databases) {
-          const doc = await loadView(group.viewId, false, false, { databaseId, preserveViewMetadata: true });
+          // The copy in this browser may be older than the last change of a row, and the view that
+          // the row was deleted from may be gone. Only the database as it is now can tell.
+          const doc = await loadView(group.viewId, false, false, {
+            databaseId,
+            databaseMetadataOnly: true,
+            forceFetch: true,
+            signal,
+          }).catch((error) => {
+            if (!canSkipDatabase?.(error)) throw error;
+          });
+
+          throwIfAborted(signal);
+          if (!doc) continue;
+          assertSameSession();
           const sharedRoot = doc.getMap(YjsEditorKey.data_section) as YSharedRoot;
           const database = sharedRoot.get(YjsEditorKey.database) as YDatabase | undefined;
 
@@ -108,11 +164,17 @@ function TrashPage() {
           const binding = bindViewSync?.(doc, scheduleDeferredCleanup ? { retain: true } : undefined);
 
           if (binding) retained.push(binding.doc.guid);
-          // Global Trash is outside the editor's undo/redo history.
-          runDatabaseAction(doc, { type: 'database.global-trash-row-lifecycle', policy: 'skip' }, () => {
-            mutate(sharedRoot, database, group.rowIds);
+          changes.push(() => {
+            // Global Trash is outside the editor's undo/redo history.
+            runDatabaseAction(doc, { type: 'database.global-trash-row-lifecycle', policy: 'skip' }, () => {
+              mutate(sharedRoot, database, group.pageIdsByRow);
+            });
           });
         }
+
+        throwIfAborted(signal);
+        if (changes.length > 0) assertSameSession();
+        changes.forEach((change) => change());
 
         // A failed collab mutation leaves the Folder entry available for retry.
         await updateTrash?.(viewId);
@@ -128,7 +190,19 @@ function TrashPage() {
       if (!currentWorkspaceId || restoring !== null) return;
       setRestoring(viewId ?? 'all');
       try {
-        await applyRowTrashAction(viewId, restoreSoftDeletedRowsInDatabase, restorePage);
+        await applyRowTrashAction(
+          viewId,
+          (sharedRoot, database, pageIdsByRow) => {
+            restoreSoftDeletedRowsInDatabase(sharedRoot, database, [...pageIdsByRow.keys()]);
+          },
+          async () => {
+            const [, ...hiddenViewIds] = viewId ? getPageWithHiddenViews(viewId) : [];
+
+            // One that cannot be restored is listed when its dashboard is back.
+            await Promise.allSettled(hiddenViewIds.map((id) => restorePage?.(id)));
+            await restorePage?.(viewId);
+          }
+        );
         await loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after restoring a page', error);
         });
@@ -139,26 +213,83 @@ function TrashPage() {
         setRestoring(null);
       }
     },
-    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, restoring]
+    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, getPageWithHiddenViews, restoring]
   );
 
   const handleDelete = useCallback(
     async (target: DeleteTarget) => {
-      if (!currentWorkspaceId || currentWorkspaceId !== target.workspaceId) return;
-      try {
-        const viewId = target.scope === 'page' ? target.viewId : undefined;
+      if (!currentWorkspaceId) return;
+      const reading = new AbortController();
+      const viewId = target.scope === 'page' ? target.viewId : undefined;
+      const confirmedIds = target.scope === 'page' ? getPageWithHiddenViews(target.viewId) : target.viewIds;
 
-        await applyRowTrashAction(viewId, removeRowsFromDatabase, deleteTrash);
+      // While we read, others can add pages to Trash, take confirmed ones out of it or withdraw the access.
+      const getPages = () => {
+        const { trashList, canManage } = latestTrash.current;
+        const pages = trashList?.filter((view) => confirmedIds.has(view.view_id)) ?? [];
+
+        if (!pages.every(canManage)) throw new Error(t('userError.PERMISSION_REQUIRED'));
+        return pages;
+      };
+
+      setDeletion({ reading });
+      try {
+        // A row can be back in its database while its page is still here, after an Undo whose
+        // request failed for example. Such a page leaves the Trash, because the row is in use.
+        const livePageIds = new Set<string>();
+
+        await applyRowTrashAction(
+          viewId,
+          (sharedRoot, database, pageIdsByRow) => {
+            const pageIds = new Set(getPages().map((page) => page.view_id));
+            const deletedFlags = readDeletedFlags(database, [...pageIdsByRow.keys()]);
+            const deletedRowIds: string[] = [];
+
+            pageIdsByRow.forEach((pageId, rowId) => {
+              if (deletedFlags.get(rowId) === false) livePageIds.add(pageId);
+              else if (pageIds.has(pageId)) deletedRowIds.push(rowId);
+            });
+            removeRowsFromDatabase(sharedRoot, database, deletedRowIds);
+          },
+          async () => {
+            const pages = getPages();
+            const deletedRowPageIds: string[] = [];
+            const otherPageIds: string[] = [];
+
+            for (const page of pages) {
+              if (livePageIds.has(page.view_id)) continue;
+              (getRowDocumentSourceFromView(page) ? deletedRowPageIds : otherPageIds).push(page.view_id);
+            }
+
+            // The access to the page of a row ends with its database, so the pages of rows go first.
+            const steps = [deletedRowPageIds, otherPageIds].filter((ids) => ids.length > 0);
+
+            // The rows have changed. Without flushSync, a click on Cancel could still arrive before the next redraw.
+            flushSync(() => setDeletion({}));
+            for (const page of pages) if (livePageIds.has(page.view_id)) await restorePage?.(page.view_id);
+            if (steps.length > 0) await deleteTrash?.(...steps);
+          },
+          // Without its database a page has no row to delete. The server decides about the page.
+          (error) => isPermissionDeniedError(error) || isRecordNotFoundError(error),
+          reading.signal
+        );
+        if (livePageIds.size > 0) notify.default(t('trash.keptRowsInUse'));
         setPendingDelete((current) => current === target ? undefined : current);
-        void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
-          Log.warn('[Trash] Failed to refresh after permanently deleting a page', error);
-        });
         // eslint-disable-next-line
       } catch (e: any) {
-        notify.error(`Failed to delete page: ${e.message}`);
+        if (!reading.signal.aborted) notify.error(`Failed to delete page: ${e.message}`);
+      } finally {
+        // Closing the dialog has already ended a cancelled deletion, and another one may run by now.
+        if (!reading.signal.aborted) {
+          setDeletion(undefined);
+          // A deletion that failed can have deleted some of the pages.
+          void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
+            Log.warn('[Trash] Failed to refresh after permanently deleting a page', error);
+          });
+        }
       }
     },
-    [deleteTrash, loadTrash, currentWorkspaceId, applyRowTrashAction]
+    [deleteTrash, restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, getPageWithHiddenViews, latestTrash, t]
   );
 
   useEffect(() => {
@@ -214,11 +345,7 @@ function TrashPage() {
                   aria-label={t('button.delete')}
                   disabled={restoring !== null || !canManage(row)}
                   size={'small'}
-                  onClick={() => {
-                    if (currentWorkspaceId) {
-                      setPendingDelete({ workspaceId: currentWorkspaceId, scope: 'page', viewId: row.view_id });
-                    }
-                  }}
+                  onClick={() => setPendingDelete({ scope: 'page', viewId: row.view_id, name: row.name })}
                   className={'hover:text-function-error'}
                 >
                   <TrashIcon />
@@ -249,7 +376,7 @@ function TrashPage() {
         </TableCell>
       );
     },
-    [canManage, currentWorkspaceId, handleRestore, restoring, t]
+    [canManage, handleRestore, restoring, t]
   );
 
   return (
@@ -278,15 +405,7 @@ function TrashPage() {
                 size={'small'}
                 className={'hover:text-function-error'}
                 disabled={restoring !== null || !canManageAll}
-                onClick={() => {
-                  if (currentWorkspaceId) {
-                    setPendingDelete({
-                      workspaceId: currentWorkspaceId,
-                      scope: 'all',
-                      viewIds: new Set(trashList.map((view) => view.view_id)),
-                    });
-                  }
-                }}
+                onClick={() => setPendingDelete({ scope: 'all', viewIds: new Set(trashList.map((view) => view.view_id)) })}
                 startIcon={<TrashIcon />}
                 color={'inherit'}
               >
@@ -296,7 +415,7 @@ function TrashPage() {
           ) : null}
         </div>
         <div className={'flex w-full flex-1 flex-col gap-2 overflow-hidden'}>
-          {!trashList ? (
+          {!listedPages ? (
             <TableSkeleton rows={8} columns={4} />
           ) : (
             <TableContainer data-testid='trash-table' className={'appflowy-scroller'} sx={{ maxHeight: '100%' }}>
@@ -316,7 +435,7 @@ function TrashPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {trashList.map((row) => {
+                  {listedPages.map((row) => {
                     return (
                       <TableRow
                         data-testid='trash-table-row'
@@ -343,19 +462,26 @@ function TrashPage() {
         keepMounted={false}
         okText={t('button.delete')}
         cancelText={t('button.cancel')}
-        open={canConfirmDelete}
+        open={canConfirmDelete || Boolean(deletion)}
         danger={true}
-        onClose={() => setPendingDelete(undefined)}
+        okLoading={Boolean(deletion)}
+        closable={!isDeletionFinal}
+        cancelButtonProps={{ disabled: isDeletionFinal }}
+        onClose={() => {
+          deletion?.reading?.abort();
+          setDeletion(undefined);
+          setPendingDelete(undefined);
+        }}
         title={
           <div className={'flex w-full items-center text-left font-semibold'}>
             {isDeletingAll
               ? t('trash.confirmDeleteAll.title')
-              : `${t('button.delete')}: ${deleteView?.name || t('menuAppHeader.defaultNewPageName')}`}
+              : `${t('button.delete')}: ${pendingDelete?.name || t('menuAppHeader.defaultNewPageName')}`}
           </div>
         }
         onOk={() => {
           // A closing dialog can still receive a click during its exit transition.
-          if (canConfirmDelete && pendingDelete) void handleDelete(pendingDelete);
+          if (canConfirmDelete && !deletion && pendingDelete) void handleDelete(pendingDelete);
         }}
         PaperProps={{
           className: 'w-[420px] max-w-[70vw]',
@@ -367,6 +493,13 @@ function TrashPage() {
       </NormalModal>
     </div>
   );
+}
+
+/** The dialog and the running actions belong to one workspace. Another one starts with a fresh page. */
+function TrashPage() {
+  const currentWorkspaceId = useCurrentWorkspaceId();
+
+  return <WorkspaceTrash key={currentWorkspaceId} />;
 }
 
 export default TrashPage;

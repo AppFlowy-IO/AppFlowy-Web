@@ -2,11 +2,10 @@ import { t } from 'i18next';
 import { Editor, Element } from 'slate';
 import { ReactEditor } from 'slate-react';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
-import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { getBlockEntry, isInsideSimpleTableCell } from '@/application/slate-yjs/utils/editor';
-import { BlockType } from '@/application/types';
+import { getBlockEntry, isInsideSimpleTableCell, pastesIntoCode } from '@/application/slate-yjs/utils/editor';
 import { notify } from '@/components/_shared/notify';
 import {
   clipboardPayloadToSlateFragment,
@@ -31,8 +30,7 @@ export function withSubpages<T extends ReactEditor>(editor: T, getContext: () =>
     if (!editor.selection) return insertData(data);
     const block = getBlockEntry(e)?.[0];
 
-    if (block && SOFT_BREAK_TYPES.includes(block.type as BlockType) && data.getData('text/plain'))
-      return insertData(data);
+    if (pastesIntoCode(e) && data.getData('text/plain')) return insertData(data);
     const html = data.getData('text/html');
     const slateData =
       data.getData('application/x-slate-fragment') ||
@@ -88,7 +86,9 @@ export function withSubpages<T extends ReactEditor>(editor: T, getContext: () =>
         else await prepared.rollback();
       }
     })()
-      .catch((error) => notify.error(getErrorMessage(error)))
+      .catch((error) => {
+        if (!(error instanceof DatabaseCopyCancelled)) notify.error(getErrorMessage(error));
+      })
       .finally(() => target.unref());
   };
 

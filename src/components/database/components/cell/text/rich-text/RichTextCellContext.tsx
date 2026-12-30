@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 import { Text } from 'slate';
 
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
 import { LeafContext } from '@/components/editor/components/leaf/leaf.hooks';
@@ -27,7 +28,13 @@ export function RichTextCellContext({
 }) {
   const context = useDatabaseContextOptional();
   const getMentionUser = useContext(AppOutlineContext)?.getMentionUser;
-  const viewId = context?.activeViewId ?? context?.databasePageId ?? '';
+  const lastingViewId = useLastingViewId();
+  const currentViewId = context?.activeViewId ?? context?.databasePageId ?? '';
+  // The mentions, notifications and pages that an editable cell creates outlive a widget.
+  const viewId = useMemo(
+    () => (readOnly ? currentViewId : lastingViewId(currentViewId)),
+    [currentViewId, lastingViewId, readOnly]
+  );
   const workspaceId = context?.workspaceId ?? '';
   const onPageMentionNameResolved = useCallback(
     (pageId: string, name: string | undefined) => setCachedPageName(workspaceId, pageId, name),

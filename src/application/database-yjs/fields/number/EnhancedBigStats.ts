@@ -1,7 +1,8 @@
 import Big from 'big.js';
 
-import { currencyFormaterMap } from '@/application/database-yjs';
-import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
+import { formatCalculated, formatDecimal } from './format';
+import { NumberFormat } from './number.type';
+import { parseNumberInput } from './parse';
 
 /**
  * Enhanced statistics calculator class with formatting capabilities
@@ -26,89 +27,11 @@ export class EnhancedBigStats {
    * @returns Expanded decimal string without scientific notation, or null if parsing fails
    */
   static parse (input: string | number, format?: NumberFormat): string | null {
-    if (!input || (typeof input !== 'string' && typeof input !== 'number')) {
-      return null;
-    }
+    const decimal = parseNumberInput(input, format);
 
-    // Trim whitespace and remove currency symbols and separators
-    const cleaned = input.toString().trim()
-      // Remove all currency symbols, thousand separators, and other non-numeric characters
-      // except for digits, period, plus, minus, and 'e' for scientific notation
-      .replace(/[^0-9.e+-]/gi, '')
-      // Replace multiple periods with a single one (keep only the first)
-      .replace(/\.(?=.*\.)/g, '');
+    if (decimal === null || format === undefined || format === NumberFormat.Num) return decimal;
 
-    if (!cleaned) {
-      return null;
-    }
-
-    try {
-      let bigNumber: Big;
-
-      // Check if input is in scientific notation
-      const scientificMatch = /^([0-9]+\.?[0-9]*)[eE]([+-]?[0-9]+)/.exec(cleaned);
-
-      if (scientificMatch) {
-        // Input is in scientific notation
-        const base = scientificMatch[1];
-        const exponent = parseInt(scientificMatch[2], 10);
-
-        // Create Big instance from scientific notation
-        bigNumber = new Big(`${base}e${exponent}`);
-      } else {
-        // Handle regular decimal numbers
-        const decimalMatch = /^([+-]?[0-9]+\.?[0-9]*)/.exec(cleaned);
-
-        if (decimalMatch) {
-          bigNumber = new Big(decimalMatch[0]);
-        } else {
-          return null;
-        }
-      }
-
-      // Fully expand the number to a decimal string without scientific notation
-      // This special conversion ensures no scientific notation is used
-
-      // Handle sign separately to avoid issues with toString
-      const isNegative = bigNumber.lt(0);
-      const absoluteValue = bigNumber.abs();
-
-      // Convert to string and handle special cases
-      let expandedStr: string;
-
-      // For very large or very small numbers, we need special handling
-      if (absoluteValue.e >= 21 || absoluteValue.e <= -7) {
-        // Get the coefficient and exponent
-        const c = absoluteValue.c; // Coefficient digits
-        const e = absoluteValue.e; // Exponent
-
-        if (e >= 0) {
-          // Large number: add zeros to the right
-          expandedStr = c.join('');
-          // Pad with zeros if needed
-          expandedStr = expandedStr.padEnd(e + 1, '0');
-        } else {
-          // Small number: add zeros to the left and decimal point
-          expandedStr = '0.' + '0'.repeat(Math.abs(e) - 1) + c.join('');
-        }
-      } else {
-        // For normal range numbers, Big.js toString already gives the right format
-        expandedStr = absoluteValue.toString();
-      }
-
-      const res = isNegative ? '-' + expandedStr : expandedStr;
-
-      // If a format is specified, apply formatting
-      if (format !== undefined) {
-        return EnhancedBigStats.formatValue(res, format);
-      }
-
-      // Add sign back if negative
-      return res;
-    } catch (error) {
-      // Return null if Big.js couldn't parse the value
-      return null;
-    }
+    return EnhancedBigStats.formatValue(decimal, format);
   }
 
   /**
@@ -118,58 +41,24 @@ export class EnhancedBigStats {
    * @returns Formatted string representation
    */
   static formatValue (numberValue: string | Big | number, format: NumberFormat = NumberFormat.Num): string {
-    // Convert input to string for processing
-    const valueStr = numberValue.toString();
-
-    // Use the formatter from the map
-    const formatter = currencyFormaterMap[format];
-
-    if (!formatter) {
-      return valueStr;
-    }
-
     try {
-      // Check if the value is an integer (no decimal point or all zeros after decimal)
-      const isInteger = !valueStr.includes('.') ||
-        new Big(valueStr).mod(1).eq(0);
-
-      if (isInteger) {
-        try {
-          // For integers, try to use BigInt for maximum precision
-          // Remove any decimal part that is all zeros
-          const cleanedInt = valueStr.includes('.')
-            ? valueStr.slice(0, valueStr.indexOf('.'))
-            : valueStr;
-
-          return formatter(BigInt(cleanedInt));
-        } catch (e) {
-          // If BigInt conversion fails (e.g., too large), fall back to Number
-          console.warn('BigInt conversion failed, falling back to Number:', e);
-        }
-      }
-
-      // Check if the number is within safe JavaScript number range
-      return formatter(parseFloat(valueStr));
-    } catch (error) {
-      console.error('Error in formatValue:', error);
-      // Return original string in case of error
-      return valueStr;
+      return formatDecimal(new Big(numberValue).toFixed(), format);
+    } catch {
+      return numberValue.toString();
     }
   }
 
-  /**
-   * Compare two number strings
-   * @param a - First number string
-   * @param b - Second number string
-   * @returns Comparison result: -1 if a < b, 1 if a > b, 0 if equal
-   */
-  static compare (a: string, b: string): number {
-    const numA = new Big(a);
-    const numB = new Big(b);
+  /** A calculated value may carry more precision than an editable cell. */
+  static formatCalculation (value: string | undefined, format?: NumberFormat): string {
+    if (!value) return '0';
+    try {
+      const decimal = new Big(value);
 
-    if (numA.lt(numB)) return -1;
-    if (numA.gt(numB)) return 1;
-    return 0;
+      if (Math.abs(decimal.e) > 1000) return '0';
+      return formatCalculated(decimal, format ?? NumberFormat.Num);
+    } catch {
+      return '0';
+    }
   }
 
   /**

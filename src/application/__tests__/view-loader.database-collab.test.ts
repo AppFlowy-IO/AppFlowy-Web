@@ -245,6 +245,20 @@ describe('opening a database whose id is known', () => {
     expect(mockFetchPageCollab).not.toHaveBeenCalled();
   });
 
+  it('reads a database for its metadata although the view is gone from it', async () => {
+    serveLocalDocs([databaseId, viewA]);
+    mockFetchDatabaseCollab.mockResolvedValue(createServer(databaseId, [viewB]).snapshot());
+
+    const { doc } = await openView(workspaceId, viewA, undefined, {
+      databaseId,
+      databaseMetadataOnly: true,
+      forceFetch: true,
+    });
+
+    expect(hasView(doc, viewB)).toBe(true);
+    expect(mockFetchPageCollab).not.toHaveBeenCalled();
+  });
+
   it('still loads a view through its page while its database is not known', async () => {
     const docs = serveLocalDocs([viewA]);
 

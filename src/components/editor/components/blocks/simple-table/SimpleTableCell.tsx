@@ -1,4 +1,5 @@
-import { Children, forwardRef, useCallback, useMemo } from 'react';
+import { Children, forwardRef, type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 
 import { BlockType, YjsEditorKey } from '@/application/types';
 import { DEFAULT_COLUMN_WIDTH, MIN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
@@ -7,22 +8,59 @@ import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { renderColor } from '@/utils/color';
 
 import { getSlateNodeType } from './simple-table.utils';
+import { displayedTableMembers, type TableSpan } from './SimpleTable.merge';
 import { effectiveAlign } from './SimpleTable.styles';
 import { SimpleTableColumnResizer } from './SimpleTableColumnResizer';
-import { useSimpleTableContext } from './SimpleTableContext';
+import { type MemberHosts, useSimpleTableCellContext } from './SimpleTableContext';
+
+type MemberProps = { hosts: MemberHosts; id: string };
+
+function MemberSlot({ hosts, id, hidden }: MemberProps & { hidden: boolean }) {
+  const attach = useCallback((element: HTMLDivElement | null) => hosts.set(id, element), [hosts, id]);
+
+  return <div ref={attach} hidden={hidden} />;
+}
+
+// Keep Slate's original children, React context and selection paths. Only
+// their DOM moves into the anchor, without rendering a second editable copy.
+function MemberPortal({ hosts, id, children }: MemberProps & { children: ReactNode }) {
+  const subscribe = useCallback((notify: () => void) => hosts.subscribe(id, notify), [hosts, id]);
+  const target = useSyncExternalStore(subscribe, () => hosts.get(id), () => null);
+
+  // A remote merge may arrive while the caret is in this member. Slate
+  // resolves that caret in its layout effect before the new slot has notified
+  // subscribers. Keep the original mapping in the hidden cell until then.
+  return target ? createPortal(children, target) : <>{children}</>;
+}
+
+function MergedContents({ hosts, span, children }: {
+  hosts: MemberHosts;
+  span: TableSpan;
+  children: ReactNode;
+}) {
+  const active = useSimpleTableCellContext()?.activeBlankMember;
+  const visible = new Set(displayedTableMembers(span, active));
+
+  // Even a hidden blank can be an endpoint of a remote selection or a
+  // programmatic Select All. Keep each Slate node mapped to exactly one DOM node.
+  return <>{span.members?.map(id => id === span.anchor
+    ? <div key={id} hidden={!visible.has(id)}>{children}</div>
+    : <MemberSlot key={id} id={id} hosts={hosts} hidden={!visible.has(id)} />
+  )}</>;
+}
 
 const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<SimpleTableCellBlockNode>>(
   ({ node, children, ...attributes }, ref) => {
     const { blockId } = node;
     const previewId = useEditorPreviewId();
-    const context = useSimpleTableContext();
+    const context = useSimpleTableCellContext();
     const readOnly = context?.readOnly ?? true;
     const cellPosition = context?.cellPositionById.get(blockId);
     const rowIndex = cellPosition?.row ?? 0;
     const colIndex = cellPosition?.col ?? 0;
 
     // Read styling from context (always up-to-date)
-    const tableData = context?.tableNode?.data;
+    const tableData = context?.data;
 
     const renderedChildren = useMemo(
       () =>
@@ -36,14 +74,24 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
     );
 
     const horizontalAlign = effectiveAlign(tableData ?? {}, rowIndex, colIndex, node.data);
-    const bgColor = node.data?.bgColor || tableData?.column_colors?.[colIndex];
-    const width = tableData?.column_widths?.[colIndex] || DEFAULT_COLUMN_WIDTH;
+    const bgColor = node.data?.bgColor || tableData?.column_colors?.[colIndex] || tableData?.row_colors?.[rowIndex];
+    const textColor = node.data?.font_color || tableData?.column_text_colors?.[colIndex] || tableData?.row_text_colors?.[rowIndex];
+    const bold = tableData?.column_bold_attributes?.[colIndex] || tableData?.row_bold_attributes?.[rowIndex];
+    const span = context?.spans?.get(blockId);
+    const covered = span && span.anchor !== blockId;
+    const hosts = span?.members && context?.memberHosts;
+    const hoverPosition = covered ? context?.cellPositionById.get(span.anchor) : cellPosition;
+    const lastColumn = covered ? colIndex : colIndex + (span?.columns ?? 1) - 1;
+    const lastWidth = tableData?.column_widths?.[lastColumn] || DEFAULT_COLUMN_WIDTH;
+    let width = lastWidth;
+
+    for (let i = colIndex; i < lastColumn; i++) width += tableData?.column_widths?.[i] || DEFAULT_COLUMN_WIDTH;
 
     // Report hover state to parent context
     const handleMouseEnter = useCallback(() => {
       if (readOnly || context?.interaction) return;
-      context?.setHoveringCell({ row: rowIndex, col: colIndex });
-    }, [context, rowIndex, colIndex, readOnly]);
+      if (hoverPosition) context?.setHoveringCell(hoverPosition);
+    }, [context, hoverPosition, readOnly]);
 
     return (
       <td
@@ -54,21 +102,31 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
         ref={ref}
         {...attributes}
         className={context?.highlights?.get(blockId)}
-        rowSpan={1}
-        colSpan={1}
+        rowSpan={covered ? 1 : span?.rows ?? 1}
+        colSpan={covered ? 1 : span?.columns ?? 1}
+        hidden={covered}
+        aria-hidden={covered}
         data-table-cell-horizontal-align={horizontalAlign?.toLowerCase()}
         onMouseEnter={handleMouseEnter}
         style={{
           ...attributes.style,
-          color: node.data?.font_color ? renderColor(node.data.font_color) : undefined,
+          display: covered ? 'none' : undefined,
+          color: textColor ? renderColor(textColor) : undefined,
+          fontWeight: bold ? 'bold' : undefined,
           backgroundColor: bgColor ? renderColor(bgColor) : undefined,
           minWidth: width ? `${width}px` : undefined,
           width: width ? `${width}px` : undefined,
           position: 'relative',
         }}
       >
-        <div className={'cell-children'}>{renderedChildren}</div>
-        {!readOnly && <SimpleTableColumnResizer colIndex={colIndex} initialWidth={width || MIN_WIDTH} />}
+        <div className={'cell-children'}>
+          {hosts && span ? (
+            covered
+              ? <MemberPortal id={blockId} hosts={hosts}>{renderedChildren}</MemberPortal>
+              : <MergedContents span={span} hosts={hosts}>{renderedChildren}</MergedContents>
+          ) : renderedChildren}
+        </div>
+        {!readOnly && !covered && <SimpleTableColumnResizer colIndex={lastColumn} initialWidth={lastWidth || MIN_WIDTH} />}
       </td>
     );
   }

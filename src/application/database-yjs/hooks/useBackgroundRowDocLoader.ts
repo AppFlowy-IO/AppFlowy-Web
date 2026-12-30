@@ -20,15 +20,12 @@ import {
   useRowPassState,
 } from '@/application/database-yjs/context';
 import { shareEquivalentRowDocRevision } from '@/application/database-yjs/row-doc-revision';
-import {
-  getInlineViewRowOrders,
-  materializeVisibleRowOrders,
-  RowOrderVisibilityEntry,
-} from '@/application/database-yjs/row-order-visibility';
+import { getInlineViewRowOrders, readVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { observeViewRowOrders, viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { ROW_SYNC_RETRY_DELAYS_MS } from '@/application/database-yjs/row-sync';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import { openRowCollabDBWithProvider } from '@/application/db';
-import { YDatabaseRowOrders, YDoc, YjsDatabaseKey } from '@/application/types';
+import { YDatabase, YDatabaseRowOrders, YDatabaseView, YDoc } from '@/application/types';
 
 const BACKGROUND_BATCH_SIZE = 24;
 const BACKGROUND_CONCURRENCY = 12;
@@ -190,6 +187,8 @@ function releaseOwnedRowDoc(doc: YDoc) {
 
 /** What the seed pass of a store was last asked to hydrate; see `SeedHydrator.sync`. */
 type SeedHydrationRequest = {
+  database: YDatabase | undefined;
+  view: YDatabaseView | undefined;
   rowOrders: YDatabaseRowOrders;
   inlineRowOrders: YDatabaseRowOrders | undefined;
   /** The walk has not reached its terminal page: its seeds are provisional. */
@@ -237,6 +236,8 @@ type LoaderStore = {
   pendingDestroyedDocs: Map<string, YDoc>;
   cachedRowDocPending: Map<string, Promise<YDoc | undefined>>;
   backgroundQueue: Set<string>;
+  /** Built only when retries need to check that their rows are still visible. */
+  retryRowIds?: ReadonlySet<string>;
   backgroundLoading: boolean;
   backgroundCancelled: boolean;
   backgroundRun: number;
@@ -255,8 +256,8 @@ type LoaderStore = {
   unavailableRowIds: ReadonlySet<string>;
   pendingUnavailableRowIds: Set<string>;
   unavailableFlushHandle: number | null;
-  rowOrders: YDatabaseRowOrders | undefined;
-  inlineRowOrders: YDatabaseRowOrders | undefined;
+  database: YDatabase | undefined;
+  view: YDatabaseView | undefined;
   ensureRow: EnsureRow | undefined;
   loadRowFromSeed: LoadRowFromSeed | undefined;
   peekRowDocFromSeed: PeekRowDocFromSeed | undefined;
@@ -342,8 +343,8 @@ function createLoaderStore(key: string): LoaderStore {
     unavailableRowIds: new Set(),
     pendingUnavailableRowIds: new Set(),
     unavailableFlushHandle: null,
-    rowOrders: undefined,
-    inlineRowOrders: undefined,
+    database: undefined,
+    view: undefined,
     ensureRow: undefined,
     loadRowFromSeed: undefined,
     peekRowDocFromSeed: undefined,
@@ -411,15 +412,6 @@ function cancelUnavailableFlush(store: LoaderStore) {
   if (store.unavailableFlushHandle !== null) cancelAnimationFrame(store.unavailableFlushHandle);
   store.unavailableFlushHandle = null;
   store.pendingUnavailableRowIds.clear();
-}
-
-/** The rows a view renders; the inline view's tombstones decide visibility. */
-function readVisibleRowOrders(rowOrders?: YDatabaseRowOrders, inlineRowOrders?: YDatabaseRowOrders) {
-  const rawRowOrders = rowOrders?.toJSON() as RowOrderVisibilityEntry[] | undefined;
-  const canonicalRowOrders =
-    inlineRowOrders === rowOrders ? rawRowOrders : (inlineRowOrders?.toJSON() as RowOrderVisibilityEntry[] | undefined);
-
-  return materializeVisibleRowOrders(rawRowOrders, canonicalRowOrders);
 }
 
 function disposeStoreDoc(store: LoaderStore, rowId: string, doc: YDoc) {
@@ -513,6 +505,7 @@ function cancelBackgroundRun(store: LoaderStore, runId?: number) {
   store.backgroundRun += 1;
   store.backgroundCancelled = true;
   store.backgroundQueue.clear();
+  store.retryRowIds = undefined;
   store.backgroundLoading = false;
   clearPendingFlush(store);
 }
@@ -675,6 +668,7 @@ function createSeedHydrator(store: LoaderStore): SeedHydrator {
       // walk; the queue is rebuilt once for it, not once per consumer.
       if (
         previous &&
+        previous.view === next.view &&
         previous.rowOrders === next.rowOrders &&
         previous.inlineRowOrders === next.inlineRowOrders &&
         previous.walkInFlight === next.walkInFlight &&
@@ -700,7 +694,7 @@ function createSeedHydrator(store: LoaderStore): SeedHydrator {
       // Rebuilt in row order: a pass drops the rows a walk in flight has not
       // delivered yet, and re-adding them at the end would hydrate later rows first.
       queue.clear();
-      readVisibleRowOrders(next.rowOrders, next.inlineRowOrders)?.forEach(({ id }) => {
+      readVisibleRowOrders(next.database, next.view)?.forEach(({ id }) => {
         if (needsDoc(id) && !hasRowConditionData(pending[id])) queue.add(id);
       });
       if (passActive || queue.size === 0) return;
@@ -769,8 +763,11 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   const rows = useRowMap();
   const view = useDatabaseView();
   const viewId = useDatabaseViewId();
-  const rowOrders = view?.get(YjsDatabaseKey.row_orders);
-  const inlineRowOrders = getInlineViewRowOrders(useDatabase());
+  const database = useDatabase();
+  // An anchored view lists no rows of its own: the rows to load are those of the Database. They
+  // are read through the view, whose order decides which rows load first.
+  const rowOrders = viewMembershipRowOrders(database, view);
+  const inlineRowOrders = getInlineViewRowOrders(database);
   const databaseContext = useDatabaseContext();
   const {
     databaseDoc,
@@ -814,12 +811,13 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   // from a database lifecycle that never became active.
   useLayoutEffect(() => {
     setConsumerRows(store, consumer, rows);
-    store.rowOrders = rowOrders;
-    store.inlineRowOrders = inlineRowOrders;
+    if (store.database !== database || store.view !== view) store.retryRowIds = undefined;
+    store.database = database;
+    store.view = view;
     store.ensureRow = ensureRow;
     store.loadRowFromSeed = loadRowFromSeed;
     store.peekRowDocFromSeed = peekRowDocFromSeed;
-  }, [consumer, ensureRow, inlineRowOrders, loadRowFromSeed, peekRowDocFromSeed, rowOrders, rows, store]);
+  }, [consumer, database, ensureRow, loadRowFromSeed, peekRowDocFromSeed, rows, store, view]);
 
   useLayoutEffect(() => () => removeConsumerRows(store, consumer), [consumer, store]);
 
@@ -850,22 +848,25 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   // primitive revision so the loading effects also process rows added after
   // the initial Board hydration pass. Inline tombstones change visibility too.
   useEffect(() => {
-    if (!active || !rowOrders) return;
+    if (!active || !view) return;
 
+    store.retryRowIds = undefined;
     const handleRowOrdersChange = () => {
+      store.retryRowIds = undefined;
       setRowOrderRevision((revision) => revision + 1);
     };
 
     const observesInlineRowOrders = inlineRowOrders !== undefined && inlineRowOrders !== rowOrders;
 
-    rowOrders.observeDeep(handleRowOrdersChange);
+    const unobserveView = observeViewRowOrders(database, view, handleRowOrdersChange);
+
     if (observesInlineRowOrders) inlineRowOrders.observeDeep(handleRowOrdersChange);
 
     return () => {
-      rowOrders.unobserveDeep(handleRowOrdersChange);
+      unobserveView();
       if (observesInlineRowOrders) inlineRowOrders.unobserveDeep(handleRowOrdersChange);
     };
-  }, [active, inlineRowOrders, rowOrders]);
+  }, [active, database, inlineRowOrders, rowOrders, store, view]);
 
   const scheduleFlush = useCallback(() => {
     if (store.flushHandle !== null) return;
@@ -981,6 +982,8 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
     }
 
     store.seedHydrator.sync({
+      database,
+      view,
       rowOrders,
       inlineRowOrders,
       walkInFlight: !seedsReady,
@@ -990,14 +993,14 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
       peekRowDocFromSeed,
       rowMaps: store.rowMaps,
     });
-  }, [active, seedsReady, seedsRevision, peekRowDocFromSeed, store, rowOrders, inlineRowOrders, rowOrderRevision]);
+  }, [active, database, seedsReady, seedsRevision, peekRowDocFromSeed, store, rowOrders, inlineRowOrders, rowOrderRevision, view]);
 
   // After detached hydration, recover rows absent from the blob through the
   // main row loader, realtime, or a read-only IndexedDB document.
   useEffect(() => {
     if (!active || !blobPrefetchComplete) return;
 
-    const rowOrdersData = readVisibleRowOrders(rowOrders, inlineRowOrders);
+    const rowOrdersData = readVisibleRowOrders(database, view);
 
     if (!rowOrdersData) return;
 
@@ -1025,8 +1028,12 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
     const runId = store.backgroundRun + 1;
     const isRunActive = () => store.backgroundRun === runId && !store.backgroundCancelled;
     const retryAttempts = new Map<string, number>();
-    const isRowStillOrdered = (rowId: string) =>
-      readVisibleRowOrders(store.rowOrders, store.inlineRowOrders)?.some((row) => row.id === rowId) ?? false;
+    const isRowStillOrdered = (rowId: string) => {
+      // Rebuilding an anchored order for every failed row would make a batch of retries quadratic.
+      store.retryRowIds ??= new Set(readVisibleRowOrders(store.database, store.view)?.map(({ id }) => id));
+      return store.retryRowIds.has(rowId);
+    };
+
     // Every failed load ends here. A row still missing after its first retry,
     // or one that cannot be retried, settles for consumers that wait for every
     // row (Board grouping); later retries can still hydrate it.
@@ -1235,6 +1242,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
       .finally(() => {
         if (store.backgroundRun === runId) {
           store.backgroundLoading = false;
+          store.retryRowIds = undefined;
         }
       });
 
@@ -1250,6 +1258,8 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
     active,
     blobPrefetchComplete,
     rows,
+    database,
+    view,
     rowOrders,
     inlineRowOrders,
     rowOrderRevision,

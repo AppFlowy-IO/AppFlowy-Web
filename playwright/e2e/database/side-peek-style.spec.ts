@@ -142,7 +142,7 @@ test('matches Figma peek typography, icon placement and toolbar reveal across mo
   const bannerActions = detail.locator('.row-peek-banner-actions');
 
   await bannerActions.hover();
-  await expect(bannerActions.getByRole('button')).toHaveText(['Add cover', 'Add icon']);
+  await expect(bannerActions.getByRole('button').filter({ hasNotText: 'Verify' })).toHaveText(['Add cover', 'Add icon']);
   const addIcon = bannerActions.getByTestId('add-icon-button');
 
   await expect(addIcon).toHaveCSS('font-size', '14px');

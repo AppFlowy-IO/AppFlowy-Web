@@ -38,7 +38,7 @@ function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWi
       variant={UIVariant.App}
       onClose={() => toggleOpenDrawer(false)}
       header={
-        <div className="flex flex-1 items-center overflow-hidden">
+        <div className='flex flex-1 items-center overflow-hidden'>
           <Workspaces />
         </div>
       }
@@ -49,12 +49,10 @@ function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWi
         <div className='group/actions sticky top-12 z-[1] bg-surface-container-layer-00 px-2 pt-1.5'>
           <Search />
           <Meetings />
-          {role === Role.Guest ? null : (
+          {role !== Role.Guest && (
             <div
-              style={{
-                borderColor: scrolled ? 'var(--border-primary)' : undefined,
-              }}
               className='mt-1.5 flex w-full border-b border-transparent pb-3'
+              style={{ borderColor: scrolled ? 'var(--border-primary)' : undefined }}
             >
               <NewPage />
             </div>

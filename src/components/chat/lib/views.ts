@@ -1,3 +1,4 @@
+import { isDashboardOwnedView } from '@/application/view-utils';
 import { isChatSourceLayout } from '@/components/ai-chat/rag-scope';
 import { View, ViewLayout } from '@/components/chat/types/request';
 
@@ -48,9 +49,12 @@ export function filterDocumentViews(views: View[]): View[] {
     }));
 }
 
-/** Show documents and mounted databases in the chat source picker, treating each database as a leaf. */
+/**
+ * Show documents and mounted databases in the chat source picker, treating each database as a leaf.
+ * The view of a dashboard widget is no page of its database, so no list shows it.
+ */
 export function filterChatSourceViews(views: View[]): View[] {
-  return views.filter((view) => isChatSourceLayout(view.layout)).map((view) => ({
+  return views.filter((view) => isChatSourceLayout(view.layout) && !isDashboardOwnedView(view)).map((view) => ({
     ...view,
     children: view.layout === ViewLayout.Document ? filterChatSourceViews(view.children) : [],
   }));
@@ -70,6 +74,16 @@ export function hasDatabaseViewChild(view: View): boolean {
     ].includes(view.layout) ||
     (view.layout === ViewLayout.Document && view.children.some((child) => hasDatabaseViewChild(child)))
   );
+}
+
+/** Databases with their tabs, and the documents around them. Databases below the view of a widget move up. */
+export function filterDatabaseViews(views: View[]): View[] {
+  return views.flatMap((view) => {
+    const children = filterDatabaseViews(view.children);
+
+    if (isDashboardOwnedView(view)) return children;
+    return hasDatabaseViewChild({ ...view, children }) ? [{ ...view, children }] : [];
+  });
 }
 
 export function searchViews(views: View[], searchValue: string): View[] {

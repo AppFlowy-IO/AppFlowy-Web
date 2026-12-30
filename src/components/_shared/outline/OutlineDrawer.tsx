@@ -35,7 +35,8 @@ export function OutlineDrawer({
 }) {
   const { t } = useTranslation();
 
-  const [hovered, setHovered] = useState<boolean>(false);
+  const isApp = variant === UIVariant.App;
+  const [hovered, setHovered] = useState(false);
   const navigate = useNavigate();
 
   return (
@@ -55,8 +56,9 @@ export function OutlineDrawer({
       variant='persistent'
       anchor='left'
       open={open}
-      tabIndex={0}
-      autoFocus
+      transitionDuration={isApp ? 0 : undefined}
+      tabIndex={isApp ? undefined : 0}
+      autoFocus={!isApp}
       PaperProps={{
         sx: {
           borderRadius: 0,
@@ -72,8 +74,8 @@ export function OutlineDrawer({
         className={'relative flex h-full min-h-full w-full flex-col'}
       >
         <div
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
+          onMouseEnter={isApp ? undefined : () => setHovered(true)}
+          onMouseLeave={isApp ? undefined : () => setHovered(false)}
           style={{
             backdropFilter: variant === UIVariant.Publish ? 'blur(4px)' : undefined,
             backgroundColor: variant === UIVariant.App ? 'var(--surface-container-layer-00)' : undefined,
@@ -97,12 +99,8 @@ export function OutlineDrawer({
           <div className={'flex shrink-0 items-center pr-3'}>
             {rightActions}
             <div
-              className={'overflow-hidden transition-all duration-200 ease-in-out'}
-              style={{
-                // Revealing the close button must not move the bell under the pointer.
-                width: rightActions || hovered ? 32 : 0,
-                opacity: hovered ? 1 : 0,
-              }}
+              className={isApp ? 'flex w-8 justify-end' : 'overflow-hidden transition-all duration-200 ease-in-out'}
+              style={isApp ? undefined : { width: rightActions || hovered ? 32 : 0, opacity: hovered ? 1 : 0 }}
             >
               <Tooltip
                 title={
@@ -113,6 +111,12 @@ export function OutlineDrawer({
                 }
               >
                 <IconButton
+                  aria-label={t('sideBar.closeSidebar')}
+                  className={
+                    isApp
+                      ? 'h-7 w-7 rounded-300 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+                      : undefined
+                  }
                   onClick={onClose}
                   size={'small'}
                 >
@@ -125,7 +129,7 @@ export function OutlineDrawer({
         <div className={'flex h-fit flex-1 flex-col'}>{children}</div>
         {variant === 'publish' && <AppFlowyPower width={width} />}
       </AFScroller>
-      <Resizer drawerWidth={width} onResize={onResizeWidth} />
+      {open && <Resizer drawerWidth={width} onResize={onResizeWidth} />}
     </Drawer>
   );
 }

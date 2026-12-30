@@ -14,7 +14,12 @@ for (const multiline of [false, true]) {
     const selection = () =>
       caption.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd]);
 
-    await caption.pressSequentially(text);
+    await caption.pressSequentially('First caption line');
+    if (multiline) {
+      await caption.press('Shift+Enter');
+      await caption.pressSequentially('Second caption line');
+    }
+    await expect(caption).toHaveValue(text);
     await expect(snapshot(page)).toContainText('First caption line');
     await caption.click({ position: { x: 12, y: 18 } });
     await expect

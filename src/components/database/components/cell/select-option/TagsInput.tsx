@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { forwardRef, useState, useRef, useEffect, KeyboardEvent } from 'react';
+import { forwardRef, useState, useRef, useEffect, useLayoutEffect, KeyboardEvent } from 'react';
 import * as React from 'react';
 
 import { SelectOptionColor } from '@/application/database-yjs';
@@ -84,7 +84,7 @@ const tagInputVariants = cva('flex items-center gap-1 overflow-x-auto scrollbar-
 
 // Tag component styles
 const tagStyles = cva(
-  'flex items-center h-5 py-[1px] max-w-[120px] rounded-[6px] px-1 text-text-primary text-sm gap-1 whitespace-nowrap',
+  'flex shrink-0 items-center h-5 py-[1px] max-w-[120px] rounded-[6px] px-1 text-text-primary text-sm gap-1 whitespace-nowrap',
   {
     variants: {
       color: tagColorClasses,
@@ -150,6 +150,20 @@ const TagsInput = forwardRef<HTMLDivElement, TagInputProps>(
     const [internalInputValue, setInternalInputValue] = useState(inputValue);
     const containerRef = useRef<HTMLDivElement>(null);
     const inputElementRef = useRef<HTMLInputElement>(null);
+    const previousTagCount = useRef(0);
+
+    // Keep the newest chip and caret visible without scrolling the hosting grid.
+    useLayoutEffect(() => {
+      const strip = containerRef.current;
+
+      if (strip && tags.length > previousTagCount.current) {
+        const end = strip.scrollWidth - strip.clientWidth;
+
+        if (end > 0) strip.scrollLeft = getComputedStyle(strip).direction === 'rtl' ? -end : end;
+      }
+
+      previousTagCount.current = tags.length;
+    }, [tags.length]);
 
     // Handle the forwarded ref
     const resolvedInputRef = (inputRef as React.RefObject<HTMLInputElement>) || inputElementRef;

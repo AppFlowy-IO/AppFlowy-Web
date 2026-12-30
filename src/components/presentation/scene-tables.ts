@@ -1,3 +1,5 @@
+import { subscribeToSceneFonts } from './scene-fonts';
+
 import type { SceneElement } from './server-scene';
 
 type SceneTable = Extract<SceneElement, { kind: 'table' }>;
@@ -5,6 +7,7 @@ type SceneTable = Extract<SceneElement, { kind: 'table' }>;
 // The same immutable scene element renders in scene pixels in every SVG viewBox.
 const mounted = new Map<SceneTable, Set<HTMLTableElement>>();
 const pending = new Set<SceneTable>();
+let unsubscribeFonts: (() => void) | undefined;
 
 function scheduleFit(element: SceneTable) {
   // Collect all tables mounted in this commit before measuring any of them.
@@ -59,7 +62,7 @@ function onFontsLoaded() {
 }
 
 export function registerSceneTable(element: SceneTable, node: HTMLTableElement) {
-  if (!mounted.size) document.fonts?.addEventListener('loadingdone', onFontsLoaded);
+  if (!mounted.size) unsubscribeFonts = subscribeToSceneFonts(onFontsLoaded);
   const copies = mounted.get(element) ?? new Set<HTMLTableElement>();
   const [existing] = copies;
 
@@ -73,6 +76,9 @@ export function registerSceneTable(element: SceneTable, node: HTMLTableElement) 
   return () => {
     copies.delete(node);
     if (!copies.size) mounted.delete(element);
-    if (!mounted.size) document.fonts?.removeEventListener('loadingdone', onFontsLoaded);
+    if (!mounted.size) {
+      unsubscribeFonts?.();
+      unsubscribeFonts = undefined;
+    }
   };
 }

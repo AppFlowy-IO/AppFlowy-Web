@@ -23,6 +23,7 @@ export interface EmbeddedDatabasePermissions {
 export interface EmbeddedDatabasePermissionsStatus {
   settled: boolean;
   canRead?: boolean;
+  retryPermission?: () => void;
 }
 
 type EmbeddedDatabasePermissionsRenderer = (
@@ -92,7 +93,8 @@ function useAppEmbeddedDatabasePermissionsWithStatus({
       canWrite: sourcePermissions.canWrite,
       canShare: sourcePermissions.canShare,
     },
-    settled: sourcePermissions.hasLoadedViewActionPermissions,
+    settled: sourcePermissions.hasLoadedViewActionPermissions && !sourcePermissions.retryPermission,
+    retryPermission: sourcePermissions.retryPermission,
     canRead: sourcePermissions.canRead,
   };
 }
@@ -111,14 +113,14 @@ function AppEmbeddedDatabasePermissionsResolver({
   children,
   permissionOptions,
 }: AppEmbeddedDatabasePermissionsResolverProps) {
-  const { permissions, settled, canRead } = useAppEmbeddedDatabasePermissionsWithStatus({
+  const { permissions, ...status } = useAppEmbeddedDatabasePermissionsWithStatus({
     sourceViewId,
     sourceDatabaseId,
     inheritedReadOnly,
     permissionOptions,
   });
 
-  return children?.(permissions, { settled, canRead }) ?? null;
+  return children?.(permissions, status) ?? null;
 }
 
 /**

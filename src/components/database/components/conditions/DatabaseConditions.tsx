@@ -4,8 +4,8 @@ import { useConditionsContext } from '@/components/database/components/condition
 
 import { DatabaseConditionsBar } from './DatabaseConditionsBar';
 
-import Filters from 'src/components/database/components/filters/Filters';
-import Sorts from 'src/components/database/components/sorts/Sorts';
+import { Filters } from 'src/components/database/components/filters/Filters';
+import { Sorts } from 'src/components/database/components/sorts/Sorts';
 
 export function DatabaseConditions() {
   const conditionsContext = useConditionsContext();

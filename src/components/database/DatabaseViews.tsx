@@ -11,6 +11,7 @@ import GridSkeleton from '@/components/_shared/skeleton/GridSkeleton';
 import { Board } from '@/components/database/board';
 import { Chart } from '@/components/database/chart';
 import { usePreloadRichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
+import { RowColorsProvider } from '@/components/database/components/conditional-color/RowColorsProvider';
 import {
   DatabaseConditionsActionsContext,
   DatabaseConditionsContext,
@@ -700,32 +701,34 @@ function PageDatabaseViews({
 
   return (
     <DatabaseHistoryScope className={historyScopeClass(geometry)}>
-      {/* Above the layout's providers: the bar keeps its state across a tab switch. */}
-      <BarConditionsProvider>
-        <DatabaseSearchProvider
-          activeViewId={activeViewId}
-          applyToRows={ROW_SEARCH_LAYOUTS.has(effectiveLayout)}
-          onActiveChange={onSearchActiveChange}
-        >
-          {isDashboardLayout && !isHistory ? (
-            // The tab bar's toolbar (Edit / Done, global filters) and the grid
-            // share one dashboard state, from the dashboard's chunk: until it
-            // is loaded (once per session) the tab bar waits with the grid,
-            // behind the skeleton the page showed while its document loaded.
-            <Suspense fallback={<GridSkeleton includeTitle={false} />}>
-              <DashboardPageScope modeStore={dashboardModeStore} viewIds={displayedViewIds}>
-                {content}
-              </DashboardPageScope>
-            </Suspense>
-          ) : effectiveLayout === DatabaseViewLayout.Form && !isHistory ? (
-            <Suspense fallback={<GridSkeleton includeTitle={false} />}>
-              <FormViewScope key={activeViewId}>{content}</FormViewScope>
-            </Suspense>
-          ) : (
-            <ViewGroupingProvider layout={effectiveLayout}>{content}</ViewGroupingProvider>
-          )}
-        </DatabaseSearchProvider>
-      </BarConditionsProvider>
+      <RowColorsProvider>
+        {/* Above the layout's providers: the bar keeps its state across a tab switch. */}
+        <BarConditionsProvider>
+          <DatabaseSearchProvider
+            activeViewId={activeViewId}
+            applyToRows={ROW_SEARCH_LAYOUTS.has(effectiveLayout)}
+            onActiveChange={onSearchActiveChange}
+          >
+            {isDashboardLayout && !isHistory ? (
+              // The tab bar's toolbar (Edit / Done, global filters) and the grid
+              // share one dashboard state, from the dashboard's chunk: until it
+              // is loaded (once per session) the tab bar waits with the grid,
+              // behind the skeleton the page showed while its document loaded.
+              <Suspense fallback={<GridSkeleton includeTitle={false} />}>
+                <DashboardPageScope modeStore={dashboardModeStore} viewIds={displayedViewIds}>
+                  {content}
+                </DashboardPageScope>
+              </Suspense>
+            ) : effectiveLayout === DatabaseViewLayout.Form && !isHistory ? (
+              <Suspense fallback={<GridSkeleton includeTitle={false} />}>
+                <FormViewScope key={activeViewId}>{content}</FormViewScope>
+              </Suspense>
+            ) : (
+              <ViewGroupingProvider layout={effectiveLayout}>{content}</ViewGroupingProvider>
+            )}
+          </DatabaseSearchProvider>
+        </BarConditionsProvider>
+      </RowColorsProvider>
     </DatabaseHistoryScope>
   );
 }
@@ -764,24 +767,26 @@ export function WidgetDatabaseViews({
 
   return (
     <DatabaseHistoryScope className={historyScopeClass(geometry)}>
-      <WidgetConditionsProvider>
-        <DatabaseSearchProvider
-          activeViewId={activeViewId}
-          applyToRows={ROW_SEARCH_LAYOUTS.has(layout)}
-          onActiveChange={onSearchActiveChange}
-          resetKey={editing}
-        >
-          <ViewGroupingProvider layout={layout}>
-            <Header />
-            <WidgetBody>
-              <DatabaseViewport geometry={geometry}>
-                {/* A lazily loaded view (a timeline, a list) shows the loading placeholder while its code loads. */}
-                <Suspense fallback={<WidgetPlaceholder reason='loading' />}>{content}</Suspense>
-              </DatabaseViewport>
-            </WidgetBody>
-          </ViewGroupingProvider>
-        </DatabaseSearchProvider>
-      </WidgetConditionsProvider>
+      <RowColorsProvider>
+        <WidgetConditionsProvider>
+          <DatabaseSearchProvider
+            activeViewId={activeViewId}
+            applyToRows={ROW_SEARCH_LAYOUTS.has(layout)}
+            onActiveChange={onSearchActiveChange}
+            resetKey={editing}
+          >
+            <ViewGroupingProvider layout={layout}>
+              <Header />
+              <WidgetBody>
+                <DatabaseViewport geometry={geometry}>
+                  {/* A lazily loaded view (a timeline, a list) shows the loading placeholder while its code loads. */}
+                  <Suspense fallback={<WidgetPlaceholder reason='loading' />}>{content}</Suspense>
+                </DatabaseViewport>
+              </WidgetBody>
+            </ViewGroupingProvider>
+          </DatabaseSearchProvider>
+        </WidgetConditionsProvider>
+      </RowColorsProvider>
     </DatabaseHistoryScope>
   );
 }

@@ -42,6 +42,8 @@ function BlockPopover() {
     type === BlockType.ImageBlock ||
     type === BlockType.GoogleDriveBlock ||
     type === BlockType.LinkPreview;
+  // Pickers whose height is only known once their lazy content has rendered.
+  const uploadPicker = mediaPicker || type === BlockType.FileBlock || type === BlockType.GalleryBlock;
   const [origins, setOrigins] = useState<Origins>(defaultOrigins);
 
   const handleClose = useCallback(() => {
@@ -90,14 +92,14 @@ function BlockPopover() {
   const popoverActions = useRef<PopoverActions>(null);
 
   useEffect(() => {
-    if (!open || !mediaPicker || !paper) return;
+    if (!open || !uploadPicker || !paper) return;
     // The lazy picker initially has no height. Reposition after it loads and
     // whenever switching tabs or resizing changes its measured dimensions.
     const observer = new ResizeObserver(() => popoverActions.current?.updatePosition());
 
     observer.observe(paper);
     return () => observer.disconnect();
-  }, [open, mediaPicker, paper]);
+  }, [open, uploadPicker, paper]);
 
   useEffect(() => {
     // Desktop keeps media placeholders in its neutral active state while
@@ -134,6 +136,7 @@ function BlockPopover() {
           BlockType.GalleryBlock,
           BlockType.AudioBlock,
           BlockType.GoogleDriveBlock,
+          BlockType.FileBlock,
         ].includes(type as BlockType)
           ? 366
           : type === BlockType.PDFBlock ? 347 : 200,
@@ -163,12 +166,12 @@ function BlockPopover() {
       open={open}
       onClose={handleClose}
       anchorEl={anchorEl}
-      action={mediaPicker ? popoverActions : undefined}
+      action={uploadPicker ? popoverActions : undefined}
       adjustOrigins={false}
       slotProps={{
         paper: {
           ref: setPaper,
-          className: `w-[400px] ${mediaPicker ? '!max-h-[calc(100dvh-32px)] !rounded-lg !bg-surface-layer-04 !shadow-[0_2px_16px_#0000001f]' : 'max-h-[366px]'} ${type === BlockType.EquationBlock ? 'math-equation-popover !rounded-xl !bg-surface-layer-04' : ''}`,
+          className: `w-[400px] ${mediaPicker ? '!max-h-[calc(100dvh-32px)] !rounded-lg !bg-surface-layer-04 !shadow-[0_2px_16px_#0000001f]' : uploadPicker ? '!max-h-[min(366px,calc(100dvh-32px))]' : 'max-h-[366px]'} ${type === BlockType.EquationBlock ? 'math-equation-popover !rounded-xl !bg-surface-layer-04' : ''}`,
         },
       }}
       {...origins}

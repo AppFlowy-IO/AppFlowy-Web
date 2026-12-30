@@ -127,6 +127,9 @@ export function namedView(page: Page, name: string): UseCaseView {
 }
 
 function viewNameForId(page: Page, viewId: string): string {
+  const widget = Object.entries(dashboardWorld(page).widgets).find(([, item]) => item.viewId === viewId);
+
+  if (widget) return widget[0];
   const view = Object.values(scenarioState(page).views).find((candidate) => candidate.viewId === viewId);
 
   return view?.name ?? `?${viewId}`;
@@ -338,18 +341,24 @@ export async function addRowsThroughApi(
   request: APIRequestContext,
   databaseName: string,
   rows: ApiRow[],
-  timeout = FIXTURE_TIMEOUT
+  timeout = FIXTURE_TIMEOUT,
+  // Rows that are made at the same time come in any order.
+  atOnce = 1
 ) {
   const world = dashboardWorld(page);
   const database = fixtureDatabase(page, databaseName);
   const base = `/api/workspace/${world.workspaceId}/database/${database.databaseId}`;
 
-  for (const { title, cells } of rows) {
-    database.rowIds[title] = await apiPost<string>(request, world.owner.accessToken, `${base}/row`, {
-      cells,
-      document: null,
-      parse_link_as_link_preview: false,
-    });
+  for (let start = 0; start < rows.length; start += atOnce) {
+    await Promise.all(
+      rows.slice(start, start + atOnce).map(async ({ title, cells }) => {
+        database.rowIds[title] = await apiPost<string>(request, world.owner.accessToken, `${base}/row`, {
+          cells,
+          document: null,
+          parse_link_as_link_preview: false,
+        });
+      })
+    );
   }
 
   // The browser shows the database: wait for the rows to reach its doc.
@@ -1052,10 +1061,6 @@ export async function createDashboardThroughUi(page: Page, name: string, host: s
   activateDashboard(page, name);
 }
 
-function widgetsOfView(page: Page, viewName: string): Locator {
-  return DashboardSelectors.widgetsForView(page, namedView(page, viewName).viewId);
-}
-
 async function rowIdOfWidget(page: Page, viewName: string): Promise<string> {
   const row = widgetLocator(page, viewName).locator('xpath=ancestor::div[@data-testid="dashboard-row"][1]');
 
@@ -1076,7 +1081,7 @@ export async function addWidgetThroughPicker(
   search?: string
 ) {
   const view = namedView(page, viewName);
-  const before = await widgetsOfView(page, viewName).count();
+  const before = (await readDashboardSetting(page)).rows.flatMap((row) => row.widgets).length;
 
   await enterEditMode(page);
   if (placement.type === 'next-to') {
@@ -1090,12 +1095,14 @@ export async function addWidgetThroughPicker(
     await openWidgetPicker(page);
   }
 
-  await pickExistingView(page, view.viewId, search);
-  await expect(widgetsOfView(page, viewName)).toHaveCount(before + 1, { timeout: USE_CASE_TIMEOUT });
+  const copy = await pickExistingView(page, view.viewId, search);
+
+  dashboardWorld(page).widgets[viewName] = copy;
+  expect((await readDashboardSetting(page)).rows.flatMap((row) => row.widgets)).toHaveLength(before + 1);
   if (placement.type === 'next-to') {
     const rowId = await rowIdOfWidget(page, placement.target);
 
-    await expect(DashboardSelectors.row(page, rowId).locator(`[data-view-id="${view.viewId}"]`)).toHaveCount(1);
+    await expect(DashboardSelectors.row(page, rowId).locator(`[data-view-id="${copy.viewId}"]`)).toHaveCount(1);
   }
 }
 
@@ -1132,7 +1139,7 @@ export function lastShownRows(page: Page): string[][] {
 
 /** Drag the width handle next to `viewName` until the widget spans `columns`. */
 export async function resizeWidgetTo(page: Page, viewName: string, columns: number) {
-  const viewId = namedView(page, viewName).viewId;
+  const viewId = dashboardWorld(page).widgets[viewName]?.viewId ?? namedView(page, viewName).viewId;
 
   await enterEditMode(page);
   const { rows } = await readDashboardSetting(page);
@@ -1530,7 +1537,10 @@ async function primaryFieldId(page: Page, databaseId: string): Promise<string> {
   }, databaseId);
 }
 
-/** Use the grid widget's "New page" button and type directly into the focused row title. */
+/**
+ * Use the grid widget's "New page" button and type directly into the focused row title. The page
+ * opens beside the dashboard. On a phone it opens full screen, and Back returns to the dashboard.
+ */
 export async function addRowInWidget(page: Page, viewName: string, title: string) {
   const widget = widgetLocator(page, viewName);
   const database = fixtureDatabase(page, databaseForLabel(page, viewName));
@@ -1552,12 +1562,18 @@ export async function addRowInWidget(page: Page, viewName: string, title: string
     )
     .not.toBe('');
   const cell = widget.getByTestId(`grid-cell-${rowId}-${await primaryFieldId(page, database.databaseId)}`);
-  const titleInput = rowPage(page).getByTestId('row-title-input');
+  const titleInput = page.getByTestId('row-title-input').last();
 
   await expect(titleInput).toBeFocused({ timeout: USE_CASE_TIMEOUT });
   await page.keyboard.type(title);
   await expect(titleInput).toContainText(title);
-  await closeRowDetailWithEscape(page);
+  if ((await rowPage(page).count()) > 0) {
+    await closeRowDetailWithEscape(page);
+  } else {
+    await page.goBack();
+    // The dashboard opens at its top again, and draws a widget once it is in view.
+    await widget.scrollIntoViewIfNeeded({ timeout: USE_CASE_TIMEOUT });
+  }
 
   database.rowIds[title] = rowId;
   await expect(cell).toContainText(title, { timeout: USE_CASE_TIMEOUT });

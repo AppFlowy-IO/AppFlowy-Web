@@ -6,6 +6,8 @@ import { uniqBy } from 'lodash-es';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useReadOnly, useSortsSelector } from '@/application/database-yjs';
+import { cellTint, rowTint } from '@/components/database/components/conditional-color/row-tint';
+import { useRowColors } from '@/components/database/components/conditional-color/useRowColors';
 import { DropRowIndicator } from '@/components/database/components/drag-and-drop/DropRowIndicator';
 import { HOVER_CONTROLS_WIDTH, HoverControls } from '@/components/database/components/grid/controls/HoverControls';
 import {
@@ -81,6 +83,7 @@ function GridVirtualRow({
   );
 
   const isRegularRow = rowType === RenderRowType.Row;
+  const colors = useRowColors(isRegularRow ? rowId : undefined);
   // Header cells read this context: a new value on each render of the row
   // would re-render every header cell, with its field menu and dialogs.
   const rowContextValue = useMemo(() => ({ isSticky }), [isSticky]);
@@ -161,7 +164,11 @@ function GridVirtualRow({
   });
 
   const children = useMemo(() => {
-    return uniqBy(columnItems, 'key').map((column) => {
+    return uniqBy(columnItems, 'key').map((column, index, items) => {
+      // A focused draft can be separated from the visible columns by an unrendered range.
+      const gap = index === 0 ? 0 : column.start - items[index - 1].end;
+      const cellColor = colors?.cells?.[columns[column.index].fieldId ?? ''];
+
       return (
         <GridVirtualColumn
           key={column.key}
@@ -169,11 +176,13 @@ function GridVirtualRow({
           rowIndex={rowIndex}
           rowData={rowData}
           column={column}
+          gap={gap}
           onResizeColumnStart={onResizeColumnStart}
+          tint={cellTint(cellColor, colors?.color)}
         />
       );
     });
-  }, [columnItems, columns, rowIndex, rowData, onResizeColumnStart]);
+  }, [columnItems, columns, rowIndex, rowData, onResizeColumnStart, colors]);
 
   return (
     <GridRowProvider value={rowContextValue}>
@@ -208,6 +217,7 @@ function GridVirtualRow({
               : undefined
           }
           className={state.type === GridDragState.DRAGGING ? 'opacity-40' : undefined}
+          {...rowTint(colors?.color)?.props}
         >
           {children}
           {state.type === GridDragState.IS_OVER && isRegularRow && state.closestEdge && (

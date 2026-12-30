@@ -30,7 +30,6 @@ jest.mock('@/components/_shared/cutsom-icon', () => ({
   CustomIconPopover: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-jest.mock('@/components/_shared/outline/OutlineIcon', () => () => null);
 jest.mock('@/components/_shared/view-icon/PageIcon', () => () => null);
 
 describe('ViewItem database container', () => {
@@ -197,5 +196,69 @@ describe('ViewItem database container', () => {
     expect(within(screen.getByTestId(`page-${containerView.view_id}`)).queryByTestId('page-icon')).not.toBeNull();
     expect(within(screen.getByTestId(`page-${firstChildView.view_id}`)).queryByTestId('page-icon')).toBeNull();
     expect(within(screen.getByTestId(`page-${secondChildView.view_id}`)).queryByTestId('page-icon')).toBeNull();
+  });
+});
+
+describe('ViewItem with views that a dashboard keeps for its widgets', () => {
+  const page = (name: string, overrides: Partial<View> = {}): View => ({
+    view_id: name,
+    name,
+    icon: null,
+    layout: ViewLayout.Grid,
+    extra: { is_space: false },
+    children: [],
+    is_published: false,
+    is_private: false,
+    ...overrides,
+  });
+  const dashboard = (extra: Partial<View['extra']> = {}) =>
+    page('Overview', { layout: ViewLayout.Dashboard, extra: { is_space: false, ...extra } });
+  const widgetView = (name: string) =>
+    page(name, { view_id: `widget view ${name}`, extra: { is_space: false, embedded: true, dashboard_owner: 'Overview' } });
+
+  const renderExpanded = (view: View) => {
+    render(<ViewItem view={view} width={240} expandIds={[view.view_id]} toggleExpand={jest.fn()} />);
+    return screen.getAllByTestId('page-name').map((row) => row.textContent);
+  };
+
+  it.each<[string, View, string[]]>([
+    [
+      'a database with a page of its own around its views',
+      page('Projects', {
+        extra: { is_space: false, is_database_container: true },
+        children: [page('Tasks'), dashboard(), widgetView('Tasks')],
+      }),
+      ['Projects', 'Tasks', 'Overview'],
+    ],
+    [
+      'an older database, whose first view is the page',
+      page('Tasks', { children: [dashboard(), widgetView('Tasks'), widgetView('Board')] }),
+      ['Tasks', 'Overview'],
+    ],
+    [
+      'a document that shows a dashboard',
+      page('Notes', {
+        layout: ViewLayout.Document,
+        children: [dashboard({ embedded: true }), widgetView('Tasks'), page('Plan', { layout: ViewLayout.Document })],
+      }),
+      ['Notes', 'Overview', 'Plan'],
+    ],
+  ])('does not list them as pages below %s', (_, view, rows) => {
+    expect(renderExpanded(view)).toEqual(rows);
+  });
+
+  it('shows an arrow only when there is a page to unfold', () => {
+    const arrow = () => screen.queryByTestId('outline-toggle-expand');
+    const row = (view: View) => <ViewItem view={view} width={240} expandIds={[]} toggleExpand={jest.fn()} />;
+    const { rerender } = render(row(page('Tasks', { has_children: true, children: [dashboard(), widgetView('Tasks')] })));
+
+    expect(arrow()).not.toBeNull();
+
+    rerender(row(page('Tasks', { has_children: true, children: [widgetView('Tasks')] })));
+    expect(arrow()).toBeNull();
+
+    // Its pages are not loaded yet.
+    rerender(row(page('Tasks', { has_children: true, children: [] })));
+    expect(arrow()).not.toBeNull();
   });
 });

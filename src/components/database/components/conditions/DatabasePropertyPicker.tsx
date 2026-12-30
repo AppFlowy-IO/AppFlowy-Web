@@ -36,7 +36,6 @@ export function DatabasePropertyPicker({
     () => properties.filter((property) => property.name.toLowerCase().includes(searchInput.toLowerCase())),
     [properties, searchInput]
   );
-  const [element, setElement] = useState<HTMLElement | null>(null);
 
   const handleSelect = useCallback(
     (id: string) => {
@@ -48,10 +47,11 @@ export function DatabasePropertyPicker({
     [filteredProperties, onOpenChange, onSelect]
   );
 
-  const { selectedId, setSelectedId } = useNavigationKey({
-    element,
-    onToggleItemId: handleSelect,
-  });
+  const { selectedId, setSelectedId, listRef, onKeyDown } = useNavigationKey(
+    filteredProperties,
+    Boolean(searchInput),
+    handleSelect
+  );
 
   useEffect(() => {
     if (!open) {
@@ -76,17 +76,23 @@ export function DatabasePropertyPicker({
         }}
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
-        <div ref={setElement}>
+        <div>
           <SearchInput
             aria-label={searchPlaceholder}
             placeholder={searchPlaceholder}
             className={'mb-2 w-full'}
             value={searchInput}
+            onKeyDown={onKeyDown}
             onChange={(e) => {
               setSearchInput(e.target.value);
+              setSelectedId(null);
+              if (listRef.current) listRef.current.scrollTop = 0;
             }}
           />
-          <div className={'appflowy-scroller flex max-h-[320px] flex-col overflow-hidden overflow-y-auto '}>
+          <div
+            ref={listRef}
+            className='appflowy-scroller flex max-h-[320px] flex-col overflow-hidden overflow-y-auto scroll-auto'
+          >
             {filteredProperties.map((property) => (
               <div
                 data-item-id={property.id}
@@ -98,7 +104,7 @@ export function DatabasePropertyPicker({
                 onClick={() => {
                   handleSelect(property.id);
                 }}
-                onMouseEnter={() => setSelectedId(property.id)}
+                onMouseMove={() => setSelectedId(property.id)}
               >
                 <Tooltip delayDuration={1000}>
                   <TooltipTrigger>{renderProperty(property.id)}</TooltipTrigger>

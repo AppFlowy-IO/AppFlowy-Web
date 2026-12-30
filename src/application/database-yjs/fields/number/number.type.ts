@@ -37,6 +37,7 @@ export enum NumberFormat {
   ArgentinePeso = 34,
   UruguayanPeso = 35,
   Percent = 36,
+  NumWithCommas = 37,
 }
 
 export enum NumberFilterCondition {

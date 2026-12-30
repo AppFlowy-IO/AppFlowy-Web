@@ -23,26 +23,13 @@ function DialogClose({ ...props }: React.ComponentProps<typeof DialogPrimitive.C
   return <DialogPrimitive.Close data-slot='dialog-close' {...props} />;
 }
 
-const DialogOverlay = forwardRef<HTMLDivElement>(
+const DialogOverlay = forwardRef<HTMLDivElement, React.ComponentProps<typeof DialogPrimitive.Overlay>>(
   ({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Overlay>, ref) => {
     return (
       <DialogPrimitive.Overlay
         ref={ref}
         data-slot='dialog-overlay'
-        className={cn(
-          // Positioning and stacking
-          'fixed inset-0 z-50',
-
-          // Background styling
-          'bg-surface-overlay', // Semi-transparent black background
-
-          // Enter animation only — no exit animation to avoid blocking
-          // react-remove-scroll unmount (which releases pointer-events on body)
-          'data-[state=open]:animate-in',
-          'data-[state=open]:fade-in-0',
-
-          className
-        )}
+        className={cn('af-overlay fixed inset-0 z-50 bg-surface-overlay', className)}
         {...props}
       />
     );
@@ -56,7 +43,7 @@ const dialogVariants = cva(
 
     // Positioning and sizing
     'fixed top-[50%] left-[50%] z-50',
-    'translate-x-[-50%] translate-y-[-50%]', // Center perfectly
+    '[translate:-50%_-50%]', // Keep centering separate from the entrance scale.
     'max-w-[calc(100%-2rem)] sm:max-w-lg', // Responsive width
     'max-h-[85vh]',
     'focus:outline-hidden focus-visible:outline-none',
@@ -64,18 +51,7 @@ const dialogVariants = cva(
     // Internal layout
     'grid px-5 py-4',
 
-    // Animation settings
-    'duration-200',
-
-    // Enter animation only — no exit animation to avoid blocking
-    // react-remove-scroll unmount (which releases pointer-events on body)
-    'data-[state=open]:animate-in',
-    'data-[state=open]:fade-in-0',
-    'data-[state=open]:zoom-in-95',
-    // Keep the -50% centering translate during the enter keyframes,
-    // otherwise the animation starts with the top-left corner at screen center
-    'data-[state=open]:slide-in-from-left-1/2',
-    'data-[state=open]:slide-in-from-top-1/2'
+    'af-dialog'
   ),
   {
     variants: {
@@ -100,6 +76,7 @@ function DialogContent({
   showCloseButton = true,
   closeLabel = 'Close',
   closeButtonClassName,
+  overlayClassName,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   container?: React.ComponentProps<typeof DialogPrimitive.Portal>['container'];
@@ -107,10 +84,11 @@ function DialogContent({
   showCloseButton?: boolean;
   closeLabel?: string;
   closeButtonClassName?: string;
+  overlayClassName?: string;
 }) {
   return (
     <DialogPortal data-slot='dialog-portal' container={container}>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content data-slot='dialog-content' className={cn(dialogVariants({ size, className }))} {...props}>
         {children}
         <DialogPrimitive.Close

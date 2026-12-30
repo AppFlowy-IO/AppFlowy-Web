@@ -97,7 +97,9 @@ it('rejects an unsuccessful replacement instead of completing its receipt', () =
   }
 });
 
-it.each([{ view_ids: ['created'] }, { view_ids: [], view_id: 'created' }, { view_id: 'created' }])(
+it.each([{ view_ids: ['created'] }, { view_ids: [], view_id: 'created' }, { view_id: 'created' },
+  { database_id: 'primary', view_ids: ['first'], linked_sources: [{ database_id: 'database', view_ids: ['created'] }] },
+])(
   'matches existing and legacy view references, then guards its exact block (%j)',
   (reference) => {
     const f = setup();

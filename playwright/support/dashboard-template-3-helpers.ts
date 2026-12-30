@@ -29,6 +29,7 @@ import { AIMeetingSelectors, areTestUtilitiesAvailable, injectAIMeetingBlock } f
 import { waitForTypeOptionSync, writeTypeOptions } from './chart-render-helpers';
 import { mockProSubscription } from './chart-test-helpers';
 import { revealDashboardWidgets } from './dashboard-loading-helpers';
+import { OwnedDatabaseViewSummary, readDatabaseViews as readOwnedDatabaseViews } from './dashboard-owned-views-helpers';
 import {
   apiHeaders,
   equalRowWidths,
@@ -203,16 +204,6 @@ async function apiPut(request: APIRequestContext, token: string, path: string, d
       .catch(() => undefined);
     throw error;
   }
-}
-
-/** The name the scenario gave a view id (its views and its dashboards), `?id` for a view it never named. */
-function nameOfView(page: Page, viewId: string): string {
-  const state = scenarioState(page);
-  const view = Object.values(state.views).find((candidate) => candidate.viewId === viewId);
-
-  return (
-    view?.name ?? Object.values(state.dashboards).find((dashboard) => dashboard.viewId === viewId)?.name ?? `?${viewId}`
-  );
 }
 
 /** Wait until `scope` renders `count` widgets and none of them is still loading. */
@@ -596,11 +587,9 @@ function dashboardBlocks(page: Page, name: string): Locator {
   return documentEditor(page, documentId(page, name)).locator('[data-block-type="dashboard"]');
 }
 
-export async function createDocument(page: Page, request: APIRequestContext, name: string, space: string) {
+/** A new document page in the space of the use case. */
+export async function createDocumentPage(page: Page, request: APIRequestContext, name: string): Promise<string> {
   const world = dashboardWorld(page);
-
-  // The use-case space is named after the use case.
-  expect(space).toBe(world.spaceName);
   let lastError: unknown;
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -612,8 +601,7 @@ export async function createDocument(page: Page, request: APIRequestContext, nam
         { parent_view_id: world.spaceId, layout: ViewLayout.Document, name }
       );
 
-      templateMemory(page).documents[name] = created.view_id;
-      return;
+      return created.view_id;
     } catch (error) {
       // The folder projection of a new space can lag behind its creation.
       lastError = error;
@@ -622,6 +610,12 @@ export async function createDocument(page: Page, request: APIRequestContext, nam
   }
 
   throw lastError;
+}
+
+export async function createDocument(page: Page, request: APIRequestContext, name: string, space: string) {
+  // The use-case space is named after the use case.
+  expect(space).toBe(dashboardWorld(page).spaceName);
+  templateMemory(page).documents[name] = await createDocumentPage(page, request, name);
 }
 
 /** Open a document in the owner's browser and make it the one the editing steps act on. */
@@ -826,37 +820,66 @@ export async function deleteDashboardBlock(page: Page, oneBasedIndex: number) {
   await expect(blocks).toHaveCount(before - 1, FIXTURE_WAIT);
 }
 
-/** The second block's rows as it renders them and as its own dashboard view saves them. */
+/** The second block owns new widget views, even when the source block uses shared views. */
 export async function expectSecondBlockRows(page: Page, expected: string[][]) {
-  const block = dashboardBlocks(page, editingDocument(page)).nth(1);
+  const name = editingDocument(page);
+  const block = dashboardBlocks(page, name).nth(1);
   const viewId = templateMemory(page).copiedBlockViewId;
 
   if (!viewId) throw new Error('No dashboard block was duplicated in this scenario');
+  const source = namedDashboard(page, name);
+  const sourceIds = new Set(Object.values(source.widgets).map((widget) => widget.viewId));
+  const expectedRows = expected.map((row) =>
+    row.map((title) => ({ name: title, databaseId: source.widgets[title].databaseId, owner: viewId }))
+  );
+
   await expect(block.getByTestId('dashboard-view')).toBeVisible(FIXTURE_WAIT);
+
+  // The fixture only names the original views. Resolve the copies by their
+  // saved IDs and wait for their names and owner markers to reach the client.
   await expect
     .poll(async () => {
-      const ids = await block
-        .getByTestId('dashboard-row')
-        .evaluateAll((rows) =>
-          rows.map((row) =>
-            Array.from(row.querySelectorAll('[data-testid="dashboard-widget"]')).map(
-              (widget) => widget.getAttribute('data-view-id') ?? ''
-            )
-          )
-        );
+      const { rows } = await readDashboardSetting(page, viewId);
+      const databases = new Set(rows.flatMap((row) => row.widgets.map((widget) => widget.database_id)));
+      const views = new Map<string, Map<string, OwnedDatabaseViewSummary>>();
 
-      return ids.map((row) => row.map((id) => nameOfView(page, id)));
+      for (const databaseId of databases) {
+        const summaries = await readOwnedDatabaseViews(page, databaseId);
+
+        views.set(databaseId, new Map(summaries.map((view) => [view.id, view])));
+      }
+
+      return rows.map((row) =>
+        row.widgets.map((widget) => {
+          const view = views.get(widget.database_id)?.get(widget.view_id);
+
+          return { name: view?.name, databaseId: widget.database_id, owner: view?.dashboardOwner };
+        })
+      );
     }, TEMPLATE_WAIT)
-    .toEqual(expected);
+    .toEqual(expectedRows);
+
+  const { rows } = await readDashboardSetting(page, viewId);
+  const saved = rows.map((row) => row.widgets.map((widget) => widget.view_id));
+  const copyIds = saved.flat();
+
+  expect(copyIds.filter((id) => sourceIds.has(id))).toEqual([]);
+  expect(new Set(copyIds).size).toBe(copyIds.length);
   await expect
     .poll(
-      async () =>
-        (
-          await readDashboardSetting(page, viewId)
-        ).rows.map((row) => row.widgets.map((widget) => nameOfView(page, widget.view_id))),
+      () =>
+        block
+          .getByTestId('dashboard-row')
+          .evaluateAll((elements) =>
+            elements.map((row) =>
+              Array.from(row.querySelectorAll('[data-testid="dashboard-widget"]')).map((widget) =>
+                widget.getAttribute('data-view-id')
+              )
+            )
+          ),
       TEMPLATE_WAIT
     )
-    .toEqual(expected);
+    .toEqual(saved);
 }
 
 /** A view of a database is still in its doc, in the browser and on the server. */

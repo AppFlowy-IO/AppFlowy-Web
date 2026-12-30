@@ -350,6 +350,7 @@ export const GlobalFilterContent = memo(function GlobalFilterContent({
           fieldId='content'
           content={filter.content}
           numeric={filter.fieldType === FieldType.Number}
+          percentAsFraction
           onChange={applyTypedValue}
         />
       );

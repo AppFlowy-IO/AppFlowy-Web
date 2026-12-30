@@ -59,6 +59,8 @@ export interface DatabaseContextState {
   canComment?: boolean;
   /** Canonical server write permission, independent from database UI state. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server permission to change sharing and public Form access. */
   canShare?: boolean;
   databaseDoc: YDoc;
@@ -380,6 +382,21 @@ function getDatabaseExternalStore(databaseDoc: YDoc) {
 
   return store;
 }
+
+const emptyOptionalDatabaseStore = {
+  subscribe: () => () => undefined,
+  getSnapshot: () => 0,
+  getDatabase: (): YDatabase | undefined => undefined,
+};
+
+/** Optional readers share the normal hydration observer without requiring a database provider. */
+export const useDatabaseOptional = () => {
+  const context = useDatabaseContextOptional();
+  const store = context?.databaseDoc ? getDatabaseExternalStore(context.databaseDoc) : emptyOptionalDatabaseStore;
+
+  useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return store.getDatabase();
+};
 
 export const useDatabase = () => {
   const context = useDatabaseContext();

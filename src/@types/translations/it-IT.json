@@ -648,6 +648,12 @@
       "isEmpty": "È vuoto",
       "isNotEmpty": "Non è vuoto"
     },
+    "personFilter": {
+      "contains": "Contiene",
+      "doesNotContain": "Non contiene",
+      "isEmpty": "È vuoto",
+      "isNotEmpty": "Non è vuoto"
+    },
     "field": {
       "hide": "Nascondere",
       "show": "Mostra",
@@ -793,6 +799,29 @@
       "sidePeek": "Anteprima laterale",
       "centerPeek": "Anteprima centrale",
       "fullPage": "Pagina intera"
+    },
+    "filter": {
+      "selectProperty": "Scegli una proprietà"
+    },
+    "conditionalColor": {
+      "name": "Colore condizionale",
+      "empty": "Colora le righe che soddisfano una condizione, come le attività in ritardo.",
+      "order": "Se una riga soddisfa più regole, vale la prima dell'elenco.",
+      "rule": "Regola di colore",
+      "chooseAValue": "Scegli un valore",
+      "matchOption": "Usa il colore dell'opzione",
+      "matchFirstOption": "Usa il colore della prima opzione",
+      "applyTo": "Applica a",
+      "entireRow": "Tutta la riga",
+      "thisProperty": "Questa proprietà",
+      "deletedProperty": "Proprietà eliminata",
+      "propertyDeleted": "La proprietà è stata eliminata. Scegline un'altra.",
+      "propertyChanged": "La proprietà è cambiata. Scegli di nuovo una condizione.",
+      "chooseAnotherProperty": "La proprietà è cambiata. Scegline un'altra.",
+      "needsNewerVersion": "Aggiorna AppFlowy per usare questa regola.",
+      "onlyInTables": "La regola colora una sola proprietà, quindi si vede solo nelle tabelle.",
+      "dragToReorder": "Trascina per riordinare, oppure premi {{key}} + un tasto freccia",
+      "movedTo": "Spostata in posizione {{position}} di {{count}}"
     }
   },
   "document": {
@@ -1819,6 +1848,9 @@
       "viewCount_many": "{{count}} viste",
       "viewCount_other": "{{count}} viste"
     }
+  },
+  "presentationErrors": {
+    "general": "Qualcosa è andato storto. Aggiorna la pagina e riprova."
   },
   "databaseSearch": {
     "clearSearch": "Cancella ricerca",

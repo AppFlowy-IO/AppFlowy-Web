@@ -1,9 +1,7 @@
-import { isNaN } from 'lodash-es';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  currencyFormaterMap,
   FieldType,
   parseFormulaTypeOption,
   parseNumberTypeOptions,
@@ -11,6 +9,7 @@ import {
 } from '@/application/database-yjs';
 import { CalculationType } from '@/application/database-yjs/database.type';
 import EnhancedBigStats from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { useCalculationFieldType } from '@/application/database-yjs/selector';
 import { YjsDatabaseKey } from '@/application/types';
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@/components/ui/tooltip';
@@ -48,8 +47,6 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [field, fieldType, clock],
   );
-  const [num, setNum] = useState<string>();
-
   const prefix = useMemo(() => {
     if (!cell) return '';
 
@@ -88,6 +85,12 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
         return t('grid.calculationTypeLabel.countNonEmptyShort');
       }
 
+      case CalculationType.CountUnique:
+        return t('grid.calculationTypeLabel.countUnique');
+      case CalculationType.PercentEmpty:
+        return t('grid.calculationTypeLabel.percentEmpty');
+      case CalculationType.PercentNotEmpty:
+        return t('grid.calculationTypeLabel.percentNotEmpty');
       case CalculationType.Median:
         return t('grid.calculationTypeLabel.median');
       default:
@@ -101,40 +104,19 @@ export function CalculationCell ({ cell }: CalculationCellProps) {
     return (
       cell.type === CalculationType.Count ||
       cell.type === CalculationType.CountEmpty ||
+      cell.type === CalculationType.CountUnique ||
       cell.type === CalculationType.CountNonEmpty
     );
   }, [cell]);
+  const isPercent = cell?.type === CalculationType.PercentEmpty || cell?.type === CalculationType.PercentNotEmpty;
 
-  useEffect(() => {
-    if (!prefix) return;
-    const readValue = () => {
-      const value = cell?.value;
+  const num = useMemo(() => {
+    if (!prefix || !cell?.value) return '';
+    // The value is in points (66.67), but the percent format expects a fraction.
+    if (isPercent) return EnhancedBigStats.formatCalculation(String(Number(cell.value) / 100), NumberFormat.Percent);
 
-      if (value === undefined || isNaN(parseInt(value))) return '0';
-
-      const data = EnhancedBigStats.parse(value) || '0';
-
-      const isInteger = Number.isInteger(data);
-
-      if (isInteger) {
-        if (format && currencyFormaterMap[format] && !isCount) {
-          return currencyFormaterMap[format](BigInt(data));
-        }
-
-        return data.toString();
-      }
-
-      const res = parseFloat(data).toFixed(2).replace(/(\.[0-9]*[1-9])0+$/, '$1').replace(/\.0+$/, '');
-
-      if (format && currencyFormaterMap[format] && !isCount) {
-        return currencyFormaterMap[format](parseFloat(res));
-      }
-
-      return res;
-    };
-
-    setNum(readValue());
-  }, [cell?.value, format, prefix, isCount]);
+    return EnhancedBigStats.formatCalculation(cell.value, isCount ? undefined : format);
+  }, [cell?.value, format, prefix, isCount, isPercent]);
 
   return (
     <Tooltip delayDuration={1500}>

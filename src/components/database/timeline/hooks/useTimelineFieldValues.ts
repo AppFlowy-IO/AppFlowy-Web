@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import * as Y from 'yjs';
 
 import { getCell, useFieldSelector } from '@/application/database-yjs';
+import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { NumberFormat } from '@/application/database-yjs/fields/number/number.type';
 import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
@@ -41,8 +42,7 @@ export function parseRelationRowIds(cell: YDatabaseCell): string[] | undefined {
 /** Progress always uses display percent; Percentage cells store fractions. */
 export function parseProgressPercent(cell: YDatabaseCell, field: YDatabaseField): number | undefined {
   if (Number(field.get(YjsDatabaseKey.type)) !== FieldType.Number) return undefined;
-  const raw = cell.get(YjsDatabaseKey.data);
-  const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.replace(/[^0-9.-]/g, '')) : NaN;
+  const value = Number(parseYDatabaseCellToCell(cell, field).data);
 
   if (!Number.isFinite(value)) return undefined;
   const percent = parseNumberTypeOptions(field).format === NumberFormat.Percent ? value * 100 : value;

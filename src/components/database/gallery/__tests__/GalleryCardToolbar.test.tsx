@@ -1,14 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { useDuplicateRowDispatch } from '@/application/database-yjs/dispatch';
+import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
 
 import { GalleryCardToolbar } from '../GalleryCardToolbar';
+
+const databaseViewIds = { activeViewId: 'view-1', databasePageId: 'page-1' };
+let mockViewIds = databaseViewIds;
 
 jest.mock('@/application/database-yjs/dispatch', () => ({
   useDuplicateRowDispatch: jest.fn(),
 }));
 jest.mock('@/application/database-yjs', () => ({
-  useDatabaseContext: () => ({ activeViewId: 'view-1', databasePageId: 'page-1', variant: 'app', workspaceId: 'ws-1' }),
+  useDatabaseContext: () => ({ ...mockViewIds, variant: 'app', workspaceId: 'ws-1' }),
 }));
 const mockCopyTextToClipboard = jest.fn(() => Promise.resolve());
 
@@ -73,6 +77,7 @@ describe('GalleryCardToolbar Figma parity', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockViewIds = databaseViewIds;
     mockUseDuplicateRowDispatch.mockReturnValue(duplicateRow);
   });
 
@@ -142,6 +147,20 @@ describe('GalleryCardToolbar Figma parity', () => {
     // Delete keeps the primary color at rest and turns red only while highlighted.
     expect(screen.getByTestId('gallery-row-delete').className).toContain('hover:text-text-error');
     expect(screen.getByTestId('gallery-row-delete').className).not.toMatch(/(^|\s)text-text-error/);
+  });
+
+  it('copies the link of a tab when the card is in the widget of a dashboard', async () => {
+    mockViewIds = { activeViewId: WIDGET_VIEW_ID, databasePageId: WIDGET_VIEW_ID };
+    render(
+      <DashboardWidgetContext tabId='view-1'>
+        <GalleryCardToolbar onEdit={onEdit} rowId='row-1' />
+      </DashboardWidgetContext>
+    );
+
+    fireEvent.click(screen.getByTestId('gallery-row-copy-link'));
+    await waitFor(() =>
+      expect(mockCopyTextToClipboard).toHaveBeenCalledWith(`${window.location.origin}/app/ws-1/view-1?v=view-1&r=row-1`)
+    );
   });
 
   it('keeps rename, duplicate, and delete actions operable with accessible names', () => {

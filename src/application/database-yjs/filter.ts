@@ -1,3 +1,4 @@
+import Big from 'big.js';
 import dayjs from 'dayjs';
 import { every, filter, some } from 'lodash-es';
 
@@ -16,6 +17,7 @@ import {
   isAttributionFieldType,
   RollupDisplayMode,
 } from '@/application/database-yjs/database.type';
+import { readVerificationFieldSnapshot } from '@/application/database-yjs/external-fields';
 import {
   CheckboxFilter,
   CheckboxFilterCondition,
@@ -31,6 +33,7 @@ import {
   NumberFilter,
   NumberFilterCondition,
   parseChecklistFlexible,
+  parsePersonTypeOptions,
   parseSelectOptionTypeOptions,
   parseRelativeDateSpec,
   PersonFilterCondition,
@@ -40,9 +43,17 @@ import {
   SelectOptionFilterCondition,
   TextFilter,
   TextFilterCondition,
+  VerificationFilter,
+  VerificationFilterCondition,
+  VerificationFilterStatus,
+  filterPropertyType,
+  matchesVerificationFilter,
+  parseVerificationFilter,
+  rewrittenVerificationCondition,
+  serializeVerificationFilter,
 } from '@/application/database-yjs/fields';
 import { FormulaFieldSchema, ReadFieldValueContext, readFormulaSchema } from '@/application/database-yjs/fields/formula';
-import { EnhancedBigStats } from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupFilterMetadata, RollupFilterMode } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { parseCheckboxValue } from '@/application/database-yjs/fields/text/utils';
@@ -73,6 +84,7 @@ import {
   YjsDatabaseKey,
 } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
+import { withOrdinarySpaces } from '@/utils/normalize-text';
 import { compareTimestampDays, isTimestampInDayRange, isTimestampInSameDay } from '@/utils/time';
 
 export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter, fields?: YDatabaseFields) {
@@ -104,6 +116,14 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
   const predicateType = fieldType === FieldType.Rollup ? rollupPredicateType(value) : fieldType;
 
   switch (predicateType) {
+    case FieldType.Verification:
+      return {
+        ...value,
+        ...parseVerificationFilter(
+          rewrittenVerificationCondition(filter.get(YjsDatabaseKey.type), content) ?? condition,
+          content
+        ),
+      } as VerificationFilter;
     case FieldType.URL:
     case FieldType.RichText:
     case FieldType.Relation:
@@ -169,20 +189,11 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
     case FieldType.Person:
     case FieldType.CreatedBy:
     case FieldType.LastEditedBy:
-      try {
-        const userIds = JSON.parse(value.content) as string[];
-
-        return {
-          ...value,
-          userIds,
-        };
-      } catch (e) {
-        console.error('Error parsing person filter content:', e);
-        return {
-          ...value,
-          userIds: [],
-        };
-      }
+      // The content can belong to a rule that was saved for another type of the property.
+      return {
+        ...value,
+        userIds: parseJsonStringArray(value.content, 'Error parsing person filter content:') ?? [],
+      };
   }
 
   return value;
@@ -192,6 +203,16 @@ function wrapPlainObjectAsFilter(obj: Record<string, unknown>): YDatabaseFilter 
   return {
     get: (key: string) => obj[key],
   } as unknown as YDatabaseFilter;
+}
+
+/** Filters that are no part of a view, for example those that a dashboard adds. */
+const extraFilters = new WeakSet<YDatabaseFilter>();
+
+function wrapExtraFilter(node: object) {
+  const filter = wrapPlainObjectAsFilter(node as Record<string, unknown>);
+
+  extraFilters.add(filter);
+  return filter;
 }
 
 type FilterObserver = Parameters<YDatabaseFilters['observeDeep']>[0];
@@ -220,7 +241,7 @@ export interface FilterList {
  * global filters). It never changes, so observing it is a no-op.
  */
 export function createVirtualFilters(nodes: readonly object[]): FilterList {
-  const wrapped = nodes.map((node) => wrapPlainObjectAsFilter(node as Record<string, unknown>));
+  const wrapped = nodes.map(wrapExtraFilter);
 
   return {
     length: wrapped.length,
@@ -268,10 +289,7 @@ export function combineFilters(
   fields?: YDatabaseFields
 ): FilterList | undefined {
   if (!extraNodes || extraNodes.length === 0) return viewFilters;
-  const wrapped = extraNodes.map((node) => ({
-    node,
-    filter: wrapPlainObjectAsFilter(node as Record<string, unknown>),
-  }));
+  const wrapped = extraNodes.map((node) => ({ node, filter: wrapExtraFilter(node) }));
   const applicable = () => wrapped.filter(({ node }) => injectedNodeMatchesField(node, fields));
   const extra = () => applicable().map(({ filter }) => filter);
   const viewLength = () => viewFilters?.length ?? 0;
@@ -368,7 +386,59 @@ function hasListFilterContent(content: unknown) {
     .some(Boolean);
 }
 
+/** A rule without its value, or a group that such a rule decides. It matches every row. */
+const MATCHES_ALL = 'matches-all';
+
+type MatchesAll = typeof MATCHES_ALL;
+
+/** The options in the value of a select filter, without deleted ones. Desktop leaves those out, too. */
+export function withoutDeletedOptions(field: YDatabaseField, content: string | undefined) {
+  const options = parseSelectOptionTypeOptions(field)?.options ?? [];
+
+  return (content ?? '')
+    .split(',')
+    .filter((id) => options.some((option) => option.id === id.trim()))
+    .join(',');
+}
+
+/** What a rule does when it narrows no rows (undefined when it does). Null leaves it out of its group. */
+function getIneffectiveRule(filter: YDatabaseFilter, field?: YDatabaseField, fields?: YDatabaseFields) {
+  const isEffective = field ? isDataFilterEffective(filter, field, fields) : null;
+
+  if (isEffective) return undefined;
+  return isEffective === false ? MATCHES_ALL : null;
+}
+
+/**
+ * The rules of a group that narrow its rows, or null when all of them are left out.
+ * A rule without a value decides an OR group and adds nothing to an AND group.
+ */
+function reduceFilterGroup<T extends object>(
+  type: FilterType.And | FilterType.Or,
+  children: (T | MatchesAll | null)[]
+): T[] | MatchesAll | null {
+  const applied = children.filter((child): child is T | MatchesAll => child !== null);
+  const rules = applied.filter((child): child is T => child !== MATCHES_ALL);
+
+  if (applied.length === 0) return null;
+  if (rules.length === 0 || (type === FilterType.Or && rules.length < applied.length)) return MATCHES_ALL;
+  return rules;
+}
+
+/** A rule saved for another field type. It resumes when the property gets that type again. */
+export function verificationFilterTypeMismatch(filter: YDatabaseFilter, field: YDatabaseField): boolean {
+  const storedType = filter.get(YjsDatabaseKey.type);
+
+  if (storedType === undefined) return false;
+  const savedFor = filterPropertyType(storedType, filter.get(YjsDatabaseKey.content));
+  const actualType = Number(field.get(YjsDatabaseKey.type));
+
+  return savedFor !== actualType && (savedFor === FieldType.Verification || actualType === FieldType.Verification);
+}
+
+/** Whether a rule narrows rows: false while it misses its value, null when its field has no such rules. */
 function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, fields?: YDatabaseFields) {
+  if (verificationFilterTypeMismatch(filter, field)) return null;
   const actualType = Number(field.get(YjsDatabaseKey.type));
   const fieldType =
     actualType === FieldType.Rollup
@@ -382,13 +452,15 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
 
     // Omit an incompatible rule from both AND and OR groups. Keeping the
     // original filter intact lets it resume when the result type changes back.
-    if (savedType !== undefined && savedType !== fieldType) return false;
+    if (savedType !== undefined && savedType !== fieldType) return null;
   }
 
   const condition = Number(filter.get(YjsDatabaseKey.condition));
   const content = filter.get(YjsDatabaseKey.content);
 
   switch (fieldType) {
+    case FieldType.Verification:
+      return true;
     case FieldType.RichText:
     case FieldType.URL:
     case FieldType.Summary:
@@ -411,7 +483,11 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
       return (
         condition === SelectOptionFilterCondition.OptionIsEmpty ||
         condition === SelectOptionFilterCondition.OptionIsNotEmpty ||
-        hasListFilterContent(content)
+        // A rollup compares with the options of another property, and a dashboard can filter by an
+        // option that only another of its databases has.
+        hasListFilterContent(
+          actualType === FieldType.Rollup || extraFilters.has(filter) ? content : withoutDeletedOptions(field, content)
+        )
       );
     case FieldType.Person:
     case FieldType.CreatedBy:
@@ -462,14 +538,14 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
     case FieldType.Media:
       return true;
     default:
-      return false;
+      return null;
   }
 }
 
 function getEffectiveFilterSnapshot(
   filterNode: YDatabaseFilter,
   fields: YDatabaseFields
-): EffectiveFilterSnapshot | null {
+): EffectiveFilterSnapshot | MatchesAll | null {
   const node = normalizeFilterNode(filterNode);
 
   if (!node) return null;
@@ -478,17 +554,19 @@ function getEffectiveFilterSnapshot(
   const filterType = Number.isFinite(filterTypeValue) ? filterTypeValue : FilterType.Data;
 
   if (filterType === FilterType.And || filterType === FilterType.Or) {
-    const children = getFilterChildren(node)
-      .map((child) => getEffectiveFilterSnapshot(child, fields))
-      .filter((child): child is EffectiveFilterSnapshot => child !== null);
+    const children = reduceFilterGroup(
+      filterType,
+      getFilterChildren(node).map((child) => getEffectiveFilterSnapshot(child, fields))
+    );
 
-    return children.length > 0 ? { filterType, children } : null;
+    return Array.isArray(children) ? { filterType, children } : children;
   }
 
   const fieldId = node.get(YjsDatabaseKey.field_id);
   const field = fields.get(fieldId);
+  const ineffectiveRule = getIneffectiveRule(node, field, fields);
 
-  if (!field || !isDataFilterEffective(node, field, fields)) return null;
+  if (ineffectiveRule !== undefined) return ineffectiveRule;
 
   return {
     filterType,
@@ -511,7 +589,7 @@ export function getEffectiveFiltersSnapshot(filters?: FilterList, fields?: YData
   return filters
     .toArray()
     .map((filterNode) => getEffectiveFilterSnapshot(filterNode, fields))
-    .filter((snapshot): snapshot is EffectiveFilterSnapshot => snapshot !== null);
+    .filter((snapshot): snapshot is EffectiveFilterSnapshot => snapshot !== null && snapshot !== MATCHES_ALL);
 }
 
 export function hasEffectiveFilters(filters?: FilterList, fields?: YDatabaseFields) {
@@ -648,6 +726,8 @@ export interface FilterDraft {
   condition: number;
   content: string;
   operator: FilterType.And | FilterType.Or | null;
+  /** The type that a rule without effect was saved for. It must not apply with another meaning. */
+  pausedType?: FieldType;
 }
 
 export function resolveRollupFilterTargetFieldType(fieldType: FieldType, field?: YDatabaseField): FieldType | undefined {
@@ -767,15 +847,21 @@ function collectFiltersRecursive(
           );
   }
 
+  const storedType = node.get(YjsDatabaseKey.type);
+  const content = String(node.get(YjsDatabaseKey.content) ?? '');
+
   result.push({
     id: String(node.get(YjsDatabaseKey.id) ?? ''),
     fieldId,
     fieldType: fieldTypeNum,
     rollupTargetFieldType,
     rollupMetadata: parseRollupFilterMetadata(node.get(YjsDatabaseKey.rollup_meta)),
-    condition: Number(node.get(YjsDatabaseKey.condition)),
-    content: String(node.get(YjsDatabaseKey.content) ?? ''),
+    condition: rewrittenVerificationCondition(storedType, content) ?? Number(node.get(YjsDatabaseKey.condition)),
+    content,
     operator: inheritedOperator,
+    ...(field && verificationFilterTypeMismatch(node, field)
+      ? { pausedType: filterPropertyType(storedType, content) }
+      : {}),
   });
 }
 
@@ -980,13 +1066,14 @@ export function filterBy(
 ) {
   const filterArray = filters.toArray();
 
-  if (filterArray.length === 0 || Object.keys(rowMetas).length === 0 || fields.size === 0) return rows;
+  if (filterArray.length === 0 || fields.size === 0) return rows;
 
   // Formula filters evaluate every row; read the schema once for the pass.
   let formulaSchema: FormulaFieldSchema[] | undefined;
   const getFormulaSchema = () => (formulaSchema ??= readFormulaSchema(fields));
 
-  const compileFilterPredicate = (filterNode: YDatabaseFilter): ((row: Row) => boolean) | null => {
+  let hasVerificationPredicate = false;
+  const compileFilterPredicate = (filterNode: YDatabaseFilter): ((row: Row) => boolean) | MatchesAll | null => {
     if (!filterNode || typeof filterNode !== 'object') {
       return null;
     }
@@ -1000,11 +1087,9 @@ export function filterBy(
     const filterType = Number(node.get(YjsDatabaseKey.filter_type));
 
     if (filterType === FilterType.And || filterType === FilterType.Or) {
-      const childPredicates = getFilterChildren(node)
-        .map(compileFilterPredicate)
-        .filter((predicate): predicate is (row: Row) => boolean => predicate !== null);
+      const childPredicates = reduceFilterGroup(filterType, getFilterChildren(node).map(compileFilterPredicate));
 
-      if (childPredicates.length === 0) return null;
+      if (!Array.isArray(childPredicates)) return childPredicates;
 
       if (filterType === FilterType.And) {
         return (row: Row) => every(childPredicates, (predicate) => predicate(row));
@@ -1015,10 +1100,13 @@ export function filterBy(
 
     const fieldId = node.get(YjsDatabaseKey.field_id);
     const field = fields.get(fieldId);
+    const ineffectiveRule = getIneffectiveRule(node, field, fields);
 
-    if (!field || !isDataFilterEffective(node, field, fields)) return null;
+    if (ineffectiveRule !== undefined) return ineffectiveRule;
 
     const fieldType = Number(field.get(YjsDatabaseKey.type));
+
+    if (fieldType === FieldType.Verification) hasVerificationPredicate = true;
     // A formula filters with the vocabulary of its result type.
     const formulaPredicateType = fieldType === FieldType.Formula ? formulaPredicateFieldType(field, fields) : undefined;
     const filterValue = parseFilter(formulaPredicateType ?? fieldType, node);
@@ -1036,6 +1124,11 @@ export function filterBy(
 
     return (row: Row): boolean => {
       const rowId = row.id;
+
+      if (fieldType === FieldType.Verification) {
+        return matchesVerificationFilter(readVerificationFieldSnapshot(field, rowId), filterValue as VerificationFilter);
+      }
+
       const rowMeta = rowMetas[rowId];
 
       if (!rowMeta) return false;
@@ -1163,9 +1256,9 @@ export function filterBy(
 
   const conditions = filterArray
     .map(compileFilterPredicate)
-    .filter((predicate): predicate is (row: Row) => boolean => predicate !== null);
+    .filter((predicate): predicate is (row: Row) => boolean => predicate !== null && predicate !== MATCHES_ALL);
 
-  if (conditions.length === 0) return rows;
+  if (conditions.length === 0 || (!hasVerificationPredicate && Object.keys(rowMetas).length === 0)) return rows;
 
   const predicate = createPredicate(conditions);
 
@@ -1173,28 +1266,38 @@ export function filterBy(
 }
 
 export function textFilterCheck(data: string, content: string, condition: TextFilterCondition) {
+  const comparable = (text: string) => withOrdinarySpaces(text).toLocaleLowerCase();
+
   switch (condition) {
     case TextFilterCondition.TextContains:
-      return data.toLocaleLowerCase().includes(content.toLocaleLowerCase());
+      return comparable(data).includes(comparable(content));
     case TextFilterCondition.TextDoesNotContain:
-      return !data.toLocaleLowerCase().includes(content.toLocaleLowerCase());
+      return !comparable(data).includes(comparable(content));
     // Case-insensitive like desktop (`cell_filter.rs`), so a text drill-down
     // matches the same rows on both clients (WP13 decision 12).
     case TextFilterCondition.TextIs:
-      return data.toLocaleLowerCase() === content.toLocaleLowerCase();
+      return comparable(data) === comparable(content);
     case TextFilterCondition.TextIsNot:
-      return data.toLocaleLowerCase() !== content.toLocaleLowerCase();
+      return comparable(data) !== comparable(content);
     case TextFilterCondition.TextIsEmpty:
       return data === '';
     case TextFilterCondition.TextIsNotEmpty:
       return data !== '';
     case TextFilterCondition.TextEndsWith:
-      return data.toLocaleLowerCase().endsWith(content.toLocaleLowerCase());
+      return comparable(data).endsWith(comparable(content));
     case TextFilterCondition.TextStartsWith:
-      return data.toLocaleLowerCase().startsWith(content.toLocaleLowerCase());
+      return comparable(data).startsWith(comparable(content));
     default:
       return false;
   }
+}
+
+/** What `new Big` accepts. A caught exception for every row would be slow. */
+const DECIMAL = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/** Reads the results of formulas, too, which can be larger than the number of a cell. */
+function toBig(text: string | null): Big | null {
+  return text && DECIMAL.test(text) ? new Big(text) : null;
 }
 
 export function numberFilterCheck(data: string, content: string, condition: number) {
@@ -1205,11 +1308,15 @@ export function numberFilterCheck(data: string, content: string, condition: numb
     return true;
   }
 
-  if (isNaN(Number(data)) || isNaN(Number(content)) || data === '' || content === '') {
+  const number = toBig(data);
+  // Other apps and older versions could store a text such as "5 " or "2,500".
+  const expected = number && (toBig(content) ?? toBig(parseNumberInput(content)));
+
+  if (!number || !expected) {
     return false;
   }
 
-  const res = EnhancedBigStats.compare(data, content);
+  const res = number.cmp(expected);
 
   switch (condition) {
     case NumberFilterCondition.Equal:
@@ -1439,11 +1546,11 @@ export function numberFilterFillData(content: string, condition: number) {
     case NumberFilterCondition.NotEqual:
       return '';
     case NumberFilterCondition.GreaterThan:
-      return Number(content) + 1;
+      return new Big(parseNumberInput(content) ?? 0).plus(1).toFixed();
     case NumberFilterCondition.GreaterThanOrEqualTo:
       return content;
     case NumberFilterCondition.LessThan:
-      return Number(content) - 1;
+      return new Big(parseNumberInput(content) ?? 0).minus(1).toFixed();
     case NumberFilterCondition.LessThanOrEqualTo:
       return content;
     default:
@@ -1670,11 +1777,17 @@ export function filterFillData(filter: YDatabaseFilter, field: YDatabaseField) {
       return checkboxFilterFillData(condition);
     case FieldType.SingleSelect:
     case FieldType.MultiSelect:
-      return selectOptionFilterFillData(content, condition);
+      return selectOptionFilterFillData(withoutDeletedOptions(field, content), condition);
     case FieldType.Checklist:
       return checklistFilterFillData(content, condition);
-    case FieldType.Person:
-      return personFilterFillData(content, condition);
+    case FieldType.Person: {
+      const data = personFilterFillData(content, condition);
+      const people = parsePersonTypeOptions(field).is_single_select ? parseJsonStringArray(data) : null;
+
+      // The desktop app keeps the first person where a property takes only one.
+      return people && people.length > 1 ? JSON.stringify(people.slice(0, 1)) : data;
+    }
+
     default:
       return null;
   }
@@ -1685,6 +1798,16 @@ export function getDefaultFilterCondition(
   field?: YDatabaseField
 ): { condition: number; content?: string } | undefined {
   switch (fieldType) {
+    case FieldType.Verification:
+      return {
+        condition: VerificationFilterCondition.Is,
+        content: serializeVerificationFilter({
+          condition: VerificationFilterCondition.Is,
+          status: VerificationFilterStatus.Verified,
+          expiresAfterMicros: null,
+          expiresBeforeMicros: null,
+        }),
+      };
     case FieldType.RichText:
     case FieldType.URL:
       return {

@@ -1,3 +1,4 @@
+import { checkCaptionExit } from '../../support/block-caption';
 import { test, expect, insert, block, more, snapshot, url } from '../../support/bookmark';
 
 test('slash insertion, focused picker, validation and keyboard submit', async ({ page }, info) => {
@@ -91,13 +92,17 @@ test('caption typing, middle insertion, external edits, undo and persistence', a
   const input = block(page).locator('textarea:not([aria-hidden])');
 
   await expect(input).toBeFocused();
+  await input.press('Enter');
+  await expect(input).not.toBeFocused();
+  await expect(input).toHaveValue('');
+  await input.click();
   await input.pressSequentially('abcdef');
   await input.press('ArrowLeft');
   await input.press('ArrowLeft');
   await input.pressSequentially(' XYZ ');
   await expect(input).toHaveValue('abcd XYZ ef');
   await input.press('End');
-  await input.press('Enter');
+  await input.press('Shift+Enter');
   await input.pressSequentially('second line');
   await expect(snapshot(page)).toContainText('second line');
   await page.reload();
@@ -185,11 +190,13 @@ test('caption composition, selection replacement and deletion persist', async ({
 
   await input.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
   await expect(caption).toHaveValue('My nicaption');
+  await caption.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(caption).toBeFocused();
   await input.send('Input.imeSetComposition', { text: '你好', selectionStart: 2, selectionEnd: 2 });
   await input.send('Input.insertText', { text: '你好' });
-  await caption.press('Enter');
+  await caption.press('Shift+Enter');
   await caption.pressSequentially('second line ');
-  await expect(caption).toHaveValue('My 你好\nsecond line caption');
+  await checkCaptionExit(caption, 'My 你好\nsecond line caption');
   await input.detach();
   await page.reload();
   await expect(caption).toHaveValue('My 你好\nsecond line caption');
@@ -204,4 +211,23 @@ test('caption composition, selection replacement and deletion persist', async ({
   await expect(caption).toHaveValue('Ou 你好\nsecond line caption');
   await page.getByRole('checkbox', { name: 'Read only' }).check();
   await expect(caption).toHaveAttribute('readonly', '');
+});
+
+test('a Bookmark converted to Embed keeps its editable multiline caption', async ({ page }) => {
+  await insert(page);
+  await (await more(page)).getByRole('button', { name: 'Add caption', exact: true }).click();
+  const caption = block(page).getByRole('textbox', { name: 'Bookmark caption', exact: true });
+
+  await caption.pressSequentially('First line');
+  await (await more(page)).getByRole('button', { name: 'Convert to', exact: true }).hover();
+  await page.getByTestId('bookmark-submenu').getByRole('button', { name: 'Embed', exact: true }).click();
+  await expect(snapshot(page)).toContainText('"preview_type":"embed"');
+  await expect(caption).toHaveValue('First line');
+  await caption.press('End');
+  await caption.press('Shift+Enter');
+  await caption.pressSequentially('Second line');
+  await checkCaptionExit(caption, 'First line\nSecond line');
+  await page.reload();
+  await expect(snapshot(page)).toContainText('"preview_type":"embed"');
+  await expect(caption).toHaveValue('First line\nSecond line');
 });

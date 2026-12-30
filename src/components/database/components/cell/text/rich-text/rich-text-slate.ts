@@ -545,6 +545,8 @@ function normalizeAtomText(editor: Editor, node: Text, path: Path) {
 }
 
 export interface RichTextCellOptions {
+  /** Hosts which only persist mentions must leave Markdown punctuation verbatim. */
+  inlineMarkdown?: boolean;
   /** A title: no line breaks; pasted lines are joined with spaces. */
   singleLine?: boolean;
   /** Serialize selected content using the same page labels as the cell. */
@@ -559,7 +561,7 @@ export interface RichTextCellOptions {
  */
 export function withRichTextCell<T extends ReactEditor>(
   editor: T,
-  { singleLine = false, plainTextOf }: RichTextCellOptions = {}
+  { singleLine = false, inlineMarkdown = true, plainTextOf }: RichTextCellOptions = {}
 ): T {
   const { insertText, normalizeNode } = editor;
   const lineBreak = singleLine ? ' ' : '\n';
@@ -579,7 +581,7 @@ export function withRichTextCell<T extends ReactEditor>(
 
     if (!value) return;
 
-    if (value.length === 1 && INLINE_MARKDOWN_TRIGGERS.has(value) && applyInlineMarkdown(editor, value)) {
+    if (inlineMarkdown && value.length === 1 && INLINE_MARKDOWN_TRIGGERS.has(value) && applyInlineMarkdown(editor, value)) {
       return;
     }
 

@@ -75,14 +75,41 @@ export interface Theme {
   id: string; name: string; description: string; color: string; background: string; textColor: string;
   font: string; bodyFont: string; footer: string; palette: string[]; guidelines: string;
 }
+/** A picture that the server drew from a PowerPoint file. */
+export interface TemplatePicture { assetId: string; revision: string; }
+/** Where a template sets one of its texts, in scene pixels. */
+export interface TemplateText {
+  bounds: SlideAsset['placement']; size: number; bold: boolean; color: string;
+  align: 'left' | 'center' | 'right'; anchor: 'top' | 'middle' | 'bottom';
+}
+/** One page of a template without the words of its sample slides. */
+export interface TemplatePage {
+  /** Background, logo and decoration. A page of a single color, which is `direction.paper`, has none. */
+  art?: TemplatePicture;
+  direction: {
+    paper: string; ink: string; accent: string; tint: string; highlight: string;
+    headingFont: string; bodyFont: string; seriesColors?: string[];
+  };
+  /** The area that is free for everything but these texts. */
+  room: SlideAsset['placement'];
+  title?: TemplateText; message?: TemplateText; number?: TemplateText; footer?: TemplateText;
+}
+/** The pages that new slides are laid out on: the first slide, the last one and those between them. */
+export interface TemplateLook {
+  opening: TemplatePage; content: TemplatePage; closing: TemplatePage;
+  samples?: TemplatePicture[]; sequence?: string[];
+}
 export interface ReviewedStyle {
   reference: VersionedId; theme: Theme;
+  /** Only the server writes it. A template that was imported before the server could read its pages has none. */
+  look?: TemplateLook;
   templateSlides: Array<{ id: string; title: string; text: string; textSlots: Record<string, string>; elements: Json }>;
   analysis?: { name: string; description: string; guidelines: string };
 }
 export interface PresentationStatus {
-  /** Owner-only job lookup on slide panel entry. Older servers omit this field. */
+  /** Owner-only job lookup on panel entry. Older servers omit unsupported fields. */
   slideJobId?: string | null;
+  mindmapJobId?: string | null;
   schemaVersion: number; promptBundleVersion: string; plan: 'free' | 'paid';
   /** Optional during rollout; older servers expose plan and lifetime usage instead. */
   isPro?: boolean;
@@ -111,7 +138,7 @@ export const slideStages = ['queued', 'writing', 'retrying', 'resuming', 'correc
 export type SlideStage = (typeof slideStages)[number];
 
 export interface JobStatus {
-  /** Cloud advertises streaming only for pending slide generation. */
+  /** Cloud advertises streaming only for pending slide or mind map generation. */
   progressStream?: boolean;
   /** Local UI projection of an authenticated stage event. */
   progressStage?: SlideStage;
@@ -122,6 +149,8 @@ export interface JobStatus {
 export interface MindMapStyle { structure: 'right-facing' | 'left-facing' | 'two-sided' | 'top-down'; branchLine: 'rounded' | 'curved'; }
 export interface Artifact<T = ServerSlidePlan | MindMap | ReviewedStyle> {
   company?: boolean;
+  /** What the import of a template could not keep. An older server sends it only in the answer to the upload. */
+  importWarnings?: string[];
   id: string; workspaceId: string; version: number; content: T; resultHash: string; sourceRevision: string | null;
   /** Native source versions captured by the AI, also present on its later style edits. */
   mapContentRevisions?: SourceEnvelope['dependencyRevisions'];
@@ -134,12 +163,34 @@ export interface ArtifactSummary {
   company?: boolean;
   id: string; kind: 'deck' | 'map' | 'style'; version: number; createdAt: string;
   origin: string | null; sourceRevision: string | null;
+  /** Whether this member made it. Null if no job did. An older server does not send it. */
+  own?: boolean | null;
 }
 export interface ArtifactPage { items: ArtifactSummary[]; nextCursor: string | null; }
+/** A member's own vote on one version of a deck. Null means no vote. */
+export interface DeckFeedback { version: number; rating: 'up' | 'down' | null; }
+/** One generated result of a page. It opens by `id` and `version`, also after a later one replaced it. */
+export interface SlideHistoryEntry extends VersionedId {
+  /** Whether its own deck shows this version now. A page can have several decks. */
+  latest: boolean;
+  title: string; slideCount: number; pageIds: string[]; createdAt: string;
+  /** Only selected slides of the version before were generated again. */
+  edit: boolean;
+  own: boolean;
+  /** This member's own vote. An older server does not send it. */
+  rating?: DeckFeedback['rating'];
+  /** This member made it, or owns the workspace. An older server does not send it, and cannot delete one version. */
+  canDelete?: boolean;
+}
+export interface SlideHistoryPage { items: SlideHistoryEntry[]; nextCursor: string | null; }
 export interface PresentationSession {
   artifact: VersionedId | null; narrative: VersionedId | null; style: VersionedId | null;
   options: ServerGenerationOptions; mapStyle: MindMapStyle;
 }
-export interface StoredSession { workspaceId: string; actorId: string; revision: number; payload: PresentationSession; updatedAt: string; }
+export interface StoredSession {
+  workspaceId: string; actorId: string; revision: number; payload: PresentationSession;
+  /** When `payload.artifact` last changed. On an older server every saved setting moves it. */
+  updatedAt: string;
+}
 export interface TemplateCandidate { style: ReviewedStyle; warnings: string[]; requiresReview: boolean; }
 export interface ImportMapRequest extends Omit<AssessmentInput, 'style'> { id: string; map: MindMap; sourceMapping: Record<string, string>; style?: MindMapStyle; }

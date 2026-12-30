@@ -116,7 +116,32 @@
     "leaveCurrentWorkspace": "退出工作区",
     "leaveCurrentWorkspacePrompt": "您确定要离开当前工作区吗？"
   },
+  "pageSharing": {
+    "loadFailed": "无法加载页面权限。",
+    "spaceSource": "继承自此页面所在的空间",
+    "inheritFrom": "继承自{{parent}}",
+    "parent": "父页面",
+    "unlinked": "此页面的共享设置已与{{parent}}解除关联。",
+    "exceptions": "部分继承的群组已在此页面被排除。",
+    "restricted": "仅限受邀人员",
+    "restrictedHint": "直接受邀的人员、所有者和您将保留权限，其他人将失去继承的权限。",
+    "unlinkHint": "此页面及其关联的子页面将不再继承{{parent}}的权限。",
+    "confirm": "更改并解除关联",
+    "cancel": "取消",
+    "restore": "恢复继承权限",
+    "restoreHint": "重新使用上级当前的设置。直接邀请以及解除关联后更改的权限会保留。",
+    "confirmRestore": "恢复权限",
+    "gains": "获得访问权限",
+    "loses": "失去访问权限",
+    "changes": "权限变更",
+    "noChanges": "现有成员和访客的权限不会变化。",
+    "noAccess": "无权访问",
+    "failed": "无法更新共享设置。请重新打开共享菜单并查看最新权限。",
+    "removeTitle": "移除{{name}}的访问权限并解除页面关联？",
+    "changeTitle": "更改{{name}}的访问权限并解除页面关联？"
+  },
   "shareAction": {
+    "removeSpaceGroupFromPage": "从此页面及其子页面移除",
     "buttonText": "分享",
     "workInProgress": "敬请期待",
     "markdown": "Markdown",
@@ -331,7 +356,10 @@
     "indexingFile": "正在索引 {}",
     "referenceSource": "找到 {} 个来源",
     "referenceSources": "找到 {} 个来源",
-    "questionTitle": "想法"
+    "questionTitle": "想法",
+    "errors": {
+      "serverPromptsUnsupported": "此 AI 功能需要更新版本的 AppFlowy 服务器。请联系管理员进行更新。"
+    }
   },
   "trash": {
     "text": "回收站",
@@ -362,7 +390,8 @@
       "isDeleted": "已删除",
       "isRestored": "已恢复"
     },
-    "confirmDeleteTitle": "您确定要永久删除此页面吗？"
+    "confirmDeleteTitle": "您确定要永久删除此页面吗？",
+    "keptRowsInUse": "部分行已恢复使用，其页面已移出回收站并保留。"
   },
   "deletePagePrompt": {
     "text": "此页面已被移动至垃圾桶",
@@ -482,7 +511,9 @@
     "title": "联系人",
     "whatsHappening": "这周发生了哪些事",
     "addContact": "添加联系人",
-    "editContact": "编辑联系人"
+    "editContact": "编辑联系人",
+    "contact": "联系人",
+    "invitedMember": "成员（已邀请）"
   },
   "button": {
     "ok": "OK",
@@ -545,7 +576,9 @@
     "Done": "完成",
     "Cancel": "取消",
     "OK": "确认",
-    "retry": "重试"
+    "retry": "重试",
+    "undo": "撤销",
+    "loading": "加载中…"
   },
   "label": {
     "welcome": "欢迎!",
@@ -808,6 +841,10 @@
         "itemFive": "是",
         "itemSix": "无限",
         "itemFileUpload": "无限"
+      },
+      "downgradeDialog": {
+        "description": "降级方案会将你恢复到免费版。成员可能会失去对此工作区的访问权限，你也可能需要释放空间以满足免费版的存储限制。",
+        "downgradeLabel": "降级方案"
       }
     },
     "cancelSurveyDialog": {
@@ -1099,6 +1136,13 @@
         "textAlignRight": "右对齐文本",
         "codeBlockDeleteTwoSpaces": "删除代码块中行首的两个空格"
       }
+    },
+    "billingPage": {
+      "addons": {
+        "removeDialog": {
+          "description": "确定要移除 {plan} 吗？你将立即失去对 {plan} 功能和权益的访问权限。"
+        }
+      }
     }
   },
   "grid": {
@@ -1179,9 +1223,12 @@
       "between": "之间",
       "empty": "为空",
       "notEmpty": "不为空",
+      "startDate": "开始日期",
+      "endDate": "结束日期",
       "choicechipPrefix": {
         "before": "之前",
         "after": "之后",
+        "between": "介于",
         "onOrBefore": "今天或之前",
         "onOrAfter": "今天或之后",
         "isEmpty": "为空",
@@ -1296,15 +1343,15 @@
       "action": "执行",
       "add": "点击添加到下方",
       "drag": "拖动以移动",
-      "deleteRowPrompt": "您确定要删除此行吗？此操作无法撤消",
+      "deleteRowPrompt": "您确定要删除此行吗？",
       "dragAndClick": "拖拽移动，点击打开菜单",
       "insertRecordAbove": "在上方插入记录",
       "insertRecordBelow": "点击添加到下方",
       "loadingRowsProgress": "正在加载行… {{loaded}}/{{total}}",
       "rowsNotLoadedYet": "部分行尚未加载",
-      "deleteRowPrompt_one": "确定要删除 {{count}} 行吗？此操作无法撤销。",
-      "deleteRowPrompt_many": "确定要删除 {{count}} 行吗？此操作无法撤销。",
-      "deleteRowPrompt_other": "确定要删除 {{count}} 行吗？此操作无法撤销。"
+      "deleteRowPrompt_one": "确定要删除 {{count}} 行吗？",
+      "deleteRowPrompt_many": "确定要删除 {{count}} 行吗？",
+      "deleteRowPrompt_other": "确定要删除 {{count}} 行吗？"
     },
     "selectOption": {
       "create": "新建",
@@ -1341,7 +1388,9 @@
       "copiedNotification": "已复制到剪贴板！"
     },
     "relation": {
-      "rowSearchTextFieldPlaceholder": "搜索"
+      "rowSearchTextFieldPlaceholder": "搜索",
+      "emptySearchResult": "未找到记录",
+      "linkedRowListLabel": "已关联 {{count}} 行"
     },
     "menuName": "网格",
     "defaultFields": {
@@ -1462,9 +1511,99 @@
       "yearly": "每年",
       "creator": "行创建者",
       "overwriteWarning": "已保存的属性包含标题。此行中对应的值将被覆盖。"
+    },
+    "filter": {
+      "conditon": "条件",
+      "selectProperty": "选择属性",
+      "chooseCondition": "选择一个条件"
+    },
+    "personFilter": {
+      "contains": "包含",
+      "doesNotContain": "不含",
+      "isEmpty": "为空",
+      "isNotEmpty": "不为空"
+    },
+    "person": {
+      "count_one": "{{count}} 人",
+      "count_other": "{{count}} 人"
+    },
+    "rollup": {
+      "filterModeAny": "任意",
+      "filterModeNone": "无",
+      "filterModeEvery": "全部",
+      "value": "值",
+      "filterModeTitle": "模式"
+    },
+    "conditionalColor": {
+      "name": "条件着色",
+      "empty": "为符合条件的行着色，例如已逾期的任务。",
+      "order": "如果一行符合多条规则，则以最上方的规则为准。",
+      "rule": "着色规则",
+      "chooseAValue": "选择一个值",
+      "matchOption": "使用选项的颜色",
+      "matchFirstOption": "使用第一个选项的颜色",
+      "applyTo": "应用范围",
+      "entireRow": "整行",
+      "thisProperty": "仅此属性",
+      "deletedProperty": "已删除的属性",
+      "propertyDeleted": "该属性已被删除，请选择其他属性。",
+      "propertyChanged": "该属性已更改，请重新选择条件。",
+      "chooseAnotherProperty": "该属性已更改，请选择其他属性。",
+      "needsNewerVersion": "请更新 AppFlowy 以使用此规则。",
+      "onlyInTables": "此规则仅对单个属性着色，因此只在网格视图中生效。",
+      "dragToReorder": "拖动以重新排序，或按 {{key}}+方向键",
+      "movedTo": "已移至第 {{position}} 位，共 {{count}} 条规则"
+    },
+    "numberFormats": {
+      "mexicanPeso": "墨西哥比索",
+      "rand": "南非兰特",
+      "newTaiwanDollar": "新台币",
+      "chileanPeso": "智利比索",
+      "numWithCommas": "带千位分隔符的数字"
+    },
+    "formula": {
+      "help": {
+        "prop": "读取关联行的属性。在 map 或 filter 中使用 current 可逐行读取。",
+        "id": "返回当前行或关联行的 ID。",
+        "totalHours": "所有任务的总工时",
+        "completedTasks": "已完成的任务数",
+        "projectStatus": "首个项目的状态",
+        "taskIds": "关联任务的 ID"
+      },
+      "dependency": {
+        "invalidFormula": "属性“{{name}}”的公式无效。{{reason}}",
+        "propertyError": "属性“{{name}}”有错误。{{reason}}"
+      },
+      "related": {
+        "unknownProperty": "关联页面中找不到属性“{{ref}}”",
+        "invalidFormula": "关联页面中属性“{{name}}”的公式无效。{{reason}}",
+        "circular": "关联页面的属性“{{name}}”会引用自身",
+        "depth": "最多可追溯 {{depth}} 层关联关系",
+        "propertyError": "关联页面的属性“{{name}}”有错误。{{reason}}",
+        "quotedName": "prop() 需要一个用引号括起来的属性名",
+        "pageList": "prop() 只能读取单个页面。对于页面列表，请使用 map(current.prop(\"{{name}}\")) 或 first()",
+        "pageType": "prop() 需要一个页面，收到的类型为 {{actual}}"
+      }
     }
   },
   "document": {
+    "inlineDatabase": {
+      "removeSource": "移除数据源",
+      "removeSourceTitle": "从此区块移除该数据源？",
+      "removeSourceDescription": "原数据库及其中的行将保持不变。",
+      "removeSourceFailed": "区块已更改或无法编辑。请关闭此窗口，确认数据源后重试。",
+      "source": "数据源",
+      "openOriginal": "打开原数据库",
+      "linkAnother": "链接其他数据库",
+      "sharedFields": "行和属性与原数据库共享，筛选和排序仅适用于此视图。",
+      "search": "搜索数据库",
+      "noMatch": "没有匹配的数据库",
+      "linkFailed": "无法链接数据库。请检查你的访问权限后重试。",
+      "permissionCheckFailed": "无法检查你对此数据库的访问权限。",
+      "viewInTrash": "引用的数据库在回收站中",
+      "viewDeleted": "引用的数据库已被永久删除",
+      "noAccess": "你没有查看此数据库的权限"
+    },
     "menuName": "文档",
     "aiMeeting": {
       "titleDefault": "会议",
@@ -1571,6 +1710,9 @@
       },
       "document": {
         "selectADocumentToLinkTo": "选择要链接到的文档"
+      },
+      "name": {
+        "dashboard": "仪表板"
       }
     },
     "selectionMenu": {
@@ -1701,6 +1843,13 @@
         "placeholder": "粘贴视频链接",
         "copiedToPasteBoard": "视频链接已复制到剪贴板",
         "insertVideo": "添加视频"
+      },
+      "simpleTable": {
+        "moreActions": {
+          "mergeCells": "合并单元格",
+          "unmergeCells": "取消合并单元格",
+          "unmergeBeforeDelete": "删除前，请先取消合并单元格，并将需要保留的文本移到其他位置。"
+        }
       }
     },
     "outlineBlock": {
@@ -1783,7 +1932,8 @@
       "page": {
         "label": "链接到页面",
         "tooltip": "点击打开页面"
-      }
+      },
+      "deleted": "已删除"
     },
     "toolbar": {
       "resetToDefaultFont": "重置为默认"
@@ -1794,6 +1944,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "请输入数字，可以使用小数。"
+    },
     "column": {
       "createNewCard": "新建",
       "renameGroupTooltip": "按下以重命名群组",
@@ -1852,6 +2005,18 @@
   },
   "calendar": {
     "menuName": "日历",
+    "title": "日历",
+    "today": "今天",
+    "previousMonth": "上一月",
+    "nextMonth": "下一月",
+    "allDay": "全天",
+    "move": "移动",
+    "events": "个事件",
+    "addEvent": "添加事件",
+    "noEvents": "没有事件",
+    "unscheduled": "未安排",
+    "loadFailed": "部分事件无法加载。",
+    "saveFailed": "无法保存事件。请检查你的访问权限后重试。",
     "defaultNewCalendarTitle": "未命名",
     "newEventButtonTooltip": "添加新事件",
     "navigation": {
@@ -1878,7 +2043,9 @@
       "noDateHint": "计划外事件将显示在此处"
     },
     "referencedCalendarPrefix": "视图",
-    "quickJumpYear": "跳转到"
+    "quickJumpYear": "跳转到",
+    "deleteEventPrompt_one": "确定要删除此日程吗？",
+    "deleteEventPrompt_other": "确定要删除所选日程吗？"
   },
   "errorDialog": {
     "title": "@:appName 错误",
@@ -1889,7 +2056,8 @@
     "label": "搜索",
     "placeholder": {
       "actions": "搜索操作..."
-    }
+    },
+    "clear": "清除搜索"
   },
   "message": {
     "copy": {
@@ -1913,7 +2081,17 @@
     "purple": "紫色",
     "pink": "粉色",
     "brown": "棕色",
-    "gray": "灰色"
+    "gray": "灰色",
+    "papaya": "木瓜色",
+    "mango": "芒果色",
+    "olive": "橄榄色",
+    "grass": "草绿色",
+    "jade": "玉色",
+    "azure": "天蓝色",
+    "mauve": "淡紫色",
+    "lilac": "丁香色",
+    "camellia": "山茶色",
+    "iron": "铁灰色"
   },
   "emoji": {
     "emojiTab": "Emoji 表情",
@@ -1973,6 +2151,9 @@
     "yesterday": "昨天",
     "today": "今天",
     "tomorrow": "明天",
+    "thisWeek": "本周",
+    "lastWeek": "上周",
+    "nextWeek": "下周",
     "oneWeek": "一周"
   },
   "notificationHub": {
@@ -2018,7 +2199,8 @@
   },
   "error": {
     "weAreSorry": "我们很抱歉",
-    "loadingViewError": "我们在加载此视图时遇到问题。请检查您的互联网连接，刷新应用程序，如果问题仍然存在，请随时联系开发团队。"
+    "loadingViewError": "我们在加载此视图时遇到问题。请检查您的互联网连接，刷新应用程序，如果问题仍然存在，请随时联系开发团队。",
+    "generalError": "出现错误，请稍后重试。"
   },
   "editor": {
     "bold": "加粗",
@@ -2200,7 +2382,8 @@
   "commandPalette": {
     "recentOverviews": "最近的 AI 概览",
     "overviewGeneratedAt": "生成于 {{time}}",
-    "placeholder": "输入你要搜索的内容..."
+    "placeholder": "输入你要搜索的内容...",
+    "navigateHint": "切换选项"
   },
   "space": {
     "defaultSpaceName": "一般"
@@ -2735,7 +2918,8 @@
   },
   "form": {
     "menuName": "表单",
-    "builderName": "表单编辑器"
+    "builderName": "表单编辑器",
+    "removeCondition": "{{action}}条件 {{number}}"
   },
   "list": {
     "menuName": "列表"
@@ -2768,16 +2952,90 @@
     "menuName": "时间线"
   },
   "presentationErrors": {
+    "settingsUnavailable": "无法加载演示文稿设置。你可以继续操作，但对设置的更改不会保存。",
     "accountingUnavailable": "暂时无法查询 AI 剩余额度。请几分钟后重试。",
     "fileInvalid": "无法显示此演示文稿，请尝试重新打开。",
     "templateInvalid": "无法导入此模板，请选择有效的 .pptx 或 .potx 文件。",
     "exportFailed": "无法创建 PowerPoint 文件，请重新导出。",
-    "validationFailed": "生成的内容未通过验证，请重试。"
+    "validationFailed": "生成的内容未通过验证，请重试。",
+    "sourceChanged": "来源内容已更改。请刷新后再继续。",
+    "presentationChanged": "此演示文稿已在其他位置更新。请重新加载最新版本。",
+    "itemChanged": "此项目已在其他位置更改。请重新加载后再继续。",
+    "templateChanged": "此模板已在其他位置更新。请重新加载后再保存。",
+    "preferencesChanged": "你的演示文稿设置已在其他位置更改。请重新加载后再保存。",
+    "requestReused": "此请求已用于其他设置。请重新开始。",
+    "figureMissing": "幻灯片中缺少一个重要数据。请增加幻灯片数量，或指定要保留的数据。",
+    "layoutFailed": "有一张幻灯片会难以阅读。请重试，或在补充说明中要求减少每张幻灯片的文字。",
+    "exportMismatch": "PowerPoint 与预览不一致。请重试。",
+    "exhibitMissing": "缺少所要求的图表或表格。请检查来源中的标签和单位。",
+    "reviewInterrupted": "幻灯片检查已中断。请重试。",
+    "reviewFailed": "幻灯片未通过最终布局检查。请重试。",
+    "answerUnusable": "AI 返回的内容无法使用。请重试。",
+    "answerTooLarge": "AI 的回答过长，无法使用。请重试，或减少内容。",
+    "slideLimit": "此工作区的幻灯片剩余额度不足以完成此请求。",
+    "exportLimit": "此工作区的 PowerPoint 导出额度已用完。",
+    "slideCountPlan": "自定义幻灯片数量需要付费套餐。",
+    "mapStylePlan": "使用此思维导图样式需要付费套餐。",
+    "companyStylePlan": "保存或编辑公司样式需要专业版。",
+    "planRequired": "当前套餐不包含此功能。请升级工作区后继续。",
+    "aiLimit": "此工作区的 AI 响应额度已用完。",
+    "storageLimit": "此工作区的存储空间不足。请清理空间或升级工作区后重试。",
+    "templatePlanLimit": "此文件超出当前套餐允许的大小。请选择更小的文件或升级工作区。",
+    "unavailable": "暂时无法完成此操作。请几分钟后重试。",
+    "busy": "演示文稿处理繁忙。请稍后重试。",
+    "queueFull": "此工作区已有许多演示文稿正在生成。请几分钟后重试。",
+    "sourceBusy": "来源处理繁忙。请稍后重试。",
+    "allowanceBusy": "其他操作正在使用此额度。请稍后重试。",
+    "aiBusy": "AI 服务繁忙。请稍后重试。",
+    "aiUnavailable": "AI 服务暂时不可用。请稍后重试。",
+    "aiInterrupted": "与 AI 服务的连接已中断。请重试。",
+    "attemptsExhausted": "多次尝试后仍无法完成此操作。请稍后重试。",
+    "offline": "无法连接到 AppFlowy。请检查网络连接后重试。",
+    "signIn": "请重新登录后继续。",
+    "sourceAccess": "你已没有读取其中一个来源的权限。",
+    "sourceMissing": "此页面或其中一个来源已不可用。请刷新后重试。",
+    "sourceEmpty": "此页面没有可演示的内容。请添加一些文字或数据库行后重试。",
+    "sourceUnsupported": "此页面包含演示文稿尚不支持的内容，例如不支持的数据库设置。",
+    "sourceTooLarge": "来源内容过大。请选择更短的媒体、更少的页面或更小的视图。",
+    "sourceTooLargeForAI": "来源内容超出 AI 模型的处理范围。请选择更少的页面、更小的视图或更短的媒体。",
+    "imagesUnusable": "页面中的图片过多，或部分图片过大。请移除一些图片，或使用更小的 PNG 或 JPEG 文件。",
+    "generationTooLong": "AI 响应时间过长。请重试，或减少内容。",
+    "aiModelUnavailable": "此请求使用的 AI 模型暂时不可用。请重试。",
+    "aiNotLicensed": "此服务器未提供 AI 功能。",
+    "itemInUse": "已保存的演示文稿仍在使用此项目。请先删除这些演示文稿。",
+    "slidesInUse": "正在根据此版本生成新的幻灯片，或正在下载此版本。请几分钟后重试。",
+    "slidesAccess": "你已没有删除这些幻灯片的权限。请联系工作区所有者删除。",
+    "templateInUse": "有幻灯片正在使用此模板，因此此服务器无法删除它。",
+    "templateAccess": "你没有删除此模板的权限。请联系工作区所有者删除。",
+    "templateDeleted": "所选模板已被删除。请选择其他模板，或由 AI 选择设计。",
+    "templateTooLarge": "此 PowerPoint 模板过大。请选择更小的文件。",
+    "templateTooComplex": "此模板过于复杂。请选择幻灯片和对象较少的模板。",
+    "templateUploadSlow": "上传时间过长。请检查网络连接后重试。",
+    "templateNotSaved": "无法保存此模板。请检查其颜色、字体和文字后重试。",
+    "templateNotReviewed": "请先检查并保存此模板，然后再使用。",
+    "deckUnreadable": "无法打开此页面最新的演示文稿。你可以重试，也可以重新生成。",
+    "templatesUnreadable": "无法加载部分模板。你可以重试，也可以不使用它们继续操作。",
+    "madeByNewerVersion": "此演示文稿需要更新版本的 AppFlowy。你可以从此页面重新生成。",
+    "general": "出了点问题。请刷新页面后重试。",
+    "canceled": "此操作在完成前已取消。",
+    "slidesFailed": "无法创建演示文稿。请重试。",
+    "mapFailed": "无法创建思维导图。请重试。",
+    "resultOutdated": "来源或设置已更改。请重新生成。",
+    "controlsUnavailable": "部分功能暂时不可用。请关闭后重新打开。",
+    "pageAccess": "你已无法访问此来源页面。",
+    "pageLoading": "来源仍在加载。请关闭此预览后重试。",
+    "editorNeeded": "生成或下载演示文稿需要此页面的编辑权限。",
+    "slidesUsedUp": "此工作区的幻灯片生成额度已用完。仍可使用已保存的演示文稿、预览和演示功能。",
+    "companyStyleNeedsPro": "保存或编辑公司样式需要专业版。你仍可在套餐的上传限额内上传并使用普通模板。",
+    "guestsExcluded": "访客无法使用 AI 思维导图或幻灯片。请联系工作区所有者将你添加为成员。",
+    "editAccessNeeded": "使用 AI 思维导图或幻灯片需要此页面的编辑权限。请联系页面所有者授予你编辑权限。",
+    "askOwner": "请联系工作区所有者升级到专业版。"
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "无法找到该内容。",
     "SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。",
-    "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。"
+    "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。",
+    "PERMISSION_REQUIRED": "你没有权限执行此操作。"
   },
   "presentation": {
     "present": "演示",
@@ -2785,6 +3043,21 @@
     "document": "演示文档",
     "documentHint": "将页面作为幻灯片放映。",
     "mindMap": "演示 AI 思维导图",
+    "map": {
+      "closeEsc": "关闭 (Esc)",
+      "retryUpdate": "重试更新",
+      "generate": "用 AI 生成",
+      "open": "打开思维导图",
+      "create": "生成 AI 思维导图",
+      "failed": "无法更新思维导图。正在显示已保存的版本。",
+      "updating": "正在更新思维导图…",
+      "stale": "页面已更改。正在显示已保存的思维导图。",
+      "loading": "正在加载思维导图…",
+      "checking": "正在检查已保存的思维导图…",
+      "generating": "正在生成 AI 思维导图…",
+      "generateFailed": "无法生成 AI 思维导图",
+      "retry": "重试生成 AI 思维导图"
+    },
     "mindMapHint": "使用 AI 思维导图梳理想法。",
     "slides": "用 AI 生成幻灯片",
     "slidesHint": "使用 AI 生成幻灯片，可直接放映或导出。",
@@ -2872,7 +3145,175 @@
     "fewerThemes": "收起主题",
     "upgradeRequired": "升级后继续",
     "limit": "已达幻灯片数量上限",
-    "upgradePro": "升级到专业版"
+    "upgradePro": "升级到专业版",
+    "deck": {
+      "slide": "第 {{number}} 张幻灯片，共 {{total}} 张",
+      "titledSlide": "第 {{number}} 张幻灯片，共 {{total}} 张：{{title}}",
+      "slideCount_one": "{{count}} 张幻灯片",
+      "slideCount_other": "{{count}} 张幻灯片",
+      "saved": "已保存的演示文稿",
+      "actions": "演示文稿预览操作",
+      "regenerate": "重新生成",
+      "export": "导出 PPTX",
+      "otherPage": "此演示文稿由其他页面生成。",
+      "pageChanged": "此演示文稿保存后，页面内容已更改。",
+      "pageChangedWithImages": "此演示文稿使用了旧版页面内容，且未包含部分图片。",
+      "imagesOmitted": "幻灯片中未包含部分来源图片。",
+      "viewUncited": "此演示文稿未引用至少一个数据库视图中的任何单元格。",
+      "regeneratePage": "请重新生成以使用最新内容。",
+      "regenerateLatestImages": "请重新生成以使用最新内容，并指定要包含的图片。",
+      "regenerateImages": "请重新生成并指定要包含的图片。",
+      "regenerateData": "请重新生成并指定要包含的行或列。",
+      "regenerateImagesAndData": "请重新生成并指定要包含的图片、行或列。",
+      "dismissWarning": "关闭演示文稿警告",
+      "slideList": "幻灯片",
+      "previewSlide": "预览第 {{number}} 张幻灯片：{{title}}",
+      "previous": "上一张幻灯片",
+      "next": "下一张幻灯片",
+      "details": "来源和演讲者备注",
+      "noNotes": "没有演讲者备注。",
+      "loadingSlide": "正在加载已保存的幻灯片…",
+      "imageUnavailable": "图片不可用",
+      "exit": "退出演示",
+      "backToPreview": "返回预览",
+      "keys": "← → 切换 · Esc 退出",
+      "opening": "正在加载演示文稿…",
+      "loading": "正在加载已保存的演示文稿…",
+      "openFailed": "无法打开演示文稿",
+      "loadFailed": "无法加载你的演示文稿",
+      "loadFailedHint": "加载已保存的演示文稿时出了点问题。请重试。",
+      "newRequest": "请在 AI 聊天或 MCP 客户端中重新发起请求。",
+      "backToPage": "返回页面",
+      "comparePlans": "请打开工作区的账单设置来比较套餐。"
+    },
+    "feedback": {
+      "rate": "评价此演示文稿",
+      "good": "演示文稿不错",
+      "bad": "演示文稿不佳",
+      "thanks": "感谢你的反馈",
+      "failed": "无法保存你的反馈。请重试。"
+    },
+    "history": {
+      "open": "历史",
+      "list": "演示文稿历史",
+      "latest": "最新",
+      "edited": "已编辑",
+      "otherMember": "由其他成员创建",
+      "loading": "正在加载历史…",
+      "empty": "还没有更早的版本。",
+      "failed": "无法加载历史。",
+      "gone": "此版本已不可用。",
+      "openFailed": "无法打开此版本。请重试。",
+      "earlier": "更早的版本 · {{date}}",
+      "other": "其他版本 · {{date}}",
+      "backToLatest": "返回最新版本",
+      "deleteTitle": "删除这些幻灯片？",
+      "deleteText": "“{{title}}”（{{date}}）将被删除，所有能打开此页面的人都无法再查看。此操作无法撤销。"
+    },
+    "download": {
+      "done": "PowerPoint 已下载。你可以继续查看和演示此演示文稿。",
+      "title": "你的演示文稿已准备就绪。",
+      "description": "下载采用所选样式的可编辑 PowerPoint 文件。",
+      "unavailable": "无法下载 PowerPoint",
+      "accessNeeded": "你可以查看这份已保存的演示文稿，但需要编辑权限才能下载。",
+      "reload": "下载前，请重新加载已保存的演示文稿，并检查你的工作区访问权限。",
+      "freeLimit": "免费工作区只能导出一次 PowerPoint。升级到专业版后可多次导出，并可导出更大的演示文稿。",
+      "freeLimitSlides_one": "免费工作区只能导出一次 PowerPoint，且最多 {{count}} 张幻灯片。升级到专业版后可多次导出，并可导出更大的演示文稿。",
+      "freeLimitSlides_other": "免费工作区只能导出一次 PowerPoint，且最多 {{count}} 张幻灯片。升级到专业版后可多次导出，并可导出更大的演示文稿。",
+      "viewingFree": "预览和演示仍可使用。",
+      "resume": "重试会继续同一个下载请求。",
+      "cancel": "取消下载",
+      "preparing": "正在准备 PowerPoint…",
+      "retry": "重试下载",
+      "start": "下载 PowerPoint (.pptx)"
+    },
+    "source": {
+      "list": "来源",
+      "loadingList": "正在加载来源…",
+      "listFailed": "无法加载来源。",
+      "open": "打开来源 {{number}}",
+      "number": "来源 {{number}}",
+      "retrieved": "获取时间：{{date}}",
+      "saved": "已保存的依据",
+      "revision": "修订版本 {{revision}}",
+      "loadingCurrent": "正在加载当前来源…",
+      "openCurrent": "打开当前来源",
+      "currentUnavailable": "当前来源不可用",
+      "excerptUnavailable": "已保存的摘录不可用",
+      "missing": "来源不可用",
+      "notInSnapshot": "已保存的文档快照中没有此位置。",
+      "originalUnavailable": "原始摘录不可用。",
+      "pageTitle": "文档标题",
+      "openToRead": "打开此来源以查看其内容。",
+      "noValue": "未填写",
+      "database": "数据库",
+      "web": "外部网页来源",
+      "pdfPage": "PDF，第 {{page}} 页",
+      "kind": {
+        "image": "图片",
+        "video": "视频",
+        "audio": "音频",
+        "pdf": "PDF",
+        "file": "文件"
+      },
+      "notOnPage": "在当前页面中找不到此来源，因此无法从此处打开。",
+      "cannotOpen": "无法从此处打开此来源。",
+      "notFoundNow": "当前页面中找不到此来源。",
+      "contentUnavailable": "来源内容不可用。"
+    },
+    "fullscreen": {
+      "enter": "进入全屏",
+      "exit": "退出全屏",
+      "unavailable": "此处无法使用全屏。请在允许全屏的浏览器标签页中打开 AppFlowy。",
+      "enterFailed": "无法进入全屏。请检查浏览器的全屏权限后重试。",
+      "exitFailed": "无法退出全屏。请检查浏览器的全屏权限后重试。"
+    },
+    "window": {
+      "preview": "演示文稿预览",
+      "presentation": "AI 演示文稿",
+      "closeSetup": "关闭生成设置",
+      "closePreview": "关闭演示文稿预览"
+    },
+    "template": {
+      "formats": ".pptx 或 .potx",
+      "formatsUpTo": ".pptx 或 .potx · 最大 {{size}} MB",
+      "freeSize": "免费版支持最大 5 MB 的 PowerPoint 模板。",
+      "maxSize": "请选择不超过 {{size}} MB 的 PowerPoint 模板。",
+      "unreviewed": "{{name}} · 需要检查",
+      "delete": "删除 {{name}}",
+      "deleteTitle": "删除此模板？",
+      "deleteText": "“{{name}}”将被删除，此工作区中的所有人都无法再使用。已使用它的幻灯片会保留原有设计。此操作无法撤销。",
+      "layouts_one": "支持 {{count}} 个版式 · 请检查颜色和字体。",
+      "layouts_other": "支持 {{count}} 个版式 · 请检查颜色和字体。",
+      "pages": "新幻灯片将以这些页面为基础进行设计。请检查颜色和字体。",
+      "opening": "封面",
+      "content": "内容",
+      "closing": "结尾",
+      "importAgain": "重新导入该文件，新幻灯片即可采用模板的实际设计。",
+      "analyzing": "正在用 AI 分析模板主题…",
+      "analysis": "AI 主题分析",
+      "guidance": "设计指南",
+      "analyze": "用 AI 分析主题",
+      "name": "模板名称",
+      "accent": "强调",
+      "accentColor": "模板强调色",
+      "background": "背景",
+      "backgroundColor": "模板背景色",
+      "text": "文字",
+      "textColor": "模板文字颜色",
+      "headingFont": "标题字体",
+      "headingFontName": "模板标题字体",
+      "bodyFont": "正文字体",
+      "bodyFontName": "模板正文字体",
+      "reuse": "主题相似时沿用模板的幻灯片顺序",
+      "sequence": "检测到的幻灯片顺序",
+      "notes": "导入说明",
+      "use": "使用此模板",
+      "fontFallback": "模板未嵌入字体文件。如果某种字体不可用，请检查替代字体。",
+      "reviewContent": "导入的文字仅供参考。保存前，请检查识别出的设计设置、图形和文本占位符。",
+      "previewUnavailable": "无法渲染模板页面。新内容将填入示例幻灯片。",
+      "previewBusy": "服务器繁忙，无法渲染模板页面。重新导入文件前，新内容将填入示例幻灯片。"
+    }
   },
   "inlineComment": {
     "comments": "评论",
@@ -2904,5 +3345,10 @@
     "writeComment": "撰写评论…",
     "loading": "正在加载评论…",
     "anonymous": "匿名"
-  }
+  },
+  "databaseViewCreation": {
+    "dashboardOnlineRequired": "请连接网络后再为仪表板组件创建视图。"
+  },
+  "searchLabel": "搜索",
+  "untitled": "无标题"
 }

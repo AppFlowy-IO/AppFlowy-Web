@@ -91,7 +91,7 @@ Playwright launches a dedicated Chrome for Testing with a fresh temporary profil
 
 ## Caption selection follow-up — 2026-12-06
 
-- Reproduced single-line and multiline triple-clicks selecting only the first word. The editor cancels every third mouse-down, including events bubbling from the caption textarea. `DriveCaption` now owns mouse/click selection, preserving native caret/word selection and selecting the entire caption on the third click. This also fixes its Google Drive consumer; the document editor's own gesture handling is unchanged.
+- Reproduced single-line and multiline triple-clicks selecting only the first word. The editor cancels every third mouse-down, including events bubbling from the caption textarea. `BlockCaption` now owns mouse/click selection, preserving native caret/word selection and selecting the entire caption on the third click. This also fixes its Google Drive consumer; the document editor's own gesture handling is unchanged.
 - Flutter's `BlockCaption` excludes its text field from editor selection gestures via `SelectionGestureInterceptor`. No caption triple-click case was found in the related native tests; the Web regression adds the user's explicit full-caption selection requirement.
 - Added real browser pointer tests for single/double/triple clicks, multiline selection, replacing all selected text, read-only selection and persistence. Existing caption caret/composition and conversion history tests remain part of the affected checks. The fix is served at `localhost:3004`.
 - Only the third mouse-down is isolated from Slate. Ordinary clicks still bubble to outside-click listeners; a caption-click regression verifies that an empty Ask AI composer closes and the caption receives focus.

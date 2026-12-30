@@ -14,6 +14,7 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { hasRowConditionData } from '@/application/database-yjs/condition-value-cache';
 import { useDatabaseContext, type DatabaseContextState } from '@/application/database-yjs/context';
+import { viewRowOrderEntries } from '@/application/database-yjs/row-placements-doc';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import type { TemplateDraft } from '@/application/database-yjs/template/draft';
 import type { DraftDatabase } from '@/application/database-yjs/template/draft-database';
@@ -158,9 +159,9 @@ function LinkedDraft({
     try {
       const rows: Record<string, YDoc> = {};
       const database = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database);
-      const orders = database.get(YjsDatabaseKey.views).get(source)?.get(YjsDatabaseKey.row_orders);
+      const orders = viewRowOrderEntries(database, database.get(YjsDatabaseKey.views).get(source));
 
-      for (const { id } of orders?.slice(0, Math.min(orders.length, 64)) ?? []) {
+      for (const { id } of orders?.slice(0, 64) ?? []) {
         const row =
           (doc === parent.databaseDoc && parentRows.current?.[id]) || getCachedRowDoc(getRowKey(preview.id, id));
 

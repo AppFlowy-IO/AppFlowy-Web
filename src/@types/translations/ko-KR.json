@@ -252,7 +252,10 @@
     "addToNewPage": "새 페이지에 추가",
     "addToNewPageName": "\"{}\"에서 추출한 메시지",
     "addToNewPageSuccessToast": "메시지가 추가되었습니다",
-    "openPagePreviewFailedToast": "페이지 미리보기를 여는 데 실패했습니다"
+    "openPagePreviewFailedToast": "페이지 미리보기를 여는 데 실패했습니다",
+    "errors": {
+      "serverPromptsUnsupported": "이 AI 기능을 사용하려면 더 최신 버전의 AppFlowy 서버가 필요합니다. 관리자에게 업데이트를 요청하세요."
+    }
   },
   "trash": {
     "text": "휴지통",
@@ -283,7 +286,8 @@
       "isDeleted": "삭제됨",
       "isRestored": "복원됨"
     },
-    "confirmDeleteTitle": "이 페이지를 영구적으로 삭제하시겠습니까?"
+    "confirmDeleteTitle": "이 페이지를 영구적으로 삭제하시겠습니까?",
+    "keptRowsInUse": "다시 사용 중인 행의 페이지는 삭제하지 않고 휴지통에서 복원했습니다."
   },
   "deletePagePrompt": {
     "text": "이 페이지는 휴지통에 있습니다",
@@ -404,7 +408,9 @@
     "title": "연락처",
     "whatsHappening": "이번 주에 무슨 일이 있나요?",
     "addContact": "연락처 추가",
-    "editContact": "연락처 수정"
+    "editContact": "연락처 수정",
+    "contact": "연락처",
+    "invitedMember": "멤버(초대됨)"
   },
   "button": {
     "ok": "확인",
@@ -466,6 +472,8 @@
     "editing": "편집 중",
     "gotIt": "알겠습니다",
     "retry": "다시 시도",
+    "undo": "실행 취소",
+    "loading": "로드 중…",
     "uploadFailed": "업로드 실패.",
     "copyLinkOriginal": "원본 링크 복사",
     "search": "검색"
@@ -1432,7 +1440,9 @@
       "addFilter": "필터 추가",
       "cannotFindCreatableField": "필터링할 적절한 필드를 찾을 수 없습니다",
       "conditon": "조건",
-      "where": "조건"
+      "where": "조건",
+      "selectProperty": "속성 선택",
+      "chooseCondition": "조건 선택하기"
     },
     "textFilter": {
       "contains": "포함",
@@ -1500,6 +1510,16 @@
       "greaterThanOrEqualTo": "이상",
       "isEmpty": "비어 있음",
       "isNotEmpty": "비어 있지 않음"
+    },
+    "personFilter": {
+      "contains": "포함",
+      "doesNotContain": "포함하지 않음",
+      "isEmpty": "비어 있음",
+      "isNotEmpty": "비어 있지 않음"
+    },
+    "person": {
+      "count_one": "{{count}}명",
+      "count_other": "{{count}}명"
     },
     "field": {
       "label": "속성",
@@ -1610,7 +1630,7 @@
       "action": "작업",
       "add": "아래에 추가하려면 클릭",
       "drag": "이동하려면 드래그",
-      "deleteRowPrompt": "이 행을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "deleteRowPrompt": "이 행을 삭제하시겠습니까?",
       "deleteCardPrompt": "이 카드를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
       "dragAndClick": "이동하려면 드래그, 메뉴 열려면 클릭",
       "insertRecordAbove": "위에 레코드 삽입",
@@ -1621,9 +1641,9 @@
       "createRowBelowDescription": "아래에 행 삽입",
       "loadingRowsProgress": "행 로드 중… {{loaded}}/{{total}}",
       "rowsNotLoadedYet": "일부 행이 아직 로드되지 않았습니다",
-      "deleteRowPrompt_one": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
-      "deleteRowPrompt_many": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
-      "deleteRowPrompt_other": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다."
+      "deleteRowPrompt_one": "행 {{count}}개를 삭제하시겠습니까?",
+      "deleteRowPrompt_many": "행 {{count}}개를 삭제하시겠습니까?",
+      "deleteRowPrompt_other": "행 {{count}}개를 삭제하시겠습니까?"
     },
     "selectOption": {
       "create": "생성",
@@ -1793,9 +1813,84 @@
       "yearly": "매년",
       "creator": "행 작성자",
       "overwriteWarning": "저장된 속성에 제목이 포함되어 있습니다. 이 행에서 해당하는 값을 덮어씁니다."
+    },
+    "rollup": {
+      "filterModeAny": "하나 이상",
+      "filterModeNone": "없음",
+      "filterModeEvery": "각 항목",
+      "value": "값",
+      "filterModeTitle": "모드"
+    },
+    "conditionalColor": {
+      "name": "조건부 색상",
+      "empty": "기한이 지난 작업처럼 조건에 맞는 행에 색상을 지정하세요.",
+      "order": "한 행이 여러 규칙에 해당하면 맨 위에 있는 규칙이 적용됩니다.",
+      "rule": "색상 규칙",
+      "chooseAValue": "값 선택",
+      "matchOption": "옵션 색상 사용",
+      "matchFirstOption": "첫 번째 옵션 색상 사용",
+      "applyTo": "적용 범위",
+      "entireRow": "행 전체",
+      "thisProperty": "이 속성만",
+      "deletedProperty": "삭제된 속성",
+      "propertyDeleted": "속성이 삭제되었습니다. 다른 속성을 선택하세요.",
+      "propertyChanged": "속성이 변경되었습니다. 조건을 다시 선택하세요.",
+      "chooseAnotherProperty": "속성이 변경되었습니다. 다른 속성을 선택하세요.",
+      "needsNewerVersion": "AppFlowy를 업데이트하면 이 규칙을 사용할 수 있습니다.",
+      "onlyInTables": "한 속성에만 색상을 지정하는 규칙이므로 그리드 보기에서만 적용됩니다.",
+      "dragToReorder": "드래그하거나 {{key}}+화살표 키를 눌러 순서 변경",
+      "movedTo": "{{count}}개 중 {{position}}번째로 이동했습니다"
+    },
+    "numberFormats": {
+      "mexicanPeso": "멕시코 페소",
+      "rand": "남아프리카 공화국 랜드",
+      "newTaiwanDollar": "신 타이완 달러",
+      "chileanPeso": "칠레 페소",
+      "numWithCommas": "천 단위 구분 기호가 있는 숫자"
+    },
+    "formula": {
+      "help": {
+        "prop": "연결된 행의 속성을 읽습니다. 각 행을 읽으려면 map 또는 filter 안에서 current를 사용하세요.",
+        "id": "현재 행이나 연결된 행의 ID를 반환합니다.",
+        "totalHours": "모든 작업의 총 소요 시간",
+        "completedTasks": "완료한 작업 수",
+        "projectStatus": "첫 번째 프로젝트의 상태",
+        "taskIds": "연결된 작업의 ID"
+      },
+      "dependency": {
+        "invalidFormula": "‘{{name}}’ 속성에 잘못된 수식이 있습니다. {{reason}}",
+        "propertyError": "‘{{name}}’ 속성에 오류가 있습니다. {{reason}}"
+      },
+      "related": {
+        "unknownProperty": "연결된 페이지에서 ‘{{ref}}’ 속성을 찾을 수 없습니다",
+        "invalidFormula": "연결된 페이지의 ‘{{name}}’ 속성에 잘못된 수식이 있습니다. {{reason}}",
+        "circular": "연결된 페이지의 ‘{{name}}’ 속성이 자기 자신을 참조합니다",
+        "depth": "관계는 최대 {{depth}}단계까지 따라갈 수 있습니다",
+        "propertyError": "연결된 페이지의 ‘{{name}}’ 속성에 오류가 있습니다. {{reason}}",
+        "quotedName": "prop()에는 속성 이름 하나를 따옴표로 묶어 입력하세요",
+        "pageList": "prop()은 페이지 하나만 읽습니다. 페이지 목록에는 map(current.prop(\"{{name}}\")) 또는 first()를 사용하세요",
+        "pageType": "prop()에는 페이지가 필요합니다. 입력한 유형은 {{actual}}입니다"
+      }
     }
   },
   "document": {
+    "inlineDatabase": {
+      "removeSource": "데이터 소스 제거",
+      "removeSourceTitle": "이 블록에서 데이터 소스를 제거할까요?",
+      "removeSourceDescription": "원본 데이터베이스와 행은 그대로 유지됩니다.",
+      "removeSourceFailed": "블록이 변경되었거나 편집할 수 없습니다. 창을 닫고 데이터 소스를 확인한 후 다시 시도하세요.",
+      "source": "데이터 소스",
+      "openOriginal": "원본 열기",
+      "linkAnother": "다른 데이터베이스 연결",
+      "sharedFields": "행과 속성은 원본과 공유됩니다. 필터와 정렬은 이 보기에만 적용됩니다.",
+      "search": "데이터베이스 검색",
+      "noMatch": "일치하는 데이터베이스가 없습니다",
+      "linkFailed": "데이터베이스를 연결할 수 없습니다. 액세스 권한을 확인한 후 다시 시도하세요.",
+      "permissionCheckFailed": "이 데이터베이스에 대한 액세스 권한을 확인할 수 없습니다.",
+      "viewInTrash": "참조된 데이터베이스가 휴지통에 있습니다",
+      "viewDeleted": "참조된 데이터베이스가 영구적으로 삭제되었습니다",
+      "noAccess": "이 데이터베이스를 볼 권한이 없습니다"
+    },
     "menuName": "문서",
     "date": {
       "timeHintTextInTwelveHour": "오후 01:00",
@@ -1850,7 +1945,8 @@
         "aiWriter": "AI 작가",
         "dateOrReminder": "날짜 또는 알림",
         "photoGallery": "사진 갤러리",
-        "file": "파일"
+        "file": "파일",
+        "dashboard": "대시보드"
       },
       "subPage": {
         "name": "문서",
@@ -1924,7 +2020,10 @@
           "duplicateColumn": "열 복제",
           "textColor": "텍스트 색상",
           "cellBackgroundColor": "셀 배경 색상",
-          "duplicateTable": "테이블 복제"
+          "duplicateTable": "테이블 복제",
+          "mergeCells": "셀 병합",
+          "unmergeCells": "셀 병합 해제",
+          "unmergeBeforeDelete": "삭제하기 전에 셀 병합을 해제하고 남겨 둘 텍스트를 다른 곳으로 옮기세요."
         },
         "clickToAddNewRow": "새 행을 추가하려면 클릭",
         "clickToAddNewColumn": "새 열을 추가하려면 클릭",
@@ -2250,6 +2349,9 @@
     }
   },
   "board": {
+    "numberGrouping": {
+      "invalidNumber": "숫자를 입력하세요. 소수도 사용할 수 있습니다."
+    },
     "column": {
       "label": "열",
       "createNewCard": "새로 만들기",
@@ -2313,6 +2415,18 @@
   },
   "calendar": {
     "menuName": "캘린더",
+    "title": "캘린더",
+    "today": "오늘",
+    "previousMonth": "이전 달",
+    "nextMonth": "다음 달",
+    "allDay": "하루 종일",
+    "move": "이동",
+    "events": "개의 이벤트",
+    "addEvent": "이벤트 추가",
+    "noEvents": "이벤트 없음",
+    "unscheduled": "날짜 없음",
+    "loadFailed": "일부 이벤트를 불러올 수 없습니다.",
+    "saveFailed": "이벤트를 저장할 수 없습니다. 액세스 권한을 확인한 후 다시 시도하세요.",
     "defaultNewCalendarTitle": "제목 없음",
     "newEventButtonTooltip": "새 이벤트 추가",
     "navigation": {
@@ -2350,7 +2464,9 @@
     },
     "referencedCalendarPrefix": "보기",
     "quickJumpYear": "이동",
-    "duplicateEvent": "이벤트 복제"
+    "duplicateEvent": "이벤트 복제",
+    "deleteEventPrompt_one": "이 일정을 삭제하시겠습니까?",
+    "deleteEventPrompt_other": "선택한 일정을 삭제하시겠습니까?"
   },
   "errorDialog": {
     "title": "@:appName 오류",
@@ -2364,7 +2480,8 @@
     "sidebarSearchIcon": "검색하고 페이지로 빠르게 이동",
     "placeholder": {
       "actions": "작업 검색..."
-    }
+    },
+    "clear": "검색어 지우기"
   },
   "message": {
     "copy": {
@@ -2388,7 +2505,17 @@
     "purple": "보라색",
     "pink": "분홍색",
     "brown": "갈색",
-    "gray": "회색"
+    "gray": "회색",
+    "papaya": "파파야",
+    "mango": "망고",
+    "olive": "올리브",
+    "grass": "잔디색",
+    "jade": "옥색",
+    "azure": "하늘색",
+    "mauve": "모브",
+    "lilac": "라일락",
+    "camellia": "카멜리아",
+    "iron": "아이언"
   },
   "emoji": {
     "emojiTab": "이모지",
@@ -2466,6 +2593,9 @@
     "yesterday": "어제",
     "today": "오늘",
     "tomorrow": "내일",
+    "thisWeek": "이번 주",
+    "lastWeek": "지난주",
+    "nextWeek": "다음 주",
     "oneWeek": "1주일"
   },
   "notificationHub": {
@@ -2515,7 +2645,8 @@
     "loadingViewError": "이 보기를 로드하는 데 문제가 있습니다. 인터넷 연결을 확인하고 앱을 새로 고침하세요. 문제가 계속되면 팀에 문의하세요.",
     "syncError": "다른 장치에서 데이터가 동기화되지 않음",
     "syncErrorHint": "마지막으로 편집한 장치에서 이 페이지를 다시 열고 현재 장치에서 다시 열어보세요.",
-    "clickToCopy": "오류 코드를 복사하려면 클릭"
+    "clickToCopy": "오류 코드를 복사하려면 클릭",
+    "generalError": "오류가 발생했습니다. 나중에 다시 시도하세요."
   },
   "editor": {
     "bold": "굵게",
@@ -3722,7 +3853,8 @@
   },
   "form": {
     "menuName": "폼",
-    "builderName": "폼 빌더"
+    "builderName": "폼 빌더",
+    "removeCondition": "조건 {{number}} {{action}}"
   },
   "list": {
     "menuName": "목록"
@@ -3755,16 +3887,90 @@
     "menuName": "타임라인"
   },
   "presentationErrors": {
+    "settingsUnavailable": "프레젠테이션 설정을 불러올 수 없습니다. 계속 진행할 수 있지만 설정 변경 사항은 저장되지 않습니다.",
     "accountingUnavailable": "남은 AI 사용량을 확인할 수 없습니다. 몇 분 후에 다시 시도해 주세요.",
     "fileInvalid": "프레젠테이션을 표시할 수 없습니다. 다시 열어 주세요.",
     "templateInvalid": "템플릿을 가져올 수 없습니다. 올바른 .pptx 또는 .potx 파일을 선택해 주세요.",
     "exportFailed": "PowerPoint 파일을 만들 수 없습니다. 다시 내보내 주세요.",
-    "validationFailed": "생성된 내용을 검증할 수 없습니다. 다시 시도해 주세요."
+    "validationFailed": "생성된 내용을 검증할 수 없습니다. 다시 시도해 주세요.",
+    "sourceChanged": "소스가 변경되었습니다. 새로 고친 후 계속하세요.",
+    "presentationChanged": "이 프레젠테이션이 다른 곳에서 업데이트되었습니다. 최신 버전을 다시 불러오세요.",
+    "itemChanged": "이 항목이 다른 곳에서 변경되었습니다. 다시 불러온 후 계속하세요.",
+    "templateChanged": "템플릿이 다른 곳에서 업데이트되었습니다. 다시 불러온 후 저장하세요.",
+    "preferencesChanged": "프레젠테이션 설정이 다른 곳에서 변경되었습니다. 다시 불러온 후 저장하세요.",
+    "requestReused": "이 요청은 이미 다른 설정으로 사용되었습니다. 처음부터 다시 시작해 주세요.",
+    "figureMissing": "중요한 수치가 슬라이드에 표시되지 않았습니다. 슬라이드 수를 늘리거나 유지할 수치를 지정해 주세요.",
+    "layoutFailed": "읽기 어려운 슬라이드가 있었습니다. 다시 시도하거나 추가 지침에서 슬라이드당 텍스트를 줄이도록 요청해 주세요.",
+    "exportMismatch": "PowerPoint가 미리보기와 일치하지 않았습니다. 다시 시도해 주세요.",
+    "exhibitMissing": "요청한 차트나 표가 없었습니다. 소스의 레이블과 단위를 확인해 주세요.",
+    "reviewInterrupted": "슬라이드 검토가 중단되었습니다. 다시 시도해 주세요.",
+    "reviewFailed": "슬라이드가 최종 레이아웃 확인을 통과하지 못했습니다. 다시 시도해 주세요.",
+    "answerUnusable": "AI의 답변을 사용할 수 없었습니다. 다시 시도해 주세요.",
+    "answerTooLarge": "AI의 답변이 너무 커서 사용할 수 없었습니다. 다시 시도하거나 내용을 줄여 주세요.",
+    "slideLimit": "이 워크스페이스에는 이 요청에 사용할 수 있는 슬라이드 한도가 남아 있지 않습니다.",
+    "exportLimit": "이 워크스페이스의 PowerPoint 내보내기 한도를 모두 사용했습니다.",
+    "slideCountPlan": "슬라이드 수를 직접 지정하려면 유료 플랜이 필요합니다.",
+    "mapStylePlan": "이 마인드맵 스타일을 사용하려면 유료 플랜이 필요합니다.",
+    "companyStylePlan": "회사 스타일을 저장하거나 편집하려면 Pro가 필요합니다.",
+    "planRequired": "현재 플랜에는 이 기능이 포함되어 있지 않습니다. 계속하려면 워크스페이스를 업그레이드하세요.",
+    "aiLimit": "이 워크스페이스의 AI 응답 한도에 도달했습니다.",
+    "storageLimit": "이 워크스페이스의 저장 공간이 부족합니다. 공간을 확보하거나 워크스페이스를 업그레이드한 후 다시 시도해 주세요.",
+    "templatePlanLimit": "이 파일은 현재 플랜의 허용 크기를 초과합니다. 더 작은 파일을 선택하거나 워크스페이스를 업그레이드하세요.",
+    "unavailable": "지금은 작업을 완료할 수 없습니다. 몇 분 후에 다시 시도해 주세요.",
+    "busy": "프레젠테이션 처리량이 많습니다. 잠시 후 다시 시도해 주세요.",
+    "queueFull": "이 워크스페이스에서 이미 많은 프레젠테이션을 만들고 있습니다. 몇 분 후에 다시 시도해 주세요.",
+    "sourceBusy": "소스 처리량이 많습니다. 잠시 후 다시 시도해 주세요.",
+    "allowanceBusy": "다른 작업에서 이 사용량을 사용하고 있습니다. 잠시 후 다시 시도해 주세요.",
+    "aiBusy": "AI 서비스 사용량이 많습니다. 잠시 후 다시 시도해 주세요.",
+    "aiUnavailable": "지금은 AI 서비스를 사용할 수 없습니다. 나중에 다시 시도해 주세요.",
+    "aiInterrupted": "AI 서비스와의 연결이 중단되었습니다. 다시 시도해 주세요.",
+    "attemptsExhausted": "여러 번 시도했지만 작업을 완료하지 못했습니다. 나중에 다시 시도해 주세요.",
+    "offline": "AppFlowy에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+    "signIn": "계속하려면 다시 로그인하세요.",
+    "sourceAccess": "소스 중 하나를 읽을 권한이 더 이상 없습니다.",
+    "sourceMissing": "이 페이지 또는 소스 중 하나를 더 이상 사용할 수 없습니다. 새로 고친 후 다시 시도해 주세요.",
+    "sourceEmpty": "이 페이지에는 발표할 내용이 없습니다. 텍스트나 데이터베이스 행을 추가한 후 다시 시도해 주세요.",
+    "sourceUnsupported": "이 페이지에는 지원되지 않는 데이터베이스 설정 등 프레젠테이션에서 아직 사용할 수 없는 내용이 있습니다.",
+    "sourceTooLarge": "소스가 너무 큽니다. 더 짧은 미디어, 더 적은 페이지 또는 더 작은 보기를 선택해 주세요.",
+    "sourceTooLargeForAI": "소스가 너무 커서 AI 모델이 처리할 수 없습니다. 더 적은 페이지, 더 작은 보기 또는 더 짧은 미디어를 선택해 주세요.",
+    "imagesUnusable": "페이지에 이미지가 너무 많거나 너무 큰 이미지가 있습니다. 일부를 삭제하거나 더 작은 PNG 또는 JPEG 파일을 사용해 주세요.",
+    "generationTooLong": "AI의 응답이 너무 오래 걸렸습니다. 다시 시도하거나 내용을 줄여 주세요.",
+    "aiModelUnavailable": "지금은 이 요청의 AI 모델을 사용할 수 없습니다. 다시 시도해 주세요.",
+    "aiNotLicensed": "이 서버에서는 AI 기능을 사용할 수 없습니다.",
+    "itemInUse": "저장된 프레젠테이션에서 이 항목을 사용하고 있습니다. 먼저 해당 프레젠테이션을 삭제하세요.",
+    "slidesInUse": "이 버전으로 새 슬라이드를 만들고 있거나 이 버전을 다운로드하고 있습니다. 몇 분 후에 다시 시도해 주세요.",
+    "slidesAccess": "이 슬라이드를 삭제할 권한이 더 이상 없습니다. 워크스페이스 소유자에게 삭제를 요청하세요.",
+    "templateInUse": "슬라이드에서 이 템플릿을 사용하고 있어 이 서버에서는 삭제할 수 없습니다.",
+    "templateAccess": "이 템플릿을 삭제할 권한이 없습니다. 워크스페이스 소유자에게 삭제를 요청하세요.",
+    "templateDeleted": "선택한 템플릿이 삭제되었습니다. 다른 템플릿을 선택하거나 AI가 디자인을 선택하도록 하세요.",
+    "templateTooLarge": "이 PowerPoint 템플릿은 너무 큽니다. 더 작은 파일을 선택해 주세요.",
+    "templateTooComplex": "이 템플릿은 너무 복잡합니다. 슬라이드와 개체가 더 적은 템플릿을 선택해 주세요.",
+    "templateUploadSlow": "업로드 시간이 너무 오래 걸렸습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+    "templateNotSaved": "이 템플릿을 저장할 수 없습니다. 색상, 글꼴, 텍스트를 확인하고 다시 시도해 주세요.",
+    "templateNotReviewed": "이 템플릿을 사용하기 전에 검토하고 저장하세요.",
+    "deckUnreadable": "이 페이지의 최신 프레젠테이션을 열 수 없습니다. 다시 시도하거나 새로 생성할 수 있습니다.",
+    "templatesUnreadable": "일부 템플릿을 불러올 수 없습니다. 다시 시도하거나 해당 템플릿 없이 계속할 수 있습니다.",
+    "madeByNewerVersion": "이 프레젠테이션을 열려면 더 최신 버전의 AppFlowy가 필요합니다. 이 페이지에서 새로 생성할 수 있습니다.",
+    "general": "문제가 발생했습니다. 페이지를 새로 고친 후 다시 시도해 주세요.",
+    "canceled": "완료되기 전에 취소되었습니다.",
+    "slidesFailed": "프레젠테이션을 만들 수 없습니다. 다시 시도해 주세요.",
+    "mapFailed": "마인드맵을 만들 수 없습니다. 다시 시도해 주세요.",
+    "resultOutdated": "소스 또는 설정이 변경되었습니다. 새로 생성해 주세요.",
+    "controlsUnavailable": "일부 기능을 사용할 수 없습니다. 닫았다가 다시 열어 주세요.",
+    "pageAccess": "이 소스 페이지에 더 이상 접근할 수 없습니다.",
+    "pageLoading": "소스를 아직 불러오는 중입니다. 이 미리보기를 닫고 다시 시도해 주세요.",
+    "editorNeeded": "프레젠테이션을 생성하거나 다운로드하려면 이 페이지의 편집 권한이 필요합니다.",
+    "slidesUsedUp": "이 워크스페이스의 슬라이드 생성 한도를 모두 사용했습니다. 저장된 프레젠테이션, 미리보기, 발표는 계속 사용할 수 있습니다.",
+    "companyStyleNeedsPro": "회사 스타일을 저장하거나 편집하려면 Pro가 필요합니다. 일반 템플릿은 플랜의 업로드 한도 내에서 계속 업로드하고 사용할 수 있습니다.",
+    "guestsExcluded": "게스트는 AI 마인드맵이나 슬라이드를 사용할 수 없습니다. 워크스페이스 소유자에게 멤버로 추가해 달라고 요청하세요.",
+    "editAccessNeeded": "AI 마인드맵이나 슬라이드를 사용하려면 이 페이지의 편집 권한이 필요합니다. 페이지 소유자에게 편집 권한을 요청하세요.",
+    "askOwner": "워크스페이스 소유자에게 Pro로 업그레이드해 달라고 요청하세요."
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "이 콘텐츠를 찾을 수 없습니다.",
     "SIGN_UP_RESTRICTED": "이 이메일 주소에 대한 회원가입은 허용되지 않습니다. 액세스를 요청하기 위해 관리자에게 문의하세요.",
-    "IMPORT_PDF_NEEDS_OCR": "이 PDF에는 선택할 수 있는 텍스트가 없습니다. OCR로 문자를 인식한 후 다시 가져오세요."
+    "IMPORT_PDF_NEEDS_OCR": "이 PDF에는 선택할 수 있는 텍스트가 없습니다. OCR로 문자를 인식한 후 다시 가져오세요.",
+    "PERMISSION_REQUIRED": "이 작업을 수행할 권한이 없습니다."
   },
   "presentation": {
     "present": "발표",
@@ -3772,6 +3978,21 @@
     "document": "문서 발표",
     "documentHint": "페이지를 슬라이드 쇼로 보여줍니다.",
     "mindMap": "AI 마인드맵 발표",
+    "map": {
+      "closeEsc": "닫기 (Esc)",
+      "retryUpdate": "업데이트 다시 시도",
+      "generate": "AI로 생성",
+      "open": "마인드맵 열기",
+      "create": "AI 마인드맵 생성",
+      "failed": "마인드맵을 업데이트할 수 없습니다. 저장된 버전을 표시합니다.",
+      "updating": "마인드맵 업데이트 중…",
+      "stale": "페이지가 변경되었습니다. 저장된 마인드맵을 표시합니다.",
+      "loading": "마인드맵 불러오는 중…",
+      "checking": "저장된 마인드맵 확인 중…",
+      "generating": "AI 마인드맵 생성 중…",
+      "generateFailed": "AI 마인드맵을 생성할 수 없습니다",
+      "retry": "AI 마인드맵 생성 다시 시도"
+    },
     "mindMapHint": "AI 마인드맵으로 아이디어를 정리합니다.",
     "slides": "AI로 슬라이드 만들기",
     "slidesHint": "발표하거나 내보낼 슬라이드를 AI로 만듭니다.",
@@ -3859,7 +4080,175 @@
     "fewerThemes": "테마 접기",
     "upgradeRequired": "계속하려면 업그레이드하세요",
     "limit": "슬라이드 한도에 도달했습니다",
-    "upgradePro": "Pro로 업그레이드"
+    "upgradePro": "Pro로 업그레이드",
+    "deck": {
+      "slide": "슬라이드 {{number}}/{{total}}",
+      "titledSlide": "슬라이드 {{number}}/{{total}}: {{title}}",
+      "slideCount_one": "슬라이드 {{count}}장",
+      "slideCount_other": "슬라이드 {{count}}장",
+      "saved": "저장된 프레젠테이션",
+      "actions": "미리보기 작업",
+      "regenerate": "다시 생성",
+      "export": "PPTX 내보내기",
+      "otherPage": "이 프레젠테이션은 다른 페이지에서 만들어졌습니다.",
+      "pageChanged": "이 프레젠테이션을 저장한 후 페이지가 변경되었습니다.",
+      "pageChangedWithImages": "이 프레젠테이션은 이전 버전의 페이지를 사용하며 일부 이미지가 빠져 있습니다.",
+      "imagesOmitted": "일부 원본 이미지가 슬라이드에서 빠졌습니다.",
+      "viewUncited": "이 프레젠테이션에서 셀을 하나도 인용하지 않은 데이터베이스 보기가 있습니다.",
+      "regeneratePage": "최신 내용을 사용하려면 다시 생성하세요.",
+      "regenerateLatestImages": "최신 내용을 사용하려면 포함할 이미지를 지정하고 다시 생성하세요.",
+      "regenerateImages": "포함할 이미지를 지정하고 다시 생성하세요.",
+      "regenerateData": "포함할 행이나 열을 지정하고 다시 생성하세요.",
+      "regenerateImagesAndData": "포함할 이미지, 행 또는 열을 지정하고 다시 생성하세요.",
+      "dismissWarning": "프레젠테이션 경고 닫기",
+      "slideList": "슬라이드",
+      "previewSlide": "슬라이드 {{number}} 미리보기: {{title}}",
+      "previous": "이전 슬라이드",
+      "next": "다음 슬라이드",
+      "details": "소스 및 발표자 노트",
+      "noNotes": "발표자 노트가 없습니다.",
+      "loadingSlide": "저장된 슬라이드를 불러오는 중…",
+      "imageUnavailable": "이미지를 표시할 수 없음",
+      "exit": "발표 종료",
+      "backToPreview": "미리보기로 돌아가기",
+      "keys": "← → 이동 · Esc 종료",
+      "opening": "프레젠테이션을 불러오는 중…",
+      "loading": "저장된 프레젠테이션을 불러오는 중…",
+      "openFailed": "프레젠테이션을 열 수 없음",
+      "loadFailed": "프레젠테이션을 불러올 수 없음",
+      "loadFailedHint": "저장된 프레젠테이션을 불러오는 중 문제가 발생했습니다. 다시 시도해 주세요.",
+      "newRequest": "AI 채팅이나 MCP 클라이언트에서 새 요청을 보내세요.",
+      "backToPage": "페이지로 돌아가기",
+      "comparePlans": "플랜을 비교하려면 워크스페이스 결제 설정을 여세요."
+    },
+    "feedback": {
+      "rate": "이 프레젠테이션 평가하기",
+      "good": "좋은 프레젠테이션",
+      "bad": "아쉬운 프레젠테이션",
+      "thanks": "피드백을 보내 주셔서 감사합니다",
+      "failed": "피드백을 저장할 수 없습니다. 다시 시도해 주세요."
+    },
+    "history": {
+      "open": "기록",
+      "list": "프레젠테이션 기록",
+      "latest": "최신",
+      "edited": "편집됨",
+      "otherMember": "다른 멤버가 만듦",
+      "loading": "기록을 불러오는 중…",
+      "empty": "아직 이전 버전이 없습니다.",
+      "failed": "기록을 불러올 수 없습니다.",
+      "gone": "이 버전은 더 이상 사용할 수 없습니다.",
+      "openFailed": "이 버전을 열 수 없습니다. 다시 시도해 주세요.",
+      "earlier": "이전 버전 · {{date}}",
+      "other": "다른 버전 · {{date}}",
+      "backToLatest": "최신 버전으로 돌아가기",
+      "deleteTitle": "이 슬라이드를 삭제할까요?",
+      "deleteText": "이 페이지를 열 수 있는 모든 사람에게서 “{{title}}”({{date}}) 버전이 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
+    },
+    "download": {
+      "done": "PowerPoint를 다운로드했습니다. 이 프레젠테이션을 계속 보거나 발표할 수 있습니다.",
+      "title": "프레젠테이션이 준비되었습니다.",
+      "description": "선택한 스타일이 적용된 편집 가능한 PowerPoint를 다운로드합니다.",
+      "unavailable": "PowerPoint를 다운로드할 수 없음",
+      "accessNeeded": "저장된 프레젠테이션을 볼 수 있습니다. 다운로드하려면 편집 권한이 필요합니다.",
+      "reload": "다운로드하기 전에 저장된 프레젠테이션을 다시 불러오고 워크스페이스 접근 권한을 확인해 주세요.",
+      "freeLimit": "무료 워크스페이스에서는 PowerPoint를 한 번만 내보낼 수 있습니다. 추가로 내보내거나 더 큰 프레젠테이션을 내보내려면 Pro로 업그레이드하세요.",
+      "freeLimitSlides_one": "무료 워크스페이스에서는 슬라이드 {{count}}장 이하의 프레젠테이션을 PowerPoint로 한 번만 내보낼 수 있습니다. 추가로 내보내거나 더 큰 프레젠테이션을 내보내려면 Pro로 업그레이드하세요.",
+      "freeLimitSlides_other": "무료 워크스페이스에서는 슬라이드 {{count}}장 이하의 프레젠테이션을 PowerPoint로 한 번만 내보낼 수 있습니다. 추가로 내보내거나 더 큰 프레젠테이션을 내보내려면 Pro로 업그레이드하세요.",
+      "viewingFree": "미리보기와 발표는 계속 사용할 수 있습니다.",
+      "resume": "다시 시도하면 같은 다운로드 요청이 이어집니다.",
+      "cancel": "다운로드 취소",
+      "preparing": "PowerPoint 준비 중…",
+      "retry": "다운로드 다시 시도",
+      "start": "PowerPoint(.pptx) 다운로드"
+    },
+    "source": {
+      "list": "소스",
+      "loadingList": "소스를 불러오는 중…",
+      "listFailed": "소스를 불러올 수 없습니다.",
+      "open": "소스 {{number}} 열기",
+      "number": "소스 {{number}}",
+      "retrieved": "가져온 시간: {{date}}",
+      "saved": "저장된 근거",
+      "revision": "리비전 {{revision}}",
+      "loadingCurrent": "현재 소스를 불러오는 중…",
+      "openCurrent": "현재 소스 열기",
+      "currentUnavailable": "현재 소스를 사용할 수 없음",
+      "excerptUnavailable": "저장된 발췌문을 사용할 수 없음",
+      "missing": "소스를 사용할 수 없음",
+      "notInSnapshot": "이 위치는 저장된 문서 스냅샷에 없습니다.",
+      "originalUnavailable": "원본 발췌문을 사용할 수 없습니다.",
+      "pageTitle": "문서 제목",
+      "openToRead": "내용을 보려면 이 소스를 여세요.",
+      "noValue": "입력되지 않음",
+      "database": "데이터베이스",
+      "web": "외부 웹 소스",
+      "pdfPage": "PDF, {{page}}페이지",
+      "kind": {
+        "image": "이미지",
+        "video": "동영상",
+        "audio": "오디오",
+        "pdf": "PDF",
+        "file": "파일"
+      },
+      "notOnPage": "이 소스는 현재 페이지에서 찾을 수 없어 여기에서 열 수 없습니다.",
+      "cannotOpen": "이 소스는 여기에서 열 수 없습니다.",
+      "notFoundNow": "현재 페이지에서 찾을 수 없습니다.",
+      "contentUnavailable": "소스 내용을 표시할 수 없습니다."
+    },
+    "fullscreen": {
+      "enter": "전체 화면으로 보기",
+      "exit": "전체 화면 종료",
+      "unavailable": "여기서는 전체 화면을 사용할 수 없습니다. 전체 화면이 허용된 브라우저 탭에서 AppFlowy를 여세요.",
+      "enterFailed": "전체 화면으로 전환할 수 없습니다. 브라우저의 전체 화면 권한을 확인하고 다시 시도해 주세요.",
+      "exitFailed": "전체 화면을 종료할 수 없습니다. 브라우저의 전체 화면 권한을 확인하고 다시 시도해 주세요."
+    },
+    "window": {
+      "preview": "프레젠테이션 미리보기",
+      "presentation": "AI 프레젠테이션",
+      "closeSetup": "생성 설정 닫기",
+      "closePreview": "미리보기 닫기"
+    },
+    "template": {
+      "formats": ".pptx 또는 .potx",
+      "formatsUpTo": ".pptx 또는 .potx · 최대 {{size}}MB",
+      "freeSize": "무료 플랜에서는 최대 5MB의 PowerPoint 템플릿을 사용할 수 있습니다.",
+      "maxSize": "{{size}}MB 이하의 PowerPoint 템플릿을 선택해 주세요.",
+      "unreviewed": "{{name}} · 검토 필요",
+      "delete": "{{name}} 삭제",
+      "deleteTitle": "이 템플릿을 삭제할까요?",
+      "deleteText": "이 워크스페이스의 모든 사람에게서 “{{name}}” 템플릿이 삭제됩니다. 이미 이 템플릿을 사용하는 슬라이드의 디자인은 그대로 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
+      "layouts_one": "지원되는 레이아웃 {{count}}개 · 색상과 글꼴을 확인하세요.",
+      "layouts_other": "지원되는 레이아웃 {{count}}개 · 색상과 글꼴을 확인하세요.",
+      "pages": "새 슬라이드는 이 페이지를 바탕으로 디자인됩니다. 색상과 글꼴을 확인하세요.",
+      "opening": "표지",
+      "content": "본문",
+      "closing": "마무리",
+      "importAgain": "템플릿의 실제 디자인으로 새 슬라이드를 만들려면 파일을 다시 가져오세요.",
+      "analyzing": "AI로 템플릿 테마를 분석하는 중…",
+      "analysis": "AI 테마 분석",
+      "guidance": "디자인 지침",
+      "analyze": "AI로 테마 분석",
+      "name": "템플릿 이름",
+      "accent": "강조",
+      "accentColor": "템플릿 강조 색상",
+      "background": "배경",
+      "backgroundColor": "템플릿 배경 색상",
+      "text": "텍스트",
+      "textColor": "템플릿 텍스트 색상",
+      "headingFont": "제목 글꼴",
+      "headingFontName": "템플릿 제목 글꼴",
+      "bodyFont": "본문 글꼴",
+      "bodyFontName": "템플릿 본문 글꼴",
+      "reuse": "주제가 비슷하면 템플릿의 슬라이드 순서를 따름",
+      "sequence": "감지된 슬라이드 순서",
+      "notes": "가져오기 참고 사항",
+      "use": "이 템플릿 사용",
+      "fontFallback": "템플릿에 글꼴 파일이 포함되어 있지 않습니다. 사용할 수 없는 글꼴이 있으면 대체 글꼴을 확인하세요.",
+      "reviewContent": "가져온 텍스트는 참고용입니다. 저장하기 전에 감지된 디자인 설정, 이미지, 텍스트 자리 표시자를 확인하세요.",
+      "previewUnavailable": "템플릿 페이지를 렌더링할 수 없어 새 내용은 예시 슬라이드에 채워집니다.",
+      "previewBusy": "서버가 혼잡해 템플릿 페이지를 렌더링하지 못했습니다. 파일을 다시 가져올 때까지 새 내용은 예시 슬라이드에 채워집니다."
+    }
   },
   "inlineComment": {
     "comments": "댓글",
@@ -3891,5 +4280,8 @@
     "writeComment": "댓글 쓰기…",
     "loading": "댓글 불러오는 중…",
     "anonymous": "익명"
+  },
+  "databaseViewCreation": {
+    "dashboardOnlineRequired": "대시보드 위젯용 보기를 만들려면 인터넷에 연결하세요."
   }
 }

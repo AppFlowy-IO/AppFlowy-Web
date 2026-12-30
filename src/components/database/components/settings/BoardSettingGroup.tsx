@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 
-import { usePropertiesSelector } from '@/application/database-yjs';
+import { FieldType, usePropertiesSelector } from '@/application/database-yjs';
 import { BOARD_GROUPABLE_FIELD_TYPES } from '@/application/database-yjs/board-default-group';
 import { useBoardGroupingSummary } from '@/application/database-yjs/board-grouping';
 import {
@@ -41,8 +41,12 @@ function BoardSettingGroup() {
   );
   // Desktop offers every groupable field, hidden ones included.
   const { properties: allProperties } = usePropertiesSelector(false);
+  // Verification groups come from Cloud, not from cells, so the cell grouped list leaves it out.
   const properties = useMemo(
-    () => allProperties.filter((property) => BOARD_GROUPABLE_FIELD_TYPES.includes(property.type)),
+    () =>
+      allProperties.filter(
+        (property) => property.type === FieldType.Verification || BOARD_GROUPABLE_FIELD_TYPES.includes(property.type)
+      ),
     [allProperties]
   );
   const grouping = useMemo(

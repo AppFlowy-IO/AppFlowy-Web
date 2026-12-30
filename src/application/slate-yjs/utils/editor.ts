@@ -23,6 +23,7 @@ import {
   SOFT_BREAK_TYPES,
   TEXT_BLOCK_TYPES,
 } from '@/application/slate-yjs/command/const';
+import { recordMove, takePrefix } from '@/application/slate-yjs/utils/moved-text';
 import {
   appendEmptyParagraph,
   assertDocExists,
@@ -56,6 +57,7 @@ import {
   YSharedRoot,
 } from '@/application/types';
 
+import { YHistoryEditor } from '../plugins/withHistory';
 import { YjsEditor } from '../plugins/withYjs';
 
 import {
@@ -63,7 +65,7 @@ import {
   calculatePointFromParentOffset,
   slatePointToRelativePosition,
 } from './positions';
-import { tableRange } from './simple-table-range';
+import { mergedTextRanges, selectedTableContent, tableRange } from './simple-table-range';
 
 export function ensureBlockText(editor: YjsEditor) {
   const { selection } = editor;
@@ -215,11 +217,14 @@ export function handleCollapsedBreakWithTxn(editor: YjsEditor, sharedRoot: YShar
     }
   }
 
-  const { operations, select } = getSplitBlockOperations(sharedRoot, block, startOffset);
+  const above = blockType === BlockType.Paragraph && takePrefix(editor, yText, startOffset);
+  const { operations, select } = getSplitBlockOperations(sharedRoot, block, startOffset, above);
 
   executeOperations(sharedRoot, operations, 'insertBreak');
 
-  if (select) {
+  if (above) {
+    Transforms.select(editor, Editor.start(editor, Path.next(path)));
+  } else if (select) {
     moveToNextLine(editor, block, at, blockId);
   } else {
     Transforms.select(editor, Editor.start(editor, at));
@@ -256,6 +261,12 @@ export function removeRangeWithTxn(editor: YjsEditor, sharedRoot: YSharedRoot, r
     deleteSlateRangeInBlock(sharedRoot, editor, startBlock[0], startRange);
     if (!isSameBlock) {
       deleteSlateRangeInBlock(sharedRoot, editor, endBlock[0], endRange);
+      const start = getBlock(startBlock[0].blockId as string, sharedRoot);
+
+      // Nothing of the lines in between stays, but what others add to them after an undo has to go somewhere in a redo.
+      middleBlocks.forEach(([{ blockId }]) =>
+        recordMove(sharedRoot, 'join', getBlock(blockId as string, sharedRoot), start, Infinity, Infinity)
+      );
       mergeBlocks(sharedRoot, endBlock[0], startBlock[0]);
 
       middleBlocks.forEach((block) => {
@@ -450,6 +461,8 @@ export function mergeBlocks(sharedRoot: YSharedRoot, sourceBlock: Element, targe
   const targetYText = getText(targetTextId, sharedRoot);
 
   const sourceOps = sourceYText.toDelta() as Op[];
+  // Old documents have text that is not in the shared map yet.
+  const joinedAt = targetYText?.length ?? 0;
 
   sourceOps.forEach((op) => {
     if (op.insert && typeof op.insert === 'string') {
@@ -459,9 +472,12 @@ export function mergeBlocks(sharedRoot: YSharedRoot, sourceBlock: Element, targe
 
   const sourceBlockId = sourceBlock.blockId as string;
   const targetBlockId = targetBlock.blockId as string;
+  const source = getBlock(sourceBlockId, sharedRoot);
+  const target = getBlock(targetBlockId, sharedRoot);
 
-  mergeBlockChildren(sharedRoot, getBlock(sourceBlockId, sharedRoot), getBlock(targetBlockId, sharedRoot));
-  deleteBlock(sharedRoot, sourceBlock.blockId as string);
+  recordMove(sharedRoot, 'join', source, target, 0, joinedAt);
+  mergeBlockChildren(sharedRoot, source, target);
+  deleteBlock(sharedRoot, sourceBlockId);
 }
 
 export function getBreakInfo(editor: YjsEditor, sharedRoot: YSharedRoot, at: BaseRange) {
@@ -855,6 +871,12 @@ export function findSlateEntryByBlockId(editor: Editor, blockId: string): NodeEn
   return null;
 }
 
+/** Whether pasted text goes into code, which takes it as it is. Selected table cells are replaced instead. */
+export function pastesIntoCode(editor: YjsEditor) {
+  return SOFT_BREAK_TYPES.includes(getBlockEntry(editor)?.[0].type as BlockType) && !tableRange(editor);
+}
+
+/** Deletes the selected text or table cells, and leaves the caret where the new text goes. */
 export function beforePasted(editor: ReactEditor) {
   const { selection } = editor;
 
@@ -862,12 +884,21 @@ export function beforePasted(editor: ReactEditor) {
     return false;
   }
 
-  if (Range.isExpanded(selection)) {
-    Transforms.collapse(editor, { edge: 'start' });
+  if (tableRange(editor)) {
+    // A table puts the caret into the first of the cells that it empties.
+    editor.delete();
+  } else if (Range.isExpanded(selection)) {
+    // Slate tracks the end of a replacement range, but merging blocks deletes
+    // that endpoint. Stay before the appended suffix, or use the surviving
+    // paragraph selected by the whole-paragraph deletion handler.
+    const start = Editor.pointRef(editor, Range.start(selection), { affinity: 'backward' });
 
-    editor.delete({
-      at: selection,
-    });
+    try {
+      editor.delete();
+      if (start.current) Transforms.select(editor, start.current);
+    } finally {
+      start.unref();
+    }
   }
 
   return true;
@@ -1085,7 +1116,14 @@ export function handleDeleteEntireDocumentWithTxn(editor: YjsEditor) {
     },
   ];
 
+  // Keep Select All + Delete separate from typing on either side, even if
+  // the commands fall inside a single Yjs undo capture window.
+  const history = YHistoryEditor.isYHistoryEditor(editor) ? editor.undoManager : undefined;
+
+  editor.flushLocalChanges();
+  history?.stopCapturing();
   executeOperations(sharedRoot, operations, 'deleteEntireDocument');
+  history?.stopCapturing();
   Transforms.select(editor, Editor.start(editor, [0]));
 }
 
@@ -1122,7 +1160,7 @@ export function getSelectionTexts(editor: ReactEditor) {
 
   const cells = tableRange(editor);
 
-  if (cells) return cells.flatMap(row => row.flatMap(cell => Array.from(Node.texts(cell.node), ([text]) => text)));
+  if (cells) return selectedTableContent(editor, cells).flatMap(cell => Array.from(Node.texts(cell.node), ([text]) => text));
   const texts: Text[] = [];
 
   const isExpanded = Range.isExpanded(selection);
@@ -1130,18 +1168,16 @@ export function getSelectionTexts(editor: ReactEditor) {
   if (isExpanded) {
     const start = Range.start(selection);
     const end = Range.end(selection);
+    const ranges = mergedTextRanges(editor)?.filter(Range.isExpanded) ?? [{ anchor: start, focus: end }];
 
     try {
-      Array.from(
+      ranges.flatMap((at) => Array.from(
         Editor.nodes(editor, {
-          at: {
-            anchor: start,
-            focus: end,
-          },
+          at,
           voids: true,
           match: (n) => Text.isText(n),
         })
-      ).forEach((match) => {
+      )).forEach((match) => {
         const node = match[0] as Element;
 
         if (Text.isText(node)) {

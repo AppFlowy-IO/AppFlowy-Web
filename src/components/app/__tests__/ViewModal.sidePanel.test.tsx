@@ -205,6 +205,19 @@ describe('a source opened beside a chat', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it('routes Escape to a database dialog while its content loads', () => {
+    mockLayout = ViewLayout.Grid;
+    const onClose = jest.fn();
+
+    render(<textarea aria-label='Document' />);
+    screen.getByRole('textbox').focus();
+    render(<ViewModal viewId={viewId} open onClose={onClose} />);
+
+    expect(screen.queryByTestId('page')).toBeNull();
+    pressEscape(document.activeElement as HTMLElement);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('closes on Escape and returns the keyboard to the citation', async () => {
     render(<Chat />);
     const panel = await cite();

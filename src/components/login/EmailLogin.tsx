@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -8,6 +8,7 @@ import { AuthService } from '@/application/services/domains';
 import { LOGIN_ACTION } from '@/components/login/const';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -20,6 +21,7 @@ function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabl
   const [requiredProvider, setRequiredProvider] = useState<AuthService.SamlLoginProvider>();
   const [, setSearch] = useSearchParams();
   const submittingRef = useRef(false);
+  const emailId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const submit = async (method: 'email' | 'password') => {
@@ -84,15 +86,19 @@ function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabl
 
   return (
     <div className='flex w-full flex-col items-center justify-center gap-3'>
-      <div className='flex flex-col gap-1'>
+      <div className='flex w-full flex-col gap-1'>
+        <Label htmlFor={emailId}>{t('signIn.emailHint')}</Label>
         <Input
           ref={inputRef}
+          id={emailId}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${emailId}-error` : undefined}
           data-testid='login-email-input'
           autoFocus
           size='md'
           variant={error ? 'destructive' : 'default'}
           type='email'
-          className='w-[320px]'
+          className='w-full'
           onChange={(e) => {
             setError('');
             setRequiredProvider(undefined);
@@ -107,19 +113,23 @@ function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabl
             }
           }}
         />
-        {error && <div className='help-text text-xs text-text-error'>{error}</div>}
+        {error && (
+          <div id={`${emailId}-error`} role='alert' className='help-text text-xs text-text-error'>
+            {error}
+          </div>
+        )}
       </div>
 
       {requiredProvider ? (
         <>
-          <p className='w-[320px] text-center text-sm text-text-secondary' role='status'>
+          <p className='w-full text-center text-sm text-text-secondary' role='status'>
             {t('web.organizationRequiresSso')}
           </p>
           <Button
             data-testid='login-required-sso-button'
             onClick={() => void submit('email')}
             size='lg'
-            className='h-auto w-[320px] whitespace-normal break-words'
+            className='h-auto w-full whitespace-normal break-words'
             loading={loading}
           >
             {t('web.continueWithProvider', {
@@ -134,7 +144,7 @@ function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabl
             data-testid='login-magic-link-button'
             onClick={() => void submit('email')}
             size='lg'
-            className='w-[320px]'
+            className='w-full'
             loading={loading}
           >
             {loading ? (
@@ -151,7 +161,7 @@ function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabl
             variant='outline'
             onClick={() => void submit('password')}
             size='lg'
-            className='w-[320px]'
+            className='w-full'
             disabled={loading}
           >
             {t('signIn.signInWithPassword')}

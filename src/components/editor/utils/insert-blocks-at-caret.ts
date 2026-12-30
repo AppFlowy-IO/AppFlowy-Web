@@ -5,7 +5,7 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { TEXT_BLOCK_TYPES, TOGGLE_BLOCK_TYPES } from '@/application/slate-yjs/command/const';
 import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId, getBlockEntry, getSharedRoot } from '@/application/slate-yjs/utils/editor';
-import { assertDocExists, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
+import { assertDocExists, deleteBlock, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, CollabOrigin, ToggleListBlockData, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
 
@@ -107,10 +107,18 @@ export function insertBlocksAtCaret(
 
     if (isEmpty && !insertInsideBlock) {
       let insertedIds: string[] = [];
+      const lastType = nodes[nodes.length - 1].type as BlockType;
+      // Slate does not know the inserted blocks yet, so CustomEditor.deleteBlock finds no new place for the caret and
+      // the empty line stays below them. A cell needs that line only when it ends with an image or with code.
+      const fillsCell =
+        parent.get(YjsEditorKey.block_type) === BlockType.SimpleTableCellBlock &&
+        lastType !== BlockType.CodeBlock &&
+        TEXT_BLOCK_TYPES.includes(lastType);
 
       doc.transact(() => {
         insertedIds = slateContentInsertToYData(parentId, index, nodes, doc);
-        CustomEditor.deleteBlock(editor, blockId);
+        if (fillsCell) deleteBlock(sharedRoot, blockId);
+        else CustomEditor.deleteBlock(editor, blockId);
       }, CollabOrigin.LocalManual);
 
       selectBlockTextOffset(editor, insertedIds[insertedIds.length - 1]);

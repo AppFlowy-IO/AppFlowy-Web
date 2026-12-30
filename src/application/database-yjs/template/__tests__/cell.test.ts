@@ -97,6 +97,28 @@ function template(defaultCells: Record<string, TemplateCellValue>): DatabaseRowT
 }
 
 describe('database row template cells', () => {
+  it('discards Verification defaults when saving templates and creating rows', () => {
+    const db = database();
+    const defaults: Record<string, TemplateCellValue> = {
+      name: { type: 'text', value: 'New task' },
+      'verification:property': { type: 'text', value: 'Verified' },
+    };
+    const rowDoc = new Y.Doc() as YDoc;
+
+    initializeTemplateSourceRow(rowDoc, db, template(defaults));
+    const saved = updateTemplateFromSourceRow(template(defaults), rowDoc, db);
+
+    expect(saved.defaultCells).toEqual({ name: defaults.name });
+    const newRowDoc = new Y.Doc() as YDoc;
+
+    initialDatabaseRow('new-row', databaseId, newRowDoc);
+    const row = newRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+    applyTemplateCellsToRow(row, db, defaults);
+    expect(row.get(YjsDatabaseKey.cells).has('verification:property')).toBe(false);
+    expect(extractTemplateCellsFromRow(row, db)).toEqual({ name: defaults.name });
+  });
+
   it('sanitizes typed and legacy values using Desktop-compatible rules', () => {
     const result = sanitizeTemplateCells(database(), {
       name: { type: 'legacy', value: '  Issue  ' },
@@ -224,6 +246,21 @@ describe('database row template cells', () => {
 
     expect(sanitized.person).toEqual({ type: 'person', value: typedPersonIds });
     expect(extractTemplateCellsFromRow(row, db).check).toEqual({ type: 'checkbox', value: false });
+  });
+
+  it.each([
+    [true, [personId]],
+    [false, [personId, relatedRowIdA]],
+  ])('keeps the first person of an older template where the property takes one (%s)', (one, value) => {
+    const db = database();
+    const option = new Y.Map([[YjsDatabaseKey.content, JSON.stringify({ is_single_select: one })]]);
+
+    db.get(YjsDatabaseKey.fields)
+      .get('person')
+      .set(YjsDatabaseKey.type_option, new Y.Map([[String(FieldType.Person), option]]));
+    const cells = sanitizeTemplateCells(db, { person: { type: 'person', value: [personId, relatedRowIdA] } });
+
+    expect(cells.person).toEqual({ type: 'person', value });
   });
 
   it('accepts legacy JSON/comma lists and removes deleted select options', () => {

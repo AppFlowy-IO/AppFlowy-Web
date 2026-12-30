@@ -32,6 +32,11 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
   const clearGrouping = useClearGroupByFieldDispatch();
   const createRow = useCreateGridGroupRow(data.groupFieldId, data.groupId);
   const { pending, run } = useRowCreationAction();
+  const canCreate =
+    !readOnly &&
+    rows?.showAddButtons !== false &&
+    canCreateRowInGroup(data.groupFieldType) &&
+    (data.groupFieldType !== FieldType.Verification || data.groupId === 'unverified');
   const isCheckbox = data.groupFieldType === FieldType.Checkbox;
   const isChecked = data.groupId === 'Yes';
   const optionBackgroundToken = data.groupOption ? SelectOptionColorMap[data.groupOption.color] : undefined;
@@ -105,7 +110,7 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {!readOnly && rows?.showAddButtons !== false && canCreateRowInGroup(data.groupFieldType) && (
+      {canCreate && (
         <Tooltip>
           <TooltipTrigger asChild>
             <button

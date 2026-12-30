@@ -132,7 +132,7 @@
       "cells": [12.5, -25],
       "type": 4,
       "expected": {"kind": "number", "value": -12.5},
-      "formatted": "€-12,50"
+      "formatted": "-€12.50"
     },
     {
       "name": "percent-format average",

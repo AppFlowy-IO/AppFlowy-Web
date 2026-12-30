@@ -194,10 +194,17 @@ function NewPage() {
 
   return (
     <>
-      <div data-testid='new-page-button' onClick={openFlow} className={sidebarActionClass}>
-        <Add />
+      <button
+        type='button'
+        aria-haspopup='dialog'
+        data-testid='new-page-button'
+        onClick={openFlow}
+        aria-expanded={open}
+        className={sidebarActionClass}
+      >
+        <Add aria-hidden='true' />
         <span className={sidebarActionLabelClass}>{t('newPageText')}</span>
-      </div>
+      </button>
       <NormalModal
         data-testid='new-page-modal'
         okText={t('button.add')}

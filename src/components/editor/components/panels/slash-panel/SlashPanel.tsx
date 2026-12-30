@@ -1,16 +1,17 @@
 import { autoUpdate } from '@floating-ui/react';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
+import isEqual from 'lodash-es/isEqual';
 import { type FC, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Editor, Element, RangeRef, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
+import { creationFailureReason } from '@/application/atomic-creation/refusal';
 import { isDatabaseBlockType } from '@/application/database-block';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
-import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
 import { YjsEditor } from '@/application/slate-yjs';
@@ -96,6 +97,7 @@ import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { isWidgetViewInOutline } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
@@ -120,6 +122,7 @@ import { captureBlockCreationTarget, captureExistingDatabaseBlock } from '@/comp
 import { insertDatabaseBlockWithLoading } from '@/components/editor/utils/loading-database-block';
 import { insertInlineEquation } from '@/components/editor/utils/math-equation';
 import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { Button as OutlineButton } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -250,12 +253,29 @@ const DatabaseTreeItem: FC<{
   );
 };
 
+function slashMenuPlacement(position: { top: number; left: number }) {
+  const margin = 16;
+  const lineOffset = 30;
+  const menuHeight = 400;
+  const above = position.top - margin;
+  const below = window.innerHeight - position.top - lineOffset - margin;
+  const openAbove = below < menuHeight && above > below;
+  const { transformOrigin } = calculateOptimalOrigins(position, 320, menuHeight, undefined, margin);
+
+  // MUI shifts an oversized popover back over the caret. Limit the scroll area to one side of the line.
+  return {
+    position,
+    transformOrigin: { ...transformOrigin, vertical: openAbove ? 'bottom' : -lineOffset } as PopoverOrigin,
+    maxHeight: Math.min(menuHeight, openAbove ? above : below),
+  };
+}
+
 export function SlashPanel({
   setEmojiPosition,
 }: {
   setEmojiPosition: (position: { top: number; left: number }) => void;
 }) {
-  const { isPanelOpen, panelPosition: origin, closePanel, searchText, removeContent, openPanel } = usePanelContext();
+  const { isPanelOpen, activeTrigger, panelPosition: origin, closePanel, searchText, removeContent, openPanel } = usePanelContext();
   const {
     addPage,
     openPageModal,
@@ -274,6 +294,7 @@ export function SlashPanel({
   const parentTemplate = useContext(TemplateParentContext);
   const templateDraft = parentTemplate?.documentId === documentId ? parentTemplate.draft : undefined;
   const outline = useContext(AppOutlineContext);
+  const confirmViewCreation = useAnchoredViewPrompt();
   const creationOwnerRef = useRef({ documentId, workspaceId, outline });
 
   creationOwnerRef.current = { documentId, workspaceId, outline };
@@ -293,9 +314,8 @@ export function SlashPanel({
 
   const { t } = useTranslation();
   const [menu, setMenu] = useState<HTMLDivElement | null>(null);
-  const [panelPosition, setPanelPosition] = useState(origin);
+  const [placement, setPlacement] = useState<ReturnType<typeof slashMenuPlacement>>();
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [transformOrigin, setTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
   const selectedOptionRef = useRef<string | null>(null);
   const { openPopover } = usePopoverContext();
   const [inlineEquation, setInlineEquation] = useState<{ range: RangeRef; position: { top: number; left: number } }>();
@@ -317,7 +337,7 @@ export function SlashPanel({
   useLayoutEffect(() => {
     if (!open) return;
     if (!menu || !origin) {
-      setPanelPosition(origin);
+      setPlacement(origin ? slashMenuPlacement(origin) : undefined);
       return;
     }
 
@@ -327,15 +347,20 @@ export function SlashPanel({
     const block = root.ownerDocument.getSelection()?.anchorNode?.parentElement?.closest('[data-block-type]');
     const reference = block && root.contains(block) ? block : root;
     const initial = reference.getBoundingClientRect();
+    // In an empty row, typing the slash removes the template prompt before the menu mounts.
+    // Measure the updated line once. The block's movement still tracks scrolling and banners.
+    const lineTop = activeTrigger === '/' && reference !== root ? getRangeRect()?.top ?? origin.top : origin.top;
 
     return autoUpdate(reference, menu, () => {
       const rect = reference.getBoundingClientRect();
-      const top = origin.top + (rect.top - initial.top);
+      const top = lineTop + (rect.top - initial.top);
       const left = origin.left + (rect.left - initial.left);
 
-      setPanelPosition((prev) => prev?.top === top && prev.left === left ? prev : { top, left });
+      const next = slashMenuPlacement({ top, left });
+
+      setPlacement((prev) => (isEqual(prev, next) ? prev : next));
     });
-  }, [editor, menu, open, origin]);
+  }, [activeTrigger, editor, menu, open, origin]);
 
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const checkCreationRef = useRef<ReturnType<typeof useDatabaseViewCreation>['checkCreation']>(() => false);
@@ -433,13 +458,31 @@ export function SlashPanel({
   );
 
   const executeOption = useCallback(
-    (option: SlashMenuOption) => {
+    async (option: SlashMenuOption, anchor?: HTMLElement) => {
       // Decide before removing slash text or flushing changes, including keyboard selection.
       if (option.disabledReason || !checkCreationRef.current(option.creationLayout, closePanel)) return;
+      if (option.group === SlashMenuGroupKey.Database) {
+        const decision = confirmViewCreation(anchor);
+
+        if (typeof decision === 'boolean') {
+          if (!decision) return;
+        } else {
+          // The dialog takes focus. Keep the slash insertion point through remote edits.
+          const selection = editor.selection && Editor.rangeRef(editor, editor.selection);
+          const root = editor.sharedRoot;
+          const allowed = await decision;
+          const range = selection?.unref();
+
+          if (!allowed || !range || root !== editor.sharedRoot || editor.readOnly || !YjsEditor.connected(editor)) return;
+          if (!checkCreationRef.current(option.creationLayout, closePanel)) return;
+          Transforms.select(editor, range);
+        }
+      }
+
       handleSelectOption(option.key);
       option.onClick?.();
     },
-    [closePanel, handleSelectOption]
+    [closePanel, confirmViewCreation, editor, handleSelectOption]
   );
 
   const turnInto = useCallback(
@@ -528,40 +571,27 @@ export function SlashPanel({
 
       try {
         const name = t('document.plugins.database.newDatabase');
-        const response =
-          layout === ViewLayout.Dashboard && !templateDraft
-            ? await (() => {
-                if (!loadView || !bindViewSync || !deletePage || !createDatabaseView) {
-                  throw new Error('Dashboard creation is not available right now');
-                }
+        const blockId = layout === ViewLayout.Dashboard ? getBlockEntry(editor)?.[0].blockId : undefined;
 
-                return createDatabaseDashboardPageViaGrid({
-                  parentViewId: documentId,
-                  name,
-                  addPage,
-                  loadView,
-                  bindViewSync,
-                  createDatabaseView,
-                  deletePage,
-                  scheduleDeferredCleanup,
-                });
-              })()
-            : await addPage(documentId, { layout, name });
+        if (layout === ViewLayout.Dashboard && !blockId) return;
+        const target = blockId ? captureBlockCreationTarget(editor, blockId) : undefined;
+        const response = await addPage(documentId, { layout, name });
 
+        if (creationOwnerRef.current.documentId !== documentId || creationOwnerRef.current.workspaceId !== workspaceId) return;
         Log.debug('[SlashPanel] {} created inline database', {
           documentId,
           databaseViewId: response.view_id,
           layout,
         });
 
-        turnInto(
-          blockType,
-          createDatabaseNodeData({
-            parentId: documentId,
-            viewIds: [response.view_id],
-            databaseId: response.database_id,
-          })
-        );
+        const data = createDatabaseNodeData({
+          parentId: documentId,
+          viewIds: response.view_ids ?? [response.view_id],
+          databaseId: response.database_id,
+        });
+
+        if (target) target.replace((id) => turnInto(blockType, data, id));
+        else turnInto(blockType, data);
 
         openPageModal?.(response.view_id);
 
@@ -599,16 +629,11 @@ export function SlashPanel({
       }
     },
     [
-      templateDraft,
       addPage,
-      bindViewSync,
-      createDatabaseView,
-      deletePage,
       documentId,
+      workspaceId,
       editor,
       openPageModal,
-      loadView,
-      scheduleDeferredCleanup,
       t,
       turnInto,
     ]
@@ -632,7 +657,8 @@ export function SlashPanel({
 
     try {
       const databases = await getWorkspaceDatabaseCatalog(workspaceId);
-      const options = getLinkedDatabaseOptions(databases, layout);
+      const pages = creationOwnerRef.current.outline?.outline;
+      const options = getLinkedDatabaseOptions(databases, layout, (viewId) => isWidgetViewInOutline(pages, viewId));
 
       Log.debug('[SlashPanel] loadDatabasesForPicker:', {
         databaseViews: options.length,
@@ -682,8 +708,8 @@ export function SlashPanel({
       if (!linkedPicker || !checkCreationRef.current(linkedPicker.layout, () => setLinkedPicker(null))) return;
 
       const selection = findLinkedDatabaseSelection(databaseOptions, targetViewId);
-      // Copying a picked dashboard also copies the views its widgets own.
-      const copyUnavailable = Boolean(selection?.dashboard) && (!loadViewMeta || !updatePage || !deletePage);
+      // Copying a picked dashboard creates a view for every widget.
+      const copyUnavailable = Boolean(selection?.dashboard) && (!workspaceId || !loadViewMeta || !updatePage || !deletePage);
 
       if (
         !documentId ||
@@ -808,10 +834,10 @@ export function SlashPanel({
           if (!slashBlockId) throw new Error('The linked Dashboard insertion block is unavailable');
           const layout = linkedPicker.layout;
           // The database starts an empty dashboard. One of its dashboards starts a
-          // copy of its widgets and global filters, with its own copies of the views
-          // those widgets own, as a duplicated block does.
+          // copy of its widgets and global filters with independent view settings.
           const createDashboard = async () => {
             const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(layout, {
+              workspaceId,
               requestViewId: documentId,
               sourceViewId: dashboard?.view_id ?? sourceViewId,
               duplicate: Boolean(dashboard),
@@ -910,7 +936,9 @@ export function SlashPanel({
         });
 
       } catch (error) {
-        notifyViewCreationError(error, t, (error as Error).message);
+        const reason = creationFailureReason(error);
+
+        notifyViewCreationError(reason, t, (reason as Error).message);
       } finally {
         // A picker that a loading block took over from may be open again, for another link.
         if (!pickerClosed) closePicker();
@@ -1560,6 +1588,25 @@ export function SlashPanel({
         },
       },
       {
+        label: `${t('document.slashMenu.name.dashboard', { defaultValue: 'Dashboard' })} – ${t('grid.openPagesIn.fullPage', { defaultValue: 'Full page' })}`,
+        key: 'fullPageDashboard',
+        creationLayout: ViewLayout.Dashboard,
+        disabled: !canCreateDashboard,
+        icon: <DashboardIcon />,
+        group: SlashMenuGroupKey.Database,
+        keywords: ['dashboard', 'full page', 'dashboard full page', 'fpd', 'database'],
+        onClick: async () => {
+          try {
+            await createSubpage(editor, editorContext, {
+              layout: ViewLayout.Dashboard,
+              name: t('document.plugins.database.newDatabase'),
+            });
+          } catch (error) {
+            notify.error((error as Error).message);
+          }
+        },
+      },
+      {
         label: t('document.slashMenu.name.linkedDashboard', { defaultValue: 'Linked Dashboard' }),
         key: 'linkedDashboard',
         creationLayout: ViewLayout.Dashboard,
@@ -2072,7 +2119,7 @@ export function SlashPanel({
 
           const item = orderedOptions.find((option) => option.key === selectedOptionRef.current) ?? orderedOptions[0];
 
-          executeOption(item);
+          void executeOption(item);
 
           break;
         }
@@ -2110,22 +2157,6 @@ export function SlashPanel({
   }, [editor, open, orderedOptions, executeOption]);
 
   useEffect(() => {
-    if (open && panelPosition) {
-      const origins = calculateOptimalOrigins(panelPosition, 320, 400, undefined, 16);
-      const isAlignBottom = origins.transformOrigin.vertical === 'bottom';
-
-      setTransformOrigin(
-        isAlignBottom
-          ? origins.transformOrigin
-          : {
-              vertical: -30,
-              horizontal: origins.transformOrigin.horizontal,
-            }
-      );
-    }
-  }, [open, panelPosition]);
-
-  useEffect(() => {
     if (!linkedPicker) return;
     const origins = calculateOptimalOrigins(linkedPicker.position, 360, 360, undefined, 16);
 
@@ -2153,19 +2184,20 @@ export function SlashPanel({
         data-testid={'slash-panel'}
         open={open}
         onClose={closePanel}
+        // Release the backdrop immediately when a command opens another dialog.
+        TransitionProps={{ exit: false }}
         anchorReference={'anchorPosition'}
-        anchorPosition={panelPosition}
+        anchorPosition={placement?.position ?? origin}
         disableAutoFocus={true}
         disableRestoreFocus={true}
         disableEnforceFocus={true}
-        transformOrigin={transformOrigin}
+        transformOrigin={placement?.transformOrigin}
         onMouseDown={(e) => e.preventDefault()}
       >
         <div
           ref={setMenu}
-          className={
-            'appflowy-scroller flex max-h-[400px] w-[320px] flex-col gap-2 overflow-y-auto overflow-x-hidden p-2'
-          }
+          style={{ maxHeight: placement?.maxHeight }}
+          className='appflowy-scroller flex w-[320px] flex-col gap-2 overflow-y-auto overflow-x-hidden p-2'
         >
           {optionGroups.length > 0 ? (
             optionGroups.map(({ group, options: groupOptions }) => (
@@ -2188,7 +2220,7 @@ export function SlashPanel({
                         data-testid={`slash-menu-${option.key}`}
                         data-option-key={option.key}
                         aria-disabled={disabled}
-                        onClick={() => executeOption(option)}
+                        onClick={(event) => void executeOption(option, event.currentTarget)}
                         className={`w-full scroll-m-2 justify-start hover:bg-fill-content-hover ${
                           selectedOption === option.key ? 'bg-fill-content-hover' : ''
                         } ${disabled ? 'opacity-50' : ''}`}

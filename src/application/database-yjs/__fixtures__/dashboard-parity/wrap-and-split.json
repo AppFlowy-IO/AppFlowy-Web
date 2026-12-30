@@ -1044,6 +1044,7 @@
         "row_below": {"type": "new_row", "row_index": 1}
       },
       "entries": [
+        {"id": "view-data-source", "group": "settings", "disabled": false},
         {"id": "edit-view", "group": "settings", "disabled": false},
         {"id": "move-left", "group": "move", "disabled": false},
         {"id": "move-right", "group": "move", "disabled": false},
@@ -1070,6 +1071,7 @@
         "row_below": {"type": "new_row", "row_index": 1}
       },
       "entries": [
+        {"id": "view-data-source", "group": "settings", "disabled": false},
         {"id": "edit-view", "group": "settings", "disabled": false},
         {"id": "move-right", "group": "move", "disabled": false},
         {
@@ -1095,6 +1097,7 @@
         "row_below": {"type": "new_row", "row_index": 1}
       },
       "entries": [
+        {"id": "view-data-source", "group": "settings", "disabled": false},
         {"id": "edit-view", "group": "settings", "disabled": false},
         {"id": "move-left", "group": "move", "disabled": false},
         {
@@ -1115,6 +1118,7 @@
       "editing": true,
       "move_targets": {"left": null, "right": null, "row_above": null, "row_below": null},
       "entries": [
+        {"id": "view-data-source", "group": "settings", "disabled": false},
         {"id": "edit-view", "group": "settings", "disabled": false},
         {
           "id": "move-to-row",
@@ -1143,6 +1147,7 @@
         "row_below": {"type": "new_row", "row_index": 1}
       },
       "entries": [
+        {"id": "view-data-source", "group": "settings", "disabled": false},
         {"id": "edit-view", "group": "settings", "disabled": false},
         {"id": "move-right", "group": "move", "disabled": false},
         {

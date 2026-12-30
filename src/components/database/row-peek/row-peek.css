@@ -269,6 +269,16 @@
   top: -32px;
 }
 
+/* An icon beside a cover takes the start of the toolbar, so the verification
+   action stands next to it. */
+#body .row-peek .row-banner[data-has-icon='true'][data-has-cover='true'] .row-peek-banner-controls {
+  padding-left: calc(var(--row-page-inset, 96px) + 76px);
+}
+
+#body .row-peek[data-peek-mode='side'] .row-banner[data-has-icon='true'][data-has-cover='true'] .row-peek-banner-controls {
+  padding-left: calc(var(--row-page-inset, 40px) + 56px);
+}
+
 #body .row-peek[data-peek-mode='side'] .row-header-cover > div {
   height: 180px !important;
   max-height: 180px !important;

@@ -10,6 +10,7 @@ export type ServerHostingMode = 'unknown' | 'cloud' | 'self-hosted';
 
 const listeners = new Set<() => void>();
 let snapshot: { serverUrl: string; state: ServerInfoState } | undefined;
+let lastAnswer: { serverUrl: string; info: ServerInfo } | undefined;
 
 function configuredServerUrl(): string {
   return getCloudBaseURL();
@@ -20,8 +21,18 @@ export function getServerInfoSnapshot(serverUrl = configuredServerUrl()): Server
   return snapshot?.serverUrl === serverUrl ? snapshot.state : SERVER_INFO_LOADING;
 }
 
+/**
+ * What the server said last, also while it cannot be reached. For what may
+ * stay as it was until it answers again, such as the entry of a menu.
+ */
+export function getLastServerInfo(serverUrl = configuredServerUrl()): ServerInfo | undefined {
+  return lastAnswer?.serverUrl === serverUrl ? lastAnswer.info : undefined;
+}
+
 export function updateServerInfo(serverUrl: string, state: ServerInfoState): void {
   snapshot = { serverUrl, state };
+  if (state.status === 'available') lastAnswer = { serverUrl, info: state.info };
+  if (state.status === 'unsupported') lastAnswer = undefined;
   listeners.forEach((listener) => listener());
 }
 

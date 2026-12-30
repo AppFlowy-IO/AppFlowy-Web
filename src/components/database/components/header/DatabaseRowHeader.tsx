@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   RowMeta,
@@ -14,6 +14,7 @@ import {
 } from '@/application/database-yjs';
 import type { TextCell } from '@/application/database-yjs/cell.type';
 import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { viewCoverToTemplateCover } from '@/application/database-yjs/template';
 import { rowDocumentIdFromRowId, syncRowDocumentViewName } from '@/application/row-document/lifecycle';
 import { snapshotRowProperties } from '@/application/row-document/presentation-properties';
@@ -81,7 +82,9 @@ function DatabaseRowHeader({
   latestProperties.current = readProperties;
   const getProperties = useCallback(() => latestProperties.current(), []);
   const databaseId = database?.get(YjsDatabaseKey.id) as string | undefined;
-  const databaseViewId = context?.activeViewId || context?.databasePageId;
+  const lastingViewId = useLastingViewId();
+  const currentViewId = context?.activeViewId || context?.databasePageId;
+  const databaseViewId = useMemo(() => currentViewId && lastingViewId(currentViewId), [currentViewId, lastingViewId]);
 
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
 
@@ -181,7 +184,7 @@ function DatabaseRowHeader({
   const hasDocument = meta?.isEmptyDocument === false;
 
   // Publish the active row page so app chrome outside the database context
-  // (header favorite button) can target the row document instead of the database.
+  // (Present and Favorite) can target the row document.
   useEffect(() => {
     if (!isDatabaseRowPage) return;
 
@@ -201,6 +204,14 @@ function DatabaseRowHeader({
       setActiveRowPage(null);
     };
   }, [isDatabaseRowPage, rowId, documentId, title, hasDocument, databaseId, databaseViewId, getProperties]);
+
+  // A full-page row can present its fields even when its optional body never mounts an editor.
+  const onRendered = context.onRendered;
+  const rowReady = Boolean(isDatabaseRowPage && meta && fieldId && databaseId && databaseViewId && documentId);
+
+  useEffect(() => {
+    if (rowReady) onRendered?.();
+  }, [onRendered, rowId, rowReady]);
 
   // Keep the row-document view name in sync with the primary cell so
   // favorites/trash entries show the row title. Sync only from title edits

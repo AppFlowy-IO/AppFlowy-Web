@@ -29,7 +29,7 @@ describe('slash-menu-options', () => {
 
   describe('filterSlashMenuOptions', () => {
     it('keeps page references and databases available in a row template without offering Subpage', () => {
-      const options = ['document', 'linkedDoc', 'grid'].map((key) => option({ key }));
+      const options = ['document', 'linkedDoc', 'grid', 'fullPageDashboard'].map((key) => option({ key }));
       const draft = filterSlashMenuOptions(options, { isTemplateDocument: true });
 
       expect(draft.map((item) => item.key)).toEqual(['linkedDoc', 'grid']);
@@ -99,12 +99,14 @@ describe('slash-menu-options', () => {
       const dashboardOptions = [
         option({ key: 'text' }),
         option({ key: 'dashboard', group: SlashMenuGroupKey.Database }),
+        option({ key: 'fullPageDashboard', group: SlashMenuGroupKey.Database }),
         option({ key: 'linkedDashboard', group: SlashMenuGroupKey.Database }),
       ];
 
       expect(filterSlashMenuOptions(dashboardOptions, {}).map((item) => item.key)).toEqual([
         'text',
         'dashboard',
+        'fullPageDashboard',
         'linkedDashboard',
       ]);
       expect(

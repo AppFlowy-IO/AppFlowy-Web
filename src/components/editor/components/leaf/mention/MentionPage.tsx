@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Text } from 'slate';
 import { ReactEditor, useSlate } from 'slate-react';
@@ -11,8 +11,11 @@ import { MentionType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/applicatio
 import { ReactComponent as ParagraphIcon } from '@/assets/icons/paragraph.svg';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { revealDocumentElement } from '@/components/editor/utils/reveal-document-block';
+import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
 
 import { blockReferenceText } from './block-reference-text';
+import { CellMentionContext } from './CellMentionContext';
+import { CellPagePreview } from './CellMentionPreviews';
 import { MentionPageIcon, pageMentionClassName, PageMentionLabel } from './MentionLabel';
 import { PageReferenceError } from './PageReferenceError';
 import { usePageReferenceMetadata } from './usePageReferenceMetadata';
@@ -28,6 +31,7 @@ function MentionPage({
   type?: MentionType;
 }) {
   const context = useEditorContext();
+  const cell = useContext(CellMentionContext) && !blockId;
   const editor = useSlate();
   const currentViewId = context.viewId;
   const eventEmitter = context.eventEmitter;
@@ -155,11 +159,25 @@ function MentionPage({
       style={{
         cursor: error || (!meta && !hasCurrentBlockContent) ? 'default' : undefined,
       }}
-      className={`${pageMentionClassName} cursor-pointer select-none`}
+      className={
+        cell
+          ? `mention-inline !inline ![white-space:inherit] cursor-pointer underline ${error ? 'text-text-tertiary' : 'text-text-primary'}`
+          : `${pageMentionClassName} cursor-pointer select-none`
+      }
       contentEditable={false}
       data-mention-id={pageId}
     >
-      {error ? (
+      {cell && error !== 'load_failed' ? (
+        <>
+          <CellPagePreview pageId={pageId} view={meta} error={error} name={content} />
+          {!error && (
+            // The badge is taller than a line of cell text.
+            <span className='-my-1.5 inline-flex align-middle'>
+              <PageVerificationControl targetId={pageId} workspaceId={context.workspaceId} badgeOnly />
+            </span>
+          )}
+        </>
+      ) : error ? (
         <PageReferenceError
           key={`${pageId}:${error}`}
           pageId={pageId}
@@ -169,7 +187,10 @@ function MentionPage({
           loadTrashViews={context.loadTrashViews}
         />
       ) : (
-        <PageMentionLabel icon={mentionIcon}>{content}</PageMentionLabel>
+        <>
+          <PageMentionLabel icon={mentionIcon}>{content}</PageMentionLabel>
+          <PageVerificationControl targetId={pageId} workspaceId={context.workspaceId} badgeOnly />
+        </>
       )}
     </span>
   );

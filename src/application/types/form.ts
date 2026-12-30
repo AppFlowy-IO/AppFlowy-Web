@@ -61,7 +61,17 @@ export interface PublicFormSchema {
 
 export type PublicTier = 'workspace' | 'public';
 
+export interface ShowWhen {
+  mode: 'all' | 'any';
+  conditions: ShowWhenCondition[];
+}
+
+export type ShowWhenCondition =
+  | { question_id: string; operator: 'checked'; option_id?: never }
+  | { question_id: string; operator: 'equals' | 'contains'; option_id: string };
+
 export interface PublicQuestion {
+  show_when?: ShowWhen;
   /** Opaque per-token id. Stable across reloads; never equals the underlying field_id. */
   id: string;
   label: string;

@@ -89,6 +89,16 @@ describe('the linked database picker', () => {
     expect(options.map((option) => option.sourceViewId)).toEqual(['projects-grid', 'slash-grid', 'tasks-grid']);
   });
 
+  it('models a new linked view on a tab, and not on the older view of a dashboard widget', () => {
+    const [page, grid, ...others] = projects.views;
+    const board = { ...grid, view_id: 'projects-board', layout: ViewLayout.Board };
+    const views = [page, { ...grid, view_id: 'widget-view' }, board, ...others];
+    const isWidgetView = (viewId: string) => viewId === 'widget-view';
+    const [option] = getLinkedDatabaseOptions([{ ...projects, views }], ViewLayout.Grid, isWidgetView);
+
+    expect(option.sourceViewId).toBe('projects-board');
+  });
+
   it('lists no dashboards for the other linked layouts', () => {
     const options = getLinkedDatabaseOptions(catalog, ViewLayout.Grid);
 

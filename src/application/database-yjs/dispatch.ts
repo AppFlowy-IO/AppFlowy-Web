@@ -11,9 +11,9 @@ import {
   insertBoardInitializationValue,
   setBoardInitializationValue,
 } from '@/application/database-yjs/board-initialization';
-import { CalendarLayoutUpdate, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
+import { CalendarLayoutUpdate, canEditCalendarEvents, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
-import { normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
+import { getStoredCellFieldType, normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import type { ChartExtendedSettingsUpdate } from '@/application/database-yjs/chart-extended-settings';
 import { applyChartLayoutUpdate, CHART_LAYOUT_SETTINGS_KEY, type ChartLayoutSetting } from '@/application/database-yjs/chart.type';
@@ -29,9 +29,15 @@ import {
   useRowMap,
   useSharedRoot,
 } from '@/application/database-yjs/context';
-import { initializeDashboardLayoutSetting, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
+import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
+import {
+  initializeDashboardLayoutSetting,
+  readStoredDashboardWidgets,
+  updateDashboardLayoutSetting,
+} from '@/application/database-yjs/dashboard-layout';
 import {
   convertViewToDashboard,
+  deleteDashboardOwnedViews,
   duplicateDatabaseViewWithOwnedWidgets,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
@@ -41,9 +47,8 @@ import {
   createDatabaseViewInDoc,
   DatabaseViewDocDeps,
   deleteDatabaseViewInDoc,
+  getDatabaseFromDoc,
 } from '@/application/database-yjs/database-view-doc-ops';
-import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
-import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   AITranslateLanguage,
   CalculationType,
@@ -55,8 +60,9 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
+import { writeCellToRow } from '@/application/database-yjs/dispatch/cell';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
-import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
+import { useBulkDeleteRowDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import {
   collectFormulaExternalReferences,
   evaluateFormulaCell,
@@ -70,12 +76,14 @@ import {
   readFormulaSchema,
   ReadFieldValueContext,
 } from '@/application/database-yjs/fields';
+import { formatNumberPlain } from '@/application/database-yjs/fields/formula';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
 import { readChoices, writeChoices } from '@/application/database-yjs/fields/select-option/choices';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -109,7 +117,7 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import type { DatabaseHistoryAction, DatabaseHistoryPolicy } from '@/application/database-yjs/history';
-import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { cloneYValue } from '@/application/database-yjs/layout-codec';
 import {
   initializeListLayoutSetting,
 } from '@/application/database-yjs/list-layout';
@@ -125,15 +133,29 @@ import {
   migrateRollupFilters, migrateRollupsForRelation,
   rollupResultType,
 } from '@/application/database-yjs/rollup/filter';
+import {
+  databaseOfView,
+  fillDefaultOrder,
+  isAnchoredView,
+  reorderRowInAnchoredView,
+} from '@/application/database-yjs/row-placements-doc';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { useCalendarLayoutSetting, useFieldType } from '@/application/database-yjs/selector';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   initializeTimelineLayoutSetting,
   TimelineLayoutUpdate,
   updateTimelineLayoutSetting,
 } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB } from '@/application/db';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
+import { isVerificationField, useDatabaseVerification } from '@/application/page-verification/database';
+import { useVerificationGroupActions, verificationGroupOrder } from '@/application/page-verification/grouping';
+import {
+  assertFieldMutation,
+  bindVerificationField,
+  getVerificationSourceType,
+  VerificationFieldGuard,
+} from '@/application/page-verification/native';
+import { VerificationStatus } from '@/application/page-verification/types';
 import {
   DatabaseViewLayout,
   DateFormat,
@@ -339,6 +361,7 @@ function generateGroupByField(field: YDatabaseField, groupId = `g:${nanoid(6)}`)
 }
 
 export function useGroupByFieldDispatch({ preserveFilters = false }: { preserveFilters?: boolean } = {}) {
+  const { settings: verificationSettings, updateSettings: updateVerificationSettings } = useDatabaseVerification();
   const view = useDatabaseView();
   // Grouping writes the shared view; in a View-mode dashboard widget `view`
   // is the viewer's overlay for filters, so the filter cleanup reads the real one.
@@ -350,6 +373,16 @@ export function useGroupByFieldDispatch({ preserveFilters = false }: { preserveF
     (fieldId: string) => {
       if (!view) {
         throw new Error('View not found');
+      }
+
+      if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) {
+        void updateVerificationSettings({ grouping: verificationSettings.grouping ?? {} }).catch(Log.error);
+        return;
+      }
+
+      // The Board's automatic default (`preserveFilters`) is not a choice against grouping by Verification.
+      if (verificationSettings.grouping && !preserveFilters) {
+        void updateVerificationSettings({ grouping: null }).catch(Log.error);
       }
 
       const currentFieldId = view.get(YjsDatabaseKey.groups)?.toArray()[0]?.get(YjsDatabaseKey.field_id);
@@ -422,7 +455,15 @@ export function useGroupByFieldDispatch({ preserveFilters = false }: { preserveF
         'groupByField'
       );
     },
-    [database, sharedRoot, sharedView, view, preserveFilters]
+    [
+      database,
+      sharedRoot,
+      sharedView,
+      view,
+      preserveFilters,
+      verificationSettings.grouping,
+      updateVerificationSettings,
+    ]
   );
 }
 
@@ -435,6 +476,13 @@ export const BOARD_GROUPING_FIELD_NAME = 'Status';
  * lazy initialization, which is not a user edit and so is not undoable.
  */
 export function useCreateBoardGroupingFieldDispatch() {
+  const {
+    nativeField: verificationField,
+    settings: verificationSettings,
+    state: verificationState,
+    updateSettings: updateVerificationSettings,
+  } = useDatabaseVerification();
+  const groupingUnknown = Boolean(verificationField) && !verificationState;
   const view = useDatabaseView();
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
@@ -447,8 +495,16 @@ export function useCreateBoardGroupingFieldDispatch() {
 
       const fields = database.get(YjsDatabaseKey.fields);
 
-      if (automatic && !boardNeedsGroupingField(view, fields)) {
-        return view.get(YjsDatabaseKey.groups)?.get(0)?.get(YjsDatabaseKey.field_id);
+      // A Board grouped by Verification has its columns: the choice is stored in Cloud, not in `groups`.
+      if (automatic && (groupingUnknown || verificationSettings.grouping || !boardNeedsGroupingField(view, fields))) {
+        const groups = view.get(YjsDatabaseKey.groups);
+
+        // An empty Yjs list throws instead of answering `undefined`.
+        return groups?.length ? groups.get(0).get(YjsDatabaseKey.field_id) : undefined;
+      }
+
+      if (verificationSettings.grouping) {
+        void updateVerificationSettings({ grouping: null }).catch(Log.error);
       }
 
       let fieldId = nanoid(6);
@@ -527,15 +583,17 @@ export function useCreateBoardGroupingFieldDispatch() {
 
       return fieldId;
     },
-    [database, sharedRoot, view]
+    [database, sharedRoot, view, groupingUnknown, verificationSettings.grouping, updateVerificationSettings]
   );
 }
 
 export function useClearGroupByFieldDispatch() {
+  const verification = useDatabaseVerification();
   const view = useDatabaseView();
   const sharedRoot = useSharedRoot();
 
   return useCallback(() => {
+    if (verification.settings.grouping) void verification.updateSettings({ grouping: null }).catch(Log.error);
     executeOperations(
       sharedRoot,
       [
@@ -547,7 +605,7 @@ export function useClearGroupByFieldDispatch() {
       ],
       'clearGroupByField'
     );
-  }, [sharedRoot, view]);
+  }, [sharedRoot, view, verification]);
 }
 
 export function useUpdateGroupContentDispatch() {
@@ -729,11 +787,22 @@ export function useUpdateDateGroupConditionDispatch() {
 }
 
 export function useReorderGroupColumnDispatch(groupId: string) {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
+  const fields = useDatabaseFields();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (columnId: string, beforeColumnId?: string) => {
+      if (isVerificationField(groupId ? fields?.get(groupId) : undefined) && verification.active) {
+        const order = verificationGroupOrder(verification.settings ?? {}).filter((id) => id !== columnId);
+        const index = beforeColumnId ? order.indexOf(beforeColumnId as VerificationStatus) + 1 : 0;
+
+        order.splice(index, 0, columnId as VerificationStatus);
+        verification.update({ order });
+        return;
+      }
+
       executeOperations(
         sharedRoot,
         [
@@ -784,7 +853,7 @@ export function useReorderGroupColumnDispatch(groupId: string) {
         'reorderGroupColumn'
       );
     },
-    [groupId, sharedRoot, view]
+    [fields, groupId, sharedRoot, view, verification]
   );
 }
 
@@ -840,6 +909,8 @@ export function useDeleteGroupColumnDispatch(groupId: string, columnId: string, 
 
   return useCallback(
     (rowIds?: string[]) => {
+      // Verification groups come from Cloud: deleting one would only delete the pages in it.
+      if (fieldType === FieldType.Verification) return;
       const historyGroup = createDatabaseHistoryGroup();
 
       if (isSelectField) {
@@ -855,7 +926,7 @@ export function useDeleteGroupColumnDispatch(groupId: string, columnId: string, 
         deleteRows(rowIds, historyGroup);
       }
     },
-    [isSelectField, deleteGroupColumn, deleteSelectOption, columnId, deleteRows]
+    [fieldType, isSelectField, deleteGroupColumn, deleteSelectOption, columnId, deleteRows]
   );
 }
 
@@ -1137,12 +1208,14 @@ function setEmptyGroupOverride(layoutSetting: Y.Map<unknown>, columnId: string, 
 }
 
 export function useToggleHiddenGroupColumnDispatch(groupId: string, fieldId: string) {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
   const fields = useDatabaseFields();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (columnId: string, hidden: boolean) => {
+      if (isVerificationField(fieldId ? fields?.get(fieldId) : undefined)) return verification.setVisible([columnId], !hidden);
       executeOperations(
         sharedRoot,
         [
@@ -1160,17 +1233,27 @@ export function useToggleHiddenGroupColumnDispatch(groupId: string, fieldId: str
         'hideGroupColumn'
       );
     },
-    [fieldId, fields, groupId, sharedRoot, view]
+    [fieldId, fields, groupId, sharedRoot, view, verification]
   );
 }
 
 export function useSetBoardColumnRenderedDispatch(groupId: string, fieldId: string) {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
   const fields = useDatabaseFields();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (columnId: string, shown: boolean, automaticallyHidden: boolean) => {
+      if (isVerificationField(fieldId ? fields?.get(fieldId) : undefined)) {
+        const hidden = new Set(verification.settings?.hidden ?? []);
+
+        if (shown) hidden.delete(columnId as VerificationStatus);
+        else hidden.add(columnId as VerificationStatus);
+        verification.update({ hidden: [...hidden], ...(shown && automaticallyHidden ? { hide_empty: false } : {}) });
+        return;
+      }
+
       executeOperations(
         sharedRoot,
         [
@@ -1186,7 +1269,7 @@ export function useSetBoardColumnRenderedDispatch(groupId: string, fieldId: stri
         'setBoardColumnRendered'
       );
     },
-    [fieldId, fields, groupId, sharedRoot, view]
+    [fieldId, fields, groupId, sharedRoot, view, verification]
   );
 }
 
@@ -1244,11 +1327,13 @@ function getOrCreateDatabaseGroupingLayoutSetting(
 }
 
 export function useToggleDatabaseHideEmptyGroups(layout: GroupableDatabaseLayout) {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (hide: boolean) => {
+      if (verification.active) return verification.update({ hide_empty: hide });
       executeOperations(
         sharedRoot,
         [
@@ -1266,7 +1351,7 @@ export function useToggleDatabaseHideEmptyGroups(layout: GroupableDatabaseLayout
         'toggleDatabaseHideEmptyGroups'
       );
     },
-    [layout, sharedRoot, view]
+    [layout, sharedRoot, view, verification]
   );
 }
 
@@ -1330,12 +1415,14 @@ export function useToggleTimelineHideEmptyGroups() {
 }
 
 export function useSetDatabaseGroupVisibilityDispatch(groupId?: string, fieldId?: string) {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
   const fields = useDatabaseFields();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (columnId: string, visible: boolean) => {
+      if (isVerificationField(fieldId ? fields?.get(fieldId) : undefined)) return verification.setVisible([columnId], visible);
       executeOperations(
         sharedRoot,
         [
@@ -1356,7 +1443,7 @@ export function useSetDatabaseGroupVisibilityDispatch(groupId?: string, fieldId?
         'setDatabaseGroupVisibility'
       );
     },
-    [fieldId, fields, groupId, sharedRoot, view]
+    [fieldId, fields, groupId, sharedRoot, view, verification]
   );
 }
 
@@ -1369,12 +1456,14 @@ export function useSetListGroupVisibilityDispatch(groupId?: string, fieldId?: st
 }
 
 export function useSetAllDatabaseGroupsVisibilityDispatch(groupId?: string, fieldId?: string) {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
   const fields = useDatabaseFields();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (columnIds: string[], visible: boolean) => {
+      if (isVerificationField(fieldId ? fields?.get(fieldId) : undefined)) return verification.setVisible(columnIds, visible);
       executeOperations(
         sharedRoot,
         [
@@ -1395,7 +1484,7 @@ export function useSetAllDatabaseGroupsVisibilityDispatch(groupId?: string, fiel
         'setAllDatabaseGroupsVisibility'
       );
     },
-    [fieldId, fields, groupId, sharedRoot, view]
+    [fieldId, fields, groupId, sharedRoot, view, verification]
   );
 }
 
@@ -1408,11 +1497,22 @@ export function useSetAllListGroupsVisibilityDispatch(groupId?: string, fieldId?
 }
 
 export function useToggleDatabaseGroupCollapsedDispatch(groupId?: string) {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
+  const fields = useDatabaseFields();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (columnId: string, collapsed: boolean) => {
+      if (isVerificationField(groupId ? fields?.get(groupId) : undefined)) {
+        const ids = new Set(verification.settings?.collapsed ?? []);
+
+        if (collapsed) ids.add(columnId as VerificationStatus);
+        else ids.delete(columnId as VerificationStatus);
+        verification.update({ collapsed: [...ids] });
+        return;
+      }
+
       executeOperations(
         sharedRoot,
         [
@@ -1443,7 +1543,7 @@ export function useToggleDatabaseGroupCollapsedDispatch(groupId?: string) {
         'toggleDatabaseGroupCollapsed'
       );
     },
-    [groupId, sharedRoot, view]
+    [fields, groupId, sharedRoot, view, verification]
   );
 }
 
@@ -1523,11 +1623,13 @@ export function useToggleHideUnGrouped() {
 }
 
 export function useToggleHideEmptyGroups() {
+  const verification = useVerificationGroupActions();
   const view = useDatabaseView();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
     (hide: boolean) => {
+      if (verification.active) return verification.update({ hide_empty: hide });
       executeOperations(
         sharedRoot,
         [
@@ -1547,11 +1649,20 @@ export function useToggleHideEmptyGroups() {
         'toggleHideEmptyGroups'
       );
     },
-    [sharedRoot, view]
+    [sharedRoot, view, verification]
   );
 }
 
 function reorderRow(rowId: string, beforeRowId: string | undefined, view: YDatabaseView) {
+  if (isAnchoredView(view)) {
+    // An anchored view has no row list to move in: the drag writes one placement.
+    reorderRowInAnchoredView(databaseOfView(view), view, rowId, beforeRowId);
+    return;
+  }
+
+  // A view that shows the default order has no entry to move: it gets that order as its list.
+  fillDefaultOrder(databaseOfView(view), view);
+
   const rows = view.get(YjsDatabaseKey.row_orders);
 
   if (!rows) {
@@ -1603,85 +1714,7 @@ export function useReorderRowDispatch() {
 }
 
 // Keep the public and modular dispatch entry points on the same mutation path.
-export { useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
-
-export function useDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        },
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
-    },
-    [sharedRoot, database]
-  );
-}
-
-export function useBulkDeleteRowDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        },
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
-    },
-    [sharedRoot, database]
-  );
-}
+export { useBulkDeleteRowDispatch, useDeleteRowDispatch, useMoveCardDispatch } from '@/application/database-yjs/dispatch/row';
 
 // One implementation of the footer calculation hooks: this module shadows
 // `dispatch/index.ts` in Vite, so the dashboard-widget guard (WP07 P0-5) must
@@ -2096,6 +2129,8 @@ export function useDeletePropertyDispatch() {
   return useCallback(
     (fieldId: string) => {
       const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+
+      assertFieldMutation(field);
       const fieldType = Number(field?.get(YjsDatabaseKey.type));
       const relationOption = field && fieldType === FieldType.Relation ? parseRelationTypeOption(field) : null;
 
@@ -2160,8 +2195,10 @@ export function useDeletePropertyDispatch() {
 }
 
 export function useCreateCalendarEvent() {
-  const newRowDispatch = useNewRowDispatch();
+  const newRowDispatch = useNewRowDispatch('calendar-event');
+  const context = useDatabaseContext();
   const currentView = useDatabaseView();
+  const writable = canEditCalendarEvents(context, Number(currentView?.get(YjsDatabaseKey.layout)));
   const sharedRoot = useSharedRoot();
   const enhanceCalendarLayoutByFieldExists = useEnhanceCalendarLayoutByFieldExists();
   const calendarSetting = useCalendarLayoutSetting();
@@ -2179,6 +2216,9 @@ export function useCreateCalendarEvent() {
       if (!currentView) {
         throw new Error('Current view not found');
       }
+
+      // Check access before repairing the layout, which can create a field.
+      if (!writable) throw new Error('This database is no longer writable.');
 
       const historyGroup = createDatabaseHistoryGroup();
 
@@ -2230,7 +2270,7 @@ export function useCreateCalendarEvent() {
 
       return rowId;
     },
-    [newRowDispatch, currentView, enhanceCalendarLayoutByFieldExists, calendarSetting, sharedRoot]
+    [newRowDispatch, currentView, enhanceCalendarLayoutByFieldExists, calendarSetting, sharedRoot, writable]
   );
 }
 
@@ -2417,11 +2457,10 @@ export function useClearCellsWithFieldDispatch() {
             }
 
             const rows = Object.keys(rowMap);
-            const fieldType = Number(database.get(YjsDatabaseKey.fields)?.get(fieldId)?.get(YjsDatabaseKey.type));
+            const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+            const fieldType = Number(field?.get(YjsDatabaseKey.type));
 
-            if (!rows) {
-              throw new Error(`Row orders not found`);
-            }
+            if (fieldType === FieldType.Verification) return;
 
             // Clearing is refused as a whole, before any cell changes, when a
             // cell holds formatting that needs a newer client (rich text spec R49).
@@ -2446,18 +2485,27 @@ export function useClearCellsWithFieldDispatch() {
                 return;
               }
 
-              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
-                const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
-                const row = rowSharedRoot.get(YjsEditorKey.database_row);
-                const cells = row.get(YjsDatabaseKey.cells);
-                const hadCell = cells.has(fieldId);
+              const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+              const row = rowSharedRoot.get(YjsEditorKey.database_row);
+              const cells = row?.get(YjsDatabaseKey.cells);
 
+              if (!cells?.has(fieldId)) return;
+
+              // Delete only the observed tags. Deleting the cell map also
+              // discards any concurrent additions made against that map.
+              if (fieldType === FieldType.MultiSelect) {
+                writeCellToRow({ rowDoc, row, cells, fieldId, field, fieldType, rowId, data: '', actorUid });
+                return;
+              }
+
+              runDatabaseRowAction(rowDoc, { type: 'row.clear-field-cell', rowId, fieldId, fieldType }, () => {
                 // Re-checked in the transaction that writes (R50).
                 if (checkExistingCellWrite(cells.get(fieldId), null) !== 'proceed') return;
 
+                clearMultiSelect(row, fieldId, cells.get(fieldId));
                 cells.delete(fieldId);
 
-                if (hadCell && !isAttributionFieldType(fieldType)) {
+                if (!isAttributionFieldType(fieldType)) {
                   touchRowAttribution(row, actorUid);
                 }
               });
@@ -2499,6 +2547,8 @@ export function useDuplicatePropertyDispatch() {
             if (!field) {
               throw new Error(`Field not found`);
             }
+
+            if (isVerificationField(field)) throw new Error('Verification properties cannot be duplicated');
 
             // Clone Field
             const newField = new Y.Map() as YDatabaseField;
@@ -3245,12 +3295,18 @@ export function useUpdateDatabaseView() {
   );
 }
 
+/** Delete a tab. It is gone when the promise resolves; the views that a dashboard owned here are deleted after that. */
 export function useDeleteView() {
-  const { databaseDoc, deletePage } = useDatabaseContext();
+  const deps = useDatabaseViewDocDeps();
 
   return useCallback(
-    (viewId: string) => deleteDatabaseViewInDoc({ databaseDoc, deletePage }, viewId),
-    [databaseDoc, deletePage]
+    async (viewId: string) => {
+      const widgets = readStoredDashboardWidgets(getDatabaseFromDoc(deps.databaseDoc), viewId);
+
+      await deleteDatabaseViewInDoc(deps, viewId);
+      void deleteDashboardOwnedViews(deps, viewId, widgets);
+    },
+    [deps]
   );
 }
 
@@ -3292,9 +3348,12 @@ function getFieldSwitchDatabaseRow(rowDoc?: YDoc): YDatabaseRow | undefined {
   return rowDoc?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 }
 
+function getFieldSwitchCell(rowDoc: YDoc, fieldId: FieldId): YDatabaseCell | undefined {
+  return getFieldSwitchDatabaseRow(rowDoc)?.get(YjsDatabaseKey.cells)?.get(fieldId);
+}
+
 function getFieldSwitchCellData(rowDoc: YDoc, fieldId: FieldId, field: YDatabaseField): unknown {
-  const row = getFieldSwitchDatabaseRow(rowDoc);
-  const cell = row?.get(YjsDatabaseKey.cells)?.get(fieldId);
+  const cell = getFieldSwitchCell(rowDoc, fieldId);
 
   return cell ? parseYDatabaseCellToCell(cell, field).data : undefined;
 }
@@ -3351,7 +3410,7 @@ function materializeFormulaResult(
 
   if (targetType === FieldType.Number && result.rawNumeric !== undefined) {
     cell.set(YjsDatabaseKey.field_type, FieldType.Number);
-    cell.set(YjsDatabaseKey.data, String(result.rawNumeric));
+    cell.set(YjsDatabaseKey.data, formatNumberPlain(result.rawNumeric));
     return;
   }
 
@@ -3404,10 +3463,13 @@ async function loadFieldSwitchRowDocs({
   rowMap,
   rowIds,
   ensureRow,
+  onUnavailable,
 }: {
   rowMap: Record<RowId, YDoc>;
   rowIds: RowId[];
   ensureRow?: (rowId: RowId) => Promise<YDoc | undefined> | void;
+  /** Leaves such a row out, instead of failing. */
+  onUnavailable?: (rowId: RowId) => void;
 }): Promise<Record<RowId, YDoc>> {
   const rowDocs = { ...rowMap };
   const missingRowIds = rowIds.filter((rowId) => !getFieldSwitchDatabaseRow(rowDocs[rowId]));
@@ -3415,32 +3477,51 @@ async function loadFieldSwitchRowDocs({
   if (missingRowIds.length === 0) return rowDocs;
   if (!ensureRow) throw new Error('Cannot switch field type before every database row is available');
 
+  const load = async (rowId: RowId) => {
+    const openedRowDoc = await ensureRow(rowId);
+
+    if (!openedRowDoc) {
+      throw new Error(`Database row ${rowId} could not be opened for the field-type switch`);
+    }
+
+    const rowDoc = await waitForDatabaseRowHydration(openedRowDoc);
+
+    if (!rowDoc) {
+      throw new Error(`Database row ${rowId} did not hydrate before the field-type switch`);
+    }
+
+    rowDocs[rowId] = rowDoc;
+  };
+
   for (let index = 0; index < missingRowIds.length; index += FIELD_SWITCH_ROW_LOAD_CONCURRENCY) {
     const batch = missingRowIds.slice(index, index + FIELD_SWITCH_ROW_LOAD_CONCURRENCY);
-    const loaded = await Promise.all(
-      batch.map(async (rowId) => {
-        const openedRowDoc = await ensureRow(rowId);
 
-        if (!openedRowDoc) {
-          throw new Error(`Database row ${rowId} could not be opened for the field-type switch`);
-        }
-
-        const rowDoc = await waitForDatabaseRowHydration(openedRowDoc);
-
-        if (!rowDoc) {
-          throw new Error(`Database row ${rowId} did not hydrate before the field-type switch`);
-        }
-
-        return [rowId, rowDoc] as const;
-      })
+    await Promise.all(
+      batch.map((rowId) =>
+        load(rowId).catch((error: unknown) => {
+          if (!onUnavailable) throw error;
+          onUnavailable(rowId);
+        })
+      )
     );
-
-    loaded.forEach(([rowId, rowDoc]) => {
-      rowDocs[rowId] = rowDoc;
-    });
   }
 
   return rowDocs;
+}
+
+/** Only auto-rename for untouched default fields (desktop parity). */
+function nameFieldAfterType(field: YDatabaseField, oldFieldType: FieldType, fieldType: FieldType) {
+  const lastModified = field.get(YjsDatabaseKey.last_modified);
+  const createdAt = field.get(YjsDatabaseKey.created_at);
+  const currentName = field.get(YjsDatabaseKey.name);
+  const isNewField =
+    createdAt !== undefined && lastModified !== undefined && String(createdAt) === String(lastModified);
+
+  if (isNewField && (!currentName || currentName === getFieldName(oldFieldType))) {
+    field.set(YjsDatabaseKey.name, getFieldName(fieldType));
+  }
+
+  field.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
 }
 
 export function useSwitchPropertyType() {
@@ -3454,7 +3535,7 @@ export function useSwitchPropertyType() {
     useDatabaseContext();
 
   return useCallback(
-    (fieldId: string, fieldType: FieldType) => {
+    (fieldId: string, fieldType: FieldType, guard: VerificationFieldGuard = {}) => {
       if (!rowMap) {
         throw new Error(`Row docs not found`);
       }
@@ -3465,13 +3546,36 @@ export function useSwitchPropertyType() {
         throw new Error(`Field not found`);
       }
 
-      const sourceType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
+      assertFieldMutation(field, guard);
+      const actualSourceType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
+      const sourceType = actualSourceType === FieldType.Verification ? getVerificationSourceType(field) : actualSourceType;
+      const verificationSwitch = actualSourceType === FieldType.Verification || fieldType === FieldType.Verification;
       const skipsRelationHistory = sourceType === FieldType.Relation || fieldType === FieldType.Relation;
+      const historyPolicy = verificationSwitch && !guard.undoable ? 'skip' : 'capture';
       const requestVersion = beginFieldSwitchRequest(database, fieldId);
 
-      if (sourceType === fieldType) return Promise.resolve();
+      if (verificationSwitch && (fieldType === FieldType.Verification || sourceType === fieldType)) {
+        const change = (currentGuard: VerificationFieldGuard) => executeOperations(sharedRoot, [() => {
+          const current = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+
+          assertFieldMutation(current, currentGuard);
+          if (fieldType === FieldType.Verification) {
+            bindVerificationField(database, current, guard.verificationPropertyId ?? '');
+            nameFieldAfterType(current, actualSourceType, fieldType);
+          } else {
+            current.set(YjsDatabaseKey.type, fieldType);
+          }
+        }], 'switchVerificationPropertyType', { type: 'field.switch-verification', policy: historyPolicy });
+
+        if (guard.beforeChange) return guard.beforeChange().then(() => change({ ...guard, assertEditable: undefined }));
+        change(guard);
+        return Promise.resolve();
+      }
+
+      if (actualSourceType === fieldType) return Promise.resolve();
 
       const rowIds = collectDatabaseRowIds(database, rowMap);
+      let changeGuard = guard;
 
       const performSwitch = (resolvedRowMap: Record<RowId, YDoc>, formulaContexts?: Map<RowId, ReadFieldValueContext>) => {
         const rows = Object.keys(resolvedRowMap);
@@ -3481,10 +3585,20 @@ export function useSwitchPropertyType() {
         // the switch, the type_option for Relation may be cleared/replaced and
         // the reciprocal pointer is no longer reachable from this field.
         const fieldBefore = database.get(YjsDatabaseKey.fields)?.get(fieldId);
-        const oldFieldTypeBefore = fieldBefore ? Number(fieldBefore.get(YjsDatabaseKey.type)) : null;
+        const oldFieldTypeBefore = sourceType;
+        let conversionField = fieldBefore;
+
+        if (fieldBefore && actualSourceType === FieldType.Verification) {
+          const sourceDoc = new Y.Doc();
+
+          conversionField = fieldBefore.clone() as YDatabaseField;
+          sourceDoc.getMap('source').set('field', conversionField);
+          conversionField.set(YjsDatabaseKey.type, sourceType);
+        }
+
         const relationOptionToCleanUp =
-          fieldBefore && oldFieldTypeBefore === FieldType.Relation && fieldType !== FieldType.Relation
-            ? parseRelationTypeOption(fieldBefore)
+          conversionField && oldFieldTypeBefore === FieldType.Relation && fieldType !== FieldType.Relation
+            ? parseRelationTypeOption(conversionField)
             : null;
         // Like Notion, converting a formula keeps what it displayed. Evaluate
         // every row while the field is still a formula.
@@ -3502,7 +3616,7 @@ export function useSwitchPropertyType() {
               evaluateFormulaCell({
                 ...formulaContexts?.get(rowId),
                 schema,
-                field: fieldBefore,
+                field: conversionField,
                 fieldId,
                 row,
                 rowId,
@@ -3522,7 +3636,8 @@ export function useSwitchPropertyType() {
                 throw new Error(`Field not found`);
               }
 
-              const oldFieldType = Number(field.get(YjsDatabaseKey.type));
+              assertFieldMutation(field, changeGuard);
+              const oldFieldType = sourceType;
 
               let typeOptionMap = field?.get(YjsDatabaseKey.type_option);
 
@@ -3634,19 +3749,27 @@ export function useSwitchPropertyType() {
                     case FieldType.RichText:
                     case FieldType.Formula:
                       {
-                        const names = new Set(options.map((option) => option.name));
+                        const names = new Set(options.map((option) => option.name.trim()));
 
                         Object.keys(resolvedRowMap).forEach((rowId) => {
                           const rowDoc = resolvedRowMap[rowId];
 
                           if (!rowDoc) return;
-                          const data =
+                          const result = formulaResults.get(rowId);
+                          const cell = getFieldSwitchCell(rowDoc, fieldId);
+                          const [data, isAmount] =
                             oldFieldType === FieldType.Formula
-                              ? formulaResults.get(rowId)?.text
-                              : getFieldSwitchCellData(rowDoc, fieldId, field);
+                              ? [result?.text, result?.rawNumeric !== undefined]
+                              : [
+                                  getFieldSwitchCellData(rowDoc, fieldId, conversionField ?? field),
+                                  cell && getStoredCellFieldType(cell) === FieldType.Number,
+                                ];
 
                           if (typeof data !== 'string') return;
-                          data.split(',').forEach((item) => {
+                          // The comma of $1,234.50 does not separate two options.
+                          const items = isAmount || names.has(data.trim()) ? [data] : data.split(',');
+
+                          items.forEach((item) => {
                             const name = item.trim();
 
                             if (!name || names.has(name)) return;
@@ -3669,7 +3792,7 @@ export function useSwitchPropertyType() {
                         const rowDoc = resolvedRowMap[rowId];
 
                         if (!rowDoc) return;
-                        const data = getFieldSwitchCellData(rowDoc, fieldId, field);
+                        const data = getFieldSwitchCellData(rowDoc, fieldId, conversionField ?? field);
                         const checklist = typeof data === 'string' ? parseChecklistData(data) : null;
 
                         checklist?.options?.forEach((option) => {
@@ -3719,19 +3842,7 @@ export function useSwitchPropertyType() {
 
               field.set(YjsDatabaseKey.type, fieldType);
 
-              const lastModified = field.get(YjsDatabaseKey.last_modified);
-              const createdAt = field.get(YjsDatabaseKey.created_at);
-              const currentName = field.get(YjsDatabaseKey.name);
-              const oldDefaultName = getFieldName(oldFieldType);
-              const isNewField =
-                createdAt !== undefined && lastModified !== undefined && String(createdAt) === String(lastModified);
-
-              // Only auto-rename for untouched default fields (desktop parity).
-              if (isNewField && (!currentName || currentName === oldDefaultName)) {
-                field.set(YjsDatabaseKey.name, getFieldName(fieldType));
-              }
-
-              field.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
+              nameFieldAfterType(field, oldFieldType, fieldType);
 
               rows.forEach((row) => {
                 const rowDoc = resolvedRowMap[row];
@@ -3750,7 +3861,7 @@ export function useSwitchPropertyType() {
                     rowId: row,
                     fieldId,
                     fieldType: skipsRelationHistory ? FieldType.Relation : undefined,
-                    policy: skipsRelationHistory ? 'skip' : 'capture',
+                    policy: skipsRelationHistory || verificationSwitch ? 'skip' : 'capture',
                   },
                   () => {
                     const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
@@ -3833,7 +3944,7 @@ export function useSwitchPropertyType() {
           'switchPropertyType',
           skipsRelationHistory
             ? { type: 'relation.switch-field-type', fieldId, fieldType: FieldType.Relation, policy: 'skip' }
-            : { type: 'database.switch-field-type', fieldId }
+            : { type: 'database.switch-field-type', fieldId, policy: historyPolicy }
         );
 
         if (relationOptionToCleanUp) {
@@ -3859,7 +3970,9 @@ export function useSwitchPropertyType() {
           (formulaReferences.people || formulaReferences.relations.length || formulaReferences.rollups.length)
       );
 
-      if ((!requiresEveryRow || everyRowIsLoaded) && !requiresExternalValues) {
+      const requiresLoading = requiresEveryRow || requiresExternalValues;
+
+      if ((!requiresEveryRow || everyRowIsLoaded) && !requiresExternalValues && !guard.beforeChange) {
         performSwitch(rowMap);
         return Promise.resolve();
       }
@@ -3870,16 +3983,23 @@ export function useSwitchPropertyType() {
       const loadRowsAndSwitch = async () => {
         let resolvedRowMap = rowMap;
         let rowSetIsStable = false;
+        let beforeChange = guard.beforeChange;
+        // After the last step nothing that arrives late can stop the change any more.
+        let isLastStepDone = false;
+        const unavailableRowIds = new Set<RowId>();
         const formulaContexts = new Map<RowId, ReadFieldValueContext>();
 
         while (!rowSetIsStable) {
           const latestRowIds = collectDatabaseRowIds(database, resolvedRowMap);
 
-          resolvedRowMap = await loadFieldSwitchRowDocs({
-            rowMap: resolvedRowMap,
-            rowIds: latestRowIds,
-            ensureRow,
-          });
+          if (requiresLoading) {
+            resolvedRowMap = await loadFieldSwitchRowDocs({
+              rowMap: resolvedRowMap,
+              rowIds: latestRowIds.filter((rowId) => !unavailableRowIds.has(rowId)),
+              ensureRow,
+              onUnavailable: isLastStepDone ? (rowId) => unavailableRowIds.add(rowId) : undefined,
+            });
+          }
 
           let inputsChanged = false;
           const changed = () => {
@@ -3908,18 +4028,19 @@ export function useSwitchPropertyType() {
               for (let index = 0; index < loadedRows.length; index += FIELD_SWITCH_ROW_LOAD_CONCURRENCY) {
                 await Promise.all(
                   loadedRows.slice(index, index + FIELD_SWITCH_ROW_LOAD_CONCURRENCY).map(async ({ rowId, row }) => {
-                    formulaContexts.set(
+                    const context = await resolveFormulaRowContext({
+                      references,
+                      row,
                       rowId,
-                      await resolveFormulaRowContext({
-                        references,
-                        row,
-                        rowId,
-                        database,
-                        baseDoc: databaseDoc,
-                        workspaceId,
-                        loaders: relatedDocuments.loaders,
-                      })
-                    );
+                      database,
+                      baseDoc: databaseDoc,
+                      workspaceId,
+                      loaders: relatedDocuments.loaders,
+                    }).catch((error: unknown) => {
+                      if (!isLastStepDone) throw error;
+                    });
+
+                    if (context) formulaContexts.set(rowId, context);
                   })
                 );
               }
@@ -3934,7 +4055,7 @@ export function useSwitchPropertyType() {
             throw new Error('Field-type switch was superseded by a newer request');
           }
 
-          if (Number(fields?.get(fieldId)?.get(YjsDatabaseKey.type)) !== sourceType) {
+          if (Number(fields?.get(fieldId)?.get(YjsDatabaseKey.type)) !== actualSourceType) {
             throw new Error('Field type changed while preparing the conversion');
           }
 
@@ -3943,8 +4064,24 @@ export function useSwitchPropertyType() {
           const stableRowIds = collectDatabaseRowIds(database, resolvedRowMap);
 
           rowSetIsStable =
-            !inputsChanged &&
-            stableRowIds.every((rowId) => Boolean(getFieldSwitchDatabaseRow(resolvedRowMap[rowId])));
+            !requiresLoading ||
+            (!inputsChanged &&
+              stableRowIds.every(
+                (rowId) =>
+                  unavailableRowIds.has(rowId) || Boolean(getFieldSwitchDatabaseRow(resolvedRowMap[rowId]))
+              ));
+
+          // Everything that can fail has been done, so now comes the step that cannot be taken back.
+          // It awaits: rows and inputs that change meanwhile get another round.
+          if (rowSetIsStable && beforeChange) {
+            const step = beforeChange;
+
+            beforeChange = undefined;
+            await step();
+            changeGuard = { ...guard, assertEditable: undefined };
+            isLastStepDone = true;
+            rowSetIsStable = false;
+          }
         }
 
         performSwitch(resolvedRowMap, formulaContexts);
@@ -4110,24 +4247,13 @@ export function useAddSelectOptionDispatch() {
             if (!typeOption) {
               typeOption = new Y.Map() as YMapFieldTypeOption;
 
-              typeOption.set(
-                YjsDatabaseKey.content,
-                JSON.stringify({
-                  disable_color: false,
-                  options: [],
-                })
-              );
-
               typeOptionMap.set(String(fieldType), typeOption);
             }
 
+            // The fields API can create an empty map before the first choice is added.
             const content = typeOption.get(YjsDatabaseKey.content);
-
-            if (!content) {
-              throw new Error(`Content not found`);
-            }
-
-            const options = readChoices(typeOption, content);
+            const options =
+              content === undefined ? { disable_color: false, options: [] } : readChoices(typeOption, content);
             const newOptions = [...options.options, option];
 
             writeChoices(typeOption, { ...options, options: newOptions });
@@ -4851,19 +4977,8 @@ export function useReorderSorts() {
 
             const sort = sorts.get(sourceIndex);
 
-            const newSort = new Y.Map() as YDatabaseSort;
-
-            sort.forEach((value, key) => {
-              let newValue = value;
-
-              // Because rust uses bigint for enum or some other values, so we need to convert it to string
-              // Yjs cannot set bigint value directly
-              if (typeof value === 'bigint') {
-                newValue = value.toString();
-              }
-
-              newSort.set(key, newValue);
-            });
+            // A copy Yjs can insert (native clients store enums as bigints).
+            const newSort = cloneYValue(sort) as YDatabaseSort;
 
             sorts.delete(sourceIndex);
 

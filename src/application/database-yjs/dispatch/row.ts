@@ -16,7 +16,9 @@ import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
+import { canEditCalendarEvents } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
@@ -34,6 +36,8 @@ import { CommittedRowActivationError, createCloudRow } from '@/application/datab
 import { FieldType, isAttributionFieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { useEffectiveViewFilters } from '@/application/database-yjs/effective-conditions';
 import { createCheckboxCell } from '@/application/database-yjs/fields/checkbox/utils';
+import { parseNumberTypeOptions } from '@/application/database-yjs/fields/number/parse';
+import { clearMultiSelect } from '@/application/database-yjs/fields/select-option/multi-select';
 import { createSelectOptionCell } from '@/application/database-yjs/fields/select-option/utils';
 import { CellWriteIntent, checkExistingCellWrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -46,9 +50,17 @@ import {
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { createNumberGroupingPolicy } from '@/application/database-yjs/number-grouping';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
+import {
+  databaseOfView,
+  fillDefaultOrder,
+  isAnchoredView,
+  reorderRowInAnchoredView,
+  viewMembershipRowOrders,
+} from '@/application/database-yjs/row-placements-doc';
 import { generateRowMeta, getMetaIdMap, getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { getPrimaryFieldId, useCalendarLayoutSetting, useDatabaseViewLayout } from '@/application/database-yjs/selector';
 import {
@@ -61,8 +73,9 @@ import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/appli
 import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
 import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
-import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
+import { getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
+import { isVerificationField } from '@/application/page-verification/native';
 import {
   ensureRowDocumentView,
   rowDocumentExists,
@@ -71,7 +84,6 @@ import {
 } from '@/application/row-document/lifecycle';
 import { PageService } from '@/application/services/domains';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
-import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
   DatabaseViewLayout,
   FieldId,
@@ -85,12 +97,15 @@ import {
   YSharedRoot,
 } from '@/application/types';
 import { isRecordNotFoundError } from '@/application/utils/error-utils';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
+import { writeCellToRow } from './cell';
 import { populateNewRowCells, NewRowCellsData } from './new-row-cells';
 import { applyRelationReciprocalInserts } from './relation';
 import { removeRowsFromDatabase, softDeleteRowsInDatabase } from './row-lifecycle';
+import { moveRowPagesToTrash } from './row-page-trash';
 import { executeOperationWithAllViews } from './utils';
 
 export { collectNewRowPrefillFilters } from './new-row-cells';
@@ -99,6 +114,15 @@ export { collectNewRowPrefillFilters } from './new-row-cells';
  * Helper: Reorder a row within a view's row_orders
  */
 function reorderRow(rowId: string, beforeRowId: string | undefined, view: YDatabaseView) {
+  if (isAnchoredView(view)) {
+    // An anchored view has no row list to move in: the drag writes one placement.
+    reorderRowInAnchoredView(databaseOfView(view), view, rowId, beforeRowId);
+    return;
+  }
+
+  // A view that shows the default order has no entry to move: it gets that order as its list.
+  fillDefaultOrder(databaseOfView(view), view);
+
   const rows = view.get(YjsDatabaseKey.row_orders);
 
   if (!rows) {
@@ -177,6 +201,7 @@ export function useMoveCardDispatch() {
       startColumnId: string;
       finishColumnId: string;
     }) => {
+      if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return;
       if (!view) {
         throw new Error(`Unable to reorder card`);
       }
@@ -221,16 +246,44 @@ export function useMoveCardDispatch() {
             }
 
             let refused = false;
+            const row = (rowDoc as YDoc)
+              .getMap(YjsEditorKey.data_section)
+              .get(YjsEditorKey.database_row) as YDatabaseRow;
+
+            if (fieldType === FieldType.MultiSelect) {
+              if (startColumnId !== finishColumnId) {
+                const cells = row.get(YjsDatabaseKey.cells);
+                const cell = cells.get(fieldId);
+                const data = cell && parseYDatabaseCellToCell(cell, field).data;
+                const selected = typeof data === 'string' ? data.split(',').filter(Boolean) : [];
+                const index = selected.indexOf(startColumnId);
+
+                if (index >= 0) selected.splice(index, 1);
+                if (finishColumnId !== fieldId && !selected.includes(finishColumnId)) {
+                  selected.splice(index < 0 ? selected.length : index, 0, finishColumnId);
+                }
+
+                const status = writeCellToRow({
+                  rowDoc: rowDoc as YDoc, row, cells, fieldId, field, fieldType, rowId,
+                  data: selected.join(','), historyOptions: { historyGroup }, actorUid,
+                });
+
+                if (status === 'refused-rich-text-newer') {
+                  notifyRichTextNewer();
+                  return;
+                }
+              }
+
+              if (!sorted) reorderRow(rowId, beforeRowId, view);
+              return;
+            }
 
             runDatabaseRowAction(
               rowDoc as YDoc,
               { type: 'row.move-card-cell', rowId, fieldId, fieldType, historyGroup },
               () => {
-                const row = (rowDoc as YDoc)
-                  .getMap(YjsEditorKey.data_section)
-                  .get(YjsEditorKey.database_row) as YDatabaseRow;
                 const cells = row.get(YjsDatabaseKey.cells);
-                const isSelectOptionField = [FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType);
+                const isSelectOptionField = fieldType === FieldType.SingleSelect;
                 let cellChanged = false;
                 let cell = cells.get(fieldId);
 
@@ -240,7 +293,8 @@ export function useMoveCardDispatch() {
                     ?.toArray()
                     .find((candidate) => candidate.get(YjsDatabaseKey.field_id) === fieldId);
                   const policy = createNumberGroupingPolicy(group?.get(YjsDatabaseKey.content));
-                  const currentGroupId = policy.groupIdForCell(getNumberGroupingCellData(cell)) ?? fieldId;
+                  const { format } = parseNumberTypeOptions(field);
+                  const currentGroupId = policy.groupIdForCell(getNumberGroupingCellData(cell, format)) ?? fieldId;
 
                   // Reordering within a numeric bucket must preserve its actual
                   // value, including values away from the bucket's lower bound.
@@ -263,6 +317,7 @@ export function useMoveCardDispatch() {
                     cells.set(fieldId, cell);
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, value);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
@@ -309,6 +364,7 @@ export function useMoveCardDispatch() {
                     return;
                   }
 
+                  clearMultiSelect(row, fieldId, cell);
                   cell.set(YjsDatabaseKey.data, newCellData);
                   setCellStoredType(cell, fieldType);
                   cell.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
@@ -345,30 +401,7 @@ export function useDeleteRowDispatch() {
 
   return useCallback(
     (rowId: string) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to delete row`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          const rowArray = rows.toJSON() as {
-            id: string;
-          }[];
-
-          const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-          rows.delete(sourceIndex);
-        },
-        'deleteRowDispatch'
-      );
-      void deleteOutboxByObjectId(rowId);
-      void deleteCollabDB(rowId, { destroyDoc: false });
+      removeRowsFromDatabase(sharedRoot, database, [rowId], { operationName: 'deleteRowDispatch' });
     },
     [sharedRoot, database]
   );
@@ -380,38 +413,7 @@ export function useBulkDeleteRowDispatch() {
 
   return useCallback(
     (rowIds: string[], historyGroup?: object) => {
-      if (sharedRoot.doc && isDatabaseHistoryDocumentImmutable(sharedRoot.doc as YDoc)) return;
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          if (!view) {
-            throw new Error(`Unable to bulk delete rows`);
-          }
-
-          const rows = view.get(YjsDatabaseKey.row_orders);
-
-          rowIds.forEach((rowId) => {
-            const rowArray = rows.toJSON() as {
-              id: string;
-            }[];
-
-            const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
-
-            // If the row is not found, skip it
-            if (sourceIndex !== -1) {
-              rows.delete(sourceIndex);
-            }
-          });
-        },
-        'bulkDeleteRowDispatch',
-        historyGroup
-      );
-      rowIds.forEach((rowId) => {
-        void deleteOutboxByObjectId(rowId);
-        void deleteCollabDB(rowId, { destroyDoc: false });
-      });
+      removeRowsFromDatabase(sharedRoot, database, rowIds, { operationName: 'bulkDeleteRowDispatch', historyGroup });
     },
     [sharedRoot, database]
   );
@@ -447,18 +449,20 @@ function readPrimaryCellText(rowDoc: Y.Doc, database: ReturnType<typeof useDatab
  * - rows without document content are hard-deleted with no trash entry.
  *
  * The tombstone is applied synchronously so the UI updates immediately; the
- * trash HTTP calls run afterwards and never resurrect the row on failure.
+ * trash HTTP calls run afterwards and never resurrect the row on failure. The
+ * pages follow when Undo or Redo changes the tombstones again.
  */
 export function useTrashAwareDeleteRowsDispatch() {
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
   const context = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
   const { rowMap, ensureRow, workspaceId, activeViewId, databasePageId, databaseDoc } = context;
 
   return useCallback(
     async (rowIds: string[]) => {
       const databaseId = (database?.get(YjsDatabaseKey.id) as string | undefined) || databaseDoc.guid;
-      const databaseViewId = activeViewId || databasePageId;
+      const databaseViewId = lastingViewId(activeViewId || databasePageId);
       const softTargets: { rowId: string; documentId: string; title: string }[] = [];
       const hardCandidates: { rowId: string; documentId: string; rowDoc?: Y.Doc }[] = [];
 
@@ -522,9 +526,11 @@ export function useTrashAwareDeleteRowsDispatch() {
         );
 
         if (workspaceId && databaseId && databaseViewId) {
-          void (async () => {
-            for (const { rowId, documentId, title } of softTargets) {
-              try {
+          moveRowPagesToTrash(
+            database,
+            softTargets.map(({ rowId, documentId, title }) => ({
+              rowId,
+              moveToTrash: async () => {
                 await ensureRowDocumentView(workspaceId, documentId, {
                   database_id: databaseId,
                   database_view_id: databaseViewId,
@@ -537,15 +543,10 @@ export function useTrashAwareDeleteRowsDispatch() {
                 }
 
                 await PageService.moveToTrash(workspaceId, documentId);
-              } catch (e) {
-                Log.error('[useTrashAwareDeleteRowsDispatch] move row page to trash failed', {
-                  rowId,
-                  documentId,
-                  error: e,
-                });
-              }
-            }
-          })();
+              },
+              restore: () => PageService.restore(workspaceId, documentId),
+            }))
+          );
         } else {
           Log.error('[useTrashAwareDeleteRowsDispatch] missing ids for trash call', {
             workspaceId,
@@ -559,15 +560,17 @@ export function useTrashAwareDeleteRowsDispatch() {
         removeRowsFromDatabase(sharedRoot, database, hardTargets);
       }
     },
-    [activeViewId, database, databaseDoc.guid, databasePageId, ensureRow, rowMap, sharedRoot, workspaceId]
+    [activeViewId, database, databaseDoc.guid, databasePageId, ensureRow, lastingViewId, rowMap, sharedRoot, workspaceId]
   );
 }
 
-export function useNewRowDispatch() {
+export function useNewRowDispatch(action: 'row' | 'calendar-event' = 'row') {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const createRow = useCreateRow();
   const guid = useDocGuid();
   const viewId = useDatabaseViewId();
+  const lastingViewId = useLastingViewId();
   const currentView = useDatabaseView();
   const layout = useDatabaseViewLayout();
   const isCalendar = layout === DatabaseViewLayout.Calendar;
@@ -575,6 +578,7 @@ export function useNewRowDispatch() {
   // The filters the view applies right now: a widget's private ones and the
   // dashboard's global filters too, so a new row stays visible (WP07 P0-5).
   const filters = useEffectiveViewFilters();
+  const context = useDatabaseContext();
   const {
     navigateToRow,
     databaseDoc,
@@ -584,9 +588,11 @@ export function useNewRowDispatch() {
     bindViewSync,
     loadRowDocument,
     workspaceId,
-    readOnly,
     canWrite,
-  } = useDatabaseContext();
+  } = context;
+  // A mobile page stays read-only outside event controls. Recompute this
+  // with each render so a permission change also stops an in-flight create.
+  const readOnly = action === 'calendar-event' ? !canEditCalendarEvents(context, layout) : context.readOnly;
   const rowMap = useRowMap();
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);
@@ -733,10 +739,9 @@ export function useNewRowDispatch() {
       // applies the latest draft and repairs links, without duplicating the row.
       const alreadyPublished =
         !!draft &&
-        currentView
-          .get(YjsDatabaseKey.row_orders)
-          .toArray()
-          .some((row) => row.id === rowId);
+        (viewMembershipRowOrders(databaseOfView(currentView), currentView)?.toArray() ?? []).some(
+          (row) => row.id === rowId
+        );
       const rowKey = getRowKey(guid, rowId);
       const selectedTemplate = await templatePromise;
 
@@ -806,6 +811,7 @@ export function useNewRowDispatch() {
             databaseId: database.get(YjsDatabaseKey.id),
             databaseDoc,
             sourceViewId: viewId,
+            pageViewId: lastingViewId(viewId),
             rowId,
             rowDoc,
             rowKey,
@@ -820,6 +826,7 @@ export function useNewRowDispatch() {
               return activatedRowDoc;
             },
             template: selectedTemplate,
+            confirmDatabaseViewCreation,
             documentState: resolved?.documentState,
             historyGroup,
           });
@@ -866,6 +873,7 @@ export function useNewRowDispatch() {
       } catch (error) {
         // Relation follow-up is an ordinary edit after creation committed. A
         // failure must not invite a second create with a different row identity.
+        if (error instanceof DatabaseCopyCancelled) return null;
         if (committed) throw new CommittedRowActivationError(rowId, error);
         throw error;
       } finally {
@@ -875,6 +883,7 @@ export function useNewRowDispatch() {
     [
       bindViewSync,
       calendarSetting,
+      confirmDatabaseViewCreation,
       currentUser,
       actorUid,
       createRow,
@@ -885,6 +894,7 @@ export function useNewRowDispatch() {
       getViewIdFromDatabaseId,
       guid,
       isCalendar,
+      lastingViewId,
       loadView,
       loadViewMeta,
       loadRowDocument,
@@ -897,6 +907,7 @@ export function useNewRowDispatch() {
 }
 
 export function useDuplicateRowDispatch() {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
   const createRow = useCreateRow();
@@ -914,6 +925,7 @@ export function useDuplicateRowDispatch() {
     getViewIdFromDatabaseId,
     bindViewSync,
   } = useDatabaseContext();
+  const lastingViewId = useLastingViewId();
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);
   const ownerRef = useRef({ databaseDoc, workspaceId, activeViewId, readOnly, canWrite });
@@ -975,7 +987,8 @@ export function useDuplicateRowDispatch() {
           if (!field) return;
           const type = Number(field.get(YjsDatabaseKey.type));
 
-          if (!isAttributionFieldType(type)) cells.set(fieldId, cloneDatabaseCell(type, cell as YDatabaseCell));
+          if (isAttributionFieldType(type) || type === FieldType.Verification) return;
+          cells.set(fieldId, cloneDatabaseCell(type, cell as YDatabaseCell));
         });
         let documentState: Uint8Array | undefined;
 
@@ -1027,6 +1040,7 @@ export function useDuplicateRowDispatch() {
           databaseId,
           databaseDoc,
           sourceViewId: activeViewId,
+          pageViewId: lastingViewId(activeViewId),
           rowId,
           rowKey,
           rowDoc,
@@ -1039,6 +1053,7 @@ export function useDuplicateRowDispatch() {
           documentState,
           historyGroup,
           preserveCellStorage: true,
+          confirmDatabaseViewCreation,
           template: documentState
             ? {
                 templateId: referenceRowId,
@@ -1101,6 +1116,7 @@ export function useDuplicateRowDispatch() {
         assertCurrent();
         return rowId;
       } catch (error) {
+        if (error instanceof DatabaseCopyCancelled) return null;
         if (committed) throw new CommittedRowActivationError(rowId, error);
         throw error;
       } finally {
@@ -1112,11 +1128,13 @@ export function useDuplicateRowDispatch() {
       actorUid,
       bindViewSync,
       checkIfRowDocumentExists,
+      confirmDatabaseViewCreation,
       createRow,
       database,
       databaseDoc,
       guid,
       getViewIdFromDatabaseId,
+      lastingViewId,
       loadRowDocument,
       loadView,
       rowMap,

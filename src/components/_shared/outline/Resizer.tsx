@@ -1,8 +1,17 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { PointerEvent } from 'react';
+
+function subscribeToViewport(listener: () => void) {
+  window.addEventListener('resize', listener);
+  return () => window.removeEventListener('resize', listener);
+}
 
 const Resizer = ({
-  minWidth = Math.min(268, window.innerWidth / 4),
-  maxWidth = Math.max(268, window.innerWidth / 2),
+  drawerWidth,
+  minWidth,
+  maxWidth,
   onResize,
 }: {
   drawerWidth: number;
@@ -10,47 +19,64 @@ const Resizer = ({
   maxWidth?: number;
   onResize?: (width: number) => void;
 }) => {
-  const [isResizing, setIsResizing] = useState(false);
+  const { t } = useTranslation();
+  const drag = useRef<{ pointerId: number; x: number; width: number } | null>(null);
+  const viewport = useSyncExternalStore(subscribeToViewport, () => window.innerWidth, () => 0);
+  const minimum = Math.ceil(minWidth ?? Math.min(268, viewport / 4));
+  // useOutlineDrawer closes the sidebar if the remaining width is 768px or less.
+  const maximum = Math.floor(Math.min(maxWidth ?? Math.max(268, viewport / 2), viewport - 769));
 
-  const startResizing = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    setIsResizing(true);
-  }, []);
+  if (!onResize || maximum < minimum) return null;
 
-  const stopResizing = useCallback(() => {
-    setIsResizing(false);
-  }, []);
+  const resize = (width: number) => {
+    const next = Math.max(minimum, Math.min(maximum, Math.round(width)));
 
-  const resize = useCallback(
-    (mouseMoveEvent: MouseEvent) => {
-      if (isResizing) {
-        mouseMoveEvent.stopPropagation();
-        mouseMoveEvent.preventDefault();
-        const newWidth = mouseMoveEvent.clientX;
+    if (next !== drawerWidth) onResize(next);
+  };
 
-        if (newWidth >= minWidth && newWidth <= maxWidth && newWidth + 768 < window.innerWidth) {
-          onResize?.(newWidth);
-        }
-      }
-    },
-    [isResizing, minWidth, maxWidth, onResize],
-  );
-
-  useEffect(() => {
-    window.addEventListener('mousemove', resize);
-    window.addEventListener('mouseup', stopResizing);
-    return () => {
-      window.removeEventListener('mousemove', resize);
-      window.removeEventListener('mouseup', stopResizing);
-    };
-  }, [resize, stopResizing]);
+  const stopResizing = (event: PointerEvent) => {
+    if (drag.current?.pointerId === event.pointerId) drag.current = null;
+  };
 
   return (
     <div
-      className="absolute top-0 h-full w-1 border-r-4 border-transparent hover:border-content-blue-300 cursor-col-resize"
-      style={{ right: 0, zIndex: 100, borderColor: isResizing ? 'var(--content-blue-300)' : undefined }}
-      onMouseDown={startResizing}
+      role='separator'
+      aria-label={t('sideBar.workspace')}
+      aria-orientation='vertical'
+      aria-valuemin={minimum}
+      aria-valuemax={maximum}
+      aria-valuenow={drawerWidth}
+      tabIndex={0}
+      className='absolute right-0 top-0 z-[100] h-full w-1 cursor-col-resize touch-none select-none border-r-[3px] border-transparent hover:border-border-theme-thick focus-visible:border-border-theme-thick focus-visible:outline-none active:border-border-theme-thick [@media(pointer:coarse)]:w-2.5'
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0 || drag.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointerId: event.pointerId, x: event.clientX, width: drawerWidth };
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+
+        if (!start || event.pointerId !== start.pointerId) return;
+        resize(start.width + event.clientX - start.x);
+      }}
+      onPointerUp={stopResizing}
+      onPointerCancel={stopResizing}
+      onLostPointerCapture={stopResizing}
+      onKeyDown={(event) => {
+        const widths: Record<string, number> = {
+          ArrowLeft: drawerWidth - 32,
+          ArrowRight: drawerWidth + 32,
+          Home: minimum,
+          End: maximum,
+        };
+
+        if (widths[event.key] === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        resize(widths[event.key]);
+      }}
     />
   );
 };

@@ -1,7 +1,9 @@
 import * as Y from 'yjs';
 
 import { atomicRead, AtomicCreationOwner } from '@/application/atomic-creation';
+import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
 import { ORIGINAL_DATABASE_RESTORE_ID as ORIGINAL_RESTORE } from '@/application/database-yjs/creation/source-readiness';
+import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
 import { captureDatabaseStorageFence, getCachedProviderDoc, openCollabDBWithProvider, openRowCollabDBWithProvider, publishWithDatabaseStorageFence } from '@/application/db';
 import { DatabaseStorageFence, isDatabaseStorageFenceCurrent, withDatabaseStorageFence } from '@/application/db/database-storage-fence';
 import { getCachedRowDoc } from '@/application/services/js-services/cache';
@@ -14,10 +16,13 @@ import { localizeCreatedGridFields } from './created-grid-fields';
 
 import type { prepareDefaultPage } from './page-default-creation';
 
-const FOLDER_LAYOUTS = [ViewLayout.Grid, ViewLayout.Board, ViewLayout.Calendar, ViewLayout.Chart,
-  ViewLayout.List, ViewLayout.Gallery, ViewLayout.Feed, ViewLayout.Form, ViewLayout.Timeline];
-
 type PreparedPage = ReturnType<typeof prepareDefaultPage>;
+type PreparedDatabase = Exclude<PreparedPage, { kind: 'document' }>;
+
+function databaseRecipe(prepared: PreparedDatabase) {
+  return prepared.kind === 'database' ? prepared.request.database : prepared.request;
+}
+
 interface RestoreState { database_restore_id: string | null; version: string | null }
 
 function requireMap(value: unknown): Y.Map<unknown> {
@@ -91,9 +96,12 @@ function validateDocument(doc: Y.Doc): string {
   return rootId;
 }
 
-function validateDatabase(doc: Y.Doc, folder: View, prepared: Extract<PreparedPage, { kind: 'database' }>): string[] {
+function validateDatabase(doc: Y.Doc, folder: View, prepared: PreparedDatabase): string[] {
   const database = requireMap(doc.getMap('data').get('database'));
-  const expected = prepared.request.database;
+  const expected = databaseRecipe(prepared);
+  const viewIds = 'views' in expected
+    ? expected.views.map((view) => view.view_id)
+    : [expected.view_id, ...(expected.responses_view_id ? [expected.responses_view_id] : [])];
 
   if (database.get('id') !== expected.database_id || folder.extra?.database_id !== expected.database_id || !folder.extra.is_database_container) {
     throw new Error('Created database and folder identities differ');
@@ -110,7 +118,7 @@ function validateDatabase(doc: Y.Doc, folder: View, prepared: Extract<PreparedPa
     throw new Error('Created Database primary field is missing');
   }
 
-  for (const viewId of [expected.view_id, ...(expected.responses_view_id ? [expected.responses_view_id] : [])]) {
+  for (const viewId of viewIds) {
     const view = requireMap(views.get(viewId));
     const child = folder.children.find((item) => item.view_id === viewId);
     const layout = view.get('layout');
@@ -158,9 +166,9 @@ function validateRow(doc: Y.Doc, rowId: string, databaseId: string): void {
 
 /** Authoritative current bytes reach the same providers that the editor will open. */
 export async function verifyCreatedPage(owner: AtomicCreationOwner, prepared: PreparedPage): Promise<CreatePageResponse> {
-  const isDatabase = prepared.kind === 'database';
+  const isDatabase = prepared.kind !== 'document';
   const folderId = isDatabase ? prepared.request.container_id : prepared.request.view_id;
-  const objectId = isDatabase ? prepared.request.database.database_id : folderId;
+  const objectId = isDatabase ? databaseRecipe(prepared).database_id : folderId;
   const type = isDatabase ? Types.Database : Types.Document;
   const temporary: Y.Doc[] = [];
   const controller = new AbortController();
@@ -220,7 +228,7 @@ export async function verifyCreatedPage(owner: AtomicCreationOwner, prepared: Pr
 
     assertCurrent();
     if (folder.view_id !== folderId) throw new Error('Created page returned a different identity');
-    const activeRows = prepared.kind === 'database' ? validateDatabase(remote, folder, prepared) : [];
+    const activeRows = isDatabase ? validateDatabase(remote, folder, prepared) : [];
     const documentRoot = isDatabase ? undefined : validateDocument(remote);
 
     if (restore && (restore.version ?? undefined) !== remote.version) throw new Error('Created Database version changed');
@@ -264,7 +272,7 @@ export async function verifyCreatedPage(owner: AtomicCreationOwner, prepared: Pr
             Y.applyUpdate(merged, Y.encodeStateAsUpdate(doc));
             Y.applyUpdate(merged, Y.encodeStateAsUpdate(current));
             if (index) validateRow(merged, entry.id, objectId);
-            else if (prepared.kind === 'database') validateDatabase(merged, folder, prepared);
+            else if (isDatabase) validateDatabase(merged, folder, prepared);
             else if (validateDocument(merged) !== documentRoot) throw new Error('Created Document cache root differs');
           } finally { merged.destroy(); }
         }
@@ -299,6 +307,19 @@ export async function verifyCreatedPage(owner: AtomicCreationOwner, prepared: Pr
         if (!(await publishWithDatabaseStorageFence(fence, publish))) throw new Error('Created Database storage changed before activation');
       } else publish();
       assertCurrent();
+      if (prepared.kind === 'database-page') {
+        if (prepared.request.views[0]?.layout === ViewLayout.Dashboard) {
+          markDashboardCreatedThisSession(prepared.selectedViewId);
+        }
+
+        return {
+          view_id: prepared.selectedViewId,
+          container_view_id: folderId,
+          view_ids: prepared.request.views.map((view) => view.view_id),
+          database_id: objectId,
+        };
+      }
+
       if (!isDatabase) rememberCreatedDocument(canonical.doc, owner, folderId);
       return isDatabase ? { view_id: prepared.selectedViewId, database_id: objectId } : { view_id: folderId };
     } finally { entries.forEach(({ doc }) => doc.off('destroy', onDestroy)); }

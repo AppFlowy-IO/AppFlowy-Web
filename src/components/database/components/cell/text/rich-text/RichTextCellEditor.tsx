@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { createEditor, Descendant, Editor, Transforms } from 'slate';
 import { HistoryEditor, withHistory } from 'slate-history';
 import { Editable, ReactEditor, RenderElementProps, Slate, withReact } from 'slate-react';
+import smoothScrollIntoViewIfNeeded from 'smooth-scroll-into-view-if-needed';
 
 import { APP_EVENTS } from '@/application/constants';
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
@@ -55,6 +56,7 @@ import { Leaf } from '@/components/editor/components/leaf/Leaf';
 import { useNotifyPersonMention } from '@/components/editor/components/panels/mention-panel/useNotifyPersonMention';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { useEditorContext } from '@/components/editor/EditorContext';
 import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -120,6 +122,19 @@ function isEditableElement(element: Element | null) {
   if (!element) return false;
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return true;
   return (element as HTMLElement).isContentEditable;
+}
+
+/** Slate does this for a cursor that it moves while the editor has the focus. */
+function scrollCursorIntoView(editor: ReactEditor) {
+  if (!editor.selection) return;
+  const cursor = ReactEditor.toDOMRange(editor, editor.selection);
+  const text = cursor.startContainer.parentElement;
+
+  if (!text || !cursor.getBoundingClientRect?.().height) return;
+  // The text can be higher than the window. Only the place of the cursor in it counts.
+  text.getBoundingClientRect = () => cursor.getBoundingClientRect();
+  void smoothScrollIntoViewIfNeeded(text, { behavior: 'auto', scrollMode: 'if-needed' });
+  Reflect.deleteProperty(text, 'getBoundingClientRect');
 }
 
 /** A delta's content as one comparable key, in any key order. */
@@ -206,6 +221,8 @@ export interface RichTextCellEditorProps {
   testId?: string;
   ariaLabel?: string;
   className?: string;
+  /** The cell is open again because its row came back. It leaves the page where it is, and does not show the cursor. */
+  cameBack?: boolean;
   /** Called with the plain text of every saved value. */
   onSaved?: (text: string) => void;
 }
@@ -230,6 +247,7 @@ function RichTextCellEditorInner({
   testId = 'rich-text-cell-editor',
   ariaLabel,
   className,
+  cameBack,
   onSaved,
   changeRef,
   plainTextRef,
@@ -240,6 +258,7 @@ function RichTextCellEditorInner({
   const { t } = useTranslation();
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const notifyPersonMention = useNotifyPersonMention();
+  const { viewId } = useEditorContext();
   const databaseContext = useDatabaseContextOptional();
   const loadViewMeta = databaseContext?.loadViewMeta;
   const workspaceId = databaseContext?.workspaceId ?? '';
@@ -270,6 +289,8 @@ function RichTextCellEditorInner({
   const baseKeyRef = useRef(incomingKey);
   const [dirty, setDirty] = useState(false);
   const [empty, setEmpty] = useState(() => Editor.string(editor, []) === '');
+  // The draft is too long to be saved, and stays open until it is shortened.
+  const [refused, setRefused] = useState(false);
   const dirtyRef = useRef(false);
   const exitedRef = useRef(false);
   const sessionRef = useRef<symbol>();
@@ -400,6 +421,7 @@ function RichTextCellEditorInner({
 
   /** Reports a draft that cannot be saved once, until it changes. */
   const reportTooLong = useCallback(() => {
+    setRefused(true);
     if (tooLargeReportedRef.current) return;
     tooLargeReportedRef.current = true;
     notify.error(t('grid.row.textTooLong'));
@@ -473,7 +495,7 @@ function RichTextCellEditorInner({
       if (status === 'written') {
         const people = personMentions(delta);
         const target = {
-          viewId: databaseContext?.activeViewId ?? databaseContext?.databasePageId ?? '',
+          viewId,
           rowId,
           rowTitle: isTitle ? text : savedRowTitle(),
         };
@@ -490,8 +512,6 @@ function RichTextCellEditorInner({
       return true;
     },
     [
-      databaseContext?.activeViewId,
-      databaseContext?.databasePageId,
       isTitle,
       keepDraftUnsaved,
       notifyPersonMention,
@@ -502,6 +522,7 @@ function RichTextCellEditorInner({
       reportTooLong,
       rowId,
       savedRowTitle,
+      viewId,
     ]
   );
 
@@ -686,8 +707,21 @@ function RichTextCellEditorInner({
     // focus from an editor the user already moved to (e.g. the row document
     // below it).
     if (isTitle && (!autoFocusTitle || isEditableElement(document.activeElement))) return;
+    const end = Editor.end(editor, []);
+
+    // The cursor must be there before the focus. Slate moves it a moment later, and a key pressed until then
+    // would go to the start. Set without an operation, because Slate delays the focus while one is pending.
+    editor.selection = { anchor: end, focus: end };
     ReactEditor.focus(editor);
-    Transforms.select(editor, Editor.end(editor, []));
+    if (isTitle || cameBack) return;
+
+    // The row can grow as its text opens, and the grid measures it in the next frame. Scrolled before that, the row
+    // would count as out of sight and be removed.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => scrollCursorIntoView(editor));
+    });
+
+    return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
@@ -698,6 +732,7 @@ function RichTextCellEditorInner({
     // Selection-only changes are not edits.
     if (key === changeKeyRef.current) return;
     changeKeyRef.current = key;
+    setRefused(false);
 
     const isDirty = key !== baseKeyRef.current;
 
@@ -881,6 +916,8 @@ function RichTextCellEditorInner({
         aria-placeholder={placeholder}
         // Slate marks every editor multi-line; a title has one line.
         {...(isTitle ? { 'aria-multiline': false } : {})}
+        aria-invalid={refused || undefined}
+        data-unsaved={dirty || undefined}
         data-database-history-hotkeys={dirty ? undefined : 'true'}
         className={cn(
           'relative w-full cursor-text whitespace-pre-wrap break-words text-text-primary outline-none',

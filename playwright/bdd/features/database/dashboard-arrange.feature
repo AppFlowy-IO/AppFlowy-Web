@@ -72,12 +72,12 @@ Feature: Dashboard arranging
   Scenario: The widget menu follows Notion in Edit mode
     Given a dashboard seeded with rows of {'3'} widgets is open in edit mode
     When the user opens the menu of dashboard widget {2}
-    Then the dashboard widget menu offers only {'edit-view, move-left, move-right, move-to-row, duplicate, delete'}
+    Then the dashboard widget menu offers only {'view-data-source, edit-view, move-left, move-right, move-to-row, duplicate, delete'}
 
   Scenario: The widget menu hides the move that has no target
     Given a dashboard seeded with rows of {'3'} widgets is open in edit mode
     When the user opens the menu of dashboard widget {1}
-    Then the dashboard widget menu offers only {'edit-view, move-right, move-to-row, duplicate, delete'}
+    Then the dashboard widget menu offers only {'view-data-source, edit-view, move-right, move-to-row, duplicate, delete'}
 
   Scenario: Create new row below moves the widget into its own row and re-splits its old row
     Given a dashboard seeded with rows of {'3, 1'} widgets is open in edit mode

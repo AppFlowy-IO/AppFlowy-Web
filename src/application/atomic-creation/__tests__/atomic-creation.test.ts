@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { deserialize, serialize } from 'v8';
 
+import { WEB_CLIENT_REPORTED_VERSION } from '@/application/compatibility/client-version';
 import { db } from '@/application/db';
 import { userFriendlyErrorMessage } from '@/application/errors/error-message';
 import { linkMeetingDatabase } from '@/application/integrations/meeting-aggregate';
@@ -23,7 +24,9 @@ import {
   recoverAtomicCreation,
   runAtomicCreation,
   type AtomicCreationReceipt,
+  type CreateDatabasePageRequest,
   type CreateDefaultDatabasePageRequest,
+  type CreateDefaultDatabaseViewRequest,
   type CreateDefaultDocumentPageRequest,
   type PublishRowDocumentRequest,
 } from '..';
@@ -128,6 +131,48 @@ it('persists exact bytes before POST, hydrates only after ACK, and removes only 
   ).resolves.toBe('current content');
   expect(await listPendingAtomicCreations(owner)).toEqual([]);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('posts a Dashboard and Grid once and recovers their selection after interrupted hydration', async () => {
+  const owner = captureAtomicCreationOwner('workspace');
+  const verify = jest.spyOn(hydration, 'verifyCreatedPage').mockRejectedValueOnce(new Error('interrupted'));
+
+  send.mockImplementationOnce(async (config) => reply(config, {
+    view_id: command.parent_view_id, layout: ViewLayout.Document, is_space: true, children: [],
+  }));
+  send.mockImplementationOnce(async (config) => {
+    const request = JSON.parse(config.data) as CreateDatabasePageRequest;
+
+    return reply(config, {
+      request_id: request.request_id,
+      outcome: 'applied',
+      result: { view_id: request.container_id, database_id: request.database_id },
+    });
+  });
+  try {
+    await expect(createDefaultPage('workspace', command.parent_view_id, {
+      layout: ViewLayout.Dashboard, name: 'Report',
+    })).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(2);
+    const post = send.mock.calls[1][0];
+
+    expect(post.url).toBe('/api/workspace/workspace/v2/page-view/database');
+    const request = JSON.parse(post.data) as CreateDatabasePageRequest;
+    const record = await findPendingAtomicCreation(owner, 'database-page', request.primary_view_id);
+
+    expect(record).toMatchObject({ requestJson: post.data, state: 'committed' });
+    expect(request.views.map((view) => view.layout)).toEqual([ViewLayout.Dashboard, ViewLayout.Grid]);
+    const page = { view_id: request.primary_view_id, database_id: request.database_id };
+    const activate = jest.fn();
+
+    verify.mockResolvedValueOnce(page);
+    await expect(recoverDefaultPage(owner, record!, { activate })).resolves.toEqual(page);
+    expect(activate).toHaveBeenCalledWith(page);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(await listPendingAtomicCreations(owner)).toEqual([]);
+  } finally {
+    verify.mockRestore();
+  }
 });
 
 it('recovers localized Grid fields after reopening the journal without changing the posted recipe', async () => {
@@ -542,6 +587,7 @@ it('discards ordinary page creations from an earlier page load on reload', async
     saved('document', 'old-page', 0),
     saved('database', 'old-database', 0),
     { ...saved('database', 'malformed', 0), requestJson: '{' },
+    saved('database-page', 'old-dashboard', 0),
     saved('row-document', 'old-row-page', 0),
     saved('database-view', 'old-view', 0),
     saved('document', 'other-workspace-page', 0, 'other-workspace'),
@@ -715,6 +761,49 @@ describe('explicit server RetryLater during atomic creation', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('sends the Web release on every linked-view creation attempt', async () => {
+    jest.useFakeTimers();
+    const request: CreateDefaultDatabaseViewRequest = {
+      schema_version: 'v1',
+      request_id: command.request_id,
+      database_restore_id: '00000000-0000-0000-0000-000000000000',
+      view: {
+        database_id: '00000000-0000-4000-8000-000000000004',
+        view_id: command.view_id,
+        parent_view_id: command.parent_view_id,
+        source_view_id: null,
+        name: 'Grid',
+        layout: 0,
+        embedded: false,
+        responses_view_id: null,
+        timezone_id: null,
+      },
+    };
+    const result: AtomicCreationReceipt<'database-view'> = {
+      request_id: request.request_id,
+      outcome: 'applied',
+      result: {
+        view_id: request.view.view_id, view_ids: [request.view.view_id], database_id: request.view.database_id,
+        database_restore_id: request.database_restore_id, database_version: null,
+        database_update_v1: 'AAA=', update_batch_id: '00000000-0000-4000-8000-000000000005',
+      },
+    };
+
+    send.mockImplementationOnce(async (config) => retryLater(config));
+    send.mockImplementationOnce(async (config) => reply(config, result));
+    const requestJson = JSON.stringify(request);
+    const post = postAtomicCreation(captureAtomicCreationOwner('workspace'), 'database-view', requestJson);
+
+    await jest.advanceTimersByTimeAsync(100);
+    await expect(post).resolves.toEqual(result);
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [config] of send.mock.calls) {
+      expect(config.headers.get('x-platform')).toBe('web');
+      expect(config.headers.get('client-version')).toBe(WEB_CLIENT_REPORTED_VERSION);
+      expect(config.data).toBe(requestJson);
+    }
+  });
+
   it('retries row-page creation with the same request while its durable Row source settles', async () => {
     const request: PublishRowDocumentRequest = {
       request_id: command.request_id,
@@ -762,12 +851,19 @@ describe('explicit server RetryLater during atomic creation', () => {
       logicalTarget: command.view_id, hydrate: jest.fn() })).rejects.toBeDefined();
     const record = (await findPendingAtomicCreation(owner, 'document', command.view_id))!;
 
+    const entered = deferred<void>();
+
     send.mockClear();
-    send.mockImplementation(async (config) => retryLater(config));
+    send.mockImplementation(async (config) => {
+      entered.resolve();
+      return retryLater(config);
+    });
     jest.useFakeTimers();
     const recovery = recoverAtomicCreation({ owner, record, hydrate: jest.fn() });
     const failed = expect(recovery).rejects.toMatchObject({ cause: { code: -5 } });
 
+    // The journal is read in real time. Retry timers that start after the clock has moved would never fire.
+    await entered.promise;
     await jest.advanceTimersByTimeAsync(30_000);
     await failed;
     expect(send).toHaveBeenCalledTimes(16);

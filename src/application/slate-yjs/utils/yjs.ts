@@ -26,6 +26,7 @@ import {
 } from '@/application/types';
 import { Log } from '@/utils/log';
 
+import { recordMove } from './moved-text';
 import { serializeBlockData, sharedVideoBlock } from './serialize-block-data';
 
 const RUST_NANOID_SAFE_ALPHABET = '_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -490,9 +491,10 @@ export function deleteBlock(sharedRoot: YSharedRoot, blockId: string) {
   if (!parent) return;
 
   const parentChildren = getChildrenArray(parent.get(YjsEditorKey.block_children), sharedRoot);
-  const afterDeletedLength = parentChildren.length - 1;
   const parentType = parent.get(YjsEditorKey.block_type);
   const index = parentChildren.toArray().findIndex((id) => id === blockId);
+  // Undo can bring a block back without a place in its parent, which keeps all of its other children.
+  const afterDeletedLength = parentChildren.length - (index === -1 ? 0 : 1);
 
   if (index !== -1) {
     parentChildren.delete(index, 1);
@@ -671,8 +673,6 @@ export function splitBlock(
   const { parent, targetIndex, parentChildren } = parentInfo;
   const yText = getText(block.get(YjsEditorKey.block_external_id), sharedRoot);
 
-  yText.delete(offset, yText.length - offset);
-
   const newBlock = createBlock(sharedRoot, {
     ty: getSplitBlockType(block),
     data: {},
@@ -681,6 +681,8 @@ export function splitBlock(
   const newBlockText = getText(newBlock.get(YjsEditorKey.block_external_id), sharedRoot);
 
   newBlockText.applyDelta(nextLineDelta.ops);
+  recordMove(sharedRoot, 'split', block, newBlock, offset);
+  yText.delete(offset, yText.length - offset);
 
   const blockType = block.get(YjsEditorKey.block_type);
 
@@ -765,6 +767,8 @@ export function turnToBlock<T extends BlockData>(
     copyBlockText(sharedRoot, sourceBlock, newBlock);
   }
 
+  recordMove(sharedRoot, 'copy', sourceBlock, newBlock);
+
   const parent = getBlock(sourceBlock.get(YjsEditorKey.block_parent), sharedRoot);
 
   if (!parent) {
@@ -843,6 +847,7 @@ export function deepCopyBlock(
     const copiedIds = new Map([[sourceBlock.get(YjsEditorKey.block_id), newBlock.get(YjsEditorKey.block_id)]]);
 
     copyBlockText(sharedRoot, sourceBlock, newBlock, stripInlineCommentIds);
+    recordMove(sharedRoot, 'copy', sourceBlock, newBlock);
 
     const sourceChildrenArray = getChildrenArray(sourceBlock.get(YjsEditorKey.block_children), sharedRoot);
     const targetChildrenArray = getChildrenArray(newBlock.get(YjsEditorKey.block_children), sharedRoot);
@@ -978,14 +983,15 @@ export function getNextSiblings(sharedRoot: YSharedRoot, block: YBlock) {
 export function getSplitBlockOperations(
   sharedRoot: YSharedRoot,
   block: YBlock,
-  offset: number
+  offset: number,
+  movePrefix = false
 ): {
   select: boolean;
   operations: (() => void)[];
 } {
   const operations: (() => void)[] = [];
 
-  if (offset === 0 && block.get(YjsEditorKey.block_type) !== BlockType.CalloutBlock) {
+  if (movePrefix || (offset === 0 && block.get(YjsEditorKey.block_type) !== BlockType.CalloutBlock)) {
     operations.push(() => {
       const type = block.get(YjsEditorKey.block_type);
       const data = dataStringTOJson(block.get(YjsEditorKey.block_data));
@@ -1000,6 +1006,17 @@ export function getSplitBlockOperations(
       const prevIndex = index <= 0 ? 0 : index;
 
       updateBlockParent(sharedRoot, newBlock, parent, prevIndex);
+
+      const original = movePrefix ? getText(block.get(YjsEditorKey.block_external_id), sharedRoot) : undefined;
+
+      if (original) {
+        const leading = getText(newBlock.get(YjsEditorKey.block_external_id), sharedRoot);
+
+        leading.applyDelta(new Delta(original.toDelta()).slice(0, offset).ops);
+      }
+
+      recordMove(sharedRoot, 'above', block, newBlock);
+      original?.delete(0, offset);
     });
 
     return { operations, select: true };
@@ -1044,6 +1061,8 @@ export function deepCopyChildren(
 
         targetText.applyDelta(stripInlineCommentIds ? stripInlineCommentIdsFromDelta(delta) : delta);
       }
+
+      recordMove(sharedRoot, 'copy', sourceChild, newChild);
 
       const sourceChildrenArray = getChildrenArray(sourceChild.get(YjsEditorKey.block_children), sharedRoot);
 

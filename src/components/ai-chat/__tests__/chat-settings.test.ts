@@ -108,6 +108,18 @@ describe('AI chat initial settings', () => {
     });
   });
 
+  it('does not use the view of a dashboard widget, which goes away with its widget', () => {
+    const parent = view({
+      view_id: 'page-id',
+      children: [
+        view({ view_id: 'dashboard', layout: ViewLayout.Dashboard }),
+        view({ view_id: 'widget', layout: ViewLayout.Grid, extra: { is_space: false, dashboard_owner: 'dashboard' } }),
+      ],
+    });
+
+    expect(buildInitialAIChatSettings({ parent }).rag_ids).toEqual(['dashboard']);
+  });
+
   it('keeps an opaque RAG source when its database owner is inside the complete scope', () => {
     const parent = view({
       view_id: 'page-id',

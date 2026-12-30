@@ -31,7 +31,7 @@ export function useCalculateFieldDispatch(fieldId: string) {
   const { isDashboardWidget } = useDatabaseContext();
 
   return useCallback(
-    (cells: Map<string, unknown>) => {
+    (cells: Map<string, unknown>, computed?: { type: CalculationType; value: string | number | null }) => {
       if (isDashboardWidget) return;
       const calculations = view?.get(YjsDatabaseKey.calculations);
       const index = (calculations?.toArray() || []).findIndex((calculation) => {
@@ -42,17 +42,16 @@ export function useCalculateFieldDispatch(fieldId: string) {
         return;
       }
 
-      const cellValues = Array.from(cells.values());
-
       const item = calculations.get(index);
       const type = Number(item.get(YjsDatabaseKey.type)) as CalculationType;
       const oldValue = item.get(YjsDatabaseKey.calculation_value) as string | number;
 
-      const newValue = calculateFieldValue({
-        fieldType,
-        calculationType: type,
-        cellValues,
-      });
+      // Formula footers already computed the viewer's result for display.
+      // Reuse it only if the shared calculation type has not changed.
+      const newValue =
+        computed?.type === type
+          ? computed.value
+          : calculateFieldValue({ fieldType, calculationType: type, cellValues: cells.values() });
 
       if (newValue !== null && newValue !== oldValue) {
         executeOperations(

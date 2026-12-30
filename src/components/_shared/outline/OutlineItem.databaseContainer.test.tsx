@@ -86,6 +86,35 @@ describe('published outline database container', () => {
     expect(screen.getByTestId(`outline-item-${inProgressView.view_id}`).getAttribute('data-selected')).toBe('false');
   });
 
+  it('leaves out the views that belong to a dashboard', () => {
+    const widgetView = {
+      ...completedView,
+      view_id: 'widget-view-id',
+      extra: { database_id: 'projects-database-id', dashboard_owner: 'dashboard-id' },
+    };
+    const navigateToView = jest.fn(async () => undefined);
+
+    render(
+      <OutlineItem
+        view={{ ...projectsContainer, children: [widgetView, completedView] }}
+        width={280}
+        // It can be open all the same.
+        selectedViewId={widgetView.view_id}
+        variant={UIVariant.Publish}
+        navigateToView={navigateToView}
+      />
+    );
+
+    const containerRow = screen.getByTestId(`outline-item-${projectsContainer.view_id}`);
+
+    expect(screen.queryByTestId(`outline-item-${widgetView.view_id}`)).toBeNull();
+    expect(screen.queryByTestId(`outline-item-${completedView.view_id}`)).not.toBeNull();
+    expect(containerRow.getAttribute('data-selected')).toBe('true');
+
+    fireEvent.click(within(containerRow).getByTestId('page-name'));
+    expect(navigateToView).toHaveBeenCalledWith(completedView.view_id);
+  });
+
   it('renders dots instead of page icons for database views', () => {
     render(<OutlineItem view={projectsContainer} width={280} variant={UIVariant.Publish} />);
 

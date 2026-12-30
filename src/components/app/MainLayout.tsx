@@ -71,10 +71,9 @@ function MainLayoutContent() {
           overflowXHidden
           overflowYHidden={false}
           style={{
+            // Keep the document flush with the drawer on every resize, including direction changes.
             transform: drawerOpened ? `translateX(${drawerWidth}px)` : 'none',
             width: `calc(100% - ${contentOffset}px - ${previewWidth})`,
-            // Follow the peek's resize handle directly while dragging.
-            transition: rowPeek ? 'transform 0.2s ease-in-out' : 'width 0.2s ease-in-out, transform 0.2s ease-in-out',
           }}
           className={'appflowy-layout appflowy-scroll-container flex h-full transform flex-col bg-background-primary'}
         >

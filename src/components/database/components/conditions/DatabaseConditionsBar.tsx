@@ -72,8 +72,10 @@ function useHorizontalScrollOverlay() {
     };
   }, []);
 
-  const scrollBy = useCallback((offset: number) => {
-    scrollElRef.current?.scrollBy({ left: offset, behavior: 'smooth' });
+  const scrollBy = useCallback((offset: number, pointer: boolean) => {
+    const smooth = pointer && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    scrollElRef.current?.scrollBy({ left: offset, behavior: smooth ? 'smooth' : 'auto' });
   }, []);
 
   return { setScrollEl, canScrollLeft, canScrollRight, scrollBy, updateScrollState };
@@ -98,7 +100,8 @@ export function DatabaseConditionsBar({
 }) {
   const { setScrollEl, canScrollLeft, canScrollRight, scrollBy, updateScrollState } = useHorizontalScrollOverlay();
   const className = useMemo(() => {
-    const classList = ['database-conditions min-w-0 max-w-full relative transform overflow-hidden transition-all'];
+    // Settle the row before its filter or sort editor measures the trigger.
+    const classList = ['database-conditions min-w-0 max-w-full relative transform overflow-hidden'];
 
     if (layout === DatabaseViewLayout.Grid) {
       classList.push('max-sm:!pl-6');
@@ -129,7 +132,7 @@ export function DatabaseConditionsBar({
         hideScrollbars
         ref={setScrollEl}
         onScroll={updateScrollState}
-        className={`flex items-center border-b border-border-primary`}
+        className={`flex items-center scroll-auto border-b border-border-primary`}
       >
         {sorts}
         {separate && <Separator orientation={'vertical'} className={'!mx-2 !h-5'} />}
@@ -145,7 +148,7 @@ export function DatabaseConditionsBar({
               'pointer-events-auto flex h-7 w-7 items-center justify-center rounded-md bg-background-primary text-icon-secondary hover:text-icon-primary'
             }
             data-testid={'conditions-scroll-left'}
-            onClick={() => scrollBy(-SCROLL_STEP)}
+            onClick={(event) => scrollBy(-SCROLL_STEP, event.detail > 0)}
           >
             <ArrowLeftSvg className={'h-5 w-5'} />
           </button>
@@ -163,7 +166,7 @@ export function DatabaseConditionsBar({
               'pointer-events-auto flex h-7 w-7 items-center justify-center rounded-md bg-background-primary text-icon-secondary hover:text-icon-primary'
             }
             data-testid={'conditions-scroll-right'}
-            onClick={() => scrollBy(SCROLL_STEP)}
+            onClick={(event) => scrollBy(SCROLL_STEP, event.detail > 0)}
           >
             <ArrowRightSvg className={'h-5 w-5'} />
           </button>

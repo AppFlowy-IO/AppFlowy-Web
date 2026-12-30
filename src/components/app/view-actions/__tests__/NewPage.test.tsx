@@ -152,7 +152,7 @@ describe('NewPage create-space flow', () => {
   });
 
   async function openCreateSpaceFlow() {
-    fireEvent.click(screen.getByTestId('new-page-button'));
+    fireEvent.click(screen.getByRole('button', { name: 'newPageText' }));
     fireEvent.click(screen.getByTestId('new-page-create-space-button'));
     await screen.findByTestId('create-space-draft-panel');
   }

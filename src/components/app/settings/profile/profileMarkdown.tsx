@@ -1,4 +1,5 @@
 import { Fragment, ReactNode } from 'react';
+import isFQDN from 'validator/lib/isFQDN.js';
 
 /**
  * Minimal inline-markdown renderer for the "About me" preview.
@@ -39,7 +40,8 @@ function parseInline(text: string, key = 0): ReactNode[] {
   const link = LINK.exec(text);
 
   if (link) {
-    const href = link[2];
+    const target = link[2];
+    const href = isFQDN(target.split(/[/?#]/, 1)[0]) ? `https://${target}` : target;
     const before = text.slice(0, link.index);
     const after = text.slice(link.index + link[0].length);
 

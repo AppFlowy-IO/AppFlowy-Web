@@ -42,6 +42,10 @@ describe('RollupVisualizationSettings accessibility', () => {
 
     expect(showNumberItem.getAttribute('aria-checked')).toBe('false');
     expect(showNumberItem.querySelector('button')).toBeNull();
+    const thumb = showNumberItem.querySelector('[data-state] > [data-state]');
+
+    expect(thumb?.classList.contains('motion-safe:transition-transform')).toBe(true);
+    expect(thumb?.classList.contains('transition-transform')).toBe(false);
 
     const input = screen.getByRole('textbox', { name: 'Divide by' });
     const divideByItem = input.closest('[role="menuitem"]');

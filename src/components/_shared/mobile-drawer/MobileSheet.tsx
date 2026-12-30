@@ -67,7 +67,7 @@ export function MobileSheet({
           className={cn(
             'fixed inset-x-0 bottom-0 z-50 flex w-full flex-col rounded-t-500 bg-surface-layer-01 shadow-dialog',
             'focus:outline-none focus-visible:outline-none',
-            'duration-200 data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom',
+            'af-sheet',
             size === 'full' ? 'h-[calc(100dvh-24px)]' : 'max-h-[85dvh]'
           )}
           data-sheet={sheet}

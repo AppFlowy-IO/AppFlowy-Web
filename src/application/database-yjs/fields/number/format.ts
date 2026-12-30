@@ -1,12 +1,7 @@
-import { NumberFormat } from './number.type';
+import Big from 'big.js';
 
-const commonProps = {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-  style: 'currency',
-  currencyDisplay: 'symbol',
-  useGrouping: true,
-};
+import { CURRENCIES } from './currencies';
+import { NumberFormat } from './number.type';
 
 export const formats = [
   {
@@ -82,6 +77,18 @@ export const formats = [
     value: NumberFormat.NorwegianKrone,
   },
   {
+    label: 'Mexican peso',
+    value: NumberFormat.MexicanPeso,
+  },
+  {
+    label: 'Rand',
+    value: NumberFormat.Rand,
+  },
+  {
+    label: 'New Taiwan dollar',
+    value: NumberFormat.NewTaiwanDollar,
+  },
+  {
     label: 'Danish krone',
     value: NumberFormat.DanishKrone,
   },
@@ -102,7 +109,7 @@ export const formats = [
     value: NumberFormat.Shekel,
   },
   {
-    label: 'Cheilean peso',
+    label: 'Chilean peso',
     value: NumberFormat.ChileanPeso,
   },
   {
@@ -141,233 +148,52 @@ export const formats = [
     label: 'Percent',
     value: NumberFormat.Percent,
   },
-
+  {
+    label: 'Number with commas',
+    value: NumberFormat.NumWithCommas,
+  },
 ];
 
-export const currencyFormaterMap: Record<NumberFormat, (n: bigint | number) => string> = {
-  [NumberFormat.Num]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-US', {
-      style: 'decimal',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 20,
-      useGrouping: false,
-    }).format(n),
-  [NumberFormat.Percent]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-US', {
-      ...commonProps,
-      style: 'decimal',
-    }).format(typeof n === 'bigint' ? n * 100n : n * 100) + '%',
-  [NumberFormat.USD]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-US', {
-      ...commonProps,
-      currency: 'USD',
-    }).format(n),
-  [NumberFormat.CanadianDollar]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-CA', {
-      ...commonProps,
-      currency: 'CAD',
-    })
-      .format(n)
-      .replace('$', 'CA$'),
-  [NumberFormat.EUR]: (n: bigint | number) => {
-    const formattedAmount = new Intl.NumberFormat('de-DE', {
-      ...commonProps,
-      currency: 'EUR',
-    })
-      .format(n)
-      .replace('€', '')
-      .trim();
+/** From here on, the first 15 digits of a number do not reach its second decimal. */
+const MAX_WITH_NOISE = 1e13;
 
-    return `€${formattedAmount}`;
-  },
+/** `value` without the digits that a double does not keep, as in 0.1 + 0.2 = 0.30000000000000004. */
+export function withoutNoise(value: Big): Big {
+  return value.abs().lt(MAX_WITH_NOISE) ? value.prec(15) : value;
+}
 
-  [NumberFormat.Pound]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-GB', {
-      ...commonProps,
-      currency: 'GBP',
-    }).format(n),
-  [NumberFormat.Yen]: (n: bigint | number) =>
-    new Intl.NumberFormat('ja-JP', {
-      ...commonProps,
-      currency: 'JPY',
-    }).format(n),
-  [NumberFormat.Ruble]: (n: bigint | number) =>
-    new Intl.NumberFormat('ru-RU', {
-      ...commonProps,
-      currency: 'RUB',
-      currencyDisplay: 'code',
-    })
-      .format(n)
-      .replaceAll(' ', ' '),
-  [NumberFormat.Rupee]: (n: bigint | number) =>
-    new Intl.NumberFormat('hi-IN', {
-      ...commonProps,
-      currency: 'INR',
-    }).format(n),
-  [NumberFormat.Won]: (n: bigint | number) =>
-    new Intl.NumberFormat('ko-KR', {
-      ...commonProps,
-      currency: 'KRW',
-    }).format(n),
-  [NumberFormat.Yuan]: (n: bigint | number) =>
-    new Intl.NumberFormat('zh-CN', {
-      ...commonProps,
-      currency: 'CNY',
-    })
-      .format(n)
-      .replace('¥', 'CN¥'),
-  [NumberFormat.Real]: (n: bigint | number) =>
-    new Intl.NumberFormat('pt-BR', {
-      ...commonProps,
-      currency: 'BRL',
-    })
-      .format(n)
-      .replaceAll(' ', ' '),
-  [NumberFormat.Lira]: (n: bigint | number) =>
-    new Intl.NumberFormat('tr-TR', {
-      ...commonProps,
-      currency: 'TRY',
-      currencyDisplay: 'code',
-    })
-      .format(n)
-      .replaceAll(' ', ' '),
-  [NumberFormat.Rupiah]: (n: bigint | number) =>
-    new Intl.NumberFormat('id-ID', {
-      ...commonProps,
-      currency: 'IDR',
-      currencyDisplay: 'code',
-    })
-      .format(n)
-      .replaceAll(' ', ' '),
-  [NumberFormat.Franc]: (n: bigint | number) =>
-    new Intl.NumberFormat('de-CH', {
-      ...commonProps,
-      currency: 'CHF',
-    })
-      .format(n)
-      .replaceAll(' ', ' '),
-  [NumberFormat.HongKongDollar]: (n: bigint | number) =>
-    new Intl.NumberFormat('zh-HK', {
-      ...commonProps,
-      currency: 'HKD',
-    }).format(n),
-  [NumberFormat.NewZealandDollar]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-NZ', {
-      ...commonProps,
-      currency: 'NZD',
-    })
-      .format(n)
-      .replace('$', 'NZ$'),
-  [NumberFormat.Krona]: (n: bigint | number) =>
-    new Intl.NumberFormat('sv-SE', {
-      ...commonProps,
-      currency: 'SEK',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.NorwegianKrone]: (n: bigint | number) =>
-    new Intl.NumberFormat('nb-NO', {
-      ...commonProps,
-      currency: 'NOK',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.MexicanPeso]: (n: bigint | number) =>
-    new Intl.NumberFormat('es-MX', {
-      ...commonProps,
-      currency: 'MXN',
-    })
-      .format(n)
-      .replace('$', 'MX$'),
-  [NumberFormat.Rand]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-ZA', {
-      ...commonProps,
-      currency: 'ZAR',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.NewTaiwanDollar]: (n: bigint | number) =>
-    new Intl.NumberFormat('zh-TW', {
-      ...commonProps,
-      currency: 'TWD',
-    })
-      .format(n)
-      .replace('$', 'NT$'),
-  [NumberFormat.DanishKrone]: (n: bigint | number) =>
-    new Intl.NumberFormat('da-DK', {
-      ...commonProps,
-      currency: 'DKK',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.Baht]: (n: bigint | number) =>
-    new Intl.NumberFormat('th-TH', {
-      ...commonProps,
-      currency: 'THB',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.Forint]: (n: bigint | number) =>
-    new Intl.NumberFormat('hu-HU', {
-      ...commonProps,
-      currency: 'HUF',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.Koruna]: (n: bigint | number) =>
-    new Intl.NumberFormat('cs-CZ', {
-      ...commonProps,
-      currency: 'CZK',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.Shekel]: (n: bigint | number) =>
-    new Intl.NumberFormat('he-IL', {
-      ...commonProps,
-      currency: 'ILS',
-    }).format(n),
-  [NumberFormat.ChileanPeso]: (n: bigint | number) =>
-    new Intl.NumberFormat('es-CL', {
-      ...commonProps,
-      currency: 'CLP',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.PhilippinePeso]: (n: bigint | number) =>
-    new Intl.NumberFormat('fil-PH', {
-      ...commonProps,
-      currency: 'PHP',
-    }).format(n),
-  [NumberFormat.Dirham]: (n: bigint | number) =>
-    new Intl.NumberFormat('ar-AE', {
-      ...commonProps,
-      currency: 'AED',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.ColombianPeso]: (n: bigint | number) =>
-    new Intl.NumberFormat('es-CO', {
-      ...commonProps,
-      currency: 'COP',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.Riyal]: (n: bigint | number) =>
-    new Intl.NumberFormat('en-US', {
-      ...commonProps,
-      currency: 'SAR',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.Ringgit]: (n: bigint | number) =>
-    new Intl.NumberFormat('ms-MY', {
-      ...commonProps,
-      currency: 'MYR',
-    }).format(n),
-  [NumberFormat.Leu]: (n: bigint | number) =>
-    new Intl.NumberFormat('ro-RO', {
-      ...commonProps,
-      currency: 'RON',
-    }).format(n),
-  [NumberFormat.ArgentinePeso]: (n: bigint | number) =>
-    new Intl.NumberFormat('es-AR', {
-      ...commonProps,
-      currency: 'ARS',
-      currencyDisplay: 'code',
-    }).format(n),
-  [NumberFormat.UruguayanPeso]: (n: bigint | number) =>
-    new Intl.NumberFormat('es-UY', {
-      ...commonProps,
-      currency: 'UYU',
-      currencyDisplay: 'code',
-    }).format(n),
-};
+/** Puts commas between the thousands of a plain decimal. */
+function groupThousands(value: string): string {
+  const [integer, decimals] = value.split('.');
+  const grouped = integer.replace(/\B(?=(?:\d{3})+$)/g, ',');
+
+  return decimals === undefined ? grouped : `${grouped}.${decimals}`;
+}
+
+/**
+ * The text that a Number field shows for a stored decimal, as in Notion. Only
+ * the decimals of a currency are fixed; the other formats show all of them.
+ */
+export function formatDecimal(value: string, format: NumberFormat): string {
+  if (format === NumberFormat.Percent) return `${groupThousands(new Big(value).times(100).toFixed())}%`;
+  if (format === NumberFormat.NumWithCommas) return groupThousands(value);
+  const currency = CURRENCIES[format];
+
+  if (!currency) return value;
+  const amount = groupThousands(new Big(value).toFixed(currency.decimals));
+
+  return amount.startsWith('-') ? `-${currency.sign}${amount.slice(1)}` : `${currency.sign}${amount}`;
+}
+
+/**
+ * The text of a calculated value, such as a total or an average. It has at most
+ * two decimals, but in the plain format as many as the numbers need.
+ */
+export function formatCalculated(value: Big, format: NumberFormat): string {
+  const number = withoutNoise(value);
+
+  if (format === NumberFormat.Num && value.abs().lt(MAX_WITH_NOISE)) return number.toFixed();
+  const decimals = CURRENCIES[format]?.decimals ?? (format === NumberFormat.Percent ? 4 : 2);
+
+  return formatDecimal(number.round(decimals).toFixed(), format);
+}

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Y from 'yjs';
 
@@ -15,6 +15,7 @@ import {
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { getCellDataText } from '@/application/database-yjs/cell.parse';
 import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
+import { useLastingViewId } from '@/application/database-yjs/lasting-view';
 import { getMetaIdMap } from '@/application/database-yjs/row_meta';
 import { deleteCollabDB, openCollabDB } from '@/application/db';
 import { hasPendingAtomicRowFirstBody, prepareAtomicRowFirstBody } from '@/application/row-document/atomic-first-body';
@@ -37,6 +38,7 @@ import {
 import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
 import { EditorSkeleton } from '@/components/_shared/skeleton/EditorSkeleton';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
 import { ApplyTemplate } from '@/components/database/components/template/ApplyTemplate';
 import { Editor } from '@/components/editor';
@@ -86,6 +88,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);
   const workspaceId = useCurrentWorkspaceIdOptional();
+  const getMentionUser = useContext(AppOutlineContext)?.getMentionUser;
   const databaseId = database?.get(YjsDatabaseKey.id) as string | undefined;
 
   // Get context for Editor props and row document operations
@@ -93,16 +96,19 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   // - App mode: authenticated APIs, WebSocket sync
   // - Publish mode: published cache, no writes
   const context = useDatabaseContextOptional();
-  const mentionContext = useMemo(
-    () => ({
+  // The page and its mentions outlive the widget that may show the row now.
+  const lastingViewId = useLastingViewId();
+  const mentionContext = useMemo(() => {
+    const databaseViewId = context?.mentionContext?.database_view_id ?? context?.activeViewId;
+
+    return {
       ...context?.mentionContext,
       view_id: documentId,
       database_id: context?.mentionContext?.database_id ?? databaseId,
-      database_view_id: context?.mentionContext?.database_view_id ?? context?.activeViewId,
+      database_view_id: databaseViewId && lastingViewId(databaseViewId),
       row_id: rowId,
-    }),
-    [context?.activeViewId, context?.mentionContext, databaseId, documentId, rowId]
-  );
+    };
+  }, [context?.activeViewId, context?.mentionContext, databaseId, documentId, lastingViewId, rowId]);
   // The @ picker of a writable row page matches the database's rows by title too (MEN-WEB-15).
   const mentionLocalRows = useDatabaseMentionLocalRows(
     context,
@@ -123,10 +129,10 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
 
     return {
       database_id: databaseId,
-      database_view_id: databaseViewId,
+      database_view_id: lastingViewId(databaseViewId),
       row_id: rowId,
     };
-  }, [context?.activeViewId, context?.databaseDoc, context?.databasePageId, database, rowId]);
+  }, [context?.activeViewId, context?.databaseDoc, context?.databasePageId, database, lastingViewId, rowId]);
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
   const editorRef = useRef<YjsEditor | null>(null);
   const lastIsEmptyRef = useRef<boolean | null>(null);
@@ -801,6 +807,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         canComment={context.canComment ?? false}
         canWrite={context.canWrite ?? !context.readOnly}
         mentionContext={mentionContext}
+        getMentionUser={getMentionUser}
         mentionLocalRows={mentionLocalRows}
         getMoreAIContext={getMoreAIContext}
         onEditorConnected={handleEditorConnected}

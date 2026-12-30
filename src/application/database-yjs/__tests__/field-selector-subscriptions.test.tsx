@@ -16,6 +16,7 @@ import {
   useFieldType,
   useFieldVisibility,
   useFieldWrap,
+  usePrimaryFieldId,
 } from '@/application/database-yjs/selector';
 import { createViewConditionsOverlay } from '@/application/database-yjs/view-conditions-overlay';
 import {
@@ -90,6 +91,38 @@ it('does not render memoized field consumers for an unrelated view or field edit
     fields.get('title').set(YjsDatabaseKey.name, 'Renamed selected field');
   });
   expect(renders).toBe(before + 100);
+});
+
+it('updates the primary field ID only when the selected field changes', () => {
+  const { fields, view, wrapper } = fixture();
+  let renders = 0;
+  const { result } = renderHook(() => {
+    renders++;
+    return usePrimaryFieldId();
+  }, { wrapper });
+
+  expect(result.current).toBeNull();
+  act(() => {
+    fields.get('title').set(YjsDatabaseKey.is_primary, true);
+  });
+  expect(result.current).toBe('title');
+  const before = renders;
+
+  act(() => {
+    view.set(YjsDatabaseKey.name, 'Renamed view');
+    fields.get('title').set(YjsDatabaseKey.name, 'Renamed title');
+  });
+  expect(renders).toBe(before);
+
+  act(() => {
+    fields.get('title').set(YjsDatabaseKey.is_primary, false);
+    fields.get('other').set(YjsDatabaseKey.is_primary, true);
+  });
+  expect(result.current).toBe('other');
+  act(() => {
+    fields.delete('other');
+  });
+  expect(result.current).toBeNull();
 });
 
 it('keeps legacy database consumers subscribed to deep changes', () => {

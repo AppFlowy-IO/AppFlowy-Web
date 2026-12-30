@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -7,6 +8,7 @@ import { AtomicCreationPendingError } from '@/application/atomic-creation/journa
 import { AtomicCreationRecord } from '@/application/atomic-creation/types';
 import { DatabaseViewLayout, YDatabase, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { AddViewButton } from '@/components/database/components/tabs/AddViewButton';
+import { LinkDatabaseContext } from '@/components/database/components/tabs/LinkDatabaseContext';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
 
@@ -59,6 +61,7 @@ jest.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuItem: ({ children, onSelect, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { onSelect?: () => void }) => (
     <button {...props} onClick={onSelect}>{children}</button>
   ),
+  DropdownMenuSeparator: () => <hr />,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
@@ -110,10 +113,14 @@ describe('AddViewButton', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it.each(['pending', 'committed'] as const)('distinguishes %s creation without weakening unknown-outcome errors', async (state) => {
+  it.each([
+    ['a lost reply', 'pending', new Error('Network Error'), 'Creation is pending. Retry the original request to finish.'],
+    ['a refusal', 'pending', { code: 1008, message: 'invalid view' }, "This request isn't valid."],
+    ['a committed view', 'committed', { code: 1004, message: 'permission denied' },
+      'Created, but it could not be opened. Retry to open it.'],
+  ] as const)('distinguishes %s without weakening unknown-outcome errors', async (_outcome, state, cause, message) => {
     const onViewAdded = jest.fn();
-    const error = new AtomicCreationPendingError({ id: 'journal', requestId: 'request', state } as AtomicCreationRecord,
-      { code: 1004, message: 'permission denied' });
+    const error = new AtomicCreationPendingError({ id: 'journal', requestId: 'request', state } as AtomicCreationRecord, cause);
 
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     mockAddView.mockRejectedValueOnce(error);
@@ -122,9 +129,7 @@ describe('AddViewButton', () => {
 
     const notify = state === 'committed' ? toast.info : toast.error;
 
-    await waitFor(() => expect(notify).toHaveBeenCalledWith(state === 'committed'
-      ? 'Created, but it could not be opened. Retry to open it.'
-      : 'Creation is pending. Retry the original request to finish.'));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(message));
     expect(state === 'committed' ? toast.error : toast.info).not.toHaveBeenCalled();
     expect(onViewAdded).not.toHaveBeenCalled();
   });
@@ -317,6 +322,31 @@ describe('AddViewButton', () => {
     expect(initialOnAfterAddView).not.toHaveBeenCalled();
     expect(nextOnViewAdded).not.toHaveBeenCalled();
     expect(nextOnAfterAddView).not.toHaveBeenCalled();
+  });
+
+  it('offers linking another database last, below a divider, only on the block that owns the sources', () => {
+    const open = jest.fn();
+    const menu = (viewId: string) => (
+      <MemoryRouter>
+        <LinkDatabaseContext.Provider value={{ viewId, open }}>
+          <AddViewButton databasePageId='database-page-id' onViewAdded={jest.fn()} />
+        </LinkDatabaseContext.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(menu('database-page-id'));
+    const link = screen.getByRole('button', { name: 'document.inlineDatabase.linkAnother' });
+
+    expect(link).toBe(screen.getAllByRole('button').at(-1));
+    expect(link.previousElementSibling).toBe(screen.getByRole('separator'));
+    expect(link.querySelector('svg')).toBeTruthy();
+    fireEvent.click(link);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(mockAddView).not.toHaveBeenCalled();
+
+    // A database nested in a row of this block sees the same provider.
+    rerender(menu('another-page'));
+    expect(screen.queryByRole('button', { name: 'document.inlineDatabase.linkAnother' })).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
   });
 
   it('offers Dashboard, Form and Timeline creation by default', () => {

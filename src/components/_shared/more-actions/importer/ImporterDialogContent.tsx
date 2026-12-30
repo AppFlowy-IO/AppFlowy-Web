@@ -7,6 +7,8 @@ import FileDropzone from '@/components/_shared/file-dropzone/FileDropzone';
 import { notify } from '@/components/_shared/notify';
 import { TabPanel, ViewTab, ViewTabs } from '@/components/_shared/tabs/ViewTabs';
 
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
+
 const ZIP_ACCEPT = '.zip,application/zip,application/x-zip,application/x-zip-compressed';
 
 const IMPORT_SOURCES = {
@@ -31,6 +33,7 @@ type ImportSource = keyof typeof IMPORT_SOURCES;
 
 function ImporterDialogContent({ source, onSuccess }: { source?: string; onSuccess: () => void }) {
   const { t } = useTranslation();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const [value, setValue] = React.useState<ImportSource>(
     source === 'appflowy' || source === 'confluence' ? source : 'notion'
   );
@@ -41,6 +44,8 @@ function ImporterDialogContent({ source, onSuccess }: { source?: string; onSucce
   const handleUpload = useCallback(
     async (file: File) => {
       if (isUploading) return;
+      // Notion and AppFlowy archives can contain databases.
+      if (value !== 'confluence' && !(await confirmViewCreation())) return;
       setIsUploading(true);
       setProgress(0);
       setIsError(false);
@@ -58,7 +63,7 @@ function ImporterDialogContent({ source, onSuccess }: { source?: string; onSucce
         setIsUploading(false);
       }
     },
-    [isUploading, onSuccess, value]
+    [confirmViewCreation, isUploading, onSuccess, value]
   );
 
   return (

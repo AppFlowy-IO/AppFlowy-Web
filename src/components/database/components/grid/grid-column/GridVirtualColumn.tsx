@@ -3,6 +3,7 @@ import { memo, useMemo } from 'react';
 
 import { FieldType, useFieldSelector, useReadOnly } from '@/application/database-yjs';
 import { YjsDatabaseKey } from '@/application/types';
+import type { CellTint } from '@/components/database/components/conditional-color/row-tint';
 import OpenAction from '@/components/database/components/database-row/OpenAction';
 import GridCell from '@/components/database/components/grid/grid-cell/GridCell';
 import { GridColumnType, RenderColumn } from '@/components/database/components/grid/grid-column/useRenderFields';
@@ -22,13 +23,18 @@ function GridVirtualColumn({
   rowData,
   columns,
   column,
+  gap,
   onResizeColumnStart,
+  tint,
 }: {
   rowIndex: number;
   rowData: RenderRow;
   columns: RenderColumn[];
   column: VirtualItem;
+  gap?: number;
   onResizeColumnStart?: (fieldId: string, element: HTMLElement) => void;
+  /** Set if the cell has another color than its row. */
+  tint?: CellTint;
 }) {
   const rowKey = getRenderRowKey(rowData);
   const { setActiveCell } = useGridInteractionActions();
@@ -59,9 +65,13 @@ function GridVirtualColumn({
   // Wrapped rows must keep their height as the pointer moves across the grid.
   const reserveActionSpace = primaryCell && (isHoverRow || columnData.wrap);
   const rowType = rowData.type;
+  const navigable = rowType === RenderRowType.Row && columnData.type === GridColumnType.Field;
 
   return (
     <div
+      tabIndex={navigable ? -1 : undefined}
+      data-grid-row={navigable ? rowIndex : undefined}
+      data-grid-column={navigable ? column.index : undefined}
       data-column-id={columnData.fieldId}
       data-row-key={rowKey}
       data-parity-id={
@@ -91,6 +101,7 @@ function GridVirtualColumn({
       }}
       className={cn(
         'grid-row-cell relative min-h-fit',
+        navigable && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
         // The cell already has 8px of padding. Leave 1px on either side of the 26px opener.
         reserveActionSpace && 'pr-[20px]',
         readOnly ||
@@ -104,8 +115,11 @@ function GridVirtualColumn({
         rowIndex === 0 || rowType === RenderRowType.CalculateRow ? '' : 'border-t border-border-primary',
         readOnly && rowType === RenderRowType.CalculateRow ? 'border-t border-border-primary' : ''
       )}
+      {...tint}
       style={{
         width: column.size,
+        marginInlineStart: gap || undefined,
+        ...tint?.style,
       }}
     >
       <GridCell

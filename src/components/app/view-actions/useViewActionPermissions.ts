@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EventEmitter } from 'events';
 
 import { APP_EVENTS } from '@/application/constants';
@@ -265,8 +265,20 @@ export function useViewActionPermissions(
     ? canUseChildViewCreationActions({ objectPermission: permissionForCurrentView })
     : false;
 
+  const error = !cachedPermission && loadedViewId === viewId ? permissionError : undefined;
+  const retry = useCallback(() => setPermissionRevision((revision) => revision + 1), []);
+  const retryable = error === ErrorType.NetworkError || error === ErrorType.ServerError ||
+    error === ErrorType.Timeout || error === ErrorType.RateLimited || error === ErrorType.Unknown;
+
+  useEffect(() => {
+    if (!canLoadViewActionPermissions || !retryable) return;
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [canLoadViewActionPermissions, retry, retryable]);
+
   return {
-    permissionError: !cachedPermission && loadedViewId === viewId ? permissionError : undefined,
+    permissionError: error,
+    retryPermission: retryable ? retry : undefined,
     canRead,
     canShare,
     canWrite,
