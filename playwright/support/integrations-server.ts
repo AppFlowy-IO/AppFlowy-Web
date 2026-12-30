@@ -56,7 +56,6 @@ export const test = base.extend<object, { integrationsURL: string }>({
           host: '127.0.0.1',
           port: 0,
           strictPort: false,
-          hmr: false,
           // The app config enables file watching. Test workers serve a fixed fixture.
           watch: { ignored: () => true },
         },
