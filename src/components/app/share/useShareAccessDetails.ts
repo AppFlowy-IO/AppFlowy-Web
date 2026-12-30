@@ -207,6 +207,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
   const [currentUserPermission, setCurrentUserPermission] = useState<ObjectPermission | null>(null);
   const [shareAuthority, setShareAuthority] = useState<ShareAuthority>();
   const loadPeopleRequestSeq = useRef(0);
+  const currentScopeKey = useRef(scopeKey);
   const pendingRevocations = useRef<{ scopeKey: string; emails: Map<string, number> }>({
     scopeKey,
     emails: new Map(),
@@ -230,17 +231,31 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
   const hasPrivateAncestor = viewAncestry?.some((view) => view.is_private) ?? false;
   const workspaceRole = userWorkspaceInfo?.selectedWorkspace?.role;
 
+  currentScopeKey.current = scopeKey;
   if (directGroupSnapshotRef.current.scopeKey !== scopeKey) {
     directGroupSnapshotRef.current = { scopeKey, groups: [], loaded: false };
   }
 
   const loadPeople = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, policyChanged = false) => {
       if (!currentWorkspaceId || !viewId || !currentUserEmail) {
         return;
       }
 
+      // A change that ends after its page was left must not empty the list of the page open now.
+      if (currentScopeKey.current !== scopeKey) return;
+
       const requestSeq = ++loadPeopleRequestSeq.current;
+
+      // A restore can remove copied grants without an individual group mutation.
+      // Even a failed refresh must not make the old grants editable again.
+      if (policyChanged) {
+        directGroupSnapshotRef.current = { scopeKey, groups: [], loaded: false };
+        setDirectGroups([]);
+        setDirectGroupsLoaded(false);
+        setGroups([]);
+      }
+
       // Space settings supply General access and the fallback for older servers.
       let settledDirectGroups: PromiseSettledResult<WorkspaceGroupViewPermission[]> | undefined;
       const directGroupsPromise = Promise.allSettled([AccessService.getSharedGroups(currentWorkspaceId, viewId)]).then(
@@ -262,6 +277,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
           try {
             const detail = await AccessService.getShareDetail(currentWorkspaceId, viewId, ancestorViewIds, signal);
             const authority = resolveShareAuthority(detail, await spacePermissionPromise, workspaceRole);
+            const listedGroupIds = detail.groups && new Set(detail.groups.map((group) => group.group_id));
             const publishAccessDetails = (
               directGroupResult: PromiseSettledResult<WorkspaceGroupViewPermission[]> | undefined
             ) => {
@@ -274,7 +290,9 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
                 directGroupResult?.status === 'fulfilled'
                   ? directGroupResult.value
                   : canReuseDirectGroupSnapshot
-                  ? previousDirectGroupSnapshot.groups
+                  ? previousDirectGroupSnapshot.groups.filter(
+                      (group) => !listedGroupIds || listedGroupIds.has(group.group_id)
+                    )
                   : [];
               const hasLoadedDirectGroups = directGroupResult?.status === 'fulfilled';
 
@@ -343,9 +361,11 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
                 setDirectGroups([]);
                 setDirectGroupsLoaded(false);
               } else {
-                // A refresh may revoke a direct grant while inherited access
-                // stays unchanged. Hide edit controls until it settles, then
-                // retain the last confirmed snapshot on a failed lookup.
+                // A missing lookup cannot bring back groups omitted by newer details.
+                // A policy change clears this snapshot entirely, even if the same
+                // group appears again through an inherited grant.
+                directGroupSnapshotRef.current = { scopeKey, groups: directGroupSnapshot, loaded: true };
+                setDirectGroups(directGroupSnapshot);
                 setDirectGroupsLoaded(directGroupResult !== undefined);
               }
 

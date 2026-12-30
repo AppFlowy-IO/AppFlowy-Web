@@ -54,6 +54,26 @@ describe('GroupAccessLevelDropdown', () => {
     mockNotifySuccess.mockReset();
   });
 
+  it('retains scoped group removal when the server has no sharing policy route', async () => {
+    const onRemoveAccess = jest.fn(async () => null);
+
+    render(
+      <GroupAccessLevelDropdown
+        group={{ ...group, inherited_space_id: 'qa' }}
+        canModify
+        currentUserHasFullAccess
+        canManageFullAccess
+        onAccessLevelChange={jest.fn()}
+        onRemoveAccess={onRemoveAccess}
+      />
+    );
+
+    expect(screen.queryByText('shareAction.canComment')).toBeNull();
+    expect(screen.queryByText('shareAction.removeAccess')).toBeNull();
+    fireEvent.click(screen.getByText('shareAction.removeSpaceGroupFromPage'));
+    await waitFor(() => expect(onRemoveAccess).toHaveBeenCalledWith(group.group_id, 'qa'));
+  });
+
   it('assigns comment access without assigning edit access', async () => {
     const onAccessLevelChange = jest.fn(async () => AccessLevel.ReadAndComment);
 
@@ -170,7 +190,7 @@ describe('GroupAccessLevelDropdown', () => {
     await waitFor(() => expect(removeButton.disabled).toBe(false));
 
     fireEvent.click(removeButton);
-    await waitFor(() => expect(onRemoveAccess).toHaveBeenCalledWith(group.group_id));
+    await waitFor(() => expect(onRemoveAccess).toHaveBeenCalledWith(group.group_id, undefined));
   });
 
   it('keeps lower-tier group mutations available without Full Access management authority', async () => {
@@ -198,7 +218,7 @@ describe('GroupAccessLevelDropdown', () => {
     await waitFor(() => expect(onAccessLevelChange).toHaveBeenCalledWith(group.group_id, AccessLevel.ReadOnly));
 
     fireEvent.click(screen.getByText('shareAction.removeAccess'));
-    await waitFor(() => expect(onRemoveAccess).toHaveBeenCalledWith(group.group_id));
+    await waitFor(() => expect(onRemoveAccess).toHaveBeenCalledWith(group.group_id, undefined));
   });
 
   it('locks an existing Full Access group row without Full Access management authority', () => {
