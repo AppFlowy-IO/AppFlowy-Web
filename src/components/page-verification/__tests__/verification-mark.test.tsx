@@ -7,6 +7,8 @@ import * as api from '@/application/services/js-services/http/page-verification-
 import { UIVariant, View, ViewLayout } from '@/application/types';
 import { Breadcrumb } from '@/components/_shared/breadcrumb/Breadcrumb';
 import ViewList from '@/components/app/search/ViewList';
+import { BreadcrumbBlock } from '@/components/editor/components/blocks/breadcrumb/BreadcrumbBlock';
+import { useDocumentPath } from '@/components/editor/components/blocks/breadcrumb/useDocumentPath';
 
 import { VerificationMark } from '../VerificationMark';
 
@@ -28,6 +30,7 @@ jest.mock('@/components/app/app.hooks', () => ({
   useAppOutline: () => [],
   useToView: () => mockToView,
 }));
+jest.mock('@/components/editor/components/blocks/breadcrumb/useDocumentPath', () => ({ useDocumentPath: jest.fn() }));
 jest.mock('@/components/main/app.hooks', () => ({
   useAuthenticatedUserIdOptional: () => 'user',
   useCurrentUserOptional: () => undefined,
@@ -145,5 +148,30 @@ describe('in the bar', () => {
     fireEvent.click(await screen.findByRole('img', { name: /^Expired/ }));
 
     expect(mockToView).toHaveBeenCalledWith('Old rules');
+  });
+});
+
+describe('in the breadcrumb block of a document', () => {
+  const navigate = jest.fn();
+
+  beforeEach(() => {
+    jest.mocked(useDocumentPath).mockReturnValue({
+      views: ['Handbook', 'Draft', 'Rules'].map(page),
+      deleted: false,
+      rowLabel: undefined,
+      currentId: 'Rules',
+      currentContainer: undefined,
+      variant: UIVariant.App,
+      navigate,
+    });
+    render(<BreadcrumbBlock node={{} as never}>{null}</BreadcrumbBlock>);
+  });
+
+  it('stands beside the pages above, and opens the page it belongs to', async () => {
+    const [mark, ...others] = await screen.findAllByRole('img', { name: /^Verified by/ });
+
+    expect(others).toEqual([]);
+    fireEvent.click(mark);
+    expect(navigate).toHaveBeenCalledWith('Handbook');
   });
 });

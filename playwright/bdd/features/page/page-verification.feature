@@ -81,6 +81,13 @@ Feature: Page verification
     Then I am on the page "Travel policy"
     And I see the badge "Verified"
 
+  Scenario: The title keeps its room in a narrow bar
+    Given "Travel policy" is verified for 3600 more seconds
+    When I open "Travel policy"
+    Then the bar shows the mark of the page with the word "Verified"
+    When I make the window 800 pixels wide
+    Then the bar shows the mark of the page without a word
+
   # Phones show pages read-only, but the e-mail about a verification that ends leads there.
   Scenario: I keep a verification up to date with a phone
     Given "Travel policy" is verified for 3600 more seconds

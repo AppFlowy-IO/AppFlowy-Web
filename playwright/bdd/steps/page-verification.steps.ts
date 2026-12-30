@@ -24,12 +24,14 @@ import {
   askToRemove,
   askToRenew,
   askToVerifyPage,
+  changeTypeToVerification,
   changeVerificationFilter,
   chooseCalculation,
   chooseMarkInBar,
   compareThePlans,
   connectPropertyAgain,
   deletePropertyInCloud,
+  doubleClickDelete,
   doubleClickInDetails,
   expectBadge,
   expectCalculation,
@@ -41,6 +43,7 @@ import {
   expectDialogClosed,
   expectFilterText,
   expectGroups,
+  expectMarkInBar,
   expectNoActionInDetails,
   expectNoBadge,
   expectOpenPage,
@@ -53,6 +56,7 @@ import {
   expectVerifyOffered,
   fifteenthOfNextMonth,
   filterByVerification,
+  groupByProperty,
   groupByVerification,
   listMissingRow,
   openPage,
@@ -154,6 +158,18 @@ When('I open the page with the browser of a phone', async ({ page }) => {
 
 When('I choose the mark of {string} in the bar', async ({ page }, name: string) => {
   await chooseMarkInBar(page, name);
+});
+
+When('I make the window {int} pixels wide', async ({ page }, width: number) => {
+  await page.setViewportSize({ width, height: page.viewportSize()?.height ?? 900 });
+});
+
+Then('the bar shows the mark of the page with the word {string}', async ({ page }, status: string) => {
+  await expectMarkInBar(page, status, { withWord: true });
+});
+
+Then('the bar shows the mark of the page without a word', async ({ page }) => {
+  await expectMarkInBar(page, 'Verified', { withWord: false });
 });
 
 Then('I am on the page {string}', async ({ page }, name: string) => {
@@ -307,6 +323,10 @@ When(
   }
 );
 
+When('I double-click "Delete property" in the menu of the Verification column', async ({ page }) => {
+  await doubleClickDelete(page);
+});
+
 When('I ask to clear the Verification column', async ({ page }) => {
   await askToClear(page);
 });
@@ -317,6 +337,10 @@ When(
     await askToChangeType(page, position ?? 'first', type);
   }
 );
+
+When('I change the type of {string} to Verification', async ({ page }, name: string) => {
+  await changeTypeToVerification(page, name);
+});
 
 Then(/^(I|the teammate) reads? "([^"]+)"$/, async ({ page }, person: string, text: string) => {
   await expectQuestion(pageOf(page, person), text);
@@ -413,6 +437,10 @@ When(
     await groupByVerification(page, position ?? 'first');
   }
 );
+
+When('I group the table by {string}', async ({ page }, name: string) => {
+  await groupByProperty(page, name);
+});
 
 Then('the groups of the table are:', async ({ page }, table: DataTable) => {
   await expectGroups(page, page, table.hashes());

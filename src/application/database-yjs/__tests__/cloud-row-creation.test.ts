@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 
 import { DatabaseCopyCancelled } from '@/application/database-block';
 import { matchesDatabaseStorageFence } from '@/application/db';
+import { isNewPage } from '@/application/page-verification/store';
 import { createRow as openCachedRow } from '@/application/services/js-services/cache';
 import { atomicRead } from '@/application/services/js-services/http/atomic-creation-api';
 import {
@@ -353,6 +354,7 @@ it('creates and registers a row without restore-state checks', async () => {
 
     f.intent.confirmDatabaseViewCreation = confirm;
     await expect(createCloudRow(f.intent)).resolves.toBe(f.intent.rowId);
+    expect(isNewPage(f.intent.rowId)).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
     expect(f.orders()).toEqual([{ id: f.intent.rowId }]);
     expect(f.registerRow).toHaveBeenCalledTimes(1);
