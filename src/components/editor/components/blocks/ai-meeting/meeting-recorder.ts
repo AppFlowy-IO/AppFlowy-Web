@@ -1,3 +1,4 @@
+import isEqual from 'lodash-es/isEqual';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -259,7 +260,10 @@ export class MeetingRecorder {
     try {
       const backups = await listMeetingBackups(this.userId, this.workspaceId);
 
-      if (current === this.refreshId) this.publish({ backups: backups.filter((entry) => !this.deferred.has(entry.id)) });
+      if (current !== this.refreshId) return;
+      const visible = backups.filter((entry) => !this.deferred.has(entry.id));
+
+      if (!isEqual(this.snapshot.backups, visible)) this.publish({ backups: visible });
     } catch {
       // Browsers can forbid IndexedDB. Starting a recording will show a warning.
     }
@@ -288,7 +292,8 @@ export class MeetingRecorder {
     const { active } = this.snapshot;
     const id = payload?.viewId;
 
-    if (id && active && [active.viewId, active.databaseViewId, active.rowId].includes(id)) this.abandonSession?.();
+    if (id && active && [active.viewId, active.databaseViewId, active.databaseId, active.rowId].includes(id))
+      this.abandonSession?.();
   };
 
   async start(options: RecordingOptions) {
@@ -396,9 +401,9 @@ export class MeetingRecorder {
         if (hasTranscript && !interrupted) {
           if (onFinished) onFinished();
           else this.summaries.add(key(viewId, blockId));
-        } else if (!hasTranscript && !interrupted && !this.snapshot.error && session.elapsedMs >= inputGraceMs) {
-          // The provider can acknowledge Terminate without ever returning a word.
-          // Keep an audible failed take available through the existing WAV recovery flow.
+        } else if (!hasTranscript && !interrupted && session.elapsedMs >= inputGraceMs) {
+          // A rejected start on another note can set the shared error. Only
+          // this recording's input determines whether to keep its WAV backup.
           const heardSound = lastSoundMs !== undefined;
           const reason = inputIssue() === 'noFrames' ? 'captureFailed' : heardSound ? 'noSpeech' : 'noSound';
 

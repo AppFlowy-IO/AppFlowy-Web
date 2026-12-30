@@ -70,12 +70,14 @@ export class MeetingTranscription {
   private nextOrder = 0;
   private language?: string;
   private speakerLabels = true;
+  private readonly speakerIds = new Set<string>();
   private reportedSeconds = 0;
   private billingTimer?: ReturnType<typeof setInterval>;
   private billing?: Promise<void>;
   private stopping?: Promise<void>;
   private closed = false;
   private partial = '';
+  private lostPartial = false;
   private partialTurn?: number;
   private partialInfo?: MeetingTurn;
   private turns = new Set<number>();
@@ -367,6 +369,8 @@ export class MeetingTranscription {
 
     this.socket = undefined;
     socket?.close();
+    // A later socket can only confirm its own turns.
+    if (this.partial) this.lostPartial = true;
     this.flushPartial();
     this.turns.clear();
   }
@@ -399,6 +403,26 @@ export class MeetingTranscription {
       const socket = new WebSocket(url);
       const timeOffset = this.audioSeconds;
       const orderOffset = this.nextOrder;
+      // Diarization restarts with the provider session. Never silently apply
+      // a name assigned on a previous stream to a new speaker.
+      const speakers = new Map<string, string>();
+      const speakerId = (label: string) => {
+        const known = speakers.get(label);
+
+        if (known) return known;
+        let id = label;
+        let next = 0;
+
+        while (this.speakerIds.has(id)) {
+          id = next < 26 ? String.fromCharCode(65 + next) : String(next + 1);
+          next++;
+        }
+
+        speakers.set(label, id);
+        this.speakerIds.add(id);
+        return id;
+      };
+
       const timeout = setTimeout(() => reject(new MeetingRecordingError('connectionFailed')), 15_000);
       let ready = false;
       const cancel = () => {
@@ -447,7 +471,7 @@ export class MeetingTranscription {
 
             const order = message.turn_order === undefined ? undefined : orderOffset + message.turn_order;
             const label = message.speaker_label;
-            const speaker = speakerLabels && label && label !== 'PENDING' ? label : undefined;
+            const speaker = speakerLabels && label && label !== 'PENDING' ? speakerId(label) : undefined;
             const language = detectedTranscriptLanguage(message.language_code);
             const start = message.words?.[0]?.start;
             const end = message.words?.[message.words.length - 1]?.end;
@@ -575,7 +599,8 @@ export class MeetingTranscription {
 
       // Without the provider's acknowledgement we may still be missing the
       // last turn. Keep the audio checkpoint and skip the automatic summary.
-      if (!confirmed && this.startedAt) this.callbacks.onError(new MeetingRecordingError('connectionFailed'));
+      if ((!confirmed || this.lostPartial) && this.startedAt)
+        this.callbacks.onError(new MeetingRecordingError('connectionFailed'));
       this.socket?.close();
       this.socket = undefined;
       this.flushPartial();

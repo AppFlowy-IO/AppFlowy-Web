@@ -8,11 +8,13 @@ import { type MeetingMatches, searchMeetingRows } from '@/application/services/d
 import * as gridFrames from '@/components/database/components/grid/GridFrames';
 
 import { MeetingNotes } from '../MeetingNotes';
+import { MeetingTable } from '../MeetingTable';
 
 const mockPeek = jest.fn(async () => undefined);
 const mockUpdate = jest.fn();
 const mockCreate = jest.fn();
 const mockToView = jest.fn();
+const mockPrepare = jest.fn();
 let mockFailed = false;
 let mockSupported = true;
 let mockSynced = true;
@@ -30,9 +32,17 @@ jest.mock('@/components/app/hooks/useMeetingDatabaseCreation', () => ({
   useMeetingDatabaseCreation: () => ({ enabled: true }),
 }));
 jest.mock('@/components/app/app.hooks', () => ({ useAppOperations: () => ({ toView: mockToView }) }));
+jest.mock('@/components/database/row-peek/RowPeekLayout', () => ({
+  ...jest.requireActual('@/components/database/row-peek/RowPeekLayout'),
+  useRowPeekLayout: () => ({ owner: Symbol('row'), prepareNavigation: mockPrepare }),
+}));
 jest.mock('@/components/app/settings/MeetingDatabaseDialog', () => ({ MeetingDatabaseDialog: () => null }));
 jest.mock('@/application/services/domains/search', () => ({ searchMeetingRows: jest.fn() }));
-jest.mock('@/components/app/settings/MeetingDestinationPicker', () => ({ MeetingDestinationOptions: () => null }));
+jest.mock('@/components/app/settings/MeetingDestinationPicker', () => ({
+  MeetingDestinationOptions: ({ onChange }: { onChange: (value: { kind: string; id: string }) => void }) => (
+    <button onClick={() => onChange({ kind: 'database', id: 'tab' })}>Open source</button>
+  ),
+}));
 jest.mock('@/application/integrations/meeting-settings', () => ({
   initializePrivateMeetingDatabase: jest.fn(),
   openPrivateMeetingDatabase: jest.fn(),
@@ -96,6 +106,7 @@ afterAll(() => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPrepare.mockResolvedValue(true);
   mockFailed = false;
   mockSupported = true;
   mockSynced = true;
@@ -123,6 +134,34 @@ it('skips provisioning when a source exists, dispatches New without forcing a pr
   expect(mockPeek).toHaveBeenCalledWith(expect.objectContaining({ rowId: 'row', viewId: 'tab' }));
   expect(screen.queryByTestId('meeting-row-more-row')).toBeNull();
   expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('keeps the current note open if a database navigation cannot save its draft', async () => {
+  mockPrepare.mockResolvedValueOnce(false);
+  render(view());
+  const open = async () => {
+    fireEvent.click(screen.getByTestId('meeting-filed-in-row'));
+    const button = await screen.findByText('Open source');
+
+    await act(async () => { fireEvent.click(button); });
+  };
+
+  await open();
+  expect(mockPrepare).toHaveBeenCalledTimes(1);
+  expect(mockToView).not.toHaveBeenCalled();
+  await open();
+  expect(mockToView).toHaveBeenCalledWith('tab');
+});
+
+it('vetoes hiding the current source or all sources when a draft cannot be saved', async () => {
+  mockPrepare.mockResolvedValue(false);
+  render(view());
+  fireEvent.keyDown(screen.getByTestId('database-actions-settings'), { key: 'Enter' });
+  fireEvent.click(await screen.findByText('meetings.sources'));
+  fireEvent.click(await screen.findByText('meetings.allSources'));
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Roadmap' }));
+  await waitFor(() => expect(mockPrepare).toHaveBeenCalledTimes(2));
+  expect(mockUpdate).not.toHaveBeenCalled();
 });
 
 it('shows available notes without a second loading state while other sources are pending', () => {
@@ -158,6 +197,35 @@ it('reports an unavailable source without a retry action or hiding other notes',
   expect(screen.getByRole('alert').textContent).toBe('meetings.noteError');
   expect(screen.queryByText('button.retry')).toBeNull();
   expect(screen.getByText('Source note')).toBeTruthy();
+});
+
+it('can expand the last group after a live insert fills the first page', () => {
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    rowId: String(index), databaseId: 'db', viewId: 'tab', title: `Note ${index}`,
+    attendees: [], filedIn: 'Roadmap', createdTime: 1, canTrash: false,
+  }));
+  const table = (count: number) => (
+    <MeetingTable
+      groups={[
+        { id: 'new', label: 'New', rank: 1, rows: rows.slice(0, count) },
+        { id: 'old', label: 'Older', rank: 0, rows: rows.slice(100) },
+      ]}
+      sources={[]}
+      snapshot={{ sources: {}, settings: { columns: ['title'] }, widths: {}, filters: {} }}
+      update={mockUpdate}
+      searching={false}
+      peek={mockPeek}
+      openDatabase={mockToView}
+      trash={jest.fn()}
+    />
+  );
+  const { rerender } = render(table(99));
+
+  fireEvent.click(screen.getByLabelText('Older 1'));
+  expect(screen.queryByText('Note 100')).toBeNull();
+  rerender(table(100));
+  fireEvent.click(screen.getByLabelText('Older 1'));
+  expect(screen.getByText('Note 100')).toBeTruthy();
 });
 
 it('keeps search temporary, leaves source observers mounted and persists a sparse keyboard resize', async () => {

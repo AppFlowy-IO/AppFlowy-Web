@@ -1,5 +1,3 @@
-import { v5 as uuidv5, validate as validUuid } from 'uuid';
-
 import { FieldType } from '@/application/database-yjs/database.type';
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import {
@@ -9,6 +7,7 @@ import {
 } from '@/application/database-yjs/row-doc-revision';
 import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
+import { meetingField, parseMeetingAttendees } from '@/application/integrations/meeting-field';
 import {
   MentionablePerson,
   type View,
@@ -64,25 +63,6 @@ function label(person?: MentionablePerson) {
   return person?.name?.trim() || person?.email?.trim() || undefined;
 }
 
-// Match server-issued IDs across renames and avoid guessing when two legacy
-// fields have the same name. No relation data is needed for Filed in.
-function attendeeField(database: YDatabase, name: string) {
-  const dbId = database.get(Key.id);
-  const fields = Array.from(database.get(Key.fields)?.entries() ?? []);
-  const meta: { get(key: string): unknown } | undefined = database.get(Key.metas);
-  const fixedId = meta?.get(`meeting_field:${name}`) ?? (validUuid(dbId) && uuidv5(`meeting_field:${name}:`, dbId));
-  const candidates = fields.filter(
-    ([, field]) =>
-      !field.get(Key.is_primary) && [FieldType.RichText, FieldType.Person].includes(Number(field.get(Key.type)))
-  );
-  const fixed = candidates.find(([id]) => id === fixedId);
-
-  if (fixed) return fixed;
-  const named = candidates.filter(([, field]) => field.get(Key.name)?.trim().toLowerCase() === name.toLowerCase());
-
-  return named.length === 1 ? named[0] : undefined;
-}
-
 // Live batches and isolated edits can trigger many passes over the same large
 // source. Keep decoded cells until their document or schema changes.
 export function meetingRowReader(
@@ -117,7 +97,10 @@ export function meetingRowReader(
 function rowDecoder(database: YDatabase, source: MeetingSource, users: readonly MentionablePerson[], canTrash: boolean) {
   const primaryId = getPrimaryFieldId(database);
   const primary = primaryId && database.get(Key.fields).get(primaryId);
-  const people = [attendeeField(database, 'Attendees'), attendeeField(database, 'External attendees')];
+  const people = [
+    meetingField(database, 'Attendees', FieldType.RichText, FieldType.Person),
+    meetingField(database, 'External attendees', FieldType.RichText, FieldType.Person),
+  ];
   const byPersonId = getPersonIndex(users);
   const byUid = getMentionableUserIndex(users);
 
@@ -153,12 +136,7 @@ function rowDecoder(database: YDatabase, source: MeetingSource, users: readonly 
           // Keep the note and the external attendees if a legacy cell is malformed.
         }
       } else {
-        attendees.push(
-          ...data
-            .split(',')
-            .map((name) => name.trim())
-            .filter(Boolean)
-        );
+        attendees.push(...parseMeetingAttendees(data));
       }
     }
 

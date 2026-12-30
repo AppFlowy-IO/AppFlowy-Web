@@ -11,6 +11,7 @@ import { softDeleteRowsInDatabase } from '@/application/database-yjs/dispatch/ro
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { useBackgroundRowDocLoader } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { loadMeetingMount } from '@/application/integrations/meeting-mount';
 import {
   ensureRowDocumentView,
   rowDocumentIdFromRowId,
@@ -20,14 +21,12 @@ import { AccessService } from '@/application/services/domains';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import {
   Types,
-  type View,
   YDatabase,
   YDoc,
   YjsDatabaseKey as Key,
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
-import { loadDatabaseDisplayView } from '@/application/view-utils';
 import {
   useAppOperations,
   useEventEmitterOptional,
@@ -35,6 +34,7 @@ import {
   useLoadViews,
   useScheduleDeferredCleanup,
 } from '@/components/app/app.hooks';
+import { ViewPermissionPendingContext } from '@/components/app/contexts/AppNavigationContext';
 import { isCollabObjectPermissionForTarget } from '@/components/app/layers/permissionProbe';
 import { useViewActionPermissions } from '@/components/app/view-actions/useViewActionPermissions';
 import { Database } from '@/components/database';
@@ -43,7 +43,9 @@ import { useDelayedFlag, useWidgetViewSnapshot } from '@/components/database/das
 import { MeetingRecorderContext } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderContext';
 import { useDocumentLoader } from '@/components/editor/components/blocks/database/hooks/useDocumentLoader';
 import { resolveEmbeddedDatabaseCollabId } from '@/components/editor/components/blocks/database/hooks/useEmbeddedDatabasePermissions';
+import { getPlatform } from '@/utils/platform';
 
+import { startMeetingRequest } from './meeting-request';
 import {
   matchingRow,
   meetingRowReader,
@@ -56,6 +58,7 @@ export interface SourceSnapshot extends Pick<MeetingSource, 'name' | 'display'> 
   rows: MeetingRecord[];
   loading: boolean;
   failed: boolean;
+  downloadFailed?: boolean;
   peek?: (row: MeetingRecord) => Promise<void>;
   trash?: (row: MeetingRecord) => Promise<void>;
 }
@@ -63,6 +66,7 @@ export interface SourceSnapshot extends Pick<MeetingSource, 'name' | 'display'> 
 interface Props extends MeetingSource {
   id: string;
   workspaceId: string;
+  locked?: boolean;
   publish: (id: string, snapshot?: SourceSnapshot) => void;
 }
 
@@ -80,7 +84,7 @@ export function SourceFailure({ id, publish, pending = false }: Props & { pendin
 // document loader can serve even a previously cached collaboration.
 export const MeetingSourceHost = memo(function MeetingSourceHost(props: Props) {
   const eventEmitter = useEventEmitterOptional();
-  const { canRead, canWrite, canShare, hasLoadedViewActionPermissions } = useViewActionPermissions(
+  const { canRead, canWrite, canComment, canShare, hasLoadedViewActionPermissions } = useViewActionPermissions(
     null,
     true,
     props.viewId,
@@ -90,11 +94,11 @@ export const MeetingSourceHost = memo(function MeetingSourceHost(props: Props) {
 
   if (!hasLoadedViewActionPermissions || !canRead)
     return <SourceFailure {...props} pending={!hasLoadedViewActionPermissions} />;
-  return <GrantedSource {...props} canWrite={canWrite} canShare={canShare} />;
+  return <GrantedSource {...props} canWrite={canWrite} canComment={canComment} canShare={canShare} />;
 });
 
-function GrantedSource(props: Props & { canWrite: boolean; canShare: boolean }) {
-  const { workspaceId, databaseId, viewId, canWrite, canShare } = props;
+function GrantedSource(props: Props & { canWrite: boolean; canComment: boolean; canShare: boolean }) {
+  const { workspaceId, databaseId, viewId, canWrite, canComment, canShare } = props;
   const operations = useAppOperations();
   const { loadView, bindViewSync, loadViewMeta, toView, uploadFile } = operations;
   const eventEmitter = useEventEmitterOptional();
@@ -111,29 +115,27 @@ function GrantedSource(props: Props & { canWrite: boolean; canShare: boolean }) 
   });
   const snapshot = useWidgetViewSnapshot(doc, viewId);
   const missing = useDelayedFlag(Boolean(doc) && !snapshot.exists, 5000);
-  const [display, setDisplay] = useState<View>();
+  const [mount, setMount] = useState<Awaited<ReturnType<typeof loadMeetingMount>>>();
   const [walkFailed, setWalkFailed] = useState(false);
 
   useEffect(() => {
-    if (props.name || !loadViewMeta) return;
-    let current = true;
+    if ((props.name && props.locked !== undefined) || !loadViewMeta) return;
+    return startMeetingRequest(
+      () => loadMeetingMount(workspaceId, viewId, loadViewMeta),
+      (result) => {
+        const matches = result && [result.tab, result.display].every(
+          (view) => !view.extra?.database_id || view.extra.database_id === databaseId
+        );
 
-    void loadDatabaseDisplayView(viewId, loadViewMeta)
-      .then((view) => {
-        if (
-          current &&
-          view &&
-          (!view.workspace_id || view.workspace_id === workspaceId) &&
-          (!view.extra?.database_id || view.extra.database_id === databaseId)
-        )
-          setDisplay(view);
-      })
-      .catch(noop);
-    return () => {
-      current = false;
-    };
-  }, [props.name, databaseId, viewId, workspaceId, loadViewMeta]);
+        setMount(matches ? result : undefined);
+      },
+      () => setMount(undefined)
+    );
+  }, [props.name, props.locked, databaseId, viewId, workspaceId, loadViewMeta]);
 
+  const display = mount?.display;
+  const locked = props.locked ?? mount?.locked;
+  const readOnly = !canWrite || locked !== false || getPlatform().isMobile;
   const name = props.name || display?.name || snapshot.name;
   const source = useMemo(() => ({ databaseId, viewId, name, display }), [databaseId, viewId, name, display]);
   const mismatched =
@@ -146,7 +148,7 @@ function GrantedSource(props: Props & { canWrite: boolean; canShare: boolean }) 
   if (notFound || noAccess || offline || missing || mismatched || (!loading && !doc))
     return <SourceFailure {...props} />;
   if (!doc || !snapshot.exists) return <SourceFailure {...props} pending />;
-  return (
+  const grid = (
     <Suspense fallback={null}>
       <Database
         workspaceId={workspaceId}
@@ -154,9 +156,9 @@ function GrantedSource(props: Props & { canWrite: boolean; canShare: boolean }) 
         activeViewId={viewId}
         databasePageId={viewId}
         databaseName={name}
-        readOnly={!canWrite}
+        readOnly={readOnly}
         canWrite={canWrite}
-        canComment={canWrite}
+        canComment={canComment}
         canShare={canShare}
         loadReadOnlyRows
         isDocumentBlock
@@ -189,6 +191,12 @@ function GrantedSource(props: Props & { canWrite: boolean; canShare: boolean }) 
         sourceProjection={<SourceRows source={source} id={props.id} publish={props.publish} walkFailed={walkFailed} />}
       />
     </Suspense>
+  );
+
+  return (
+    <ViewPermissionPendingContext.Provider value={canWrite && locked === undefined}>
+      {grid}
+    </ViewPermissionPendingContext.Provider>
   );
 }
 
@@ -312,6 +320,7 @@ function SourceRows({
         display: source.display,
         rows,
         failed,
+        downloadFailed: walkFailed,
         loading: !settled.current,
         async peek(row) {
           assertAvailable(row);
@@ -355,15 +364,16 @@ async function trashOriginalRow(
 
   check();
   if (!loadViewMeta || !deletePage) throw new Error('Cannot move the meeting to trash');
-  const [view, permission] = await Promise.all([
-    loadViewMeta(viewId, undefined, { authoritative: true }),
+  const [mount, permission] = await Promise.all([
+    loadMeetingMount(workspaceId, viewId, loadViewMeta),
     AccessService.getObjectPermission(workspaceId, databaseId, Types.Database),
   ]);
+  const view = mount?.tab;
 
   check();
   if (
     view?.view_id !== viewId ||
-    view.is_locked ||
+    mount?.locked ||
     (view.workspace_id && view.workspace_id !== workspaceId) ||
     view.extra?.database_id !== databaseId ||
     !isCollabObjectPermissionForTarget(permission, { collabObjectId: databaseId, collabType: Types.Database }) ||

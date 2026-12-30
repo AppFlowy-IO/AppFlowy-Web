@@ -13,6 +13,7 @@ import { MeetingRecorder } from '../meeting-recorder';
 
 import { meetingNote } from './meetingRecorderFixture';
 
+jest.unmock('lodash-es/isEqual');
 jest.mock('@/application/integrations/meeting-transcription');
 jest.mock('@/application/integrations/meeting-recovery');
 
@@ -46,6 +47,24 @@ beforeEach(() => {
   jest.mocked(resolveMeetingBackup).mockImplementation(async (_user, backup, recover, apply) => {
     if (!apply(backup) && recover) throw new Error('The meeting has changed');
   });
+});
+
+it('keeps recovery subscribers idle unless a refresh actually changes the backup list', async () => {
+  const { recorder, target } = fixture();
+  const changed = jest.fn();
+  const unsubscribe = recorder.subscribe(changed);
+  const backup = { ...target, id: 'backup', owner: 'alice', createdAt: 1, updatedAt: 1, bytes: 12, sampleRate: 48000 };
+
+  await recorder.refresh();
+  expect(changed).not.toHaveBeenCalled();
+  jest.mocked(listMeetingBackups).mockResolvedValueOnce([backup]).mockResolvedValueOnce([{ ...backup }]);
+  await recorder.refresh();
+  await recorder.refresh();
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(recorder.getSnapshot().backups[0]).toBe(backup);
+  await recorder.refresh();
+  expect(changed).toHaveBeenCalledTimes(2);
+  unsubscribe();
 });
 
 it.each([1, 2])('opens Transcript at index %i once capture succeeds and respects later tab changes', async (index) => {
@@ -115,6 +134,29 @@ it('explains an empty stop without audio frames and drops the empty checkpoint',
   callbacks.onState('idle');
   expect(MeetingRecordingError).toHaveBeenCalledWith('captureFailed');
   expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(false);
+});
+
+it('keeps audible audio without a transcript when another note tries to record', async () => {
+  const { recorder, start, target } = fixture();
+  const callbacks = await start();
+  const { session } = recorder.getSnapshot().active!;
+  const other = meetingNote();
+
+  Object.defineProperty(session, 'elapsedMs', { value: 6000 });
+  callbacks.onAudio?.(new Int16Array([4000, -4000]).buffer, 48000);
+  await recorder.start({
+    ...other.note,
+    target: { ...other.target, viewId: 'other' },
+    source: 'microphone',
+    pendingDuration: 0,
+    speakerLabels: true,
+  });
+  expect(MeetingRecordingError).toHaveBeenCalledWith('alreadyRecording');
+  callbacks.onState('stopping');
+  callbacks.onState('idle');
+  expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(true);
+  expect(MeetingRecordingError).toHaveBeenCalledWith('noSpeech');
+  expect(recorder.getSnapshot().error).toMatchObject({ target, interruptedSessionId: expect.any(String) });
 });
 
 it('retains just one sync owner across remounts and queues a background summary once', async () => {

@@ -3,6 +3,7 @@ import type { YjsEditor } from '@/application/slate-yjs';
 import {
   assertDocExists,
   createBlock,
+  dataStringTOJson,
   getBlock,
   getChildrenArray,
   getText,
@@ -22,7 +23,7 @@ export function createLiveTranscriptWriter(
   identify: boolean
 ) {
   const root = editor.sharedRoot;
-  const turns = new Map<number, { id: string; parentId: string; textId: string; text: string }>();
+  const turns = new Map<number, { id: string; parentId: string; textId: string; text: string; speakerData?: string }>();
   let latestOrder = -1;
 
   return (text: string, order?: number, turn?: MeetingTurn) => {
@@ -38,6 +39,7 @@ export function createLiveTranscriptWriter(
       return false;
     const previous = order === undefined ? undefined : turns.get(order);
     const existing = previous && getBlock(previous.id, root);
+    const speaker = previous && previous.parentId !== transcriptId ? getBlock(previous.parentId, root) : undefined;
     const content = existing && getText(existing.get(YjsEditorKey.block_external_id), root);
 
     const children = getChildrenArray(transcript.get(YjsEditorKey.block_children), root);
@@ -59,8 +61,6 @@ export function createLiveTranscriptWriter(
       const wrapped = previous.parentId !== transcriptId;
 
       if (wrapped) {
-        const speaker = getBlock(previous.parentId, root);
-
         if (
           speaker?.get(YjsEditorKey.block_type) !== BlockType.AIMeetingSpeakerBlock ||
           speaker.get(YjsEditorKey.block_parent) !== transcriptId ||
@@ -94,16 +94,30 @@ export function createLiveTranscriptWriter(
         value.insert(0, text);
       }
 
-      // A provisional turn can start with PENDING and receive its speaker on stop.
-      if (identify && turn?.speaker && (!previous || previous.parentId === transcriptId)) {
-        const speaker = createBlock(root, {
+      let speakerData = previous?.speakerData;
+
+      // Stop can flush a draft before the provider settles its speaker and times.
+      // Only correct metadata we wrote ourselves, preserving manual reassignments.
+      if (speaker && turn && speakerData && speaker.get(YjsEditorKey.block_data) === speakerData) {
+        const next = JSON.stringify({
+          ...dataStringTOJson(speakerData),
+          ...(turn.speaker && { speaker_id: turn.speaker }),
+          ...(turn.start !== undefined && { timestamp: turn.start }),
+          ...(turn.end !== undefined && { end_timestamp: turn.end }),
+        });
+
+        if (next !== speakerData) speaker.set(YjsEditorKey.block_data, next);
+        speakerData = next;
+      } else if (identify && turn?.speaker && !speaker) {
+        const wrapper = createBlock(root, {
           ty: BlockType.AIMeetingSpeakerBlock,
           data: { speaker_id: turn.speaker, timestamp: turn.start, end_timestamp: turn.end },
         });
 
+        speakerData = wrapper.get(YjsEditorKey.block_data);
         if (existing) children.delete(index);
-        updateBlockParent(root, speaker, transcript, index);
-        updateBlockParent(root, paragraph, speaker, 0);
+        updateBlockParent(root, wrapper, transcript, index);
+        updateBlockParent(root, paragraph, wrapper, 0);
       } else if (!existing) {
         updateBlockParent(root, paragraph, transcript, index);
       }
@@ -115,6 +129,7 @@ export function createLiveTranscriptWriter(
           parentId: paragraph.get(YjsEditorKey.block_parent),
           textId: paragraph.get(YjsEditorKey.block_external_id),
           text,
+          speakerData,
         });
       }
 

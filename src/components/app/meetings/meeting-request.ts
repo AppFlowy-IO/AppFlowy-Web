@@ -23,8 +23,8 @@ function retryMode(error: unknown) {
   return 'stop';
 }
 
-// Indexed search and first-open setup are independent of the aggregate's
-// sync loop. Retry only these idempotent requests while their effect is live.
+// Search, source metadata and first-open setup are independent of the
+// aggregate's sync loop. Retry idempotent requests while their effect is live.
 export function startMeetingRequest<T>(
   load: (signal: AbortSignal) => Promise<T>,
   success: (value: T) => void,
@@ -45,7 +45,12 @@ export function startMeetingRequest<T>(
   }
 
   function run() {
-    if (signal.aborted || navigator.onLine === false || Date.now() < retryAfter) return;
+    if (signal.aborted || Date.now() < retryAfter) return;
+    if (navigator.onLine === false) {
+      window.addEventListener('online', run);
+      return;
+    }
+
     stopWaiting();
     void load(signal).then(
       (value) => {

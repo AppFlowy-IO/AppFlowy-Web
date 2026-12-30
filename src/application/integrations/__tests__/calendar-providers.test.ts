@@ -2,8 +2,8 @@ import { v5 as uuidv5 } from 'uuid';
 
 import * as service from '@/application/services/domains/integration';
 
-import { calendarReminderKey, fetchCalendarEvent, loadMeetingSeries, loadUpcomingMeetings, previewUpcomingChange } from '../google-calendar';
 import { saveCalendars, selectedCalendars } from '../calendar-selection';
+import { calendarReminderKey, fetchCalendarEvent, loadMeetingSeries, loadUpcomingMeetings, previewUpcomingChange } from '../google-calendar';
 import { calendarMeetingPage } from '../meeting-page-payload';
 
 jest.mock('@/application/services/domains/integration', () => ({
@@ -150,6 +150,44 @@ it('keeps existing Google primary series rules while isolating identical IDs on 
     event.series_id,
     uuidv5(JSON.stringify(['google-calendar', secondary.id, 'weekly']), uuidv5.URL),
   ]);
+});
+
+it.each(['ms', 'apple'])('keeps the same filing account for a shared invite when %s responds first', async (first) => {
+  api.listConnections.mockResolvedValue([outlook, icloud]);
+  const shared = { ...event, attendees: [...event.attendees, { email: 'second@example.test' }] };
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  api.listCalendarEvents.mockImplementation(async (_, connectionId, _calendar, _start, _end, _signal, onPage) => {
+    if (connectionId !== first) await pending;
+    const items = [connectionId === 'ms' ? event : shared];
+
+    onPage?.(items);
+    return items;
+  });
+  const previews: string[] = [];
+  const result = await loadUpcomingMeetings('ws', signal, ([item]) => {
+    previews.push(item.connectionId);
+    release();
+  });
+
+  expect(previews[0]).toBe(first);
+  expect(previews.at(-1)).toBe('apple');
+  expect(result.events).toMatchObject([{ connectionId: 'apple' }]);
+  const hint = { workspaceId: 'ws', connectionId: 'ms', calendarId: 'main', eventsJson: JSON.stringify([event]) };
+
+  expect(previewUpcomingChange(result, hint).events).toMatchObject([{ connectionId: 'apple' }]);
+});
+
+it('breaks equal attendee counts consistently regardless of connection order', async () => {
+  api.listConnections.mockResolvedValueOnce([outlook, icloud]).mockResolvedValueOnce([icloud, outlook]);
+  const first = await loadUpcomingMeetings('ws', signal);
+  const second = await loadUpcomingMeetings('ws', signal);
+
+  expect(first.events).toHaveLength(1);
+  expect(second.events).toEqual(first.events);
 });
 
 it('previews only a selected occurrence, replaces edits and ages events out of the same cached range', async () => {

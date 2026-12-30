@@ -6,6 +6,7 @@ import { useMeetingSettings } from '../useMeetingSettings';
 
 let mockUser = 'anne';
 
+jest.unmock('lodash-es/isEqual');
 jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => mockUser }));
 jest.mock('@/application/integrations/meeting-settings');
 
@@ -35,6 +36,23 @@ it('shares one concurrent read and delivers the saved revision to every block in
   });
   expect(saveMeetingSettings).toHaveBeenCalledWith('workspace', { ...updated, revision: 'one' });
   expect(second.result.current.settings).toEqual(updated);
+});
+
+it('preserves unchanged settings across focus and applies changed preferences even at the same revision', async () => {
+  const { result } = renderHook(() => useMeetingSettings('workspace'));
+
+  await waitFor(() => expect(result.current.settings).toEqual(initial));
+  const copy = { ...initial, preferences: { ...initial.preferences } };
+
+  jest.mocked(getMeetingSettings).mockResolvedValueOnce(copy);
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(getMeetingSettings).toHaveBeenCalledTimes(2);
+  expect(result.current.settings).toBe(initial);
+  const changed = { ...initial, preferences: { ...initial.preferences, speakerLabels: true } };
+
+  jest.mocked(getMeetingSettings).mockResolvedValueOnce(changed);
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(result.current.settings).toBe(changed);
 });
 
 it('does not expose an old account or workspace response after switching users', async () => {

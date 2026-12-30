@@ -92,11 +92,12 @@ export function queryMeetings(
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const previous = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const active = Object.keys(filters).filter(isField);
+  const selected = settings.selected && new Set(settings.selected);
   const currentDay = localDate(start);
   const lastDay = localDate(previous);
 
   for (const row of records) {
-    if (settings.selected && !settings.selected.includes(row.databaseId)) continue;
+    if (selected && !selected.has(row.databaseId)) continue;
     if (seen.has(row.rowId) || active.some((key) => !filterValues(row, key).includes(filters[key]))) continue;
     // Only match an already visible source row. A search hit cannot supply
     // missing records, bypass the member's filters or confer access.

@@ -338,6 +338,17 @@ describe('New meeting in the private Grid', () => {
       new AbortController().signal
     );
 
+  it('refuses to file through a saved tab when the owning Grid has since been locked', async () => {
+    ops.loadViewMeta
+      .mockResolvedValueOnce({ ...target, parent_view_id: container.view_id })
+      .mockResolvedValueOnce({ ...container, is_locked: true });
+    await expect(create()).rejects.toThrow('Meeting destination is no longer available');
+    expect(ops.loadViewMeta).toHaveBeenCalledWith(container.view_id, undefined, expect.objectContaining({ authoritative: true }));
+    expect(createFromTemplate).not.toHaveBeenCalled();
+    expect(ops.loadView).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
   it('opens the one committed row without issuing an authored create after an activation error', async () => {
     createFromTemplate.mockRejectedValueOnce(new CommittedRowActivationError(rowId, new Error('delayed')));
     await expect(create()).resolves.toEqual({ viewId, rowId, documentId: uuidv5('document_id', rowId) });
@@ -381,7 +392,7 @@ describe('New meeting in the private Grid', () => {
   });
 });
 
-it('publishes one titled row and the real meeting document together, with fresh recording IDs', async () => {
+it.each([false, true])('publishes the row and meeting document together with fresh IDs (renamed fields: %s)', async (renamed) => {
   const doc = new Y.Doc({ guid: databaseId }) as YDoc;
   const db = new Y.Map();
   const ops = {
@@ -487,6 +498,7 @@ it('publishes one titled row and the real meeting document together, with fresh 
     } else if (ids.size >= 2) {
       const external = 'Alex (guest@example.test), ambiguous@example.test, outside@example.test';
 
+      expect(cells.has('unrelated')).toBe(false);
       if (ids.size === 2) {
         expect(cells.get('people')?.get('data')).toBe(JSON.stringify([member]));
         expect(cells.get('external')?.get('data')).toBe(external);
@@ -545,6 +557,15 @@ it('publishes one titled row and the real meeting document together, with fresh 
           ['ty', FieldType.RichText],
         ])
       );
+      if (renamed) {
+        db.set('metas', new Y.Map([
+          ['meeting_field:Attendees', 'people'],
+          ['meeting_field:External attendees', 'external'],
+        ]));
+        fields.get('people')!.set('name', 'Team');
+        fields.get('external')!.set('name', 'Guests');
+        fields.set('unrelated', new Y.Map<unknown>([['name', 'Attendees'], ['ty', FieldType.Person]]));
+      }
     }
 
     const source = index >= 2 ? { ...event, attendees } : event;

@@ -1,8 +1,9 @@
+import { getConfiguredProviders, listConnections, queryIntegration } from '@/application/services/domains/integration';
 import { getServerInfo } from '@/application/services/js-services/http/auth-api';
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
+
 import { notifyConnectionsChanged } from '../connection-events';
 import { calendarReminderKey, CalendarReminders, loadMeetingSeries, loadUpcomingMeetings, parseCalendarEvent } from '../google-calendar';
-import { getConfiguredProviders, listConnections, queryIntegration } from '@/application/services/domains/integration';
 
 jest.mock('@/application/services/domains/integration', () => ({
   getConfiguredProviders: jest.fn(async () => ['google-calendar']),
@@ -13,6 +14,7 @@ jest.mock('@/utils/server-info', () => ({
   getServerInfoSnapshot: () => ({ info: { enable_meeting: true, enable_meeting_coordination: mockCoordinate } }),
 }));
 let mockCoordinate: boolean | undefined;
+
 jest.mock('@/application/services/js-services/http/auth-api', () => ({ getServerInfo: jest.fn() }));
 jest.mock('@/application/services/js-services/http/meeting-api', () => ({ coordinateMeeting: jest.fn() }));
 const api = jest.mocked({ listConnections, queryIntegration });
@@ -414,6 +416,7 @@ describe('Google Calendar meeting reminders', () => {
   it('suppresses a granted reminder if the workspace changed while waiting', async () => {
     mockCoordinate = true;
     let grant!: () => void;
+
     jest.mocked(coordinateMeeting).mockReturnValueOnce(
       new Promise((resolve) => {
         grant = () => resolve({ status: 'granted' });
@@ -464,6 +467,29 @@ describe('Google Calendar meeting reminders', () => {
     expect(show).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(180_000);
     expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates an open reminder without showing a second notification when a richer invite recovers', async () => {
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'second' }]);
+    const richer = { ...event(), attendees: [...event().attendees, { email: 'second@example.test' }] };
+    let offline = true;
+
+    api.queryIntegration.mockImplementation(async (_workspace, id, endpoint) => {
+      if (offline && id === 'second') throw new Error('offline');
+      const item = id === 'second' ? richer : event();
+
+      return endpoint.endsWith('/event') ? item : { items: [item] };
+    });
+    service.start();
+    await flush();
+    await jest.advanceTimersByTimeAsync(210_000);
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'calendar' }));
+    offline = false;
+    await service.refresh();
+    await service.refresh();
+    expect(show).toHaveBeenCalledTimes(2);
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ connectionId: 'second' }), true);
+    expect(dismiss).not.toHaveBeenCalled();
   });
 
   it('deduplicates the same meeting across connected accounts and after dismissing', async () => {
@@ -576,10 +602,12 @@ describe('Google Calendar meeting reminders', () => {
 
   it('removes expired dismissal records on startup and keeps unrelated browser data', async () => {
     const nextOccurrence = event();
+
     service.start();
     await jest.advanceTimersByTimeAsync(210_000);
     service.dismiss(show.mock.calls[0][0]);
     const [key] = Object.keys(localStorage);
+
     expect(key).toBeDefined();
     expect(key).not.toContain(nextOccurrence.hangoutLink);
     localStorage.setItem('unrelated-setting', 'value');
@@ -621,6 +649,7 @@ describe('Google Calendar meeting reminders', () => {
     const blocked = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('Blocked');
     });
+
     try {
       service.start();
       await jest.advanceTimersByTimeAsync(210_000);

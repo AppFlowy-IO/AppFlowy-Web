@@ -223,6 +223,41 @@ test('shows one placeholder per empty section and displays cached meetings befor
   await expect(meetings.getByRole('button', { name: 'Prepare notes' }).first()).toBeEnabled();
 });
 
+test('shows the first calendar page but waits for all invitations before filing', async ({ page, integrationsURL }) => {
+  const { meetings } = await setup(page, integrationsURL, { openMeetings: false });
+  const first = {
+    id: 'partial-invite',
+    recurringEventId: 'series',
+    summary: 'Shared invitation',
+    hangoutLink: 'https://meet.google.com/xyz-abcd-efg',
+    start: { dateTime: await page.evaluate(() => new Date(Date.now() + 3600_000).toISOString()) },
+  };
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let pageNumber = 0;
+
+  await page.route('**/api/integrations/proxy', async (route) => {
+    if (++pageNumber === 1) {
+      return route.fulfill({ json: { code: 0, data: { data: { items: [first], nextPageToken: 'more' } } } });
+    }
+
+    await pending;
+    return route.fulfill({ json: { code: 0, data: { data: { items: [] } } } });
+  });
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  const prepare = meetings.getByRole('button', { name: 'Prepare notes' });
+
+  try {
+    await expect(meetings.getByText(first.summary)).toBeVisible();
+    await expect(prepare).toBeDisabled();
+  } finally {
+    release();
+  }
+
+  await expect(prepare).toBeEnabled();
+  expect(pageNumber).toBe(2);
+});
+
 test('Meetings replaces the workspace page, keeps the sidebar usable and supports Back', async ({
   page,
   integrationsURL,

@@ -11,6 +11,8 @@ import { Types } from '@/application/types';
 
 import { useMeetingSources } from '../useMeetingSources';
 
+jest.unmock('lodash-es/isEqual');
+
 const mockLoad = jest.fn();
 const mockMeta = jest.fn();
 const mockRecording = jest.fn();
@@ -20,6 +22,7 @@ const mockCreateRow = jest.fn();
 const mockDelete = jest.fn();
 const mockToView = jest.fn();
 const mockRight = jest.fn();
+let mockPeekOwner: symbol | null = null;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/database', () => ({ Database: jest.requireActual('@/components/database/Database').default }));
@@ -65,22 +68,32 @@ jest.mock('@/components/database/components/cell/person/useMentionableUsers', ()
   useMentionableUsersWithAutoFetch: () => ({ users: [{ uid: '345', person_id: 'person', name: 'Alice' }] }),
 }));
 jest.mock('@/components/database/DatabaseViews', () => () => <div>Unexpected Grid</div>);
+jest.mock('@/components/database/row-peek/RowPeekLayout', () => ({
+  ...jest.requireActual('@/components/database/row-peek/RowPeekLayout'),
+  useRowPeekLayout: () => ({ owner: mockPeekOwner }),
+}));
 jest.mock('@/components/database/DatabaseRow', () => ({ DatabaseRow: () => <div>Unexpected page</div> }));
-jest.mock(
-  '@/components/database/DatabaseRowModal',
-  () =>
-    ({ rowId, initialMode }: { rowId: string; initialMode: string }) =>
-      (
-        <div>
-          {initialMode}:{rowId}
-        </div>
-      )
-);
+jest.mock('@/components/database/DatabaseRowModal', () => {
+  const { useDatabaseContext } = jest.requireActual('@/application/database-yjs/context');
+  const { ViewPermissionPendingContext } = jest.requireActual('@/components/app/contexts/AppNavigationContext');
+  const { useContext } = jest.requireActual('react');
+
+  return function TestRowModal({ rowId, initialMode }: { rowId: string; initialMode: string }) {
+    const { readOnly, canComment } = useDatabaseContext();
+    const pending = useContext(ViewPermissionPendingContext);
+
+    return (
+      <div data-read-only={readOnly} data-can-comment={canComment} data-pending={pending}>
+        {initialMode}:{rowId}
+      </div>
+    );
+  };
+});
 
 const map = (values: Record<string, unknown>) => new Y.Map(Object.entries(values));
 const views = new Map<string, Y.Doc>();
 const docs = new Map<string, Y.Doc>();
-const rights = { hasLoadedViewActionPermissions: true, canRead: true, canWrite: true, canShare: false };
+const rights = { hasLoadedViewActionPermissions: true, canRead: true, canWrite: true, canComment: true, canShare: false };
 let result: ReturnType<typeof useMeetingSources>;
 
 function fixture(name: string) {
@@ -149,6 +162,7 @@ function Host({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPeekOwner = null;
   mockLoad.mockImplementation(async (id) => views.get(id));
   mockRecording.mockReturnValue(undefined);
   mockMeta.mockImplementation(async (id) => ({ view_id: id, name: '', extra: { database_id: views.get(id)?.guid } }));
@@ -177,6 +191,24 @@ afterEach(() => {
   docs.clear();
 });
 
+it('restores write actions after an off-outline metadata lookup failed offline', async () => {
+  const source = fixture('Team');
+
+  mockMeta.mockRejectedValueOnce(new Error('offline'));
+  render(<Host links={source.links} />);
+  await waitFor(() => expect(result.rows[0]?.canTrash).toBe(false));
+  await act(() => result.peek(result.rows[0]));
+  const peek = screen.getByText('side:' + source.rowId);
+
+  expect(peek.getAttribute('data-pending')).toBe('true');
+  act(() => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(result.rows[0]?.canTrash).toBe(true));
+  expect(peek.getAttribute('data-pending')).toBe('false');
+  expect(peek.getAttribute('data-read-only')).toBe('false');
+  expect(mockLoad).toHaveBeenCalledTimes(1);
+  expect(mockMeta).toHaveBeenCalledTimes(2);
+});
+
 it('projects the live unfiltered source and opens its own row in side peek', async () => {
   const source = fixture('Team');
   const { rerender, unmount } = render(<Host links={source.links} />);
@@ -203,6 +235,13 @@ it('projects the live unfiltered source and opens its own row in side peek', asy
 
   rerender(<Host links={{ ...source.links }} />);
   expect(result.rows).toBe(previous);
+  // A real Yjs update to view geometry refreshes the source but leaves
+  // the worker's inputs unchanged.
+  const previousResult = result;
+
+  act(() => { source.tab.set('width', 350); });
+  await waitFor(() => expect(result).not.toBe(previousResult));
+  expect(result.rows).toBe(previous);
   await act(() => result.peek(result.rows[0]));
   expect(screen.getByText('side:' + source.rowId)).toBeTruthy();
   expect(mockToView).not.toHaveBeenCalled();
@@ -214,6 +253,25 @@ it('projects the live unfiltered source and opens its own row in side peek', asy
   expect(mockLoad).toHaveBeenCalledTimes(1);
   unmount();
   expect(mockCleanup).toHaveBeenCalledWith(source.databaseId);
+});
+
+it.each(['tab', 'container', 'commenter'])('honors a %s restriction when opening a row from Meetings', async (reason) => {
+  const source = fixture('Team');
+
+  mockRight.mockReturnValue({ ...rights, canWrite: reason !== 'commenter' });
+  mockMeta.mockImplementation(async (id) => id === 'parent'
+    ? { view_id: id, is_locked: reason === 'container', extra: { is_database_container: true } }
+    : { view_id: id, parent_view_id: 'parent', is_locked: reason === 'tab', extra: { database_id: source.databaseId } }
+  );
+  render(<Host links={source.links} />);
+  await waitFor(() => expect(result.rows).toHaveLength(1));
+  expect(result.rows[0].canTrash).toBe(false);
+  await act(() => result.peek(result.rows[0]));
+  const peek = screen.getByText('side:' + source.rowId);
+
+  expect(peek.getAttribute('data-read-only')).toBe('true');
+  expect(peek.getAttribute('data-pending')).toBe('false');
+  expect(peek.getAttribute('data-can-comment')).toBe('true');
 });
 
 it('keeps a collapsed meeting database’s custom icon on the source, outside the query rows', async () => {
@@ -338,6 +396,74 @@ it('keeps a permission-denied source out of the document loader, and retries it 
   expect(result.failed).toBe(false);
   expect(result.searchScope).toContain(right.databaseId);
   expect(mockLoad).toHaveBeenCalledTimes(2);
+});
+
+it('recovers a failed row download on reconnect without reopening healthy or denied sources', async () => {
+  const left = fixture('Left');
+  const right = fixture('Right');
+  const denied = fixture('Denied');
+  const prefetch = jest.mocked(prefetchDatabaseBlobDiff);
+
+  prefetch.mockRejectedValueOnce(new Error('Offline'));
+  mockRight.mockImplementation((viewId) => viewId === denied.viewId ? { ...rights, canRead: false } : rights);
+  const { rerender } = render(<Host links={{ ...left.links, ...right.links, ...denied.links }} />);
+
+  await waitFor(() => expect(result.loading).toBe(false));
+  expect(result.failed).toBe(true);
+  expect(prefetch).toHaveBeenCalledTimes(2);
+  const failedId = prefetch.mock.calls[0][1];
+  const deniedChecks = () => mockRight.mock.calls.filter(([id]) => id === denied.viewId).length;
+  const before = deniedChecks();
+
+  act(() => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(prefetch).toHaveBeenCalledTimes(3));
+  expect(prefetch.mock.calls[2][1]).toBe(failedId);
+  expect(deniedChecks()).toBe(before);
+  rerender(<Host links={{ ...left.links, ...right.links }} />);
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  expect(result.failed).toBe(false);
+});
+
+it('defers a failed download retry until the open note has closed', async () => {
+  const source = fixture('Team');
+  const prefetch = jest.mocked(prefetchDatabaseBlobDiff);
+
+  prefetch.mockRejectedValueOnce(new Error('Offline'));
+  const { rerender } = render(<Host links={source.links} />);
+
+  await waitFor(() => expect(result.loading).toBe(false));
+  await act(() => result.peek(result.rows[0]));
+  mockPeekOwner = Symbol();
+  rerender(<Host links={source.links} />);
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(screen.getByText('side:' + source.rowId)).toBeTruthy();
+  expect(prefetch).toHaveBeenCalledTimes(1);
+  mockPeekOwner = null;
+  rerender(<Host links={source.links} />);
+  await waitFor(() => expect(prefetch).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.loading).toBe(false));
+});
+
+it('finishes both pending downloads before retrying an earlier failed source', async () => {
+  const [left, middle, right] = ['Left', 'Middle', 'Right'].map(fixture);
+  const prefetch = jest.mocked(prefetchDatabaseBlobDiff);
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+
+  const waitForSeeds: typeof prefetchDatabaseBlobDiff = async (_workspace, _id, options) => {
+    await pending;
+    options?.onSeedsReady?.();
+  };
+
+  prefetch.mockRejectedValueOnce(new Error('Offline')).mockImplementationOnce(waitForSeeds).mockImplementationOnce(waitForSeeds);
+  render(<Host links={{ ...left.links, ...middle.links, ...right.links }} />);
+  await waitFor(() => expect(prefetch).toHaveBeenCalledTimes(3));
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(mockCleanup).not.toHaveBeenCalledWith(right.databaseId);
+  await act(async () => { finish(); });
+  await waitFor(() => expect(prefetch).toHaveBeenCalledTimes(4));
+  expect(prefetch.mock.calls[3][1]).toBe(left.databaseId);
+  expect(mockCleanup).not.toHaveBeenCalledWith(right.databaseId);
 });
 
 it('keeps the row visible when trash fails, and soft-deletes only the matching row after success', async () => {

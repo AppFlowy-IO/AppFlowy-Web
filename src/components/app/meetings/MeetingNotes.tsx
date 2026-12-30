@@ -13,6 +13,7 @@ import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDat
 import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { MeetingDatabaseDialog } from '@/components/app/settings/MeetingDatabaseDialog';
 import { DatabaseToolbarSearch } from '@/components/database/components/conditions/DatabaseSearchAction';
+import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
@@ -54,6 +55,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const { t } = useTranslation();
   const { enabled: canCreate } = useMeetingDatabaseCreation();
   const { toView } = useAppOperations();
+  const peekLayout = useRowPeekLayout();
   const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
   const source = useMeetingSources(workspaceId, snapshot.sources, snapshot.settings.selected);
   const [search, setSearch] = useState('');
@@ -86,6 +88,19 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
     );
   }, [workspaceId, initialize]);
 
+  // A source can own a live editor. Hiding it or leaving Meetings must give
+  // that editor the same chance to commit or veto as closing its peek.
+  const afterSave = async (action: () => unknown) => {
+    try {
+      if (peekLayout && !(await peekLayout.prepareNavigation())) return;
+      await action();
+    } catch {
+      notify.error(t('meetings.actionError'));
+    }
+  };
+
+  const openDatabase = (id: string) => void afterSave(() => toView(id));
+
   // Only the explicit Open action navigates away from the aggregate.
   const openPrivate = async () => {
     if (request.current) return;
@@ -96,7 +111,8 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
     try {
       const result = await openPrivateMeetingDatabase(workspaceId, controller.signal);
 
-      if (!controller.signal.aborted) await toView(result.view_id);
+      if (!controller.signal.aborted)
+        await afterSave(() => !controller.signal.aborted && toView(result.view_id));
     } catch {
       if (!controller.signal.aborted) notify.error(t('settings.meetingNotes.setupError'));
     } finally {
@@ -120,7 +136,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
     filter: conditions.filter,
     sort: conditions.sort,
     search: <DatabaseToolbarSearch key='search' label={t('meetings.search')} query={search} setQuery={setSearch} />,
-    settings: <MeetingViewOptions key='settings' {...controls} />,
+    settings: <MeetingViewOptions key='settings' {...controls} onSelectSources={(change) => void afterSave(() => update(change))} />,
     new: (
       <Button
         key='new'
@@ -167,6 +183,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
             update={update}
             peek={source.peek}
             trash={source.trash}
+            openDatabase={openDatabase}
             onCreateDatabase={controls.onCreateDatabase}
           />
         ) : (
@@ -188,7 +205,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
       </MeetingSection>
       {creating && (
         <MeetingDatabaseDialog
-          onCreated={(destination) => void toView(destination.id)}
+          onCreated={(destination) => openDatabase(destination.id)}
           onClose={() => setCreating(false)}
         />
       )}

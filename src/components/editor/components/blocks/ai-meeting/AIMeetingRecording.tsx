@@ -134,6 +134,7 @@ export function AIMeetingRecording({
     workspaceId,
     viewId,
     blockId,
+    databaseId: mentionContext?.database_id,
     databaseViewId: mentionContext?.database_view_id,
     rowId: mentionContext?.row_id,
   };

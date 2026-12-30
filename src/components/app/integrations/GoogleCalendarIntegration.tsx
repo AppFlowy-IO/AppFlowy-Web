@@ -55,10 +55,17 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
     const service = new CalendarReminders(
       workspaceId,
       userId,
-      (event) => {
+      (event, replace) => {
         setNow(Date.now());
+        const key = calendarReminderKey(event);
+
+        if (replace) {
+          setEvents((current) => current.map((value) => calendarReminderKey(value) === key ? event : value));
+          return;
+        }
+
         setEvents((current) => [
-          ...current.filter((value) => calendarReminderKey(value) !== calendarReminderKey(event)),
+          ...current.filter((value) => calendarReminderKey(value) !== key),
           event,
         ]);
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -72,7 +79,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
                   summary: event.summary || translate.current('document.aiMeeting.titleDefault'),
                 }
               ),
-              tag: calendarReminderKey(event),
+              tag: key,
             }
           );
 
@@ -81,7 +88,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
             notification.close();
           };
 
-          notifications.set(calendarReminderKey(event), notification);
+          notifications.set(key, notification);
         }
       },
       (key) => {

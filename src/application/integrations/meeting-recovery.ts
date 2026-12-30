@@ -9,6 +9,7 @@ export interface MeetingTarget {
   viewId: string;
   blockId: string;
   rowId?: string;
+  databaseId?: string;
   databaseViewId?: string;
 }
 

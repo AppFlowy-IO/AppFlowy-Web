@@ -17,6 +17,7 @@ import { MeetingRecorder } from '../meeting-recorder';
 
 import { meetingNote } from './meetingRecorderFixture';
 
+jest.unmock('lodash-es/isEqual');
 jest.mock('@/application/integrations/meeting-transcription', () => ({}));
 jest.mock('@/utils/cloud-base-url', () => ({ getCloudBaseURL: () => 'https://cloud.test' }));
 

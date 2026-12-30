@@ -1,9 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
+import isEqual from 'lodash-es/isEqual';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import { isDatabaseContainer } from '@/application/view-utils';
 import { findView } from '@/components/_shared/outline/utils';
 import { useAppOutline } from '@/components/app/app.hooks';
+import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
+import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 
 import { MeetingSourceHost, SourceFailure, type SourceSnapshot } from './MeetingSourceHost';
 
@@ -13,15 +16,38 @@ export type { MeetingRecord, MeetingSource } from './meeting-source-rows';
 
 const MAX_LOADING = 2;
 
+type SourceState = Omit<SourceSnapshot, 'rows'>;
+
+function splitSnapshot(snapshot?: SourceSnapshot) {
+  if (!snapshot) return {};
+  const { rows, ...state } = snapshot;
+
+  return { rows, state };
+}
+
 export function useMeetingSources(workspaceId: string, links: Record<string, string>, selected?: string[]) {
   const outline = useAppOutline();
-  const [snapshots, setSnapshots] = useState(new Map<string, SourceSnapshot>());
-  const [attempts, setAttempts] = useState(new Map<string, number>());
+  const [snapshots, setSnapshots] = useState(() => new Map<string, SourceState>());
+  const [rowsBySource, setRowsBySource] = useState(() => new Map<string, MeetingRecord[]>());
+  const [attempts, setAttempts] = useState(() => new Map<string, number>());
+  const selection = useMemo(() => selected && new Set(selected), [selected]);
   const publish = useCallback((id: string, snapshot?: SourceSnapshot) => {
+    // Keep current actions and loading state without restarting the query
+    // worker when a cached row becomes live or only Grid geometry changed.
+    const { rows, state } = splitSnapshot(snapshot);
+
+    setRowsBySource((prev) => {
+      if (isEqual(prev.get(id), rows)) return prev;
+      const next = new Map(prev);
+
+      if (rows) next.set(id, rows);
+      else next.delete(id);
+      return next;
+    });
     setSnapshots((prev) => {
       const next = new Map(prev);
 
-      if (snapshot) next.set(id, snapshot);
+      if (state) next.set(id, state);
       else next.delete(id);
       return next;
     });
@@ -34,17 +60,21 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
         const tab = findView(outline ?? [], viewId);
         const parent = tab?.parent_view_id ? findView(outline ?? [], tab.parent_view_id) : undefined;
         const display = isDatabaseContainer(parent) ? parent : undefined;
+        const locked = tab?.is_locked || display?.is_locked
+          ? true
+          : tab && (!tab.parent_view_id || parent || tab.parent_view_id === workspaceId) ? false : undefined;
 
-        return { databaseId, viewId, name: display?.name || tab?.name || '', display };
+        return { databaseId, viewId, name: display?.name || tab?.name || '', display, locked };
       }),
-    [links, outline]
+    [links, outline, workspaceId]
   );
 
   const activeKeys: string[] = [];
   const searchableKeys: string[] = [];
   const sourceHosts: React.ReactNode[] = [];
-  const active = new Map<string, SourceSnapshot>();
+  const active = new Map<string, SourceState>();
   const failedKeys: string[] = [];
+  const failedDownloads: string[] = [];
   let loading = 0;
   const locations: MeetingSource[] = [];
 
@@ -54,7 +84,7 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     const state = snapshots.get(key);
 
     locations.push({ ...source, name: state?.name || source.name, display: source.display ?? state?.display });
-    if (selected && !selected.includes(databaseId)) continue;
+    if (selection && !selection.has(databaseId)) continue;
     // Only work that still needs its initial row pass takes a slot. Live
     // subscriptions remain mounted after settlement and observe later edits.
     if (!state || state.loading) {
@@ -62,13 +92,14 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     }
 
     if (state?.failed) failedKeys.push(key);
+    if (state?.downloadFailed) failedDownloads.push(key);
     if (state) {
       activeKeys.push(key);
       active.set(databaseId, state);
-      if (state.rows.length) searchableKeys.push(key);
+      if (rowsBySource.get(key)?.length) searchableKeys.push(key);
     }
 
-    const props = { workspaceId, databaseId, viewId, name: source.name, id: key, publish };
+    const props = { workspaceId, databaseId, viewId, name: source.name, locked: source.locked, id: key, publish };
 
     sourceHosts.push(
       <ErrorBoundary key={`${key}:${attempts.get(key) ?? 0}`} fallback={<SourceFailure {...props} />}>
@@ -81,23 +112,46 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
   const rows = useMemo(() => {
     const keys: string[] = JSON.parse(activeIds);
 
-    return keys.flatMap((key) => snapshots.get(key)?.rows ?? []);
-  }, [activeIds, snapshots]);
+    return keys.flatMap((key) => rowsBySource.get(key) ?? []);
+  }, [activeIds, rowsBySource]);
 
-  const retry = () => {
+  const retrySources = useCallback((keys: string[]) => {
     setAttempts((prev) => {
       const next = new Map(prev);
 
-      failedKeys.forEach((key) => next.set(key, (prev.get(key) ?? 0) + 1));
+      keys.forEach((key) => next.set(key, (prev.get(key) ?? 0) + 1));
       return next;
     });
-    setSnapshots((prev) => {
-      const next = new Map(prev);
+    keys.forEach((key) => publish(key));
+  }, [publish]);
 
-      failedKeys.forEach((key) => next.delete(key));
-      return next;
-    });
-  };
+  // Database memoizes a failed row download for its lifetime. Reopen only
+  // these sources, leaving live siblings and permission denials alone.
+  const retryIds = failedDownloads.length ? JSON.stringify(failedDownloads) : '';
+  const pendingRetry = useRef(false);
+  const deferRetry = !!useRowPeekLayout()?.owner || loading > 0;
+
+  useEffect(() => {
+    if (!retryIds) {
+      pendingRetry.current = false;
+      return;
+    }
+
+    const resume = () => {
+      // Remounting would close a row editor or take another loader's slot.
+      pendingRetry.current = deferRetry;
+      if (!deferRetry && navigator.onLine !== false) retrySources(JSON.parse(retryIds));
+    };
+
+    if (pendingRetry.current && !deferRetry) resume();
+    const stopFocus = onMeetingFocus(resume);
+
+    window.addEventListener('online', resume);
+    return () => {
+      stopFocus();
+      window.removeEventListener('online', resume);
+    };
+  }, [retryIds, retrySources, deferRetry]);
 
   const act = async (row: MeetingRecord, action: 'peek' | 'trash') => {
     const invoke = active.get(row.databaseId)?.[action];
@@ -114,7 +168,7 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     sources: locations,
     loading: loading > 0,
     failed: failedKeys.length > 0,
-    retry,
+    retry: () => retrySources(failedKeys),
     peek: (row: MeetingRecord) => act(row, 'peek'),
     trash: (row: MeetingRecord) => act(row, 'trash'),
     sourceHosts,

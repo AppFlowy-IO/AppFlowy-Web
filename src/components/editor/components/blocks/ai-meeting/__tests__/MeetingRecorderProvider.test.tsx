@@ -1,8 +1,14 @@
+import { EventEmitter } from 'events';
+
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useContext } from 'react';
 
+import { APP_EVENTS } from '@/application/constants';
 import { listMeetingBackups, MeetingCheckpoint } from '@/application/integrations/meeting-recovery';
 import { MeetingRecordingError, MeetingTranscription } from '@/application/integrations/meeting-transcription';
+import { AccessService } from '@/application/services/domains';
+import { Types } from '@/application/types';
+import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { ViewPermissionPendingContext } from '@/components/app/contexts/AppNavigationContext';
 import { useMeetingAvailability, useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { EditorPreviewContextProvider } from '@/components/editor/EditorPreviewContext';
@@ -17,6 +23,7 @@ import { meetingNote } from './meetingRecorderFixture';
 
 import type { MeetingRecorder } from '../meeting-recorder';
 
+jest.unmock('lodash-es/isEqual');
 jest.mock('@/application/integrations/meeting-transcription', () => ({
   ...jest.requireActual('@/application/integrations/meeting-transcription'),
   MeetingTranscription: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), elapsedMs: 0 })),
@@ -24,7 +31,7 @@ jest.mock('@/application/integrations/meeting-transcription', () => ({
 jest.mock('@/application/integrations/meeting-recovery');
 jest.mock('@/utils/cloud-base-url', () => ({ getCloudBaseURL: () => 'url' }));
 jest.mock('@/utils/download', () => ({}));
-jest.mock('@/application/services/domains', () => ({ AuthService: {} }));
+jest.mock('@/application/services/domains', () => ({ AuthService: {}, AccessService: { getObjectPermission: jest.fn() } }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 const server = (enable_meeting: boolean, ai_enabled = true) =>
@@ -41,8 +48,10 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function recording(initialPreview = false) {
-  const { target, note, read } = meetingNote();
+async function recording(initialPreview = false, inRow = true) {
+  const { target: row, note, read } = meetingNote();
+  const target = inRow ? { ...row, databaseId: 'db' } : { ...row, rowId: undefined, databaseViewId: undefined };
+  const events = new EventEmitter();
   let recorder!: MeetingRecorder;
   const finished = jest.fn();
   const toView = jest.fn(async () => undefined);
@@ -89,7 +98,9 @@ async function recording(initialPreview = false) {
     );
   }
 
-  const view = render(<Workspace preview={initialPreview} />);
+  const view = render(<Workspace preview={initialPreview} />, {
+    wrapper: ({ children }) => <AppEventEmitterContext.Provider value={events}>{children}</AppEventEmitterContext.Provider>,
+  });
 
   await act(async () => {
     await recorder.start({ ...note, target, source: 'microphone', pendingDuration: 0, speakerLabels: true });
@@ -101,6 +112,7 @@ async function recording(initialPreview = false) {
 
   return {
     recorder,
+    events,
     read,
     toView,
     session: recorder.getSnapshot().active!.session,
@@ -208,6 +220,41 @@ it('emphasizes recovery and requires a destructive confirmation before discardin
   expect(confirm.classList.contains('bg-fill-error-thick')).toBe(true);
   await act(async () => { fireEvent.click(confirm); });
   expect(resolve).toHaveBeenCalledWith(backup, false);
+});
+
+const readOnly = {
+  object_id: 'db', collab_type: Types.Database, governing_view_id: 'database', access_level: null,
+  can_read: true, can_write: false, can_comment: false, can_share: false,
+};
+
+it('checks the original row database after navigation and stops on a confirmed downgrade', async () => {
+  const { events, session } = await recording();
+  const probe = jest.mocked(AccessService.getObjectPermission);
+
+  probe.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(readOnly);
+  await act(async () => { events.emit(APP_EVENTS.PERMISSION_CHANGED); });
+  expect(probe).toHaveBeenCalledWith('work', 'db', Types.Database);
+  expect(session.stop).not.toHaveBeenCalled();
+  await act(async () => { events.emit(APP_EVENTS.WEBSOCKET_STATUS, WebSocket.OPEN); });
+  expect(session.stop).toHaveBeenCalledTimes(1);
+});
+
+it('ignores an outdated read-only answer for a retained page after a newer grant', async () => {
+  const { events, session } = await recording(false, false);
+  const permission = { ...readOnly, object_id: 'note', collab_type: Types.Document };
+  let resolve!: (value: typeof permission) => void;
+  const probe = jest.mocked(AccessService.getObjectPermission);
+
+  probe.mockImplementationOnce(() => new Promise((done) => { resolve = done; }))
+    .mockResolvedValueOnce({ ...permission, can_write: true })
+    .mockResolvedValueOnce(permission);
+  await act(async () => { events.emit(APP_EVENTS.SHARE_VIEWS_CHANGED); });
+  expect(probe).toHaveBeenCalledWith('work', 'note', Types.Document);
+  await act(async () => { events.emit(APP_EVENTS.PERMISSION_CHANGED); });
+  await act(async () => { resolve(permission); });
+  expect(session.stop).not.toHaveBeenCalled();
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(session.stop).toHaveBeenCalledTimes(1);
 });
 
 it('survives a pending permission probe on return but stops on a confirmed read-only note', async () => {

@@ -118,7 +118,13 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
     const changed = (change: UpcomingChange) => {
       if (change.workspaceId !== workspaceId) return;
       calendarRequest.current?.abort();
-      setSchedule((current) => current && previewUpcomingChange(current, change));
+      setSchedule((current) => {
+        if (!current) return current;
+        const next = previewUpcomingChange(current, change);
+
+        // A push describes just one account. Wait for the other copies before filing.
+        return next === current ? current : { ...next, cached: true };
+      });
       reconcile();
     };
 
@@ -354,7 +360,7 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
                   <Button
                     variant='outline'
                     className={cn(focus, 'h-8 px-4 font-medium')}
-                    disabled={calendarBusy || !canCreate}
+                    disabled={calendarBusy || !schedule || !canCreate}
                     onClick={() => void open(event)}
                   >
                     {t('meetings.prepare')}

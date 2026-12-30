@@ -4,10 +4,13 @@ import { useTranslation } from 'react-i18next';
 
 import { APP_EVENTS } from '@/application/constants';
 import { type MeetingBackup, meetingBackupWav, type MeetingTarget } from '@/application/integrations/meeting-recovery';
-import type { BindViewSync } from '@/application/types';
+import { AccessService } from '@/application/services/domains';
+import { type BindViewSync, Types } from '@/application/types';
+import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
+import { isCollabObjectPermissionForTarget } from '@/components/app/layers/permissionProbe';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,6 +40,21 @@ interface ProviderProps {
   toView: (id: string, blockId?: string) => Promise<unknown>;
 }
 
+async function lostRecordingAccess(target: MeetingTarget) {
+  const databaseId = target.rowId && target.databaseId;
+  const collabObjectId = databaseId || target.viewId;
+  const collabType = databaseId ? Types.Database : Types.Document;
+
+  try {
+    const permission = await AccessService.getObjectPermission(target.workspaceId, collabObjectId, collabType);
+
+    return isCollabObjectPermissionForTarget(permission, { collabObjectId, collabType }) &&
+      (!permission.can_read || !permission.can_write);
+  } catch (error) {
+    return isPermissionDeniedError(error);
+  }
+}
+
 // The parent keys the workspace tree by account and workspace. A retained sync
 // binding keeps the original document writable across page and row navigation.
 export function MeetingRecorderProvider(props: ProviderProps) {
@@ -55,8 +73,39 @@ export function MeetingRecorderProvider(props: ProviderProps) {
   );
 
   useEffect(() => {
+    // The route stops checking the original document after navigation.
+    // A transient failure or a late answer for a previous session must not stop capture.
+    let revision = 0;
+    const checkAccess = () => {
+      const { active } = recorder.getSnapshot();
+
+      if (!active) return;
+      const request = ++revision;
+
+      void lostRecordingAccess(active).then((lost) => {
+        if (lost && revision === request && recorder.getSnapshot().active?.session === active.session)
+          recorder.revoke({ viewId: active.viewId });
+      });
+    };
+
+    const onStatus = (state: number) => {
+      if (state === WebSocket.OPEN) checkAccess();
+    };
+
+    const stopFocus = onMeetingFocus(checkAccess);
+
+    window.addEventListener('online', checkAccess);
+    events?.on(APP_EVENTS.PERMISSION_CHANGED, checkAccess);
+    events?.on(APP_EVENTS.SHARE_VIEWS_CHANGED, checkAccess);
+    events?.on(APP_EVENTS.WEBSOCKET_STATUS, onStatus);
     events?.on(APP_EVENTS.VIEW_ACCESS_REVOKED, recorder.revoke);
     return () => {
+      revision++;
+      stopFocus();
+      window.removeEventListener('online', checkAccess);
+      events?.off(APP_EVENTS.PERMISSION_CHANGED, checkAccess);
+      events?.off(APP_EVENTS.SHARE_VIEWS_CHANGED, checkAccess);
+      events?.off(APP_EVENTS.WEBSOCKET_STATUS, onStatus);
       events?.off(APP_EVENTS.VIEW_ACCESS_REVOKED, recorder.revoke);
     };
   }, [events, recorder]);

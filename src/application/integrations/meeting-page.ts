@@ -4,6 +4,7 @@ import { throwIfAborted } from '@/application/utils/shared-request';
 import { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
 import { loadMeetingDestination, meetingFilingView, sameMeetingDestination } from './meeting-filing';
+import { loadMeetingMount } from './meeting-mount';
 import {
   type MeetingSource,
   calendarAttendees,
@@ -72,7 +73,16 @@ export async function fileCalendarMeeting(
     return { viewId: created.view_id, documentId: created.view_id };
   }
 
-  const metadata = await operations.loadViewMeta(destination.id, undefined, { authoritative: true });
+  let metadata;
+
+  if (destination.kind === 'database') {
+    // Legacy destinations can name a container, so include its child tabs.
+    const mount = await loadMeetingMount(event.workspaceId, destination.id, operations.loadViewMeta, true);
+
+    metadata = mount && !mount.locked ? mount.tab : null;
+  } else {
+    metadata = await operations.loadViewMeta(destination.id, undefined, { authoritative: true });
+  }
 
   throwIfAborted(signal);
   const view = await meetingFilingView(event.workspaceId, metadata, destination);

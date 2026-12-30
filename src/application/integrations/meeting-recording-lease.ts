@@ -13,6 +13,7 @@ export class MeetingRecordingLease {
   readonly id = uuid();
   private deadline = 0;
   private monotonicDeadline = 0;
+  private renewBeforeExpiryMs = 0;
   private expiry?: ReturnType<typeof setTimeout>;
   private renewal?: ReturnType<typeof setTimeout>;
   private released = false;
@@ -39,13 +40,19 @@ export class MeetingRecordingLease {
     return decision;
   }
 
+  private get remainingMs() {
+    return Math.min(this.deadline - Date.now(), this.monotonicDeadline - performance.now());
+  }
+
   get valid() {
-    return !this.released && Date.now() < this.deadline && performance.now() < this.monotonicDeadline;
+    return !this.released && this.remainingMs > 0;
   }
 
   // Never renew indefinitely while a microphone permission prompt is unattended.
   startRenewing() {
-    if (this.valid) this.renewal = setTimeout(this.renew, renewAfterMs);
+    if (!this.valid) return;
+    // Permission and network waits count against the grant's renewal interval.
+    this.renewal = setTimeout(this.renew, Math.max(0, this.remainingMs - this.renewBeforeExpiryMs));
   }
 
   private accept(decision: MeetingDecision, started: number, tick: number) {
@@ -55,11 +62,9 @@ export class MeetingRecordingLease {
     this.deadline = started + duration;
     this.monotonicDeadline = tick + duration;
     if (!this.valid) return false;
+    this.renewBeforeExpiryMs = duration - Math.min(renewAfterMs, duration / 2);
     clearTimeout(this.expiry);
-    this.expiry = setTimeout(
-      this.onLost,
-      Math.min(this.deadline - Date.now(), this.monotonicDeadline - performance.now())
-    );
+    this.expiry = setTimeout(this.onLost, this.remainingMs);
     return true;
   }
 

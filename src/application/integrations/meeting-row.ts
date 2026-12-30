@@ -30,21 +30,13 @@ import { canonicalizeUserUid } from '@/application/user-uid';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
+import { formatMeetingAttendees, meetingField } from './meeting-field';
+
 import type { calendarAttendees, calendarMeetingPage, MeetingGridDestination } from './meeting-page-payload';
 
 type CalendarPage = ReturnType<typeof calendarMeetingPage>;
 
 type Attendees = ReturnType<typeof calendarAttendees>;
-
-// Never infer a People field or choose between two properties with the same name.
-function uniqueField(database: YDatabase, name: string, type: FieldType) {
-  const fields = Array.from(database.get(YjsDatabaseKey.fields).entries());
-  const matches = fields.filter(([, field]) => field.get(YjsDatabaseKey.name)?.trim().toLowerCase() === name);
-  const [id, field] = matches[0] ?? [];
-
-  if (matches.length === 1 && !field.get(YjsDatabaseKey.is_primary) && Number(field.get(YjsDatabaseKey.type)) === type)
-    return id;
-}
 
 async function workspaceMembers(workspaceId: string, signal: AbortSignal) {
   // A missing directory or ambiguous address stays readable as text. A calendar
@@ -78,22 +70,24 @@ function meetingProperties(
 ) {
   const cells: Record<string, TemplateCellValue> = {};
   const source = page.page_data.children[0];
-  const date = uniqueField(database, 'date', FieldType.DateTime);
+  const date = meetingField(database, 'Date', FieldType.DateTime)?.[0];
   const start = source.data.scheduled_start_time ?? source.data.created_at;
 
   if (date) cells[date] = { type: 'date_time', value: Math.floor(Date.parse(start) / 1000), includeTime: true };
   if (!people.length) return cells;
 
-  const legacy = uniqueField(database, 'attendees', FieldType.RichText);
-  const attendees = uniqueField(database, 'attendees', FieldType.Person);
+  const attendeeField = meetingField(database, 'Attendees', FieldType.RichText, FieldType.Person);
 
-  if (legacy) cells[legacy] = { type: 'text', value: people.map(({ label }) => label).join(', ') };
-  if (!attendees) return cells;
+  if (!attendeeField) return cells;
+  const [attendees, field] = attendeeField;
 
-  const single = getTypeOptions(database.get(YjsDatabaseKey.fields).get(attendees))?.get(
-    YjsDatabaseKey.is_single_select
-  );
-  const external = uniqueField(database, 'external attendees', FieldType.RichText);
+  if (Number(field.get(YjsDatabaseKey.type)) === FieldType.RichText) {
+    cells[attendees] = { type: 'text', value: formatMeetingAttendees(people.map(({ label }) => label)) };
+    return cells;
+  }
+
+  const single = getTypeOptions(field)?.get(YjsDatabaseKey.is_single_select);
+  const external = meetingField(database, 'External attendees', FieldType.RichText)?.[0];
   const ids = new Set<string>();
   const labels: string[] = [];
 
@@ -106,7 +100,7 @@ function meetingProperties(
   }
 
   if (ids.size) cells[attendees] = { type: 'person', value: [...ids] };
-  if (external && labels.length) cells[external] = { type: 'text', value: labels.join(', ') };
+  if (external && labels.length) cells[external] = { type: 'text', value: formatMeetingAttendees(labels) };
   return cells;
 }
 
@@ -192,7 +186,7 @@ export async function prepareMeetingRow(
 
   if (!primaryFieldId || database.get(YjsDatabaseKey.id) !== databaseId) throw new Error('Meeting database changed');
   const members =
-    people.length && uniqueField(database, 'attendees', FieldType.Person)
+    people.length && meetingField(database, 'Attendees', FieldType.Person)
       ? await workspaceMembers(workspaceId, signal)
       : undefined;
 

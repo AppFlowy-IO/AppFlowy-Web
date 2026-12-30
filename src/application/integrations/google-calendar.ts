@@ -98,6 +98,26 @@ export function calendarReminderKey(event: CalendarEvent) {
   return uuidv5(`${link}|${event.start}`, uuidv5.URL);
 }
 
+function invitationSource(event: CalendarEvent) {
+  return JSON.stringify([event.connectionId, event.calendarId, event.id]);
+}
+
+// A shared occurrence has one filing reservation. Use the same account for
+// reminders and the panel, even when calendar requests finish out of order.
+function mergeInvitation(events: Map<string, CalendarEvent>, event: CalendarEvent) {
+  const key = calendarReminderKey(event);
+  const existing = events.get(key);
+
+  if (existing) {
+    const extra = event.attendees.length - existing.attendees.length;
+
+    if (extra < 0 || (extra === 0 && invitationSource(event) >= invitationSource(existing))) return false;
+  }
+
+  events.set(key, event);
+  return true;
+}
+
 // Match Desktop's late reminder window, bounded by the event's actual end.
 export function reminderWindowEnd(event: CalendarEvent) {
   return Math.min(event.start + 10 * 60_000, event.end ?? Infinity);
@@ -244,22 +264,21 @@ export async function loadUpcomingMeetings(
   const events = new Map<string, CalendarEvent>();
   const ordered = () => Array.from(events.values()).sort((a, b) => a.start - b.start);
   const merge = (items: CalendarEvent[]) => {
+    let changed = false;
+
     for (const event of items) {
       if ((event.end ?? event.start) < start || event.start >= start + windowMs) continue;
-      const key = calendarReminderKey(event);
-
-      if (!events.has(key)) events.set(key, event);
+      if (mergeInvitation(events, event)) changed = true;
     }
+
+    return changed;
   };
 
   const preview =
     onProgress &&
     ((items: CalendarEvent[]) => {
       checkCalendarRequest(signal);
-      const before = events.size;
-
-      merge(items);
-      if (before !== events.size) onProgress(ordered());
+      if (merge(items)) onProgress(ordered());
     });
   const responses = await Promise.allSettled(
     connections.map((connection) => upcomingEvents(workspaceId, connection, signal, start, windowMs, preview))
@@ -299,7 +318,7 @@ export function previewUpcomingChange(
 
   for (const { event } of changes) {
     if (event && (event.end ?? event.start) > now && event.start < now + 7 * 86_400_000) {
-      events.set(calendarReminderKey(event), event);
+      mergeInvitation(events, event);
     }
   }
 
@@ -369,7 +388,7 @@ export class CalendarReminders {
   constructor(
     private readonly workspaceId: string,
     userId: string,
-    private readonly onReminder: (event: CalendarEvent) => void,
+    private readonly onReminder: (event: CalendarEvent, replace?: boolean) => void,
     private readonly onDismiss: (key: string) => void
   ) {
     this.dismissalPrefix = `${DISMISSAL_PREFIX}${workspaceId}:${userId}:`;
@@ -471,10 +490,7 @@ export class CalendarReminders {
         failures.set(connections[index].id, response.value.failed);
         response.value.events.forEach((event) => {
           if (reminderWindowEnd(event) < Date.now()) return;
-          const key = calendarReminderKey(event);
-          const existing = desired.get(key);
-
-          if (!existing || event.attendees.length > existing.attendees.length) desired.set(key, event);
+          mergeInvitation(desired, event);
         });
       });
       // Keep scheduled reminders during a transient provider failure; disconnected accounts are removed.
@@ -490,7 +506,14 @@ export class CalendarReminders {
       }
 
       for (const [key, event] of this.pending) {
-        if (!desired.has(key) && !unavailable(event)) {
+        const latest = desired.get(key);
+
+        if (latest && invitationSource(latest) !== invitationSource(event)) {
+          // Keep the existing grant and notification. Only the copy used by
+          // the visible reminder's Start action has changed.
+          this.pending.set(key, latest);
+          this.onReminder(latest, true);
+        } else if (!latest && !unavailable(event)) {
           this.pending.delete(key);
           this.onDismiss(key);
         }

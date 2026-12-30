@@ -8,7 +8,6 @@ import { ReactComponent as DragIcon } from '@/assets/icons/drag.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { notify } from '@/components/_shared/notify';
 import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
-import { useAppOperations } from '@/components/app/app.hooks';
 import { MeetingDestinationOptions } from '@/components/app/settings/MeetingDestinationPicker';
 import { useElementSize } from '@/components/database/chart/hooks/useElementSize';
 import { PersonCellLabel } from '@/components/database/components/cell/person/PersonCellLabel';
@@ -49,6 +48,7 @@ interface Props extends ViewProps {
   searching: boolean;
   peek: (row: MeetingRecord) => Promise<void>;
   trash: (row: MeetingRecord) => Promise<void>;
+  openDatabase: (id: string) => void;
   onCreateDatabase?: () => void;
 }
 
@@ -59,15 +59,16 @@ function Location({
   row,
   display,
   sources,
+  openDatabase,
   onCreate,
 }: {
   row: MeetingRecord;
   display?: MeetingSource['display'];
   sources: Record<string, string>;
+  openDatabase: (id: string) => void;
   onCreate?: () => void;
 }) {
   const { t } = useTranslation();
-  const { toView } = useAppOperations();
   const [open, setOpen] = useState(false);
   const current: MeetingDestination = {
     kind: 'database',
@@ -99,7 +100,7 @@ function Location({
             onChange={(value) => {
               if (value?.kind !== 'database') return;
               setOpen(false);
-              void toView(value.id);
+              openDatabase(value.id);
             }}
           />
           {onCreate && (
@@ -194,7 +195,7 @@ const rowStyle = { gridTemplateColumns: 'var(--meeting-columns)' };
 const { viewport, rows: rowOptions } = meetingGridOptions;
 const weight = (key: Field) => (key === 'title' ? 5 : 3);
 
-export function MeetingTable({ groups, sources, searching, snapshot, update, peek, trash, onCreateDatabase }: Props) {
+export function MeetingTable({ groups, sources, searching, snapshot, update, peek, trash, openDatabase, onCreateDatabase }: Props) {
   const { t } = useTranslation();
   const label = useFieldLabel();
   const locale = useAppLocale();
@@ -202,7 +203,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
   const [now, setNow] = useState(Date.now);
   const [deleting, setDeleting] = useState<MeetingRecord>();
   const [limit, setLimit] = useState(pageSize);
-  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const [collapsed, setCollapsed] = useState(() => new Set<string>());
   const resizeFrame = useRef<number>();
   const [container, { width }] = useElementSize();
   const displays = new Map(sources.map((source) => [source.databaseId, source.display]));
@@ -272,6 +273,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
             row={row}
             display={displays.get(row.databaseId)}
             sources={snapshot.sources}
+            openDatabase={openDatabase}
             onCreate={onCreateDatabase}
           />
         );
@@ -311,7 +313,11 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
             }
           >
             {groups.map(({ id, label: groupLabel, rows }) => {
-              if (remaining <= 0) return null;
+              // An insert can fill the page just before a collapsed group.
+              // Keep its heading reachable when there is no Show more button.
+              const atLimit = remaining === 0;
+
+              if (atLimit && count > limit) return null;
               const collapsedGroup = folded(id);
               const visible = collapsedGroup ? [] : rows.slice(0, remaining);
 
@@ -333,11 +339,14 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
                           searching
                             ? undefined
                             : () => {
-                                const next = new Set(collapsed);
+                                if (atLimit) setLimit((value) => value + pageSize);
+                                setCollapsed((previous) => {
+                                  const next = new Set(previous);
 
-                                if (collapsedGroup) next.delete(id);
-                                else next.add(id);
-                                setCollapsed(next);
+                                  if (next.has(id)) next.delete(id);
+                                  else next.add(id);
+                                  return next;
+                                });
                               }
                         }
                       />
@@ -398,7 +407,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
         </TooltipGroupProvider>
       </div>
       {count > limit && (
-        <Button className={focus} variant='ghost' onClick={() => setLimit(limit + pageSize)}>
+        <Button className={focus} variant='ghost' onClick={() => setLimit((value) => value + pageSize)}>
           {t('dashboard.picker.showMore', { count: count - limit })}
         </Button>
       )}

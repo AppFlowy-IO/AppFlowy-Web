@@ -357,10 +357,13 @@ export function useMeetingConditions(props: Props) {
   };
 }
 
-export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCreateDatabase, onPrivate }: Props) {
+export function MeetingViewOptions({
+  snapshot, update, sources, onSettings, onCreateDatabase, onPrivate, onSelectSources,
+}: Props & { onSelectSources: ViewProps['update'] }) {
   const { t } = useTranslation();
   const label = useFieldLabel();
   const { selected } = snapshot.settings;
+  const selection = useMemo(() => selected && new Set(selected), [selected]);
   const groups = ['none', 'relative', 'month', 'filedIn'] as const;
   const group = groups.find((key) => key === snapshot.settings.group) ?? 'relative';
   // Leave columns supplied by other clients intact when toggling a web field.
@@ -477,14 +480,14 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
               className={rowFocus}
               onSelect={(event) => {
                 event.preventDefault();
-                update(({ settings }) => ({ settings: { selected: settings.selected ? null : [] } }));
+                onSelectSources(({ settings }) => ({ settings: { selected: settings.selected ? null : [] } }));
               }}
             >
               {t('meetings.allSources')}
               {!selected && <DropdownMenuItemTick />}
             </DropdownMenuItem>
             {sources.map(({ databaseId, name, display }) => {
-              const included = !selected || selected.includes(databaseId);
+              const included = !selection || selection.has(databaseId);
 
               return (
                 <DropdownMenuItem
@@ -494,7 +497,7 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
                   className={rowFocus}
                   onSelect={(event) => {
                     event.preventDefault();
-                    update((current) => {
+                    onSelectSources((current) => {
                       const ids = new Set(current.settings.selected ?? Object.keys(current.sources));
 
                       if (ids.has(databaseId)) ids.delete(databaseId);

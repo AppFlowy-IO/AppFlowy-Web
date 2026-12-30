@@ -1,3 +1,4 @@
+import isEqual from 'lodash-es/isEqual';
 import { useCallback, useEffect, useState } from 'react';
 
 import { getMeetingSettings, MeetingSettings, saveMeetingSettings } from '@/application/integrations/meeting-settings';
@@ -44,7 +45,10 @@ export function useMeetingSettings(workspaceId: string, enabled = true) {
   useEffect(() => {
     if (!key) return;
     const receive = (next: Snapshot) => {
-      if (key === next.key) setSnapshot(next);
+      if (key !== next.key) return;
+      // A focus refresh often returns identical preferences. Keep the same
+      // object for every empty meeting block subscribed to this workspace.
+      setSnapshot((current) => current && isEqual(current, next) ? current : next);
     };
 
     subscribers.add(receive);

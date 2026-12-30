@@ -269,6 +269,26 @@ describe('browser meeting transcription resource lifecycle', () => {
       expect(microphone.audio).toHaveProperty('enabled', false);
     });
 
+    it('renews an aging grant as soon as the microphone prompt finishes', async () => {
+      let grant!: () => void;
+
+      getUserMedia.mockImplementationOnce(() => new Promise((resolve) => {
+        grant = () => resolve(microphone);
+      }));
+      const started = session.start('microphone');
+
+      await jest.advanceTimersByTimeAsync(65_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(api.coordinateMeeting).toHaveBeenCalledTimes(1);
+      grant();
+      await started;
+      await jest.advanceTimersByTimeAsync(1);
+      expect(api.coordinateMeeting.mock.calls.map((call) => call[2].action)).toEqual(['acquire', 'renew']);
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(callbacks.onError).not.toHaveBeenCalled();
+      expect(microphone.audio.stop).not.toHaveBeenCalled();
+    });
+
     it('renews and releases an active session even when discovery switches to off', async () => {
       await session.start('microphone');
       mockCoordinate = false;
@@ -668,12 +688,12 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(callbacks.onState.mock.calls.flat()).toEqual(['starting', 'recording', 'paused', 'resuming', 'recording', 'stopping', 'idle']);
   });
 
-  it('reconnects an expired paused stream without colliding with previous turn IDs or timestamps', async () => {
+  it('keeps speaker IDs, turns and timestamps distinct across an expired paused stream', async () => {
     await session.start('microphone');
     const original = FakeSocket.last;
 
     processorPort.onmessage?.({ data: new ArrayBuffer(9600) } as MessageEvent<ArrayBuffer>);
-    original.message({ type: 'Turn', turn_order: 0, transcript: 'One', end_of_turn: true });
+    original.message({ type: 'Turn', turn_order: 0, transcript: 'One', end_of_turn: true, speaker_label: 'A' });
     session.pause();
     original.close();
     expect(microphone.audio.stop).not.toHaveBeenCalled();
@@ -681,12 +701,28 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(FakeSocket.last).not.toBe(original);
     expect(api.getMeetingStreamingToken).toHaveBeenCalledTimes(2);
     FakeSocket.last.message({ type: 'Turn', turn_order: 0, transcript: 'Two', end_of_turn: true, speaker_label: 'A', words: [{ start: 300, end: 900 }] });
-    expect(callbacks.onTranscript.mock.calls[1]).toEqual(['Two', 1, expect.objectContaining({ start: 0.4, end: 1 })]);
+    expect(callbacks.onTranscript.mock.calls[0]).toEqual(['One', 0, expect.objectContaining({ speaker: 'A' })]);
+    expect(callbacks.onTranscript.mock.calls[1]).toEqual(['Two', 1, expect.objectContaining({ speaker: 'B', start: 0.4, end: 1 })]);
+    FakeSocket.last.message({ type: 'Turn', turn_order: 1, transcript: 'Three', end_of_turn: true, speaker_label: 'A' });
+    expect(callbacks.onTranscript.mock.calls[2]).toEqual(['Three', 2, expect.objectContaining({ speaker: 'B' })]);
     expect(callbacks.onError).not.toHaveBeenCalled();
     session.pause();
     jest.setSystemTime(Date.now() + 5_000);
     await session.stop();
     expect(api.reportMeetingDuration).not.toHaveBeenCalled();
+    expect(callbacks.onError).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('retains recovery for a lost paused draft even after resume=%s', async (resume) => {
+    await session.start('microphone');
+    FakeSocket.last.message({ type: 'Turn', turn_order: 0, transcript: 'A partial sentence' });
+    session.pause();
+    FakeSocket.last.close();
+    if (resume) await session.resume();
+    await session.stop();
+
+    expect(callbacks.onTranscript).toHaveBeenCalledWith('A partial sentence', 0);
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
   });
 
   it('accepts the finalized last turn after preserving partial speech during stop', async () => {
