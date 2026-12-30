@@ -441,7 +441,7 @@ When('I set the share panel invitation access to {string}', async ({ page }, acc
   await expect(accessSelector).toContainText(accessText, { timeout: 15000 });
 });
 
-When('I send the share panel invites', async ({ page }) => {
+async function sendSharePanelInvites(page: Page) {
   const state = requireState(page);
   const inviteButton = ShareSelectors.inviteButton(page);
 
@@ -464,6 +464,14 @@ When('I send the share panel invites', async ({ page }) => {
   } else {
     await inviteButton.click();
   }
+
+  // The group POST can finish while the individual invite and the direct
+  // grant refresh are still pending. Invite stays busy through both.
+  await expect(inviteButton).not.toHaveAttribute('aria-busy', 'true', { timeout: 60000 });
+}
+
+When('I send the share panel invites', async ({ page }) => {
+  await sendSharePanelInvites(page);
 });
 
 Then(
@@ -496,8 +504,7 @@ When('I invite the temporary share-menu group from the share panel', async ({ pa
   const group = requireTemporaryGroup(page);
 
   await selectShareInviteSuggestion(page, group.name);
-  await expect(ShareSelectors.inviteButton(page)).toBeEnabled({ timeout: 15000 });
-  await ShareSelectors.inviteButton(page).click();
+  await sendSharePanelInvites(page);
 });
 
 Then('the share panel shows the temporary share-menu group with {string}', async ({ page }, accessText: string) => {
@@ -521,15 +528,14 @@ Then('the share panel shows the seeded workspace group with {string}', async ({ 
 });
 
 When('I remove the temporary share-menu group access from the share panel', async ({ page }) => {
-  const group = requireTemporaryGroup(page);
-  const row = shareGroupRow(page, group.name);
-
-  await expect(row).toBeVisible({ timeout: 15000 });
-  await row.getByRole('button', { name: /Can view|Can edit|Full access/ }).click();
-  await page.getByRole('menuitem', { name: 'Remove access' }).click();
+  await removeShareGroupAccess(page);
 });
 
 When('I remove the seeded workspace group access from the share panel', async ({ page }) => {
+  await removeShareGroupAccess(page);
+});
+
+async function removeShareGroupAccess(page: Page) {
   const group = requireTemporaryGroup(page);
   const row = shareGroupRow(page, group.name);
 
@@ -541,7 +547,7 @@ When('I remove the seeded workspace group access from the share panel', async ({
   await expect(accessButton).toBeEnabled({ timeout: 30000 });
   await accessButton.click();
   await page.getByRole('menuitem', { name: 'Remove access' }).click();
-});
+}
 
 Then('the temporary share-menu group is not shown in the share panel', async ({ page }) => {
   const group = requireTemporaryGroup(page);
@@ -1233,6 +1239,7 @@ async function resetBrowserSession(page: Page) {
     if (!indexedDatabase.databases) return;
 
     const databases = await indexedDatabase.databases();
+
     await Promise.all(
       databases
         .map((database) => database.name)
