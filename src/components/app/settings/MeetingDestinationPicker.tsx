@@ -13,9 +13,13 @@ import { isDatabaseContainer } from '@/application/view-utils';
 import { ReactComponent as ArrowIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
+import { ReactComponent as PageIcon } from '@/assets/icons/page.svg';
+import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { ReactComponent as RestoreIcon } from '@/assets/icons/restore.svg';
 import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
 import { useAppOperations, useAppOutline, useCurrentWorkspaceId } from '@/components/app/app.hooks';
 import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
+import { rowFocus } from '@/components/database/components/template/TemplateChoices';
 import { useWorkspaceDatabases } from '@/components/database/dashboard/hooks/useWorkspaceDatabases';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItemTick } from '@/components/ui/dropdown-menu';
@@ -62,12 +66,13 @@ export function MeetingDestinationPicker({
             variant='outline'
             disabled={disabled}
             aria-label={[label ?? t('settings.meetingNotes.destination'), name].join(' ')}
-            className='h-auto min-h-8 w-full min-w-0 max-w-sm shrink justify-start whitespace-normal text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick sm:w-1/3'
+            className='h-auto min-h-8 w-full min-w-0 max-w-sm shrink justify-start whitespace-normal text-left focus-visible:border-border-theme-thick focus-visible:ring-1 focus-visible:ring-border-theme-thick sm:w-1/3'
           >
-            {current?.kind === 'database' && <DatabaseIcon aria-hidden='true' className='h-4 w-4 text-text-secondary' />}
-            {current?.kind === 'privateSpace' && <LockIcon aria-hidden='true' className='h-4 w-4 text-text-secondary' />}
+            {current?.kind === 'database' && <DatabaseIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />}
+            {current?.kind === 'privateSpace' && <LockIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />}
+            {current?.kind === 'page' && <PageIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />}
             <span className='min-w-0 break-words'>{name}</span>
-            <ArrowIcon aria-hidden='true' className='ml-auto h-4 w-4 text-text-secondary' />
+            <ArrowIcon aria-hidden='true' className='ml-auto h-5 w-5 text-text-secondary' />
           </Button>
         </PopoverTrigger>
         <PopoverContent container={container} align='end' className='w-80 max-w-full p-2'>
@@ -100,13 +105,16 @@ export function MeetingDestinationPicker({
   );
 }
 
+const optionStyle = `w-full justify-start whitespace-normal text-left focus-visible:bg-fill-content-hover ${rowFocus}`;
+
 function CreateOption({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
   const { enabled } = useMeetingDatabaseCreation();
 
   if (!enabled) return null;
   return (
-    <Button variant='ghost' className='mt-1 w-full justify-start' onClick={onClick}>
+    <Button variant='ghost' className={`mt-1 ${optionStyle}`} onClick={onClick}>
+      <PlusIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />
       {t('settings.meetingNotes.createDatabase')}
     </Button>
   );
@@ -272,13 +280,13 @@ export function MeetingDestinationOptions({
         {matches.map((choice) => (
           <Button
             key={choice.item.id}
-            className='h-auto min-h-8 w-full justify-start whitespace-normal text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+            className={`h-auto min-h-8 aria-pressed:bg-fill-content-visible aria-pressed:hover:bg-fill-content-visible-hover aria-pressed:focus-visible:bg-fill-content-visible-hover ${optionStyle}`}
             variant='ghost'
             aria-pressed={choice === selected}
             disabled={loading || checking}
             onClick={() => void select(choice)}
           >
-            <DatabaseSourceIcon view={choice.display} className='h-4 w-4 text-text-secondary' />
+            <DatabaseSourceIcon view={choice.display} className='h-5 w-5 text-text-secondary' />
             <span className='min-w-0 break-words'>{choice.label}</span>
             {choice === selected && <DropdownMenuItemTick className='shrink-0' />}
           </Button>
@@ -286,10 +294,11 @@ export function MeetingDestinationOptions({
         {clearLabel && !query && (
           <Button
             variant='ghost'
-            className='w-full justify-start whitespace-normal text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+            className={optionStyle}
             disabled={checking}
             onClick={() => onChange(undefined)}
           >
+            <RestoreIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />
             {clearLabel}
           </Button>
         )}

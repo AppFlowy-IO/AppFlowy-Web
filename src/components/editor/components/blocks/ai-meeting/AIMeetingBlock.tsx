@@ -398,7 +398,7 @@ export const AIMeetingBlock = memo(
           )}
         >
           <div className="ai-meeting-header px-4 py-3" contentEditable={false}>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <TextareaAutosize
                 minRows={1}
                 className="ai-meeting-title min-w-24 flex-1 resize-none overflow-hidden bg-transparent font-semibold leading-9 text-text-primary outline-none placeholder:text-text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick"
@@ -420,7 +420,7 @@ export const AIMeetingBlock = memo(
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-8 rounded-lg font-medium"
+                  className="h-8 font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick"
                   onClick={() => {
                     void importer.cancel();
                   }}
@@ -432,7 +432,7 @@ export const AIMeetingBlock = memo(
                 <Button
                   type="button"
                   size="lg"
-                  className="h-10 rounded-full"
+                  className="h-10 rounded-full focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill"
                   onClick={regenerate.handleCancelSummary}
                 >
                   <CircularProgress size={16} thickness={5.5} sx={{ color: 'currentColor' }} aria-hidden="true" />
@@ -467,7 +467,7 @@ export const AIMeetingBlock = memo(
             {showTabs && (
               <div className="ai-meeting-tabs px-4 pb-2 pt-4" contentEditable={false}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="ai-meeting-tab-picker relative h-8 items-center gap-1 rounded-md bg-fill-content-visible px-2 text-sm font-medium text-text-primary focus-within:ring-2 focus-within:ring-border-theme-thick">
+                  <label className="ai-meeting-tab-picker relative h-8 items-center gap-1 rounded-200 bg-fill-content-visible px-2 text-sm font-medium text-text-primary focus-within:ring-2 focus-within:ring-inset focus-within:ring-border-theme-thick">
                     <activeTab.Icon className="h-5 w-5" aria-hidden="true" />
                     {t(activeTab.labelKey)}
                     <TriangleDownIcon className="h-4 w-3" aria-hidden="true" />
@@ -476,6 +476,14 @@ export const AIMeetingBlock = memo(
                       className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                       value={activeTabKey}
                       onChange={(event) => handleTabChange(event.target.selectedIndex)}
+                      onKeyDown={(event) => {
+                        // macOS Chromium leaves a closed native picker unchanged on Home and End.
+                        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                        if (event.key !== 'Home' && event.key !== 'End') return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleTabChange(event.key === 'Home' ? 0 : availableTabs.length - 1);
+                      }}
                     >
                       {availableTabs.map((tab) => (
                         <option key={tab.key} value={tab.key}>{t(tab.labelKey)}</option>
@@ -488,22 +496,23 @@ export const AIMeetingBlock = memo(
                       const Icon = tab.Icon;
 
                       return (
-                        <button
+                        <Button
+                          variant="ghost"
                           aria-pressed={isActive}
                           key={tab.key}
                           type="button"
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleTabChange(index)}
                           className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
+                            'gap-1.5 rounded-200 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
                             isActive
-                              ? 'bg-fill-content-visible text-text-primary'
-                              : 'text-text-secondary hover:bg-fill-list-hover'
+                              ? 'bg-fill-content-visible hover:bg-fill-content-visible'
+                              : 'text-text-secondary'
                           )}
                         >
                           <Icon className="h-5 w-5 text-current" aria-hidden="true" />
                           <span>{t(tab.labelKey)}</span>
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>

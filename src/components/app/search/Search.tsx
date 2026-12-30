@@ -172,19 +172,20 @@ export function Search() {
 
   return (
     <>
-      <Tooltip delayDuration={1000} disableHoverableContent>
+      <Tooltip delayDuration={500} disableHoverableContent>
         <TooltipTrigger asChild onFocus={preventTooltipOnFocus}>
-          <button
+          <Button
             type='button'
+            variant='ghost'
             aria-label={t('search.sidebarSearchIcon')}
             aria-haspopup='dialog'
-            onClick={() => setOpen(true)}
             aria-expanded={open}
+            onClick={() => setOpen(true)}
             className={sidebarActionClass}
           >
             <SearchIcon aria-hidden='true' className='opacity-70' />
             <span className={sidebarActionLabelClass}>{t('button.search')}</span>
-          </button>
+          </Button>
         </TooltipTrigger>
         <TooltipContent side='right'>
           <div className={'flex flex-col gap-1'}>

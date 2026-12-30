@@ -287,7 +287,11 @@ test('disconnect requires confirmation, preserves accounts on failure and remove
 
   await manage.click();
   await page.getByRole('menuitem', { name: 'Disconnect account', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  const prompt = page.getByRole('alertdialog');
+
+  await expect(prompt).toHaveAccessibleName(`Disconnect "${drive.account_identifier}"?`);
+  await expect(prompt.getByRole('button', { name: 'Close' })).toBeVisible();
+  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(connectionApp.requests.filter((request) => request.method() === 'DELETE')).toHaveLength(0);
   await manage.click();
   await page.getByRole('menuitem', { name: 'Disconnect account', exact: true }).click();
@@ -303,12 +307,12 @@ test('disconnect requires confirmation, preserves accounts on failure and remove
   await page.getByTestId('confirm-disconnect-connection').click();
   await expect(page.getByText('Error 503: Unable to disconnect this account. Please try again.', { exact: true })).toBeVisible();
   await expect(page.getByText('Disconnect temporarily unavailable', { exact: true })).toBeHidden();
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(prompt).toBeVisible();
   await expect(page.getByTestId(`connection-${drive.id}`)).toBeVisible();
   await expect(page.getByTestId(`connection-${calendar.id}`)).toBeVisible();
 
   await page.getByTestId('confirm-disconnect-connection').click();
-  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(prompt).toBeHidden();
   await expect(page.getByTestId(`connection-${drive.id}`)).toBeHidden();
   await expect(page.getByTestId(`connection-${calendar.id}`)).toBeVisible();
   await page.reload();

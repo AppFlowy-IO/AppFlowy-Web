@@ -5,6 +5,7 @@ import type { MeetingDestination } from '@/application/integrations/meeting-sett
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DragIcon } from '@/assets/icons/drag.svg';
+import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { notify } from '@/components/_shared/notify';
 import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
 import { useAppOperations } from '@/components/app/app.hooks';
@@ -16,6 +17,7 @@ import { ColumnResizeHandle } from '@/components/database/components/grid/Column
 import { GridRowMenuContent } from '@/components/database/components/grid/controls/GridRowMenuContent';
 import { GridGroupHeading } from '@/components/database/components/grid/grid-group/GridGroupHeading';
 import { GridCellFrame, GridHeaderFrame, GridRowFrame } from '@/components/database/components/grid/GridFrames';
+import { rowFocus, TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,7 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipGroupProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -36,11 +38,10 @@ import { meetingGridOptions } from './meeting-grid-options';
 import { columnWidth, visibleFields, type Field, type MeetingGroup } from './meeting-query';
 import { meetingTimeFormatter } from './meeting-time';
 import { MeetingFieldIcon, useFieldLabel } from './MeetingField';
-import { focus } from './MeetingSection';
+import { focus, MeetingLabel } from './MeetingSection';
 
 import type { MeetingRecord, MeetingSource } from './meeting-source-rows';
 import type { ViewProps } from './MeetingViewControls';
-
 
 interface Props extends ViewProps {
   groups: MeetingGroup[];
@@ -52,7 +53,7 @@ interface Props extends ViewProps {
 }
 
 const pageSize = 100;
-const cellAction = `flex min-w-0 items-center gap-1.5 rounded-300 text-left hover:bg-fill-content-hover focus-visible:bg-fill-content-hover ${focus}`;
+const cellAction = `min-w-0 shrink justify-start gap-1.5 p-0 text-left focus-visible:bg-fill-content-hover ${rowFocus}`;
 
 function Location({
   row,
@@ -78,19 +79,18 @@ function Location({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
+          variant='ghost'
           type='button'
-          className={`${cellAction} w-full`}
+          className={`${cellAction} w-full text-text-secondary`}
           data-testid={`meeting-filed-in-${row.rowId}`}
         >
-          <DatabaseSourceIcon view={display} className='h-4 w-4 shrink-0 text-icon-secondary' />
-          <span className='truncate' title={row.filedIn}>
-            {row.filedIn || t('meetings.unavailableSource')}
-          </span>
-        </button>
+          <DatabaseSourceIcon view={display} className='h-4 w-4 shrink-0 text-text-secondary' />
+          <TemplateLabel>{row.filedIn || t('meetings.unavailableSource')}</TemplateLabel>
+        </Button>
       </PopoverTrigger>
       {open && (
-        <PopoverContent align='start' className='w-80 p-2'>
+        <PopoverContent align='end' collisionPadding={8} className='w-80 max-w-full p-2 text-text-primary'>
           <p className='mb-2 px-1 font-medium'>{t('meetings.openDatabase')}</p>
           <MeetingDestinationOptions
             value={current}
@@ -105,13 +105,14 @@ function Location({
           {onCreate && (
             <Button
               variant='ghost'
-              className='mt-2 w-full justify-start'
+              className={`${rowFocus} mt-2 w-full justify-start`}
               onClick={() => {
                 setOpen(false);
                 onCreate();
               }}
             >
-              + {t('settings.meetingNotes.createDatabase')}
+              <PlusIcon className='h-5 w-5 text-text-secondary' aria-hidden='true' />
+              {t('settings.meetingNotes.createDatabase')}
             </Button>
           )}
         </PopoverContent>
@@ -126,7 +127,7 @@ function RowMenuButton({ row, onDelete }: { row: MeetingRecord; onDelete: () => 
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <Tooltip disableHoverableContent>
+      <Tooltip delayDuration={500} disableHoverableContent>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger
             asChild
@@ -139,7 +140,7 @@ function RowMenuButton({ row, onDelete }: { row: MeetingRecord; onDelete: () => 
               size='icon-sm'
               variant='ghost'
               aria-label={t('tooltip.openMenu')}
-              className='text-icon-secondary opacity-0 group-focus-within/meeting-row:opacity-100 group-hover/meeting-row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100'
+              className={`${rowFocus} text-text-secondary opacity-0 group-focus-within/meeting-row:opacity-100 group-hover/meeting-row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100`}
               data-testid={`meeting-row-more-${row.rowId}`}
             >
               <DragIcon aria-hidden='true' className='h-5 w-5' />
@@ -234,15 +235,15 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
       case 'title':
         return (
           <>
-            <button
+            <Button
+              variant='ghost'
               type='button'
-              title={row.title}
               className={`${cellAction} flex-1 font-medium text-text-primary`}
               onClick={() => open(row)}
             >
-              <NotesIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-icon-secondary' />
-              <span className='truncate'>{row.title || t('menuAppHeader.defaultNewPageName')}</span>
-            </button>
+              <NotesIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
+              <TemplateLabel>{row.title || t('menuAppHeader.defaultNewPageName')}</TemplateLabel>
+            </Button>
             <div className='hidden shrink-0 group-focus-within/meeting-row:flex group-hover/meeting-row:flex [@media(hover:none)]:flex'>
               <RowPeekButton side={rowOptions.openPagesIn === 'side_peek'} onOpen={() => open(row)} />
             </div>
@@ -261,9 +262,14 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
         return <Attendees names={row.attendees} width={attendeeWidth} />;
       default:
         return typeof value === 'number' ? (
-          <time className='truncate' dateTime={new Date(value).toISOString()} title={date.exact(value)}>
-            {date.label(value, now, t('time.justNow'))}
-          </time>
+          <Tooltip delayDuration={500}>
+            <TooltipTrigger asChild>
+              <time className={`truncate ${rowFocus}`} tabIndex={0} dateTime={new Date(value).toISOString()}>
+                {date.label(value, now, t('time.justNow'))}
+              </time>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4}>{date.exact(value)}</TooltipContent>
+          </Tooltip>
         ) : (
           <span className='truncate'>{row[key]}</span>
         );
@@ -331,9 +337,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
                             className='h-9 min-w-0 gap-1.5 border-b border-border-primary font-medium hover:bg-transparent'
                           >
                             <MeetingFieldIcon field={key} />
-                            <span className='truncate' title={label(key)}>
-                              {label(key)}
-                            </span>
+                            <MeetingLabel title={label(key)} />
                             <ColumnResizeHandle
                               fieldId={key}
                               width={widths[i]}
@@ -377,7 +381,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
         </TooltipGroupProvider>
       </div>
       {count > limit && (
-        <Button variant='ghost' onClick={() => setLimit(limit + pageSize)}>
+        <Button className={focus} variant='ghost' onClick={() => setLimit(limit + pageSize)}>
           {t('dashboard.picker.showMore', { count: count - limit })}
         </Button>
       )}
@@ -387,16 +391,17 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
           if (!open) setDeleting(undefined);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent showCloseButton closeLabel={t('button.close')}>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('meetings.moveToTrash')}</AlertDialogTitle>
-            <AlertDialogDescription>
+            <AlertDialogTitle className='pr-8'>{t('meetings.moveToTrash')}</AlertDialogTitle>
+            <AlertDialogDescription className='break-words'>
               {t('meetings.moveToTrashPrompt')} {deleting?.title}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t('button.cancel')}</AlertDialogCancel>
+            <AlertDialogCancel className={focus}>{t('button.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              className={buttonVariants({ variant: 'destructive', className: focus })}
               data-testid='delete-row-confirm-button'
               onClick={() => {
                 if (deleting) void trash(deleting).catch(() => notify.error(t('meetings.trashError')));

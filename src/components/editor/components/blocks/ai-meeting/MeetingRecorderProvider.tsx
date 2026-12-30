@@ -19,7 +19,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/download';
 
 import { matches, MeetingRecorder } from './meeting-recorder';
@@ -136,10 +137,13 @@ function RecordingBar({
 
   return createPortal(
     <section
-      className='fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-lg flex-col gap-3 rounded-400 border border-border-primary bg-surface-primary p-4 text-sm text-text-primary shadow-lg'
+      className={cn(
+        'fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-lg flex-col rounded-400 border border-border-primary bg-surface-primary text-sm text-text-primary shadow-toolbar',
+        active ? 'gap-1.5 p-300' : 'gap-2 p-400'
+      )}
       aria-label={t('document.aiMeeting.meetingSpace')}
     >
-      <div className='flex flex-wrap items-center justify-between gap-2'>
+      <div className='flex flex-wrap items-center justify-between gap-1.5'>
         <strong className='mr-auto'>
           {t(active ? 'document.aiMeeting.meetingSpace' : 'document.aiMeeting.recovery.title')}
         </strong>
@@ -234,11 +238,10 @@ function RecoveryActions({
             : 'document.aiMeeting.recovery.hint'
         )}
       </p>
-      <div className='flex flex-wrap gap-2'>
+      <div className='flex flex-wrap gap-1.5'>
         {canRecover && !backup.recovered && (
           <Button
-            variant='outline'
-            className={recordingButtonClass}
+            className='max-w-full whitespace-normal break-words focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
             disabled={busy}
             onClick={() => void perform('recover')}
           >
@@ -269,7 +272,10 @@ function RecoveryActions({
             <AlertDialogFooter>
               <AlertDialogCancel className={recordingButtonClass}>{t('button.cancel')}</AlertDialogCancel>
               <AlertDialogAction
-                className='focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
+                className={buttonVariants({
+                  variant: 'destructive',
+                  className: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill',
+                })}
                 onClick={() => void perform('discard')}
               >
                 {t('document.aiMeeting.recovery.discard')}

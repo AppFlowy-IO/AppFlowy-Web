@@ -1,4 +1,3 @@
-import { CalendarDays, Cloud } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -12,18 +11,30 @@ import {
   isIntegrationProvider,
 } from '@/application/integrations/types';
 import * as IntegrationService from '@/application/services/domains/integration';
+import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as GoogleCalendarIcon } from '@/assets/icons/google_calendar.svg';
 import { ReactComponent as GoogleDriveIcon } from '@/assets/icons/google_drive.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
-import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
+import { ReactComponent as AppleIcon } from '@/assets/login/apple.svg';
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { AppleCalendarDialog, CalendarSelectionDialog } from '@/components/app/settings/connections/CalendarDialogs';
 import { CalendarNotifications } from '@/components/app/settings/connections/CalendarNotifications';
 import { useConnections } from '@/components/app/settings/connections/useConnections';
+import { focus, rowFocus } from '@/components/database/components/template/TemplateChoices';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 const providers = {
   'google-drive': {
@@ -39,13 +50,13 @@ const providers = {
     access: 'canReadCalendarEvents',
   },
   'outlook-calendar': {
-    Icon: CalendarDays,
+    Icon: CalendarIcon,
     name: 'outlookCalendar',
     description: 'outlookDescription',
     access: 'canReadCalendarEvents',
   },
   'icloud-calendar': {
-    Icon: Cloud,
+    Icon: AppleIcon,
     name: 'icloudCalendar',
     description: 'icloudDescription',
     access: 'canReadCalendarEvents',
@@ -105,10 +116,11 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
             <DropdownMenuTrigger asChild>
               <Button
                 variant='outline'
+                className={focus}
                 disabled={connectDisabled || configuredProviders.length === 0}
                 data-testid='add-connection'
               >
-                <PlusIcon className='h-4 w-4' />
+                <PlusIcon aria-hidden='true' className='h-5 w-5' />
                 {t('settings.connections.addConnection')}
               </Button>
             </DropdownMenuTrigger>
@@ -116,6 +128,7 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
               {integrationProviders.map((provider) => (
                 <DropdownMenuItem
                   key={provider}
+                  className={rowFocus}
                   onSelect={() => void connect(provider)}
                   disabled={connectDisabled || !configuredProviders.includes(provider)}
                 >
@@ -124,7 +137,7 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant='outline' onClick={() => void reload()} disabled={busy}>
+          <Button variant='outline' className={focus} onClick={() => void reload()} disabled={busy}>
             {t('settings.connections.refresh')}
           </Button>
         </div>
@@ -150,7 +163,7 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
         {loadError && (
           <div role='alert' className='mt-5 flex items-center justify-between gap-4 text-sm text-text-error'>
             <p>{loadError}</p>
-            <Button variant='outline' onClick={() => void reload()} disabled={busy}>
+            <Button variant='outline' className={focus} onClick={() => void reload()} disabled={busy}>
               {t('settings.connections.retry')}
             </Button>
           </div>
@@ -170,7 +183,7 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
               </p>
             </div>
             {pending.stage === 'authorizing' && (
-              <Button variant='ghost' onClick={cancel}>
+              <Button variant='ghost' className={focus} onClick={cancel}>
                 {t('button.cancel')}
               </Button>
             )}
@@ -223,6 +236,7 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
                   </div>
                   <Button
                     variant='outline'
+                    className={focus}
                     disabled={connectDisabled || !configuredProviders.includes(provider)}
                     onClick={() => void connect(provider)}
                     data-testid={`connect-${provider}`}
@@ -258,25 +272,44 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
           close={() => setCalendar(undefined)}
         />
       )}
-      <ConfirmModal
+      <AlertDialog
         open={Boolean(disconnectTarget)}
-        title={t('settings.connections.disconnectTitle', { account: disconnectTarget?.email })}
-        description={t('settings.connections.disconnectDescription')}
-        confirmText={t('settings.connections.disconnect')}
-        loading={disconnecting}
-        dialogTestId='disconnect-connection-dialog'
-        confirmTestId='confirm-disconnect-connection'
-        onClose={() => {
-          if (!disconnecting) setDisconnectTarget(undefined);
+        onOpenChange={(open) => {
+          if (!open && !disconnecting) setDisconnectTarget(undefined);
         }}
-        onConfirm={() => {
-          if (disconnectTarget) {
-            void disconnect(disconnectTarget.connection.id).then((success) => {
-              if (success) setDisconnectTarget(undefined);
-            });
-          }
-        }}
-      />
+      >
+        <AlertDialogContent
+          container={menuContainer}
+          data-testid='disconnect-connection-dialog'
+          showCloseButton={!disconnecting}
+          closeLabel={t('button.close')}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle className='break-words pr-8'>
+              {t('settings.connections.disconnectTitle', { account: disconnectTarget?.email })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t('settings.connections.disconnectDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className={focus} disabled={disconnecting}>
+              {t('button.cancel')}
+            </AlertDialogCancel>
+            <Button
+              variant='destructive'
+              className={focus}
+              data-testid='confirm-disconnect-connection'
+              loading={disconnecting}
+              onClick={async () => {
+                if (disconnectTarget && (await disconnect(disconnectTarget.connection.id))) {
+                  setDisconnectTarget(undefined);
+                }
+              }}
+            >
+              {t('settings.connections.disconnect')}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -287,7 +320,7 @@ function ProviderLabel({ provider }: { provider: IntegrationProvider }) {
 
   return (
     <span className='flex items-center gap-1.5 font-medium text-text-primary'>
-      <Icon aria-hidden='true' className='h-5 w-5 shrink-0' />
+      <Icon aria-hidden='true' className='h-5 w-5 shrink-0 text-icon-primary' />
       {t(`settings.connections.${name}`)}
     </span>
   );
@@ -339,14 +372,18 @@ function ConnectionRow({
   if (!isIntegrationProvider(provider)) return null;
   const email = hasEmailResult ? emailResult.email : undefined;
   const account = email || accountLabel(connection) || t(`settings.connections.${providers[provider].name}`);
+  const manageLabel = t('settings.connections.manageAccount', { account });
 
   return (
     <tr className='border-b border-border-primary' data-testid={`connection-${connection.id}`}>
       <td className='py-4 pr-4'>
         <ProviderLabel provider={provider} />
-        <p className='mt-1 truncate text-xs text-text-secondary' title={account}>
-          {account}
-        </p>
+        <Tooltip delayDuration={500}>
+          <TooltipTrigger asChild>
+            <p className='mt-1 truncate text-xs text-text-secondary'>{account}</p>
+          </TooltipTrigger>
+          <TooltipContent container={menuContainer ?? undefined}>{account}</TooltipContent>
+        </Tooltip>
       </td>
       <td className='py-4 pr-3 text-text-primary' aria-label={t(`settings.connections.${providers[provider].access}`)}>
         {t(`settings.connections.${providers[provider].access}`)}
@@ -354,7 +391,7 @@ function ConnectionRow({
           <Button
             variant='ghost'
             size='sm'
-            className='mt-1 block px-0 text-text-action'
+            className={`mt-1 block max-w-full whitespace-normal text-left ${focus}`}
             disabled={disabled}
             onClick={() => (isActiveCalendar(connection) ? onChoose() : onConnect(provider, accountLabel(connection)))}
           >
@@ -364,21 +401,30 @@ function ConnectionRow({
       </td>
       <td>
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant='ghost'
-              size='icon'
-              disabled={disabled}
-              aria-label={t('settings.connections.manageAccount', { account })}
-            >
-              <MoreIcon className='h-5 w-5' />
-            </Button>
-          </DropdownMenuTrigger>
+          <Tooltip delayDuration={500}>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' size='icon' className={focus} disabled={disabled} aria-label={manageLabel}>
+                  <MoreIcon aria-hidden='true' className='h-5 w-5' />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent container={menuContainer ?? undefined}>{manageLabel}</TooltipContent>
+          </Tooltip>
           <DropdownMenuContent align='end' container={menuContainer}>
-            <DropdownMenuItem onSelect={() => void onConnect(provider)} disabled={disabled || !canConnect}>
+            <DropdownMenuItem
+              className={rowFocus}
+              onSelect={() => void onConnect(provider)}
+              disabled={disabled || !canConnect}
+            >
               {t('settings.connections.connectAnotherAccount')}
             </DropdownMenuItem>
-            <DropdownMenuItem variant='destructive' onSelect={() => onDisconnect(account)} disabled={disabled}>
+            <DropdownMenuItem
+              className={rowFocus}
+              variant='destructive'
+              onSelect={() => onDisconnect(account)}
+              disabled={disabled}
+            >
               {t('settings.connections.disconnectAccount')}
             </DropdownMenuItem>
           </DropdownMenuContent>

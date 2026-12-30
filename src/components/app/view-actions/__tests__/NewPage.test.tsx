@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { ViewLayout } from '@/application/types';
+import { type CreatePagePayload, ViewLayout } from '@/application/types';
 import NewPage from '@/components/app/view-actions/NewPage';
 
-import type { CreatePagePayload } from '@/application/types';
 import type { ReactNode } from 'react';
 
 const mockAddPage = jest.fn();
@@ -152,7 +151,13 @@ describe('NewPage create-space flow', () => {
   });
 
   async function openCreateSpaceFlow() {
-    fireEvent.click(screen.getByRole('button', { name: 'newPageText' }));
+    const trigger = screen.getByRole('button', { name: 'newPageText' });
+
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(screen.getByTestId('new-page-create-space-button'));
     await screen.findByTestId('create-space-draft-panel');
   }

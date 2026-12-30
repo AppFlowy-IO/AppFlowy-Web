@@ -6,6 +6,7 @@ import type { View } from '@/application/types';
 import { isDatabaseContainer } from '@/application/view-utils';
 import { useAppOutline } from '@/components/app/app.hooks';
 import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
+import { focus } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -100,13 +101,18 @@ export function MeetingDatabaseDialog({ onClose, onCreated }: Props) {
         >
           <label className='flex flex-col gap-1 text-sm'>
             {t('settings.meetingNotes.databaseName')}
-            <Input value={name} disabled={pending} onChange={(event) => setName(event.target.value)} />
+            <Input
+              value={name}
+              placeholder={t('settings.meetingNotes.databaseName')}
+              disabled={pending}
+              onChange={(event) => setName(event.target.value)}
+            />
           </label>
           <label className='flex flex-col gap-1 text-sm'>
             {t('settings.meetingNotes.createIn')}
             <select
               aria-label={t('settings.meetingNotes.createIn')}
-              className='h-8 rounded-300 border border-border-primary bg-surface-primary px-2 focus-visible:border-border-theme-thick'
+              className='h-8 w-full min-w-0 rounded-300 border border-border-primary bg-surface-primary px-2 text-text-primary focus-visible:border-border-theme-thick focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-theme-thick disabled:bg-fill-content-hover disabled:text-text-tertiary'
               value={parent?.view_id ?? ''}
               disabled={pending}
               onChange={(event) => setParentId(event.target.value)}
@@ -127,10 +133,10 @@ export function MeetingDatabaseDialog({ onClose, onCreated }: Props) {
             </p>
           )}
           <DialogFooter className='mt-2'>
-            <Button type='button' variant='outline' disabled={pending} onClick={onClose}>
+            <Button type='button' variant='ghost' className={focus} disabled={pending} onClick={onClose}>
               {t('button.cancel')}
             </Button>
-            <Button type='submit' disabled={!parent || !name.trim() || pending}>
+            <Button type='submit' className={focus} disabled={!parent || !name.trim() || pending}>
               {pending ? t('document.creating') : t('button.create')}
             </Button>
           </DialogFooter>

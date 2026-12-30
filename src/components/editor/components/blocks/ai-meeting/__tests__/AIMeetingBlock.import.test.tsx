@@ -145,6 +145,32 @@ describe('Flutter transcript block integration', () => {
     expect(screen.queryByText(message)).toBeNull();
   });
 
+  it('marks only the selected section and uses focusable shared tab controls', () => {
+    renderBlock(meeting({}, ['Summary text', 'Notes text', 'Transcript text']));
+    const notes = screen.getByRole('button', { name: 'Notes' });
+    const transcript = screen.getByRole('button', { name: 'Transcript' });
+
+    expect(notes.getAttribute('data-slot')).toBe('button');
+    expect(notes.classList.contains('focus-visible:ring-border-theme-thick')).toBe(true);
+    fireEvent.click(notes);
+    expect(notes.getAttribute('aria-pressed')).toBe('true');
+    expect(notes.classList.contains('bg-fill-content-visible')).toBe(true);
+    fireEvent.click(transcript);
+    expect(transcript.getAttribute('aria-pressed')).toBe('true');
+    expect(notes.getAttribute('aria-pressed')).toBe('false');
+    expect(notes.classList.contains('bg-fill-content-visible')).toBe(false);
+  });
+
+  it('keeps the compact picker and full section controls in sync on Home and End', () => {
+    renderBlock(meeting({}, ['Summary text', 'Notes text', 'Transcript text']));
+    const picker = screen.getByRole('combobox', { name: 'Meeting section' });
+
+    fireEvent.keyDown(picker, { key: 'End' });
+    expect(screen.getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(picker, { key: 'Home' });
+    expect(screen.getByRole('button', { name: 'Summary' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('dismisses the language banner in other open blocks in the same workspace', () => {
     renderBlock();
     renderBlock();

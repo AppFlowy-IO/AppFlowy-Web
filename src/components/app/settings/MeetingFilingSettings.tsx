@@ -5,6 +5,7 @@ import { loadMeetingSeries, type MeetingSeries } from '@/application/integration
 import type { MeetingPreferences } from '@/application/integrations/meeting-settings';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { focus, rowFocus } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 
@@ -12,7 +13,6 @@ import { MeetingDestinationPicker } from './MeetingDestinationPicker';
 
 type Rules = MeetingPreferences['filingRules'];
 type Series = Pick<MeetingSeries, 'connectionId' | 'seriesId' | 'title'>;
-const focus = 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick';
 const sameSeries = (a: Series, b: Series) => a.connectionId === b.connectionId && a.seriesId === b.seriesId;
 
 function SeriesPicker({
@@ -70,12 +70,15 @@ function SeriesPicker({
           key={JSON.stringify([item.connectionId, item.seriesId])}
           variant='ghost'
           disabled={disabled}
-          className={`h-auto flex-col items-start gap-1 whitespace-normal text-left ${focus}`}
+          className={`h-auto items-start justify-start whitespace-normal text-left focus-visible:bg-fill-content-hover ${rowFocus}`}
           onClick={() => onSelect(item)}
         >
-          <span className='w-full break-words'>{item.title || t('document.aiMeeting.titleDefault')}</span>
-          <span className='w-full break-words text-xs text-text-secondary'>
-            {[item.account, new Date(item.start).toLocaleString(i18n.language)].filter(Boolean).join(' · ')}
+          <CalendarIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />
+          <span className='flex min-w-0 flex-col gap-1 break-words'>
+            <span>{item.title || t('document.aiMeeting.titleDefault')}</span>
+            <span className='text-xs text-text-secondary'>
+              {[item.account, new Date(item.start).toLocaleString(i18n.language)].filter(Boolean).join(' · ')}
+            </span>
           </span>
         </Button>
       ))}
@@ -114,7 +117,7 @@ export function MeetingFilingSettings({
           </Button>
         ) : (
           <Button className={focus} variant='outline' disabled={disabled} onClick={() => setEditing('add')}>
-            <PlusIcon aria-hidden='true' className='h-4 w-4' />
+            <PlusIcon aria-hidden='true' className='h-5 w-5' />
             {t('settings.meetingNotes.addRule')}
           </Button>
         )}

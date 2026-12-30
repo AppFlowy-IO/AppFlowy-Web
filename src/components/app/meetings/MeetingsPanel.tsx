@@ -40,7 +40,7 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
 
 import { MeetingNotes } from './MeetingNotes';
-import { focus, MeetingLoading, MeetingRetry, MeetingSection, useMeetingEventTime } from './MeetingSection';
+import { focus, MeetingLabel, MeetingLoading, MeetingRetry, MeetingSection, useMeetingEventTime } from './MeetingSection';
 import { UpcomingEventsPreview } from './upcoming-events-preview';
 
 type Schedule = Awaited<ReturnType<typeof loadUpcomingMeetings>> & { cached?: boolean };
@@ -273,7 +273,7 @@ export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: P
     <div className='min-w-0 space-y-5 text-sm text-text-primary'>
       <MeetingSection
         title={t('meetings.upcoming')}
-        icon={<CalendarIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />}
+        icon={<CalendarIcon aria-hidden='true' className='h-5 w-5' />}
         actions={
           <Tooltip delayDuration={500}>
             <TooltipTrigger asChild>
@@ -325,7 +325,7 @@ export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: P
                 <div className='flex min-w-0 grow basis-64 items-center gap-3'>
                   <TimeIcon aria-hidden='true' className='h-5 w-5 shrink-0 text-text-secondary' />
                   <div className='min-w-0 flex-1'>
-                    <EventTitle title={event.summary || t('document.aiMeeting.titleDefault')} />
+                    <MeetingLabel title={event.summary || t('document.aiMeeting.titleDefault')} />
                     <time
                       className='mt-1 block text-xs text-text-secondary'
                       dateTime={new Date(event.start).toISOString()}
@@ -366,43 +366,5 @@ export default function MeetingsPanel({ workspaceId, userId, onSavingChange }: P
         onSettings={noSettings || busy ? undefined : () => settings(SettingMenuItem.MEETING_NOTES)}
       />
     </div>
-  );
-}
-
-function EventTitle({ title }: { title: string }) {
-  const label = useRef<HTMLParagraphElement>(null);
-  const [clipped, setClipped] = useState(false);
-  const [open, setOpen] = useState(false);
-
-  // Only add a tab stop when the title needs a tooltip to be read in full.
-  useLayoutEffect(() => {
-    const text = label.current;
-
-    if (!text) return;
-    const measure = () => {
-      const truncated = text.scrollWidth > text.clientWidth;
-
-      setClipped(truncated);
-      if (!truncated) setOpen(false);
-    };
-
-    measure();
-    const observer = new ResizeObserver(measure);
-
-    observer.observe(text);
-    return () => observer.disconnect();
-  }, [title]);
-
-  return (
-    <Tooltip delayDuration={500} open={open} onOpenChange={(next) => setOpen(next && clipped)}>
-      <TooltipTrigger asChild>
-        <p ref={label} className={cn(focus, 'truncate font-medium')} tabIndex={clipped ? 0 : undefined}>
-          {title}
-        </p>
-      </TooltipTrigger>
-      <TooltipContent sideOffset={4} collisionPadding={8} className='max-w-xs break-words'>
-        {title}
-      </TooltipContent>
-    </Tooltip>
   );
 }

@@ -24,7 +24,7 @@ const types = {
 
 export function MeetingFieldIcon({
   field,
-  className = 'h-4 w-4 shrink-0 text-icon-secondary',
+  className = 'h-4 w-4 shrink-0',
 }: {
   field: Field;
   className?: string;

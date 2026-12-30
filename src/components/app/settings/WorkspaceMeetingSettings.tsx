@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { MeetingDatabasePolicy, MeetingDestination } from '@/application/integrations/meeting-settings';
 import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
+import { focus } from '@/components/database/components/template/TemplateChoices';
 import { useWorkspaceDatabases } from '@/components/database/dashboard/hooks/useWorkspaceDatabases';
 import {
   AlertDialog,
@@ -20,7 +21,6 @@ import { Switch } from '@/components/ui/switch';
 import { MeetingDestinationPicker } from './MeetingDestinationPicker';
 
 type Database = Extract<MeetingDestination, { kind: 'database' }>;
-const focus = 'focus-visible:ring-2 focus-visible:ring-border-theme-thick focus-visible:ring-offset-2';
 
 export function useWorkspaceMeetingDatabase(workspaceId: string, policy?: MeetingDatabasePolicy): Database | undefined {
   const { t } = useTranslation();
@@ -89,10 +89,13 @@ export function WorkspaceMeetingSettings({ database, required, owner, disabled, 
               <label htmlFor='meeting-required' className='font-medium'>
                 {t('settings.meetingNotes.require')}
               </label>
-              <p className='mt-1 text-xs text-text-secondary'>{t('settings.meetingNotes.requireHint')}</p>
+              <p id='meeting-required-hint' className='mt-1 text-xs text-text-secondary'>
+                {t('settings.meetingNotes.requireHint')}
+              </p>
             </div>
             <Switch
               id='meeting-required'
+              aria-describedby='meeting-required-hint'
               checked={required}
               disabled={disabled}
               onCheckedChange={(checked) => {
@@ -111,8 +114,8 @@ export function WorkspaceMeetingSettings({ database, required, owner, disabled, 
       )}
       {!owner && required && <p role='status'>{t('settings.meetingNotes.requiredDestination')}</p>}
       <AlertDialog open={owner && !!pending} onOpenChange={(open) => !open && setPending(undefined)}>
-        <AlertDialogContent container={container}>
-          <AlertDialogTitle className='break-words'>
+        <AlertDialogContent container={container} showCloseButton closeLabel={t('button.close')}>
+          <AlertDialogTitle className='break-words pr-8'>
             {requiring
               ? t('settings.meetingNotes.require')
               : t('settings.meetingNotes.confirm', { name: pending?.name })}

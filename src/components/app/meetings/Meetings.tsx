@@ -10,7 +10,7 @@ import { sidebarActionClass, sidebarActionLabelClass } from '@/components/app/si
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-import { focus, MeetingLoading, MeetingRetry } from './MeetingSection';
+import { MeetingLoading, MeetingRetry } from './MeetingSection';
 import { MEETINGS_ROUTE, meetingsPath } from './route';
 import { UpcomingEventsPreview, useUpcomingEventsPreview } from './upcoming-events-preview';
 
@@ -36,7 +36,7 @@ export function Meetings() {
     <Button
       variant='ghost'
       aria-current={active ? 'page' : undefined}
-      className={cn(sidebarActionClass, focus, active && '!bg-fill-theme-select')}
+      className={cn(sidebarActionClass, active && '!bg-fill-theme-select')}
       onClick={() => {
         if (!active) navigate(meetingsPath(workspaceId));
       }}

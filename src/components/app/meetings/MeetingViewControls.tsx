@@ -19,6 +19,7 @@ import { DatabaseConditionsBar } from '@/components/database/components/conditio
 import { DatabasePropertyPicker } from '@/components/database/components/conditions/DatabasePropertyPicker';
 import { FilterChipButton } from '@/components/database/components/filters/FilterChipButton';
 import { GridSettingsMenu } from '@/components/database/components/settings/GridSettingsMenu';
+import { rowFocus, TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -38,6 +39,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { fields, filterValues, isField, sortSetting, visibleFields, type Field } from './meeting-query';
 import { MeetingFieldIcon, useFieldLabel } from './MeetingField';
+import { focus } from './MeetingSection';
 
 import type { MeetingRecord, MeetingSource } from './meeting-source-rows';
 
@@ -95,7 +97,7 @@ function FilterValues({
     <PopoverContent
       align='start'
       onCloseAutoFocus={(e) => e.preventDefault()}
-      className='w-[320px] p-2'
+      className='w-80 p-2'
       data-testid={`meetings-filter-${field}`}
     >
       <SearchInput
@@ -109,7 +111,7 @@ function FilterValues({
       />
       <div className='appflowy-scroller mt-2 max-h-[280px] overflow-y-auto'>
         {current !== undefined && (
-          <Button className='w-full justify-start' variant='ghost' onClick={() => select(null)}>
+          <Button className={`${rowFocus} w-full justify-start`} variant='ghost' onClick={() => select(null)}>
             {t('grid.settings.deleteFilter')}
           </Button>
         )}
@@ -117,13 +119,11 @@ function FilterValues({
           <Button
             key={value}
             variant='ghost'
-            className='w-full justify-start'
+            className={`${rowFocus} w-full justify-start aria-pressed:bg-fill-content-visible aria-pressed:hover:bg-fill-content-visible-hover`}
             aria-pressed={value === current}
             onClick={() => select(value)}
           >
-            <span className='truncate' title={name}>
-              {name}
-            </span>
+            <TemplateLabel>{name}</TemplateLabel>
             {value === current && <DropdownMenuItemTick />}
           </Button>
         ))}
@@ -166,7 +166,7 @@ function PropertyPicker({
       }}
       renderProperty={(id) =>
         isField(id) && (
-          <span className='flex max-w-[240px] flex-1 items-center gap-[10px] truncate'>
+          <span className='flex max-w-60 flex-1 items-center gap-2 truncate'>
             <MeetingFieldIcon field={id} className='h-5 w-5' />
             {label(id)}
           </span>
@@ -219,7 +219,7 @@ function SortChip({ snapshot, update }: ViewProps) {
                 className='relative w-[140px] justify-start overflow-hidden rounded-full'
               >
                 <span className='truncate'>{t(descending ? 'grid.sort.descending' : 'grid.sort.ascending')}</span>
-                <DownIcon className='ml-auto h-5 w-5 text-text-secondary' />
+                <DownIcon className='ml-auto h-5 w-5 text-text-secondary' aria-hidden='true' />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className='w-fit min-w-fit p-2'>
@@ -229,7 +229,8 @@ function SortChip({ snapshot, update }: ViewProps) {
                 return (
                   <DropdownMenuItem
                     key={order}
-                    className={next === descending ? 'bg-accent' : ''}
+                    aria-current={next === descending ? 'true' : undefined}
+                    className={`${rowFocus} aria-[current=true]:bg-fill-content-visible aria-[current=true]:hover:bg-fill-content-visible-hover`}
                     onSelect={() => update({ settings: { sort: { field, descending: next } } })}
                   >
                     {t(`grid.sort.${order}`)}
@@ -311,7 +312,7 @@ export function useMeetingConditions(props: Props) {
           size='sm'
           data-testid='database-add-filter-button'
         >
-          <PlusIcon className='h-5 w-5 text-icon-secondary' />
+          <PlusIcon className='h-5 w-5 text-text-secondary' />
           {t('grid.settings.addFilter')}
         </Button>
       </PropertyPicker>
@@ -363,9 +364,15 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
   return (
     <GridSettingsMenu
       trigger={
-        <Tooltip>
+        <Tooltip delayDuration={500}>
           <TooltipTrigger asChild>
-            <Button variant='ghost' size='icon' data-testid='database-actions-settings' aria-label={t('settings.title')}>
+            <Button
+              variant='ghost'
+              size='icon'
+              className={focus}
+              data-testid='database-actions-settings'
+              aria-label={t('settings.title')}
+            >
               <SettingsIcon aria-hidden='true' className='h-5 w-5' />
             </Button>
           </TooltipTrigger>
@@ -383,21 +390,39 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
           <DropdownMenuSubContent className='appflowy-scroller max-h-[450px] max-w-[240px] overflow-y-auto'>
             {fields.map((key) => {
               const visible = columns.includes(key);
-              const Icon = visible ? ShowIcon : HideIcon;
+              const toggle = () =>
+                update({ settings: { columns: visible ? columns.filter((c) => c !== key) : [...columns, key] } });
 
               return (
                 <DropdownMenuItem
                   key={key}
                   disabled={key === 'title'}
+                  role='menuitemcheckbox'
+                  aria-checked={visible}
+                  className={rowFocus}
                   data-testid={`database-property-${key}`}
                   onSelect={(event) => {
                     event.preventDefault();
-                    update({ settings: { columns: visible ? columns.filter((c) => c !== key) : [...columns, key] } });
+                    toggle();
                   }}
                 >
                   <MeetingFieldIcon field={key} />
-                  <span className='min-w-0 flex-1 truncate'>{label(key)}</span>
-                  <Icon data-testid={`database-property-visibility-${key}`} />
+                  <span className='min-w-0 flex-1'>
+                    <TemplateLabel>{label(key)}</TemplateLabel>
+                  </span>
+                  <Button
+                    variant='ghost'
+                    size='icon-sm'
+                    disabled={key === 'title'}
+                    aria-label={`${visible ? t('grid.field.hide') : t('grid.field.show')} ${label(key)}`}
+                    data-testid={`database-property-visibility-${key}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggle();
+                    }}
+                  >
+                    {visible ? <ShowIcon /> : <HideIcon />}
+                  </Button>
                 </DropdownMenuItem>
               );
             })}
@@ -417,6 +442,8 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
             {groups.map((key) => (
               <DropdownMenuItem
                 key={key}
+                aria-current={group === key ? 'true' : undefined}
+                className={rowFocus}
                 data-testid={`grid-group-by-field-${key}`}
                 onSelect={() => update({ settings: { group: key } })}
               >
@@ -435,6 +462,9 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
         <DropdownMenuPortal>
           <DropdownMenuSubContent className='appflowy-scroller max-h-[280px] w-[240px] overflow-y-auto'>
             <DropdownMenuItem
+              role='menuitemcheckbox'
+              aria-checked={!selected}
+              className={rowFocus}
               onSelect={(event) => {
                 event.preventDefault();
                 update({ settings: { selected: selected ? null : [] } });
@@ -449,6 +479,9 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
               return (
                 <DropdownMenuItem
                   key={databaseId}
+                  role='menuitemcheckbox'
+                  aria-checked={included}
+                  className={rowFocus}
                   onSelect={(event) => {
                     event.preventDefault();
                     const ids = new Set(selected ?? sources.map((source) => source.databaseId));
@@ -459,7 +492,7 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
                   }}
                 >
                   <DatabaseSourceIcon view={display} />
-                  <span className='truncate'>{name || t('meetings.unavailableSource')}</span>
+                  <TemplateLabel>{name || t('meetings.unavailableSource')}</TemplateLabel>
                   {included && <DropdownMenuItemTick />}
                 </DropdownMenuItem>
               );

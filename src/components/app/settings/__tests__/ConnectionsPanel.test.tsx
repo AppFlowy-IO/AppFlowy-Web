@@ -16,6 +16,7 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 jest.mock('@/application/services/domains/integration', () => ({
   getConfiguredProviders: jest.fn(),
   listConnections: jest.fn(),
+  listCalendars: jest.fn(),
   connectProvider: jest.fn(),
   calendarServer: jest.fn(),
   connectICloudCalendar: jest.fn(),
@@ -116,6 +117,31 @@ describe('Connections settings', () => {
     expect(screen.queryByRole('button', { name: translations.settings.connections.enableBrowserNotifications })).toBeNull();
     openMenu(within(row).getByRole('button', { name: /Manage connection/ }));
     expect(await screen.findByRole('menuitem', { name: 'Disconnect account' })).toBeTruthy();
+  });
+
+  it('keeps each calendar label and check mark in sync and discards unsaved choices', async () => {
+    api.listConnections.mockResolvedValue([calendar]);
+    api.listCalendars.mockResolvedValue([
+      { id: 'home', name: 'Personal', is_primary: true },
+      { id: 'work', name: 'Team events', is_primary: false },
+    ]);
+    render(<ConnectionsPanel workspaceId='workspace' />);
+    const choose = await screen.findByRole('button', { name: 'Choose calendars' });
+
+    fireEvent.click(choose);
+    const personal = await screen.findByRole('checkbox', { name: 'Personal', checked: true });
+
+    expect(screen.getByRole('checkbox', { name: 'Team events', checked: false })).toBeTruthy();
+    fireEvent.click(screen.getByText('Team events'));
+    expect(screen.getByRole('checkbox', { name: 'Team events', checked: true })).toBeTruthy();
+    expect(screen.getAllByTestId('checkbox-checked-icon')).toHaveLength(2);
+    fireEvent.click(personal);
+    expect(screen.getByRole('checkbox', { name: 'Personal', checked: false })).toBeTruthy();
+    expect(screen.getAllByTestId('checkbox-checked-icon')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(choose);
+    expect(await screen.findByRole('checkbox', { name: 'Personal', checked: true })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Team events', checked: false })).toBeTruthy();
   });
 
   it('does not open a popup for unconfigured providers and refreshes after server setup', async () => {
@@ -337,6 +363,34 @@ describe('Connections settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText('actual@example.com');
     expect(api.getConnectionEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents duplicate disconnects and dismissal while the confirmation is pending', async () => {
+    let finish!: (result: { success: boolean }) => void;
+
+    api.listConnections.mockResolvedValue([drive]);
+    api.disconnectConnection.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(<ConnectionsPanel workspaceId='workspace' />);
+    openMenu(await screen.findByRole('button', { name: 'Manage connection for stored@example.com' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }));
+    const prompt = await screen.findByRole('alertdialog', { name: 'Disconnect "stored@example.com"?' });
+    const confirm = within(prompt).getByRole('button', { name: 'Disconnect' });
+    const cancel = within(prompt).getByRole('button', { name: 'Cancel' });
+
+    fireEvent.click(confirm);
+    expect(confirm.getAttribute('aria-busy')).toBe('true');
+    expect(cancel.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(confirm);
+    fireEvent.keyDown(prompt, { key: 'Escape' });
+    expect(api.disconnectConnection).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alertdialog')).toBe(prompt);
+    await act(async () => finish({ success: true }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByTestId('connection-drive-1')).toBeNull();
   });
 
   it('preserves accounts on disconnect failure and removes only the confirmed account on success', async () => {

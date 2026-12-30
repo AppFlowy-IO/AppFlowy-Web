@@ -6,6 +6,7 @@ import { notifyConnectionsChanged } from '@/application/integrations/connection-
 import { accountLabel, type ConnectedCalendar, type IntegrationConnection } from '@/application/integrations/types';
 import { calendarServer, connectICloudCalendar, listCalendars } from '@/application/services/domains/integration';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import { focus, TemplateChoiceField } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -87,7 +88,7 @@ export function AppleCalendarDialog({
         {server && (
           <form onSubmit={submit} className='flex flex-col gap-4 text-sm text-text-primary'>
             <a
-              className='w-fit text-text-action hover:underline'
+              className={`w-fit text-text-action hover:underline ${focus}`}
               href='https://account.apple.com/'
               target='_blank'
               rel='noopener noreferrer'
@@ -115,10 +116,10 @@ export function AppleCalendarDialog({
               </p>
             )}
             <DialogFooter>
-              <Button type='button' variant='outline' disabled={busy} onClick={close}>
+              <Button type='button' variant='ghost' className={focus} disabled={busy} onClick={close}>
                 {t('button.cancel')}
               </Button>
-              <Button type='submit' disabled={busy}>
+              <Button type='submit' className={focus} disabled={busy}>
                 {busy ? t('settings.connections.confirming') : t('settings.connections.connect')}
               </Button>
             </DialogFooter>
@@ -200,23 +201,20 @@ export function CalendarSelectionDialog({
         )}
         <div className='appflowy-scroller max-h-[42vh] overflow-y-auto'>
           {calendars?.map(({ id, name }) => (
-            <label
+            <TemplateChoiceField
               key={id}
-              className='flex cursor-pointer items-center gap-2 rounded-300 px-1.5 py-2 text-sm text-text-primary hover:bg-fill-content-hover'
-            >
-              <input
-                type='checkbox'
-                checked={selected.has(id)}
-                onChange={() => {
-                  const next = new Set(selected);
+              className='break-all rounded-300 px-1.5 py-2 hover:bg-fill-content-hover has-[:focus-visible]:bg-fill-content-hover'
+              checked={selected.has(id)}
+              onChange={(checked) => {
+                const next = new Set(selected);
 
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  setSelected(next);
-                }}
-              />
-              <span className='break-all'>{name || id}</span>
-            </label>
+                if (checked) next.add(id);
+                else next.delete(id);
+                setSelected(next);
+              }}
+            >
+              {name || id}
+            </TemplateChoiceField>
           ))}
         </div>
         {failed && (
@@ -225,13 +223,13 @@ export function CalendarSelectionDialog({
           </p>
         )}
         <DialogFooter>
-          <Button variant='outline' onClick={close}>
+          <Button variant='ghost' className={focus} onClick={close}>
             {t('button.cancel')}
           </Button>
           {!calendars && failed ? (
-            <Button onClick={() => retry((n) => n + 1)}>{t('button.retry')}</Button>
+            <Button className={focus} onClick={() => retry((n) => n + 1)}>{t('button.retry')}</Button>
           ) : (
-            <Button disabled={!calendars?.length} onClick={save}>
+            <Button className={focus} disabled={!calendars?.length} onClick={save}>
               {t('button.save')}
             </Button>
           )}

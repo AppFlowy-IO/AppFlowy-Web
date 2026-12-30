@@ -10,11 +10,12 @@ import {
   type MeetingSettings,
 } from '@/application/integrations/meeting-settings';
 import { TRANSCRIPT_LANGUAGES } from '@/application/integrations/transcription-result';
+import { ReactComponent as SpeakerIcon } from '@/assets/icons/ai_meeting_transcript_tab.svg';
 import { ReactComponent as LanguageIcon } from '@/assets/icons/ai_translate.svg';
 import { ReactComponent as ArrowIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
-import { ReactComponent as SpeakerIcon } from '@/assets/icons/person.svg';
 import { notify } from '@/components/_shared/notify';
+import { focus, rowFocus } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -36,8 +37,7 @@ import { MeetingDestinationPicker } from './MeetingDestinationPicker';
 import { MeetingFilingSettings } from './MeetingFilingSettings';
 import { useWorkspaceMeetingDatabase, WorkspaceMeetingSettings } from './WorkspaceMeetingSettings';
 
-const tabStyle =
-  'h-8 items-center rounded-full px-3 text-text-secondary hover:bg-fill-content-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick data-[state=active]:bg-fill-content-hover data-[state=active]:after:hidden';
+const tabStyle = `h-8 items-center rounded-full px-3 text-text-secondary hover:bg-fill-content-hover hover:text-text-primary focus-visible:bg-fill-content-hover data-[state=active]:bg-fill-content-visible data-[state=active]:after:hidden data-[state=active]:hover:bg-fill-content-visible-hover data-[state=active]:focus-visible:bg-fill-content-visible-hover ${rowFocus}`;
 
 function useMeetingLocationPolicy(workspaceId: string) {
   const [policy, setPolicy] = useState<MeetingDatabasePolicy | undefined | 'loading' | 'failed'>('loading');
@@ -171,7 +171,7 @@ export default function MeetingNotesPanel({
         {t('settings.meetingNotes.policyError')}
         <Button
           variant='outline'
-          className='focus-visible:ring-2 focus-visible:ring-border-theme-thick'
+          className={focus}
           onClick={retry}
           disabled={paused}
         >
@@ -216,7 +216,7 @@ export default function MeetingNotesPanel({
             </span>
             <Button
               variant='outline'
-              className='focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+              className={focus}
               disabled={disabled}
               onClick={() => {
                 setDraft(undefined);
@@ -275,12 +275,12 @@ export default function MeetingNotesPanel({
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant='outline'
-                        className='min-h-8 w-full min-w-0 max-w-sm justify-between focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick sm:w-1/3'
+                        className='min-h-8 w-full min-w-0 max-w-sm justify-between whitespace-normal text-left focus-visible:border-border-theme-thick focus-visible:ring-1 focus-visible:ring-border-theme-thick sm:w-1/3'
                         disabled={disabled}
                         aria-labelledby='meeting-language meeting-language-value'
                       >
                         <span id='meeting-language-value'>{t(`document.aiMeeting.import.languages.${language}`)}</span>
-                        <ArrowIcon className='h-4 w-4 text-text-secondary' aria-hidden='true' />
+                        <ArrowIcon className='h-5 w-5 text-text-secondary' aria-hidden='true' />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align='end' container={container}>
@@ -289,7 +289,7 @@ export default function MeetingNotesPanel({
                         onValueChange={(transcriptLanguage) => change({ transcriptLanguage })}
                       >
                         {TRANSCRIPT_LANGUAGES.map((code) => (
-                          <DropdownMenuRadioItem key={code} value={code} className='gap-3'>
+                          <DropdownMenuRadioItem key={code} value={code} className={`gap-3 ${rowFocus}`}>
                             {t(`document.aiMeeting.import.languages.${code}`)}
                             {language === code && <DropdownMenuItemTick />}
                           </DropdownMenuRadioItem>
@@ -304,10 +304,13 @@ export default function MeetingNotesPanel({
                     <label htmlFor='meeting-speakers' className='font-medium'>
                       {t('settings.meetingNotes.speakers')}
                     </label>
-                    <p className='mt-1 text-xs text-text-secondary'>{t('settings.meetingNotes.speakersHint')}</p>
+                    <p id='meeting-speakers-hint' className='mt-1 text-xs text-text-secondary'>
+                      {t('settings.meetingNotes.speakersHint')}
+                    </p>
                   </div>
                   <Switch
                     id='meeting-speakers'
+                    aria-describedby='meeting-speakers-hint'
                     checked={preferences.speakerLabels}
                     disabled={disabled}
                     onCheckedChange={(speakerLabels) => change({ speakerLabels })}
@@ -377,7 +380,7 @@ export default function MeetingNotesPanel({
             </Tabs>
             {(tab !== 'workspace' || draft) && (
               <Button
-                className='self-end focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
+                className={`self-end ${focus}`}
                 disabled={!draft || disabled || saveFailed}
                 onClick={() => void submit()}
               >

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useContext } from 'react';
 
 import { listMeetingBackups, MeetingCheckpoint } from '@/application/integrations/meeting-recovery';
@@ -8,6 +8,7 @@ import { useMeetingAvailability, useMeetingEnabled } from '@/components/app/hook
 import { EditorPreviewContextProvider } from '@/components/editor/EditorPreviewContext';
 import { updateServerInfo } from '@/utils/server-info';
 
+import { updateMeetingData } from '../ai-meeting.import';
 import { MeetingRecorderContext, useMeetingRecording } from '../MeetingRecorderContext';
 import { MeetingRecorderProvider } from '../MeetingRecorderProvider';
 import * as controls from '../MeetingRecordingControls';
@@ -107,6 +108,64 @@ async function recording(initialPreview = false) {
     unmount: view.unmount,
   };
 }
+
+it('keeps the floating controls compact and the stop action distinct while paused', async () => {
+  const { callbacks } = await recording();
+  const panel = screen.getByRole('region', { name: 'document.aiMeeting.meetingSpace' });
+
+  expect(Array.from(panel.classList)).toEqual(expect.arrayContaining(['p-300', 'gap-1.5', 'shadow-toolbar']));
+  const buttons = within(panel);
+  const stop = buttons.getByRole('button', { name: 'document.aiMeeting.stopTranscribing' });
+
+  expect(stop.classList.contains('text-text-error')).toBe(true);
+  expect(buttons.getByRole('button', { name: 'document.aiMeeting.pauseTranscribing' })).toBeTruthy();
+  await act(async () => callbacks.onState('paused'));
+  expect(buttons.getByRole('button', { name: 'document.aiMeeting.resumeTranscribing' })).toBeTruthy();
+  expect(buttons.getByRole('button', { name: 'document.aiMeeting.stopTranscribing' })).toBe(stop);
+});
+
+it('emphasizes recovery and requires a destructive confirmation before discarding', async () => {
+  const { target, note } = meetingNote();
+  const backup = {
+    ...target, id: 'backup', owner: 'alice', createdAt: 1, updatedAt: 1, bytes: 12, sampleRate: 48000,
+    pending: { transcriptId: note.transcriptId, text: 'Unfinished sentence' },
+  };
+
+  updateMeetingData(note.editor, target.blockId, {
+    transcription_type: 'realtime', recording_state: 'recording', web_recording_id: backup.id,
+  });
+  jest.mocked(listMeetingBackups).mockResolvedValue([backup]);
+  let recorder!: MeetingRecorder;
+
+  function Consumer() {
+    recorder = useContext(MeetingRecorderContext)!;
+    return null;
+  }
+
+  render(
+    <MeetingRecorderProvider enabled userId='alice' workspaceId='work' toView={async () => undefined}>
+      <Consumer />
+    </MeetingRecorderProvider>
+  );
+  const discard = 'document.aiMeeting.recovery.discard';
+
+  await screen.findByRole('button', { name: discard });
+  act(() => {
+    recorder.bindBackup(backup, note);
+  });
+  const restore = screen.getByRole('button', { name: 'document.aiMeeting.recovery.restore' });
+
+  expect(restore.classList.contains('bg-fill-theme-thick')).toBe(true);
+  const resolve = jest.spyOn(recorder, 'resolveBackup').mockResolvedValue(undefined);
+
+  fireEvent.click(screen.getByRole('button', { name: discard }));
+  expect(resolve).not.toHaveBeenCalled();
+  const confirm = within(screen.getByRole('alertdialog')).getByRole('button', { name: discard });
+
+  expect(confirm.classList.contains('bg-fill-error-thick')).toBe(true);
+  await act(async () => { fireEvent.click(confirm); });
+  expect(resolve).toHaveBeenCalledWith(backup, false);
+});
 
 it('survives a pending permission probe on return but stops on a confirmed read-only note', async () => {
   const { showNote, session } = await recording();

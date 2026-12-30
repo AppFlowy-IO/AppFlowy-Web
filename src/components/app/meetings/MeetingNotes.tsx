@@ -16,7 +16,7 @@ import { DatabaseToolbarSearch } from '@/components/database/components/conditio
 import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
-import { MeetingLoading, MeetingRetry, MeetingSection } from './MeetingSection';
+import { focus, MeetingLoading, MeetingRetry, MeetingSection } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
 import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
 import { useMeetingQuery } from './useMeetingQuery';
@@ -125,7 +125,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
         data-testid='meetings-new'
         disabled={busy || opening || setupPending || !canProvision}
         onClick={onCreate}
-        className='ml-1 px-4 font-medium'
+        className={`${focus} ml-1 px-4 font-medium`}
       >
         {t('meetings.newMeeting')}
       </Button>
@@ -137,7 +137,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
       {source.sourceHosts}
       <MeetingSection
         title={t('meetings.recent')}
-        icon={<NotesIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />}
+        icon={<NotesIcon aria-hidden='true' className='h-5 w-5' />}
         filters={conditions.bar}
         actions={
           <div

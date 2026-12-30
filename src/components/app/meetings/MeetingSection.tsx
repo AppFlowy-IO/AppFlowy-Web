@@ -1,11 +1,14 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAppLocale } from '@/i18n/useAppLocale';
+import { cn } from '@/lib/utils';
 
-export const focus = 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick';
+export const focus =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-theme-thick';
 
 interface Props {
   icon: React.ReactNode;
@@ -66,4 +69,42 @@ export function useMeetingEventTime() {
 
     return (timestamp: number) => date.format(timestamp) + ' ' + time.format(timestamp);
   }, [locale]);
+}
+
+export function MeetingLabel({ title }: { title: string }) {
+  const label = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  // Only add a tab stop when the title needs a tooltip to be read in full.
+  useLayoutEffect(() => {
+    const text = label.current;
+
+    if (!text) return;
+    const measure = () => {
+      const truncated = text.scrollWidth > text.clientWidth;
+
+      setClipped(truncated);
+      if (!truncated) setOpen(false);
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [title]);
+
+  return (
+    <Tooltip delayDuration={500} open={open} onOpenChange={(next) => setOpen(next && clipped)}>
+      <TooltipTrigger asChild>
+        <span ref={label} className={cn(focus, 'block min-w-0 truncate font-medium')} tabIndex={clipped ? 0 : undefined}>
+          {title}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={4} collisionPadding={8} className='max-w-xs break-words'>
+        {title}
+      </TooltipContent>
+    </Tooltip>
+  );
 }

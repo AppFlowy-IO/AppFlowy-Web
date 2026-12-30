@@ -18,11 +18,12 @@ async function openSettings(
   page: Page,
   integrationsURL: string,
   initial = preferences,
-  policy: Record<string, unknown> = { ai_model: '' },
+  initialPolicy: Record<string, unknown> = { ai_model: '' },
   owner = false
 ) {
   const requests: unknown[] = [];
   const policies: unknown[] = [];
+  let policy = initialPolicy;
   let settings = { preferences: initial, revision: 'one' };
 
   await page.route('**/meeting-preferences-fixture*', (route) =>
@@ -67,6 +68,7 @@ async function openSettings(
       policies.push(policy);
       settings = { ...settings, revision: 'after-policy' };
     }
+
     return route.fulfill({ json: { code: 0, data: policy } });
   });
   await page.route('**/api/workspace/workspace/settings/meeting-notes', (route) => {
@@ -95,6 +97,7 @@ async function openSettings(
   } else {
     await expect(speakers).toBeChecked({ timeout: 90_000 });
   }
+
   return {
     requests,
     policies,
@@ -120,8 +123,18 @@ for (const theme of ['light', 'dark']) {
       (dark) => document.documentElement.setAttribute('data-dark-mode', String(dark)),
       theme === 'dark'
     );
-    await filing.click();
+    await page.getByRole('tab', { name: 'Preferences' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(filing).toBeFocused();
+    await expect(filing).toHaveAttribute('aria-selected', 'true');
+    await expect(filing).toHaveCSS('outline-style', 'solid');
+    await expect(filing).toHaveCSS('outline-width', '2px');
+    await expect(filing).toHaveCSS('outline-offset', '-2px');
     await destination.focus();
+    const selectedFill = await filing.evaluate((tab) => getComputedStyle(tab).backgroundColor);
+
+    await filing.hover();
+    await expect(filing).not.toHaveCSS('background-color', selectedFill);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: 'Existing page' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Private space' })).toHaveCount(0);
@@ -135,6 +148,7 @@ for (const theme of ['light', 'dark']) {
     await destination.click();
     const search = page.getByRole('textbox', { name: 'Search databases' });
 
+    await expect(longName).toHaveAttribute('aria-pressed', 'true');
     await search.fill('Research Calls');
     await expect(page.getByText('No results', { exact: true })).toBeVisible();
     await expect(destination).toContainText('Planning');

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { View } from '@/application/types';
 import { RAG_SOURCE_OWNERS_METADATA_KEY } from '@/components/ai-chat/rag-scope';
@@ -33,7 +33,7 @@ jest.mock('@/components/app/search/SearchAIOverview', () => ({
 
 jest.mock('@mui/material', () => ({
   Dialog: ({ children, open, onClose }: { children: ReactNode; open: boolean; onClose: () => void }) =>
-    open ? <div onKeyDown={(event) => event.key === 'Escape' && onClose()}>{children}</div> : null,
+    open ? <div role='dialog' onKeyDown={(event) => event.key === 'Escape' && onClose()}>{children}</div> : null,
   InputBase: ({ onChange, value }: { onChange: (event: ChangeEvent<HTMLInputElement>) => void; value: string }) => (
     <input aria-label='search-input' onChange={onChange} value={value} />
   ),
@@ -217,9 +217,13 @@ describe('workspace search', () => {
   it('submits the current query and clears submission on editing, workspace changes, and reopening', async () => {
     const { rerender } = render(<Search />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'search.sidebarSearchIcon' }));
+    const trigger = screen.getByRole('button', { name: 'search.sidebarSearchIcon', expanded: false });
+
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
     const input = screen.getByRole('textbox');
-    const submitButton = screen.getByRole('button', { name: 'button.search' });
+    const submitButton = within(screen.getByRole('dialog')).getByRole('button', { name: 'button.search' });
 
     expect(submitButton.hasAttribute('disabled')).toBe(true);
     fireEvent.change(input, { target: { value: 'invoice' } });
@@ -256,7 +260,7 @@ describe('workspace search', () => {
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: true });
     fireEvent.submit(input.closest('form')!);
     expect(screen.queryByText('Ask AI')).toBeNull();
-    expect(screen.getByRole('button', { name: 'button.search' }).hasAttribute('disabled')).toBe(true);
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'button.search' }).hasAttribute('disabled')).toBe(true);
     fireEvent.compositionEnd(input);
     expect((await screen.findByText('Ask AI')).dataset.submitted).toBe('false');
     expect(screen.getByText('Ask AI').dataset.query).toBe('输入');

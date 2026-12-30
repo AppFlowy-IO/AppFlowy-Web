@@ -42,8 +42,8 @@ export function MeetingRecordingControls({ active }: { active: ActiveRecording }
   }, [session, state]);
 
   return (
-    <div className='ai-meeting-recording-controls max-w-full flex-wrap items-center gap-2'>
-      <div className='ai-meeting-recording-state mr-auto flex flex-wrap items-center gap-2'>
+    <div className='ai-meeting-recording-controls max-w-full flex-wrap items-center gap-1.5'>
+      <div className='ai-meeting-recording-state mr-auto flex flex-wrap items-center gap-1.5'>
         <span role='status'>{t(`document.aiMeeting.recordingState.${state}`)}</span>
         {state !== 'starting' && (
           <span className='tabular-nums text-text-secondary'>
@@ -51,7 +51,7 @@ export function MeetingRecordingControls({ active }: { active: ActiveRecording }
           </span>
         )}
       </div>
-      <div className='ml-auto flex flex-wrap items-center gap-2'>
+      <div className='ml-auto flex flex-wrap items-center gap-1.5'>
         {(state === 'recording' || paused || state === 'resuming') && (
           <Button
             type='button'

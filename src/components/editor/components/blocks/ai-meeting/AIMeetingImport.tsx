@@ -82,7 +82,12 @@ export function AIMeetingWelcome({
     <div className='ai-meeting-welcome flex flex-col items-center gap-4 px-4 py-5 text-center' contentEditable={false}>
       <p className='text-base font-semibold leading-[22px]'>{t('document.aiMeeting.import.welcome')}</p>
       {onNewMeeting && (
-        <Button type='button' disabled={disabled} onClick={onNewMeeting}>
+        <Button
+          type='button'
+          className='max-w-full whitespace-normal break-words focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
+          disabled={disabled}
+          onClick={onNewMeeting}
+        >
           {t('document.aiMeeting.import.newMeeting')}
         </Button>
       )}
@@ -97,7 +102,7 @@ export function AIMeetingWelcome({
           <Button
             type='button'
             variant='outline'
-            className='h-8 w-[200px] max-w-full rounded-lg font-medium'
+            className='h-8 w-[200px] max-w-full font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
             disabled={disabled || uploadDisabled}
             onClick={onUpload}
           >
@@ -106,7 +111,7 @@ export function AIMeetingWelcome({
           <Button
             type='button'
             variant='outline'
-            className='h-8 w-[200px] max-w-full rounded-lg font-medium'
+            className='h-8 w-[200px] max-w-full font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
             disabled={disabled}
             onClick={onPasteUrl}
           >
