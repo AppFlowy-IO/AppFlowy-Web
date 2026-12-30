@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 
 import { FieldType, FilterType } from './database.type';
+import { filterPropertyType, rewrittenVerificationCondition } from './fields/verification';
 import { isPlainRecord, toPlainValue } from './layout-codec';
 
 import type { DashboardGlobalFilter } from './dashboard-global-filters';
@@ -183,9 +184,12 @@ function isEmptyValue(value: unknown) {
 
 /** A filter node without its ids, with numeric enums, canonical content and sorted children. */
 function canonicalFilterNode(node: unknown): unknown {
-  const plain = toPlainValue(node);
+  const stored = toPlainValue(node);
 
-  if (!isPlainRecord(plain)) return plain;
+  if (!isPlainRecord(stored)) return stored;
+  const condition = rewrittenVerificationCondition(numericValue(stored.ty), stored.content);
+  // A released app saved this rule again. It is still the same one.
+  const plain = condition === undefined ? stored : { ...stored, ty: FieldType.Verification, condition };
   const ty = numericValue(plain.ty);
   const result: Record<string, unknown> = {};
 
@@ -461,7 +465,7 @@ function sanitizeFilterNode(node: PlainCondition, fieldTypes: FieldTypesById): P
 
   const type = fieldTypeOf(fieldTypes, node.field_id);
 
-  return type !== undefined && type === numericValue(node.ty) ? node : null;
+  return type !== undefined && type === filterPropertyType(numericValue(node.ty), node.content) ? node : null;
 }
 
 /** Drops the rules of missing or retyped fields, emptied groups and sorts of missing fields. */

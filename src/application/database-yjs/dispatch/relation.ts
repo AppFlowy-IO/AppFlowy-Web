@@ -30,6 +30,7 @@ import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/c
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { getRowKey } from '@/application/database-yjs/row_meta';
+import { isVerificationField } from '@/application/page-verification/native';
 import {
   FieldId,
   LoadViewMeta,
@@ -344,6 +345,7 @@ export function addFieldToAllViews(database: YDatabase, fieldId: FieldId) {
 }
 
 function deleteFieldFromDatabase(database: YDatabase, fieldId: FieldId) {
+  if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return;
   database.get(YjsDatabaseKey.fields)?.delete(fieldId);
 
   const views = database.get(YjsDatabaseKey.views);
@@ -519,7 +521,7 @@ async function clearRelationCells(args: {
         createRow: args.createRow,
       });
 
-      if (!rowDoc) return;
+      if (!rowDoc || isVerificationField(args.database.get(YjsDatabaseKey.fields)?.get(args.fieldId))) return;
 
       runDatabaseRowAction(
         rowDoc,
@@ -573,7 +575,9 @@ async function backfillReciprocalLinks(args: {
             rowMap: args.reciprocalDatabaseDoc === args.sourceDatabaseDoc ? args.rowMap : undefined,
           });
 
-          if (!relatedRowDoc) return;
+          if (!relatedRowDoc ||
+            isVerificationField(args.sourceDatabase.get(YjsDatabaseKey.fields)?.get(args.sourceFieldId)) ||
+            isVerificationField(getDatabaseFromDoc(args.reciprocalDatabaseDoc)?.get(YjsDatabaseKey.fields)?.get(args.reciprocalFieldId))) return;
 
           applyRelationCellChanges(
             relatedRowDoc,
@@ -618,7 +622,7 @@ export async function applyRelationReciprocalInserts(args: {
 
   const field = args.database.get(YjsDatabaseKey.fields)?.get(args.sourceFieldId);
 
-  if (!field) return;
+  if (!field || isVerificationField(args.database.get(YjsDatabaseKey.fields)?.get(args.sourceFieldId))) return;
 
   const typeOption = parseRelationTypeOption(field);
 
@@ -782,7 +786,7 @@ export function useUpdateRelationCellDispatch() {
         createRow,
       });
 
-      if (!sourceRowDoc) return 'cancelled';
+      if (!sourceRowDoc || isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return 'cancelled';
 
       // The template editor edits a hidden source row that never joins
       // row_orders; reciprocal links would point real rows at that phantom
@@ -895,7 +899,12 @@ export function useUpdateRelationCellDispatch() {
           continue;
         }
 
-        if (unavailable) return 'cancelled';
+        if (
+          unavailable ||
+          isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId)) ||
+          isVerificationField(relatedDatabase?.get(YjsDatabaseKey.fields)?.get(typeOption.reciprocal_field_id))
+        )
+          return 'cancelled';
 
         for (const [doc, fields] of plan) {
           for (const [id, { rowIds }] of fields) {
@@ -955,7 +964,7 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
     async (updates: RelationTypeOptionUpdates) => {
       const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
-      if (!field) return;
+      if (!field || isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return;
 
       const oldOption = parseRelationTypeOption(field);
       let nextOption = normalizeRelationTypeOption({
@@ -978,6 +987,8 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
           getViewIdFromDatabaseId,
           bindViewSync,
         });
+
+        if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return;
         const oldRelatedDatabase = oldRelatedDoc ? getDatabaseFromDoc(oldRelatedDoc) : null;
 
         if (oldRelatedDatabase) {
@@ -1004,6 +1015,7 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
         };
       }
 
+      if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return;
       const shouldCreateReciprocal = nextOption.is_two_way && nextOption.database_id && !nextOption.reciprocal_field_id;
 
       // The back-pointer sync after `executeOperations` needs the same related doc the create
@@ -1021,6 +1033,7 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
           bindViewSync,
         });
 
+        if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return;
         createdRelatedDoc = relatedDoc;
         const relatedDatabase = relatedDoc ? getDatabaseFromDoc(relatedDoc) : null;
 
@@ -1088,7 +1101,7 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
           () => {
             const currentField = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
-            if (!currentField) return;
+            if (!currentField || isVerificationField(currentField)) return;
             setRelationTypeOption(currentField, nextOption);
             if (databaseIdChanged) migrateRollupsForRelation(database, fieldId);
           },
@@ -1119,7 +1132,7 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
         const relatedDatabase = relatedDoc ? getDatabaseFromDoc(relatedDoc) : null;
         const reciprocalField = relatedDatabase?.get(YjsDatabaseKey.fields)?.get(nextOption.reciprocal_field_id);
 
-        if (relatedDoc && reciprocalField) {
+        if (relatedDoc && reciprocalField && !isVerificationField(reciprocalField)) {
           // Loading the target can outlive a rename, a retarget, or disabling the relation.
           const current = database.get(YjsDatabaseKey.fields)?.get(fieldId);
           const active = current && parseRelationTypeOption(current);

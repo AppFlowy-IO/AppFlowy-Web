@@ -17,7 +17,12 @@ import {
   sameSorts,
   sanitizePrivateWidgetEntry,
 } from '../dashboard-private';
-import { FieldType } from '../database.type';
+import { FieldType, FilterType } from '../database.type';
+import {
+  serializeVerificationFilter,
+  VerificationFilterCondition,
+  VerificationFilterStatus,
+} from '../fields/verification';
 
 import { loadParityFixture } from './dashboard-parity-helpers';
 
@@ -143,6 +148,47 @@ describe('dashboard private state helpers', () => {
     expect(canonicalContent(FieldType.DateTime, ' not json ')).toBe('not json');
     expect(canonicalContent(FieldType.Checkbox, 'Yes')).toBe('');
     expect(canonicalContent(FieldType.RichText, ' Acme ')).toBe(' Acme ');
+  });
+
+  describe('a verification filter that a released app saved again as a text filter', () => {
+    const rule = {
+      id: 'rule',
+      field_id: 'verification',
+      filter_type: FilterType.Data,
+      ty: FieldType.Verification,
+      condition: 0,
+      content: serializeVerificationFilter({
+        condition: VerificationFilterCondition.Is,
+        status: VerificationFilterStatus.Verified,
+        expiresAfterMicros: null,
+        expiresBeforeMicros: 9007199254740993n,
+      }),
+    };
+    const mine = { id: 'mine', field_id: 'number', filter_type: FilterType.Data, ty: 1, condition: 2, content: '5' };
+    const saved = { filters: [{ ...rule, ty: 0 }], sorts: [] };
+
+    it('stays in the private filters of a widget', () => {
+      const entry = { filters: [...saved.filters, mine] };
+
+      expect(
+        sanitizePrivateWidgetEntry(entry, { verification: FieldType.Verification, number: FieldType.Number }, saved)
+      ).toEqual(entry);
+    });
+
+    it('goes when its property has another type', () => {
+      const entry = { filters: [...saved.filters, mine] };
+
+      expect(
+        sanitizePrivateWidgetEntry(entry, { verification: FieldType.RichText, number: FieldType.Number }, saved)
+      ).toEqual({ filters: [mine] });
+    });
+
+    it('is the same rule as before, whatever condition number the other app left', () => {
+      expect(sameFilters([rule], saved.filters)).toBe(true);
+      expect(sameFilters([rule], [{ ...rule, ty: 0, condition: 2 }])).toBe(true);
+      expect(sameFilters([{ ...rule, condition: 1 }], saved.filters)).toBe(false);
+      expect(sameFilters([{ ...rule, ty: 0, content: 'Verified' }], [{ ...rule, content: 'Verified' }])).toBe(false);
+    });
   });
 
   it('compares Y.Arrays of condition maps like their JSON', () => {

@@ -120,7 +120,7 @@ it.each([true, false])('ignores warm live caches and never subscribes or loads h
   expect(result.current.context.getRollupValue?.('rollup')).toEqual({ value: '17', rawNumeric: 17 });
   expect(result.current.context.getUserName).toBeUndefined();
   expect(result.current.context.getPersonName).toBeUndefined();
-  expect(result.current.revision).toBe('0:0');
+  expect(result.current.revision).toBe('0:0:0');
   expect(useMentionableUsersWithAutoFetch).toHaveBeenLastCalledWith(false);
   [liveTitle, lookup, retain, titleSubscribe, liveRollup, rollupSubscribe, rollupInvalidate, interval,
     getCachedRowDocs, subscribeToCachedRowDocChanges, onConditionsChange, ...Object.values(f.loaders)]

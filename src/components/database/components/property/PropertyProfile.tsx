@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
 
-import type { HTMLAttributes } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 
 function PropertyProfile({
   fieldId,
@@ -32,6 +32,50 @@ function PropertyProfile({
   }
 
   return (
+    <PropertyProfileContent
+      {...props}
+      name={name ?? ''}
+      onNameChange={updateDispatch}
+      onNext={onNext}
+      onEnter={onEnter}
+      icon={
+        <CustomIconPopover
+          tabs={['icon']}
+          defaultActiveTab={'icon'}
+          enableColor={false}
+          removeIcon={() => {
+            updateIcon('');
+          }}
+          onSelectIcon={(icon) => {
+            Log.debug(icon);
+            updateIcon(icon.value);
+          }}
+        >
+          <Button variant={'outline'} className={'h-8 w-8 p-0'}>
+            <FieldCustomIcon fieldId={fieldId} className={'h-5 w-5 text-text-secondary'} />
+          </Button>
+        </CustomIconPopover>
+      }
+    />
+  );
+}
+
+/** Shared name/icon header; immutable system properties omit the mutation callbacks. */
+export function PropertyProfileContent({
+  name,
+  icon,
+  onNameChange,
+  onNext,
+  onEnter,
+  ...props
+}: {
+  name: string;
+  icon: ReactNode;
+  onNameChange?: (name: string) => void;
+  onNext?: () => void;
+  onEnter?: () => void;
+} & HTMLAttributes<HTMLDivElement>) {
+  return (
     <div
       {...props}
       className={cn(
@@ -39,31 +83,18 @@ function PropertyProfile({
         props.className
       )}
     >
-      <CustomIconPopover
-        tabs={['icon']}
-        defaultActiveTab={'icon'}
-        enableColor={false}
-        removeIcon={() => {
-          updateIcon('');
-        }}
-        onSelectIcon={(icon) => {
-          Log.debug(icon);
-          updateIcon(icon.value);
-        }}
-      >
-        <Button variant={'outline'} className={'h-8 w-8 p-0'}>
-          <FieldCustomIcon fieldId={fieldId} className={'h-5 w-5 text-text-secondary'} />
-        </Button>
-      </CustomIconPopover>
+      {icon}
       <Input
         data-testid={'property-name-input'}
+        aria-label='Property name'
+        readOnly={!onNameChange}
         ref={selectNameOnMount}
         value={name}
         className={'flex-1'}
         onInput={(e) => {
           const target = e.target as HTMLInputElement;
 
-          updateDispatch(target.value);
+          onNameChange?.(target.value);
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -79,7 +110,7 @@ function PropertyProfile({
             e.stopPropagation();
             const target = e.target as HTMLInputElement;
 
-            updateDispatch(target.value);
+            onNameChange?.(target.value);
             onEnter?.();
             return;
           }

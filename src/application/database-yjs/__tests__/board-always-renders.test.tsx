@@ -23,6 +23,7 @@ import { Board } from '@/components/database/board/Board';
 import { createCell, createRowDoc } from './test-helpers';
 
 const mockBoardNoGroup = jest.fn();
+let mockVerification: unknown;
 
 jest.mock('@/utils/runtime-config', () => ({
   getConfigValue: (_key: string, fallback: string) => fallback,
@@ -32,6 +33,11 @@ jest.mock('@/application/db', () => ({
   ...jest.requireActual('@/application/db'),
   openRowCollabDBWithProvider: jest.fn(() => Promise.reject(new Error('row collab not found'))),
 }));
+jest.mock('@/application/page-verification/database', () => {
+  const actual = jest.requireActual('@/application/page-verification/database');
+
+  return { ...actual, useDatabaseVerification: () => mockVerification ?? actual.useDatabaseVerification() };
+});
 jest.mock('@/components/database/components/board', () => ({
   BoardNoGroup: () => {
     mockBoardNoGroup();
@@ -183,6 +189,7 @@ function createFixture({
 
 beforeEach(() => {
   mockBoardNoGroup.mockClear();
+  mockVerification = undefined;
 });
 
 describe('Board grouping readiness', () => {
@@ -387,6 +394,32 @@ describe('Board without anything to group by', () => {
     expect(mockBoardNoGroup).not.toHaveBeenCalled();
     expect(history.canUndo()).toBe(false);
     board.unmount();
+  });
+
+  it('adds no Status property to a Board that Cloud may have grouped by Verification', () => {
+    const fixture = createFixture({ withGrouping: false, withStatusField: false });
+    const updateSettings = jest.fn(() => Promise.resolve());
+    const nativeField = new Y.Map() as YDatabaseField;
+    const verification = (state: unknown, settings: unknown) => ({ nativeField, settings, state, updateSettings });
+
+    mockVerification = verification(undefined, {});
+    const { result, rerender } = renderHook(() => useCreateBoardGroupingFieldDispatch(), { wrapper: fixture.wrapper });
+    const answer = (settings: unknown) => {
+      mockVerification = verification({ can_edit: true }, settings);
+      rerender();
+      result.current({ automatic: true });
+    };
+
+    // Not known yet, then grouped by Verification: nothing to add, and the choice in Cloud stays.
+    result.current({ automatic: true });
+    answer({ grouping: { order: [], hidden: [], hide_empty: false, collapsed: [] } });
+    expect(fixture.fields.size).toBe(1);
+    expect(fixture.view.get(YjsDatabaseKey.groups).length).toBe(0);
+    expect(updateSettings).not.toHaveBeenCalled();
+
+    answer({});
+    expect(fixture.fields.size).toBe(2);
+    expect(fixture.view.get(YjsDatabaseKey.groups).length).toBe(1);
   });
 
   it('shows readers why the Board is empty and writes nothing', async () => {

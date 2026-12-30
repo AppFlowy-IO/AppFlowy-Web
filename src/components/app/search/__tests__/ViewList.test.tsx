@@ -27,6 +27,12 @@ jest.mock('@/components/app/app.hooks', () => ({
   useToView: () => mockToView,
 }));
 
+jest.mock('@/components/page-verification/PageVerificationControl', () => ({
+  PageVerificationControl: ({ targetId }: { targetId?: string }) => (
+    <span data-testid='verification-badge' data-target={targetId} />
+  ),
+}));
+
 jest.mock('@/components/_shared/view-icon/PageIcon', () => ({
   __esModule: true,
   default: () => <span />,
@@ -159,6 +165,20 @@ describe('ViewList', () => {
     expect(fireEvent.keyDown(document, enter)).toBe(false);
     expect(mockToView).toHaveBeenCalledWith('page-id', 'image-block');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the verification of the row that matched, not of its database', () => {
+    const grid = view({ view_id: 'grid-id', name: 'Receipts', layout: ViewLayout.Grid });
+
+    renderList([
+      { id: 'page-id:', view: view() },
+      { id: 'grid-id:row-id', view: grid, rowId: 'row-id', title: 'Fuel' },
+      { id: 'grid-id:', view: grid, rowId: null },
+    ]);
+
+    const targets = screen.getAllByTestId('verification-badge').map((badge) => badge.getAttribute('data-target'));
+
+    expect(targets).toEqual(['page-id', 'row-id', 'grid-id']);
   });
 
   it('opens the selected result at its block with the keyboard, and a row as a row', () => {

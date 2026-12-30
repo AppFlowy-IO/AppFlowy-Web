@@ -15,6 +15,7 @@ import {
 } from '@/application/database-yjs/fields/formula';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { useFormulaClock } from '@/application/database-yjs/formula/clock';
+import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';
 import { useRollupFieldObservers } from '@/application/database-yjs/hooks/useRollupFieldObservers';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import { RelatedLoaders } from '@/application/database-yjs/related-databases';
@@ -224,6 +225,7 @@ export function useFormulaReadContext({
   const references = useMemo(() => nextReferences, [referencesKey]);
   const observedRows = useMemo(() => (row?.doc ? { [rowId]: row.doc as YDoc } : {}), [row, rowId]);
   const pages = useFormulaPages(references, { rows: observedRows }, preview);
+  const externalRevision = useDatabaseFieldsVersion(!history && Boolean(references.external));
   const clock = useFormulaClock(!history && (references.clock || pages.clock));
   const loaders = useMemo<RelatedRowLoaders>(
     () => ({ loadView, createRow, getViewIdFromDatabaseId, workspaceId }),
@@ -387,5 +389,11 @@ export function useFormulaReadContext({
   const isWaiting =
     isPending || (!history && (loading || titleStore.isLoading() || !rollupsRead.every(isRollupValueReady)));
 
-  return { context, revision: `${clock}:${titles}`, isWaiting, isPending, isUnavailable: Boolean(pages.isUnavailable) };
+  return {
+    context,
+    revision: `${clock}:${titles}:${externalRevision}`,
+    isWaiting,
+    isPending,
+    isUnavailable: Boolean(pages.isUnavailable),
+  };
 }

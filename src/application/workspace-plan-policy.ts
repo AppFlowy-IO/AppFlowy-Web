@@ -16,6 +16,8 @@ export abstract class WorkspacePlanPolicy {
   abstract hasProAccess(plan: SubscriptionPlan | null): boolean;
   abstract requiresOnlineViewCreation(layout: ViewLayout): boolean;
   abstract getUpgradeMessage(serverMessage: unknown): string | undefined;
+  /** Whether page verification needs a paid plan first. `eligible` is the server's answer for the workspace. */
+  abstract verificationRequiresUpgrade(eligible: boolean): boolean;
 }
 
 class HostedWorkspacePlanPolicy extends WorkspacePlanPolicy {
@@ -35,6 +37,10 @@ class HostedWorkspacePlanPolicy extends WorkspacePlanPolicy {
 
     return i18next.t('billingLimits.workspaceProRequired', { defaultValue: PRO_WORKSPACE_REQUIRED }) || PRO_WORKSPACE_REQUIRED;
   }
+
+  verificationRequiresUpgrade(eligible: boolean): boolean {
+    return !eligible;
+  }
 }
 
 class SelfHostedWorkspacePlanPolicy extends WorkspacePlanPolicy {
@@ -52,6 +58,10 @@ class SelfHostedWorkspacePlanPolicy extends WorkspacePlanPolicy {
   getUpgradeMessage(): undefined {
     return undefined;
   }
+
+  verificationRequiresUpgrade(): boolean {
+    return false;
+  }
 }
 
 /** Unknown capabilities must not grant the self-hosted bypass or advertise billing. */
@@ -64,6 +74,11 @@ class UnresolvedWorkspacePlanPolicy extends HostedWorkspacePlanPolicy {
 
   getUpgradeMessage(): undefined {
     return undefined;
+  }
+
+  /** The server itself refuses the change where the plan does not include it. */
+  verificationRequiresUpgrade(): boolean {
+    return false;
   }
 }
 

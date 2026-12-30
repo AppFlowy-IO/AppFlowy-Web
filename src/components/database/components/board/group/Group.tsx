@@ -1,12 +1,14 @@
 import { type UIEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  FieldType,
   GroupColumn,
   PADDING_END,
   Row,
   useBoardLayoutSettings,
   useDatabaseContext,
   useDatabaseSearchQuery,
+  useFieldType,
   useReadOnly,
   useRowsByGroup,
   useSortsSelector,
@@ -97,6 +99,7 @@ const HydratedGroup = ({
   groupRowsReady,
 }: HydratedGroupProps) => {
   const context = useDatabaseContext();
+  const fieldType = useFieldType(fieldId);
   // Sorts order the cards inside each column (WP09 §1.4), so drag places by the sort.
   const sorted = useSortsSelector().length > 0;
   const { showColorColumns, groupCalculation } = useBoardLayoutSettings();
@@ -141,9 +144,11 @@ const HydratedGroup = ({
 
   const addCardBefore = useCallback(
     (columnId: string) => {
+      // A new card is always unverified: adding one to another status would not put it there.
+      if (fieldType === FieldType.Verification && columnId !== 'unverified') return;
       void createCard(columnId);
     },
-    [createCard]
+    [createCard, fieldType]
   );
 
   const { contextValue, scrollableRef: ref } = useColumnsDrag(groupId, columns, getCards, fieldId, sorted, allColumns);

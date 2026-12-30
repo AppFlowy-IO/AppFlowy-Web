@@ -46,6 +46,7 @@ import { DASHBOARD_LOADING } from '@/application/database-yjs/dashboard-loading'
 import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { getSearchableFields, normalizeSearchQuery, searchRows, type SearchTextOptions } from '@/application/database-yjs/database-search';
 import { decodeCellToText } from '@/application/database-yjs/decode';
+import { readExternalFieldValue } from '@/application/database-yjs/external-fields';
 import {
   collectFormulaExternalReferences,
   compileFormula,
@@ -150,6 +151,8 @@ import { getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
 import { sortBy } from '@/application/database-yjs/sort';
 import { createTimelineLayoutStore } from '@/application/database-yjs/timeline-layout';
+import { useDatabaseVerification } from '@/application/page-verification/database';
+import { useVerificationGrouping, verificationGroupOrder } from '@/application/page-verification/grouping';
 import {
   DatabaseViewLayout,
   FieldId,
@@ -281,6 +284,20 @@ function getComputedConditionFieldIds(sorts?: YDatabaseSorts, filters?: FilterLi
     relationFieldIds: [...relationFieldIds],
     rollupFieldIds: [...rollupFieldIds],
   };
+}
+
+/**
+ * Whether the conditions read Verification, whose values come from the Cloud
+ * server and need no row doc: `all` of them, `some`, or none (undefined).
+ */
+function getCloudConditions(sorts?: YDatabaseSorts, filters?: FilterList, fields?: YDatabaseFields) {
+  const types = [...getConditionFieldIds(sorts, filters, fields)]
+    .map((fieldId) => fields?.get(fieldId))
+    .filter((field): field is YDatabaseField => Boolean(field))
+    .map((field) => Number(field.get(YjsDatabaseKey.type)));
+
+  if (!types.includes(FieldType.Verification)) return undefined;
+  return types.every((type) => type === FieldType.Verification) ? 'all' : 'some';
 }
 
 const CONDITION_ROW_LOAD_BATCH_SIZE = 24;
@@ -855,9 +872,6 @@ export function useFieldsSelector(visibilitys: FieldVisibility[] = defaultVisibl
             wrap: setting?.get(YjsDatabaseKey.wrap) ?? DEFAULT_FIELD_WRAP,
             fieldType: Number(field?.get(YjsDatabaseKey.type)) as FieldType,
           };
-        })
-        .filter((column) => {
-          return visibilitys.includes(column.visibility);
         });
     };
 
@@ -895,7 +909,7 @@ export function useFieldsSelector(visibilitys: FieldVisibility[] = defaultVisibl
     };
   }, [database, view, visibilitys]);
 
-  return columns;
+  return useMemo(() => columns.filter((column) => visibilitys.includes(column.visibility)), [columns, visibilitys]);
 }
 
 /**
@@ -1139,7 +1153,9 @@ export function useFilterSelector(filterId: string) {
       const next = parseFilter(fieldType, filter, fields);
 
       // Edits to other filters leave this one's value, and its chip, alone.
-      setFilterValue((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      setFilterValue((prev) =>
+        prev && stringifyConditionSignature(prev) === stringifyConditionSignature(next) ? prev : next
+      );
     };
 
     observerEvent();
@@ -1504,12 +1520,15 @@ function readGroupIds(database: YDatabase | undefined, viewId: string) {
 }
 
 export function useGroupsSelector() {
+  const verification = useDatabaseVerification();
   const database = useDatabase();
   const viewId = useDatabaseViewId();
   // useDatabase re-renders on every database change, so read the grouping while
   // rendering. A copy kept in state trails Yjs by one render and briefly reported
   // a Board whose grouping had just been written as ungrouped.
-  const groupsKey = JSON.stringify(readGroupIds(database, viewId));
+  const groupsKey = JSON.stringify(
+    verification.fieldId && verification.settings.grouping ? [verification.fieldId] : readGroupIds(database, viewId)
+  );
 
   return useMemo(() => JSON.parse(groupsKey) as string[], [groupsKey]);
 }
@@ -1527,6 +1546,8 @@ function getFallbackGroupColumns(field?: YDatabaseField, content?: string): Grou
 }
 
 export function useGroup(groupId: string) {
+  const { fieldId: verificationFieldId, settings: verificationSettings } = useDatabaseVerification();
+  const verificationGrouping = verificationSettings.grouping;
   const database = useDatabase();
   const viewId = useDatabaseViewId();
   const view = database?.get(YjsDatabaseKey.views)?.get(viewId);
@@ -1568,6 +1589,21 @@ export function useGroup(groupId: string) {
     };
   }, [view, groupId, fields]);
 
+  const verificationGroup = useMemo(() => {
+    if (!verificationFieldId || !verificationGrouping || groupId !== verificationFieldId) return undefined;
+
+    return {
+      fieldId: verificationFieldId,
+      columns: verificationGroupOrder(verificationGrouping).map((id) => ({
+        id,
+        visible: !verificationGrouping.hidden?.includes(id),
+        visibleExplicit: true,
+      })),
+    };
+  }, [groupId, verificationFieldId, verificationGrouping]);
+
+  if (verificationGroup) return verificationGroup;
+
   return {
     columns,
     fieldId,
@@ -1588,6 +1624,7 @@ function layoutValueKey(value: unknown) {
 }
 
 export function useBoardLayoutSettings() {
+  const verification = useDatabaseVerification();
   const view = useDatabaseView();
   const fields = useDatabaseFields();
   const [isCollapsed, setIsCollapsed] = useState(true);
@@ -1697,7 +1734,7 @@ export function useBoardLayoutSettings() {
     hideUngroupedColumn: hideUnGroup,
   });
   // A field that is deleted or changes type turns the calculation back into the card count.
-  const fieldsVersion = useDatabaseFieldsVersion(rawGroupCalculation.value !== undefined);
+  const fieldsVersion = useDatabaseFieldsVersion(rawGroupCalculation.value !== undefined, { external: false });
   const groupCalculation = useMemo(() => {
     void fieldsVersion;
     if (rawGroupCalculation.value === undefined) return undefined;
@@ -1707,6 +1744,19 @@ export function useBoardLayoutSettings() {
       return field ? (Number(field.get(YjsDatabaseKey.type)) as FieldType) : undefined;
     });
   }, [fields, fieldsVersion, rawGroupCalculation]);
+
+  if (verification.fieldId && verification.settings.grouping) {
+    return {
+      isCollapsed,
+      hideUnGroup: false,
+      hideEmptyGroups: Boolean(verification.settings.grouping.hide_empty),
+      shownEmptyGroupIds,
+      fieldId: verification.fieldId,
+      ungroupedColumnHidden: false,
+      showColorColumns,
+      groupCalculation,
+    };
+  }
 
   return {
     isCollapsed,
@@ -1782,6 +1832,7 @@ export function useRowsByGroup(groupId: string) {
   const { columns, fieldId } = useGroup(groupId);
   const rows = useRowMap();
   const rowOrders = useRowOrdersSelector();
+  const verificationGrouping = useVerificationGrouping(rowOrders);
   const viewId = useDatabaseViewId();
   const { databaseDoc, dataSource, peekRowDocFromSeed } = useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
@@ -1955,6 +2006,25 @@ export function useRowsByGroup(groupId: string) {
       }).visibleColumns,
     [columns, fieldId, groupResult, groupVisibilityReady, hideEmptyGroups, hideUnGroup, shownEmptyGroupIds]
   );
+
+  const verificationResult = useMemo(
+    () =>
+      verificationGrouping && {
+        fieldId: verificationGrouping.fieldId!,
+        groupResult: new Map(verificationGrouping.groups.map((group) => [group.id, group.rows])),
+        columns: verificationGrouping.visibleGroups.map((group) => ({
+          id: group.id,
+          visible: true,
+          visibleExplicit: true,
+        })),
+        groupRowsReady: verificationGrouping.ready,
+        hideEmptyGroups: verificationGrouping.hideEmptyGroups,
+        notFound: false,
+      },
+    [verificationGrouping]
+  );
+
+  if (verificationResult) return { ...verificationResult, allColumns: columns, groupingRows };
 
   return {
     fieldId,
@@ -2325,6 +2395,8 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   const viewId = useDatabaseViewId();
   const database = useDatabase();
   const fields = useDatabaseFields();
+  const { fieldId: verificationFieldId, settings: verificationSettings } = useDatabaseVerification();
+  const groupsByVerification = Boolean(verificationFieldId && verificationSettings.grouping);
   const persistedGroups = view?.get(YjsDatabaseKey.groups);
   const persistedGroup = persistedGroups?.toArray()?.[0];
   const fieldId = persistedGroup?.get(YjsDatabaseKey.field_id);
@@ -2334,6 +2406,7 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   // a list, a timeline and a grouped grid wait for the complete result.
   const showsPartialRows =
     layout === DatabaseViewLayout.Grid &&
+    !groupsByVerification &&
     !(persistedGroup && persistedGroupingField && isDatabaseGroupableFieldType(persistedGroupingFieldType));
   const { rows: progressiveRowOrders, hydrating } = useProgressiveRowOrdersSelector(
     layout === DatabaseViewLayout.Gallery
@@ -2342,6 +2415,7 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   );
   // Groups, their counts and their metadata need every row.
   const rowOrders = hydrating ? undefined : progressiveRowOrders;
+  const verificationGrouping = useVerificationGrouping(rowOrders);
   const rows = useRowMap();
   const isPersonGroupingField = [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(
     persistedGroupingFieldType
@@ -2774,13 +2848,15 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   ]);
 
   // An ungrouped grid shows the rows read so far, followed by a loading row.
-  return useMemo(
+  const nativeGrouping = useMemo(
     () =>
       showsPartialRows && hydrating && !grouping.isGrouped
         ? { ...grouping, rowOrders: progressiveRowOrders, hydrating }
         : grouping,
     [grouping, hydrating, progressiveRowOrders, showsPartialRows]
   );
+
+  return verificationGrouping ?? nativeGrouping;
 }
 
 export function useGridGroupingSelector(): GridGrouping {
@@ -2840,6 +2916,7 @@ function formulaConditionExternalReferences(
 
   return {
     clock: references.some((entry) => entry.clock),
+    external: references.some((entry) => entry.external),
     people: references.some((entry) => entry.people),
     pages: references.flatMap((entry) => entry.pages ?? []),
     relations: references.flatMap((entry) => entry.relations),
@@ -2981,6 +3058,12 @@ export interface ComputeRowOrdersInput {
   filter?: (rows: Row[]) => Row[];
   /** The partial result so far, for a caller that shows one while rows load. Advanced in place. */
   partial?: PartialFilterState;
+  /**
+   * Set when `some` or `all` conditions read Cloud values. They also decide on
+   * rows without data, for which the other conditions are false. Nothing waits
+   * for row data when they are the only conditions.
+   */
+  cloudConditions?: 'all' | 'some';
 }
 
 export interface ComputeRowOrdersResult {
@@ -3007,16 +3090,16 @@ export function computeRowOrders({
   sort,
   filter,
   partial,
+  cloudConditions,
 }: ComputeRowOrdersInput): ComputeRowOrdersResult {
   const readable: Row[] = [];
   const unresolved: Row[] = [];
 
   for (const row of rowOrders) {
-    if (hasRowConditionData(docs[row.id])) {
-      readable.push(row);
-    } else if (!unavailable.has(row.id)) {
-      unresolved.push(row);
-    }
+    const hasData = hasRowConditionData(docs[row.id]);
+
+    if (hasData || cloudConditions) readable.push(row);
+    if (!hasData && cloudConditions !== 'all' && !unavailable.has(row.id)) unresolved.push(row);
   }
 
   if (unresolved.length > 0) {
@@ -3153,7 +3236,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const conditionFormulas = conditionFormulaFields(fields, sorts, filters);
   const conditionFormulaKey = conditionFormulas.map((field) => String(field.get(YjsDatabaseKey.id))).join(',');
   // Their references change with the formulas' expressions (and the fields they reach).
-  const conditionFieldsVersion = useDatabaseFieldsVersion(conditionFormulaKey !== '');
+  const conditionFieldsVersion = useDatabaseFieldsVersion(conditionFormulaKey !== '', { external: false });
   const formulaConditionReferences = useMemo(
     () => {
       void conditionFieldsVersion;
@@ -3166,18 +3249,22 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     },
     [fields, conditionFormulaKey, conditionFieldsVersion]
   );
+  // Verification changes and expires on the Cloud server, without an edit of a row or a field.
+  const cloudValuesVersion = useDatabaseFieldsVersion(
+    getCloudConditions(sorts, filters, fields) !== undefined || Boolean(formulaConditionReferences.external)
+  );
 
   // A complete result is kept per database, view and conditions for the
   // source's residency window (`derivedRowOrders`) when the conditions
   // read only the rows' own cells: a remount (a return to the dashboard) or a
   // second consumer of the same view and conditions shows it without
-  // computing it again. A search, a formula, a relation, a rollup or a
-  // person's name reads more than the row, so those results are not kept.
+  // computing it again. A search, a formula, a relation, a rollup, a person's
+  // name or a verification reads more than the row, so those results are not kept.
   const derivedRowOrdersCacheable =
     !isHistory && !searchQuery && Boolean(peekRowDocFromSeed) && conditionFormulas.length === 0 && !hasAttributionSort;
   const derivedRowOrdersOf = useCallback(
     (visibleRowOrders: Row[], conditionStateKey: string, docs: Record<RowId, YDoc>) => {
-      if (!derivedRowOrdersCacheable) return null;
+      if (!derivedRowOrdersCacheable || getCloudConditions(sorts, filters, fields)) return null;
       const computed = getComputedConditionFieldIds(sorts, filters, fields);
 
       if (computed.relationFieldIds.length > 0 || computed.rollupFieldIds.length > 0) return null;
@@ -3683,6 +3770,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       isHistory,
       formulaClock,
       conditionPages,
+      cloudValuesVersion,
     }),
     [
       fields,
@@ -3697,6 +3785,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       isHistory,
       formulaClock,
       conditionPages,
+      cloudValuesVersion,
     ]
   );
 
@@ -3790,6 +3879,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       return;
     }
 
+    const cloudConditions = getCloudConditions(sorts, filters, fields);
     const result = computeRowOrders({
       rowOrders: originalRowOrders,
       docs: rowDocsForConditions,
@@ -3822,6 +3912,8 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
             }
           : undefined,
       partial: partialFilter,
+      // A search reads the row, too.
+      cloudConditions: cloudConditions && searchQuery ? 'some' : cloudConditions,
     });
 
     // Keep conditioned views in an explicit loading state until every row can
@@ -4531,7 +4623,7 @@ export function useFormulaCellValue({
   const isFormula = fieldType === FieldType.Formula;
   // Every cell runs this hook; only formula cells watch the schema, so other
   // cells do not re-render when any field is renamed or reconfigured.
-  const fieldsVersion = useDatabaseFieldsVersion(isFormula);
+  const fieldsVersion = useDatabaseFieldsVersion(isFormula, { external: false });
   // The viewer's date and time formats are applied by FormulaCell, so the
   // cells of other fields do not re-render when the user record changes.
   const [rowClock, setRowClock] = useState(0);
@@ -4656,7 +4748,7 @@ export function useFormulaResultType(fieldId: string): FormulaType {
   const { field, clock } = useFieldSelector(fieldId);
   const isFormula = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Formula;
   // Footers and filter menus call this for every column; only formulas depend on other fields.
-  const fieldsVersion = useDatabaseFieldsVersion(isFormula);
+  const fieldsVersion = useDatabaseFieldsVersion(isFormula, { external: false });
 
   const schema = useMemo(
     () => (isFormula ? readFormulaSchemaForVersion(fields, fieldsVersion) : []),
@@ -5272,8 +5364,8 @@ export const useRowMetaSelector = (rowId: string) => {
 /**
  * Evaluates a formula column for footer calculations: numbers stay numeric so
  * Sum and Average work. Undefined for other fields. The evaluator changes
- * whenever results can change: the schema, member names, or related titles
- * and rollup results arriving.
+ * whenever results can change: the schema, member names, related titles and
+ * rollup results arriving, or verifications.
  */
 export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaRowSources) {
   const fields = useDatabaseFields();
@@ -5281,7 +5373,7 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
   const { field, clock: fieldClock } = useFieldSelector(fieldId);
   const isFormula = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Formula;
   // Only a formula column recalculates when another field changes.
-  const fieldsVersion = useDatabaseFieldsVersion(isFormula);
+  const fieldsVersion = useDatabaseFieldsVersion(isFormula, { external: false });
   const database = useDatabase();
   const { databaseDoc, loadView, createRow, getViewIdFromDatabaseId, workspaceId, dataSource, variant } =
     useDatabaseContext();
@@ -5290,6 +5382,7 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
     void fieldsVersion;
     return isFormula && field ? collectFormulaExternalReferences(field, readFormulaSchema(fields)) : NO_EXTERNAL_REFERENCES;
   }, [isFormula, field, fields, fieldsVersion]);
+  const cloudValuesVersion = useDatabaseFieldsVersion(Boolean(references.external));
 
   const pages = useFormulaPages(references, rowSources ?? { rows: rowMap });
 
@@ -5329,6 +5422,7 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
     if (!isFormula || !field) return undefined;
     void fieldClock;
     void fieldsVersion;
+    void cloudValuesVersion;
     void externalRevision;
     void clock;
     const schema = readFormulaSchema(fields);
@@ -5356,6 +5450,7 @@ export function useFormulaColumnEvaluator(fieldId: string, rowSources?: FormulaR
     field,
     fieldClock,
     fieldsVersion,
+    cloudValuesVersion,
     externalRevision,
     pages,
     clock,
@@ -5378,16 +5473,31 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
   const { dataSource } = useDatabaseContext();
   const isHistory = dataSource?.type === 'history';
   const { field, clock: fieldClock } = useFieldSelector(fieldId);
+  const external = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Verification;
+  const externalVersion = useDatabaseFieldsVersion(external);
   // A formula column has no stored cell; the footer calculates over its results.
   const rowIds = useMemo(() => rows?.map(({ id }) => id) ?? [], [rows]);
   const evaluateFormula = useFormulaColumnEvaluator(fieldId, { rows: rowMap, rowIds });
   const [snapshot, setSnapshot] = useState<{
     cells: Map<string, unknown>;
     evaluateFormula: typeof evaluateFormula;
+    external: boolean;
     rows: Row[];
   }>();
 
   useEffect(() => {
+    if (external && field) {
+      const values = rows?.map((row) => [row.id, readExternalFieldValue(field, row.id)] as const);
+
+      // Unknown until every value is; the row cells can hold another type's values.
+      setSnapshot(
+        rows && values?.every(([, value]) => value !== undefined)
+          ? { cells: new Map(values), evaluateFormula, external, rows }
+          : undefined
+      );
+      return;
+    }
+
     if (!rows || !rowMap) {
       setSnapshot(undefined);
       return;
@@ -5435,17 +5545,18 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
       });
     });
 
-    setSnapshot({ cells: nextCells, evaluateFormula, rows });
+    setSnapshot({ cells: nextCells, evaluateFormula, external, rows });
 
     return () => {
       unobserveCells.forEach((unobserverEvent) => {
         unobserverEvent();
       });
     };
-  }, [rows, rowMap, fieldId, field, fieldClock, evaluateFormula, isHistory]);
+  }, [rows, rowMap, fieldId, field, fieldClock, evaluateFormula, isHistory, external, externalVersion]);
 
   const cells = useMemo(() => {
-    if (!snapshot) return null;
+    // After a change of type the values are still those of the other source.
+    if (!snapshot || snapshot.external !== external) return null;
     if (evaluateFormula) {
       // Never reuse the previous evaluator's values during an access change.
       if (snapshot.evaluateFormula !== evaluateFormula || snapshot.rows !== rows) return null;
@@ -5456,7 +5567,7 @@ export const useFieldCellsByRowsSelector = (fieldId: string, rows?: Row[]) => {
     }
 
     return snapshot.cells;
-  }, [evaluateFormula, rows, snapshot]);
+  }, [evaluateFormula, external, rows, snapshot]);
 
   return { cells, isFormula: Boolean(evaluateFormula) };
 };

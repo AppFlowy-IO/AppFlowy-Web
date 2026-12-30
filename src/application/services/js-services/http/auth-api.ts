@@ -46,6 +46,8 @@ export interface ServerInfo {
   enable_relative_date_comparisons?: boolean;
   /** Whether the server colors the rows of views, and describes the settings for that. */
   enable_conditional_colors?: boolean;
+  /** Whether the server knows page verification. Absent on older servers, which answer its routes with 404. */
+  enable_page_verification?: boolean;
   ai_enabled?: boolean;
   /** Explicit opt-in for meeting transcription. Older servers omit it. */
   enable_meeting?: boolean;

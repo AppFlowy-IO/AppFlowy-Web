@@ -9,6 +9,7 @@ import {
   useSetListGroupVisibilityDispatch,
   useToggleListGroupCollapsedDispatch,
 } from '@/application/database-yjs/dispatch';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import { ReactComponent as ArrowDownFilledIcon } from '@/assets/icons/arrow_down_filled.svg';
 import { ReactComponent as ArrowRightFilledIcon } from '@/assets/icons/arrow_right_filled.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
@@ -208,24 +209,26 @@ export function ListGroupHeader({
             )}
           </DropdownMenu>
           {/* Desktop GroupAddButton: AFTooltip("Create a new") around the ghost plus button. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                aria-label={t('grid.row.newRow', 'New row in group')}
-                className={actionButtonClassName}
-                data-testid='list-group-new-row'
-                disabled={pending}
-                loading={pending}
-                onClick={() => void run(createRow)}
-                size='icon'
-                type='button'
-                variant='ghost'
-              >
-                {pending ? <RowCreationSpinner /> : <PlusIcon aria-hidden='true' className={actionIconClassName} />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
-          </Tooltip>
+          {groupTakesNewRows(fieldType, group.id) ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  aria-label={t('grid.row.newRow', 'New row in group')}
+                  className={actionButtonClassName}
+                  data-testid='list-group-new-row'
+                  disabled={pending}
+                  loading={pending}
+                  onClick={() => void run(createRow)}
+                  size='icon'
+                  type='button'
+                  variant='ghost'
+                >
+                  {pending ? <RowCreationSpinner /> : <PlusIcon aria-hidden='true' className={actionIconClassName} />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
+            </Tooltip>
+          ) : null}
         </>
       ) : null}
     </div>

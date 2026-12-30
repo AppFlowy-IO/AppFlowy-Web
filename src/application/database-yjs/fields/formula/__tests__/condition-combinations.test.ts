@@ -158,7 +158,10 @@ function database(selected: Contract[], formulas: Record<string, string>) {
 }
 
 it('covers every field type and keeps independently authored case IDs unique', () => {
-  const all = Object.values(FieldType).filter((value): value is FieldType => typeof value === 'number');
+  // The status of a Verification comes from Cloud and not from a cell; `field-types.test.ts` covers it.
+  const all = Object.values(FieldType).filter(
+    (value): value is FieldType => typeof value === 'number' && value !== FieldType.Verification
+  );
 
   expect(new Set(contracts.map((contract) => contract.field_type))).toEqual(new Set(all));
   expect(new Set(contracts.map((contract) => contract.id)).size).toBe(contracts.length);
