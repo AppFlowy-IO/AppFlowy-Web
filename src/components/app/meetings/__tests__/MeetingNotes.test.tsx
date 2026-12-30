@@ -17,6 +17,7 @@ const mockToView = jest.fn();
 let mockFailed = false;
 let mockSupported = true;
 let mockSynced = true;
+let mockSourceLoading = false;
 let mockEmpty = false;
 let mockFilters = {};
 let mockSettings = {};
@@ -64,7 +65,7 @@ jest.mock('../useMeetingSources', () => ({
         ],
     sources: mockEmpty ? [] : [{ databaseId: 'db', viewId: 'tab', name: 'Roadmap' }],
     searchScope: mockEmpty ? '' : 'db/tab',
-    loading: false,
+    loading: mockSourceLoading,
     peek: mockPeek,
     sourceHosts: <div>Original source</div>,
   }),
@@ -98,6 +99,7 @@ beforeEach(() => {
   mockFailed = false;
   mockSupported = true;
   mockSynced = true;
+  mockSourceLoading = false;
   mockEmpty = false;
   mockFilters = {};
   mockSettings = {};
@@ -120,6 +122,16 @@ it('skips provisioning when a source exists, dispatches New without forcing a pr
   expect(mockPeek).toHaveBeenCalledWith(expect.objectContaining({ rowId: 'row', viewId: 'tab' }));
   expect(screen.queryByTestId('meeting-row-more-row')).toBeNull();
   expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('shows available notes without a second loading state while other sources are pending', () => {
+  mockSynced = false;
+  mockSourceLoading = true;
+  const { container } = render(view());
+
+  expect(screen.getByText('Source note')).toBeTruthy();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(container.querySelector('.animate-progress-container')).toBeNull();
 });
 
 it('keeps cached rows on a failed refresh, and unmounts on a confirmed downgrade', () => {

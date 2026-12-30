@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
 import { isField } from './meeting-query';
-import { focus, MeetingLoading, MeetingRetry, MeetingSection } from './MeetingSection';
+import { focus, MeetingLoading, MeetingRetry, MeetingSection, MeetingSectionSkeleton } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
 import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
 import { useMeetingQuery } from './useMeetingQuery';
@@ -73,6 +73,8 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const [setupFailed, setSetupFailed] = useState(false);
   const setupPending = needsSource && !setupFailed && navigator.onLine !== false;
   const initialize = setupPending && ready && synced;
+  const loading = !ready || !groups || source.loading || indexed.loading || setupPending;
+  const showPlaceholder = loading && !groups?.length;
 
   useEffect(() => {
     if (!initialize) return;
@@ -171,21 +173,21 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
             onCreateDatabase={controls.onCreateDatabase}
           />
         ) : (
-          groups &&
-          ready &&
-          !source.loading &&
-          !indexed.loading &&
+          !loading &&
           !indexed.error &&
           !failed &&
           !source.failed &&
-          !setupPending &&
           !(needsSource && setupFailed) && (
             <p className='py-3 text-text-secondary'>
               {filtered || source.rows.length ? t('meetings.noResults') : t('meetings.emptyNotes')}
             </p>
           )
         )}
-        {(!groups || !ready || source.loading || indexed.loading || opening || setupPending) && <MeetingLoading />}
+        {showPlaceholder ? (
+          <MeetingSectionSkeleton section='notes' />
+        ) : (
+          (opening || indexed.loading) && <MeetingLoading />
+        )}
       </MeetingSection>
       {creating && (
         <MeetingDatabaseDialog

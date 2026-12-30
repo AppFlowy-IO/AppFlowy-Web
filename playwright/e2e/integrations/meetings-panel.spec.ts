@@ -34,6 +34,7 @@ async function setup(
     setupFailures = 0,
     empty = false,
     fixtureSources = sources,
+    openMeetings = true,
   } = {}
 ) {
   // Anchor both calendars in the browser's time zone, including runs crossing midnight.
@@ -150,12 +151,77 @@ async function setup(
   const trigger = page.getByRole('button', { name: 'Meetings', exact: true });
 
   await expect(trigger).toBeVisible({ timeout: 90_000 });
-  await trigger.press('Enter');
   const meetings = page.getByRole('region', { name: 'Meetings', exact: true });
 
-  await expect(meetings.getByText('Design team standup')).toBeVisible();
+  if (openMeetings) {
+    await trigger.press('Enter');
+    await expect(meetings.getByText('Design team standup')).toBeVisible();
+  }
+
   return { meetings, requests, history, provisioning, aggregate, preferenceWrites };
 }
+
+test('shows one placeholder per empty section and displays cached meetings before refresh completes', async ({
+  page,
+  integrationsURL,
+}, info) => {
+  const { meetings } = await setup(page, integrationsURL, { openMeetings: false });
+  const trigger = page.getByRole('button', { name: 'Meetings', exact: true });
+  const refresh = meetings.getByRole('button', { name: 'Refresh meetings' });
+  const event = meetings.getByText('Design team standup');
+  const note = meetings.getByText(sources[0].rowTitle, { exact: true });
+  const loads = /\/api\/(?:integrations\/proxy|workspace\/workspace\/aggregate-databases\/meeting_notes)$/;
+  let release!: () => void;
+  const pause = () => new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let pending = pause();
+
+  await page.route(loads, async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await trigger.click();
+  try {
+    await expect(meetings.getByRole('progressbar', { name: 'Upcoming events' })).toBeVisible();
+    await expect(meetings.getByRole('progressbar', { name: 'Meeting notes' })).toBeVisible();
+    await expect(meetings.getByRole('progressbar')).toHaveCount(2);
+    await expect(meetings.locator('.animate-progress-container')).toHaveCount(0);
+    await expect(refresh).toBeDisabled();
+    await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
+    await meetings.screenshot({ path: info.outputPath('meetings-loading.png'), animations: 'disabled' });
+    await page.setViewportSize({ width: 380, height: 820 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'false'));
+    await expect(meetings.getByRole('progressbar').first()).toHaveCSS('animation-name', 'none');
+    expect(await meetings.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await meetings.screenshot({ path: info.outputPath('meetings-loading-compact.png') });
+  } finally {
+    release();
+  }
+
+  await expect(event).toBeVisible();
+  await expect(note).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  await expect(meetings.getByRole('progressbar')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(meetings).not.toBeVisible();
+  pending = pause();
+  await trigger.click();
+  try {
+    await expect(event).toBeVisible();
+    await expect(note).toBeVisible();
+    await expect(meetings.getByRole('progressbar')).toHaveCount(0);
+    await expect(refresh).toBeDisabled();
+    await expect(meetings.getByRole('button', { name: 'Prepare notes' }).first()).toBeDisabled();
+  } finally {
+    release();
+  }
+
+  await expect(refresh).toBeEnabled();
+  await expect(meetings.getByRole('button', { name: 'Prepare notes' }).first()).toBeEnabled();
+});
 
 test('Meetings replaces the workspace page, keeps the sidebar usable and supports Back', async ({
   page,

@@ -40,7 +40,14 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
 
 import { MeetingNotes } from './MeetingNotes';
-import { focus, MeetingLabel, MeetingLoading, MeetingRetry, MeetingSection, useMeetingEventTime } from './MeetingSection';
+import {
+  focus,
+  MeetingLabel,
+  MeetingRetry,
+  MeetingSection,
+  MeetingSectionSkeleton,
+  useMeetingEventTime,
+} from './MeetingSection';
 import { UpcomingEventsPreview } from './upcoming-events-preview';
 
 type Schedule = Awaited<ReturnType<typeof loadUpcomingMeetings>> & { cached?: boolean };
@@ -267,6 +274,8 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
   };
 
   const events = schedule?.events ?? (failed ? [] : preview);
+  const showPlaceholder = loading && !schedule && !events.length;
+  const refreshing = loading && !showPlaceholder;
   // A cancellation or a changed link may still be in flight.
   const calendarBusy = busy || !!schedule?.cached;
 
@@ -282,12 +291,12 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
                 type='button'
                 variant='ghost'
                 aria-label={t('meetings.refresh')}
-                loading={loading}
-                disabled={busy}
+                loading={refreshing}
+                disabled={busy || loading}
                 className={cn(focus, 'ml-auto h-9 w-9 p-2 text-text-secondary')}
                 onClick={refresh}
               >
-                {loading ? (
+                {refreshing ? (
                   <Progress variant='primary' aria-hidden='true' />
                 ) : (
                   <RefreshIcon aria-hidden='true' className='h-5 w-5' />
@@ -301,7 +310,7 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
         }
       >
         {failed && <MeetingRetry message={t('meetings.calendarError')} retry={refresh} />}
-        {loading && !schedule && !events.length && <MeetingLoading />}
+        {showPlaceholder && <MeetingSectionSkeleton section='events' />}
         {schedule && !schedule.connected && (
           <div className='flex flex-col items-center py-4 text-center'>
             <CalendarIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />

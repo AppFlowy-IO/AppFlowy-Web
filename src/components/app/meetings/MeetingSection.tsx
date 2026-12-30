@@ -56,6 +56,41 @@ export function MeetingLoading() {
   );
 }
 
+export function MeetingSectionSkeleton({ section }: { section: 'events' | 'notes' }) {
+  const { t } = useTranslation();
+  const events = section === 'events';
+
+  return (
+    <div
+      role='progressbar'
+      aria-label={events ? t('meetings.upcoming') : t('meetings.recent')}
+      className='motion-safe:animate-pulse'
+    >
+      {events ? (
+        <div className='flex h-14 items-center gap-3'>
+          <div className='h-5 w-5 shrink-0 rounded-full bg-fill-content-hover' />
+          <div className='min-w-0 flex-1 space-y-2'>
+            <div className='h-3 w-48 max-w-full rounded bg-fill-content-hover' />
+            <div className='h-2.5 w-32 max-w-full rounded bg-fill-content-hover' />
+          </div>
+          <div className='hidden h-7 w-28 rounded-300 bg-fill-content-hover sm:block' />
+        </div>
+      ) : (
+        <div className='divide-y divide-border-primary'>
+          {['w-2/3', 'w-1/2', 'w-3/4'].map((width) => (
+            <div key={width} className='grid h-9 grid-cols-2 items-center gap-4 sm:grid-cols-4'>
+              <div className={cn('h-3 rounded bg-fill-content-hover', width)} />
+              <div className='h-3 w-1/2 rounded bg-fill-content-hover' />
+              <div className='hidden h-3 w-2/3 rounded bg-fill-content-hover sm:block' />
+              <div className='hidden h-3 w-1/3 rounded bg-fill-content-hover sm:block' />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function useMeetingEventTime() {
   const locale = useAppLocale();
 
