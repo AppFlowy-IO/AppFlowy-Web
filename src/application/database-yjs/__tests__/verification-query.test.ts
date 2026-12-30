@@ -2,8 +2,10 @@ import * as Y from 'yjs';
 
 import { FieldType, FilterType, SortCondition } from '../database.type';
 import { applyFilterUpdate } from '../dispatch/filter-update';
+import { populateNewRowCells } from '../dispatch/new-row-cells';
 import { registerExternalDatabaseFields } from '../external-fields';
-import { NumberFilterCondition } from '../fields';
+import { NumberFilterCondition, TextFilterCondition } from '../fields';
+import { createFields } from '../fields/formula/__tests__/fixture';
 import {
   compareVerificationSnapshots,
   matchesVerificationFilter,
@@ -15,12 +17,15 @@ import {
   VerificationSnapshot,
   verificationTimestampMicros,
 } from '../fields/verification';
-import { filterBy, filterFillData, getDefaultFilterCondition } from '../filter';
+import { filterBy, getDefaultFilterCondition, parseFilter } from '../filter';
 import { sortBy } from '../sort';
 import {
+  YDatabase,
+  YDatabaseCells,
   YDatabaseFields,
   YDatabaseFilter,
   YDatabaseFilters,
+  YDatabaseRow,
   YDatabaseSorts,
   YjsDatabaseKey as K,
 } from '@/application/types';
@@ -199,9 +204,6 @@ describe('Verification in the normal native query pipeline', () => {
 
     field.set(K.type, FieldType.RichText);
     expect(filterBy(rows, tree, fields, rowMetas)).toEqual(rows);
-    const stored = tree.toArray()[0] as unknown as Record<string, unknown>;
-    const wrapped = { get: (key: string) => stored[key] } as YDatabaseFilter;
-    expect(filterFillData(wrapped, field)).toBeNull();
     field.set(K.type, FieldType.Verification);
     expect(ids(filterBy(rows, tree, fields, rowMetas))).toEqual(['verified']);
     const textRule = { ...leaf('old-text'), [K.type]: FieldType.RichText, condition: 0, content: 'Verified' };
@@ -260,6 +262,121 @@ describe('Verification in the normal native query pipeline', () => {
       'unknown',
     ]);
   });
+  describe('a filter that a released app saved again as a text filter', () => {
+    const rewritten = (content = leaf('target').content) => ({
+      ...leaf('target'),
+      [K.type]: FieldType.RichText,
+      content,
+    });
+
+    it('still applies', () => {
+      expect(ids(filterBy(rows, filters([rewritten()]), fields, rowMetas))).toEqual(
+        ids(filterBy(rows, filters([leaf('target')]), fields, rowMetas))
+      );
+      expect(ids(filterBy(rows, filters([rewritten()]), fields, rowMetas))).not.toEqual(ids(rows));
+    });
+
+    it.each(['', 'Verified', '{"condition":"Is"}', '{"condition":"Is","status":"Approved"}', '[]', 'null'])(
+      'stays without effect when its content is that of a text filter: %s',
+      (content) => {
+        expect(ids(filterBy(rows, filters([rewritten(content)]), fields, rowMetas))).toEqual(ids(rows));
+      }
+    );
+
+    it('gets its type back at the next change', () => {
+      const tree = filters([rewritten()]);
+
+      applyFilterUpdate(tree, fields, { filterId: 'target', condition: C.IsNot });
+      expect(tree.toJSON()[0]).toMatchObject({ [K.type]: FieldType.Verification, condition: C.IsNot });
+    });
+
+    describe('after somebody chose "contains" for it there', () => {
+      const contains = { ...rewritten(), condition: TextFilterCondition.TextContains };
+
+      it('keeps the condition that its content tells, and is not about empty values', () => {
+        expect(ids(filterBy(rows, filters([contains]), fields, rowMetas))).toEqual(
+          ids(filterBy(rows, filters([leaf('target')]), fields, rowMetas))
+        );
+      });
+
+      it('gets that condition back when only its status changes', () => {
+        const tree = filters([contains]);
+        const content = serializeVerificationFilter(predicate(C.Is, S.Expired));
+
+        applyFilterUpdate(tree, fields, { filterId: 'target', transformContent: () => content });
+        expect(tree.toJSON()[0]).toMatchObject({ [K.type]: FieldType.Verification, condition: C.Is, content });
+      });
+    });
+
+    it('stays without effect after the property has become text again', () => {
+      const tree = filters([rewritten()]);
+
+      fields.get('verification').set(K.type, FieldType.RichText);
+      expect(filterBy(rows, tree, fields, rowMetas)).toEqual(rows);
+    });
+  });
+
+  describe.each([FieldType.Verification, FieldType.RichText])('a rule saved as %s, after the property got another type', (ty) => {
+    const rule = { ...leaf('target'), [K.type]: ty };
+
+    it.each([
+      FieldType.RichText,
+      FieldType.Number,
+      FieldType.DateTime,
+      FieldType.Checkbox,
+      FieldType.Person,
+    ])('gives new rows no value of the type %s', (type) => {
+      const database = new Y.Doc().getMap('database') as unknown as YDatabase;
+      const row = new Y.Doc().getMap('row') as unknown as YDatabaseRow;
+      const properties = [
+        { id: 'verification', name: 'Verification', type },
+        { id: 'number', name: 'Number', type: FieldType.Number },
+      ];
+
+      database.set(K.fields, createFields(properties).clone() as YDatabaseFields);
+      row.set(K.cells, new Y.Map() as YDatabaseCells);
+      populateNewRowCells({
+        row,
+        database,
+        filters: filters([rule, { ...numberLeaf, condition: NumberFilterCondition.Equal }]),
+      });
+      // The other rule still does.
+      expect(Object.keys(row.get(K.cells).toJSON())).toEqual(['number']);
+    });
+
+    it('can be opened as a rule about people', () => {
+      const [stored] = filters([rule]).toArray() as unknown as Record<string, unknown>[];
+      const wrapped = { get: (key: string) => stored[key] } as YDatabaseFilter;
+
+      expect(parseFilter(FieldType.Person, wrapped)).toMatchObject({ userIds: [] });
+    });
+  });
+
+  describe('after the property has become text again', () => {
+    it.each([FieldType.Verification, FieldType.RichText])('an edited rule applies as text (saved as %s)', (type) => {
+      const tree = filters([{ ...leaf('target'), [K.type]: type }]);
+
+      fields.get('verification').set(K.type, FieldType.RichText);
+      applyFilterUpdate(tree, fields, { filterId: 'target', condition: TextFilterCondition.TextDoesNotContain });
+      expect(tree.toJSON()[0]).toMatchObject({
+        [K.type]: FieldType.RichText,
+        condition: TextFilterCondition.TextDoesNotContain,
+        content: '',
+      });
+      applyFilterUpdate(tree, fields, { filterId: 'target', content: 'Verified' });
+      expect(filterBy(rows, tree, fields, rowMetas)).toEqual([]);
+    });
+  });
+
+  it('does not take over text that somebody was still typing into the filter of a text property', () => {
+    const typed = { ...leaf('target'), [K.type]: FieldType.RichText, condition: 2, content: 'he' };
+    const tree = filters([typed]);
+
+    applyFilterUpdate(tree, fields, { filterId: 'target', content: 'hello' });
+    expect(tree.toJSON()).toEqual([typed]);
+    expect(filterBy(rows, tree, fields, rowMetas)).toEqual(rows);
+  });
+
   it('updates one nested native predicate and clears bounds only when selecting IsEmpty', () => {
     const original = leaf('target', predicate(C.Is, S.Verified, 9007199254740993n, 9007199254740994n));
     const tree = filters([{ id: 'or', filter_type: FilterType.Or, children: [numberLeaf, original] }]);

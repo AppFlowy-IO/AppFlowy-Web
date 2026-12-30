@@ -5,7 +5,9 @@ import { dateFilterContentForCondition, isRelativeDateComparison } from '../fiel
 import { canWriteRelativeDateComparisons } from '../fields/date/relativeDateCompatibility';
 import { RollupFilterMetadata } from '../fields/rollup/rollup.type';
 import {
+  filterPropertyType,
   parseVerificationFilter,
+  rewrittenVerificationCondition,
   serializeVerificationFilter,
   VerificationFilterCondition,
 } from '../fields/verification';
@@ -63,8 +65,15 @@ export function applyFilterUpdate(filters: YDatabaseFilters, fields: YDatabaseFi
           : type;
       const isDate = [FieldType.DateTime, FieldType.CreatedTime, FieldType.LastEditedTime].includes(predicateType);
       const allowRelativeComparisons = canWriteRelativeDateComparisons();
+      // The property was a Verification when this rule was saved. An edit makes it a rule of the present
+      // type, without the old content.
+      const wasVerification =
+        type !== FieldType.Verification && filterPropertyType(get(K.type), get(K.content)) === FieldType.Verification;
       const previousCondition = Number(get(K.condition));
-      const previousContent = String(get(K.content) ?? '');
+      const previousContent = wasVerification ? '' : String(get(K.content) ?? '');
+
+      // The input of another type may still save its text after the property became a Verification.
+      if (type === FieldType.Verification && params.content !== undefined) return node;
 
       // Preserve new-format filters received from another client while rollout
       // authorization is absent, including during a transient discovery failure.
@@ -86,11 +95,11 @@ export function applyFilterUpdate(filters: YDatabaseFilters, fields: YDatabaseFi
       }
 
       if (params.content !== undefined) updates[K.content] = params.content;
-      if (params.transformContent) updates[K.content] = params.transformContent(String(get(K.content) ?? ''));
+      if (params.transformContent) updates[K.content] = params.transformContent(previousContent);
       if (type === FieldType.Verification && (K.condition in updates || K.content in updates)) {
         const predicate = parseVerificationFilter(
-          Number(updates[K.condition] ?? get(K.condition)),
-          String(updates[K.content] ?? get(K.content) ?? '')
+          params.condition ?? rewrittenVerificationCondition(get(K.type), previousContent) ?? previousCondition,
+          String(updates[K.content] ?? previousContent)
         );
 
         // Empty status has no expiration; selecting it clears the editor's date bounds.
@@ -99,7 +108,12 @@ export function applyFilterUpdate(filters: YDatabaseFilters, fields: YDatabaseFi
           predicate.expiresBeforeMicros = null;
         }
 
+        updates[K.condition] = predicate.condition;
         updates[K.content] = serializeVerificationFilter(predicate);
+        updates[K.type] = type;
+      } else if (wasVerification && (K.condition in updates || K.content in updates)) {
+        updates[K.content] = updates[K.content] ?? previousContent;
+        updates[K.type] = type;
       }
 
       if (params.rollupMetadata !== undefined) updates[K.rollup_meta] = { ...metadata, ...params.rollupMetadata };

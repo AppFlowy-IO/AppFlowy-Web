@@ -6,9 +6,15 @@ import { DatabaseContext, DatabaseContextState } from '../context';
 import { FieldType, FilterType, SortCondition } from '../database.type';
 import { publishExternalDatabaseFields, registerExternalDatabaseFields } from '../external-fields';
 import { createFields, createRow } from '../fields/formula/__tests__/fixture';
+import {
+  useAddAdvancedFilterAndRebuild,
+  useRemoveAdvancedFilterAndRebuild,
+  useUpdateAdvancedFilterAndRebuild,
+} from '../dispatch';
 import { NumberFilterCondition } from '../fields/number/number.type';
+import { TextFilterCondition } from '../fields/text/text.type';
 import { serializeVerificationFilter, VerificationFilterCondition, VerificationFilterStatus, VerificationSnapshot } from '../fields/verification';
-import { useFieldCellsByRowsSelector, useRowOrdersSelector } from '../selector';
+import { useAdvancedFiltersSelector, useFieldCellsByRowsSelector, useRowOrdersSelector } from '../selector';
 import { YDatabase, YDatabaseFields, YDatabaseFilters, YDatabaseSorts, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey as K, YjsEditorKey } from '@/application/types';
 
 function fixture(withRows = true) {
@@ -104,6 +110,66 @@ it('recomputes the complete OR tree on claim changes and after reopening', async
   expect(f.databaseDoc.toJSON()).toEqual(before);
   reopened.unmount();
   f.unregister();
+});
+
+describe('rules without effect in advanced filters', () => {
+  const textRule = {
+    id: 'text', field_id: 'verification', ty: FieldType.RichText, filter_type: FilterType.Data,
+    condition: TextFilterCondition.TextContains, content: 'hello',
+  };
+  const other = {
+    id: 'other', field_id: 'number', ty: FieldType.Number, filter_type: FilterType.Data,
+    condition: NumberFilterCondition.GreaterThan, content: '0',
+  };
+  const open = (propertyType: FieldType, rule: Record<string, unknown>) => {
+    const f = fixture();
+
+    f.fields.get('verification').set(K.type, propertyType);
+    f.filters.delete(0);
+    f.filters.push([new Y.Map(Object.entries({ id: 'and', filter_type: FilterType.And, children: [rule, other] })) as never]);
+    const hook = renderHook(() => ({
+      ids: useIds(),
+      rules: useAdvancedFiltersSelector(),
+      add: useAddAdvancedFilterAndRebuild(),
+      remove: useRemoveAdvancedFilterAndRebuild(),
+      update: useUpdateAdvancedFilterAndRebuild(),
+    }), { wrapper: f.wrapper });
+    const find = (nodes: unknown[]): Record<string, unknown> | undefined => (nodes as Record<string, unknown>[])
+      .flatMap((node) => Array.isArray(node.children) ? [find(node.children)] : [node])
+      .find((node) => node?.id === rule.id);
+
+    return { hook, raw: () => find(f.filters.toJSON()), close: () => { hook.unmount(); f.unregister(); } };
+  };
+
+  const verificationRule = { ...fixture().filters.get(0).toJSON(), id: 'verified', ty: FieldType.Verification };
+
+  delete (verificationRule as Record<string, unknown>).field_type;
+  it.each([
+    ['a text rule on a Verification property', FieldType.Verification, textRule, FieldType.RichText],
+    ['a verification rule on a text property', FieldType.RichText, verificationRule, FieldType.Verification],
+    ['a verification rule that a released app saved again', FieldType.RichText, { ...verificationRule, ty: 0 }, FieldType.Verification],
+  ])('%s stays without effect when another rule is added or removed', async (_name, propertyType, rule, ty) => {
+    const { hook, raw, close } = open(propertyType, rule);
+
+    await waitFor(() => expect(hook.result.current.ids).toHaveLength(3));
+    let added: string | undefined;
+
+    await act(async () => { added = hook.result.current.add('number'); await Promise.resolve(); });
+    expect(raw()).toMatchObject({ ty, condition: rule.condition, content: rule.content });
+    await act(async () => { hook.result.current.remove(added!); await Promise.resolve(); });
+    expect(raw()).toMatchObject({ ty, condition: rule.condition, content: rule.content });
+    await waitFor(() => expect(hook.result.current.ids).toHaveLength(3));
+    close();
+  });
+
+  it('apply again as soon as somebody chooses another property for them', async () => {
+    const { hook, raw, close } = open(FieldType.Verification, textRule);
+
+    await waitFor(() => expect(hook.result.current.rules).toHaveLength(2));
+    await act(async () => { hook.result.current.update({ filterId: 'text', fieldId: 'number' }); await Promise.resolve(); });
+    expect(raw()).toMatchObject({ ty: FieldType.Number, field_id: 'number' });
+    close();
+  });
 });
 
 it('keeps unavailable calculations unknown instead of using preserved source cells', async () => {

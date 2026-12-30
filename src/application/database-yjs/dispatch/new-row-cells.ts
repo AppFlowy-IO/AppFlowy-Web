@@ -11,6 +11,7 @@ import {
   getFilterChildren,
   normalizeFilterNode,
   relationFilterFillData,
+  verificationFilterTypeMismatch,
 } from '@/application/database-yjs/filter';
 import { normalizeGroupIdentifiers } from '@/application/database-yjs/group';
 import { applyTemplateCellsToRow, DatabaseRowTemplate } from '@/application/database-yjs/template';
@@ -114,7 +115,8 @@ export function populateNewRowCells({
     const fieldId = filter.get(YjsDatabaseKey.field_id);
     const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
-    if (!field) {
+    // A rule without effect says nothing about the new row.
+    if (!field || verificationFilterTypeMismatch(filter, field)) {
       return;
     }
 

@@ -1,5 +1,5 @@
 import type { Filter } from '@/application/database-yjs/database.type';
-import { SortCondition } from '@/application/database-yjs/database.type';
+import { FieldType, SortCondition } from '@/application/database-yjs/database.type';
 
 export enum VerificationFilterCondition {
   Is = 0,
@@ -79,6 +79,35 @@ export function parseVerificationFilter(condition: number, content: string): Ver
   } catch {
     return result;
   }
+}
+
+/**
+ * Released apps do not know this property type. Whenever they change a filter of a view, they save all
+ * filters of that view again, and this one becomes a text filter with its content unchanged.
+ *
+ * Returns the condition of such a filter, and undefined for every other one. The stored number is no
+ * help here: it belongs to a text filter, where 2 means "contains" and not "is empty".
+ */
+export function rewrittenVerificationCondition(
+  storedType: unknown,
+  content: unknown
+): VerificationFilterCondition | undefined {
+  if (Number(storedType) !== FieldType.RichText || typeof content !== 'string') return undefined;
+  try {
+    const data = JSON.parse(content);
+    const condition = conditionNames.indexOf(data?.condition);
+
+    return condition >= 0 && statusNames.includes(data?.status) ? condition : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The property type that a stored filter was made for. */
+export function filterPropertyType(storedType: unknown, content: unknown): FieldType {
+  return rewrittenVerificationCondition(storedType, content) === undefined
+    ? Number(storedType)
+    : FieldType.Verification;
 }
 
 /** Emit numeric i64 tokens, not JSON strings or rounded JavaScript numbers. */

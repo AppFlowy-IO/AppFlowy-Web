@@ -46,8 +46,10 @@ import {
   VerificationFilter,
   VerificationFilterCondition,
   VerificationFilterStatus,
+  filterPropertyType,
   matchesVerificationFilter,
   parseVerificationFilter,
+  rewrittenVerificationCondition,
   serializeVerificationFilter,
 } from '@/application/database-yjs/fields';
 import { FormulaFieldSchema, ReadFieldValueContext, readFormulaSchema } from '@/application/database-yjs/fields/formula';
@@ -115,7 +117,13 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
 
   switch (predicateType) {
     case FieldType.Verification:
-      return { ...value, ...parseVerificationFilter(condition, content) } as VerificationFilter;
+      return {
+        ...value,
+        ...parseVerificationFilter(
+          rewrittenVerificationCondition(filter.get(YjsDatabaseKey.type), content) ?? condition,
+          content
+        ),
+      } as VerificationFilter;
     case FieldType.URL:
     case FieldType.RichText:
     case FieldType.Relation:
@@ -181,20 +189,11 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
     case FieldType.Person:
     case FieldType.CreatedBy:
     case FieldType.LastEditedBy:
-      try {
-        const userIds = JSON.parse(value.content) as string[];
-
-        return {
-          ...value,
-          userIds,
-        };
-      } catch (e) {
-        console.error('Error parsing person filter content:', e);
-        return {
-          ...value,
-          userIds: [],
-        };
-      }
+      // The content can belong to a rule that was saved for another type of the property.
+      return {
+        ...value,
+        userIds: parseJsonStringArray(value.content, 'Error parsing person filter content:') ?? [],
+      };
   }
 
   return value;
@@ -427,15 +426,14 @@ function reduceFilterGroup<T extends object>(
 }
 
 /** A rule saved for another field type. It resumes when the property gets that type again. */
-function verificationFilterTypeMismatch(filter: YDatabaseFilter, field: YDatabaseField): boolean {
+export function verificationFilterTypeMismatch(filter: YDatabaseFilter, field: YDatabaseField): boolean {
   const storedType = filter.get(YjsDatabaseKey.type);
+
+  if (storedType === undefined) return false;
+  const savedFor = filterPropertyType(storedType, filter.get(YjsDatabaseKey.content));
   const actualType = Number(field.get(YjsDatabaseKey.type));
 
-  return (
-    storedType !== undefined &&
-    (Number(storedType) === FieldType.Verification || actualType === FieldType.Verification) &&
-    Number(storedType) !== actualType
-  );
+  return savedFor !== actualType && (savedFor === FieldType.Verification || actualType === FieldType.Verification);
 }
 
 /** Whether a rule narrows rows: false while it misses its value, null when its field has no such rules. */
@@ -728,6 +726,8 @@ export interface FilterDraft {
   condition: number;
   content: string;
   operator: FilterType.And | FilterType.Or | null;
+  /** The type that a rule without effect was saved for. It must not apply with another meaning. */
+  pausedType?: FieldType;
 }
 
 export function resolveRollupFilterTargetFieldType(fieldType: FieldType, field?: YDatabaseField): FieldType | undefined {
@@ -847,15 +847,21 @@ function collectFiltersRecursive(
           );
   }
 
+  const storedType = node.get(YjsDatabaseKey.type);
+  const content = String(node.get(YjsDatabaseKey.content) ?? '');
+
   result.push({
     id: String(node.get(YjsDatabaseKey.id) ?? ''),
     fieldId,
     fieldType: fieldTypeNum,
     rollupTargetFieldType,
     rollupMetadata: parseRollupFilterMetadata(node.get(YjsDatabaseKey.rollup_meta)),
-    condition: Number(node.get(YjsDatabaseKey.condition)),
-    content: String(node.get(YjsDatabaseKey.content) ?? ''),
+    condition: rewrittenVerificationCondition(storedType, content) ?? Number(node.get(YjsDatabaseKey.condition)),
+    content,
     operator: inheritedOperator,
+    ...(field && verificationFilterTypeMismatch(node, field)
+      ? { pausedType: filterPropertyType(storedType, content) }
+      : {}),
   });
 }
 
@@ -1754,7 +1760,6 @@ export function personFilterFillData(content: string, condition: number) {
 }
 
 export function filterFillData(filter: YDatabaseFilter, field: YDatabaseField) {
-  if (verificationFilterTypeMismatch(filter, field)) return null;
   const content = filter.get(YjsDatabaseKey.content);
   const condition = Number(filter.get(YjsDatabaseKey.condition));
 

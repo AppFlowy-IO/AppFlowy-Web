@@ -45,6 +45,11 @@ Filters and sorts use the normal Yjs filter tree and ordered sort list. There
 is no separate Cloud filter or sort setting and no post-query row projection.
 The typed predicate codec in `database-yjs/fields/verification` uses Desktop's
 PascalCase enum names and exact signed 64-bit UTC microsecond bounds.
+Released apps do not know type `20`. When they change any filter of a view, they
+save all of its filters again and this one becomes a text filter with the same
+content. It still counts, and gets its type back when it is edited. When the field
+gets another type, the rule has no effect until somebody edits it: it hides no
+rows, fills nothing into new rows, and stays as it is stored.
 
 | Snapshot | Empty | Negative predicates | Ascending order |
 | --- | --- | --- | --- |
