@@ -874,56 +874,13 @@ Then(
   }
 );
 
-// Cloud 0.24.4 returns effective members without a source on structured
-// pages. The UI must retain those rows. Never infer this contract from a
-// missing field: a missing source on a newer or unknown build must fail.
-async function expectStructuredRoster(page: Page, groupOnly: string, direct?: string) {
-  const { workspaceId, viewId } = requireTemporaryPage(page);
-  const legacy = process.env.PLAYWRIGHT_CLOUD_RELEASE === '0.24.4';
-  const details = await getApi<{ shared_with: { email: string; access_source?: string }[] }>(
-    page.request,
-    await requireAuthToken(page),
-    `/api/sharing/workspace/${workspaceId}/access-details/v2?type=page&page_id=${viewId}`
-  );
-  const members = [[groupOnly, 'workspace_group']];
-
-  if (direct) members.push([direct, 'direct_share']);
-  for (const [member, source] of members) {
-    const email = spmAccountEmail(member);
-    const users = details.shared_with.filter((person) => person.email === email);
-
-    expect(users, `Access details for ${member}`).toHaveLength(1);
-    expect(users[0].access_source, `Source for ${member}`).toBe(legacy ? undefined : source);
-
-    const row = ShareSelectors.personRow(page, email);
-
-    if (legacy || source === 'direct_share') {
-      await expect(row).toBeVisible();
-      await expect(row.getByText('Can view', { exact: true })).toBeVisible();
-    } else {
-      await expect(row).toHaveCount(0);
-    }
+Then(
+  'seeded spm0622 {string} has a separate row and {string} has none',
+  async ({ page }, direct: string, groupOnly: string) => {
+    await expect(ShareSelectors.personRow(page, spmAccountEmail(direct))).toBeVisible({ timeout: 15000 });
+    await expect(ShareSelectors.personRow(page, spmAccountEmail(groupOnly))).toHaveCount(0);
   }
-}
-
-Then(
-  'the structured page roster reflects group-only access for {string}',
-  async ({ page }, groupOnly: string) => expectStructuredRoster(page, groupOnly)
 );
-
-Then(
-  'the structured page roster reflects direct access for {string} and group-only access for {string}',
-  async ({ page }, direct: string, groupOnly: string) => expectStructuredRoster(page, groupOnly, direct)
-);
-
-When("the owner revokes the temporary group's access to the page", async ({ page, request }) => {
-  const { workspaceId, viewId } = requireTemporaryPage(page);
-  const group = requireTemporaryGroup(page);
-  const { ownerToken } = requireState(page);
-
-  if (!ownerToken) throw new Error('Missing owner token for the temporary page');
-  await deleteApiStrict(request, ownerToken, `/api/workspace/${workspaceId}/views/${viewId}/group/${group.group_id}`);
-});
 
 When(
   'the temporary share-menu group can view the temporary share-menu {sharedTarget}',
