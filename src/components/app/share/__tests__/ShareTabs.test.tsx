@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { AccessLevel } from '@/application/types';
 import ShareTabs from '@/components/app/share/ShareTabs';
 
+const mockLoadPeople = jest.fn();
 const mockUpdateGroupInAccessList = jest.fn();
 const mockSharePanelProps = jest.fn();
 const mockPublishPanelProps = jest.fn();
@@ -42,7 +43,7 @@ jest.mock('@/components/app/share/useShareAccessDetails', () => ({
     people: [],
     groups: [],
     isLoadingPeople: mockIsLoadingPeople,
-    loadPeople: jest.fn(),
+    loadPeople: mockLoadPeople,
     removePersonFromAccessList: jest.fn(),
     updateGroupInAccessList: mockUpdateGroupInAccessList,
     currentUserAccessLevel: undefined,
@@ -88,6 +89,7 @@ function renderShareTabs(hidePublish: boolean) {
 describe('ShareTabs publish availability', () => {
   beforeEach(() => {
     mockSharePanelProps.mockClear();
+    mockLoadPeople.mockClear();
     mockUpdateGroupInAccessList.mockClear();
     mockPublishPanelProps.mockClear();
     mockUseViewActionPermissions.mockClear();
@@ -229,6 +231,18 @@ describe('ShareTabs publish availability', () => {
         shareDetailsLoading: true,
       })
     );
+  });
+
+  it('tells the access list whether the sharing of the page changed', () => {
+    renderShareTabs(false);
+    const { onPeopleChange } = mockSharePanelProps.mock.lastCall[0];
+
+    onPeopleChange(true);
+    onPeopleChange();
+    expect(mockLoadPeople.mock.calls).toEqual([
+      [undefined, true],
+      [undefined, undefined],
+    ]);
   });
 
   it('allows publishing with canonical permission while the people and group list is still loading', () => {

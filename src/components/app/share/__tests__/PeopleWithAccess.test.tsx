@@ -141,7 +141,10 @@ function renderExplorableGroups() {
     <PeopleWithAccess
       viewId='view-1'
       people={[groupOnlyPerson]}
-      groups={[{ ...sharedGroup, member_count: 1 }, { ...sharedGroup, group_id: 'group-2', member_count: 1 }]}
+      groups={[
+        { ...sharedGroup, member_count: 1 },
+        { ...sharedGroup, group_id: 'group-2', member_count: 1 },
+      ]}
       editableGroupIds={new Set()}
       isLoading={false}
       onPeopleChange={async () => undefined}
@@ -227,12 +230,12 @@ describe('PeopleWithAccess', () => {
     expect(mockGetWorkspaceGroupMembers).toHaveBeenCalledTimes(2);
   });
 
-  it('disables person access changes for a database row page', () => {
+  it('disables person and inherited group access changes for a database row page', () => {
     render(
       <PeopleWithAccess
         viewId='view-1'
         people={[removedPerson]}
-        groups={[]}
+        groups={[{ ...sharedGroup, inherited_space_id: 'space-1' }]}
         editableGroupIds={new Set()}
         isLoading={false}
         onPeopleChange={async () => undefined}
@@ -247,6 +250,8 @@ describe('PeopleWithAccess', () => {
       />
     );
 
+    expect(screen.getByTestId(`group-access-readonly:${sharedGroup.group_id}`)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: `remove:${sharedGroup.group_id}` })).toBeNull();
     expect(screen.getByText(removedPerson.email).dataset.permissionChangeDisabledReason).toBe(
       'shareAction.databaseRowPagePermissionChangeDisabled'
     );
@@ -345,7 +350,7 @@ describe('PeopleWithAccess', () => {
     fireEvent.click(screen.getByText(`remove:${sharedGroup.group_id}`));
 
     await waitFor(() => expect(onPeopleChange).toHaveBeenCalledTimes(1));
-    expect(mockRevokeGroupAccess).toHaveBeenCalledWith('workspace-1', 'view-1', sharedGroup.group_id);
+    expect(mockRevokeGroupAccess).toHaveBeenCalledWith('workspace-1', 'view-1', sharedGroup.group_id, undefined);
     expect(updateGroupInAccessList).toHaveBeenCalledWith(sharedGroup.group_id, null);
     expect(mockRevokeGroupAccess.mock.invocationCallOrder[0]).toBeLessThan(
       updateGroupInAccessList.mock.invocationCallOrder[0]
