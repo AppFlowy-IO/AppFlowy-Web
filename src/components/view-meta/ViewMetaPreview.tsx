@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useCallback, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getBreadcrumbVerificationTarget, isVerificationReadOnly } from '@/application/page-verification/breadcrumb';
 import {
   CoverType,
   ViewComponentProps,
@@ -10,11 +11,17 @@ import {
   ViewMetaIcon,
   ViewMetaProps,
 } from '@/application/types';
+import { isDashboardOwnedView } from '@/application/view-utils';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
+import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
+import { useBreadcrumb } from '@/components/app/app.hooks';
+import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
+import { VerificationHeader } from '@/components/page-verification/VerificationHeader';
 import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import TitleEditable from '@/components/view-meta/TitleEditable';
+import { useHeaderHover } from '@/components/view-meta/useHeaderHover';
 import ViewCover from '@/components/view-meta/ViewCover';
 import { ColorEnum } from '@/utils/color';
 import { clampCoverOffset, resolveViewCover } from '@/utils/cover';
@@ -32,12 +39,14 @@ const normalizeCover = (cover?: ViewMetaCover | null): ViewMetaCover | null => {
 };
 
 export function ViewMetaPreview({
+  showVerification = true,
   icon: iconProp,
   cover: coverProp,
   name,
   extra,
   readOnly = true,
   viewId,
+  workspaceId,
   updatePage,
   onEnter,
   maxWidth,
@@ -48,6 +57,9 @@ export function ViewMetaPreview({
   updatePageName,
   databaseTitleContext,
 }: ViewMetaProps & { databaseTitleContext?: ViewComponentProps }) {
+  // The breadcrumb leaves out the view of a dashboard widget, and so shows no status for it.
+  const crumbs = useBreadcrumb()?.filter((view) => !isDashboardOwnedView(view));
+  const hasBreadcrumbStatus = !!viewId && getBreadcrumbVerificationTarget(crumbs)?.view_id === viewId;
   const [cover, setCover] = React.useState<ViewMetaCover | null>(normalizeCover(coverProp));
   const [icon, setIcon] = React.useState<ViewMetaIcon | null>(iconProp || null);
   const [focusedTitleViewId, setFocusedTitleViewId] = React.useState<string>();
@@ -69,7 +81,13 @@ export function ViewMetaPreview({
   const resolvedCover = resolveViewCover(cover);
   const { t } = useTranslation();
 
-  const [isHover, setIsHover] = React.useState(false);
+  const { ref, isHover } = useHeaderHover();
+  const inPhoneLayout = useMobileContext();
+  const verification = {
+    targetId: viewId,
+    workspaceId,
+    readOnly: isVerificationReadOnly(crumbs, viewId, readOnly),
+  };
 
   const handleUpdateIcon = React.useCallback(
     async (icon: { ty: ViewIconType; value: string }) => {
@@ -134,31 +152,6 @@ export function ViewMetaPreview({
     [uploadFile]
   );
 
-  const ref = React.useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    const handleMouseEnter = () => {
-      setIsHover(true);
-    };
-
-    const handleMouseLeave = () => {
-      setIsHover(false);
-    };
-
-    if (el) {
-      el.addEventListener('mouseenter', handleMouseEnter);
-      el.addEventListener('mouseleave', handleMouseLeave);
-    }
-
-    return () => {
-      if (el) {
-        el.removeEventListener('mouseenter', handleMouseEnter);
-        el.removeEventListener('mouseleave', handleMouseLeave);
-      }
-    };
-  }, []);
-
   return (
     <div data-view-meta-preview className={'flex w-full flex-col items-center'}>
       {cover && (
@@ -179,7 +172,7 @@ export function ViewMetaPreview({
           }}
           className={'relative flex w-full justify-center max-sm:h-[32px]'}
         >
-          {!readOnly && (
+          {(!readOnly || (showVerification && !inPhoneLayout)) && (
             <Suspense>
               <AddIconCover
                 visible={isHover}
@@ -195,7 +188,16 @@ export function ViewMetaPreview({
                 }}
                 maxWidth={maxWidth}
                 onUploadFile={onUploadFile}
-              />
+                readOnly={readOnly}
+              >
+                {showVerification && !inPhoneLayout && (
+                  <PageVerificationControl
+                    {...verification}
+                    showAction={isHover}
+                    displayMode={hasBreadcrumbStatus ? 'action' : 'all'}
+                  />
+                )}
+              </AddIconCover>
             </Suspense>
           )}
         </div>
@@ -203,7 +205,7 @@ export function ViewMetaPreview({
           style={{
             marginBottom: layout === ViewLayout.Document ? '24px' : '16px',
           }}
-          className={`relative flex w-full items-center justify-center overflow-visible`}
+          className={`relative flex w-full flex-col items-center overflow-visible`}
         >
           <h1
             style={{
@@ -301,6 +303,13 @@ export function ViewMetaPreview({
               </>
             )}
           </h1>
+          {showVerification && inPhoneLayout && (
+            <VerificationHeader
+              {...verification}
+              style={{ width: maxWidth || '100%' }}
+              className='px-24 pt-2 max-sm:px-6'
+            />
+          )}
         </div>
       </div>
     </div>

@@ -587,11 +587,14 @@ function dashboardBlocks(page: Page, name: string): Locator {
   return documentEditor(page, documentId(page, name)).locator('[data-block-type="dashboard"]');
 }
 
-export async function createDocument(page: Page, request: APIRequestContext, name: string, space: string) {
+/** A new document page in the space of the use case. */
+export async function createDocumentPage(
+  page: Page,
+  request: APIRequestContext,
+  name: string,
+  parentId?: string
+): Promise<string> {
   const world = dashboardWorld(page);
-
-  // The use-case space is named after the use case.
-  expect(space).toBe(world.spaceName);
   let lastError: unknown;
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -600,11 +603,10 @@ export async function createDocument(page: Page, request: APIRequestContext, nam
         request,
         world.owner.accessToken,
         `/api/workspace/${world.workspaceId}/page-view`,
-        { parent_view_id: world.spaceId, layout: ViewLayout.Document, name }
+        { parent_view_id: parentId ?? world.spaceId, layout: ViewLayout.Document, name }
       );
 
-      templateMemory(page).documents[name] = created.view_id;
-      return;
+      return created.view_id;
     } catch (error) {
       // The folder projection of a new space can lag behind its creation.
       lastError = error;
@@ -613,6 +615,12 @@ export async function createDocument(page: Page, request: APIRequestContext, nam
   }
 
   throw lastError;
+}
+
+export async function createDocument(page: Page, request: APIRequestContext, name: string, space: string) {
+  // The use-case space is named after the use case.
+  expect(space).toBe(dashboardWorld(page).spaceName);
+  templateMemory(page).documents[name] = await createDocumentPage(page, request, name);
 }
 
 /** Open a document in the owner's browser and make it the one the editing steps act on. */

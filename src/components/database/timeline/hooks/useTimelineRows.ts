@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { CalendarEvent, Row, useTimelineEventsSelector } from '@/application/database-yjs';
 import { useTimelineRowSource } from '@/application/database-yjs/hooks/TimelineRowValuesProvider';
 
+import { useTimelineGrouping } from '../TimelineGroupingContext';
+
 const EMPTY_ROW_ORDERS: Row[] = [];
 
 export interface TimelineRowModel {
@@ -22,6 +24,7 @@ export interface TimelineRowModel {
  */
 export function useTimelineRows(includeUndated: boolean) {
   const { rowOrders } = useTimelineRowSource();
+  const grouping = useTimelineGrouping();
   const { events, emptyEvents, hasEndField, loading } = useTimelineEventsSelector();
 
   const rows = useMemo<TimelineRowModel[]>(() => {
@@ -63,7 +66,7 @@ export function useTimelineRows(includeUndated: boolean) {
     emptyEvents,
     rowOrders: rowOrders ?? EMPTY_ROW_ORDERS,
     hasEndField,
-    /** The view's rows (or their documents) are still being read: the lanes are not the result yet. */
-    loading,
+    /** The view's rows (or their documents or groups) are still being read: the lanes are not the result yet. */
+    loading: loading || (grouping.isGrouped && grouping.rowOrders === undefined),
   };
 }

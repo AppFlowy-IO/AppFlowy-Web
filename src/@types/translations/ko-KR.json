@@ -255,6 +255,11 @@
     "openPagePreviewFailedToast": "페이지 미리보기를 여는 데 실패했습니다",
     "errors": {
       "serverPromptsUnsupported": "이 AI 기능을 사용하려면 더 최신 버전의 AppFlowy 서버가 필요합니다. 관리자에게 업데이트를 요청하세요."
+    },
+    "mentions": {
+      "refused": {
+        "unavailable": "이 페이지를 열 수 없거나 페이지가 더 이상 존재하지 않습니다"
+      }
     }
   },
   "trash": {
@@ -1220,7 +1225,12 @@
       "refreshSuccess": "알림이 성공적으로 새로고침되었습니다",
       "titles": {
         "notifications": "알림",
-        "reminder": "알림"
+        "reminder": "알림",
+        "verification": "페이지 검증"
+      },
+      "verification": {
+        "changed": "이 검증은 그 후 변경되었거나 제거되었습니다.",
+        "checkStatus": "현재 상태를 확인하려면 이 알림을 여세요."
       }
     },
     "appearance": {
@@ -1519,7 +1529,8 @@
     },
     "person": {
       "count_one": "{{count}}명",
-      "count_other": "{{count}}명"
+      "count_other": "{{count}}명",
+      "unknownUser": "알 수 없는 사용자"
     },
     "field": {
       "label": "속성",
@@ -1585,7 +1596,11 @@
       "optionAlreadyExist": "옵션이 이미 존재합니다",
       "person": {
         "searchForMore_other": "검색하여 {{count}}명 더 찾기"
-      }
+      },
+      "verificationFieldName": "검증",
+      "verificationUntil": "{{date}}까지",
+      "verificationExpired": "{{date}}에 만료됨",
+      "verificationIndefinitely": "무기한"
     },
     "rowPage": {
       "newField": "새 필드 추가",
@@ -1615,7 +1630,8 @@
       "addSort": "정렬 추가",
       "sortsActive": "정렬 중에는 {{intention}}할 수 없습니다",
       "removeSorting": "이 보기의 모든 정렬을 제거하고 계속하시겠습니까?",
-      "fieldInUse": "이 필드로 이미 정렬 중입니다"
+      "fieldInUse": "이 필드로 이미 정렬 중입니다",
+      "reorder": "정렬 기준 순서 변경"
     },
     "row": {
       "label": "행",
@@ -1710,7 +1726,10 @@
       "countNonEmpty": "비어 있지 않은 개수",
       "countNonEmptyShort": "채워짐",
       "countChecked": "체크됨",
-      "countUnchecked": "체크되지 않음"
+      "countUnchecked": "체크되지 않음",
+      "countUnique": "고유 값 개수",
+      "percentEmpty": "비어 있는 비율",
+      "percentNotEmpty": "비어 있지 않은 비율"
     },
     "media": {
       "rename": "이름 변경",
@@ -1871,6 +1890,61 @@
         "pageList": "prop()은 페이지 하나만 읽습니다. 페이지 목록에는 map(current.prop(\"{{name}}\")) 또는 first()를 사용하세요",
         "pageType": "prop()에는 페이지가 필요합니다. 입력한 유형은 {{actual}}입니다"
       }
+    },
+    "verification": {
+      "statusVerified": "검증됨",
+      "statusExpired": "만료됨",
+      "statusUnverified": "미검증",
+      "verify": "검증하기",
+      "verifyPage": "페이지 검증하기",
+      "for90Days": "90일 동안",
+      "for30Days": "30일 동안",
+      "for7Days": "7일 동안",
+      "pickDate": "날짜 선택",
+      "futureDateRequired": "만료일을 미래 날짜로 선택하세요.",
+      "verifiedBy": "검증한 사람",
+      "verifiedOn": "검증일",
+      "expiresOn": "만료 예정일",
+      "expiredOn": "만료일",
+      "expiresNever": "무기한",
+      "renew": "검증 갱신",
+      "remove": "검증 제거",
+      "removeTitle": "검증을 제거하시겠습니까?",
+      "removeDescription": "이 페이지에 검증한 사람과 만료일이 더 이상 표시되지 않습니다. 언제든지 다시 검증할 수 있습니다.",
+      "verifiedUntilTooltip": "{{name}}님이 검증함(유효 기간: {{start}}부터 {{end}}까지)",
+      "verifiedIndefinitelyTooltip": "{{name}}님이 검증함(유효 기간: {{start}}부터 무기한)",
+      "expiredTooltip": "만료됨 — {{name}}님이 검증함(유효 기간: {{start}}부터 {{end}}까지)",
+      "clickToVerify": "클릭하여 검증",
+      "upgradeTitle": "Pro로 어떤 페이지든 검증하세요",
+      "upgradePageDescription": "중요한 페이지를 '검증됨'으로 표시하면 팀원들이 신뢰할 수 있는 최신 정보를 쉽게 알아볼 수 있습니다. 페이지 검증을 사용하려면 Pro로 업그레이드하세요.",
+      "upgrade": "Pro로 업그레이드",
+      "addProperty": "검증 추가",
+      "addPropertyDescription": "이 데이터베이스의 모든 보기에 적용되는 '검증' 속성을 하나 추가합니다. 행은 처음에 '미검증' 상태입니다.",
+      "addPropertyAgainDescription": "이 데이터베이스의 모든 보기에 '검증' 속성을 다시 표시합니다. 모든 페이지의 검증은 그대로 유지됩니다.",
+      "setupDescription": "행 페이지를 검증하려면 먼저 이 데이터베이스에 '검증' 속성을 추가하세요. 행과 해당 페이지는 하나의 검증을 공유합니다.",
+      "openDatabaseToSetup": "이 행을 검증하려면 먼저 데이터베이스를 열고 '검증' 속성을 추가하세요.",
+      "editPermissionRequired": "이 데이터베이스의 속성을 편집할 권한이 필요합니다.",
+      "alreadyAdded": "이미 추가됨",
+      "deleteTitle": "'검증' 속성을 삭제하시겠습니까?",
+      "deletePropertyDescription": "이 속성을 삭제하면 검증한 사람과 만료일 정보를 포함하여 이 데이터베이스에 있는 모든 페이지의 검증이 제거됩니다. 이 작업은 이 데이터베이스의 모든 보기에 적용되며 되돌릴 수 없습니다. 행과 다른 속성은 그대로 유지됩니다.",
+      "deletePropertyOnlyDescription": "이 속성만 삭제됩니다. 모든 페이지의 검증은 그대로 유지됩니다.",
+      "clearTitle": "'검증' 속성의 값을 모두 지우시겠습니까?",
+      "clearPropertyDescription": "검증한 사람과 만료일 정보를 포함하여 이 데이터베이스에 있는 모든 페이지의 검증이 제거됩니다. 이 작업은 이 데이터베이스의 모든 보기에 적용되며 되돌릴 수 없습니다. 속성과 속성 설정은 그대로 유지됩니다.",
+      "conversionTitle": "'검증' 속성의 유형을 변경하시겠습니까?",
+      "conversionDescription": "이 속성의 유형을 변경하면 검증한 사람과 만료일 정보를 포함하여 이 데이터베이스에 있는 모든 페이지의 검증이 제거됩니다. 이 작업은 이 데이터베이스의 모든 보기에 적용되며 되돌릴 수 없습니다. 행, 다른 속성, 이 속성의 원래 값은 그대로 유지됩니다.",
+      "conversionPropertyOnlyDescription": "이 속성만 변경됩니다. 모든 페이지의 검증과 이 속성의 원래 값은 그대로 유지됩니다.",
+      "conversionConfirm": "유형 변경",
+      "updateFailed": "검증을 업데이트할 수 없습니다. 다시 시도해 주세요.",
+      "changed": "검증이 변경되었습니다. 다시 열어 주세요.",
+      "conversionError": "이 속성을 업데이트할 수 없습니다. 다시 시도해 주세요.",
+      "unavailable": "이 데이터베이스에서는 검증을 사용할 수 없습니다.",
+      "anyDate": "모든 날짜",
+      "expiresOnOrAfter": "만료일(이후 또는 일치)",
+      "expiresOnOrBefore": "만료일(이전 또는 일치)",
+      "actions": "검증 작업",
+      "unsupportedDate": "지원되지 않는 날짜",
+      "reconnect": "검증 다시 연결",
+      "reconnectDescription": "이 속성과 검증 기록의 연결이 끊어졌습니다. 페이지를 다시 검증하려면 속성을 다시 연결하세요."
     }
   },
   "document": {
@@ -3970,7 +4044,8 @@
     "CONTENT_UNAVAILABLE": "이 콘텐츠를 찾을 수 없습니다.",
     "SIGN_UP_RESTRICTED": "이 이메일 주소에 대한 회원가입은 허용되지 않습니다. 액세스를 요청하기 위해 관리자에게 문의하세요.",
     "IMPORT_PDF_NEEDS_OCR": "이 PDF에는 선택할 수 있는 텍스트가 없습니다. OCR로 문자를 인식한 후 다시 가져오세요.",
-    "PERMISSION_REQUIRED": "이 작업을 수행할 권한이 없습니다."
+    "PERMISSION_REQUIRED": "이 작업을 수행할 권한이 없습니다.",
+    "PAGE_OPEN_PROBLEM": "이 페이지를 열 수 없습니다."
   },
   "presentation": {
     "present": "발표",

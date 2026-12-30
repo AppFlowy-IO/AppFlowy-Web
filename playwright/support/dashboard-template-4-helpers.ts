@@ -863,9 +863,10 @@ export function revokeWorkspaceProSubscription(workspaceId: string) {
       container,
       'sh',
       '-c',
-      'exec psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 -v "workspace_id=$1"',
+      'exec psql -U "${POSTGRES_USER:-postgres}" -d "${2:-${POSTGRES_DB:-postgres}}" -v ON_ERROR_STOP=1 -v "workspace_id=$1"',
       'psql',
       workspaceId,
+      process.env.APPFLOWY_TEST_POSTGRES_DATABASE ?? '',
     ],
     {
       input: `UPDATE af_workspace_subscription SET active = FALSE WHERE workspace_id = :'workspace_id'::uuid;`,

@@ -21,7 +21,7 @@ type TestWindow = Window & {
   __TEST_EDITORS__?: Record<string, { children: unknown[] }>;
 };
 
-const pricingCatalog: PricingCatalog = {
+export const pricingCatalog: PricingCatalog = {
   version: 1,
   currency: 'USD',
   annual_discount_percent: 20,

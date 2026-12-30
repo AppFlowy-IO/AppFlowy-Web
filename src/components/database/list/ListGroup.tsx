@@ -9,6 +9,8 @@ import {
   useSetListGroupVisibilityDispatch,
   useToggleListGroupCollapsedDispatch,
 } from '@/application/database-yjs/dispatch';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
+import { VerificationStatus } from '@/application/page-verification/types';
 import { ReactComponent as ArrowDownFilledIcon } from '@/assets/icons/arrow_down_filled.svg';
 import { ReactComponent as ArrowRightFilledIcon } from '@/assets/icons/arrow_right_filled.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
@@ -19,6 +21,7 @@ import { ReactComponent as TickIcon } from '@/assets/icons/tick.svg';
 import { Tag } from '@/components/_shared/tag';
 import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/database/components/cell/cell.const';
 import { RowCreationSpinner, useRowCreationAction } from '@/components/database/hooks/useRowCreationAction';
+import { VerificationStatusLabel } from '@/components/page-verification/VerificationStatusIcon';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -160,6 +163,8 @@ export function ListGroupHeader({
           </span>
           <span className='truncate'>{fieldName}</span>
         </div>
+      ) : fieldType === FieldType.Verification ? (
+        <VerificationStatusLabel status={group.id as VerificationStatus} />
       ) : (
         <span className='max-w-[360px] truncate'>{group.label}</span>
       )}
@@ -208,24 +213,26 @@ export function ListGroupHeader({
             )}
           </DropdownMenu>
           {/* Desktop GroupAddButton: AFTooltip("Create a new") around the ghost plus button. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                aria-label={t('grid.row.newRow', 'New row in group')}
-                className={actionButtonClassName}
-                data-testid='list-group-new-row'
-                disabled={pending}
-                loading={pending}
-                onClick={() => void run(createRow)}
-                size='icon'
-                type='button'
-                variant='ghost'
-              >
-                {pending ? <RowCreationSpinner /> : <PlusIcon aria-hidden='true' className={actionIconClassName} />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
-          </Tooltip>
+          {groupTakesNewRows(fieldType, group.id) ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  aria-label={t('grid.row.newRow', 'New row in group')}
+                  className={actionButtonClassName}
+                  data-testid='list-group-new-row'
+                  disabled={pending}
+                  loading={pending}
+                  onClick={() => void run(createRow)}
+                  size='icon'
+                  type='button'
+                  variant='ghost'
+                >
+                  {pending ? <RowCreationSpinner /> : <PlusIcon aria-hidden='true' className={actionIconClassName} />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('grid.selectOption.createNew', 'Create a new')}</TooltipContent>
+            </Tooltip>
+          ) : null}
         </>
       ) : null}
     </div>

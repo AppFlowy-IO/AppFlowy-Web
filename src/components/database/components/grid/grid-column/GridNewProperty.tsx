@@ -13,18 +13,19 @@ function GridNewProperty ({ rowKey }: { rowKey: string }) {
     setActivePropertyId,
   } = useGridContext();
 
-  return <div
+  return <button
+    type='button'
     data-testid="grid-new-property-button"
     onClick={() => {
       const id = onNewProperty(FieldType.RichText);
 
       setActivePropertyId(id, rowKey);
     }}
-    className={'flex text-text-secondary px-3 py-2 cursor-pointer hover:bg-fill-content-hover bg-fill-content h-[36px] flex-1 font-medium text-sm items-center gap-1.5'}
+    className={'flex text-text-secondary px-3 py-2 cursor-pointer hover:bg-fill-content-hover bg-fill-content h-[36px] flex-1 font-medium text-sm items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'}
   >
     <PlusIcon className={'w-5 h-5'} />
     {t('grid.field.newProperty')}
-  </div>;
+  </button>;
 }
 
 export default GridNewProperty;

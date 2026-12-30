@@ -11,6 +11,8 @@ import { MentionType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/applicatio
 import { ReactComponent as ParagraphIcon } from '@/assets/icons/paragraph.svg';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { revealDocumentElement } from '@/components/editor/utils/reveal-document-block';
+import { useVerificationTarget } from '@/components/page-verification/useVerificationTarget';
+import { VerificationMark } from '@/components/page-verification/VerificationMark';
 
 import { blockReferenceText } from './block-reference-text';
 import { CellMentionContext } from './CellMentionContext';
@@ -54,6 +56,7 @@ function MentionPage({
     text: string;
   }>();
   const metadataAvailable = Boolean(meta) && metadataError === null;
+  const verificationTarget = useVerificationTarget(pageId);
 
   const icon = meta?.icon;
   const { t } = useTranslation();
@@ -167,7 +170,10 @@ function MentionPage({
       data-mention-id={pageId}
     >
       {cell && error !== 'load_failed' ? (
-        <CellPagePreview pageId={pageId} view={meta} error={error} name={content} />
+        <>
+          <CellPagePreview pageId={pageId} view={meta} error={error} name={content} />
+          {!error && <VerificationMark targetId={verificationTarget} workspaceId={context.workspaceId} />}
+        </>
       ) : error ? (
         <PageReferenceError
           key={`${pageId}:${error}`}
@@ -178,7 +184,10 @@ function MentionPage({
           loadTrashViews={context.loadTrashViews}
         />
       ) : (
-        <PageMentionLabel icon={mentionIcon}>{content}</PageMentionLabel>
+        <>
+          <PageMentionLabel icon={mentionIcon}>{content}</PageMentionLabel>
+          <VerificationMark targetId={verificationTarget} workspaceId={context.workspaceId} />
+        </>
       )}
     </span>
   );

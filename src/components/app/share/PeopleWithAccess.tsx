@@ -18,6 +18,7 @@ import { Progress } from '@/components/ui/progress';
 
 import { GroupItem } from './GroupItem';
 import { PersonItem } from './PersonItem';
+import { usePagePermissions } from './PagePermissions';
 import { isInheritedWorkspaceAccess, ShareSectionType } from './shareSectionType';
 
 import type { ShareAccessRefreshResult } from './useShareAccessDetails';
@@ -51,7 +52,7 @@ export function PeopleWithAccess({
   updateGroupInAccessList,
   isLoading,
   hasFullAccess,
-  canManageGroupAccess,
+  canManageGroupAccess: groupAuthority,
   canManageFullAccess,
   canGrantFullAccess,
   canExploreGroupMembers = false,
@@ -59,6 +60,8 @@ export function PeopleWithAccess({
   sectionType,
 }: PeopleWithAccessProps) {
   const { t } = useTranslation();
+  const sharing = usePagePermissions();
+  const canManageGroupAccess = groupAuthority && !disablePersonAccessChanges;
   const currentUser = useCurrentUser();
   const listRef = useRef<HTMLDivElement>(null);
   const [groupMembersRevision, setGroupMembersRevision] = useState(0);
@@ -162,9 +165,9 @@ export function PeopleWithAccess({
   );
 
   const handleRemoveGroupAccess = useCallback(
-    async (groupId: string) => {
+    async (groupId: string, inheritedSpaceId?: string) => {
       if (!currentWorkspaceId || !canManageGroupAccess) return;
-      await AccessService.revokeGroupAccess(currentWorkspaceId, viewId, groupId);
+      await AccessService.revokeGroupAccess(currentWorkspaceId, viewId, groupId, inheritedSpaceId);
       updateGroupInAccessList(groupId, null);
       const refreshResult = await onPeopleChange();
 
@@ -227,7 +230,14 @@ export function PeopleWithAccess({
             canExploreMembers={canExploreGroupMembers}
             membersRevision={groupMembersRevision}
             scrollContainerRef={listRef}
-            canModify={canManageGroupAccess && editableGroupIds.has(group.group_id)}
+            canModify={
+              canManageGroupAccess &&
+              !sharing?.unavailable &&
+              (editableGroupIds.has(group.group_id) ||
+                (sharing?.direct
+                  ? !sharing.direct.group_ids.includes(group.group_id)
+                  : Boolean(group.inherited_space_id) && !sharing?.source))
+            }
             currentUserHasFullAccess={hasFullAccess}
             canManageFullAccess={canManageFullAccess}
             onAccessLevelChange={handleGroupAccessLevelChange}

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { RefObject, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, useDatabaseView, useFieldSelector, useFieldWrap } from '@/application/database-yjs';
@@ -12,7 +12,9 @@ import {
   useTogglePropertyWrapDispatch,
 } from '@/application/database-yjs/dispatch';
 import { hasAdvancedFilterRoot } from '@/application/database-yjs/filter';
-import { YjsDatabaseKey } from '@/application/types';
+import { useDatabaseVerification } from '@/application/page-verification/database';
+import { getVerificationPropertyId } from '@/application/page-verification/native';
+import { YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as LeftIcon } from '@/assets/icons/arrow_left.svg';
 import { ReactComponent as RightIcon } from '@/assets/icons/arrow_right.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/controller.svg';
@@ -26,9 +28,10 @@ import { FILTER_EXCLUDED_FIELD_TYPES } from '@/components/database/components/fi
 import ClearCellsConfirm from '@/components/database/components/property/ClearCellsConfirm';
 import DeletePropertyConfirm from '@/components/database/components/property/DeletePropertyConfirm';
 import PropertyMenu from '@/components/database/components/property/PropertyMenu';
+import { PropertyMenuActions } from '@/components/database/components/property/PropertyMenuContent';
 import PropertyProfile from '@/components/database/components/property/PropertyProfile';
-import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
 import { useGridContext } from '@/components/database/grid/useGridContext';
+import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -49,6 +52,31 @@ type FieldOperation = {
   disabled?: boolean;
   variant?: 'destructive';
 };
+
+/** Mounted with the open menu only: the headers of a wide table must not all listen to its verification. */
+function GridFieldActions({
+  field,
+  operations,
+  firstItemRef,
+}: {
+  field?: YDatabaseField;
+  operations: FieldOperation[];
+  firstItemRef: RefObject<HTMLDivElement>;
+}) {
+  const { property } = useDatabaseVerification();
+  const isVerification = Number(field?.get(YjsDatabaseKey.type)) === FieldType.Verification;
+  // A column that is not connected to the property of Cloud shows no verification that could be cleared.
+  const hasNothingToClear = isVerification && (!property || getVerificationPropertyId(field) !== property.id);
+
+  return (
+    <PropertyMenuActions
+      operations={hasNothingToClear ? operations.filter(({ testId }) => testId !== 'clear') : operations}
+      testIdPrefix='grid-field'
+      preservePointerFocus
+      firstItemRef={firstItemRef}
+    />
+  );
+}
 
 /** A header cell's field menu, with its property editor and confirmations; the cell renders it beside its content. */
 function GridFieldMenu({
@@ -170,15 +198,20 @@ function GridFieldMenu({
             },
           ]
         : []),
-      {
-        testId: 'duplicate',
-        label: t('grid.field.duplicate'),
-        icon: <DuplicateIcon />,
-        disabled: isPrimary,
-        onSelect: () => {
-          onDuplicateProperty(fieldId);
-        },
-      },
+      // A database holds one Verification property.
+      ...(type === FieldType.Verification
+        ? []
+        : [
+            {
+              testId: 'duplicate',
+              label: t('grid.field.duplicate'),
+              icon: <DuplicateIcon />,
+              disabled: isPrimary,
+              onSelect: () => {
+                onDuplicateProperty(fieldId);
+              },
+            },
+          ]),
       // A formula column has no stored cells, so there is nothing to clear.
       ...(type === FieldType.Formula
         ? []
@@ -235,9 +268,7 @@ function GridFieldMenu({
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
           {isEditingDisabled && (
-            <div className="mb-2 px-2 py-1.5 text-sm text-text-secondary">
-              {t('common.editNotSupported')}
-            </div>
+            <div className='mb-2 px-2 py-1.5 text-sm text-text-secondary'>{t('common.editNotSupported')}</div>
           )}
           {!isEditingDisabled && (
             <PropertyProfile
@@ -251,24 +282,7 @@ function GridFieldMenu({
               }}
             />
           )}
-          <DropdownMenuGroup>
-            {operations.map((operation, index) => (
-              <DropdownMenuItem
-                data-testid={`grid-field-${operation.testId}`}
-                onPointerMove={(e) => e.preventDefault()}
-                onPointerEnter={(e) => e.preventDefault()}
-                onPointerLeave={(e) => e.preventDefault()}
-                ref={index === 0 ? secondItemRef : undefined}
-                disabled={operation.disabled}
-                onSelect={operation.onSelect}
-                key={operation.label}
-                variant={operation.variant}
-              >
-                {operation.icon}
-                {operation.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuGroup>
+          <GridFieldActions field={field} operations={operations} firstItemRef={secondItemRef} />
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem

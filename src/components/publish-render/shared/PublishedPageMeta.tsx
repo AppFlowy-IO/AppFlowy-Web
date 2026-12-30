@@ -45,7 +45,7 @@ export function PublishedPageMeta({
     : 952;
 
   return (
-    <ViewMetaPreview
+    <ViewMetaPreview showVerification={false}
       readOnly
       icon={view.icon || undefined}
       cover={cover}

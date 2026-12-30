@@ -1,12 +1,14 @@
 import { type UIEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  FieldType,
   GroupColumn,
   PADDING_END,
   Row,
   useBoardLayoutSettings,
   useDatabaseContext,
   useDatabaseSearchQuery,
+  useFieldType,
   useReadOnly,
   useRowsByGroup,
   useSortsSelector,
@@ -31,6 +33,7 @@ import DatabaseStickyBottomOverlay from '@/components/database/components/sticky
 import DatabaseStickyHorizontalScrollbar from '@/components/database/components/sticky-overlay/DatabaseStickyHorizontalScrollbar';
 import DatabaseStickyTopOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyTopOverlay';
 import { getScrollParent } from '@/components/global-comment/utils';
+import { VerificationGroupsUnavailable } from '@/components/page-verification/VerificationGroupsUnavailable';
 import { TooltipGroupProvider } from '@/components/ui/tooltip';
 
 import { useNavigationKey } from './useNavigationKey';
@@ -40,10 +43,12 @@ export interface GroupProps {
 }
 
 export const Group = ({ groupId }: GroupProps) => {
-  const { columns, allColumns, groupResult, fieldId, groupRowsReady, notFound, groupingRows } = useRowsByGroup(groupId);
+  const { columns, allColumns, groupResult, fieldId, groupRowsReady, notFound, unavailable, groupingRows } =
+    useRowsByGroup(groupId);
   const searchQuery = useDatabaseSearchQuery();
 
   if (notFound) return <BoardNoGroup fieldId={fieldId} />;
+  if (unavailable) return <VerificationGroupsUnavailable />;
 
   // The grouping field initializes in an effect before the rows can hydrate.
   // Keep the loading state throughout both stages, including that first render.
@@ -97,6 +102,7 @@ const HydratedGroup = ({
   groupRowsReady,
 }: HydratedGroupProps) => {
   const context = useDatabaseContext();
+  const fieldType = useFieldType(fieldId);
   // Sorts order the cards inside each column (WP09 §1.4), so drag places by the sort.
   const sorted = useSortsSelector().length > 0;
   const { showColorColumns, groupCalculation } = useBoardLayoutSettings();
@@ -141,9 +147,11 @@ const HydratedGroup = ({
 
   const addCardBefore = useCallback(
     (columnId: string) => {
+      // A new card is always unverified: adding one to another status would not put it there.
+      if (fieldType === FieldType.Verification && columnId !== 'unverified') return;
       void createCard(columnId);
     },
-    [createCard]
+    [createCard, fieldType]
   );
 
   const { contextValue, scrollableRef: ref } = useColumnsDrag(groupId, columns, getCards, fieldId, sorted, allColumns);

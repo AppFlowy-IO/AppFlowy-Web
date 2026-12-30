@@ -22,6 +22,7 @@ import { isBlankTableCell, mergedTableCells } from './SimpleTable.merge';
 type TableSelection = {
   range: Range;
   table: SimpleTableNode;
+  merged: boolean;
   entireTable: boolean;
   partOfCell: boolean;
 } | 'intersection' | null;
@@ -29,6 +30,9 @@ type TableSelection = {
 // Moving within a leaf only changes highlights when all text of the table or of a merged cell gets selected.
 function sameTableSelection(a: TableSelection, b: TableSelection) {
   if (!a || !b || a === 'intersection' || b === 'intersection') return a === b;
+  // Editable writes the browser selection whenever the page is rendered, also for an edit outside the table.
+  // The correction for merged cells must follow each time.
+  if (a.merged && b.merged) return false;
   return (
     a.table === b.table &&
     a.entireTable === b.entireTable &&
@@ -59,6 +63,7 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean, selecte
       return {
         range,
         table: node,
+        merged,
         entireTable: merged && coversEntireTable(editor, path, start, end),
         partOfCell: merged && !!mergedTextRanges(editor, range),
       };

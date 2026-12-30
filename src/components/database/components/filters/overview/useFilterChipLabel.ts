@@ -23,6 +23,12 @@ import {
   SelectOptionFilterCondition,
 } from '@/application/database-yjs/fields/select-option/select_option.type';
 import { TextFilterCondition } from '@/application/database-yjs/fields/text/text.type';
+import {
+  parseVerificationFilter,
+  VerificationFilterCondition,
+  VerificationFilterStatus,
+  VerificationPredicate,
+} from '@/application/database-yjs/fields/verification';
 import { predicateFieldTypeForResult } from '@/application/database-yjs/formula/filter';
 import {
   resolvedRollupTarget,
@@ -34,9 +40,10 @@ import {
 import { useFieldSelector, useFormulaResultType } from '@/application/database-yjs/selector';
 import { DateFormat, YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
-import { Translate } from '@/components/database/components/filters/filter-conditions';
+import { Translate, verificationFilterConditions } from '@/components/database/components/filters/filter-conditions';
 import { useCurrentUser } from '@/components/main/app.hooks';
-import { getDateFormat } from '@/utils/time';
+import { useAppLocale } from '@/i18n/useAppLocale';
+import { formatDay, getDateFormat } from '@/utils/time';
 
 export interface FilterChipLabel {
   /** Human description shown after "FieldName: " — mirrors desktop `getContentDescription`. */
@@ -318,6 +325,46 @@ function relationChipLabel(filter: Filter, t: Translate): FilterChipLabel {
   return { description: `${conditionName} (${rowIds.length})`, hasContent: true };
 }
 
+/** Undefined for a limit that no Date can hold. */
+export function verificationLimitDate(micros: bigint): Date | undefined {
+  const date = new Date(Number(micros / 1000n));
+
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+type DayFormat = (date: Date) => string;
+
+export function verificationLimitLabel(micros: bigint, t: Translate, writeDay: DayFormat): string {
+  const date = verificationLimitDate(micros);
+
+  return date ? writeDay(date) : t('grid.verification.unsupportedDate');
+}
+
+// Desktop: VerificationFilter.getContent.
+export function verificationFilterContent(value: VerificationPredicate, t: Translate, writeDay: DayFormat): string {
+  const { condition, status, expiresAfterMicros, expiresBeforeMicros } = value;
+  const hasStatus = condition === VerificationFilterCondition.Is || condition === VerificationFilterCondition.IsNot;
+  const limit = (label: string, micros: bigint | null) =>
+    micros !== null && `${t(label)}: ${verificationLimitLabel(micros, t, writeDay)}`;
+
+  return [
+    hasStatus && t(`grid.verification.status${VerificationFilterStatus[status]}`),
+    limit('grid.verification.expiresOnOrAfter', expiresAfterMicros),
+    limit('grid.verification.expiresOnOrBefore', expiresBeforeMicros),
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function verificationChipLabel(filter: Filter, t: Translate, writeDay: DayFormat): FilterChipLabel {
+  const value = parseVerificationFilter(filter.condition, filter.content ?? '');
+  const condition = verificationFilterConditions(t)[value.condition].text;
+  const content = verificationFilterContent(value, t, writeDay);
+  const separator = value.condition === VerificationFilterCondition.IsNotEmpty ? ', ' : ' ';
+
+  return { description: content ? `${condition}${separator}${content}` : condition, hasContent: true };
+}
+
 /**
  * Chip label for a filter, matching the desktop choice chip exactly:
  * the chip reads `FieldName: <description>` when `hasContent` is true and
@@ -325,6 +372,7 @@ function relationChipLabel(filter: Filter, t: Translate): FilterChipLabel {
  */
 export function useFilterChipLabel(filter: Filter | null): FilterChipLabel & { field: YDatabaseField | undefined } {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   // The field is returned alongside the label so chip components don't attach
   // a second useFieldSelector subscription on the same field.
   const { field } = useFieldSelector(filter?.fieldId ?? '');
@@ -336,13 +384,21 @@ export function useFilterChipLabel(filter: Filter | null): FilterChipLabel & { f
     useCallback(() => rollupTargetSnapshot(field), [field])
   );
   const currentUser = useCurrentUser();
-  const dateFormat = getDateFormat((currentUser?.metadata?.[MetadataKey.DateFormat] as DateFormat) ?? DateFormat.Local);
+  const dateFormat = (currentUser?.metadata?.[MetadataKey.DateFormat] as DateFormat) ?? DateFormat.Local;
 
   // Deliberately NOT memoized: `field` is a Yjs map that mutates in place with
   // a stable identity, so a useMemo keyed on it would serve stale labels after
   // field-config edits (e.g. renaming a select option). useFieldSelector
   // re-renders us via its internal clock; the label is cheap string assembly.
-  const label = buildChipLabel(filter, field, dateFormat, t, undefined, predicateFieldTypeForResult(formulaResultType));
+  const label = buildChipLabel(
+    filter,
+    field,
+    getDateFormat(dateFormat),
+    t,
+    (date) => formatDay(date, dateFormat, locale),
+    undefined,
+    predicateFieldTypeForResult(formulaResultType)
+  );
 
   return { ...label, field };
 }
@@ -352,6 +408,7 @@ function buildChipLabel(
   field: YDatabaseField | undefined,
   dateFormat: string,
   t: Translate,
+  writeDay: DayFormat,
   typeOverride?: FieldType,
   formulaPredicateType: FieldType = FieldType.RichText
 ): FilterChipLabel {
@@ -360,6 +417,8 @@ function buildChipLabel(
   const fieldType = typeOverride ?? (Number(field.get(YjsDatabaseKey.type)) as FieldType);
 
   switch (fieldType) {
+    case FieldType.Verification:
+      return verificationChipLabel(filter, t, writeDay);
     case FieldType.RichText:
     case FieldType.URL:
       return textChipLabel(filter.condition as TextFilterCondition, filter.content ?? '', t);
@@ -368,7 +427,7 @@ function buildChipLabel(
       return numberChipLabel(filter.condition as NumberFilterCondition, filter.content ?? '', t);
     case FieldType.Rollup: {
       const type = rollupPredicateType(filter, field);
-      const label = buildChipLabel(filter, resolvedRollupTarget(field) ?? field, dateFormat, t, type);
+      const label = buildChipLabel(filter, resolvedRollupTarget(field) ?? field, dateFormat, t, writeDay, type);
       const mode = rollupListMode(filter);
 
       return mode === undefined
@@ -383,7 +442,7 @@ function buildChipLabel(
 
     case FieldType.Formula: {
       const savedType = filter.rollupTargetFieldType ?? formulaPredicateType;
-      const label = buildChipLabel(filter, field, dateFormat, t, savedType);
+      const label = buildChipLabel(filter, field, dateFormat, t, writeDay, savedType);
 
       if (savedType === formulaPredicateType) return label;
 

@@ -30,6 +30,7 @@ jest.mock('@/application/database-yjs', () => {
       ],
     }),
     useBoardLayoutSettings: () => ({ groupCalculation: mockGroupCalculation }),
+    useFieldType: () => select.type,
     useFieldSelector: () => ({ field: { get: (key: string) => (key === 'ty' ? select.type : undefined) }, clock: 0 }),
     useFieldsSelector: () => [
       { fieldId: 'name', fieldName: 'Name', fieldType: 0, isPrimary: true },

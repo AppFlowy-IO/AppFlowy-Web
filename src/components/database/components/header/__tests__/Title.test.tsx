@@ -1,5 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
+
+import { View, ViewLayout } from '@/application/types';
+import { getPlatform } from '@/utils/platform';
 
 import { Title } from '../Title';
 
@@ -7,6 +10,7 @@ const mockUpdateCell = jest.fn();
 let mockReadOnly = true;
 let mockEditorUnavailable = false;
 let mockWorkspaceId = 'workspace-1';
+let mockCrumbs: View[] | undefined;
 
 jest.mock('@/application/database-yjs', () => ({
   RowMetaKey: { IconId: 'icon_id', CoverId: 'cover_id' },
@@ -20,7 +24,20 @@ jest.mock('@/application/database-yjs/dispatch', () => ({
 jest.mock('@/components/_shared/cutsom-icon', () => ({
   CustomIconPopover: ({ children }: { children: ReactNode }) => children,
 }));
-jest.mock('@/components/view-meta/AddIconCover', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/view-meta/AddIconCover', () => ({
+  __esModule: true,
+  default: ({ children }: { children?: ReactNode }) => <div data-testid='actions'>{children}</div>,
+}));
+jest.mock('@/components/app/app.hooks', () => ({ useBreadcrumb: () => mockCrumbs }));
+jest.mock('@/utils/platform', () => ({ getPlatform: jest.fn(() => ({ isMobile: false })) }));
+jest.mock('@/components/page-verification/PageVerificationControl', () => ({
+  PageVerificationControl: ({ displayMode = 'all', readOnly }: { displayMode?: string; readOnly?: boolean }) => (
+    <button data-testid='verification'>
+      {displayMode}
+      {readOnly && ' read-only'}
+    </button>
+  ),
+}));
 jest.mock('@/components/database/components/cell/text/rich-text/RichTextCellDocument', () => ({
   __esModule: true,
   default: () => null,
@@ -41,6 +58,7 @@ beforeEach(() => {
   mockReadOnly = true;
   mockEditorUnavailable = false;
   mockWorkspaceId = 'workspace-1';
+  mockCrumbs = undefined;
 });
 
 afterEach(() => {
@@ -114,6 +132,18 @@ describe('editable row title', () => {
 });
 
 describe('read-only row title', () => {
+  it('leaves no room below a cover for actions that a reader does not have', () => {
+    const toolbar = () => document.querySelector('.row-banner-toolbar')?.classList;
+
+    render(<Title rowId='row-1' fieldId='field-1' name='My row' icon='🚀' hasCover />);
+    expect(toolbar()?.contains('h-4')).toBe(true);
+
+    cleanup();
+    mockReadOnly = false;
+    render(<Title rowId='row-1' fieldId='field-1' name='My row' icon='🚀' hasCover />);
+    expect(toolbar()?.contains('h-[36px]')).toBe(true);
+  });
+
   it("is the page's heading, named by its text", () => {
     render(<Title rowId='row-1' fieldId='field-1' name='My row' hasCover={false} />);
 
@@ -137,5 +167,60 @@ describe('read-only row title', () => {
     expect(
       screen.getByRole('heading', { level: 1 }).querySelector('[data-testid="rich-text-cell-content"]')
     ).not.toBeNull();
+  });
+});
+
+describe('the verification of a row', () => {
+  const width = window.innerWidth;
+  const show = () => render(<Title rowId='row-1' fieldId='field-1' name='My row' hasCover={false} />);
+  const shown = () => screen.queryAllByTestId('verification').map((control) => control.textContent);
+  const isBelowTitle = () =>
+    !!(
+      screen.getByTestId('row-title-input').compareDocumentPosition(screen.getByTestId('verification')) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+
+  /** Phones show every page read-only. */
+  const openOnPhone = (database: Partial<View> = {}) => {
+    jest.mocked(getPlatform).mockReturnValue({ isMobile: true } as ReturnType<typeof getPlatform>);
+    window.innerWidth = 390;
+    mockCrumbs = [
+      { view_id: 'database', layout: ViewLayout.Grid, ...database },
+      { view_id: 'row-1', layout: ViewLayout.Document },
+    ] as View[];
+    show();
+  };
+
+  afterEach(() => {
+    jest.mocked(getPlatform).mockReturnValue({ isMobile: false } as ReturnType<typeof getPlatform>);
+    window.innerWidth = width;
+  });
+
+  it('is only offered above the title in a wide window, where the bar has the status', () => {
+    mockReadOnly = false;
+    show();
+    expect(screen.getByTestId('actions').textContent).toBe('action');
+    expect(shown()).toEqual(['action']);
+    cleanup();
+    mockReadOnly = true;
+    show();
+    expect(shown()).toEqual([]);
+  });
+
+  it('is below the title of a phone, where it can be changed although the page is read-only', () => {
+    openOnPhone();
+    expect(shown()).toEqual(['all']);
+    expect(isBelowTitle()).toBe(true);
+  });
+
+  it('only informs on a phone when the database is locked', () => {
+    openOnPhone({ is_locked: true });
+    expect(shown()).toEqual(['all read-only']);
+  });
+
+  it('is not part of a template', () => {
+    mockReadOnly = false;
+    render(<Title rowId='row-1' fieldId='field-1' name='Template' hasCover={false} templateStyle />);
+    expect(shown()).toEqual([]);
   });
 });

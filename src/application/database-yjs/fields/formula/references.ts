@@ -1,4 +1,5 @@
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
+import { isExternalDatabaseField } from '@/application/database-yjs/external-fields';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { YDatabaseField, YDatabaseFields, YjsDatabaseKey } from '@/application/types';
 
@@ -13,6 +14,8 @@ import type { FormulaRelatedContext } from './cell-values';
 export interface FormulaExternalReferences {
   /** now()/today(), including calls in referenced formulas. */
   clock?: boolean;
+  /** Verification: its values come from the Cloud server, not from a cell. */
+  external?: boolean;
   /** Person, Created by or Last edited by: names come from the workspace members. */
   people: boolean;
   /** Recompile as related schemas arrive to discover the next hop of a nested read. */
@@ -39,6 +42,7 @@ export function collectExpressionExternalReferences(
 ): FormulaExternalReferences {
   let people = false;
   let clock = false;
+  let external = false;
   let readsPages = false;
   const relations = new Map<string, FormulaFieldSchema>();
   const rollups = new Map<string, FormulaFieldSchema>();
@@ -69,6 +73,7 @@ export function collectExpressionExternalReferences(
     const entry = resolveFormulaField(schema, next.ref);
 
     if (!entry) continue;
+    external ||= isExternalDatabaseField(entry.field);
     if (PEOPLE_TYPES.has(entry.type)) people = true;
     if (entry.type === FieldType.Relation) relations.set(entry.id, entry);
     if (entry.type === FieldType.Rollup) {
@@ -86,8 +91,9 @@ export function collectExpressionExternalReferences(
     }
   }
 
-  if (!clock && !people && relations.size === 0 && rollups.size === 0) return NO_EXTERNAL_REFERENCES;
+  if (!external && !clock && !people && relations.size === 0 && rollups.size === 0) return NO_EXTERNAL_REFERENCES;
   return {
+    external,
     clock,
     people,
     relations: Array.from(relations.values()),
@@ -129,6 +135,7 @@ export function formulaExternalReferencesKey(
   };
 
   return stringifyFormulaConfig([
+    references.external,
     references.clock,
     references.people,
     references.relations.map(fieldKey),

@@ -22,6 +22,7 @@ import {
   SelectOptionFilterCondition,
 } from '@/application/database-yjs/fields/select-option/select_option.type';
 import { TextFilter, TextFilterCondition } from '@/application/database-yjs/fields/text/text.type';
+import { VerificationFilterCondition } from '@/application/database-yjs/fields/verification';
 import { isEndDateCondition } from '@/application/database-yjs/rollup/filter';
 import { isNumericRollupField } from '@/application/database-yjs/rollup/utils';
 import { useFieldSelector } from '@/application/database-yjs/selector';
@@ -31,6 +32,7 @@ import { ReactComponent as CheckIcon } from '@/assets/icons/tick.svg';
 import { Tag } from '@/components/_shared/tag';
 import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/database/components/cell/cell.const';
 import { TemplateRelationFilter } from '@/components/database/components/template/TemplateRelationFilter';
+import { verificationFilterConditions } from '@/components/database/components/filters/filter-conditions';
 import { FilterSearchInput } from '@/components/database/components/filters/filter-menu/FilterSearchInput';
 import { SelectOptionList } from '@/components/database/components/filters/filter-menu/SelectOptionList';
 import { useDebouncedFilterInput } from '@/components/database/components/filters/hooks/useDebouncedFilterInput';
@@ -39,6 +41,7 @@ import { PersonFilterMoreHint } from '@/components/database/components/filters/v
 import { usePersonFilterOptions } from '@/components/database/components/filters/value-controls/usePersonFilterOptions';
 import { useRelativeDateFilterWrites } from '@/components/database/components/filters/hooks/useRelativeDateFilterWrites';
 import { useRelationData } from '@/components/database/components/property/relation/useRelationData';
+import { VerificationFilterMenu, VerificationFilterSummary } from '@/components/page-verification/VerificationConditions';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -178,6 +181,10 @@ function useConditionsForFieldType(
         { value: TextFilterCondition.TextIsEmpty, text: t('grid.textFilter.isEmpty') },
         { value: TextFilterCondition.TextIsNotEmpty, text: t('grid.textFilter.isNotEmpty') },
       ];
+    }
+
+    if (fieldType === FieldType.Verification) {
+      return verificationFilterConditions(t);
     }
 
     if (textTypes.includes(fieldType)) {
@@ -324,6 +331,11 @@ export function ValueInput({ filter, fieldType, field, disabled }: ValueInputPro
   // Select fields - option picker
   if (selectTypes.includes(fieldType)) {
     return <SelectOptionValueInput filter={filter as SelectOptionFilter} disabled={disabled} />;
+  }
+
+  // Verification - status and expiration dates
+  if (fieldType === FieldType.Verification) {
+    return <VerificationValueInput filter={filter} disabled={disabled} />;
   }
 
   // Checkbox - shows Checked/Unchecked dropdown (which sets the condition)
@@ -621,6 +633,31 @@ function SelectOptionValueInput({ filter, disabled }: { filter: SelectOptionFilt
             onSelect={handleToggleOption}
             showTooltips
           />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+// Verification Value Input: the status and both expiration dates share one popover
+function VerificationValueInput({ filter, disabled }: { filter: Filter; disabled?: boolean }) {
+  if (filter.condition === VerificationFilterCondition.IsEmpty) return <EmptyValueSlot />;
+
+  return (
+    <div className='min-w-0 flex-[7]'>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            className={cn(selectBoxClass, 'w-full')}
+            disabled={disabled}
+            data-testid='advanced-filter-verification-input'
+          >
+            <VerificationFilterSummary filter={filter} />
+            <ArrowDownSvg className='h-5 w-5 shrink-0 text-icon-primary' />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align='start' className='w-[320px] p-2'>
+          <VerificationFilterMenu filter={filter} disabled={disabled} showHeader={false} />
         </PopoverContent>
       </Popover>
     </div>

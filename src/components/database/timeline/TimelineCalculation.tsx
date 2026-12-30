@@ -1,15 +1,47 @@
 import { useCallback } from 'react';
 
-import { getCell, useFieldSelector, useFormulaColumnEvaluator } from '@/application/database-yjs';
+import {
+  FieldType,
+  getCell,
+  useFieldCellsByRowsSelector,
+  useFieldSelector,
+  useFormulaColumnEvaluator,
+} from '@/application/database-yjs';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { useTimelineRowSource } from '@/application/database-yjs/hooks/TimelineRowValuesProvider';
 import { useTimelineRowValuesSnapshot } from '@/application/database-yjs/hooks/useTimelineRowValues';
-import { YDatabaseRow, YDoc, YjsEditorKey } from '@/application/types';
+import { YDatabaseField, YDatabaseRow, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { GridCalculateRowCellWithValues } from '@/components/database/components/grid/grid-cell/GridCalculateRowCell';
 
-/** Calculations use the same detached/live row source as the timeline bars. */
 export function TimelineCalculation({ fieldId }: { fieldId: string }) {
   const { field, clock } = useFieldSelector(fieldId);
+
+  // Cloud values use the same reader and readiness rules as Grid, independently
+  // of row-document hydration. Native values retain Timeline's complete source.
+  if (Number(field?.get(YjsDatabaseKey.type)) === FieldType.Verification) {
+    return <ExternalTimelineCalculation fieldId={fieldId} />;
+  }
+
+  return <NativeTimelineCalculation fieldId={fieldId} field={field} clock={clock} />;
+}
+
+function ExternalTimelineCalculation({ fieldId }: { fieldId: string }) {
+  const { rowOrders } = useTimelineRowSource();
+  const { cells } = useFieldCellsByRowsSelector(fieldId, rowOrders);
+
+  return <GridCalculateRowCellWithValues fieldId={fieldId} cells={cells} ready={cells !== null} />;
+}
+
+/** Calculations use the same detached/live row source as the timeline bars. */
+function NativeTimelineCalculation({
+  fieldId,
+  field,
+  clock,
+}: {
+  fieldId: string;
+  field: YDatabaseField | undefined;
+  clock: number;
+}) {
   const rowSource = useTimelineRowSource();
   // A formula column has no stored cell; calculate over its results.
   const evaluateFormula = useFormulaColumnEvaluator(fieldId, rowSource);

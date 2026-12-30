@@ -5,12 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { FieldType, parseSelectOptionTypeOptions, useFieldSelector } from '@/application/database-yjs';
 import { type BoardColumnTint, resolveBoardColumnTint } from '@/application/database-yjs/board-column-color';
 import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
+import { VerificationStatus } from '@/application/page-verification/types';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as CheckboxCheckSvg } from '@/assets/icons/check_filled.svg';
 import { ReactComponent as CheckboxUncheckSvg } from '@/assets/icons/uncheck.svg';
 import { Tag } from '@/components/_shared/tag';
 import { useBoardColumnDisplay } from '@/components/database/components/board/group/board-display-context';
 import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/database/components/cell/cell.const';
+import { VerificationStatusLabel } from '@/components/page-verification/VerificationStatusIcon';
 
 /**
  * The tint of a board column (WP09 §1.5): its option colour while "Color
@@ -39,6 +41,7 @@ export function useRenderColumn(id: string, fieldId: string) {
   const tint = useBoardColumnTint(id, fieldId);
   const header = useMemo(() => {
     if (!field) return null;
+    if (fieldType === FieldType.Verification) return <VerificationStatusLabel status={id as VerificationStatus} />;
     if (fieldType === FieldType.Checkbox)
       return (
         <div className={'flex items-center gap-2'}>
@@ -95,9 +98,7 @@ export function useRenderColumn(id: string, fieldId: string) {
     return [FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType);
   }, [fieldType]);
 
-  const deleteEnabled = useMemo(() => {
-    return true;
-  }, []);
+  const deleteEnabled = !(fieldType === FieldType.Verification);
 
   const hideEnabled = useMemo(() => {
     return true;

@@ -4,6 +4,7 @@ import { FieldType, Filter as FilterData, useFilterSelector, useConditionsReadOn
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ArrowDown } from '@/assets/icons/alt_arrow_down.svg';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
+import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
@@ -73,7 +74,9 @@ export function FilterChip({ filter, variant = 'default', parityId }: FilterChip
               )}
             >
               <FieldCustomIcon fieldId={filter.fieldId} className={'h-3.5 w-3.5 shrink-0'} />
-              <span className={'max-w-[200px] truncate whitespace-nowrap'}>{buttonText}</span>
+              <span className={'min-w-0 max-w-[200px]'}>
+                <TemplateLabel>{buttonText}</TemplateLabel>
+              </span>
               <ArrowDown className={'h-3 w-3 shrink-0'} data-testid='filter-chip-chevron' />
             </button>
           ) : (
@@ -93,11 +96,11 @@ export function FilterChip({ filter, variant = 'default', parityId }: FilterChip
               />
               <span
                 className={cn(
-                  'ml-1 max-w-[200px] truncate whitespace-nowrap text-sm font-medium',
+                  'ml-1 min-w-0 max-w-[200px] text-sm font-medium',
                   hasContent ? 'text-other-colors-text-event' : 'text-text-primary'
                 )}
               >
-                {buttonText}
+                <TemplateLabel>{buttonText}</TemplateLabel>
               </span>
               <ArrowDown
                 className={cn('ml-1 h-5 w-5 shrink-0', hasContent ? 'text-icon-info-thick' : 'text-icon-secondary')}

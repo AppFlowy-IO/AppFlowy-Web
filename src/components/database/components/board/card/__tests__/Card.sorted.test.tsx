@@ -35,7 +35,11 @@ jest.mock('@atlaskit/pragmatic-drag-and-drop/combine', () => ({
     () =>
       cleanups.forEach((cleanup) => cleanup()),
 }));
-jest.mock('@/application/database-yjs', () => ({ useReadOnly: () => false }));
+jest.mock('@/application/database-yjs', () => ({
+  FieldType: { Verification: 20 },
+  useFieldType: () => 3,
+  useReadOnly: () => false,
+}));
 jest.mock('@/components/database/board/BoardProvider', () => ({ useBoardSelection: () => ({ editingCardId: null }) }));
 jest.mock('@/components/database/components/board/card/CardPrimitive', () => ({
   CardPrimitive: () => <div data-testid='card-primitive' />,

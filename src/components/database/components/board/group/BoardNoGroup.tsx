@@ -9,6 +9,10 @@ import { FieldDisplay } from '@/components/database/components/field';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
+/** The groups of Verification come from Cloud, so no automatic default uses it. */
+const canGroupBoardBy = (type: FieldType) =>
+  type === FieldType.Verification || BOARD_GROUPABLE_FIELD_TYPES.includes(type);
+
 /**
  * Shown instead of a Board that has nothing it can draw: no grouping, a deleted
  * grouping property, or a grouping by a property type the web Board cannot
@@ -20,13 +24,13 @@ export function BoardNoGroup({ fieldId }: { fieldId?: string | null }) {
   const { field } = useFieldSelector(fieldId ?? '');
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
   const unsupportedFieldName =
-    field && !BOARD_GROUPABLE_FIELD_TYPES.includes(fieldType) ? String(field.get(YjsDatabaseKey.name) ?? '') : undefined;
+    field && !canGroupBoardBy(fieldType) ? String(field.get(YjsDatabaseKey.name) ?? '') : undefined;
   const groupBy = useGroupByFieldDispatch();
   const createGroupingField = useCreateBoardGroupingFieldDispatch();
   // Desktop offers every groupable field, hidden ones included.
   const { properties: allProperties } = usePropertiesSelector(false);
   const properties = useMemo(
-    () => allProperties.filter((property) => BOARD_GROUPABLE_FIELD_TYPES.includes(property.type)),
+    () => allProperties.filter((property) => canGroupBoardBy(property.type)),
     [allProperties]
   );
 

@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { usePrimaryFieldId } from '@/application/database-yjs';
+import { FieldType, useFieldType, usePrimaryFieldId } from '@/application/database-yjs';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { RowCreationSpinner, useRowCreationAction } from '@/components/database/hooks/useRowCreationAction';
@@ -27,6 +27,7 @@ function NewCard({
   setIsCreating: (isCreating: boolean) => void;
 }) {
   const primaryFieldId = usePrimaryFieldId();
+  const fieldType = useFieldType(fieldId);
   const { t } = useTranslation();
   const [value, setValue] = useState('');
   const onNewCard = useNewRowDispatch();
@@ -59,7 +60,7 @@ function NewCard({
 
       const cellsData = {
         [primaryFieldId]: inputValue,
-        [fieldId]: columnId,
+        ...(fieldType !== FieldType.Verification ? { [fieldId]: columnId } : {}),
       };
 
       const result = await run(() => onNewCard({ cellsData, beforeRowId: beforeId }));
@@ -69,7 +70,7 @@ function NewCard({
         scrollToBottom();
       }
     },
-    [beforeId, columnId, fieldId, onNewCard, primaryFieldId, run, scrollToBottom]
+    [beforeId, columnId, fieldId, fieldType, onNewCard, primaryFieldId, run, scrollToBottom]
   );
 
   useLayoutEffect(() => {

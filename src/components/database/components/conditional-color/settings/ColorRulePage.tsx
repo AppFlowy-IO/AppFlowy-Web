@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next';
 
 import { ShownRule } from '@/application/database-yjs/conditional-color/settings-store';
+import { isRollupPercentCalculation } from '@/application/database-yjs/fields/rollup/visualization';
+import { newRollupFilterMetadata } from '@/application/database-yjs/rollup/filter';
 import type { ColorSettingsValue } from '@/application/services/js-services/http/conditional-color-api';
 import { ReactComponent as ArrowDownIcon } from '@/assets/icons/arrow_down.svg';
 import { ReactComponent as ArrowUpIcon } from '@/assets/icons/arrow_up.svg';
@@ -41,6 +43,9 @@ function TypedValueField({ rule, rules, value }: RuleProps & { value: TypedValue
   const { id, about, field_id: fieldId } = rule;
   const { control } = value;
   const isNumber = control === 'number';
+  const field = useRuleField(fieldId);
+  // None for a rollup that lists values, even if it calculated something before.
+  const calculation = field && newRollupFilterMetadata(field).rollup_calculation_type;
 
   return (
     <label className='flex items-center gap-3 px-2 py-1 text-sm text-text-primary'>
@@ -56,6 +61,7 @@ function TypedValueField({ rule, rules, value }: RuleProps & { value: TypedValue
           if (content === value.content) return;
           void rules.edit({ type: 'set_value', id, about, control, content });
         }}
+        percentAsFraction={!isRollupPercentCalculation(calculation)}
       />
     </label>
   );

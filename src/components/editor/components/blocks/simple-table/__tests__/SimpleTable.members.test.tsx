@@ -40,7 +40,18 @@ const line = (type: BlockType, text: string, children: Element[] = [], data = {}
   children: [{ type: YjsEditorKey.text, textId: 'text ' + text, children: [{ text }] }, ...children],
 } as Element);
 
-function renderMergedTable(values: string[], firstColumn = 0, content: Record<number, Element[]> = {}) {
+const paragraph: Element = {
+  type: BlockType.Paragraph,
+  blockId: 'below',
+  children: [{ type: YjsEditorKey.text, textId: 'text-below', children: [{ text: 'Below' }] }],
+};
+
+function renderMergedTable(
+  values: string[],
+  firstColumn = 0,
+  content: Record<number, Element[]> = {},
+  below: Element[] = []
+) {
   const editor = withReact(createEditor());
   const columns = values.length / 2;
   const table: SimpleTableNode = {
@@ -73,7 +84,7 @@ function renderMergedTable(values: string[], firstColumn = 0, content: Record<nu
     })),
   };
   const view = render(
-    <Slate editor={editor} initialValue={[table]}>
+    <Slate editor={editor} initialValue={[table, ...below]}>
       <Editable
         renderElement={renderElement}
         renderLeaf={({ attributes, children, leaf }) => leaf.href
@@ -360,4 +371,33 @@ test('a drag into a member in a later row keeps its anchor despite reversed DOM 
   expect(native.anchorNode?.textContent).toBe('Right');
   expect(native.focusNode?.textContent).toBe('D');
   expect(ReactEditor.toSlateRange(editor, native, { exactMatch: true, suppressThrow: false })).toEqual(range);
+});
+
+test.each([
+  { while: 'the mouse moves on within the text of a member', offset: 4 },
+  { while: 'somebody else writes below the table', offset: 0 },
+])('a drag keeps its anchor while $while', async ({ offset }) => {
+  const { editor } = renderMergedTable(['A', 'B', 'Right', 'C', 'Done', 'Last'], 0, {}, [paragraph]);
+  const editable = screen.getByRole('textbox');
+  const range = (offset: number) => ({
+    anchor: { path: [0, 0, 2, 0, 0, 0], offset: 0 }, focus: { ...lastPoint, offset },
+  });
+
+  Object.defineProperty(editable, 'isContentEditable', { value: true });
+  await act(async () => {
+    editable.focus();
+    editor.select(range(0));
+  });
+  const native = window.getSelection()!;
+
+  // During a drag Chrome names the element around the text as the anchor. Editable then rewrites the selection.
+  native.setBaseAndExtent(
+    native.anchorNode!.parentElement!.closest('[data-slate-node="element"]')!, 0, native.focusNode!, offset
+  );
+  await act(async () => {
+    if (offset) editor.select(range(offset));
+    else editor.apply({ type: 'insert_text', path: [1, 0, 0], offset: 5, text: '!' });
+  });
+  expect(native.anchorNode?.textContent).toBe('Right');
+  expect(ReactEditor.toSlateRange(editor, native, { exactMatch: true, suppressThrow: false })).toEqual(range(offset));
 });

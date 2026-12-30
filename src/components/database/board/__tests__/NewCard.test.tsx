@@ -4,7 +4,11 @@ import NewCard from '@/components/database/components/board/card/NewCard';
 
 const mockCreate = jest.fn();
 
-jest.mock('@/application/database-yjs', () => ({ usePrimaryFieldId: () => 'name' }));
+jest.mock('@/application/database-yjs', () => ({
+  FieldType: { Verification: 20 },
+  useFieldType: () => 3,
+  usePrimaryFieldId: () => 'name',
+}));
 jest.mock('@/application/database-yjs/dispatch', () => ({ useNewRowDispatch: () => mockCreate }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));

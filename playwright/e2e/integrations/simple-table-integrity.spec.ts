@@ -731,6 +731,27 @@ test.describe('table interactions', () => {
       });
     }
 
+    test('a slow drag past a merged cell keeps its first cell', async ({ page }) => {
+      const start = await cell(page, 1, 3).boundingBox();
+      const text = await cell(page, 1, 1).locator('[data-slate-string]').last().boundingBox();
+      const end = await cell(page, 3, 2).boundingBox();
+
+      if (!start || !text || !end) throw new Error('Missing table endpoints');
+      await page.mouse.move(start.x + 14, start.y + 17);
+      await page.mouse.down();
+      for (const x of [1, text.width / 2, text.width - 1]) {
+        await page.mouse.move(text.x + x, text.y + text.height / 2);
+        // The editor reads the browser selection every 100 ms, so it sees each stop within the same text.
+        await page.waitForTimeout(200);
+      }
+
+      await page.mouse.move(end.x + 45, end.y + 17);
+      await page.mouse.up();
+      // A selection that starts in the merged cell would have six cells, too.
+      await expect(cell(page, 1, 3)).toHaveClass(/range-cell/);
+      await expect(table(page).locator('.range-cell')).toHaveCount(6);
+    });
+
     test('a merged cell paints the right edge of a selection spanning its columns', async ({ page }) => {
       await drag(page, [0, 0], [3, 2]);
       await expect.poll(() => cell(page, 1, 1).evaluate(td => getComputedStyle(td, '::after').borderRightWidth))

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
@@ -7,14 +7,21 @@ import { RowMetaKey, useDatabaseContext, useReadOnly } from '@/application/datab
 import { useUpdateCellDispatch, useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
 import type { RichTextDelta } from '@/application/database-yjs/fields/text/rich-text';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
+import { isVerificationReadOnly } from '@/application/page-verification/breadcrumb';
+import { usePublishContext } from '@/application/publish';
 import { RowCoverType, ViewIconType } from '@/application/types';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
+import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
+import { useBreadcrumb } from '@/components/app/app.hooks';
 import { RichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
 import RichTextCellContent from '@/components/database/components/cell/text/rich-text/RichTextCellContent';
 import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
 import { useRowPeekBannerActions } from '@/components/database/row-peek/RowPeekBannerActions';
 import { CellMentionContext } from '@/components/editor/components/leaf/mention/CellMentionContext';
+import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
+import { VerificationHeader } from '@/components/page-verification/VerificationHeader';
 import AddIconCover from '@/components/view-meta/AddIconCover';
+import { useHeaderHover } from '@/components/view-meta/useHeaderHover';
 import { cn } from '@/lib/utils';
 import { isFlagEmoji } from '@/utils/emoji';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -50,11 +57,16 @@ export function Title({
   const updateCell = useUpdateCellDispatch(rowId, fieldId);
 
   const { uploadFile, workspaceId } = useDatabaseContext();
+  const published = usePublishContext();
+  const showVerification = !templateStyle && !published && !!workspaceId;
+  const inPhoneLayout = useMobileContext();
+  const crumbs = useBreadcrumb();
 
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
-  const [isHover, setIsHover] = useState(false);
+  const { ref: headerRef, isHover } = useHeaderHover();
   const bannerActions = useRowPeekBannerActions();
   const headerSlot = !icon && !hasCover && !templateStyle ? bannerActions?.slot : null;
+  const showActions = !!headerSlot || isHover;
 
   const handleUpdateIcon = useCallback(
     ({ value }: { value: string; ty: ViewIconType }) => {
@@ -136,7 +148,7 @@ export function Title({
       variant={bannerActions ? 'peek' : 'default'}
       iconTabs={['emoji']}
       defaultIconTab={'emoji'}
-      visible={!!headerSlot || isHover}
+      visible={showActions}
       hasIcon={!!icon}
       hasCover={hasCover}
       onUpdateIcon={handleUpdateIcon}
@@ -153,7 +165,16 @@ export function Title({
       contentClassName={
         headerSlot ? 'px-0' : templateStyle ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6'
       }
-    />
+    >
+      {showVerification && !inPhoneLayout && (
+        <PageVerificationControl
+          targetId={rowId}
+          workspaceId={workspaceId}
+          showAction={showActions}
+          displayMode='action'
+        />
+      )}
+    </AddIconCover>
   ) : null;
 
   const toolbarHeight = templateStyle
@@ -162,20 +183,13 @@ export function Title({
         ? 'h-11'
         : 'h-[200px]'
       : 'h-10'
-    : hasCover && icon
+    : hasCover && icon && (readOnly || inPhoneLayout || !showVerification)
     ? 'h-4'
     : 'h-[36px]';
 
   return (
     <div
-      onMouseEnter={() => {
-        if (readOnly) return;
-        setIsHover(true);
-      }}
-      onMouseLeave={() => {
-        if (readOnly) return;
-        setIsHover(false);
-      }}
+      ref={headerRef}
       className={'row-banner relative flex w-full flex-col'}
       data-has-icon={!!icon}
       data-has-cover={hasCover}
@@ -253,6 +267,14 @@ export function Title({
           </CellMentionContext.Provider>
         </div>
       </div>
+      {showVerification && inPhoneLayout && (
+        <VerificationHeader
+          targetId={rowId}
+          workspaceId={workspaceId}
+          readOnly={isVerificationReadOnly(crumbs, rowId, readOnly)}
+          className='px-[var(--row-page-inset,96px)] max-sm:px-6'
+        />
+      )}
     </div>
   );
 }

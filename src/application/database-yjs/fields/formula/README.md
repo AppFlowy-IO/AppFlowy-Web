@@ -24,6 +24,14 @@ Read-time validation also avoids relying on [Yjs observer delivery order](https:
 
 Regression tests cover cache hits, local and remote edits, transitive/schema changes, conversion and formatting, transaction-time reads, copied schemas, result mutation, eviction, excluded dependencies, first-render freshness after reopen, filtered/sorted footer recovery, and rapid database switching without computation for closed consumers.
 
+Server-owned properties use the document-scoped external-field registry. Verification is exposed
+as text (`Verified`, `Expired`, or an empty string for an unverified row), with the property
+generation ID retained in stored formula references. Metadata updates and expiration invalidate
+formula readers without changing CRDT fields or cells. External inputs bypass the result cache;
+unavailable/unauthorized values produce a formula error rather than an unverified result. The
+provider is mounted only for authenticated live databases, including when the property is hidden.
+Footer calculations read the same projection and wait for complete authorized metadata.
+
 ## Date arithmetic precision
 
 `dateAdd` and `dateSubtract` preserve the input's time setting for calendar units (days through

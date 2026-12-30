@@ -17,6 +17,7 @@ import {
   isAttributionFieldType,
   RollupDisplayMode,
 } from '@/application/database-yjs/database.type';
+import { readVerificationFieldSnapshot } from '@/application/database-yjs/external-fields';
 import {
   CheckboxFilter,
   CheckboxFilterCondition,
@@ -42,6 +43,14 @@ import {
   SelectOptionFilterCondition,
   TextFilter,
   TextFilterCondition,
+  VerificationFilter,
+  VerificationFilterCondition,
+  VerificationFilterStatus,
+  filterPropertyType,
+  matchesVerificationFilter,
+  parseVerificationFilter,
+  rewrittenVerificationCondition,
+  serializeVerificationFilter,
 } from '@/application/database-yjs/fields';
 import { FormulaFieldSchema, ReadFieldValueContext, readFormulaSchema } from '@/application/database-yjs/fields/formula';
 import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
@@ -107,6 +116,14 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
   const predicateType = fieldType === FieldType.Rollup ? rollupPredicateType(value) : fieldType;
 
   switch (predicateType) {
+    case FieldType.Verification:
+      return {
+        ...value,
+        ...parseVerificationFilter(
+          rewrittenVerificationCondition(filter.get(YjsDatabaseKey.type), content) ?? condition,
+          content
+        ),
+      } as VerificationFilter;
     case FieldType.URL:
     case FieldType.RichText:
     case FieldType.Relation:
@@ -172,20 +189,11 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
     case FieldType.Person:
     case FieldType.CreatedBy:
     case FieldType.LastEditedBy:
-      try {
-        const userIds = JSON.parse(value.content) as string[];
-
-        return {
-          ...value,
-          userIds,
-        };
-      } catch (e) {
-        console.error('Error parsing person filter content:', e);
-        return {
-          ...value,
-          userIds: [],
-        };
-      }
+      // The content can belong to a rule that was saved for another type of the property.
+      return {
+        ...value,
+        userIds: parseJsonStringArray(value.content, 'Error parsing person filter content:') ?? [],
+      };
   }
 
   return value;
@@ -417,8 +425,20 @@ function reduceFilterGroup<T extends object>(
   return rules;
 }
 
+/** A rule saved for another field type. It resumes when the property gets that type again. */
+export function verificationFilterTypeMismatch(filter: YDatabaseFilter, field: YDatabaseField): boolean {
+  const storedType = filter.get(YjsDatabaseKey.type);
+
+  if (storedType === undefined) return false;
+  const savedFor = filterPropertyType(storedType, filter.get(YjsDatabaseKey.content));
+  const actualType = Number(field.get(YjsDatabaseKey.type));
+
+  return savedFor !== actualType && (savedFor === FieldType.Verification || actualType === FieldType.Verification);
+}
+
 /** Whether a rule narrows rows: false while it misses its value, null when its field has no such rules. */
 function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, fields?: YDatabaseFields) {
+  if (verificationFilterTypeMismatch(filter, field)) return null;
   const actualType = Number(field.get(YjsDatabaseKey.type));
   const fieldType =
     actualType === FieldType.Rollup
@@ -439,6 +459,8 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
   const content = filter.get(YjsDatabaseKey.content);
 
   switch (fieldType) {
+    case FieldType.Verification:
+      return true;
     case FieldType.RichText:
     case FieldType.URL:
     case FieldType.Summary:
@@ -704,6 +726,8 @@ export interface FilterDraft {
   condition: number;
   content: string;
   operator: FilterType.And | FilterType.Or | null;
+  /** The type that a rule without effect was saved for. It must not apply with another meaning. */
+  pausedType?: FieldType;
 }
 
 export function resolveRollupFilterTargetFieldType(fieldType: FieldType, field?: YDatabaseField): FieldType | undefined {
@@ -823,15 +847,21 @@ function collectFiltersRecursive(
           );
   }
 
+  const storedType = node.get(YjsDatabaseKey.type);
+  const content = String(node.get(YjsDatabaseKey.content) ?? '');
+
   result.push({
     id: String(node.get(YjsDatabaseKey.id) ?? ''),
     fieldId,
     fieldType: fieldTypeNum,
     rollupTargetFieldType,
     rollupMetadata: parseRollupFilterMetadata(node.get(YjsDatabaseKey.rollup_meta)),
-    condition: Number(node.get(YjsDatabaseKey.condition)),
-    content: String(node.get(YjsDatabaseKey.content) ?? ''),
+    condition: rewrittenVerificationCondition(storedType, content) ?? Number(node.get(YjsDatabaseKey.condition)),
+    content,
     operator: inheritedOperator,
+    ...(field && verificationFilterTypeMismatch(node, field)
+      ? { pausedType: filterPropertyType(storedType, content) }
+      : {}),
   });
 }
 
@@ -1036,12 +1066,13 @@ export function filterBy(
 ) {
   const filterArray = filters.toArray();
 
-  if (filterArray.length === 0 || Object.keys(rowMetas).length === 0 || fields.size === 0) return rows;
+  if (filterArray.length === 0 || fields.size === 0) return rows;
 
   // Formula filters evaluate every row; read the schema once for the pass.
   let formulaSchema: FormulaFieldSchema[] | undefined;
   const getFormulaSchema = () => (formulaSchema ??= readFormulaSchema(fields));
 
+  let hasVerificationPredicate = false;
   const compileFilterPredicate = (filterNode: YDatabaseFilter): ((row: Row) => boolean) | MatchesAll | null => {
     if (!filterNode || typeof filterNode !== 'object') {
       return null;
@@ -1074,6 +1105,8 @@ export function filterBy(
     if (ineffectiveRule !== undefined) return ineffectiveRule;
 
     const fieldType = Number(field.get(YjsDatabaseKey.type));
+
+    if (fieldType === FieldType.Verification) hasVerificationPredicate = true;
     // A formula filters with the vocabulary of its result type.
     const formulaPredicateType = fieldType === FieldType.Formula ? formulaPredicateFieldType(field, fields) : undefined;
     const filterValue = parseFilter(formulaPredicateType ?? fieldType, node);
@@ -1091,6 +1124,11 @@ export function filterBy(
 
     return (row: Row): boolean => {
       const rowId = row.id;
+
+      if (fieldType === FieldType.Verification) {
+        return matchesVerificationFilter(readVerificationFieldSnapshot(field, rowId), filterValue as VerificationFilter);
+      }
+
       const rowMeta = rowMetas[rowId];
 
       if (!rowMeta) return false;
@@ -1220,7 +1258,7 @@ export function filterBy(
     .map(compileFilterPredicate)
     .filter((predicate): predicate is (row: Row) => boolean => predicate !== null && predicate !== MATCHES_ALL);
 
-  if (conditions.length === 0) return rows;
+  if (conditions.length === 0 || (!hasVerificationPredicate && Object.keys(rowMetas).length === 0)) return rows;
 
   const predicate = createPredicate(conditions);
 
@@ -1760,6 +1798,16 @@ export function getDefaultFilterCondition(
   field?: YDatabaseField
 ): { condition: number; content?: string } | undefined {
   switch (fieldType) {
+    case FieldType.Verification:
+      return {
+        condition: VerificationFilterCondition.Is,
+        content: serializeVerificationFilter({
+          condition: VerificationFilterCondition.Is,
+          status: VerificationFilterStatus.Verified,
+          expiresAfterMicros: null,
+          expiresBeforeMicros: null,
+        }),
+      };
     case FieldType.RichText:
     case FieldType.URL:
       return {

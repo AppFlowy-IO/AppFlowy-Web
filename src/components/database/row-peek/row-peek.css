@@ -165,31 +165,15 @@
   padding-top: 0;
 }
 
-#body .row-peek .row-peek-banner-controls .MuiButton-root {
-  min-width: 76px;
-  height: 28px;
-  padding: 4px 8px;
-  gap: 6px;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  letter-spacing: normal;
-  text-transform: none;
-}
-
-#body .row-peek .row-peek-banner-controls .MuiButton-startIcon {
-  margin: 0;
-  color: var(--icon-primary);
-}
-
 @media (hover: hover) and (pointer: fine) {
   #body .row-peek-banner-actions > .row-peek-banner-controls {
     opacity: 0;
   }
 
+  /* Verify stays visible while its popover is open, which takes the pointer and the focus out of the header. */
   #body .row-peek-banner-actions:hover > .row-peek-banner-controls,
-  #body .row-peek-banner-actions:focus-within > .row-peek-banner-controls {
+  #body .row-peek-banner-actions:focus-within > .row-peek-banner-controls,
+  #body .row-peek-banner-actions > .row-peek-banner-controls:has(> div > [aria-expanded='true']) {
     opacity: 1;
   }
 }
@@ -267,6 +251,16 @@
 
 #body .row-peek[data-peek-mode='side'] .row-banner[data-has-cover='true'] .view-icon {
   top: -32px;
+}
+
+/* An icon beside a cover takes the start of the toolbar, so the verification
+   action stands next to it. */
+#body .row-peek .row-banner[data-has-icon='true'][data-has-cover='true'] .row-peek-banner-controls {
+  padding-left: calc(var(--row-page-inset, 96px) + 76px);
+}
+
+#body .row-peek[data-peek-mode='side'] .row-banner[data-has-icon='true'][data-has-cover='true'] .row-peek-banner-controls {
+  padding-left: calc(var(--row-page-inset, 40px) + 56px);
 }
 
 #body .row-peek[data-peek-mode='side'] .row-header-cover > div {

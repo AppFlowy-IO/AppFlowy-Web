@@ -16,6 +16,9 @@ import { User, YDatabaseCell, YDatabaseField } from '@/application/types';
 export function decodeCellToText(cell: YDatabaseCell, field: YDatabaseField, currentUser?: User): string {
   const { storedType, targetType } = getCellFieldTypeContext(cell, field);
 
+  // Its values come from Cloud; a cell can only hold what an earlier property type left there.
+  if (targetType === FieldType.Verification) return '';
+
   if (storedType !== targetType && !isCellDataTransformable(storedType, targetType)) return '';
 
   const parsedCell = parseYDatabaseCellToCell(cell, field);

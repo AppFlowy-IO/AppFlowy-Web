@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { FieldType, Row, useDatabaseContext, useGalleryLayoutSettings, useReadOnly } from '@/application/database-yjs';
 import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import type { GalleryCardSize, YDoc } from '@/application/types';
 import { ReactComponent as GalleryIcon } from '@/assets/icons/gallery.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
@@ -13,6 +14,7 @@ import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useDatabaseSearch } from '@/components/database/components/conditions/DatabaseSearchContext';
 import { useFeedSearch } from '@/components/database/feed/useFeedSearch';
 import { ListGroupHeader } from '@/components/database/list/ListGroup';
+import { VerificationGroupsUnavailable } from '@/components/page-verification/VerificationGroupsUnavailable';
 import { cn } from '@/lib/utils';
 
 import {
@@ -321,10 +323,10 @@ export function Gallery() {
     isDocumentBlock ? 'overflow-visible' : 'h-full flex-1 overflow-y-auto overflow-x-hidden'
   );
 
-  if (rowOrders === undefined || (grouping.isGrouped && !grouping.ready)) {
+  if (grouping.unavailable || rowOrders === undefined || (grouping.isGrouped && !grouping.ready)) {
     return (
       <div className={containerClassName} data-testid='database-gallery' ref={scrollContainerRef}>
-        <GalleryLoading />
+        {grouping.unavailable ? <VerificationGroupsUnavailable /> : <GalleryLoading />}
       </div>
     );
   }
@@ -365,9 +367,12 @@ export function Gallery() {
 
   const isSelectGrouping =
     grouping.fieldType === FieldType.SingleSelect || grouping.fieldType === FieldType.MultiSelect;
-  // Desktop `delete_group` skips the default group and attribution fields, whose groups are derived.
+  // Desktop `delete_group` skips the default group and fields whose groups are derived.
   const canDeleteGroups =
-    !readOnly && grouping.fieldType !== FieldType.CreatedBy && grouping.fieldType !== FieldType.LastEditedBy;
+    !readOnly &&
+    grouping.fieldType !== FieldType.CreatedBy &&
+    grouping.fieldType !== FieldType.LastEditedBy &&
+    grouping.fieldType !== FieldType.Verification;
 
   // Each group pages on its own, so "Load more" always grows the group it was clicked in.
   const groupedGrid = grouping.isGrouped
@@ -375,8 +380,9 @@ export function Gallery() {
         const limit = groupLimits[group.id] ?? GALLERY_INITIAL_ROW_LIMIT;
         const rows = group.collapsed ? [] : group.rows.slice(0, limit);
         const remaining = group.rows.length - rows.length;
+        const canAddPage = !readOnly && groupTakesNewRows(grouping.fieldType, group.id);
         // Figma puts "New page" in the last row's free slot and falls back to the footer when the row is full.
-        const showNewPageTile = !readOnly && remaining === 0 && rows.length % columnCount !== 0;
+        const showNewPageTile = canAddPage && remaining === 0 && rows.length % columnCount !== 0;
 
         return (
           <section key={group.id} className='mb-5' data-testid={`gallery-group-${group.id}`}>
@@ -417,7 +423,7 @@ export function Gallery() {
                     <GalleryLoadMore onLoadMore={() => loadMoreGroupRows(group.id)} remainingCount={remaining} />
                   ) : null}
                 </div>
-                {!readOnly && !showNewPageTile ? (
+                {canAddPage && !showNewPageTile ? (
                   <div
                     className='mt-4 grid'
                     style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`, gap: GALLERY_GRID_GAP }}

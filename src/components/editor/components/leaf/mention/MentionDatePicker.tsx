@@ -25,6 +25,10 @@ interface MentionDatePickerProps {
   onDateChange: (date: Date) => void;
   onIncludeTimeChange: (includeTime: boolean) => void;
   onReminderOptionChange?: (option: string) => void;
+  /** Whether the date is what the fields say. */
+  onValidityChange?: (isValid: boolean) => void;
+  /** Shows six weeks of every month, so that a button below stays in its place. */
+  fixedWeeks?: boolean;
 }
 
 function MentionDatePicker({
@@ -34,6 +38,8 @@ function MentionDatePicker({
   onDateChange,
   onIncludeTimeChange,
   onReminderOptionChange,
+  onValidityChange,
+  fixedWeeks,
 }: MentionDatePickerProps) {
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
@@ -111,6 +117,7 @@ function MentionDatePicker({
         dateFormat={dateFormat}
         timeFormat={timeFormat}
         onDateChange={handleDateInputChange}
+        onValidityChange={onValidityChange}
       />
       <Calendar
         mode={'single'}
@@ -119,6 +126,7 @@ function MentionDatePicker({
         month={month}
         onMonthChange={setMonth}
         showOutsideDays
+        fixedWeeks={fixedWeeks}
       />
       <Separator />
       <div

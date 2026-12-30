@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { UIVariant, View } from '@/application/types';
 import BreadcrumbItem from '@/components/_shared/breadcrumb/BreadcrumbItem';
+import { BreadcrumbMark } from '@/components/_shared/breadcrumb/BreadcrumbVerification';
 import { NormalModal } from '@/components/_shared/modal';
 
 function BreadcrumbMoreModal({
@@ -62,7 +63,9 @@ function BreadcrumbMoreModal({
               toView={toView}
               variant={variant}
               disableClick={crumb === openPage}
-            />
+            >
+              <BreadcrumbMark crumbs={crumbs} crumb={crumb} variant={variant} />
+            </BreadcrumbItem>
           </div>
         ))}
       </div>
