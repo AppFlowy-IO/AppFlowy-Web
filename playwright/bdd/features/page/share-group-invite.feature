@@ -52,6 +52,8 @@ Feature: Share menu group invite
     Then the share panel shows the temporary share-menu group with "Can view"
     And the temporary share-menu group cannot be expanded in the share panel
 
+  # The server says who has access only through a group.
+  @cloud-group-access-source
   Scenario: Group-only member is folded under the group on a structured private page
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary structured private-space share-menu page
@@ -69,6 +71,8 @@ Feature: Share menu group invite
     Then the temporary share-menu page is readable
     And the temporary share-menu page is read only
 
+  # The server says who has access only through a group.
+  @cloud-group-access-source
   Scenario: Only the directly invited group member has a separate person row
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary structured private-space share-menu page
