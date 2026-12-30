@@ -855,6 +855,29 @@ describe('native Verification conversion', () => {
     expect(getCellDataText(cell, field)).toBe('0,60,82');
   });
 
+  it.each([
+    ['Text', '1000', 'Verification'],
+    ['Text', '2000', 'Text'],
+    ['Reviewed', '1000', 'Reviewed'],
+  ])('names a property "%s", last changed at %s, like every other type: "%s"', async (name, lastModified, expected) => {
+    const { databaseDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      field.set(YjsDatabaseKey.type, FieldType.RichText);
+      field.set(YjsDatabaseKey.name, name);
+      field.set(YjsDatabaseKey.last_modified, lastModified);
+    });
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, {
+        expectedFieldType: FieldType.RichText,
+        verificationPropertyId: 'a',
+      });
+    });
+    expect(field.get(YjsDatabaseKey.name)).toBe(expected);
+    expect(field.get(YjsDatabaseKey.last_modified)).not.toBe(lastModified);
+  });
+
   it.each([FieldType.SingleSelect, FieldType.MultiSelect])('converts original text through Verification to %s using ordinary select transformation', async (target) => {
     const { databaseDoc, rowDoc, switchType } = setup();
     const field = getField(databaseDoc);

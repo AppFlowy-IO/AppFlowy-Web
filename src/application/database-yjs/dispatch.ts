@@ -3514,6 +3514,21 @@ async function loadFieldSwitchRowDocs({
   return rowDocs;
 }
 
+/** Only auto-rename for untouched default fields (desktop parity). */
+function nameFieldAfterType(field: YDatabaseField, oldFieldType: FieldType, fieldType: FieldType) {
+  const lastModified = field.get(YjsDatabaseKey.last_modified);
+  const createdAt = field.get(YjsDatabaseKey.created_at);
+  const currentName = field.get(YjsDatabaseKey.name);
+  const isNewField =
+    createdAt !== undefined && lastModified !== undefined && String(createdAt) === String(lastModified);
+
+  if (isNewField && (!currentName || currentName === getFieldName(oldFieldType))) {
+    field.set(YjsDatabaseKey.name, getFieldName(fieldType));
+  }
+
+  field.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
+}
+
 export function useSwitchPropertyType() {
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
@@ -3551,6 +3566,7 @@ export function useSwitchPropertyType() {
           assertFieldMutation(current, currentGuard);
           if (fieldType === FieldType.Verification) {
             bindVerificationField(database, current, guard.verificationPropertyId ?? '');
+            nameFieldAfterType(current, actualSourceType, fieldType);
           } else {
             current.set(YjsDatabaseKey.type, fieldType);
           }
@@ -3831,19 +3847,7 @@ export function useSwitchPropertyType() {
 
               field.set(YjsDatabaseKey.type, fieldType);
 
-              const lastModified = field.get(YjsDatabaseKey.last_modified);
-              const createdAt = field.get(YjsDatabaseKey.created_at);
-              const currentName = field.get(YjsDatabaseKey.name);
-              const oldDefaultName = getFieldName(oldFieldType);
-              const isNewField =
-                createdAt !== undefined && lastModified !== undefined && String(createdAt) === String(lastModified);
-
-              // Only auto-rename for untouched default fields (desktop parity).
-              if (isNewField && (!currentName || currentName === oldDefaultName)) {
-                field.set(YjsDatabaseKey.name, getFieldName(fieldType));
-              }
-
-              field.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
+              nameFieldAfterType(field, oldFieldType, fieldType);
 
               rows.forEach((row) => {
                 const rowDoc = resolvedRowMap[row];
