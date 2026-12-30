@@ -52,7 +52,7 @@ Feature: Share menu group invite
     Then the share panel shows the temporary share-menu group with "Can view"
     And the temporary share-menu group cannot be expanded in the share panel
 
-  Scenario: Group-only member is folded under the group on a structured private page
+  Scenario: The roster reflects group-only access on a structured private page
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary structured private-space share-menu page
     And I create a temporary share-menu group with seeded spm0622 "member closed"
@@ -64,12 +64,12 @@ Feature: Share menu group invite
     Then the share panel shows the temporary share-menu group with "Can view"
     When I expand the temporary share-menu group in the share panel
     Then the expanded temporary share-menu group lists seeded spm0622 "member closed"
-    And seeded spm0622 "member closed" is listed only inside the temporary share-menu group
+    And the structured page roster reflects group-only access for "member closed"
     When I sign in as seeded spm0622 "member closed" and open the temporary share-menu page
     Then the temporary share-menu page is readable
     And the temporary share-menu page is read only
 
-  Scenario: Only the directly invited group member has a separate person row
+  Scenario: The roster distinguishes a direct invitation from group access when supported
     Given I sign in as seeded spm0622 "owner 1"
     And I create a temporary structured private-space share-menu page
     When I open the temporary share-menu page as owner
@@ -84,24 +84,27 @@ Feature: Share menu group invite
     And I send the share panel invites
     Then the share panel shows the temporary share-menu group with "Can view"
     And the temporary share-menu group members are hidden
-    And seeded spm0622 "member open" has a separate row and "member closed" has none
+    And the structured page roster reflects direct access for "member open" and group-only access for "member closed"
     When I expand the temporary share-menu group in the share panel
     Then the expanded temporary share-menu group lists both seeded spm0622 "member closed" and "member open"
-    And seeded spm0622 "member open" has a separate row and "member closed" has none
+    And the structured page roster reflects direct access for "member open" and group-only access for "member closed"
     When I collapse the temporary share-menu group in the share panel
     Then the temporary share-menu group members are hidden
-    And seeded spm0622 "member open" has a separate row and "member closed" has none
+    And the structured page roster reflects direct access for "member open" and group-only access for "member closed"
     When I open the temporary share-menu page as owner
     And I open the share panel
     Then the share panel shows the temporary share-menu group with "Can view"
-    And seeded spm0622 "member open" has a separate row and "member closed" has none
+    And the structured page roster reflects direct access for "member open" and group-only access for "member closed"
     When I remove the direct invite for seeded spm0622 "member open" from the share panel
-    Then the share panel does not show shared person "spm0622-member-shared@appflowy.local"
+    Then the structured page roster reflects group-only access for "member open"
     When I expand the temporary share-menu group in the share panel
-    Then seeded spm0622 "member open" is listed only inside the temporary share-menu group
+    Then the expanded temporary share-menu group lists both seeded spm0622 "member closed" and "member open"
+    And the structured page roster reflects group-only access for "member open"
     When I sign in as seeded spm0622 "member open" and open the temporary share-menu page
     Then the temporary share-menu page is readable
     And the temporary share-menu page is read only
+    When the owner revokes the temporary group's access to the page
+    Then the temporary share-menu page no longer opens for me
 
   Scenario: Expanding a group at the bottom of a long access list shows its members
     Given I sign in as seeded spm0622 "owner 1"

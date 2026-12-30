@@ -645,7 +645,11 @@ jobs:
             echo "::error::appflowy_cloud_premium:${CLOUD_IMAGE_TAG} has no source revision label"
             exit 1
           fi
-          echo "Testing AppFlowy Cloud $(jq -r '."org.opencontainers.image.version" // "unknown"' <<< "$labels") ($revision)"
+          version=$(jq -r '."org.opencontainers.image.version" // "unknown"' <<< "$labels")
+          echo "Testing AppFlowy Cloud $version ($revision)"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "PLAYWRIGHT_CLOUD_RELEASE=$version" >> "$GITHUB_ENV"
+          fi
           echo "CLOUD_REVISION=$revision" >> "$GITHUB_ENV"
           echo "CLOUD_IMAGE_VERSION=$cloud_image_version" >> "$GITHUB_ENV"
 
