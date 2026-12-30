@@ -77,14 +77,17 @@ test('Flutter: copy URL, same-page paste, live label, navigation and persisted m
   );
   await page.mouse.move(0, 0);
   await page.getByRole('heading').click();
-  // A pasted block reference follows the same inline rules as other page mentions.
-  await expect(mention(page)).toHaveCSS('text-decoration-line', 'underline');
-  await expect(mention(page).locator('.mention-content')).toHaveCSS('opacity', '0.8');
-  await expect(mention(page).locator('.mention-content')).toHaveCSS('max-width', '330px');
-  await expect(mention(page).locator('.mention-content')).toHaveCSS('text-overflow', 'ellipsis');
+  // The underline belongs to the label. The wrapper includes the icon and padding.
+  const label = mention(page).locator('.mention-content');
+
+  await expect(mention(page)).toHaveCSS('text-decoration-line', 'none');
+  await expect(label).toHaveCSS('text-decoration-line', 'underline');
+  await expect(label).toHaveCSS('opacity', '0.8');
+  await expect(label).toHaveCSS('max-width', '330px');
+  await expect(label).toHaveCSS('text-overflow', 'ellipsis');
   await mention(page).hover();
-  await expect(mention(page)).toHaveCSS('text-decoration-line', 'underline');
-  await expect(mention(page).locator('.mention-content')).toHaveCSS('opacity', '0.8');
+  await expect(label).toHaveCSS('text-decoration-line', 'underline');
+  await expect(label).toHaveCSS('opacity', '0.8');
   await mention(page).click();
   await expect(blocks(page).first()).toHaveClass(/highlight-block/);
   const tint = await blocks(page)

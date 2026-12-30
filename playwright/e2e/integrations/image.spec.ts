@@ -694,7 +694,7 @@ test('copied image block links paste as filename mentions with the standard trun
   const label = mention.locator('.mention-content');
 
   await expect(label).toHaveText(filename);
-  await expect(mention).toHaveCSS('text-decoration-line', 'underline');
+  await expect(label).toHaveCSS('text-decoration-line', 'underline');
   await expect(label).toHaveCSS('max-width', '330px');
   await expect(label).toHaveCSS('text-overflow', 'ellipsis');
   await expect.poll(() => label.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);

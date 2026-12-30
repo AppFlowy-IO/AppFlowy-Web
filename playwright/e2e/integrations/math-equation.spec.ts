@@ -539,7 +539,7 @@ test('pasting a copied equation block link uses its formula and the standard men
   const mention = editor(page).locator('.mention-inline');
 
   await expect(mention.locator('.mention-content')).toHaveText(formula);
-  await expect(mention).toHaveCSS('text-decoration-line', 'underline');
+  await expect(mention.locator('.mention-content')).toHaveCSS('text-decoration-line', 'underline');
   await expect(mention.locator('.mention-content')).toHaveCSS('max-width', '330px');
   await expect(mention.locator('.mention-content')).toHaveCSS('text-overflow', 'ellipsis');
   // AppFlowy #6986: a selected mention cannot become a link or inline equation.

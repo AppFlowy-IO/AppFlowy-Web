@@ -9,11 +9,11 @@ import { MetadataKey } from '@/application/user-metadata';
 import { ReactComponent as AlarmSvg } from '@/assets/icons/clock_alarm.svg';
 import { ReactComponent as DateSvg } from '@/assets/icons/date.svg';
 import { ReactComponent as ReminderSvg } from '@/assets/icons/reminder_clock.svg';
+import { MentionTooltip } from '@/components/_shared/mention/MentionTooltip';
 import MentionDatePicker from '@/components/editor/components/leaf/mention/MentionDatePicker';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useCurrentUser } from '@/components/main/app.hooks';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
 
@@ -170,15 +170,10 @@ function MentionDate({ date, reminder, includeTime = false, text }: MentionDateP
   );
 
   const trigger = cell ? (
-    <Tooltip delayDuration={500}>
-      <TooltipTrigger asChild>{triggerContent}</TooltipTrigger>
-      {!open && (
-        <TooltipContent side='bottom' sideOffset={4}>
-          {dateObj.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
-          {includeTime && ' ' + renderDate(date, timeFormat)}
-        </TooltipContent>
-      )}
-    </Tooltip>
+    <MentionTooltip trigger={triggerContent} align='center' disabled={open}>
+      {dateObj.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
+      {includeTime && ' ' + renderDate(date, timeFormat)}
+    </MentionTooltip>
   ) : (
     triggerContent
   );

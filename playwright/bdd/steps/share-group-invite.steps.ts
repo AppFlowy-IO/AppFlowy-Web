@@ -78,6 +78,7 @@ type ScenarioState = {
   workspaceId?: string;
   ownerToken?: string;
   group?: WorkspaceGroup;
+  pendingInviteEmail?: string;
   fixtureBacked?: boolean;
 };
 
@@ -521,6 +522,7 @@ When('I tag seeded spm0622 {string} in the share invite input', async ({ page },
   await input.fill(email);
   await shareInviteSuggestion(page, email).click();
   await expect(input).toHaveValue('', { timeout: 15000 });
+  requireState(page).pendingInviteEmail = email;
 });
 
 When('I tag the temporary share-menu group in the share invite input', async ({ page }) => {
@@ -562,32 +564,58 @@ When('I set the share panel invitation access to {string}', async ({ page }, acc
   await expect(accessSelector).toContainText(accessText, { timeout: 15000 });
 });
 
+async function expectShareWrite(
+  page: Page,
+  method: 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  invite?: { viewId: string; email: string }
+) {
+  const response = await page.waitForResponse(
+    (candidate) => {
+      const request = candidate.request();
+
+      if (request.method() !== method || !new URL(candidate.url()).pathname.endsWith(path)) return false;
+      if (!invite) return true;
+
+      const body = request.postDataJSON() as { view_id: string; emails: string[] };
+
+      return body.view_id === invite.viewId && body.emails.includes(invite.email);
+    },
+    { timeout: invite ? 60000 : 30000 }
+  );
+
+  expect(response.ok()).toBe(true);
+  expect((await response.json()).code).toBe(0);
+}
+
 async function sendSharePanelInvites(page: Page) {
   const state = requireState(page);
+  const { group, viewId, workspaceId, pendingInviteEmail } = state;
   const inviteButton = ShareSelectors.inviteButton(page);
 
   await expect(inviteButton).toBeEnabled({ timeout: 15000 });
-  if (state.group && state.viewId && (await ShareSelectors.emailTagInput(page).getByText(state.group.name, { exact: true }).isVisible())) {
-    // A legacy seeded page may need the server's bounded Folder projection
-    // fallback. Assert the actual commit before checking its rendered grant.
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          new URL(response.url()).pathname.endsWith(`/views/${state.viewId}/group/${state.group?.group_id}`),
-        { timeout: 30000 }
-      ),
-      inviteButton.click(),
-    ]);
+  // One click can start two independent writes. On a seeded page the
+  // person grant can finish well after the group is visible.
+  if (!viewId || !workspaceId) throw new Error('Missing share invitation target');
 
-    expect(response.ok()).toBe(true);
-    expect((await response.json()).code).toBe(0);
-  } else {
-    await inviteButton.click();
+  const grants = [];
+
+  // Inherited access scenarios also set up a group for person-only invitations.
+  if (group && (await ShareSelectors.emailTagInput(page).getByText(group.name, { exact: true }).isVisible())) {
+    grants.push(expectShareWrite(page, 'POST', `/views/${viewId}/group/${group.group_id}`));
   }
 
-  // The group POST can finish while the individual invite and the direct
-  // grant refresh are still pending. Invite stays busy through both.
+  if (pendingInviteEmail) {
+    grants.push(
+      expectShareWrite(page, 'PUT', `/sharing/workspace/${workspaceId}/view`, { viewId, email: pendingInviteEmail })
+    );
+  }
+
+  await Promise.all([...grants, inviteButton.click()]);
+  state.pendingInviteEmail = undefined;
+
+  // The direct grants are read again after the writes. Invite stays busy
+  // until that refresh is done.
   await expect(inviteButton).not.toHaveAttribute('aria-busy', 'true', { timeout: 60000 });
 }
 
@@ -648,28 +676,24 @@ Then('the share panel shows the seeded workspace group with {string}', async ({ 
   await expect(row.getByText(accessText, { exact: true })).toBeVisible();
 });
 
-When('I remove the direct invite for seeded spm0622 {string} from the share panel', async ({ page }, member: string) => {
-  const row = ShareSelectors.personRow(page, spmAccountEmail(member));
+When(
+  'I remove the direct invite for seeded spm0622 {string} from the share panel',
+  async ({ page }, member: string) => {
+    const { viewId } = requireTemporaryPage(page);
+    const row = ShareSelectors.personRow(page, spmAccountEmail(member));
 
-  await row.getByRole('button', { name: 'Can view' }).click();
-  await page.getByRole('menuitem', { name: 'Remove access' }).click();
-});
+    await row.getByRole('button', { name: 'Can view' }).click();
 
-When('I remove the temporary share-menu group access from the share panel', async ({ page }) => {
+    await Promise.all([
+      expectShareWrite(page, 'POST', `/view/${viewId}/revoke-access`),
+      page.getByRole('menuitem', { name: 'Remove access' }).click(),
+    ]);
+  }
+);
+
+async function removeGroupAccess(page: Page) {
   const group = requireTemporaryGroup(page);
-  const row = shareGroupRow(page, group.name);
-
-  await expect(row).toBeVisible({ timeout: 15000 });
-  await row.getByRole('button', { name: /Can view|Can edit|Can comment|Full access/ }).click();
-  await page.getByRole('menuitem', { name: 'Remove access' }).click();
-});
-
-When('I remove the seeded workspace group access from the share panel', async ({ page }) => {
-  await removeShareGroupAccess(page);
-});
-
-async function removeShareGroupAccess(page: Page) {
-  const group = requireTemporaryGroup(page);
+  const { viewId } = requireState(page);
   const row = shareGroupRow(page, group.name);
 
   await expect(row).toBeVisible({ timeout: 15000 });
@@ -679,8 +703,16 @@ async function removeShareGroupAccess(page: Page) {
 
   await expect(accessButton).toBeEnabled({ timeout: 30000 });
   await accessButton.click();
-  await page.getByRole('menuitem', { name: 'Remove access' }).click();
+
+  await Promise.all([
+    expectShareWrite(page, 'DELETE', `/views/${viewId}/group/${group.group_id}`),
+    page.getByRole('menuitem', { name: 'Remove access' }).click(),
+  ]);
 }
+
+When('I remove the temporary share-menu group access from the share panel', async ({ page }) => removeGroupAccess(page));
+
+When('I remove the seeded workspace group access from the share panel', async ({ page }) => removeGroupAccess(page));
 
 Then('the temporary share-menu group is not shown in the share panel', async ({ page }) => {
   const group = requireTemporaryGroup(page);
