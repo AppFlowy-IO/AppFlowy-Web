@@ -1,6 +1,3 @@
-import AllInclusive from '@mui/icons-material/AllInclusive';
-import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
-import Verified from '@mui/icons-material/Verified';
 import { MenuItem, MenuList } from '@mui/material';
 import { addDays, endOfDay } from 'date-fns';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
@@ -16,6 +13,8 @@ import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { ReactComponent as ChevronLeft } from '@/assets/icons/alt_arrow_left.svg';
 import { ReactComponent as ClockIcon } from '@/assets/icons/clock_alarm.svg';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/date.svg';
+import { ReactComponent as ExpiredIcon } from '@/assets/icons/verification_expired.svg';
+import { ReactComponent as VerifiedIcon } from '@/assets/icons/verified.svg';
 import { ReactComponent as VerifyIcon } from '@/assets/icons/verify.svg';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import MentionDatePicker from '@/components/editor/components/leaf/mention/MentionDatePicker';
@@ -296,7 +295,7 @@ export function PageVerificationControl({
           displayMode === 'cell' && data.status === 'verified'
             ? 'text-text-primary'
             : data.status === 'verified'
-            ? 'text-palette-text-color-13'
+            ? 'text-text-info'
             : 'text-text-secondary',
           displayMode === 'cell' &&
             'h-auto min-h-5 max-w-full shrink justify-start rounded-none p-0 leading-5 hover:bg-transparent',
@@ -307,9 +306,9 @@ export function PageVerificationControl({
         }}
       >
         {data.status === 'verified' ? (
-          <Verified fontSize='small' className='shrink-0 text-palette-text-color-13' />
+          <VerifiedIcon aria-hidden='true' className='h-5 w-5 text-icon-info-thick' />
         ) : (
-          <CheckCircleOutline fontSize='small' className='shrink-0' />
+          <ExpiredIcon aria-hidden='true' className='h-5 w-5 text-icon-warning-thick' />
         )}
         {!badgeOnly && <span className={displayMode === 'cell' && !wrap ? 'truncate' : undefined}>{displayLabel}</span>}
       </Button>
@@ -454,7 +453,7 @@ export function PageVerificationControl({
                     {option.days !== null ? (
                       <ClockIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
                     ) : option.kind === 'indefinitely' ? (
-                      <AllInclusive aria-hidden='true' className='!h-5 !w-5 shrink-0' />
+                      <VerifyIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
                     ) : (
                       <CalendarIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
                     )}

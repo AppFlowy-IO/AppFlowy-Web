@@ -122,6 +122,18 @@ it('restores focus after dismissing details without opening the tooltip', async 
   await waitFor(() => expect(screen.getByRole('tooltip').textContent).toContain('Verified by Reviewer'));
 });
 
+it.each([
+  ['verified', 'Verified', 'text-icon-info-thick'],
+  ['expired', 'Expired', 'text-icon-warning-thick'],
+] as const)('a page that is %s has its own icon', (status, name, color) => {
+  mockData = { ...mockData, status };
+  const { container } = render(<PageVerificationControl targetId='page' badgeOnly />);
+
+  expect(screen.getByRole('button', { name })).toBeTruthy();
+  expect(container.querySelectorAll('svg')).toHaveLength(1);
+  expect(container.querySelector('svg')?.classList.contains(color)).toBe(true);
+});
+
 it('hides native cell claims and actions when the bound generation disappears or changes', async () => {
   mockData.property = { id: 'generation-A', database_id: 'db' };
   const { rerender } = render(<PageVerificationControl targetId='page' expectedPropertyId='generation-A' />);
