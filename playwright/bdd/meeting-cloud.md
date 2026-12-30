@@ -22,6 +22,15 @@ This test only needs a local Web app connected to Cloud, GoTrue and realtime. Wi
 RUN_MEETING_CLOUD=1 pnpm exec playwright test playwright/e2e/app/meeting-grid-realtime.spec.ts --project=chromium
 ```
 
+With Search and keyword indexing also running, use the same local settings to run
+[the Grid search test](../e2e/app/meeting-grid-search.spec.ts). A query found only in the
+body of a linked row must reveal that row. A readable unlinked database with a matching
+title must stay out of the response. Clearing the search restores the other visible rows.
+
+```sh
+RUN_MEETING_CLOUD=1 pnpm exec playwright test playwright/e2e/app/meeting-grid-search.spec.ts --project=chromium
+```
+
 ## Prepare disposable services
 
 Use loopback HTTP endpoints with GoTrue password signup and automatic email confirmation. Use an isolated PostgreSQL database, Redis and object storage. The suite leaves its test accounts and documents on that stack. Discard the stack after testing.

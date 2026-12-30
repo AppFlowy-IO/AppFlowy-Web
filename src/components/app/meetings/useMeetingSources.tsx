@@ -41,6 +41,7 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
   );
 
   const activeKeys: string[] = [];
+  const searchableKeys: string[] = [];
   const sourceHosts: React.ReactNode[] = [];
   const active = new Map<string, SourceSnapshot>();
   const failedKeys: string[] = [];
@@ -64,6 +65,7 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     if (state) {
       activeKeys.push(key);
       active.set(databaseId, state);
+      if (state.rows.length) searchableKeys.push(key);
     }
 
     const props = { workspaceId, databaseId, viewId, name: source.name, id: key, publish };
@@ -106,6 +108,9 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
 
   return {
     rows,
+    // Removals, relinks and permission changes invalidate indexed matches.
+    // Row edits, grouping and column resizes keep the same search scope.
+    searchScope: searchableKeys.length ? JSON.stringify(searchableKeys.sort()) : '',
     sources: locations,
     loading: loading > 0,
     failed: failedKeys.length > 0,

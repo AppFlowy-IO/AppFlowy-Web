@@ -61,3 +61,26 @@ it('keeps title first and ignores future columns without mutating the saved layo
   expect(visibleFields()).toEqual(['title', 'attendees', 'createdTime', 'filedIn']);
   expect([columnWidth('title', 20), columnWidth('filedIn', 1500)]).toEqual([120, 1200]);
 });
+
+it('unions local and indexed matches only for visible rows, then honors selection, filters and sort', () => {
+  const indexed = new Map([
+    ['one', new Set(['c', 'b', 'missing'])],
+    ['other', new Set(['a'])],
+  ]);
+  const run = (search: string, selected?: string[], filters: Record<string, string> = {}) =>
+    queryMeetings(
+      records,
+      {
+        settings: { selected, group: 'none', sort: { field: 'title', descending: false } },
+        sources: { one: '1', two: '2' }, widths: {}, filters,
+      },
+      search, 'en', now, 'Today', 'Yesterday', indexed
+    ).flatMap((group) => group.rows.map((row) => row.rowId));
+
+  expect(run('Alpha')).toEqual(['a', 'c', 'b']);
+  expect(run('transcript')).toEqual(['c', 'b']);
+  expect(run('transcript', ['two'])).toEqual([]);
+  expect(run('transcript', [])).toEqual([]);
+  expect(run('transcript', ['one'], { title: 'Solo' })).toEqual(['c']);
+  expect(run('transcript', ['one'], { attendees: 'unknown' })).toEqual([]);
+});

@@ -20,6 +20,7 @@ import { MeetingLoading, MeetingRetry, MeetingSection } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
 import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
 import { useMeetingQuery } from './useMeetingQuery';
+import { useMeetingSearch } from './useMeetingSearch';
 import { useMeetingSources } from './useMeetingSources';
 
 type Props = {
@@ -58,7 +59,8 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const request = useRef<AbortController>();
   const [opening, setOpening] = useState(false);
   const needle = useDeferredValue(search);
-  const groups = useMeetingQuery(source.rows, snapshot, needle);
+  const indexed = useMeetingSearch(workspaceId, needle, source.searchScope, synced);
+  const groups = useMeetingQuery(source.rows, snapshot, needle, indexed.matches);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -155,6 +157,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
           <MeetingRetry message={t('meetings.setupError')} retry={() => setSetupFailed(false)} />
         )}
         {source.failed && <MeetingRetry message={t('meetings.noteError')} retry={source.retry} />}
+        {indexed.error && <MeetingRetry message={indexed.error} retry={indexed.retry} />}
         {groups && groups.length > 0 ? (
           <MeetingTable
             groups={groups}
@@ -170,6 +173,8 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
           groups &&
           ready &&
           !source.loading &&
+          !indexed.loading &&
+          !indexed.error &&
           !failed &&
           !source.failed &&
           !setupPending &&
@@ -179,7 +184,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
             </p>
           )
         )}
-        {(!groups || !ready || source.loading || opening || setupPending) && <MeetingLoading />}
+        {(!groups || !ready || source.loading || indexed.loading || opening || setupPending) && <MeetingLoading />}
       </MeetingSection>
       {creating && (
         <MeetingDatabaseDialog

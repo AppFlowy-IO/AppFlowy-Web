@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AggregateSnapshot } from '@/application/integrations/meeting-aggregate';
+import type { MeetingMatches } from '@/application/services/domains/search';
 import { useAppLocale } from '@/i18n/useAppLocale';
 
 import { type MeetingGroup, queryMeetings } from './meeting-query';
@@ -12,7 +13,7 @@ import workerUrl from './meeting-query.worker?worker&url';
 import type { MeetingRecord } from './meeting-source-rows';
 
 type Request = Parameters<typeof queryMeetings>;
-type GroupOrder = Omit<MeetingGroup, 'rows'> & { ids: string[] };
+type GroupOrder = Omit<MeetingGroup, 'rows'> & { indices: number[] };
 
 function localDay() {
   return new Date().setHours(0, 0, 0, 0);
@@ -44,7 +45,12 @@ function useLocalDay() {
   return day;
 }
 
-export function useMeetingQuery(rows: MeetingRecord[], snapshot: AggregateSnapshot, search: string) {
+export function useMeetingQuery(
+  rows: MeetingRecord[],
+  snapshot: AggregateSnapshot,
+  search: string,
+  indexed?: MeetingMatches
+) {
   const { t } = useTranslation();
   const locale = useAppLocale();
   const day = useLocalDay();
@@ -53,8 +59,8 @@ export function useMeetingQuery(rows: MeetingRecord[], snapshot: AggregateSnapsh
   const [result, setResult] = useState<{ request: Request; groups: MeetingGroup[] }>();
   const [fallback, setFallback] = useState(false);
   const request = useMemo<Request>(
-    () => [rows, snapshot, search, locale, new Date(day), today, yesterday],
-    [rows, snapshot, search, locale, day, today, yesterday]
+    () => [rows, snapshot, search, locale, new Date(day), today, yesterday, indexed],
+    [rows, snapshot, search, locale, day, today, yesterday, indexed]
   );
   const offload = rows.length >= 500 && !fallback && typeof Worker !== 'undefined';
   const immediate = useMemo(() => (offload ? undefined : queryMeetings(...request)), [offload, request]);
@@ -68,8 +74,7 @@ export function useMeetingQuery(rows: MeetingRecord[], snapshot: AggregateSnapsh
       try {
         worker = new Worker(workerUrl, { type: 'module' });
         worker.onmessage = ({ data }: MessageEvent<GroupOrder[]>) => {
-          const byId = new Map(rows.map((row) => [row.rowId, row]));
-          const groups = data.map(({ ids, ...group }) => ({ ...group, rows: ids.map((id) => byId.get(id)!) }));
+          const groups = data.map(({ indices, ...group }) => ({ ...group, rows: indices.map((i) => rows[i]) }));
 
           setResult({ request, groups });
           worker?.terminate();

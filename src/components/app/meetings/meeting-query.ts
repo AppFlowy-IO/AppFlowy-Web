@@ -1,4 +1,5 @@
 import type { AggregateSnapshot } from '@/application/integrations/meeting-aggregate';
+import type { MeetingMatches } from '@/application/services/domains/search';
 
 import type { MeetingRecord } from './meeting-source-rows';
 
@@ -77,7 +78,8 @@ export function queryMeetings(
   locale: string,
   now: Date,
   today: string,
-  yesterday: string
+  yesterday: string,
+  indexed?: MeetingMatches
 ) {
   const { settings, filters } = snapshot;
   const columns = visibleFields(settings.columns);
@@ -96,8 +98,11 @@ export function queryMeetings(
   for (const row of records) {
     if (settings.selected && !settings.selected.includes(row.databaseId)) continue;
     if (seen.has(row.rowId) || active.some((key) => !filterValues(row, key).includes(filters[key]))) continue;
+    // Only match an already visible source row. A search hit cannot supply
+    // missing records, bypass the member's filters or confer access.
     if (
       needle &&
+      !indexed?.get(row.databaseId)?.has(row.rowId) &&
       !columns.some((key) => {
         const value = row[key];
 

@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import {
   initializePrivateMeetingDatabase,
   openPrivateMeetingDatabase,
 } from '@/application/integrations/meeting-settings';
+import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
 
 import { MeetingNotes } from '../MeetingNotes';
 
@@ -28,6 +29,7 @@ jest.mock('@/components/app/hooks/useMeetingDatabaseCreation', () => ({
 }));
 jest.mock('@/components/app/app.hooks', () => ({ useAppOperations: () => ({ toView: mockToView }) }));
 jest.mock('@/components/app/settings/MeetingDatabaseDialog', () => ({ MeetingDatabaseDialog: () => null }));
+jest.mock('@/application/services/domains/search', () => ({ searchMeetingRows: jest.fn() }));
 jest.mock('@/components/app/settings/MeetingDestinationPicker', () => ({ MeetingDestinationOptions: () => null }));
 jest.mock('@/application/integrations/meeting-settings', () => ({
   initializePrivateMeetingDatabase: jest.fn(),
@@ -60,6 +62,7 @@ jest.mock('../useMeetingSources', () => ({
           },
         ],
     sources: mockEmpty ? [] : [{ databaseId: 'db', viewId: 'tab', name: 'Roadmap' }],
+    searchScope: mockEmpty ? '' : 'db/tab',
     loading: false,
     peek: mockPeek,
     sourceHosts: <div>Original source</div>,
@@ -142,6 +145,40 @@ it('keeps search temporary, leaves source observers mounted and persists a spars
   fireEvent.keyDown(screen.getByTestId('database-actions-search-input'), { key: 'Escape' });
   expect(await screen.findByText('Source note')).toBeTruthy();
   expect(mockUpdate).toHaveBeenCalledTimes(1);
+});
+
+it('shows a transcript-only match in the source Grid once the selected links are synced', async () => {
+  const original = localStorage.getItem('token');
+
+  localStorage.setItem('token', JSON.stringify({
+    user: { id: 'member' }, access_token: 'access', refresh_token: 'refresh', expires_at: 4102444800,
+  }));
+  let finish!: (matches: MeetingMatches) => void;
+
+  jest.mocked(searchMeetingRows).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  mockSynced = false;
+  const { rerender, unmount } = render(view());
+
+  try {
+    fireEvent.click(screen.getByTestId('database-actions-search'));
+    fireEvent.change(screen.getByTestId('database-actions-search-input'), { target: { value: 'transcript' } });
+    await waitFor(() => expect(screen.queryByText('Source note')).toBeNull());
+    expect(searchMeetingRows).not.toHaveBeenCalled();
+    mockSynced = true;
+    rerender(view());
+    await waitFor(() => expect(searchMeetingRows).toHaveBeenCalledWith(
+      'workspace', 'transcript', expect.objectContaining({ userId: 'member' }), expect.anything(), expect.any(String)
+    ));
+    expect(screen.queryByText('meetings.noResults')).toBeNull();
+    await act(async () => finish(new Map([['db', new Set(['row', 'hidden'])]])));
+    expect(await screen.findByText('Source note')).toBeTruthy();
+    expect(screen.queryByTestId('meeting-row-hidden')).toBeNull();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+    if (original === null) localStorage.removeItem('token');
+    else localStorage.setItem('token', original);
+  }
 });
 
 it('only starts setup for a confirmed empty aggregate and never opens a page or creates a row', () => {

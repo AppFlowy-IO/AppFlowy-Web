@@ -306,6 +306,7 @@ it('stops reading deselected sources, including an explicit empty selection, and
 
   rerender(<Host links={links} selected={[]} />);
   expect(result.rows).toEqual([]);
+  expect(result.searchScope).toBe('');
   expect(result.sources).toHaveLength(2);
   expect(result.loading).toBe(false);
   await expect(stale.trash(stale.rows[0])).rejects.toThrow();
@@ -327,6 +328,7 @@ it('keeps a permission-denied source out of the document loader, and retries it 
   await waitFor(() => expect(result.loading).toBe(false));
   expect(result.failed).toBe(true);
   expect(result.rows).toHaveLength(1);
+  expect(result.searchScope).not.toContain(right.databaseId);
   expect(result.rows[0].canTrash).toBe(false);
   expect(mockLoad).toHaveBeenCalledTimes(1);
   await expect(result.trash(result.rows[0])).rejects.toThrow();
@@ -334,6 +336,7 @@ it('keeps a permission-denied source out of the document loader, and retries it 
   act(() => result.retry());
   await waitFor(() => expect(result.rows).toHaveLength(2));
   expect(result.failed).toBe(false);
+  expect(result.searchScope).toContain(right.databaseId);
   expect(mockLoad).toHaveBeenCalledTimes(2);
 });
 

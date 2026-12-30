@@ -69,7 +69,7 @@ it('cancels a stale worker and projects the current result onto original records
       jest.advanceTimersByTime(55);
     });
     act(() => {
-      workers[1].onmessage?.(new MessageEvent('message', { data: [{ ids: ['2'], id: 'all', label: '', rank: 0 }] }));
+      workers[1].onmessage?.(new MessageEvent('message', { data: [{ indices: [2], id: 'all', label: '', rank: 0 }] }));
     });
     expect(result.current?.[0].rows[0]).toBe(rows[2]);
     rerender('another search');

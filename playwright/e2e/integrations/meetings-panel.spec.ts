@@ -520,6 +520,29 @@ test('a large source uses the query worker to sort and search beyond the first p
   await expect(rows.first()).toContainText('Session 0007');
   // A worker startup error silently switches to the synchronous fallback.
   expect(workers.length).toBeGreaterThan(beforeSearch);
+
+  // One local title and one indexed body match. A row from a different
+  // database cannot authorize a match even if its ID is present here.
+  const offsets: number[] = [];
+
+  await page.route('**/api/search/workspace/meetings', (route) => {
+    const request = route.request();
+    const { offset } = request.postDataJSON();
+
+    expect(request.method()).toBe('POST');
+    expect(request.postDataJSON()).toEqual({ query: 'Session 0006', limit: 100, offset });
+    offsets.push(offset);
+    const data = offset === 0
+      ? { items: [{ database_id: sources[1].databaseId, row_id: extraRows[0].id }], next_offset: 100 }
+      : { items: [{ database_id: sources[0].databaseId, row_id: extraRows[499].id }] };
+
+    return route.fulfill({ json: { code: 0, data } });
+  });
+  await meetings.getByTestId('database-actions-search-input').fill('Session 0006');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Session 0500');
+  await expect(rows.last()).toContainText('Session 0006');
+  expect(offsets).toEqual([0, 100]);
 });
 
 test('grouped tables share column widths, align inside the toolbar and keep horizontal scrolling local', async ({
