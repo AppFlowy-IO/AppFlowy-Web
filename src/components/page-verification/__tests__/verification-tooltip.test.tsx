@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { PageVerification } from '@/application/page-verification/types';
 import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
+import { SERVER_INFO_LOADING, ServerInfoState, updateServerInfo } from '@/utils/server-info';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
@@ -392,4 +394,42 @@ it('rejects a delayed verify after the claim changes and returns to the same emp
   });
   expect(mockStore.accept).not.toHaveBeenCalled();
   expect(mockStore.refresh).toHaveBeenCalledWith('page');
+});
+
+describe('without a plan that includes verification', () => {
+  const hosting = (self_hosted: boolean): ServerInfoState => ({
+    status: 'available',
+    info: { enable_page_history: true, self_hosted },
+  });
+
+  beforeEach(() => {
+    mockData = { ...mockData, eligible: false };
+  });
+  afterEach(() => updateServerInfo(getCloudBaseURL(), SERVER_INFO_LOADING));
+
+  it.each(pageActions)('the official Cloud asks for Pro instead of the %s', async (action) => {
+    updateServerInfo(getCloudBaseURL(), hosting(false));
+    render(<PageVerificationControl targetId='page' />);
+    fireEvent.click(screen.getByRole('button', { name: 'Verified' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: action === 'verify' ? 'Renew verification' : 'Remove verification' })
+    );
+    expect(await screen.findByRole('button', { name: 'Upgrade to Pro' })).toBeTruthy();
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockRemoveVerification).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    pageActions.flatMap((action) => [
+      [action, 'a self-hosted server has no limit', hosting(true)] as const,
+      [action, 'the server decides while its hosting is not known', { status: 'unavailable' } as const] as const,
+    ])
+  )('%s: %s', async (action, _, serverInfo) => {
+    updateServerInfo(getCloudBaseURL(), serverInfo);
+    pendingPageAction(action);
+    render(<PageVerificationControl targetId='page' />);
+    await startPageAction(action);
+    expect(action === 'verify' ? mockVerify : mockRemoveVerification).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/\bPro\b/)).toBeNull();
+  });
 });

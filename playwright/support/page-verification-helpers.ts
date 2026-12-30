@@ -333,6 +333,12 @@ export async function expectUpgrade(page: Page) {
   await closePopover(page);
 }
 
+export async function expectChoices(page: Page) {
+  await expect(popover(page).getByText('For 90 days')).toBeVisible(WAIT);
+  await expect(popover(page).getByText('Upgrade to Pro')).toHaveCount(0);
+  await closePopover(page);
+}
+
 // ---------------------------------------------------------------------------
 // The property in a table
 // ---------------------------------------------------------------------------

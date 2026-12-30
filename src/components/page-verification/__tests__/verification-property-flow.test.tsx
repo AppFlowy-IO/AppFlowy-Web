@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { FieldType } from '@/application/database-yjs';
 import { YjsDatabaseKey } from '@/application/types';
@@ -6,6 +6,8 @@ import GridNewProperty from '@/components/database/components/grid/grid-column/G
 import PropertySelectTrigger from '@/components/database/components/property/PropertySelectTrigger';
 import { useVerificationPropertyConversion } from '@/components/page-verification/useVerificationPropertyConversion';
 import { VerificationPropertyControl } from '@/components/page-verification/VerificationPropertyControl';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
+import { SERVER_INFO_LOADING, updateServerInfo } from '@/utils/server-info';
 
 import type { HTMLAttributes, ReactNode } from 'react';
 
@@ -76,6 +78,10 @@ jest.mock('@/components/ui/dropdown-menu', () => {
     ),
   };
 });
+
+function hostServer(self_hosted: boolean) {
+  updateServerInfo(getCloudBaseURL(), { status: 'available', info: { enable_page_history: true, self_hosted } });
+}
 
 function Conversion({ onClose, target = FieldType.Verification }: { onClose: () => void; target?: FieldType }) {
   const { convert, feedback } = useVerificationPropertyConversion('new-text', onClose);
@@ -174,7 +180,10 @@ it('keeps the original property when the server rejects creation', async () => {
   expect(mockDeleteProperty).not.toHaveBeenCalled();
 });
 
+afterEach(() => updateServerInfo(getCloudBaseURL(), SERVER_INFO_LOADING));
+
 it('keeps the property when an upgrade is needed', () => {
+  hostServer(false);
   mockVerification.state = { can_edit: true, eligible: false };
   const close = jest.fn();
 
@@ -184,6 +193,28 @@ it('keeps the property when an upgrade is needed', () => {
   expect(close).not.toHaveBeenCalled();
   expect(mockCreateVerification).not.toHaveBeenCalled();
   expect(mockDeleteProperty).not.toHaveBeenCalled();
+});
+
+it('changes the type on a self-hosted server without any plan', async () => {
+  hostServer(true);
+  mockVerification.state = { can_edit: true, eligible: false };
+  render(<Conversion onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  await waitFor(() => expect(mockSwitchType).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText('Upgrade checkout')).toBeNull();
+});
+
+it.each([
+  ['asks for Pro on the official Cloud', false, 'Upgrade to Pro'],
+  ['adds the property on a self-hosted server', true, 'Add Verification'],
+])('%s when the workspace has no plan', (_, selfHosted, action) => {
+  mockVerification.state = { can_edit: true, eligible: false };
+  render(<VerificationPropertyControl />);
+  fireEvent.click(screen.getByRole('button', { name: 'Verification' }));
+  // The answer about the hosting may arrive while the menu is open.
+  act(() => hostServer(selfHosted));
+  expect(screen.getByRole('button', { name: action })).toBeTruthy();
+  expect(screen.queryAllByText(/\bPro\b/).length === 0).toBe(selfHosted);
 });
 
 function bindVerification(propertyId = 'generation-A', keepsRecords = false) {

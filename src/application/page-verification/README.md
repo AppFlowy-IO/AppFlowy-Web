@@ -28,6 +28,12 @@ the document: everything the change needs is loaded first, and a failure before
 that step changes nothing. After it, only another type or binding of the field can
 stop the change. A menu that is gone since the question does not stop it either.
 
+Only the official AppFlowy Cloud ties verification to a paid plan. There, `eligible`
+in Cloud's answers says whether the plan includes it. A self-hosted server has no
+limit, and as long as the hosting is not known, no plan is advertised and the server
+decides. `WorkspacePlanPolicy.verificationRequiresUpgrade` is the only place for this
+rule. Reading, view settings and deleting the property never need a plan.
+
 Retry connects all fields to the property that Cloud has now. A linked grid in a
 row template has only a copy of the fields: changing or deleting it there leaves
 the claims alone, and the property cannot be added there.

@@ -11,6 +11,7 @@ import { verificationStore, useVerification } from '@/application/page-verificat
 import { VerificationExpiration, verificationTooltip } from '@/application/page-verification/types';
 import { usePublishContext } from '@/application/publish';
 import { removePageVerification, verifyPage } from '@/application/services/js-services/http/page-verification-api';
+import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { ReactComponent as ChevronLeft } from '@/assets/icons/alt_arrow_left.svg';
 import { ReactComponent as ClockIcon } from '@/assets/icons/clock_alarm.svg';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/date.svg';
@@ -160,11 +161,13 @@ export function PageVerificationControl({
   if (!record && (badgeOnly || !canEdit)) return null;
   if ((record && displayMode === 'action') || (!record && displayMode === 'status')) return null;
 
+  // Read at the click: the many badges of a table do not have to follow the hosting of the server.
+  const requiresUpgrade = () => getWorkspacePlanPolicy().verificationRequiresUpgrade(data.eligible);
   const chooseAction = () => {
     setError('');
     setCustomDate(addDays(new Date(), 8));
     setIncludeTime(false);
-    setScreen(!data.eligible ? 'upgrade' : needsNativeSetup ? 'setup' : 'verify');
+    setScreen(requiresUpgrade() ? 'upgrade' : needsNativeSetup ? 'setup' : 'verify');
   };
 
   const ownsAction = () => owner.current.active && owner.current.epoch === epoch;
@@ -214,7 +217,7 @@ export function PageVerificationControl({
       setOpen(false);
     });
   const remove = (event: MouseEvent<HTMLButtonElement>) => {
-    if (!data.eligible) {
+    if (requiresUpgrade()) {
       setScreen('upgrade');
       return;
     }

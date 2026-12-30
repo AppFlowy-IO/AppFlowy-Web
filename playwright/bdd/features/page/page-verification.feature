@@ -61,6 +61,19 @@ Feature: Page verification
     Then the teammate sees no badge
     And the teammate cannot verify the page
 
+  # Plans exist only on the official AppFlowy Cloud.
+  Scenario: A self-hosted server has no limit
+    Given "Travel policy" is verified for 3600 more seconds
+    And a document page "Expenses"
+    And the workspace has no Pro plan any more
+    And the server is self-hosted
+    When I open "Travel policy"
+    And I ask to renew the verification
+    Then I can choose how long it stays verified
+    When I open "Expenses"
+    And I ask to verify the page
+    Then I can choose how long it stays verified
+
   Scenario: The plan of the workspace ends
     Given "Travel policy" is verified for 3600 more seconds
     And a document page "Expenses"

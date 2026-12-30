@@ -2,7 +2,9 @@ import { ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDatabaseVerification } from '@/application/page-verification/database';
+import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { ReactComponent as VerifyIcon } from '@/assets/icons/verify.svg';
+import { useServerHostingMode } from '@/components/app/hooks/useServerInfo';
 import PropertyMenu from '@/components/database/components/property/PropertyMenu';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -17,6 +19,7 @@ export function VerificationPropertyControl({ children }: { children?: ReactNode
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const planPolicy = getWorkspacePlanPolicy(useServerHostingMode());
   const canEdit = !!state?.can_edit && !readOnly;
   const label = t('grid.field.verificationFieldName', { defaultValue: 'Verification' });
 
@@ -52,7 +55,7 @@ export function VerificationPropertyControl({ children }: { children?: ReactNode
                 defaultValue: 'You need permission to edit this database’s properties.',
               })}
             </p>
-          ) : !state.eligible ? (
+          ) : planPolicy.verificationRequiresUpgrade(state.eligible) ? (
             <>
               <p>
                 {t('grid.verification.upgradeDescription', {

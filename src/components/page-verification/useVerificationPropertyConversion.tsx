@@ -7,6 +7,7 @@ import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
 import { useDatabaseVerification } from '@/application/page-verification/database';
 import { getVerificationPropertyId, VerificationColumn } from '@/application/page-verification/native';
 import { YjsDatabaseKey } from '@/application/types';
+import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -55,7 +56,7 @@ export function useVerificationPropertyConversion(fieldId: string, onConverted: 
   const convert = async (targetType: FieldType = FieldType.Verification): Promise<boolean> => {
     if (!canChange || pending) return false;
     if (targetType === FieldType.Verification && (isColumnCopy || (nativeField && nativeField !== field))) return false;
-    if (targetType === FieldType.Verification && !state?.eligible) {
+    if (targetType === FieldType.Verification && getWorkspacePlanPolicy().verificationRequiresUpgrade(state.eligible)) {
       setUpgradeOpen(true);
       return false;
     }

@@ -31,6 +31,7 @@ import {
   expectCalculation,
   expectChangedColumn,
   expectChangeRefused,
+  expectChoices,
   expectColumns,
   expectDetails,
   expectDialogClosed,
@@ -67,6 +68,7 @@ import {
 } from '../../support/page-verification-helpers';
 import { closeRowDetail } from '../../support/row-detail-helpers';
 import { deleteFilter } from '../../support/filter-test-helpers';
+import { mockServerInfoPreservingCapabilities } from '../../support/server-info-helpers';
 
 const { After, Given, When, Then } = createBdd(undefined, { tags: '@page-verification' });
 
@@ -95,6 +97,11 @@ Given('the workspace has no Pro plan any more', async ({ page }) => {
   }
 
   revokeWorkspaceProSubscription(dashboardWorld(page).workspaceId);
+});
+
+// The server of these tests is built like the official one, so only its description changes here.
+Given('the server is self-hosted', async ({ page }) => {
+  await mockServerInfoPreservingCapabilities(page, { self_hosted: true });
 });
 
 Given(
@@ -187,6 +194,10 @@ Then('the details offer the teammate no action', async ({ page }) => {
 
 Then('I am told that Pro is needed', async ({ page }) => {
   await expectUpgrade(page);
+});
+
+Then('I can choose how long it stays verified', async ({ page }) => {
+  await expectChoices(page);
 });
 
 // ---------------------------------------------------------------------------
