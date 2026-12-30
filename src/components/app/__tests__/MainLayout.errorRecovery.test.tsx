@@ -8,6 +8,8 @@ let mockViewId = 'broken-page';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/app/app.hooks', () => ({
+  useIsOfficialHosted: () => false,
+  useUserWorkspaceInfoOptional: () => undefined,
   useAppViewId: () => mockViewId,
   useOpenModalViewId: () => undefined,
   useViewErrorStatus: () => ({ deleted: false, noAccess: false, notFound: false }),
@@ -27,6 +29,8 @@ jest.mock('@/components/database/row-peek/RowPeekLayout', () => ({
 jest.mock('@/components/_shared/scroller', () => ({
   AFScroller: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
+jest.mock('@/components/billing/UpgradePlan', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => undefined }));
 jest.mock('@/components/app/header', () => ({ AppHeader: () => null }));
 jest.mock('@/components/app/SideBar', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/app/ConnectBanner', () => ({ ConnectBanner: () => null }));

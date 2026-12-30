@@ -89,6 +89,20 @@ export function getDateFormat(dateFormat?: DateFormat) {
 }
 
 /**
+ * A day in the format that the person chose for the account. In the friendly
+ * format the month follows the language of the app.
+ *
+ * Pass the result to `t` with `escapeValue: false`: `t` would escape the slashes.
+ */
+export function formatDay(date: Date, dateFormat: DateFormat, locale: string): string {
+  if (dateFormat === DateFormat.Friendly) {
+    return date.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  return renderDate(date.getTime(), getDateFormat(dateFormat));
+}
+
+/**
  * Convert JavaScript Date to 10-digit Unix timestamp string
  * @param {Date} date - The JavaScript Date object
  * @returns {string} - 10-digit Unix timestamp string

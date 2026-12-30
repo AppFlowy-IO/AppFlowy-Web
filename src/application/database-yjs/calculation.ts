@@ -1,3 +1,5 @@
+import * as Y from 'yjs';
+
 import { CalculationType, FieldType } from '@/application/database-yjs/database.type';
 import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
 import { EnhancedBigStats } from '@/application/database-yjs/fields/number/EnhancedBigStats';
@@ -18,14 +20,31 @@ function countBy<T>(values: T[], iteratee: (value: T) => string | number): Recor
   }, {});
 }
 
+/**
+ * What tells two values apart, as on Desktop: links by their rows, files by
+ * their names and options without their order. An empty list is an empty value.
+ */
+function comparableValue(fieldType: FieldType, value: unknown): unknown {
+  if (fieldType === FieldType.MultiSelect && typeof value === 'string') {
+    return value.split(',').sort().join(',');
+  }
+
+  const list: unknown = value instanceof Y.Array ? value.toArray() : value;
+
+  if (!Array.isArray(list)) return value;
+
+  return list.length > 0 ? JSON.stringify(list.map((item) => item?.name ?? item)) : '';
+}
+
 export function calculateFieldValue({
   fieldType,
   calculationType,
   cellValues,
 }: CalculationInput): string | number | null {
   const values = Array.from(cellValues);
+  const comparableValues = values.map((value) => comparableValue(fieldType, value));
 
-  const countEmptyResult = countBy(values, (data) => {
+  const countEmptyResult = countBy(comparableValues, (data) => {
     if (fieldType === FieldType.Checkbox) {
       return getChecked(data as string | number | boolean) ? CalculationType.CountNonEmpty : CalculationType.CountEmpty;
     }
@@ -75,7 +94,7 @@ export function calculateFieldValue({
     case CalculationType.CountNonEmpty:
       return countEmptyResult[CalculationType.CountNonEmpty] ?? 0;
     case CalculationType.CountUnique:
-      return new Set(values.filter((value) => value !== '' && value !== undefined && value !== null)).size;
+      return new Set(comparableValues.filter((value) => value !== '' && value !== undefined && value !== null)).size;
     case CalculationType.PercentEmpty:
       return values.length ? (100 * (countEmptyResult[CalculationType.CountEmpty] ?? 0)) / values.length : 0;
     case CalculationType.PercentNotEmpty:

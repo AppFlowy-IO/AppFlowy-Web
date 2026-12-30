@@ -15,6 +15,7 @@ import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
 import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { DatabaseSearchEmptyState } from '@/components/database/components/conditions/DatabaseSearchEmptyState';
+import { VerificationGroupsUnavailable } from '@/components/page-verification/VerificationGroupsUnavailable';
 import { cn } from '@/lib/utils';
 
 import {
@@ -160,10 +161,14 @@ function ListContent() {
     isDocumentBlock ? 'overflow-visible' : 'h-full flex-1 overflow-y-auto overflow-x-hidden'
   );
 
-  if (rowOrders === undefined) {
+  if (grouping.unavailable || rowOrders === undefined) {
     return (
       <div className={containerClassName} data-testid='database-list' ref={scrollContainerRef}>
-        <ListLoadingIndicator fillAvailable={!isDocumentBlock} />
+        {grouping.unavailable ? (
+          <VerificationGroupsUnavailable />
+        ) : (
+          <ListLoadingIndicator fillAvailable={!isDocumentBlock} />
+        )}
       </div>
     );
   }

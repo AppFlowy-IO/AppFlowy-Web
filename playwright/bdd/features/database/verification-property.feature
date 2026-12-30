@@ -80,7 +80,7 @@ Feature: The Verification property of a database
       | row      | verification     |
       | Visitors | Until today + 30 |
     When I ask to delete the Verification column
-    Then I read "Deleting this property removes verification, verifier details, and expiration dates from every row in this database. Your rows and other properties remain."
+    Then I read "Deleting this property removes the verification of every page in this database, including who verified it and until when."
     When I cancel
     Then I see 1 Verification column
     When I ask to delete the Verification column
@@ -104,7 +104,7 @@ Feature: The Verification property of a database
       | Flights | Indefinitely |
       | Hotels  | Indefinitely |
     When I ask to clear the Verification column
-    Then I read "Remove verification from all pages in this database? The property and its settings will remain."
+    Then I read "This removes the verification of every page in this database, including who verified it and until when."
     When I confirm "Clear"
     Then the Verification column shows me:
       | row     | verification |

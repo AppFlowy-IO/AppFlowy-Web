@@ -7,12 +7,12 @@ import { createBdd, type DataTable } from 'playwright-bdd';
 
 import {
   cleanupDashboardFixture,
-  dashboardWorld,
   FieldType,
   memberPage,
   splitList,
 } from '../../support/dashboard-test-helpers';
-import { revokeWorkspaceProSubscription } from '../../support/dashboard-template-4-helpers';
+import { putWorkspaceOnFreePlan } from '../../support/dashboard-template-4-helpers';
+import { pricingCatalog } from '../../support/database-view-creation-helpers';
 import {
   addDocumentPage,
   addProperty,
@@ -21,12 +21,16 @@ import {
   askToChangeType,
   askToClear,
   askToDelete,
+  askToRemove,
   askToRenew,
   askToVerifyPage,
   changeVerificationFilter,
   chooseCalculation,
+  chooseMarkInBar,
+  compareThePlans,
   connectPropertyAgain,
   deletePropertyInCloud,
+  doubleClickInDetails,
   expectBadge,
   expectCalculation,
   expectChangedColumn,
@@ -39,10 +43,11 @@ import {
   expectGroups,
   expectNoActionInDetails,
   expectNoBadge,
+  expectOpenPage,
   expectQuestion,
   expectRowPageValue,
-  expectSavedFilterTypes,
   expectRows,
+  expectSavedFilterTypes,
   expectUpgrade,
   expectVerifications,
   expectVerifyOffered,
@@ -63,9 +68,11 @@ import {
   verifyOpenRowPage,
   verifyPageFor,
   verifyPageUntilFifteenth,
+  verifyPageUntilTyped,
   verifyRow,
   verifyRowsThroughCloud,
 } from '../../support/page-verification-helpers';
+import { openOnPhone } from '../../support/conditional-color-helpers';
 import { closeRowDetail } from '../../support/row-detail-helpers';
 import { deleteFilter } from '../../support/filter-test-helpers';
 import { mockServerInfoPreservingCapabilities } from '../../support/server-info-helpers';
@@ -87,6 +94,10 @@ Given('a document page {string}', async ({ page, request }, name: string) => {
   await addDocumentPage(page, request, name);
 });
 
+Given('a document page {string} below {string}', async ({ page, request }, name: string, parent: string) => {
+  await addDocumentPage(page, request, name, parent);
+});
+
 Given('{string} is verified for {int} more seconds', async ({ page, request }, name: string, seconds: number) => {
   await verifyForSeconds(page, request, name, seconds);
 });
@@ -96,7 +107,10 @@ Given('the workspace has no Pro plan any more', async ({ page }) => {
     throw new Error('Set APPFLOWY_TEST_POSTGRES_CONTAINER: only the database of the server can end a plan');
   }
 
-  revokeWorkspaceProSubscription(dashboardWorld(page).workspaceId);
+  await page.route('**/billing/api/v1/pricing', (route) =>
+    route.fulfill({ json: { code: 0, message: '', data: pricingCatalog } })
+  );
+  await putWorkspaceOnFreePlan(page);
 });
 
 // The server of these tests is built like the official one, so only its description changes here.
@@ -134,12 +148,28 @@ When('I reload the page', async ({ page }) => {
   await page.reload();
 });
 
+When('I open the page with the browser of a phone', async ({ page }) => {
+  await openOnPhone(page);
+});
+
+When('I choose the mark of {string} in the bar', async ({ page }, name: string) => {
+  await chooseMarkInBar(page, name);
+});
+
+Then('I am on the page {string}', async ({ page }, name: string) => {
+  await expectOpenPage(page, name);
+});
+
 When(/^(I|the teammate) (?:verify|verifies) the page "([^"]+)"$/, async ({ page }, person: string, period: string) => {
   await verifyPageFor(pageOf(page, person), period);
 });
 
 When('I verify the page until the 15th of next month', async ({ page }) => {
   await verifyPageUntilFifteenth(page);
+});
+
+When('I verify the page until {string}, which I type', async ({ page }, day: string) => {
+  await verifyPageUntilTyped(page, day);
 });
 
 When(/^(I|the teammate) renews? the verification "([^"]+)"$/, async ({ page }, person: string, period: string) => {
@@ -150,12 +180,20 @@ When(/^(I|the teammate) removes? the verification$/, async ({ page }, person: st
   await removeVerification(pageOf(page, person));
 });
 
+When('I ask to remove the verification', async ({ page }) => {
+  await askToRemove(page);
+});
+
 When('I ask to verify the page', async ({ page }) => {
   await askToVerifyPage(page);
 });
 
 When('I ask to renew the verification', async ({ page }) => {
   await askToRenew(page);
+});
+
+When('I double-click {string} in the details', async ({ page }, name: string) => {
+  await doubleClickInDetails(page, name);
 });
 
 // "At once" is before the open page asks Cloud again by itself.
@@ -194,6 +232,10 @@ Then('the details offer the teammate no action', async ({ page }) => {
 
 Then('I am told that Pro is needed', async ({ page }) => {
   await expectUpgrade(page);
+});
+
+Then('I can compare the plans', async ({ page }) => {
+  await compareThePlans(page);
 });
 
 Then('I can choose how long it stays verified', async ({ page }) => {

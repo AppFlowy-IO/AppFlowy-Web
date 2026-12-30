@@ -8,6 +8,7 @@ import { useBreadcrumbTitle } from '@/components/_shared/breadcrumb/useBreadcrum
 import ViewList, { type SearchViewListItem } from '../ViewList';
 
 const mockToView = jest.fn();
+let mockOutline: View[] = [];
 
 jest.mock('@/components/_shared/breadcrumb/useBreadcrumbTitle', () => ({
   useBreadcrumbTitle: jest.fn(),
@@ -23,12 +24,12 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/components/app/app.hooks', () => ({
-  useAppOutline: () => [],
+  useAppOutline: () => mockOutline,
   useToView: () => mockToView,
 }));
 
-jest.mock('@/components/page-verification/PageVerificationControl', () => ({
-  PageVerificationControl: ({ targetId }: { targetId?: string }) => (
+jest.mock('@/components/page-verification/VerificationMark', () => ({
+  VerificationMark: ({ targetId }: { targetId?: string }) => (
     <span data-testid='verification-badge' data-target={targetId} />
   ),
 }));
@@ -179,6 +180,24 @@ describe('ViewList', () => {
     const targets = screen.getAllByTestId('verification-badge').map((badge) => badge.getAttribute('data-target'));
 
     expect(targets).toEqual(['page-id', 'row-id', 'grid-id']);
+  });
+
+  it('shows the verification of the database for one of its tabs', () => {
+    const board = view({ view_id: 'board-id', name: 'Board', layout: ViewLayout.Board });
+
+    mockOutline = [
+      view({
+        view_id: 'container-id',
+        name: 'Tasks',
+        layout: ViewLayout.Grid,
+        extra: { is_space: false, is_database_container: true },
+        children: [board],
+      }),
+    ];
+    renderList([{ id: 'board-id', view: board }]);
+    mockOutline = [];
+
+    expect(screen.getByTestId('verification-badge').getAttribute('data-target')).toBe('container-id');
   });
 
   it('opens the selected result at its block with the keyboard, and a row as a row', () => {

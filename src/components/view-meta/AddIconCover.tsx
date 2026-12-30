@@ -97,7 +97,8 @@ function AddIconCover({
         </CustomIconPopover>
       )}
       {variant === 'default' ? addCover : null}
-      {children && <div className='flex items-center'>{children}</div>}
+      {/* On a touch screen it is shown before the others, which would leave a gap in front of it. */}
+      {children && <div className='flex items-center [@media(hover:none)]:order-first'>{children}</div>}
     </div>
   );
 }

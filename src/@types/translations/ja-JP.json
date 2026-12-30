@@ -585,6 +585,11 @@
         "ok": "OK"
       },
       "optional": "（任意）"
+    },
+    "mentions": {
+      "refused": {
+        "unavailable": "このページは開けないか、すでに存在しません"
+      }
     }
   },
   "trash": {
@@ -696,7 +701,8 @@
     "createdByField": "項目の作成者を自動的に記録します。この値は読み取り専用です",
     "lastEditedByField": "項目を最後に編集したユーザーを自動的に記録します。この値は読み取り専用です",
     "timeField": "時間を入力します。所要時間や特定の時刻の記録に役立ちます",
-    "formulaField": "数式を使って他のプロパティから値を計算します"
+    "formulaField": "数式を使って他のプロパティから値を計算します",
+    "verificationField": "検証の状態と有効期限を表示します"
   },
   "sideBar": {
     "closeSidebar": "サイドバーを閉じる",
@@ -1761,7 +1767,12 @@
       "refreshSuccess": "通知が正常に更新されました",
       "titles": {
         "notifications": "通知",
-        "reminder": "リマインダー"
+        "reminder": "リマインダー",
+        "verification": "ページの検証"
+      },
+      "verification": {
+        "changed": "この検証はその後、変更または削除されました。",
+        "checkStatus": "現在の状態を確認するには、このリマインダーを開いてください。"
       }
     },
     "appearance": {
@@ -2235,7 +2246,11 @@
         "notifyAssignee": "担当者に通知",
         "noMatches": "一致する結果がありません",
         "searchForMore_other": "検索してさらに{{count}}人を表示"
-      }
+      },
+      "verificationFieldName": "検証",
+      "verificationUntil": "{{date}}まで",
+      "verificationExpired": "{{date}}に期限切れ",
+      "verificationIndefinitely": "無期限"
     },
     "rowPage": {
       "newField": "新しいフィールドを追加",
@@ -2282,7 +2297,8 @@
       "addSort": "新しい並べ替えを追加",
       "sortsActive": "並べ替え中に{{intention}}できません",
       "removeSorting": "並べ替えを削除しますか？",
-      "fieldInUse": "このフィールドですでに並べ替えが行われています"
+      "fieldInUse": "このフィールドですでに並べ替えが行われています",
+      "reorder": "並べ替え条件の順序を変更"
     },
     "row": {
       "label": "行",
@@ -2632,6 +2648,61 @@
       "newTaiwanDollar": "新台湾ドル",
       "chileanPeso": "チリペソ",
       "numWithCommas": "桁区切りの数値"
+    },
+    "verification": {
+      "statusVerified": "検証済み",
+      "statusExpired": "期限切れ",
+      "statusUnverified": "未検証",
+      "verify": "検証する",
+      "verifyPage": "ページを検証",
+      "for90Days": "90日間",
+      "for30Days": "30日間",
+      "for7Days": "7日間",
+      "pickDate": "日付を選択",
+      "futureDateRequired": "有効期限には未来の日付を選択してください。",
+      "verifiedBy": "検証者",
+      "verifiedOn": "検証日",
+      "expiresOn": "有効期限",
+      "expiredOn": "期限切れ日",
+      "expiresNever": "無期限",
+      "renew": "検証を更新",
+      "remove": "検証を削除",
+      "removeTitle": "検証を削除しますか？",
+      "removeDescription": "このページに検証者と有効期限が表示されなくなります。いつでも再度検証できます。",
+      "verifiedUntilTooltip": "{{name}}さんが検証（{{start}}～{{end}}）",
+      "verifiedIndefinitelyTooltip": "{{name}}さんが検証（{{start}}から無期限）",
+      "expiredTooltip": "期限切れ — {{name}}さんが検証（{{start}}～{{end}}）",
+      "clickToVerify": "クリックして検証",
+      "upgradeTitle": "Proならどのページでも検証できます",
+      "upgradePageDescription": "重要なページを検証済みにすると、信頼できる最新の情報をチームが簡単に見分けられます。ページの検証を利用するには、Proプランにアップグレードしてください。",
+      "upgrade": "Proプランにアップグレード",
+      "addProperty": "「検証」を追加",
+      "addPropertyDescription": "このデータベースのすべてのビューに共通する「検証」プロパティを1つ追加します。行の最初の状態は「未検証」です。",
+      "addPropertyAgainDescription": "このデータベースのすべてのビューに「検証」プロパティを再び表示します。すべてのページの検証はそのまま残っています。",
+      "setupDescription": "行のページを検証するには、先にこのデータベースに「検証」プロパティを追加してください。行とそのページの検証は共通です。",
+      "openDatabaseToSetup": "この行を検証するには、先にデータベースを開いて「検証」プロパティを追加してください。",
+      "editPermissionRequired": "このデータベースのプロパティを編集する権限が必要です。",
+      "alreadyAdded": "追加済み",
+      "deleteTitle": "「検証」プロパティを削除しますか？",
+      "deletePropertyDescription": "このプロパティを削除すると、検証者と有効期限の情報を含め、このデータベース内のすべてのページの検証が削除されます。この操作はこのデータベースのすべてのビューに影響し、元に戻せません。行とその他のプロパティはそのまま残ります。",
+      "deletePropertyOnlyDescription": "このプロパティのみが削除されます。すべてのページの検証はそのまま残ります。",
+      "clearTitle": "「検証」をクリアしますか？",
+      "clearPropertyDescription": "検証者と有効期限の情報を含め、このデータベース内のすべてのページの検証が削除されます。この操作はこのデータベースのすべてのビューに影響し、元に戻せません。プロパティとその設定はそのまま残ります。",
+      "conversionTitle": "「検証」プロパティの種類を変更しますか？",
+      "conversionDescription": "このプロパティの種類を変更すると、検証者と有効期限の情報を含め、このデータベース内のすべてのページの検証が削除されます。この操作はこのデータベースのすべてのビューに影響し、元に戻せません。行、その他のプロパティ、このプロパティの元の値はそのまま残ります。",
+      "conversionPropertyOnlyDescription": "このプロパティのみが変更されます。すべてのページの検証と、このプロパティの元の値はそのまま残ります。",
+      "conversionConfirm": "種類を変更",
+      "updateFailed": "検証の状態を更新できませんでした。もう一度お試しください。",
+      "changed": "検証が変更されました。もう一度開いてください。",
+      "conversionError": "このプロパティを更新できませんでした。もう一度お試しください。",
+      "unavailable": "このデータベースでは検証を利用できません。",
+      "anyDate": "指定なし",
+      "expiresOnOrAfter": "有効期限（以降）",
+      "expiresOnOrBefore": "有効期限（以前）",
+      "actions": "検証の操作",
+      "unsupportedDate": "対応していない日付",
+      "reconnect": "「検証」を再接続",
+      "reconnectDescription": "このプロパティと検証の記録との接続が切れました。ページを再び検証できるようにするには、再接続してください。"
     }
   },
   "document": {
@@ -5008,7 +5079,8 @@
       "pdf_export": "PDFとしてエクスポート",
       "realtime_collaboration": "リアルタイムコラボレーション",
       "ai_images": "AI画像",
-      "ai_models": "高度なAIモデル"
+      "ai_models": "高度なAIモデル",
+      "page_verification": "どのページでも検証可能"
     },
     "cancelPlan": {
       "title": "去ってしまうのは残念です",

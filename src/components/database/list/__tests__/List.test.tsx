@@ -11,6 +11,7 @@ const grouping = {
   isGrouped: false,
   ready: true,
   rowOrders: Array.from({ length: 100 }, (_, index) => ({ height: 36, id: `row-${index + 1}` })),
+  unavailable: false,
   visibleGroups: [],
 };
 const mockCreateRow = jest.fn();
@@ -95,6 +96,7 @@ describe('List incremental rendering', () => {
     jest.clearAllMocks();
     mockSearchQuery = '';
     grouping.isGrouped = false;
+    grouping.unavailable = false;
     grouping.visibleGroups = [];
     grouping.rowOrders = Array.from({ length: 100 }, (_, index) => ({ height: 36, id: `row-${index + 1}` }));
     mockUseDatabaseContext.mockReturnValue({
@@ -142,6 +144,16 @@ describe('List incremental rendering', () => {
     expect(screen.getAllByTestId(/^list-row-row-/)).toHaveLength(100);
     expect(screen.queryByTestId('list-load-more')).toBeNull();
     expect(onRendered).toHaveBeenCalled();
+  });
+
+  it('says that the statuses of the groups cannot be read, in place of empty groups', () => {
+    grouping.isGrouped = true;
+    grouping.unavailable = true;
+    grouping.visibleGroups = [{ id: 'verified', rows: [] }] as never;
+    render(<List />);
+
+    expect(screen.getByRole('status').textContent).toBe('grid.verification.unavailable');
+    expect(screen.queryByTestId('list-group-header-verified')).toBeNull();
   });
 
   it('keeps embedded Flutter initial loading outside row insets with 30px top padding', () => {

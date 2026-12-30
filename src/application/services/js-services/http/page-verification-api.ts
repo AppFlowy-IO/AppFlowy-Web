@@ -7,19 +7,27 @@ import {
 } from '@/application/page-verification/types';
 
 import { APIResponse, executeAPIRequest, executeAPIVoidRequest, getAxios } from './core';
+import { parseResponseWithExactUid } from './workspace-api';
+
+/** A number in JavaScript cannot hold the `uid` of the person who verified the page. */
+const exactUid = { transformResponse: [parseResponseWithExactUid] };
 
 const pageUrl = (workspaceId: string, targetId: string) => `/api/workspace/${workspaceId}/page/${targetId}/verification`;
 const propertyUrl = (workspaceId: string, databaseId: string) =>
   `/api/workspace/${workspaceId}/database/${databaseId}/verification-property`;
 
 export function getPageVerification(workspaceId: string, targetId: string): Promise<PageVerification> {
-  return executeAPIRequest(() => getAxios()?.get<APIResponse<PageVerification>>(pageUrl(workspaceId, targetId)));
+  return executeAPIRequest(() => getAxios()?.get<APIResponse<PageVerification>>(pageUrl(workspaceId, targetId), exactUid));
 }
 
 export function batchPageVerification(workspaceId: string, targetIds: string[]) {
   type Batch = { items: PageVerification[]; targets: Record<string, string> };
   return executeAPIRequest<Batch>(() =>
-    getAxios()?.post<APIResponse<Batch>>(`/api/workspace/${workspaceId}/verification/batch`, { target_ids: targetIds })
+    getAxios()?.post<APIResponse<Batch>>(
+      `/api/workspace/${workspaceId}/verification/batch`,
+      { target_ids: targetIds },
+      exactUid
+    )
   );
 }
 
@@ -30,15 +38,16 @@ export function verifyPage(
   propertyId?: string
 ): Promise<PageVerification> {
   return executeAPIRequest(() =>
-    getAxios()?.put<APIResponse<PageVerification>>(pageUrl(workspaceId, targetId), {
-      expiration,
-      property_id: propertyId,
-    })
+    getAxios()?.put<APIResponse<PageVerification>>(
+      pageUrl(workspaceId, targetId),
+      { expiration, property_id: propertyId },
+      exactUid
+    )
   );
 }
 
 export function removePageVerification(workspaceId: string, targetId: string): Promise<PageVerification> {
-  return executeAPIRequest(() => getAxios()?.delete<APIResponse<PageVerification>>(pageUrl(workspaceId, targetId)));
+  return executeAPIRequest(() => getAxios()?.delete<APIResponse<PageVerification>>(pageUrl(workspaceId, targetId), exactUid));
 }
 
 export function getVerificationProperty(workspaceId: string, databaseId: string): Promise<VerificationPropertyState> {

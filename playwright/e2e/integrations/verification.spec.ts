@@ -76,18 +76,22 @@ test('native Verification negative, empty and repeated AND/OR filters persist ac
   integrationsURL,
 }) => {
   const { rows, errors, requests } = await openFixture(page, context, integrationsURL);
+  const chooseCondition = async (condition: number) => {
+    await page.getByTestId('filter-condition-trigger').click();
+    await page.getByTestId(`filter-condition-${condition}`).click();
+  };
 
   await test.step('filter known status, empty and negative status through native controls', async () => {
     await page.getByTestId('database-add-filter-button').click();
     await page.locator('[data-item-id="verification"]').click();
     await expect(rows).toHaveText(['verified']);
-    await page.getByTestId('filter-condition-1').click();
+    await chooseCondition(1);
     await expect(rows).toHaveText(['expired', 'unverified']);
-    await page.getByTestId('filter-condition-2').click();
+    await chooseCondition(2);
     await expect(rows).toHaveText(['unverified']);
-    await page.getByTestId('filter-condition-3').click();
+    await chooseCondition(3);
     await expect(rows).toHaveText(['expired', 'verified']);
-    await page.getByTestId('filter-condition-0').click();
+    await chooseCondition(0);
     await expect(rows).toHaveText(['verified']);
     await page.keyboard.press('Escape');
   });

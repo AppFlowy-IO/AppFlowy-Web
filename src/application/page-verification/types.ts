@@ -9,7 +9,7 @@ export interface VerificationProperty {
 
 export interface VerificationRecord {
   id: string;
-  verified_by: { uid: number; name: string };
+  verified_by: { uid: number | string; name: string };
   verified_at: string;
   expires_at: string | null;
 }
@@ -50,13 +50,35 @@ export function verificationCellValue(record: VerificationRecord | null | undefi
   return status === 'verified' ? 'Verified' : status === 'expired' ? 'Expired' : '';
 }
 
-export function verificationTooltip(record: VerificationRecord, locale?: string, now = Date.now()): string {
-  const date = (value: string) =>
-    new Date(value).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
-  const prefix = verificationStatus(record, now) === 'expired' ? 'Expired — ' : '';
-  const period = record.expires_at ? `to ${date(record.expires_at)}` : 'indefinitely';
+type Translate = (key: string, options: Record<string, unknown>) => string;
 
-  return `${prefix}Verified by ${record.verified_by.name || 'Unknown user'} from ${date(record.verified_at)} ${period}`;
+export function verificationTooltip(
+  record: VerificationRecord,
+  t: Translate,
+  formatDay: (date: Date) => string,
+  now = Date.now()
+): string {
+  const date = (value: string) => formatDay(new Date(value));
+  const name = record.verified_by.name || t('grid.person.unknownUser', { defaultValue: 'Unknown user' });
+  // React shows a text as it is, so that an escaped O'Brien would read O&#39;Brien. Dates have slashes.
+  const values = { name, start: date(record.verified_at), interpolation: { escapeValue: false } };
+
+  if (!record.expires_at)
+    return t('grid.verification.verifiedIndefinitelyTooltip', {
+      ...values,
+      defaultValue: 'Verified by {{name}} from {{start}} indefinitely',
+    });
+  return verificationStatus(record, now) === 'expired'
+    ? t('grid.verification.expiredTooltip', {
+        ...values,
+        end: date(record.expires_at),
+        defaultValue: 'Expired — Verified by {{name}} from {{start}} to {{end}}',
+      })
+    : t('grid.verification.verifiedUntilTooltip', {
+        ...values,
+        end: date(record.expires_at),
+        defaultValue: 'Verified by {{name}} from {{start}} to {{end}}',
+      });
 }
 
 export interface VerificationViewSettings {

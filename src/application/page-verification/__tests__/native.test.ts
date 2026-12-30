@@ -168,10 +168,14 @@ describe('native Verification lifecycle', () => {
     { title: 'a column that lost its property', columns: ['old'], keepsRecords: true },
     { title: 'a column that lost its property beside a connected one', columns: ['old', 'current'], keepsRecords: true },
     { title: 'a column that was never connected', columns: [''], keepsRecords: true },
+    { title: 'the column of a copied database', columns: [''], current: '', keepsRecords: true },
+    { title: 'a column whose property is gone', columns: ['old'], current: '', keepsRecords: true },
     // As long as the current property is not known, only the columns can tell.
-    { title: 'the only column, without an answer from Cloud', columns: ['a'], current: '', keepsRecords: false },
-    { title: 'one of two equal columns, without an answer from Cloud', columns: ['a', 'a'], current: '', keepsRecords: true },
-  ])('knows whether the records outlive $title', ({ columns, current = 'current', keepsRecords }) => {
+    { title: 'the only column, without an answer from Cloud', columns: ['a'], current: undefined, keepsRecords: false },
+    { title: 'one of two equal columns, without an answer', columns: ['a', 'a'], current: undefined, keepsRecords: true },
+    { title: 'an empty column, without an answer', columns: [''], current: undefined, keepsRecords: true },
+  ])('knows whether the records outlive $title', ({ columns, keepsRecords, ...rest }) => {
+    const current = 'current' in rest ? rest.current : 'current';
     const f = fixture();
 
     columns.forEach((propertyId, index) => {

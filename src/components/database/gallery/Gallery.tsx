@@ -14,6 +14,7 @@ import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useDatabaseSearch } from '@/components/database/components/conditions/DatabaseSearchContext';
 import { useFeedSearch } from '@/components/database/feed/useFeedSearch';
 import { ListGroupHeader } from '@/components/database/list/ListGroup';
+import { VerificationGroupsUnavailable } from '@/components/page-verification/VerificationGroupsUnavailable';
 import { cn } from '@/lib/utils';
 
 import {
@@ -322,10 +323,10 @@ export function Gallery() {
     isDocumentBlock ? 'overflow-visible' : 'h-full flex-1 overflow-y-auto overflow-x-hidden'
   );
 
-  if (rowOrders === undefined || (grouping.isGrouped && !grouping.ready)) {
+  if (grouping.unavailable || rowOrders === undefined || (grouping.isGrouped && !grouping.ready)) {
     return (
       <div className={containerClassName} data-testid='database-gallery' ref={scrollContainerRef}>
-        <GalleryLoading />
+        {grouping.unavailable ? <VerificationGroupsUnavailable /> : <GalleryLoading />}
       </div>
     );
   }

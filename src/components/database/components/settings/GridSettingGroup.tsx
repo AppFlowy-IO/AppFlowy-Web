@@ -16,6 +16,7 @@ import {
   type NumberGroupConfiguration,
   parseNumberGroupConfiguration,
 } from '@/application/database-yjs/number-grouping';
+import { VerificationStatus } from '@/application/page-verification/types';
 import { DatabaseViewLayout } from '@/application/types';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as GroupIcon } from '@/assets/icons/group.svg';
@@ -27,6 +28,7 @@ import { FieldDisplay } from '@/components/database/components/field';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
 import { NumberGroupSettings } from '@/components/database/components/settings/NumberGroupSettings';
 import { useGridGrouping } from '@/components/database/grid/GridGroupingContext';
+import { VerificationStatusLabel } from '@/components/page-verification/VerificationStatusIcon';
 import {
   DropdownMenuItem,
   DropdownMenuItemTick,
@@ -154,12 +156,15 @@ function keepSubmenuOpenOnPointerLeave(contentRef: RefObject<HTMLDivElement | nu
 }
 
 function GridGroupVisibilityLabel({
+  fieldType,
   group,
   testIdPrefix,
 }: {
+  fieldType?: FieldType;
   group: DatabaseSettingGroupVisibilityGroup;
   testIdPrefix: string;
 }) {
+  if (fieldType === FieldType.Verification) return <VerificationStatusLabel status={group.id as VerificationStatus} />;
   if (!group.option) return <span className='truncate'>{group.label}</span>;
 
   const backgroundToken = SelectOptionColorMap[group.option.color];
@@ -178,10 +183,12 @@ function GridGroupVisibilityLabel({
 }
 
 export function GridGroupVisibilityList({
+  fieldType,
   groups,
   setVisibility,
   testIdPrefix = 'grid',
 }: {
+  fieldType?: FieldType;
   groups: DatabaseSettingGroupVisibilityGroup[];
   setVisibility: (groupId: string, visible: boolean) => void;
   testIdPrefix?: string;
@@ -262,7 +269,7 @@ export function GridGroupVisibilityList({
           }}
           role='menuitemcheckbox'
         >
-          <GridGroupVisibilityLabel group={group} testIdPrefix={testIdPrefix} />
+          <GridGroupVisibilityLabel fieldType={fieldType} group={group} testIdPrefix={testIdPrefix} />
           {/* Desktop _GroupVisibilityRow: show_s in icon-secondary while visible, hide_m in icon-tertiary while hidden. */}
           {group.visible ? (
             <ShowIcon
@@ -509,6 +516,7 @@ export function DatabaseSettingGroup({
 
               <DropdownMenuLabel>{t('board.groups', 'Groups')}</DropdownMenuLabel>
               <GridGroupVisibilityList
+                fieldType={grouping.fieldType}
                 groups={grouping.groups}
                 key={grouping.fieldId}
                 setVisibility={setVisibility}

@@ -6,7 +6,10 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { SERVER_INFO_LOADING, ServerInfoState, updateServerInfo } from '@/utils/server-info';
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
+  useTranslation: () => ({
+    t: jest.requireActual('@/components/ai-chat/mentions/__tests__/english').inEnglish,
+    i18n: { language: 'en' },
+  }),
 }));
 let mockData: PageVerification;
 let mockUserId: string | undefined;
@@ -45,8 +48,17 @@ jest.mock('@/application/services/js-services/http/page-verification-api', () =>
   verifyPage: (...args: unknown[]) => mockVerify(...args),
 }));
 jest.mock('@/components/app/app.hooks', () => ({ useCurrentWorkspaceIdOptional: () => mockWorkspaceId }));
-jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => mockUserId }));
-jest.mock('../VerificationUpgrade', () => ({ VerificationUpgrade: () => null }));
+jest.mock('@/components/main/app.hooks', () => ({
+  useAuthenticatedUserIdOptional: () => mockUserId,
+  useCurrentUserOptional: () => undefined,
+}));
+jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => ({
+  useMentionableUsersWithAutoFetch: () => ({ usersByUid: new Map() }),
+}));
+jest.mock('../VerificationUpgrade', () => ({
+  VerificationUpgrade: () => null,
+  VerificationUpgradeAction: () => <button>Upgrade to Pro</button>,
+}));
 jest.mock('@/components/editor/components/leaf/mention/MentionDatePicker', () => ({
   __esModule: true,
   default: () => null,
@@ -106,6 +118,36 @@ it('keeps the tooltip closed on focus and opens it only while hovering', async (
   expect(document.activeElement).toBe(badge);
 });
 
+it('writes the slashes of a date as they are', async () => {
+  const verifiedAt = new Date(2026, 9, 15, 12);
+  const now = jest.spyOn(Date, 'now').mockReturnValue(verifiedAt.getTime());
+
+  mockData = {
+    ...mockData,
+    database_id: 'database',
+    property: { id: 'property', database_id: 'database' },
+    verification: {
+      ...mockData.verification!,
+      verified_at: verifiedAt.toISOString(),
+      expires_at: new Date(2027, 1, 3, 12).toISOString(),
+    },
+  };
+  render(<PageVerificationControl targetId='row' displayMode='cell' expectedPropertyId='property' />);
+  const value = screen.getByRole('button');
+
+  expect(value.textContent).toBe('Until 02/03/2027');
+  // The icon says it to everybody else.
+  expect(value.getAttribute('aria-label')).toBe('Verified, Until 02/03/2027');
+  fireEvent.pointerMove(value, { pointerType: 'mouse' });
+  await waitFor(() =>
+    expect(screen.getByRole('tooltip').textContent).toBe('Verified by Reviewer from 10/15/2026 to 02/03/2027')
+  );
+  fireEvent.click(value);
+  fireEvent.click(await screen.findByText('Renew verification'));
+  expect(await screen.findByText('Until 11/14/2026')).toBeTruthy();
+  now.mockRestore();
+});
+
 it('restores focus after dismissing details without opening the tooltip', async () => {
   render(<PageVerificationControl targetId='page' />);
   const badge = screen.getByRole('button', { name: 'Verified' });
@@ -127,7 +169,7 @@ it.each([
   ['expired', 'Expired', 'text-icon-warning-thick'],
 ] as const)('a page that is %s has its own icon', (status, name, color) => {
   mockData = { ...mockData, status };
-  const { container } = render(<PageVerificationControl targetId='page' badgeOnly />);
+  const { container } = render(<PageVerificationControl targetId='page' />);
 
   expect(screen.getByRole('button', { name })).toBeTruthy();
   expect(container.querySelectorAll('svg')).toHaveLength(1);
@@ -165,6 +207,9 @@ it('never enables an unbound native cell, while the plain header remains current
 it('creates the native property through database lifecycle before verifying a row', async () => {
   mockData = { ...mockData, database_id: 'db', verification: null, status: 'unverified' };
   mockDatabase = { databaseId: 'db', state: { can_edit: true }, create: mockCreateNativeProperty };
+  mockCreateNativeProperty.mockImplementationOnce(async () => {
+    mockData = { ...mockData, property: { id: 'generation-created', database_id: 'db' } };
+  });
   render(<PageVerificationControl targetId='page' />);
   fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Add Verification' }));
@@ -177,7 +222,7 @@ it('guides a standalone row to its database instead of creating a Cloud-only pro
   mockData = { ...mockData, database_id: 'db', verification: null, status: 'unverified' };
   render(<PageVerificationControl targetId='page' />);
   fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
-  await screen.findByText('grid.verification.openDatabaseToSetup');
+  await screen.findByText('Open the database and add the Verification property before verifying this row.');
   expect(screen.queryByRole('button', { name: 'Add Verification' })).toBeNull();
   expect(mockCreateNativeProperty).not.toHaveBeenCalled();
 });
@@ -186,9 +231,12 @@ it('does not remove a claim replaced since the control was rendered', async () =
   render(<PageVerificationControl targetId='page' />);
   fireEvent.click(screen.getByRole('button', { name: 'Verified' }));
   await screen.findByText('Reviewer');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove verification' }));
   mockCurrentData = { ...mockData, verification: { ...mockData.verification!, id: 'replacement' } };
-  fireEvent.click(screen.getByRole('button', { name: 'Remove verification' }));
-  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'The verification changed. Please reopen it.'
+  );
   expect(mockRemoveVerification).not.toHaveBeenCalled();
 });
 
@@ -210,10 +258,11 @@ type PageAction = (typeof pageActions)[number];
 async function startPageAction(action: PageAction) {
   fireEvent.click(screen.getByRole('button', { name: 'Verified' }));
   if (action === 'verify') {
-    fireEvent.click(await screen.findByRole('button', { name: 'Renew verification' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Renew verification' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
   } else {
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove verification' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove verification' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
   }
 }
 
@@ -324,10 +373,12 @@ it('discards a native cell result after its expected binding changes', async () 
 it('rejects a verify action when live permission was revoked before its click', async () => {
   render(<PageVerificationControl targetId='page' />);
   fireEvent.click(screen.getByRole('button', { name: 'Verified' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Renew verification' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Renew verification' }));
   mockCurrentData = { ...mockData, can_edit: false };
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
-  await screen.findByRole('alert');
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'The verification changed. Please reopen it.'
+  );
   expect(mockVerify).not.toHaveBeenCalled();
 });
 
@@ -355,8 +406,7 @@ it('finishes native setup when creation replaces its captured property scope', a
   expect(mockStore.invalidateDatabase).not.toHaveBeenCalled();
   expect(mockStore.refresh).not.toHaveBeenCalled();
   expect(mockVerify).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
-  expect(await screen.findByRole('menu', { name: 'Verify page' })).toBeTruthy();
+  expect(screen.getByRole('menu', { name: 'Verify page' })).toBeTruthy();
 });
 
 it.each(pageActions)('refetches instead of publishing a delayed %s over a newer same-property claim', async (action) => {
@@ -424,7 +474,7 @@ describe('without a plan that includes verification', () => {
     render(<PageVerificationControl targetId='page' />);
     fireEvent.click(screen.getByRole('button', { name: 'Verified' }));
     fireEvent.click(
-      await screen.findByRole('button', { name: action === 'verify' ? 'Renew verification' : 'Remove verification' })
+      await screen.findByRole('menuitem', { name: action === 'verify' ? 'Renew verification' : 'Remove verification' })
     );
     expect(await screen.findByRole('button', { name: 'Upgrade to Pro' })).toBeTruthy();
     expect(mockVerify).not.toHaveBeenCalled();

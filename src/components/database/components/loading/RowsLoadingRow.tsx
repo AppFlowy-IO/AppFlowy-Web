@@ -82,7 +82,7 @@ export function RowsLoadingPill({ testId, className, style }: RowsLoadingPillPro
     <div
       data-testid={testId}
       className={cn(
-        'pointer-events-none absolute left-1/2 top-2 z-10 flex h-8 -translate-x-1/2 items-center gap-2 rounded-full border border-border-primary bg-background-primary px-3 text-xs text-text-tertiary shadow-sm',
+        'pointer-events-none absolute left-1/2 top-2 z-10 flex h-8 -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-border-primary bg-background-primary px-3 text-xs text-text-tertiary shadow-sm',
         className
       )}
       style={style}

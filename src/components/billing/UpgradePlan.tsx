@@ -180,6 +180,9 @@ function FeatureValueCell({ text, value, inset }: { text: string | null; value?:
   return <div className={className}>{text}</div>;
 }
 
+/** A phone has no room for all plans beside the features. It starts with the one that is offered. */
+const showOffer = (column: HTMLElement | null) => column?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+
 function UpgradePlan() {
   const { t } = useTranslation();
   // Catalog keys are built at runtime, which the typed i18n resources cannot express.
@@ -332,7 +335,7 @@ function UpgradePlan() {
   // Billing owns the feature order; keep labels and plan values in its array order.
   const rows: PricingComparisonRow[] = [...(catalog?.comparison ?? [])];
 
-  if (isHosted && !rows.some((row) => row.label === 'Verify any page')) {
+  if (isHosted && !rows.some(({ key, label }) => key === 'page_verification' || label === 'Verify any page')) {
     rows.push({ key: 'page_verification', label: 'Verify any page', tooltip: null,
       values: Object.fromEntries((catalog ? workspacePlans(catalog) : []).map((plan) => [plan.id,
         isFreePlan(plan) ? { kind: 'excluded', display: '✕' } : { kind: 'included', display: '✓' }])) });
@@ -415,6 +418,7 @@ function UpgradePlan() {
             {columns.map(({ plan, name, description, price, priceInfo, action: planAction, isCurrent, highlighted }) => (
               <div
                 key={plan.id}
+                ref={highlighted ? showOffer : undefined}
                 data-testid={`pricing-plan-${plan.id}`}
                 data-highlighted={highlighted}
                 className={cn(PLAN_COLUMN_CLASS, highlighted ? cn('p-1', ACCENT_GRADIENT_CLASS) : 'pt-1')}

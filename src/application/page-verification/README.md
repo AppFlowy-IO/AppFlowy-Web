@@ -37,9 +37,19 @@ limit, and as long as the hosting is not known, no plan is advertised and the se
 decides. `WorkspacePlanPolicy.verificationRequiresUpgrade` is the only place for this
 rule. Reading, view settings and deleting the property never need a plan.
 
-Retry connects all fields to the property that Cloud has now. A linked grid in a
-row template has only a copy of the fields: changing or deleting it there leaves
-the claims alone, and the property cannot be added there.
+"Reconnect Verification" connects all fields to the property that Cloud has now. The
+field of a copied database names no property: it has no claims to lose or to clear
+until somebody reconnects it. A linked grid in a row template has only a copy of the
+fields: changing or deleting it there leaves the claims alone, and the property
+cannot be added there.
+
+`PageVerificationControl` is the button with the details, the renewal and the removal.
+Removing asks first, because nobody can bring the claim back. The question belongs to
+one claim: it closes when somebody else removes or renews the page meanwhile. On phones
+and in narrow windows, the control stands below the title (`VerificationHeader`) and
+opens a sheet. Phones show pages read-only but can still verify them, unless the page
+is locked. In links (breadcrumb, search, mentions), `VerificationMark` only shows the
+status and leaves the click to the link.
 
 `VerificationDatabaseValues` watches raw row orders, including rows currently
 excluded by filters. It registers authenticated, generation-checked readers

@@ -947,7 +947,12 @@
       "refreshSuccess": "成功刷新通知",
       "titles": {
         "notifications": "通知",
-        "reminder": "提醒"
+        "reminder": "提醒",
+        "verification": "页面验证"
+      },
+      "verification": {
+        "changed": "此验证已被更改或移除。",
+        "checkStatus": "打开此提醒以查看当前状态。"
       }
     },
     "appearance": {
@@ -1303,7 +1308,12 @@
       "wrap": "自动换行",
       "person": {
         "searchForMore_other": "搜索以查找另外 {{count}} 人"
-      }
+      },
+      "verificationFieldName": "验证",
+      "verificationUntil": "至 {{date}}",
+      "verificationExpired": "已过期 {{date}}",
+      "verificationIndefinitely": "无限期",
+      "switchPrimaryFieldTooltip": "无法更改主字段的字段类型"
     },
     "rowPage": {
       "newField": "添加新字段",
@@ -1330,7 +1340,8 @@
       "addSort": "添加排序",
       "removeSorting": "您想删除排序吗？",
       "fieldInUse": "您已按此字段排序",
-      "deleteSort": "删除排序"
+      "deleteSort": "删除排序",
+      "reorder": "调整排序条件的顺序"
     },
     "row": {
       "duplicate": "复制",
@@ -1408,7 +1419,10 @@
       "min": "分钟",
       "sum": "和",
       "countChecked": "已勾选",
-      "countUnchecked": "未勾选"
+      "countUnchecked": "未勾选",
+      "countUnique": "唯一值计数",
+      "percentEmpty": "空值百分比",
+      "percentNotEmpty": "非空百分比"
     },
     "media": {
       "rename": "重命名",
@@ -1525,7 +1539,8 @@
     },
     "person": {
       "count_one": "{{count}} 人",
-      "count_other": "{{count}} 人"
+      "count_other": "{{count}} 人",
+      "unknownUser": "未知用户"
     },
     "rollup": {
       "filterModeAny": "任意",
@@ -1584,6 +1599,61 @@
         "pageList": "prop() 只能读取单个页面。对于页面列表，请使用 map(current.prop(\"{{name}}\")) 或 first()",
         "pageType": "prop() 需要一个页面，收到的类型为 {{actual}}"
       }
+    },
+    "verification": {
+      "statusVerified": "已验证",
+      "statusExpired": "已过期",
+      "statusUnverified": "未验证",
+      "verify": "验证",
+      "verifyPage": "验证页面",
+      "for90Days": "90 天",
+      "for30Days": "30 天",
+      "for7Days": "7 天",
+      "pickDate": "选择日期",
+      "futureDateRequired": "请选择一个将来的日期作为到期日期。",
+      "verifiedBy": "验证者",
+      "verifiedOn": "验证日期",
+      "expiresOn": "到期日期",
+      "expiredOn": "过期日期",
+      "expiresNever": "无限期",
+      "renew": "重新验证",
+      "remove": "移除验证",
+      "removeTitle": "移除验证？",
+      "removeDescription": "此页面将不再显示验证者和有效期。你可以随时重新验证。",
+      "verifiedUntilTooltip": "由 {{name}} 于 {{start}} 验证，有效期至 {{end}}",
+      "verifiedIndefinitelyTooltip": "由 {{name}} 于 {{start}} 验证，无限期有效",
+      "expiredTooltip": "已过期：由 {{name}} 于 {{start}} 验证，有效期至 {{end}}",
+      "clickToVerify": "点击以验证",
+      "upgradeTitle": "使用专业版验证任意页面",
+      "upgradePageDescription": "将重要页面标记为已验证，让你的团队轻松识别可信且最新的信息。升级到专业版以解锁页面验证。",
+      "upgrade": "升级到专业版",
+      "addProperty": "添加“验证”属性",
+      "addPropertyDescription": "为此数据库的所有视图添加一个共用的“验证”属性。各行的初始状态为“未验证”。",
+      "addPropertyAgainDescription": "在此数据库的所有视图中重新显示“验证”属性。所有页面的验证都会保留。",
+      "setupDescription": "请先为此数据库添加“验证”属性，然后再验证行页面。行与其页面共用同一验证状态。",
+      "openDatabaseToSetup": "请先打开数据库并添加“验证”属性，然后再验证此行。",
+      "editPermissionRequired": "你需要拥有编辑此数据库属性的权限。",
+      "alreadyAdded": "已添加",
+      "deleteTitle": "删除“验证”属性？",
+      "deletePropertyDescription": "删除此属性会移除此数据库中所有页面的验证，包括验证者和有效期信息。此操作会影响此数据库的所有视图，且无法撤销。数据库中的行和其他属性都会保留。",
+      "deletePropertyOnlyDescription": "只会删除此属性。所有页面的验证都会保留。",
+      "clearTitle": "清除验证？",
+      "clearPropertyDescription": "此操作会移除此数据库中所有页面的验证，包括验证者和有效期信息，影响此数据库的所有视图，且无法撤销。该属性及其设置都会保留。",
+      "conversionTitle": "更改“验证”属性的类型？",
+      "conversionDescription": "更改此属性的类型会移除此数据库中所有页面的验证，包括验证者和有效期信息。此操作会影响此数据库的所有视图，且无法撤销。数据库中的行、其他属性以及此属性的原有值都会保留。",
+      "conversionPropertyOnlyDescription": "只会更改此属性。所有页面的验证以及此属性的原有值都会保留。",
+      "conversionConfirm": "更改类型",
+      "updateFailed": "无法更新验证，请重试。",
+      "changed": "此验证已更改，请重新打开。",
+      "conversionError": "无法更新此属性，请重试。",
+      "unavailable": "此数据库无法使用验证功能。",
+      "anyDate": "任意日期",
+      "expiresOnOrAfter": "到期日期不早于",
+      "expiresOnOrBefore": "到期日期不晚于",
+      "actions": "验证操作",
+      "unsupportedDate": "不支持的日期",
+      "reconnect": "重新连接验证",
+      "reconnectDescription": "此属性与其验证记录的连接已断开。请重新连接，以便再次验证页面。"
     }
   },
   "document": {
@@ -3035,7 +3105,8 @@
     "CONTENT_UNAVAILABLE": "无法找到该内容。",
     "SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。",
     "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。",
-    "PERMISSION_REQUIRED": "你没有权限执行此操作。"
+    "PERMISSION_REQUIRED": "你没有权限执行此操作。",
+    "PAGE_OPEN_PROBLEM": "无法打开此页面。"
   },
   "presentation": {
     "present": "演示",
@@ -3350,5 +3421,8 @@
     "dashboardOnlineRequired": "请连接网络后再为仪表板组件创建视图。"
   },
   "searchLabel": "搜索",
-  "untitled": "无标题"
+  "untitled": "无标题",
+  "breadcrumbs": {
+    "label": "面包屑导航"
+  }
 }

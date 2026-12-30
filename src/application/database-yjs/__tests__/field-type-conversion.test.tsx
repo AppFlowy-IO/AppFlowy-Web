@@ -828,6 +828,23 @@ describe('round-trip A -> B -> A preserves cell data (desktop parity)', () => {
 
 
 describe('native Verification conversion', () => {
+  it.each([
+    ['takes the name of the new type', 'Text', 'Verification'],
+    ['keeps a name that somebody chose', 'Approved', 'Approved'],
+  ])('a new property %s', async (_, name, expected) => {
+    const { databaseDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    field.set(YjsDatabaseKey.type, FieldType.RichText);
+    field.set(YjsDatabaseKey.name, name);
+    field.set(YjsDatabaseKey.created_at, '1000');
+    field.set(YjsDatabaseKey.last_modified, '1000');
+    await act(async () => {
+      await switchType(fieldId, FieldType.Verification, { expectedFieldType: FieldType.RichText, verificationPropertyId: 'a' });
+    });
+    expect(field.get(YjsDatabaseKey.name)).toBe(expected);
+  });
+
   it('preserves field ID, cells and existing options through a same-source round trip', async () => {
     const { databaseDoc, rowDoc, switchType } = setup();
     const field = getField(databaseDoc);
