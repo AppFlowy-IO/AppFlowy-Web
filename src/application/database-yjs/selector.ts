@@ -46,7 +46,7 @@ import { DASHBOARD_LOADING } from '@/application/database-yjs/dashboard-loading'
 import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { getSearchableFields, normalizeSearchQuery, searchRows, type SearchTextOptions } from '@/application/database-yjs/database-search';
 import { decodeCellToText } from '@/application/database-yjs/decode';
-import { readExternalFieldValue } from '@/application/database-yjs/external-fields';
+import { isExternalFieldPending, readExternalFieldValue, readsExternalField } from '@/application/database-yjs/external-fields';
 import {
   collectFormulaExternalReferences,
   compileFormula,
@@ -298,6 +298,12 @@ function getCloudConditions(sorts?: YDatabaseSorts, filters?: FilterList, fields
 
   if (!types.includes(FieldType.Verification)) return undefined;
   return types.every((type) => type === FieldType.Verification) ? 'all' : 'some';
+}
+
+function getCloudConditionFields(sorts?: YDatabaseSorts, filters?: FilterList, fields?: YDatabaseFields) {
+  return [...getConditionFieldIds(sorts, filters, fields)]
+    .map((fieldId) => fields?.get(fieldId))
+    .filter((field): field is YDatabaseField => Number(field?.get(YjsDatabaseKey.type)) === FieldType.Verification);
 }
 
 const CONDITION_ROW_LOAD_BATCH_SIZE = 24;
@@ -1526,9 +1532,8 @@ export function useGroupsSelector() {
   // useDatabase re-renders on every database change, so read the grouping while
   // rendering. A copy kept in state trails Yjs by one render and briefly reported
   // a Board whose grouping had just been written as ungrouped.
-  const groupsKey = JSON.stringify(
-    verification.fieldId && verification.settings.grouping ? [verification.fieldId] : readGroupIds(database, viewId)
-  );
+  const statusFieldId = verification.settings.grouping || verification.awaitingGroups ? verification.nativeFieldId : undefined;
+  const groupsKey = JSON.stringify(statusFieldId ? [statusFieldId] : readGroupIds(database, viewId));
 
   return useMemo(() => JSON.parse(groupsKey) as string[], [groupsKey]);
 }
@@ -2012,12 +2017,11 @@ export function useRowsByGroup(groupId: string) {
       verificationGrouping && {
         fieldId: verificationGrouping.fieldId!,
         groupResult: new Map(verificationGrouping.groups.map((group) => [group.id, group.rows])),
-        columns: verificationGrouping.visibleGroups.map((group) => ({
-          id: group.id,
-          visible: true,
-          visibleExplicit: true,
-        })),
+        columns: verificationGrouping.groups
+          .filter((group) => group.visible)
+          .map((group) => ({ id: group.id, visible: true, visibleExplicit: true })),
         groupRowsReady: verificationGrouping.ready,
+        unavailable: verificationGrouping.unavailable,
         hideEmptyGroups: verificationGrouping.hideEmptyGroups,
         notFound: false,
       },
@@ -2033,6 +2037,7 @@ export function useRowsByGroup(groupId: string) {
     /** Every persisted column, hidden ones included (the Board group menu lists them all). */
     allColumns: columns,
     groupRowsReady: groupVisibilityReady,
+    unavailable: false,
     hideEmptyGroups,
     notFound,
     /** The row docs the grouping read (the row map plus background-loaded docs), by row id. */
@@ -2074,6 +2079,8 @@ export interface GridGrouping {
   visibleGroups: GridGroup[];
   hideEmptyGroups: boolean;
   ready: boolean;
+  /** The values the groups are made of could not be read. Only Verification reads them from Cloud. */
+  unavailable?: boolean;
   /**
    * Group IDs that are safe to reconcile into shared metadata. While some
    * rows are seed-only this preserves every persisted ID and appends IDs
@@ -2395,8 +2402,8 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   const viewId = useDatabaseViewId();
   const database = useDatabase();
   const fields = useDatabaseFields();
-  const { fieldId: verificationFieldId, settings: verificationSettings } = useDatabaseVerification();
-  const groupsByVerification = Boolean(verificationFieldId && verificationSettings.grouping);
+  const { fieldId: verificationFieldId, settings: verificationSettings, awaitingGroups } = useDatabaseVerification();
+  const groupsByVerification = awaitingGroups || Boolean(verificationFieldId && verificationSettings.grouping);
   const persistedGroups = view?.get(YjsDatabaseKey.groups);
   const persistedGroup = persistedGroups?.toArray()?.[0];
   const fieldId = persistedGroup?.get(YjsDatabaseKey.field_id);
@@ -3064,14 +3071,16 @@ export interface ComputeRowOrdersInput {
    * for row data when they are the only conditions.
    */
   cloudConditions?: 'all' | 'some';
+  /** Whether a Cloud value of the row is on its way. The result is not final then, as for an unread row. */
+  isPending?: (rowId: RowId) => boolean;
 }
 
 export interface ComputeRowOrdersResult {
   /** The complete result or, while `hydrating`, the partial one (undefined without `partial`). */
   rows?: Row[];
-  /** Set while rows are still unread. */
+  /** Set while rows are still unread or wait for a Cloud value. */
   hydrating?: RowOrdersHydration;
-  /** The rows the conditions still wait for, in view order. */
+  /** The rows whose data the conditions still wait for, in view order. */
   unresolved: Row[];
   /** How many rows the conditions could read. */
   readable: number;
@@ -3091,23 +3100,27 @@ export function computeRowOrders({
   filter,
   partial,
   cloudConditions,
+  isPending,
 }: ComputeRowOrdersInput): ComputeRowOrdersResult {
   const readable: Row[] = [];
   const unresolved: Row[] = [];
+  let waiting = 0;
 
   for (const row of rowOrders) {
     const hasData = hasRowConditionData(docs[row.id]);
+    const isUnread = !hasData && cloudConditions !== 'all' && !unavailable.has(row.id);
 
     if (hasData || cloudConditions) readable.push(row);
-    if (!hasData && cloudConditions !== 'all' && !unavailable.has(row.id)) unresolved.push(row);
+    if (isUnread) unresolved.push(row);
+    if (isUnread || isPending?.(row.id)) waiting++;
   }
 
-  if (unresolved.length > 0) {
+  if (waiting > 0) {
     return {
       // A filter keeps row order and judges each row on its own, so its matches
       // can show as rows arrive. A sort can move any row: it waits for them all.
       rows: partial && !sort ? advancePartialFilter(partial, readable, docs, filter ?? ((rows) => rows)) : undefined,
-      hydrating: { ready: rowOrders.length - unresolved.length, total: rowOrders.length },
+      hydrating: { ready: rowOrders.length - waiting, total: rowOrders.length },
       unresolved,
       readable: readable.length,
     };
@@ -3880,6 +3893,11 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     }
 
     const cloudConditions = getCloudConditions(sorts, filters, fields);
+    // Once a complete result is shown, a new row without its value must not hold back other changes.
+    const loadingFields =
+      cloudConditions && !filtersAppliedRef.current
+        ? getCloudConditionFields(sorts, filters, fields).filter(readsExternalField)
+        : [];
     const result = computeRowOrders({
       rowOrders: originalRowOrders,
       docs: rowDocsForConditions,
@@ -3914,6 +3932,9 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       partial: partialFilter,
       // A search reads the row, too.
       cloudConditions: cloudConditions && searchQuery ? 'some' : cloudConditions,
+      isPending: loadingFields.length
+        ? (rowId) => loadingFields.some((field) => isExternalFieldPending(field, rowId))
+        : undefined,
     });
 
     // Keep conditioned views in an explicit loading state until every row can

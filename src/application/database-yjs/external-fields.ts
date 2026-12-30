@@ -8,6 +8,8 @@ export interface ExternalDatabaseField {
   /** Undefined means unavailable/loading; an empty string is a loaded, empty cell. */
   readValue: (rowId: string) => string | undefined;
   readVerificationSnapshot?: (rowId: string) => VerificationSnapshot | undefined;
+  /** True until the service has said whether this row has a status. */
+  isPending?: (rowId: string) => boolean;
 }
 
 type Store = {
@@ -72,6 +74,18 @@ export function readExternalFieldValue(field: YDatabaseField, rowId: string) {
 export function readVerificationFieldSnapshot(field: YDatabaseField, rowId: string): VerificationSnapshot | undefined {
   if (Number(field.get(YjsDatabaseKey.type)) !== FieldType.Verification) return undefined;
   return readerFor(field)?.readVerificationSnapshot?.(rowId);
+}
+
+/** False where nothing loads the values, such as in a published view. */
+export function readsExternalField(field: YDatabaseField): boolean {
+  return readerFor(field) !== undefined;
+}
+
+/** Whether the value of a row is still on its way. */
+export function isExternalFieldPending(field: YDatabaseField, rowId: string): boolean {
+  const reader = readerFor(field);
+
+  return reader ? Boolean(reader.isPending?.(rowId)) : true;
 }
 
 function readerFor(field: YDatabaseField) {

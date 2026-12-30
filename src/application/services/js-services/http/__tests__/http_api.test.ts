@@ -627,6 +627,27 @@ describe('http_api client (unit)', () => {
     });
   });
 
+  it('keeps the exact uid of the person who verified a page', async () => {
+    const { initAPIService } = await import('../http_api');
+    const api = await import('../page-verification-api');
+    const { parseResponseWithExactUid } = await import('../workspace-api');
+    const expected = expect.objectContaining({ transformResponse: [parseResponseWithExactUid] });
+
+    initAPIService(baseConfig);
+    for (const method of ['get', 'post', 'put', 'delete'] as const) {
+      mockAxiosInstance[method].mockResolvedValueOnce({ data: { code: 0, data: {} } });
+    }
+
+    await api.getPageVerification('workspace', 'page');
+    await api.batchPageVerification('workspace', ['page']);
+    await api.verifyPage('workspace', 'page', { kind: 'indefinitely' });
+    await api.removePageVerification('workspace', 'page');
+    expect(mockAxiosInstance.get).toHaveBeenLastCalledWith(expect.any(String), expected);
+    expect(mockAxiosInstance.post).toHaveBeenLastCalledWith(expect.any(String), expect.anything(), expected);
+    expect(mockAxiosInstance.put).toHaveBeenLastCalledWith(expect.any(String), expect.anything(), expected);
+    expect(mockAxiosInstance.delete).toHaveBeenLastCalledWith(expect.any(String), expected);
+  });
+
   it('re-exports the atomic structured space update client', async () => {
     const module = await import('../http_api');
 

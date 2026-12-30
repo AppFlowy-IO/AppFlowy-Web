@@ -8,7 +8,7 @@ import {
 import { getInlineViewRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { observeViewRowOrders, viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { useDatabaseVerification } from '@/application/page-verification/database';
-import { findBoundVerificationFields } from '@/application/page-verification/native';
+import { findBoundVerificationFields, isVerificationField } from '@/application/page-verification/native';
 import { verificationFieldSnapshot, verificationSnapshotText } from '@/application/page-verification/snapshot';
 import { VerificationStore, verificationStore } from '@/application/page-verification/store';
 import { YDatabaseField, YjsDatabaseKey } from '@/application/types';
@@ -40,6 +40,11 @@ function VerificationColumnValues({
         field,
         readValue: (rowId) => verificationSnapshotText(readSnapshot(rowId)),
         readVerificationSnapshot: readSnapshot,
+        isPending: (rowId) => {
+          const { data, loading, error } = store.snapshot(rowId);
+
+          return !data && (loading || error !== undefined);
+        },
       },
     ]);
   }, [fields, field, databaseId, propertyId, store]);
@@ -49,7 +54,7 @@ function VerificationColumnValues({
 
 /** Exposes server-owned values to the existing formula and calculation readers without CRDT writes. */
 export function VerificationDatabaseValues() {
-  const { property, store: propertyStore } = useDatabaseVerification();
+  const { nativeField, property, loading, store: propertyStore } = useDatabaseVerification();
   const fields = useDatabaseFields();
   const database = useDatabase();
   const view = useDatabaseView();
@@ -78,6 +83,17 @@ export function VerificationDatabaseValues() {
       inlineRows?.unobserveDeep(refresh);
     };
   }, [propertyId, database, view, inlineRows]);
+
+  // Views that wait for the statuses must know from the start that they will come.
+  useEffect(() => {
+    if (!fields || !nativeField || !loading) return;
+    return registerExternalDatabaseFields(
+      fields,
+      Array.from(fields.values())
+        .filter(isVerificationField)
+        .map((field) => ({ field, readValue: () => undefined, isPending: () => true }))
+    );
+  }, [fields, nativeField, loading]);
 
   const idsKey = JSON.stringify([...new Set([...rowIds, ...Object.keys(rowMap ?? {})])].sort());
   const subscriptions = useRef(new Map<string, () => void>());

@@ -228,6 +228,41 @@ describe('calculation dispatch tests', () => {
     ).toBe(7);
   });
 
+  describe('for values that are lists', () => {
+    const calculate = (fieldType: FieldType, calculationType: CalculationType, cellValues: unknown[]) =>
+      calculateFieldValue({ fieldType, calculationType, cellValues });
+
+    const links = (...rowIds: string[]) => {
+      const list = new Y.Array<string>();
+
+      new Y.Doc().getMap('cell').set('data', list);
+      list.push(rowIds);
+      return list;
+    };
+
+    it('counts equal links of a relation once and an emptied one as empty', () => {
+      const values = [links('project-1'), links('project-1'), links('project-1', 'project-2'), links(), null];
+
+      expect(calculate(FieldType.Relation, CalculationType.CountUnique, values)).toBe(2);
+      expect(calculate(FieldType.Relation, CalculationType.CountEmpty, values)).toBe(2);
+      expect(calculate(FieldType.Relation, CalculationType.PercentNotEmpty, values)).toBe(60);
+    });
+
+    it('compares files by their names, and removed files leave an empty value', () => {
+      const values = [[{ id: '1', name: 'plan.pdf' }], [{ id: '2', name: 'plan.pdf' }], [], []];
+
+      expect(calculate(FieldType.Media, CalculationType.CountUnique, values)).toBe(1);
+      expect(calculate(FieldType.Media, CalculationType.PercentEmpty, values)).toBe(50);
+    });
+
+    it('does not tell selected options apart by their order', () => {
+      const values = ['option-1,option-2', 'option-2,option-1', 'option-1', ''];
+
+      expect(calculate(FieldType.MultiSelect, CalculationType.CountUnique, values)).toBe(2);
+      expect(calculate(FieldType.MultiSelect, CalculationType.CountEmpty, values)).toBe(1);
+    });
+  });
+
   it('updates count when rows are duplicated', () => {
     expect(
       calculateFieldValue({

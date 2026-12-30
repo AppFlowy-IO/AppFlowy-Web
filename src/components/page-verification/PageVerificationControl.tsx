@@ -258,7 +258,9 @@ export function PageVerificationControl({
       })
     : t('grid.field.verificationIndefinitely');
   const displayLabel = record && displayMode === 'cell' ? cellLabel : label;
-  const tooltip = record ? verificationTooltip(record) : '';
+  const formatDay = (date: Date) =>
+    date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'short', day: 'numeric' });
+  const tooltip = record ? verificationTooltip(record, t, formatDay) : '';
   const button =
     !record && displayMode === 'cell' ? (
       <Button

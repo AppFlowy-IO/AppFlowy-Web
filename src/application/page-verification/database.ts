@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useDatabaseOptional, useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { templatePreview } from '@/application/database-yjs/template/draft-database';
+import { ClientValidationError } from '@/application/errors/client-validation-error';
 import { usePublishContext } from '@/application/publish';
 import * as api from '@/application/services/js-services/http/page-verification-api';
 import { YjsDatabaseKey } from '@/application/types';
@@ -20,18 +21,54 @@ import {
   readVerificationColumn,
   VerificationColumn,
 } from './native';
-import { verificationStore } from './store';
+import { isAccessError, POLL_MS, RETRY_MS, verificationStore } from './store';
 import { VerificationPropertyState, VerificationViewSettings } from './types';
 
 export { isVerificationField } from './native';
 
 const emptySettings: VerificationViewSettings = Object.freeze({});
+const GROUPED_VIEWS_PREFIX = 'verification-grouped-views:';
+/** A failed request is only reported after several tries, which is too long to hold back the rows. */
+const MAX_WAIT_MS = 2_000;
+
+/** The views that this browser last saw grouped by status. Nothing else about the property is kept. */
+function readGroupedViews(key: string): string[] {
+  try {
+    const views: unknown = JSON.parse(localStorage.getItem(GROUPED_VIEWS_PREFIX + key) ?? '[]');
+
+    return Array.isArray(views) ? views.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGroupedViews(key: string, views: string[]) {
+  try {
+    if (views.length) localStorage.setItem(GROUPED_VIEWS_PREFIX + key, JSON.stringify(views));
+    else localStorage.removeItem(GROUPED_VIEWS_PREFIX + key);
+  } catch {
+    // Without storage, the view shows its other grouping until Cloud has answered.
+  }
+}
 
 /** Property metadata and claims are Cloud owned; native fields store only the generation binding. */
 class PropertyStore {
+  /** The answer of Cloud together with the choices on their way to it. */
   value?: VerificationPropertyState;
+  private saved?: VerificationPropertyState;
+  /** Settings of a view that Cloud has not kept yet. */
+  private drafts = new Map<string, VerificationViewSettings>();
+  private lastSave: Promise<unknown> = Promise.resolve();
+  /** The person may not read the property, so nothing more is on its way. */
+  denied = false;
+  /** Cloud is slow or out of reach, so no view should wait for its answer any longer. */
+  private gaveUp = false;
+  private patience?: ReturnType<typeof setTimeout>;
+  private groupedViews?: string[];
   listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setInterval>;
+  private retry?: ReturnType<typeof setTimeout>;
+  private failures = 0;
   private loading?: Promise<void>;
   private revision = 0;
   constructor(readonly workspaceId: string, readonly databaseId: string, readonly userId: string) {}
@@ -39,20 +76,62 @@ class PropertyStore {
     this.listeners.add(listener);
     if (!this.timer) {
       void this.refreshAfterWrite().catch(() => undefined);
-      this.timer = setInterval(() => void this.refresh().catch(() => undefined), 30_000);
+      this.timer = setInterval(() => void this.refresh().catch(() => undefined), POLL_MS);
+      this.patience = setTimeout(this.stopWaiting, MAX_WAIT_MS);
     }
 
     return () => {
       this.listeners.delete(listener);
       if (!this.listeners.size) {
         clearInterval(this.timer);
+        clearTimeout(this.retry);
+        clearTimeout(this.patience);
         this.timer = undefined;
         this.value = undefined;
+        this.saved = undefined;
+        this.denied = false;
+        this.gaveUp = false;
+        this.failures = 0;
         this.revision++;
       }
     };
   };
   snapshot = () => this.value;
+  isLoading = () => !this.value && !this.denied;
+  /**
+   * A view that was grouped by status waits for its settings, because it would first show its other
+   * grouping for a moment. All other views show their rows without waiting.
+   */
+  awaitsGroups = (viewId: string) => {
+    if (!this.isLoading() || this.gaveUp) return false;
+    this.groupedViews ??= readGroupedViews(this.key);
+    return this.groupedViews.includes(viewId);
+  };
+  private stopWaiting = () => {
+    if (this.value || this.gaveUp) return;
+    this.gaveUp = true;
+    this.listeners.forEach((listener) => listener());
+  };
+  private get key() {
+    return `${this.userId}:${this.workspaceId}:${this.databaseId}`;
+  }
+  private rememberGroupedViews({ views: settings = {} }: VerificationPropertyState) {
+    const views = Object.keys(settings).filter((id) => settings[id].grouping).sort();
+
+    if (JSON.stringify(this.groupedViews) === JSON.stringify(views)) return;
+    this.groupedViews = views;
+    writeGroupedViews(this.key, views);
+  }
+  private show(saved: VerificationPropertyState | undefined) {
+    const value = saved && { ...saved, views: { ...saved.views, ...Object.fromEntries(this.drafts) } };
+
+    this.saved = saved;
+    if (value) this.rememberGroupedViews(value);
+    // A poll that brings nothing new must not regroup or recalculate the open views.
+    if (JSON.stringify(this.value) === JSON.stringify(value)) return;
+    this.value = value;
+    this.listeners.forEach((listener) => listener());
+  }
   refresh = () => {
     if (!this.listeners.size) return Promise.resolve();
     if (!this.loading) {
@@ -62,20 +141,35 @@ class PropertyStore {
         .getVerificationProperty(this.workspaceId, this.databaseId)
         .then((value) => {
           if (revision !== this.revision) return;
+          this.denied = false;
+          this.failures = 0;
           if (this.value?.property?.id !== value.property?.id) {
-            verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId, !value.property);
+            verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId, {
+              deleted: !value.property,
+              currentId: value.property?.id,
+              isFirst: !this.value,
+            });
           }
 
-          // A poll that brings nothing new must not regroup or recalculate the open views.
-          if (JSON.stringify(this.value) === JSON.stringify(value)) return;
-          this.value = value;
-          this.listeners.forEach((listener) => listener());
+          this.show(value);
         })
         .catch((error) => {
           if (revision !== this.revision) return;
-          verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId);
-          this.value = undefined;
-          this.listeners.forEach((listener) => listener());
+          if (isAccessError(error)) {
+            verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId);
+            this.value = undefined;
+            this.saved = undefined;
+            this.denied = true;
+            this.listeners.forEach((listener) => listener());
+          } else {
+            const wait = RETRY_MS * 2 ** this.failures++;
+
+            clearTimeout(this.retry);
+            // Asks again after 5, 10 and 20 seconds, then at the normal pace. An old server never answers.
+            if (wait < POLL_MS) this.retry = setTimeout(() => void this.refresh().catch(() => undefined), wait);
+            this.stopWaiting();
+          }
+
           throw error;
         })
         .finally(() => {
@@ -102,11 +196,11 @@ class PropertyStore {
     await api.deleteVerificationProperty(this.workspaceId, this.databaseId, id);
     // An answer that Cloud gave before that may still be on its way.
     this.revision++;
-    verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId, true);
+    verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId, { deleted: true });
     // Until the next answer nobody may bind a column to the deleted property.
     if (this.value?.property?.id === id) {
-      this.value = { ...this.value, property: null, views: {} };
-      this.listeners.forEach((listener) => listener());
+      this.drafts.clear();
+      this.show({ ...this.value, property: null, views: {} });
     }
 
     void this.refreshAfterWrite().catch(() => undefined);
@@ -115,15 +209,35 @@ class PropertyStore {
     await api.clearVerificationProperty(this.workspaceId, this.databaseId, id);
     verificationStore(this.workspaceId, this.userId).invalidateDatabase(this.databaseId);
   }
-  async settings(viewId: string, settings: VerificationViewSettings, id: string) {
-    this.revision++;
-    await api.setVerificationViewSettings(this.workspaceId, this.databaseId, id, viewId, settings);
-    await this.refreshAfterWrite();
+  /** Shows a choice at once. Cloud gets the choices one after the other, so that the last one counts. */
+  async updateSettings(viewId: string, patch: Partial<VerificationViewSettings>, id: string) {
+    const settings = { ...this.value?.views?.[viewId], ...patch };
+
+    this.drafts.set(viewId, settings);
+    this.show(this.saved);
+    const save = this.lastSave.then(() =>
+      api.setVerificationViewSettings(this.workspaceId, this.databaseId, id, viewId, settings)
+    );
+
+    this.lastSave = save.catch(() => undefined);
+    try {
+      await save;
+      if (this.saved?.property?.id === id) {
+        this.saved = { ...this.saved, views: { ...this.saved.views, [viewId]: settings } };
+      }
+    } finally {
+      // An answer that is on its way may be older than this choice.
+      this.revision++;
+      if (this.drafts.get(viewId) === settings) this.drafts.delete(viewId);
+      this.show(this.saved);
+      void this.refreshAfterWrite().catch(() => undefined);
+    }
   }
 }
 const stores = new Map<string, PropertyStore>();
 const noopSubscribe = () => () => undefined;
 const noSnapshot = () => undefined;
+const notLoading = () => false;
 
 export function useDatabaseVerification() {
   const published = usePublishContext();
@@ -153,6 +267,10 @@ export function useDatabaseVerification() {
   }
 
   const state = useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.snapshot ?? noSnapshot, noSnapshot);
+  const loading = useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.isLoading ?? notLoading, notLoading);
+  const viewId = context?.activeViewId ?? '';
+  const awaitsGroups = useCallback(() => store?.awaitsGroups(viewId) ?? false, [store, viewId]);
+  const awaitingGroups = useSyncExternalStore(store?.subscribe ?? noopSubscribe, awaitsGroups, notLoading);
   const canEdit = !!store && !!state?.can_edit && !context?.readOnly;
   const owner = useRef({ store, database, canEdit, epoch: 0, active: true });
 
@@ -167,8 +285,10 @@ export function useDatabaseVerification() {
   const epoch = owner.current.epoch;
   /** The menu that asked may be gone as soon as the user has `confirmed` the question. */
   const assertEditable = useCallback((confirmed = false) => {
+    // The question was about another column, database or right to edit.
+    if (confirmed && owner.current.epoch !== epoch) throw new ClientValidationError('VERIFICATION_CHANGED');
     if ((!confirmed && !owner.current.active) || owner.current.epoch !== epoch || !owner.current.canEdit || !owner.current.store?.value?.can_edit) {
-      throw new Error('Verification permissions or workspace changed; reopen the property editor');
+      throw new Error('Verification is not editable');
     }
   }, [epoch]);
 
@@ -189,7 +309,6 @@ export function useDatabaseVerification() {
   const property = propertyId && state?.property?.id === propertyId ? state.property : undefined;
   const field = property ? nativeField : undefined;
   const fieldId = field?.get(YjsDatabaseKey.id);
-  const viewId = context?.activeViewId ?? '';
   const settings = property ? state?.views?.[viewId] ?? emptySettings : emptySettings;
   const create = useCallback(async () => {
     assertEditable();
@@ -214,7 +333,8 @@ export function useDatabaseVerification() {
     }
   }, [assertEditable, store, isColumnCopy, database, nativeFieldId, propertyId]);
   const readColumn = useCallback((id: string) => {
-    const column = readVerificationColumn(database, id, store?.value?.property?.id);
+    const state = store?.value;
+    const column = readVerificationColumn(database, id, state && (state.property?.id ?? ''));
 
     return column && isColumnCopy ? { ...column, keepsRecords: true } : column;
   }, [database, store, isColumnCopy]);
@@ -230,7 +350,7 @@ export function useDatabaseVerification() {
       expectedVerificationPropertyId: column.propertyId,
     });
     if (readColumn(column.fieldId)?.keepsRecords) return;
-    if (column.keepsRecords) throw new Error('Verification property changed; reopen the property editor');
+    if (column.keepsRecords) throw new ClientValidationError('VERIFICATION_CHANGED');
     if (column.propertyId) await store.remove(column.propertyId);
   }, [assertEditable, store, database, readColumn]);
   const remove = useCallback(async (column: VerificationColumn) => {
@@ -240,7 +360,7 @@ export function useDatabaseVerification() {
     deleteNativeVerificationField(database, column);
   }, [releaseRecords, database]);
   const clear = useCallback(async (column: VerificationColumn) => {
-    assertEditable();
+    assertEditable(true);
     if (!database || !store || !property || property.id !== column.propertyId) {
       throw new Error('Verification is not editable');
     }
@@ -255,13 +375,15 @@ export function useDatabaseVerification() {
     async (patch: Partial<VerificationViewSettings>) => {
       assertEditable();
       if (!property || !store) return;
-      await store.settings(viewId, { ...settings, ...patch }, property.id);
+      await store.updateSettings(viewId, patch, property.id);
     },
-    [assertEditable, store, viewId, settings, property]
+    [assertEditable, store, viewId, property]
   );
 
   return {
     state,
+    loading,
+    awaitingGroups,
     property,
     field,
     nativeField,
