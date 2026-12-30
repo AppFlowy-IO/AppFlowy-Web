@@ -4,11 +4,10 @@ The opt-in suites use the full Web app and authenticated Playwright requests. Ea
 
 | Tag | Checks |
 | --- | --- |
-| [@meeting-cloud](features/editor/meeting-cloud.feature) | Recording and reminder races, microphone detection, renewal, expiry, release, cancellation and takeover |
-| [@meeting-browser](features/editor/meeting-cloud-browser.feature) | Desktop priority, Web recording and renewal, opening an existing page and detecting activation in an open tab |
+| [@meeting-cloud](features/editor/meeting-cloud.feature) | Recording and reminder races, microphone detection, competing Web sessions, renewal, expiry, release, cancellation and repeated publication |
+| [@meeting-browser](features/editor/meeting-cloud-browser.feature) | Desktop priority, Web recording and renewal, opening an existing page and handling stale server information |
 | [@meeting-filing](features/editor/meeting-cloud-filing.feature) | Saved preferences, stale edits and the persisted calendar row and document |
 | [@meeting-template](features/editor/meeting-cloud-template.feature) | Distinct meeting IDs and intact block references when two rows use the same blank Desktop preset |
-| `@meeting-rollout` | Active, draining and disabled replicas sharing the same database and Redis |
 | `@meeting-gateway` | Valid, foreign, released and omitted session IDs plus a one-second usage update |
 | [@meeting-legacy](features/editor/meeting-cloud-legacy.feature) | Older Web server-info without coordination and an unavailable meeting settings endpoint |
 
@@ -35,7 +34,7 @@ RUN_MEETING_CLOUD=1 pnpm exec playwright test playwright/e2e/app/meeting-grid-se
 
 Use loopback HTTP endpoints with GoTrue password signup and automatic email confirmation. Use an isolated PostgreSQL database, Redis and object storage. The suite leaves its test accounts and documents on that stack. Discard the stack after testing.
 
-Start the local AssemblyAI token endpoint with `node playwright/support/meeting-token-provider.mjs 19817`. Configure the Cloud processes with the following development values. For containers, use the address of the stub reachable from Cloud. Keep real speech provider credentials out of this stack.
+Start the local AssemblyAI token endpoint with `node playwright/support/meeting-token-provider.mjs 19817`. Configure Cloud with the following development values. For containers, use the address of the stub reachable from Cloud. Keep real speech provider credentials out of this stack.
 
 ```sh
 AI_ENABLED=true
@@ -44,7 +43,9 @@ ASSEMBLYAI_API_BASE=http://127.0.0.1:19817/v2
 ASSEMBLYAI_STREAMING_API_BASE=http://127.0.0.1:19817/v3
 ```
 
-For the current suite, start three instances of the coordination-enabled Cloud build. Set `APPFLOWY_MEETING_COORDINATION` to `active`, `drain` and `off` respectively. They must share authentication, PostgreSQL and Redis. Point a Gateway that forwards `recording_session_id` at the active instance. Enable its normal membership checks and a positive metered meeting allowance for new workspaces. The Gateway test exercises its usage store.
+Start one current Cloud instance. Recording coordination is always enabled. Cloud continues to report `enable_meeting_coordination: true` for clients that check this capability. One browser scenario simulates a stale response on page load, then uses the current server for all recording requests.
+
+Point a Gateway that forwards `recording_session_id` at Cloud. Enable its normal membership checks and a positive metered meeting allowance for new workspaces. The Gateway test exercises its usage store.
 
 ## Run the current suite
 
@@ -56,8 +57,6 @@ export APPFLOWY_BASE_URL=$BASE_URL
 export APPFLOWY_GOTRUE_BASE_URL=$BASE_URL/gotrue
 export APPFLOWY_WS_BASE_URL=ws://127.0.0.1:3000/ws/v2
 export MEETING_GATEWAY_URL=http://127.0.0.1:8100
-export MEETING_DRAIN_URL=http://127.0.0.1:8001
-export MEETING_OFF_URL=http://127.0.0.1:8002
 export APPFLOWY_DEV_API_PROXY_TARGET=$MEETING_GATEWAY_URL
 export APPFLOWY_DEV_WS_PROXY_TARGET=http://127.0.0.1:8000
 export APPFLOWY_DEV_GOTRUE_PROXY_TARGET=http://127.0.0.1:9999
@@ -79,4 +78,4 @@ Use a separate disposable stack with meeting support predating both coordination
 RUN_MEETING_LEGACY=1 pnpm test:e2e:bdd --project=chromium --workers=1 --grep @meeting-legacy
 ```
 
-For a build that already supports settings but still omits the coordination flag, select `--grep 'A server that omits the capability'`. Running a current build with coordination disabled exercises the explicit false flag separately in the rollout suite.
+For a build that already supports settings but still omits the coordination flag, select `--grep 'A server that omits the capability'`.

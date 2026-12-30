@@ -118,7 +118,7 @@ async function setup(
 
     requests.push(method);
     if (requests.length <= temporaryFailures) {
-      return route.fulfill({ status: 403, json: { code: 403, message: 'Permission denied' } });
+      return route.fulfill({ status: 408, json: { code: 408, message: 'Request timeout' } });
     }
 
     if (method === 'PUT') Y.applyUpdate(aggregate, Buffer.from(route.request().postDataJSON(), 'base64'));
@@ -289,13 +289,15 @@ test('first open links an empty My meetings database without navigating or creat
   expect(provisioning).toHaveLength(2);
 });
 
-test('failed setup waits for Retry and links the existing private database', async ({ page, integrationsURL }) => {
+test('failed setup reports the error and recovers when Meetings reopens', async ({ page, integrationsURL }) => {
   const { meetings, requests, provisioning } = await setup(page, integrationsURL, { empty: true, setupFailures: 1 });
 
   await expect(meetings.getByText(/set up My meetings/)).toBeVisible();
   expect(provisioning).toHaveLength(1);
   expect(requests).toEqual(['GET']);
-  await meetings.getByRole('button', { name: 'Retry' }).click();
+  await expect(meetings.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
   await expect(meetings.getByText(sources[0].rowTitle)).toBeVisible();
   expect(provisioning).toHaveLength(2);
   await expect(page.getByTestId('opened')).toHaveCount(0);
@@ -565,6 +567,32 @@ test('Grid conditions and settings preserve aggregate group and property choices
   await page.screenshot({ path: info.outputPath('meeting-conditions.png'), animations: 'disabled' });
 });
 
+test('keeps consecutive column and source toggles made before the local replica publishes', async ({
+  page,
+  integrationsURL,
+}) => {
+  const { meetings, aggregate } = await setup(page, integrationsURL);
+
+  await expect(meetings.getByTestId('meeting-aggregate-table')).toBeVisible({ timeout: 30_000 });
+  await meetings.getByTestId('database-actions-settings').click();
+  await page.getByTestId('database-properties-settings-trigger').hover();
+  const columns = page.getByTestId(/^database-property-visibility-(attendees|createdTime)$/);
+
+  await expect(columns).toHaveCount(2);
+  // Both clicks happen before IndexedDB can notify React of the first write.
+  await columns.evaluateAll((buttons) => buttons.forEach((button) => (button as HTMLElement).click()));
+  await expect.poll(() => aggregate.getMap('settings').get('columns')).toEqual(['title', 'filedIn']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await meetings.getByTestId('database-actions-settings').click();
+  await page.getByRole('menuitem', { name: 'Meeting databases', exact: true }).hover();
+  const databases = page.getByRole('menuitemcheckbox').filter({ hasText: /My meetings|Engineering/ });
+
+  await expect(databases).toHaveCount(2);
+  await databases.evaluateAll((items) => items.forEach((item) => (item as HTMLElement).click()));
+  await expect.poll(() => aggregate.getMap('settings').get('selected')).toEqual([]);
+});
+
 test('reconciles remote source selection and trashes only the original database row', async ({
   page,
   integrationsURL,
@@ -655,6 +683,13 @@ test('a large source uses the query worker to sort and search beyond the first p
   await expect(handle).toBeFocused();
   await expect(rows).toHaveCount(200);
   expect(workers).toHaveLength(beforeResize);
+
+  await table.evaluate((element) => { element.scrollTop = 3100; });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-meeting-title', { detail: 'Planning revised' })));
+  await expect(rows.first()).toContainText('Planning revised');
+  await expect.poll(() => workers.length).toBeGreaterThan(beforeResize);
+  await expect(rows).toHaveCount(200);
+  expect(await table.evaluate((element) => element.scrollTop)).toBe(3100);
 
   await meetings.getByTestId('database-actions-sort').click();
   await meetings.getByTestId('database-sort-condition').click();
@@ -761,7 +796,7 @@ test('grouped tables share column widths, align inside the toolbar and keep hori
   await expect(handles).toHaveAttribute('aria-valuenow', String(before + 80));
 });
 
-test('refresh aligns with event actions and Retry on the Meetings page', async ({ page, integrationsURL }, info) => {
+test('calendar refresh stays aligned and notes sync recovers on reconnect', async ({ page, integrationsURL }, info) => {
   await page.setViewportSize({ width: 1400, height: 768 });
   const { meetings, requests, provisioning } = await setup(page, integrationsURL, { temporaryFailures: 1 });
   const refresh = meetings.getByRole('button', { name: 'Refresh meetings' });
@@ -770,6 +805,7 @@ test('refresh aligns with event actions and Retry on the Meetings page', async (
   await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
   await refresh.click();
   await expect(meetings.getByTestId('meetings-sync-error')).toBeVisible();
+  await expect(meetings.getByRole('button', { name: 'Retry' })).toHaveCount(0);
   await expect(refresh).toBeEnabled();
   await expect(refresh).toHaveCSS('width', '36px');
   await expect(refresh.locator('svg')).toHaveCSS('width', '20px');
@@ -790,15 +826,16 @@ test('refresh aligns with event actions and Retry on the Meetings page', async (
   expect(hint.x).toBeGreaterThan(bounds.x);
   expect(hint.y).toBeGreaterThan(bounds.y);
   expect(hint.y + hint.height).toBeLessThan(bounds.y + bounds.height);
-  for (const name of ['Prepare notes', 'New meeting', 'Retry']) {
+  for (const name of ['Prepare notes', 'New meeting']) {
     const action = (await meetings.getByRole('button', { name }).first().boundingBox())!;
 
     expect(action.x + action.width).toBeCloseTo(button.x + button.width, 0);
   }
 
   expect(requests).toHaveLength(1);
-  await meetings.getByRole('button', { name: 'Retry' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(meetings.getByTestId('meeting-aggregate-table')).toBeVisible();
+  await expect(meetings.getByTestId('meetings-sync-error')).toHaveCount(0);
   expect(requests).toHaveLength(2);
   expect(provisioning).toEqual([]);
 });

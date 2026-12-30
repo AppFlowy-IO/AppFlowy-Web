@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSlateStatic } from 'slate-react';
 
@@ -101,8 +101,11 @@ export function useAIMeetingImport({
   const defaults = useMeetingSettings(workspaceId, enabled && !readOnly && !hasTranscript && !data.transcript_id);
   const preferences = defaults.settings?.preferences;
   const speakerLabels = data.speaker_labels !== false && (preferences?.speakerLabels ?? !defaults.failed);
-  const defaultLanguage = preferences?.transcriptLanguage ?? defaultTranscriptLanguage(workspaceId);
-  const [language, setLanguageState] = useState(() => data.transcript_language || defaultLanguage);
+  const initialLanguage = useMemo(
+    () => data.transcript_language || (preferences?.transcriptLanguage ?? defaultTranscriptLanguage(workspaceId)),
+    [data.transcript_language, preferences?.transcriptLanguage, workspaceId]
+  );
+  const [language, setLanguageState] = useState(initialLanguage);
   const session = useRef<AudioFileTranscription>();
   const mounted = useRef(false);
   const attempt = useRef(0);
@@ -193,8 +196,8 @@ export function useAIMeetingImport({
     return onMeetingFocus(reloadUsage);
   }, [busy, quotaExceeded, reloadUsage, shouldCheckUsage]);
   useEffect(() => {
-    setLanguageState(data.transcript_language || defaultLanguage);
-  }, [data.transcript_language, defaultLanguage, workspaceId]);
+    setLanguageState(initialLanguage);
+  }, [initialLanguage, workspaceId]);
   useEffect(() => {
     if (!busy) return;
     const beforeUnload = (event: BeforeUnloadEvent) => {

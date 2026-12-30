@@ -82,3 +82,71 @@ it('keeps searches local while offline and runs the current search on reconnecti
     online.mockRestore();
   }
 });
+
+it('recovers the same search on focus and after a new sync without retrying successful hits', async () => {
+  search.mockRejectedValueOnce({ sourceDomain: 'transport', transportFailure: 'timeout' })
+    .mockRejectedValueOnce({ httpStatus: 503 });
+  const { result, rerender } = renderHook((synced) => useMeetingSearch('ws', 'budget', 'a', synced), {
+    initialProps: true,
+  });
+
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(search).toHaveBeenCalledTimes(2);
+  rerender(false);
+  act(() => { window.dispatchEvent(new Event('online')); });
+  expect(search).toHaveBeenCalledTimes(2);
+  rerender(true);
+  await waitFor(() => expect(result.current.matches).toBe(matches));
+  expect(result.current.error).toBeUndefined();
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(search).toHaveBeenCalledTimes(3);
+});
+
+it('revalidates an unclassified search failure on focus without polling it', async () => {
+  search.mockRejectedValueOnce(new Error('temporary timeout'));
+  const { result } = renderHook(() => useMeetingSearch('ws', 'budget', 'a', true));
+
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(result.current.matches).toBe(matches);
+  expect(search).toHaveBeenCalledTimes(2);
+});
+
+it('bounds timed retries, respects Retry-After and cancels retries for replaced queries', async () => {
+  jest.useFakeTimers();
+  try {
+    search.mockRejectedValueOnce({ httpStatus: 429, retryAfterSecs: 3 }).mockRejectedValue({ httpStatus: 408 });
+    const { result, rerender, unmount } = renderHook((query) => useMeetingSearch('ws', query, 'a', true), {
+      initialProps: 'one',
+    });
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    expect(search).toHaveBeenCalledTimes(1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(search).toHaveBeenCalledTimes(4);
+    expect(result.current.error).toBeTruthy();
+    rerender('two');
+    await act(async () => { await jest.advanceTimersByTimeAsync(100); });
+    search.mockResolvedValue(matches);
+    rerender('three');
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(result.current.matches).toBe(matches);
+    expect(search.mock.calls.map(([, query]) => query)).toEqual(['one', 'one', 'one', 'one', 'two', 'three']);
+    unmount();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each([403, 404])('leaves permanent search errors alone after HTTP %i', async (httpStatus) => {
+  search.mockRejectedValueOnce({ httpStatus });
+  const { result } = renderHook(() => useMeetingSearch('ws', 'budget', 'a', true));
+
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(search).toHaveBeenCalledTimes(1);
+  if (httpStatus === 404) expect(result.current.error).toBeUndefined();
+  else expect(result.current.error).toBeTruthy();
+});

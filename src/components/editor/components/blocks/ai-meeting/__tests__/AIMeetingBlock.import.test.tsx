@@ -349,14 +349,14 @@ describe('Flutter transcript block integration', () => {
     expect(screen.getByRole('status').textContent).toBe('Generating AI summary');
   });
 
-  it('aligns Generate with the title and keeps Summary available for a completed transcript', () => {
+  it('aligns Generate with the title and adds Summary only after generation starts', () => {
     const { container, rerender } = renderBlock(meeting({}, ['', '', 'Ready transcript']));
     const generate = screen.getByRole('button', { name: 'Generate summary' });
     const titleRow = screen.getByRole('textbox').parentElement!;
 
     expect(titleRow.contains(generate)).toBe(true);
     expect(container.querySelector('.ai-meeting-tabs')?.contains(generate)).toBe(false);
-    expect(screen.getByRole('button', { name: 'Summary' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Summary' })).toBeNull();
     fireEvent.click(generate);
     expect(mockGenerateSummary).toHaveBeenCalledTimes(1);
 

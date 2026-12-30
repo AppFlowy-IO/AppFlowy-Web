@@ -125,7 +125,10 @@ test('Cloud accepts the first calendar notes page in a new private space and Web
   await expect(block.getByText('attendee@example.test', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.reload();
   await expect(block.getByText('attendee@example.test', { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(block.getByRole('button', { name: 'Start transcribing' })).toBeEnabled();
+  await expect(block.getByRole('button', { name: 'Open in AppFlowy', exact: true })).toBeEnabled();
+  await block.getByRole('button', { name: 'Transcription options', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Start in browser', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
 
   const view = await apiGet<View>(request, token, `/api/workspace/${workspaceId}/view/${created.view_id}?depth=0`);
 

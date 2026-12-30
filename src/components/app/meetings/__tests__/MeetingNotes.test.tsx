@@ -11,13 +11,13 @@ import { MeetingNotes } from '../MeetingNotes';
 
 const mockPeek = jest.fn(async () => undefined);
 const mockUpdate = jest.fn();
-const mockRetry = jest.fn();
 const mockCreate = jest.fn();
 const mockToView = jest.fn();
 let mockFailed = false;
 let mockSupported = true;
 let mockSynced = true;
 let mockSourceLoading = false;
+let mockSourceFailed = false;
 let mockEmpty = false;
 let mockFilters = {};
 let mockSettings = {};
@@ -42,7 +42,6 @@ jest.mock('@/application/integrations/meeting-aggregate', () => ({
     ready: true,
     synced: mockSynced,
     failed: mockFailed,
-    retry: mockRetry,
     update: mockUpdate,
     snapshot: { sources: mockEmpty ? {} : { db: 'tab' }, settings: mockSettings, widths: {}, filters: mockFilters },
   }),
@@ -66,6 +65,7 @@ jest.mock('../useMeetingSources', () => ({
     sources: mockEmpty ? [] : [{ databaseId: 'db', viewId: 'tab', name: 'Roadmap' }],
     searchScope: mockEmpty ? '' : 'db/tab',
     loading: mockSourceLoading,
+    failed: mockSourceFailed,
     peek: mockPeek,
     sourceHosts: <div>Original source</div>,
   }),
@@ -100,6 +100,7 @@ beforeEach(() => {
   mockSupported = true;
   mockSynced = true;
   mockSourceLoading = false;
+  mockSourceFailed = false;
   mockEmpty = false;
   mockFilters = {};
   mockSettings = {};
@@ -134,17 +135,29 @@ it('shows available notes without a second loading state while other sources are
   expect(container.querySelector('.animate-progress-container')).toBeNull();
 });
 
-it('keeps cached rows on a failed refresh, and unmounts on a confirmed downgrade', () => {
+it('keeps cached rows through a sync failure and recovery, and unmounts on a confirmed downgrade', () => {
   mockFailed = true;
   const { rerender } = render(view());
 
-  fireEvent.click(screen.getByText('button.retry'));
-  expect(mockRetry).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert').textContent).toBe('meetings.syncError');
+  expect(screen.queryByText('button.retry')).toBeNull();
+  expect(screen.getByText('Source note')).toBeTruthy();
+  mockFailed = false;
+  rerender(view());
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByText('Source note')).toBeTruthy();
   mockSupported = false;
   rerender(view());
   expect(screen.queryByText('Source note')).toBeNull();
   expect(screen.getByText('meetings.unavailable')).toBeTruthy();
+});
+
+it('reports an unavailable source without a retry action or hiding other notes', () => {
+  mockSourceFailed = true;
+  render(view());
+  expect(screen.getByRole('alert').textContent).toBe('meetings.noteError');
+  expect(screen.queryByText('button.retry')).toBeNull();
+  expect(screen.getByText('Source note')).toBeTruthy();
 });
 
 it('keeps search temporary, leaves source observers mounted and persists a sparse keyboard resize', async () => {
@@ -253,6 +266,43 @@ it('only starts setup for a confirmed empty aggregate and never opens a page or 
   expect(screen.getByText('Source note')).toBeTruthy();
   expect(mockCreate).not.toHaveBeenCalled();
   expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('recovers first-open setup on reconnect, without a button or a second pending request', async () => {
+  mockEmpty = true;
+  const setup = jest.mocked(initializePrivateMeetingDatabase);
+
+  setup.mockRejectedValueOnce({ httpStatus: 408 });
+  render(view());
+  expect((await screen.findByRole('alert')).textContent).toBe('meetings.setupError');
+  expect(screen.queryByText('button.retry')).toBeNull();
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(setup).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(mockCreate).not.toHaveBeenCalled();
+  expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('stops setup recovery when the source arrives or access is denied', async () => {
+  mockEmpty = true;
+  const setup = jest.mocked(initializePrivateMeetingDatabase);
+
+  setup.mockRejectedValueOnce({ httpStatus: 503 }).mockRejectedValueOnce({ httpStatus: 403 });
+  const { rerender } = render(view());
+
+  await screen.findByRole('alert');
+  mockEmpty = false;
+  rerender(view());
+  fireEvent.focus(window);
+  expect(setup).toHaveBeenCalledTimes(1);
+  mockEmpty = true;
+  await act(async () => { rerender(view()); });
+  fireEvent.focus(window);
+  expect(setup).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('alert').textContent).toBe('meetings.setupError');
 });
 
 it('avoids provisioning on failure, filtered results, excluded sources, offline or unsupported servers', () => {

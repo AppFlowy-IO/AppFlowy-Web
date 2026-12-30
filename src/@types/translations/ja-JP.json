@@ -2839,6 +2839,10 @@
     },
     "menuName": "ドキュメント",
     "aiMeeting": {
+      "openInAppFlowy": "AppFlowy で開く",
+      "transcriptionOptions": "文字起こしのオプション",
+      "startInBrowser": "ブラウザーで開始",
+      "startInBrowserHint": "対面の会議におすすめです。マイクの音声のみを録音します。",
       "titleDefault": "会議",
       "notesUnavailable": "AI議事録を利用できません。ワークスペースの管理者にAssemblyAIの有効化を依頼してください。",
       "transcriptionUnavailable": "会議の文字起こしを利用できません。ワークスペースの管理者にAssemblyAIの有効化を依頼してください。",
@@ -3005,10 +3009,9 @@
       "calendarReminderBody": "まもなく「{{summary}}」が始まります",
       "startTranscribing": "文字起こしを開始",
       "stopTranscribing": "文字起こしを停止",
-      "pauseTranscribing": "一時停止",
       "resumeTranscribing": "再開",
       "openMeeting": "会議を開く",
-      "checkingAvailability": "会議機能の利用可否を再確認しています。録音の一時停止と停止は引き続き可能です。",
+      "checkingAvailability": "会議機能の利用可否を再確認しています。録音は引き続き停止できます。",
       "backupWarning": "このブラウザーに復元用のコピーを保存できませんでした。文字起こしが終わるまでこのタブを開いたままにしてください。",
       "recovery": {
         "title": "中断された会議",
@@ -3031,7 +3034,6 @@
       "launchFailed": "議事録を開けませんでした。もう一度お試しください。",
       "recordingFailed": "この会議を文字起こしできませんでした。音声のアクセス許可を確認してもう一度お試しください。",
       "generateSummary": "要約を生成",
-      "audioSourceHint": "他の参加者の音声を含めるには、会議のタブを選択し、「音声を共有」を有効にしてください。マイクの音声も含まれます。別のページに移動しても、このタブは開いたままにしてください。文字起こしが終わるまで、復元用の音声がこのブラウザーに保存されます。",
       "meetingAudio": "会議のタブとマイク",
       "microphoneOnly": "マイクのみ",
       "recordingState": {
@@ -3041,7 +3043,19 @@
         "resuming": "再接続中…",
         "stopping": "文字起こしを終了しています…"
       },
+      "recordingInput": {
+        "microphone": "マイク",
+        "retry": "マイクを再接続",
+        "failed": "マイクに接続できませんでした。ブラウザーの権限を確認するか、別のマイクを選択してください。",
+        "muted": "マイクがミュートされています。ミュートを解除するか、別のマイクを選択してください。",
+        "noFrames": "AppFlowyに音声が届いていません。マイクの接続を確認してください。",
+        "noSound": "音が検出されません。マイクのミュートを解除するか、別のマイクを選択してください。",
+        "waiting": "発話を待っています。音声は届いていますが、まだ言葉が認識されていません。"
+      },
       "recordingErrors": {
+        "captureFailed": "音声の取得が停止しました。マイクの接続を確認して再試行してください。",
+        "noSound": "音が検出されませんでした。マイクを確認して再試行してください。",
+        "noSpeech": "言葉が認識されませんでした。マイクと話す言語の設定を確認して再試行してください。",
         "unsupported": "このブラウザーでは音声を取得できません。対応ブラウザーでHTTPS接続をご利用ください。",
         "noSharedAudio": "選択した共有元に音声がありません。会議のタブを選択し、「音声を共有」を有効にしてください。",
         "coordinationFailed": "ほかの端末が録音中か確認できませんでした。もう一度お試しください。",

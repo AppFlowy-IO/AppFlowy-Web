@@ -33,8 +33,8 @@ export async function openCalendarMeeting(
 
   checkLaunch();
   if (!coordinate) {
-    // A slow destination lookup can outlive the server's explicit off flag
-    // while this tab still caches it. Refresh before the last policy check.
+    // A destination lookup can span a Cloud upgrade. Recheck the legacy
+    // response before creating a note without a reservation.
     const refreshCoordination = async () => {
       checkLaunch();
       if (await shouldCoordinateMeeting(signal, supported, 'calendar-note')) {

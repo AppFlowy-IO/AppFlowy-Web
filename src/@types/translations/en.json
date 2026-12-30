@@ -2864,6 +2864,10 @@
     },
     "menuName": "Document",
     "aiMeeting": {
+      "openInAppFlowy": "Open in AppFlowy",
+      "transcriptionOptions": "Transcription options",
+      "startInBrowser": "Start in browser",
+      "startInBrowserHint": "Best for in-person meetings. This records only your microphone.",
       "titleDefault": "Meeting",
       "notesUnavailable": "AI meeting notes are unavailable. Contact your workspace administrator to enable AssemblyAI.",
       "transcriptionUnavailable": "Meeting transcription is unavailable. Contact your workspace administrator to enable AssemblyAI.",
@@ -3039,10 +3043,9 @@
       "calendarReminderBody": "{{summary}} is starting soon",
       "startTranscribing": "Start transcribing",
       "stopTranscribing": "Stop transcribing",
-      "pauseTranscribing": "Pause",
       "resumeTranscribing": "Resume",
       "openMeeting": "Open meeting",
-      "checkingAvailability": "Rechecking meeting availability. You can still pause or stop this recording.",
+      "checkingAvailability": "Rechecking meeting availability. You can still stop this recording.",
       "backupWarning": "This browser could not save a recovery copy. Keep this tab open until transcription finishes.",
       "recovery": {
         "title": "Interrupted meeting",
@@ -3065,7 +3068,6 @@
       "launchFailed": "Unable to open meeting notes. Try again.",
       "recordingFailed": "Unable to transcribe this meeting. Check your audio permissions and try again.",
       "generateSummary": "Generate summary",
-      "audioSourceHint": "Choose the meeting tab and enable Share audio to include other participants. Your microphone is also included. Keep this tab open as you move between pages. This browser saves a local copy of the audio for recovery until transcription finishes.",
       "meetingAudio": "Meeting tab and microphone",
       "microphoneOnly": "Microphone only",
       "recordingState": {
@@ -3075,7 +3077,19 @@
         "resuming": "Reconnecting…",
         "stopping": "Finishing transcription…"
       },
+      "recordingInput": {
+        "microphone": "Microphone",
+        "retry": "Retry microphone",
+        "failed": "Couldn’t connect to this microphone. Check browser permissions or select another microphone.",
+        "muted": "Your browser reports that the microphone is muted. Unmute it or select another microphone.",
+        "noFrames": "Audio isn’t reaching AppFlowy. Check your microphone connection.",
+        "noSound": "No sound detected. Check that your microphone is unmuted, or select another microphone.",
+        "waiting": "Waiting for speech. AppFlowy is receiving audio but hasn’t recognized any words yet."
+      },
       "recordingErrors": {
+        "captureFailed": "Audio capture stopped. Check your microphone connection and try again.",
+        "noSound": "No sound was detected. Check your microphone and try again.",
+        "noSpeech": "No words were recognized. Check the microphone and spoken language before trying again.",
         "unsupported": "Audio capture is unavailable in this browser. Use a supported browser over HTTPS.",
         "noSharedAudio": "The selected source has no audio. Select the meeting tab and enable Share audio.",
         "coordinationFailed": "Couldn’t check whether another device is recording. Try again.",

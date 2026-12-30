@@ -35,15 +35,17 @@ export function MeetingSection({ icon, title, actions, filters, children, surfac
   );
 }
 
-export function MeetingRetry({ message, retry, label }: { message: string; retry: () => void; label?: string }) {
+export function MeetingError({ message, retry, label }: { message: string; retry?: () => void; label?: string }) {
   const { t } = useTranslation();
 
   return (
     <div role='alert' className='flex flex-wrap items-center justify-between gap-2 text-text-secondary'>
       <p className='min-w-32 flex-1 py-3'>{message}</p>
-      <Button variant='ghost' className={focus} onClick={retry}>
-        {label ?? t('button.retry')}
-      </Button>
+      {retry && (
+        <Button variant='ghost' className={focus} onClick={retry}>
+          {label ?? t('button.retry')}
+        </Button>
+      )}
     </div>
   );
 }

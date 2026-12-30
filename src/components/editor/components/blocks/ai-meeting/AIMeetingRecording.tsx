@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useSyncExternalStore, type Ref } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useSlateStatic } from 'slate-react';
 
@@ -7,32 +8,25 @@ import { consumeMeetingStart } from '@/application/integrations/meeting-start';
 import { MeetingAudioSource, MeetingRecordingError } from '@/application/integrations/meeting-transcription';
 import { YjsEditor } from '@/application/slate-yjs';
 import { SubscriptionPlan } from '@/application/types';
-import { ReactComponent as StartIcon } from '@/assets/icons/ai_transcribe_start.svg';
 import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
-import { Button } from '@/components/ui/button';
 import { isAPIErrorCode } from '@/utils/errors';
 
 import { matches, MeetingRecorder } from './meeting-recorder';
 import { MeetingRecorderContext } from './MeetingRecorderContext';
 import { MeetingRecordingAlert, MeetingRecordingControls } from './MeetingRecordingControls';
-
-function PartialTranscript({ recorder }: { recorder: MeetingRecorder }) {
-  const partial = useSyncExternalStore(recorder.subscribePartial, recorder.getPartial);
-
-  return partial ? (
-    <p aria-live='polite' className='w-full break-words text-text-secondary'>
-      {partial}
-    </p>
-  ) : null;
-}
+import { MeetingStartButton } from './MeetingStartButton';
 
 export function AIMeetingRecording({
   workspaceId,
   viewId,
   blockId,
   transcriptBlockId,
+  transcriptTabIndex,
+  startSlot,
+  transcriptSlot,
+  startWithTabRef,
   pendingDuration = 0,
   language,
   onFinished,
@@ -43,6 +37,10 @@ export function AIMeetingRecording({
   viewId: string;
   blockId: string;
   transcriptBlockId?: string;
+  transcriptTabIndex?: number;
+  startSlot?: HTMLElement | null;
+  transcriptSlot?: HTMLElement | null;
+  startWithTabRef?: Ref<() => void>;
   pendingDuration?: number;
   language?: string;
   onFinished: () => void;
@@ -68,12 +66,7 @@ export function AIMeetingRecording({
     return matches(error?.target, viewId, blockId) ? error?.failure : undefined;
   });
   const finished = useRef(onFinished);
-  const [choosing, setChoosing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const closePicker = () => {
-    setChoosing(false);
-    trigger.current?.focus();
-  };
 
   const quotaExceeded =
     (failure instanceof MeetingRecordingError && failure.code === 'quotaExceeded') ||
@@ -104,8 +97,18 @@ export function AIMeetingRecording({
   useEffect(() => {
     finished.current = onFinished;
   }, [onFinished]);
+
+  // Calendar can guide focus to the live button after navigation and layout.
+  // Only a click on a recording action may open a capture device.
   useEffect(() => {
-    if (userId && consumeMeetingStart({ workspaceId, userId, documentId: viewId })) setChoosing(true);
+    if (!userId) return;
+    const frame = requestAnimationFrame(() => {
+      if (trigger.current && consumeMeetingStart({ workspaceId, userId, documentId: viewId })) {
+        trigger.current.focus();
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
   }, [workspaceId, userId, viewId]);
 
   const session = active?.session;
@@ -127,19 +130,21 @@ export function AIMeetingRecording({
     };
   }, [session, shared, onActiveChange]);
 
+  const target = {
+    workspaceId,
+    viewId,
+    blockId,
+    databaseViewId: mentionContext?.database_view_id,
+    rowId: mentionContext?.row_id,
+  };
+
   const start = (source: MeetingAudioSource) => {
     if (session || !transcriptBlockId) return;
-    setChoosing(false);
     void recorder.start({
-      target: {
-        workspaceId,
-        viewId,
-        blockId,
-        databaseViewId: mentionContext?.database_view_id,
-        rowId: mentionContext?.row_id,
-      },
+      target,
       editor,
       transcriptId: transcriptBlockId,
+      transcriptTabIndex,
       source,
       pendingDuration,
       language,
@@ -148,65 +153,27 @@ export function AIMeetingRecording({
     });
   };
 
-  return (
-    <div
-      className='contents text-sm'
-      contentEditable={false}
-      role='group'
-      onKeyDown={(event) => {
-        if (choosing && event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          closePicker();
-        }
-      }}
-    >
+  // Tab sharing must run synchronously from More's click for browser activation.
+  useImperativeHandle(startWithTabRef, () => () => start('meeting'));
+
+  // Only move the idle controls. Remounting the recorder when the side
+  // peek changes width would tear down a standalone capture session.
+  const controls = (
+    <div className='contents text-sm' contentEditable={false} role='group'>
       {!active ? (
-        <Button
+        <MeetingStartButton
           ref={trigger}
-          type='button'
-          size='lg'
-          variant={choosing ? 'outline' : 'default'}
-          className='max-w-full whitespace-normal rounded-full focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
-          aria-expanded={choosing}
+          target={target}
+          inToolbar={!!startSlot}
           disabled={!transcriptBlockId}
-          onClick={() => setChoosing((current) => !current)}
-        >
-          <StartIcon className='h-5 w-5' aria-hidden='true' />
-          {t('document.aiMeeting.startTranscribing')}
-        </Button>
+          onStartInBrowser={() => start('microphone')}
+        />
       ) : (
-        <MeetingRecordingControls active={active} />
+        <MeetingRecordingControls active={active} recorder={recorder} transcriptSlot={transcriptSlot} />
       )}
-      {choosing && (
-        <div className='w-full rounded-lg border border-border-primary bg-surface-primary p-3'>
-          <p className='mb-3 text-text-secondary'>{t('document.aiMeeting.audioSourceHint')}</p>
-          <div className='flex flex-wrap gap-2'>
-            <Button
-              className='max-w-full whitespace-normal break-words focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
-              onClick={() => void start('meeting')}
-            >
-              {t('document.aiMeeting.meetingAudio')}
-            </Button>
-            <Button
-              variant='outline'
-              className='max-w-full whitespace-normal break-words focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
-              onClick={() => void start('microphone')}
-            >
-              {t('document.aiMeeting.microphoneOnly')}
-            </Button>
-            <Button
-              variant='ghost'
-              className='max-w-full whitespace-normal break-words focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
-              onClick={closePicker}
-            >
-              {t('button.cancel')}
-            </Button>
-          </div>
-        </div>
-      )}
-      {active && <PartialTranscript recorder={recorder} />}
       {!!failure && <MeetingRecordingAlert failure={failure} message={quotaMessage} />}
     </div>
   );
+
+  return !active && startSlot ? createPortal(controls, startSlot) : controls;
 }

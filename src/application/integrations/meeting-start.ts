@@ -1,8 +1,8 @@
 // The server must also enable meetings and AI. Capture always requires a local user action.
 export const WEB_LIVE_MEETINGS_ENABLED = true;
 
-// A local user action may open the audio-source chooser after navigation. This
-// intent is never synced into a document, where it could record a collaborator.
+// Calendar navigation can focus the start button once. It never starts capture
+// or writes a recording intent into a shared document.
 type StartIntent = { workspaceId: string; userId: string; documentId: string };
 let pending: (StartIntent & { requestedAt: number }) | undefined;
 

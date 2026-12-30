@@ -12,8 +12,29 @@ import workerUrl from './meeting-query.worker?worker&url';
 
 import type { MeetingRecord } from './meeting-source-rows';
 
-type Request = Parameters<typeof queryMeetings>;
 type GroupOrder = Omit<MeetingGroup, 'rows'> & { indices: number[] };
+
+// Preserve the last ordering while a live batch is being sorted. Only the
+// current source can supply row data and actions, including write permission.
+function refreshGroups(groups: MeetingGroup[], rows: MeetingRecord[]) {
+  const current = new Map<string, MeetingRecord>();
+  const refreshed: MeetingGroup[] = [];
+
+  for (const row of rows) current.set(row.rowId, row);
+  for (const group of groups) {
+    const visible: MeetingRecord[] = [];
+
+    for (const previous of group.rows) {
+      const row = current.get(previous.rowId);
+
+      if (row?.databaseId === previous.databaseId && row.viewId === previous.viewId) visible.push(row);
+    }
+
+    if (visible.length) refreshed.push({ ...group, rows: visible });
+  }
+
+  return refreshed.length ? refreshed : undefined;
+}
 
 function localDay() {
   return new Date().setHours(0, 0, 0, 0);
@@ -56,15 +77,14 @@ export function useMeetingQuery(
   const day = useLocalDay();
   const today = t('meetings.today');
   const yesterday = t('meetings.yesterday');
-  const [result, setResult] = useState<{ request: Request; groups: MeetingGroup[] }>();
   const [fallback, setFallback] = useState(false);
   const { settings, filters } = snapshot;
-  const request = useMemo<Request>(
-    () => [rows, { settings, filters }, search, locale, new Date(day), today, yesterday, indexed],
-    [rows, settings, filters, search, locale, day, today, yesterday, indexed]
+  const criteria = useMemo(
+    () => [{ settings, filters }, search, locale, new Date(day), today, yesterday, indexed] as const,
+    [settings, filters, search, locale, day, today, yesterday, indexed]
   );
+  const [result, setResult] = useState<{ rows: MeetingRecord[]; criteria: typeof criteria; groups: MeetingGroup[] }>();
   const offload = rows.length >= 500 && !fallback && typeof Worker !== 'undefined';
-  const immediate = useMemo(() => (offload ? undefined : queryMeetings(...request)), [offload, request]);
 
   useEffect(() => {
     if (!offload) return;
@@ -77,12 +97,12 @@ export function useMeetingQuery(
         worker.onmessage = ({ data }: MessageEvent<GroupOrder[]>) => {
           const groups = data.map(({ indices, ...group }) => ({ ...group, rows: indices.map((i) => rows[i]) }));
 
-          setResult({ request, groups });
+          setResult({ rows, criteria, groups });
           worker?.terminate();
         };
 
         worker.onerror = () => setFallback(true);
-        worker.postMessage(request);
+        worker.postMessage([rows, ...criteria]);
       } catch {
         setFallback(true);
       }
@@ -92,7 +112,11 @@ export function useMeetingQuery(
       clearTimeout(timer);
       worker?.terminate();
     };
-  }, [offload, request, rows]);
+  }, [offload, criteria, rows]);
 
-  return immediate ?? (result?.request === request ? result.groups : undefined);
+  return useMemo(() => {
+    if (!offload) return queryMeetings(rows, ...criteria);
+    if (result?.criteria !== criteria) return;
+    return result.rows === rows ? result.groups : refreshGroups(result.groups, rows);
+  }, [offload, rows, criteria, result]);
 }

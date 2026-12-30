@@ -2,7 +2,7 @@
 Feature: Web honors meeting ownership on a connected Cloud
 
   Background:
-    Given a new meeting workspace on active Cloud
+    Given a new meeting workspace on current Cloud
 
   Scenario: Desktop is already recording in another note
     Given I have opened a Cloud meeting note in Web
@@ -26,9 +26,8 @@ Feature: Web honors meeting ownership on a connected Cloud
     And I start the same meeting from the visible Web reminder
     Then Web opens the Desktop note without creating another one or starting transcription
 
-  @meeting-rollout
-  Scenario: An open Web tab sees coordination turn on
-    Given I have opened a Cloud meeting note while coordination is disabled
-    When coordination is activated and Desktop starts recording
-    And I start transcription from the tab that cached the disabled flag
+  Scenario: A stale server response cannot bypass recording ownership
+    Given I have opened a Cloud meeting note with stale coordination information
+    And Desktop starts recording in my Cloud workspace
+    When I attempt microphone transcription in Web
     Then Web reports the Desktop conflict before requesting audio or a token

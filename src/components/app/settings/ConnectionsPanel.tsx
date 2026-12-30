@@ -11,12 +11,12 @@ import {
   isIntegrationProvider,
 } from '@/application/integrations/types';
 import * as IntegrationService from '@/application/services/domains/integration';
-import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as GoogleCalendarIcon } from '@/assets/icons/google_calendar.svg';
 import { ReactComponent as GoogleDriveIcon } from '@/assets/icons/google_drive.svg';
+import { ReactComponent as ICloudCalendarIcon } from '@/assets/icons/icloud_calendar.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
+import { ReactComponent as OutlookCalendarIcon } from '@/assets/icons/outlook_calendar.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
-import { ReactComponent as AppleIcon } from '@/assets/login/apple.svg';
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { AppleCalendarDialog, CalendarSelectionDialog } from '@/components/app/settings/connections/CalendarDialogs';
 import { CalendarNotifications } from '@/components/app/settings/connections/CalendarNotifications';
@@ -50,13 +50,13 @@ const providers = {
     access: 'canReadCalendarEvents',
   },
   'outlook-calendar': {
-    Icon: CalendarIcon,
+    Icon: OutlookCalendarIcon,
     name: 'outlookCalendar',
     description: 'outlookDescription',
     access: 'canReadCalendarEvents',
   },
   'icloud-calendar': {
-    Icon: AppleIcon,
+    Icon: ICloudCalendarIcon,
     name: 'icloudCalendar',
     description: 'icloudDescription',
     access: 'canReadCalendarEvents',

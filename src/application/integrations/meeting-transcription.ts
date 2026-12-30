@@ -23,6 +23,9 @@ export class MeetingRecordingError extends Error {
   constructor(
     public readonly code:
       | 'unsupported'
+      | 'captureFailed'
+      | 'noSound'
+      | 'noSpeech'
       | 'noSharedAudio'
       | 'alreadyRecording'
       | 'desktopRecording'
@@ -35,13 +38,26 @@ export class MeetingRecordingError extends Error {
   }
 }
 
+function requestMicrophone(deviceId?: string) {
+  return navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    },
+    video: false,
+  });
+}
+
 /** Own the capture tracks, audio graph, socket and quota reporting as one session. */
 export class MeetingTranscription {
   private static activeSession?: MeetingTranscription;
   private readonly abort = new AbortController();
   private lease?: MeetingRecordingLease;
   private coordinationSupported = false;
-  private streams: MediaStream[] = [];
+  private streams = new Set<MediaStream>();
+  private microphone?: { stream: MediaStream; source: MediaStreamAudioSourceNode };
+  private switchingMicrophone = false;
   private context?: AudioContext;
   private processor?: AudioWorkletNode;
   private socket?: WebSocket;
@@ -103,8 +119,8 @@ export class MeetingTranscription {
         if (!display.getAudioTracks().length) throw new MeetingRecordingError('noSharedAudio');
       }
 
-      // The browser chooser can stay open through a server rollout. Require a
-      // grant if either snapshot opted in, even if the second read failed.
+      // A browser prompt can stay open through a server upgrade. Never
+      // downgrade a previously coordinated recording to a legacy one.
       const needsLease = initialFlag === true || (await this.requiresLease());
 
       this.assertOpen();
@@ -127,12 +143,10 @@ export class MeetingTranscription {
         this.assertOpen();
       }
 
-      const microphone = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-        video: false,
-      });
+      const microphone = await requestMicrophone();
 
       this.addStream(microphone);
+      if (!microphone.getAudioTracks().length) throw new MeetingRecordingError('captureFailed');
       if (this.lease) {
         this.lease.startRenewing();
         this.setAudioEnabled(true);
@@ -159,9 +173,14 @@ export class MeetingTranscription {
       await this.context.audioWorklet.addModule(audioWorkletUrl);
       this.assertOpen();
       this.processor = new AudioWorkletNode(this.context, 'meeting-audio', {
-        channelCount: 1,
-        channelCountMode: 'explicit',
+        // Keep stereo intact until the worklet can check for phase cancellation.
+        // A shared tab must not mask a cancelling mic pair.
+        channelCount: 2,
+        channelCountMode: 'clamped-max',
+        numberOfInputs: source === 'meeting' ? 2 : 1,
       });
+      // A failed worklet no longer sends frames, even while the socket stays open.
+      this.processor.onprocessorerror = () => this.fail(new MeetingRecordingError('captureFailed'));
       this.language = language;
       this.speakerLabels = speakerLabels;
       await this.openSocket(token, sampleRate);
@@ -186,7 +205,10 @@ export class MeetingTranscription {
       };
 
       for (const stream of this.streams) {
-        this.context.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(this.processor);
+        const input = this.context.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+
+        input.connect(this.processor, 0, stream === microphone ? 0 : 1);
+        if (stream === microphone) this.microphone = { stream, source: input };
       }
 
       this.processor.connect(this.context.destination);
@@ -214,8 +236,8 @@ export class MeetingTranscription {
   }
 
   private async streamingToken() {
-    // A prompt or pause can outlast a rollout even when the five-minute cache
-    // still says off. A fresh start must claim ownership before opening the mic.
+    // An older server may have been upgraded during a prompt or pause.
+    // Restart with a lease instead of obtaining a token without ownership.
     if (!this.lease && (await this.requiresLease())) throw new MeetingRecordingError('coordinationFailed');
     this.assertOpen();
     return getMeetingStreamingToken(this.workspaceId, this.abort.signal, this.lease?.id);
@@ -240,6 +262,56 @@ export class MeetingTranscription {
   get elapsedMs() {
     if (!this.startedAt) return 0;
     return Math.max(0, (this.pausedAt ?? (this.stoppedAt || Date.now())) - this.startedAt - this.pausedMs);
+  }
+
+  get microphoneId() {
+    return this.microphone?.stream.getAudioTracks()[0]?.getSettings?.().deviceId;
+  }
+
+  get microphoneMuted() {
+    return this.microphone?.stream.getAudioTracks()[0]?.muted;
+  }
+
+  // Change only the microphone on an explicit user action. Keep the existing
+  // mixer, optional shared tab, transcription socket and recording lease.
+  async retryMicrophone(deviceId = this.microphoneId) {
+    const { context, processor, microphone } = this;
+
+    if (!microphone || !context || !processor || this.switchingMicrophone || this.pausedAt !== undefined) return;
+    this.assertOpen();
+    this.switchingMicrophone = true;
+    try {
+      if (context.state !== 'running') {
+        await context.resume();
+        this.assertOpen();
+        if (deviceId === this.microphoneId || this.pausedAt !== undefined) return;
+      }
+
+      const stream = await requestMicrophone(deviceId);
+
+      try {
+        // A permission prompt may outlive Stop, a pause, or workspace access.
+        this.assertOpen();
+        if (this.pausedAt !== undefined) throw new DOMException('Recording paused', 'AbortError');
+        const tracks = stream.getAudioTracks();
+
+        if (!tracks.length || tracks[0].readyState === 'ended') throw new MeetingRecordingError('captureFailed');
+        const source = context.createMediaStreamSource(new MediaStream(tracks));
+
+        source.connect(processor);
+        this.addStream(stream);
+        this.microphone = { stream, source };
+      } catch (error) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw error;
+      }
+
+      this.streams.delete(microphone.stream);
+      microphone.source.disconnect();
+      microphone.stream.getTracks().forEach((track) => track.stop());
+    } finally {
+      this.switchingMicrophone = false;
+    }
   }
 
   pause() {
@@ -310,12 +382,12 @@ export class MeetingTranscription {
       this.assertOpen();
     }
 
-    this.streams.push(stream);
+    this.streams.add(stream);
     stream.getTracks().forEach((track) =>
       track.addEventListener(
         'ended',
         () => {
-          void this.stop();
+          if (this.streams.has(stream)) void this.stop();
         },
         { once: true }
       )
@@ -369,17 +441,17 @@ export class MeetingTranscription {
             this.abort.signal.removeEventListener('abort', cancel);
             resolve();
           } else if (message.type === 'Turn' && typeof message.transcript === 'string') {
+            // An empty end-of-turn can precede real words for the same order.
+            if (!message.transcript.trim()) return;
             if (message.turn_order !== undefined && this.turns.has(message.turn_order)) return;
-            this.partial = message.transcript;
-            this.partialTurn = message.turn_order === undefined ? undefined : orderOffset + message.turn_order;
-            if (this.partialTurn !== undefined) this.nextOrder = Math.max(this.nextOrder, this.partialTurn + 1);
+
+            const order = message.turn_order === undefined ? undefined : orderOffset + message.turn_order;
             const label = message.speaker_label;
             const speaker = speakerLabels && label && label !== 'PENDING' ? label : undefined;
             const language = detectedTranscriptLanguage(message.language_code);
             const start = message.words?.[0]?.start;
             const end = message.words?.[message.words.length - 1]?.end;
-
-            this.partialInfo =
+            const info =
               speaker || language
                 ? {
                     speaker,
@@ -388,12 +460,26 @@ export class MeetingTranscription {
                     end: typeof end === 'number' && end >= 0 ? timeOffset + end / 1000 : undefined,
                   }
                 : undefined;
-            if (this.partialInfo) this.callbacks.onPartial(this.partial, this.partialInfo);
-            else this.callbacks.onPartial(this.partial);
-            if (message.end_of_turn) {
-              if (message.turn_order !== undefined) this.turns.add(message.turn_order);
-              this.flushPartial();
+
+            if (message.end_of_turn && message.turn_order !== undefined) this.turns.add(message.turn_order);
+            if (order !== undefined) {
+              // Stop flushes the draft immediately, but the latest turn can still
+              // receive more words until the provider acknowledges termination.
+              if (order < this.nextOrder - 1) {
+                if (message.end_of_turn) this.emitTranscript(message.transcript, order, info);
+                return;
+              }
+
+              if (this.partialTurn !== undefined && order !== this.partialTurn) this.flushPartial();
+              this.nextOrder = order + 1;
             }
+
+            this.partial = message.transcript;
+            this.partialTurn = order;
+            this.partialInfo = info;
+            if (info) this.callbacks.onPartial(this.partial, info);
+            else this.callbacks.onPartial(this.partial);
+            if (message.end_of_turn) this.flushPartial();
           } else if (message.type === 'Termination') {
             if (this.closed) this.finishSocket?.(true);
             else disconnected();
@@ -416,11 +502,13 @@ export class MeetingTranscription {
     void this.stop();
   }
 
+  private emitTranscript(text: string, order?: number, info?: MeetingTurn) {
+    if (info) this.callbacks.onTranscript(text.trim(), order, info);
+    else this.callbacks.onTranscript(text.trim(), order);
+  }
+
   private flushPartial() {
-    if (this.partial.trim()) {
-      if (this.partialInfo) this.callbacks.onTranscript(this.partial.trim(), this.partialTurn, this.partialInfo);
-      else this.callbacks.onTranscript(this.partial.trim(), this.partialTurn);
-    }
+    if (this.partial) this.emitTranscript(this.partial, this.partialTurn, this.partialInfo);
 
     this.partialInfo = undefined;
     this.partial = '';
@@ -454,9 +542,15 @@ export class MeetingTranscription {
     this.abort.abort();
     clearInterval(this.billingTimer);
     this.streams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+    this.streams.clear();
+    this.microphone = undefined;
     this.lease?.release();
-    this.processor?.disconnect();
-    if (this.processor) this.processor.port.onmessage = null;
+    if (this.processor) {
+      this.processor.onprocessorerror = null;
+      this.processor.port.onmessage = null;
+      this.processor.disconnect();
+    }
+
     // Persist before navigation unmounts the editor. A later finalized turn can
     // replace these words by turn order without creating a duplicate paragraph.
     this.flushPartial();

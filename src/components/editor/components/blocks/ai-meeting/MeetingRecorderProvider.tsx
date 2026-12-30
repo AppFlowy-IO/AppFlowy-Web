@@ -25,7 +25,7 @@ import { downloadBlob } from '@/utils/download';
 
 import { matches, MeetingRecorder } from './meeting-recorder';
 import { MeetingRecorderContext } from './MeetingRecorderContext';
-import { MeetingRecordingAlert, MeetingRecordingControls, recordingButtonClass } from './MeetingRecordingControls';
+import { FloatingRecordingControls, MeetingRecordingAlert, recordingButtonClass } from './MeetingRecordingControls';
 
 interface ProviderProps {
   children: ReactNode;
@@ -139,33 +139,35 @@ function RecordingBar({
     <section
       className={cn(
         'fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-lg flex-col rounded-400 border border-border-primary bg-surface-primary text-sm text-text-primary shadow-toolbar',
-        active ? 'gap-1.5 p-300' : 'gap-2 p-400'
+        active ? 'w-fit gap-1.5 p-300' : 'gap-2 p-400'
       )}
       aria-label={t('document.aiMeeting.meetingSpace')}
     >
-      <div className='flex flex-wrap items-center justify-between gap-1.5'>
-        <strong className='mr-auto'>
-          {t(active ? 'document.aiMeeting.meetingSpace' : 'document.aiMeeting.recovery.title')}
-        </strong>
-        {interruptedId ? (
-          <Button
-            variant='ghost'
-            className={recordingButtonClass}
-            onClick={() => recorder.dismissInterruption(interruptedId)}
-          >
-            {t('document.aiMeeting.dismiss')}
-          </Button>
-        ) : !active && backup && (
-          <Button variant='ghost' className={recordingButtonClass} onClick={() => recorder.deferBackup(backup)}>
-            {t('document.aiMeeting.recovery.later')}
-          </Button>
-        )}
-        {(active || !bound) && (
-          <Button variant='ghost' className={recordingButtonClass} onClick={() => void open(target)}>
-            {t('document.aiMeeting.openMeeting')}
-          </Button>
-        )}
-      </div>
+      {active ? (
+        <FloatingRecordingControls active={active} recorder={recorder} onOpen={() => void open(active)} />
+      ) : (
+        <div className='flex flex-wrap items-center justify-between gap-1.5'>
+          <strong className='mr-auto'>{t('document.aiMeeting.recovery.title')}</strong>
+          {interruptedId ? (
+            <Button
+              variant='ghost'
+              className={recordingButtonClass}
+              onClick={() => recorder.dismissInterruption(interruptedId)}
+            >
+              {t('document.aiMeeting.dismiss')}
+            </Button>
+          ) : backup && (
+            <Button variant='ghost' className={recordingButtonClass} onClick={() => recorder.deferBackup(backup)}>
+              {t('document.aiMeeting.recovery.later')}
+            </Button>
+          )}
+          {!bound && (
+            <Button variant='ghost' className={recordingButtonClass} onClick={() => void open(target)}>
+              {t('document.aiMeeting.openMeeting')}
+            </Button>
+          )}
+        </div>
+      )}
       {openFailed && (
         <p role='alert' className='text-text-error'>
           {t('document.aiMeeting.launchFailed')}
@@ -175,18 +177,14 @@ function RecordingBar({
       {active?.state === 'paused' && matches(error?.target, active.viewId, active.blockId) && (
         <MeetingRecordingAlert failure={error?.failure} />
       )}
-      {active ? (
-        <MeetingRecordingControls active={active} />
-      ) : (
-        backup && (
-          <RecoveryActions
-            key={backup.id}
-            recorder={recorder}
-            backup={backup}
-            bound={!!bound}
-            canRecover={!!bound && recoveryDocument.canRecover}
-          />
-        )
+      {!active && backup && (
+        <RecoveryActions
+          key={backup.id}
+          recorder={recorder}
+          backup={backup}
+          bound={!!bound}
+          canRecover={!!bound && recoveryDocument.canRecover}
+        />
       )}
     </section>,
     document.body

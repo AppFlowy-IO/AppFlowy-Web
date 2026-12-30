@@ -67,6 +67,39 @@ it('waits until active, then reads the private aggregate without provisioning or
   expect(mockPut).not.toHaveBeenCalled();
 });
 
+it('keeps the same React snapshot when a background refresh has no changes', async () => {
+  mockGet.mockResolvedValue(initial);
+  const { result } = renderHook(() => useMeetingAggregate('unchanged', true));
+
+  await waitFor(() => expect(result.current.synced).toBe(true));
+  const previous = result.current;
+
+  // Queue a second refresh so its GET witnesses completion of the first merge.
+  act(() => {
+    window.dispatchEvent(new Event('focus'));
+    result.current.retry();
+  });
+  await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+  expect(result.current).toBe(previous);
+});
+
+it('applies consecutive relative edits to the latest saved state before React receives a snapshot', async () => {
+  mockGet.mockResolvedValue(initial);
+  const { result } = renderHook(() => useMeetingAggregate('relative-edits', true));
+
+  await waitFor(() => expect(result.current.synced).toBe(true));
+  const { update } = result.current;
+
+  for (const column of ['attendees', 'filedIn']) {
+    update(({ settings }) => ({ settings: { columns: [...(settings.columns ?? ['title']), column] } }));
+  }
+
+  await waitFor(() => expect(mockPut).toHaveBeenCalledTimes(1));
+  expect(readAggregate(JSON.parse(mockPut.mock.calls[0][1])).settings).toEqual({
+    group: 'month', columns: ['title', 'attendees', 'filedIn'],
+  });
+});
+
 it('does not confirm an empty cached snapshot before the remote link is merged and displayed', async () => {
   const cached = editAggregate(undefined, { settings: { group: 'month' } })!;
   let release!: (value: string) => void;

@@ -57,7 +57,7 @@ test.describe('AI Meeting Block - Layout', () => {
     await expect(AIMeetingSelectors.tab(page, 'transcript')).toBeVisible();
   });
 
-  test('should keep tabs and start on Notes when show_notes_directly is true', async ({ page, request }) => {
+  test('should show only Notes for a prepared meeting without a transcript', async ({ page, request }) => {
     await setupEditorWithCleanPage(page, request, testEmail);
 
     const available = await areTestUtilitiesAvailable(page);
@@ -67,22 +67,24 @@ test.describe('AI Meeting Block - Layout', () => {
     }
 
     await injectAIMeetingBlock(page, {
-      title: 'Quick Notes',
-      notes: 'Just some quick notes.',
+      title: 'Weekly sync',
+      summary: '',
+      notes: 'Attendees: Alex (alex@example.com)',
       showNotesDirectly: true,
     });
-    await page.waitForTimeout(1500);
 
-    // Desktop's notes-first flag replaces the welcome screen without hiding tabs
-    await expect(AIMeetingSelectors.tab(page, 'summary')).toBeVisible();
+    const block = AIMeetingSelectors.block(page);
+
+    await expect(block).toHaveAttribute('data-ai-meeting-active', 'notes');
     await expect(AIMeetingSelectors.tab(page, 'notes')).toBeVisible();
-
-    // And the meeting starts on Notes until a summary exists
-    await expect(AIMeetingSelectors.block(page)).toHaveAttribute('data-ai-meeting-active', 'notes');
     await expect(AIMeetingSelectors.notesSection(page)).toBeVisible();
+    await expect(AIMeetingSelectors.notesSection(page)).toContainText('alex@example.com');
+    await expect(AIMeetingSelectors.tab(page, 'summary')).toHaveCount(0);
+    await expect(AIMeetingSelectors.tab(page, 'transcript')).toHaveCount(0);
+    await expect(block.getByRole('button', { name: 'Generate summary', exact: true })).toBeHidden();
   });
 
-  test('should offer Summary generation when source content exists without a summary', async ({ page, request }) => {
+  test('should offer generation in the header without an empty Summary tab when a transcript exists', async ({ page, request }) => {
     await setupEditorWithCleanPage(page, request, testEmail);
 
     const available = await areTestUtilitiesAvailable(page);
@@ -93,18 +95,17 @@ test.describe('AI Meeting Block - Layout', () => {
 
     await injectAIMeetingBlock(page, {
       title: 'No Summary Meeting',
+      summary: '',
       notes: 'Some notes here.',
       speakers: [
         { id: 'alice', name: 'Alice', timestamp: 0, content: 'Hello there.' },
       ],
     });
-    await page.waitForTimeout(1500);
 
-    // Source content makes the first summary available to generate.
-    await expect(AIMeetingSelectors.tab(page, 'summary')).toBeVisible();
-    await expect(AIMeetingSelectors.block(page).getByRole('button', { name: 'Generate summary', exact: true })).toBeVisible();
+    const header = AIMeetingSelectors.block(page).locator('.ai-meeting-header');
 
-    // And Notes and Transcript tabs should be visible
+    await expect(header.getByRole('button', { name: 'Generate summary', exact: true })).toBeVisible();
+    await expect(AIMeetingSelectors.tab(page, 'summary')).toHaveCount(0);
     await expect(AIMeetingSelectors.tab(page, 'notes')).toBeVisible();
     await expect(AIMeetingSelectors.tab(page, 'transcript')).toBeVisible();
   });
@@ -147,7 +148,7 @@ test.describe('AI Meeting Block - Layout', () => {
     await expect(secondSpeaker.locator('.ai-meeting-speaker__timestamp')).toContainText('02:10');
   });
 
-  test('should show the AI transcript placeholder when no title is stored', async ({ page, request }) => {
+  test('should show the Meeting placeholder for untitled notes', async ({ page, request }) => {
     await setupEditorWithCleanPage(page, request, testEmail);
 
     const available = await areTestUtilitiesAvailable(page);
@@ -162,7 +163,7 @@ test.describe('AI Meeting Block - Layout', () => {
     await page.waitForTimeout(1500);
 
     await expect(AIMeetingSelectors.title(page)).toHaveValue('');
-    await expect(AIMeetingSelectors.title(page)).toHaveAttribute('placeholder', 'AI transcript');
+    await expect(AIMeetingSelectors.title(page)).toHaveAttribute('placeholder', 'Meeting');
   });
 
   test('should display only active tab section content via CSS visibility', async ({ page, request }) => {

@@ -7,9 +7,9 @@ import { Toaster } from 'sonner';
 import * as Y from 'yjs';
 
 import { DatabaseContext, type DatabaseContextState } from '@/application/database-yjs';
+import { requestMeetingStart } from '@/application/integrations/meeting-start';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { YjsEditor } from '@/application/slate-yjs';
-import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
@@ -30,12 +30,13 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 const doc = new Y.Doc() as YDoc;
+const params = new URLSearchParams(location.search);
 const saved = localStorage.getItem('code-block-fixture');
 
 if (saved) Y.applyUpdate(doc, new Uint8Array(JSON.parse(saved)));
 else {
   initializeDocumentStructure(doc, true);
-  const seed = new URLSearchParams(location.search).get('seed');
+  const seed = params.get('seed');
 
   if (seed) {
     const blocks = JSON.parse(seed);
@@ -48,8 +49,15 @@ else {
     );
   }
 }
+
 const workspaceId = '00000000-0000-4000-8000-000000000001';
 const viewId = '00000000-0000-4000-8000-000000000002';
+
+// Import the same module as the editor so Vite's versioned URLs share the pending intent.
+if (params.has('calendar-start')) {
+  requestMeetingStart({ workspaceId, documentId: viewId, userId: 'fixture' });
+}
+
 const feed = { workspaceId, loadRowDocument: async () => doc } as unknown as DatabaseContextState;
 const events = new EventEmitter();
 let editor: YjsEditor;
@@ -69,13 +77,14 @@ function syncDesktopMeeting(recording_state: 'recording' | 'paused') {
 }
 
 function Fixture() {
-  useServerInfo(new URLSearchParams(location.search).has('server-info'), getCloudBaseURL());
+  useServerInfo(params.has('server-info'), getCloudBaseURL());
   const [readOnly, setReadOnly] = useState(false);
   const [away, setAway] = useState(false);
   const [preview, setPreview] = useState(false);
-  const recording = new URLSearchParams(location.search).has('recording');
+  const recording = params.has('recording');
   const availability = useMeetingAvailability();
-  const signedIn = new URLSearchParams(location.search).has('preferences');
+  const desktopHandoff = params.has('desktop-handoff');
+  const signedIn = desktopHandoff || params.has('preferences');
   const [snapshot, setSnapshot] = useState('');
   const [ready, setReady] = useState(false);
   const [createdPage, setCreatedPage] = useState<CreatePagePayload>();
@@ -98,7 +107,22 @@ function Fixture() {
   return (
     <MemoryRouter>
       <AFConfigContext.Provider
-        value={{ isAuthenticated: signedIn, authenticatedUserId: signedIn ? 'fixture' : undefined, openLoginModal: () => undefined, updateCurrentUser: async () => undefined }}
+        value={{
+          isAuthenticated: signedIn,
+          authenticatedUserId: signedIn ? 'fixture' : undefined,
+          currentUser: desktopHandoff
+            ? {
+                uid: 'fixture',
+                uuid: 'fixture',
+                email: 'alex+meetings@example.test',
+                name: 'Alex',
+                avatar: null,
+                latestWorkspaceId: workspaceId,
+              }
+            : undefined,
+          openLoginModal: () => undefined,
+          updateCurrentUser: async () => undefined,
+        }}
       >
         <div
           className='min-h-screen bg-surface-primary text-text-primary'

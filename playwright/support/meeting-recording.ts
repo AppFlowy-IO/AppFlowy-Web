@@ -9,46 +9,109 @@ type Source = keyof typeof tones;
 
 declare global {
   interface Window {
+    meetingCaptureRequests: Source[];
     meetingTestInputs: { source: Source; track: MediaStreamTrack }[];
   }
 }
 
 // Replace the device pickers with independent, silent-to-the-user Web Audio sources.
 // The recorder still builds the mix, runs its worklet and sends the actual PCM over a WebSocket.
-export function installAudioSources(frequencies: typeof tones) {
+export function installAudioSources(frequencies: typeof tones & { usbMicrophone?: number; invertedStereo?: boolean }) {
+  window.meetingCaptureRequests = [];
   window.meetingTestInputs = [];
   const context = new AudioContext();
-  const capture = async (source: Source) => {
+  const microphones = [{ deviceId: 'built-in', label: 'Built-in microphone' }];
+
+  if (frequencies.usbMicrophone !== undefined) microphones.push({ deviceId: 'usb', label: 'USB microphone' });
+  const capture = async (source: Source, deviceId?: string) => {
+    window.meetingCaptureRequests.push(source);
     await context.resume();
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     const output = context.createMediaStreamDestination();
+    const track = output.stream.getAudioTracks()[0];
+    const frequency = deviceId === 'usb' ? frequencies.usbMicrophone : frequencies[source];
 
-    oscillator.frequency.value = frequencies[source];
-    gain.gain.value = 0.2;
-    oscillator.connect(gain).connect(output);
+    if (source === 'microphone') {
+      const input = deviceId ? microphones.find((device) => device.deviceId === deviceId) : microphones[0];
+
+      if (!input) throw new DOMException('No such microphone', 'OverconstrainedError');
+      const settings = track.getSettings();
+
+      Object.defineProperties(track, {
+        label: { value: input.label },
+        getSettings: { value: () => ({ ...settings, deviceId: input.deviceId }) },
+      });
+    }
+    oscillator.frequency.value = frequency ?? 0;
+    gain.gain.value = frequency ? 0.2 : 0;
+    oscillator.connect(gain);
+    if (source === 'microphone' && frequencies.invertedStereo) {
+      // Equal and opposite microphone channels cancel if the browser averages them into mono.
+      const stereo = context.createChannelMerger(2);
+      const inverse = context.createGain();
+
+      inverse.gain.value = -1;
+      gain.connect(stereo, 0, 0);
+      gain.connect(inverse).connect(stereo, 0, 1);
+      stereo.connect(output);
+    } else {
+      gain.connect(output);
+    }
     oscillator.start();
-    window.meetingTestInputs.push({ source, track: output.stream.getAudioTracks()[0] });
+    window.meetingTestInputs.push({ source, track });
     return output.stream;
   };
 
   Object.defineProperties(navigator.mediaDevices, {
-    getUserMedia: { value: () => capture('microphone') },
+    enumerateDevices: {
+      value: async () => microphones.map((device) => ({ ...device, kind: 'audioinput', groupId: device.deviceId })),
+    },
+    getUserMedia: {
+      configurable: true,
+      value: ({ audio }: MediaStreamConstraints) => {
+        const id = typeof audio === 'object' ? audio.deviceId : undefined;
+        const requested = typeof id === 'object' && !Array.isArray(id) ? id.exact : id;
+
+        return capture('microphone', Array.isArray(requested) ? requested[0] : requested);
+      },
+    },
     getDisplayMedia: { value: () => capture('tab') },
   });
+}
+
+export async function startWithTabAudio(page: Page) {
+  // A read-only feed preview of this note can have its own More actions button.
+  const editor = page.locator('.ai-meeting-block').filter({
+    has: page.getByRole('button', { name: 'Start transcribing', exact: true }),
+  });
+
+  await editor.getByRole('button', { name: 'More actions', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'More actions' });
+
+  await menu.getByRole('button', { name: 'Meeting tab and microphone', exact: true }).click();
+  await expect(menu).toBeHidden();
 }
 
 export const meetingPath =
   '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002?server-info&recording';
 
-export async function mockMeeting(page: Page, { partial = false, speakerLabels = true, hosted = false } = {}) {
+export async function mockMeeting(
+  page: Page,
+  { partial = false, speakerLabels = true, hosted = false, automaticTurn = true, silent = false } = {}
+) {
   let frameCount = 0;
+  let latestFrame: { pcm: Buffer; sampleRate: number };
+  const streamRequests = { tokens: 0, sockets: 0 };
   let nextTurn: () => void;
   let sendPartial: (text: string) => void;
 
-  const server = await mockServerInfo(page, { self_hosted: !hosted });
+  const server = await mockServerInfo(page, { self_hosted: !hosted, enable_server_prompts: true });
 
-  await page.addInitScript(installAudioSources, tones);
+  await page.addInitScript(
+    installAudioSources,
+    silent ? { ...tones, microphone: 0, usbMicrophone: tones.microphone } : tones
+  );
   await page.route('**' + meetingPath + '*', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('code-block') })
   );
@@ -67,13 +130,19 @@ export async function mockMeeting(page: Page, { partial = false, speakerLabels =
     return route.fulfill({ contentType: 'application/octet-stream', body: JSON.stringify({ '1': response }) });
   });
   await page.route('**/api/meeting/summary_templates', (route) => route.fulfill({ json: { code: 0, data: null } }));
-  await page.route('**/v2/streaming-token', (route) => route.fulfill({ json: { code: 0, data: { token: 'local' } } }));
+  await page.route('**/v2/streaming-token', (route) => {
+    streamRequests.tokens++;
+    return route.fulfill({ json: { code: 0, data: { token: 'local' } } });
+  });
   await page.route('**/v2/update-used-transcribe-duration', (route) =>
     route.fulfill({ json: { code: 0, data: { remaining_duration: 3600 } } })
   );
   await page.routeWebSocket('wss://streaming.assemblyai.com/**', (socket) => {
+    const params = new URL(socket.url()).searchParams;
+    const sampleRate = Number(params.get('sample_rate'));
     let sent = false;
 
+    streamRequests.sockets++;
     sendPartial = (transcript) =>
       socket.send(JSON.stringify({ type: 'Turn', turn_order: 0, end_of_turn: false, transcript }));
     nextTurn = () =>
@@ -87,13 +156,16 @@ export async function mockMeeting(page: Page, { partial = false, speakerLabels =
         })
       );
 
-    expect(new URL(socket.url()).searchParams.get('speaker_labels')).toBe(String(speakerLabels));
+    expect(params.get('speaker_labels')).toBe(String(speakerLabels));
     socket.send(JSON.stringify({ type: 'Begin' }));
     socket.onMessage((message) => {
-      if (typeof message !== 'string') frameCount++;
       if (typeof message === 'string') {
         socket.send(JSON.stringify({ type: 'Termination' }));
-      } else if (!sent) {
+        return;
+      }
+      frameCount++;
+      latestFrame = { pcm: message, sampleRate };
+      if (automaticTurn && !sent) {
         sent = true;
         socket.send(
           JSON.stringify({
@@ -112,6 +184,8 @@ export async function mockMeeting(page: Page, { partial = false, speakerLabels =
 
   return {
     server,
+    streamRequests,
+    latestFrame: () => latestFrame,
     summaryRequests,
     nextTurn: () => nextTurn(),
     sendPartial: (text: string) => sendPartial(text),

@@ -1,7 +1,7 @@
 @meeting-cloud @meeting-filing
 Feature: Save and file AI meeting notes across devices
   Background:
-    Given a new meeting workspace on active Cloud
+    Given a new meeting workspace on current Cloud
 
   Scenario: A stale Web edit cannot overwrite another device's meeting preferences
     Given I have opened the signed-in workspace's meeting preferences

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <linearGradient id="page" x1="18" y1="13" x2="18" y2="34" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E3F6FF"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="3" y1="5" x2="33" y2="15" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00C8FF"/>
+      <stop offset="1" stop-color="#0092D6"/>
+    </linearGradient>
+    <linearGradient id="clock" x1="23" y1="22" x2="36" y2="37" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#BC58FF"/>
+      <stop offset="1" stop-color="#8427E0"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="5" width="32" height="30" rx="6" fill="#80D2FF"/>
+  <rect x="3" y="6" width="30" height="27.5" rx="5" fill="url(#page)"/>
+  <path d="M2 11a6 6 0 0 1 6-6h20a6 6 0 0 1 6 6v3H2z" fill="url(#cover)"/>
+  <path d="M10 3v5m16-5v5" stroke="#0065A9" stroke-width="3" stroke-linecap="round"/>
+  <path d="M8.5 19h1m5 0h1m5 0h1m5 0h1m-19 6h1" stroke="#80D2FF" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="15" cy="25" r="2.5" fill="#FB006D"/>
+  <circle cx="29.5" cy="29.5" r="9" fill="url(#clock)" stroke="#FFFFFF" stroke-width="1.5"/>
+  <path d="M29.5 24.5v5l3.5 2" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

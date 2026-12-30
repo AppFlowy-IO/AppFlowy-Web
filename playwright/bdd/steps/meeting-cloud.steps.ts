@@ -22,8 +22,8 @@ const lost = { status: 'lost' };
 const recording = { status: 'granted', ttl_seconds: 90 };
 const busy = (session: Session) => ({ status: 'busy', client: session.client, ttl_seconds: expect.any(Number) });
 
-Given('a new meeting workspace on active Cloud', async ({ meetingCloud }) => {
-  await checkCapabilities(meetingCloud, 'active');
+Given('a new meeting workspace on current Cloud', async ({ meetingCloud }) => {
+  await checkCapabilities(meetingCloud, 'current');
 });
 
 Given('Web owns the Cloud recording lease', async ({ meetingCloud, peers }) => {
@@ -250,63 +250,44 @@ Then(
   }
 );
 
-When('new claims reach draining and disabled Cloud replicas', async ({ meetingCloud, peers }) => {
-  for (const mode of ['drain', 'off'] as const) {
-    const url = localService(mode === 'drain' ? 'MEETING_DRAIN_URL' : 'MEETING_OFF_URL');
-
-    await checkCapabilities(meetingCloud, mode, url);
-    for (const action of ['presence', 'check', 'acquire', 'remind', 'reserve']) {
-      const response = await meetingRequest(meetingCloud, url, 'coordinate', {
-        ...peers.desktop,
-        action,
-        occurrence_id: peers.occurrence_id,
-      });
-
-      expect(response.status(), `${mode} ${action}`).toBe(mode === 'drain' ? 503 : 404);
-    }
-  }
-});
-
-Then('those replicas still enforce ownership on renewals and token requests', async ({ meetingCloud, peers }) => {
-  for (const url of [localService('MEETING_DRAIN_URL'), localService('MEETING_OFF_URL')]) {
-    expect(await coordinate(meetingCloud, peers.web, { action: 'renew' }, url)).toEqual(recording);
-    expect(await coordinate(meetingCloud, peers.desktop, { action: 'renew' }, url)).toEqual(lost);
-    expect(await coordinate(meetingCloud, peers.desktop, { action: 'release' }, url)).toEqual(lost);
-    await expectToken(meetingCloud, url, peers.web);
-    await expectToken(meetingCloud, url, peers.desktop, true);
-  }
-});
-
 Then(
-  'the owner can release on a disabled replica and Desktop can acquire on active Cloud',
+  'another Web session cannot acquire, renew or release the recording or request its token',
   async ({ meetingCloud, peers }) => {
-    expect(await coordinate(meetingCloud, peers.web, { action: 'release' }, localService('MEETING_OFF_URL'))).toEqual(
-      grant
-    );
-    expect(await coordinate(meetingCloud, peers.desktop, { action: 'acquire' })).toEqual(recording);
-    expect(await coordinate(meetingCloud, peers.desktop, { action: 'release' })).toEqual(grant);
+    // Client type alone does not distinguish two tabs of the same signed-in user.
+    const other: Session = { client: 'web', session_id: randomUUID() };
+
+    expect(await coordinate(meetingCloud, other, { action: 'acquire' })).toEqual(busy(peers.web));
+    expect(await coordinate(meetingCloud, other, { action: 'renew' })).toEqual(lost);
+    expect(await coordinate(meetingCloud, other, { action: 'release' })).toEqual(lost);
+    expect(await coordinate(meetingCloud, peers.web, { action: 'renew' })).toEqual(recording);
+    await expectToken(meetingCloud, meetingCloud.url, other, true);
+    await expectToken(meetingCloud, meetingCloud.url, peers.web);
   }
 );
 
-When('Desktop publishes the page through a draining Cloud replica', async ({ meetingCloud, peers }) => {
+Then('the released session cannot request another token', async ({ meetingCloud, peers }) => {
+  await expectToken(meetingCloud, meetingCloud.url, peers.web, true);
+});
+
+When('Desktop publishes the same meeting page twice', async ({ meetingCloud, peers }) => {
   const view_id = await createMeetingNote(meetingCloud, 'Desktop meeting');
   const publish = { action: 'publish' as const, occurrence_id: peers.occurrence_id, view_id, document_id: view_id };
 
   peers.viewId = view_id;
-  expect(await coordinate(meetingCloud, peers.desktop, publish, localService('MEETING_DRAIN_URL'))).toMatchObject(grant);
-  expect(await coordinate(meetingCloud, peers.desktop, publish, localService('MEETING_OFF_URL'))).toMatchObject(grant);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(await coordinate(meetingCloud, peers.desktop, publish)).toMatchObject(grant);
+  }
 });
 
-Then(
-  'an active replica returns that same page to Web and suppresses another reminder',
-  async ({ meetingCloud, peers }) => {
-    const { web, desktop, occurrence_id, viewId } = peers;
+Then('Cloud returns that page to Web and suppresses another reminder', async ({ meetingCloud, peers }) => {
+  const { web, occurrence_id, viewId } = peers;
 
-    expect(await coordinate(meetingCloud, web, { action: 'reserve', occurrence_id })).toMatchObject({
+  // A published page takes precedence over any temporary reminder claim.
+  for (const action of ['reserve', 'remind'] as const) {
+    expect(await coordinate(meetingCloud, web, { action, occurrence_id })).toEqual({
       status: 'existing',
       view_id: viewId,
       document_id: viewId,
     });
-    expect(await coordinate(meetingCloud, web, { action: 'remind', occurrence_id })).toEqual(busy(desktop));
   }
-);
+});

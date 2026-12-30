@@ -17,7 +17,8 @@ import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
 import { isField } from './meeting-query';
-import { focus, MeetingLoading, MeetingRetry, MeetingSection, MeetingSectionSkeleton } from './MeetingSection';
+import { startMeetingRequest } from './meeting-request';
+import { focus, MeetingError, MeetingLoading, MeetingSection, MeetingSectionSkeleton } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
 import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
 import { useMeetingQuery } from './useMeetingQuery';
@@ -53,7 +54,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const { t } = useTranslation();
   const { enabled: canCreate } = useMeetingDatabaseCreation();
   const { toView } = useAppOperations();
-  const { snapshot, update, ready, failed, synced, retry } = useMeetingAggregate(workspaceId, true);
+  const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
   const source = useMeetingSources(workspaceId, snapshot.sources, snapshot.settings.selected);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
@@ -70,21 +71,19 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const filtered =
     !!search.trim() || snapshot.settings.selected !== undefined || Object.keys(snapshot.filters).some(isField);
   const needsSource = canProvision && !filtered && !failed && !Object.keys(snapshot.sources).length;
-  const [setupFailed, setSetupFailed] = useState(false);
+  const [setupFailed, setSetupFailed] = useState<'transient' | 'permanent'>();
   const setupPending = needsSource && !setupFailed && navigator.onLine !== false;
-  const initialize = setupPending && ready && synced;
+  const initialize = needsSource && setupFailed !== 'permanent' && navigator.onLine !== false && ready && synced;
   const loading = !ready || !groups || source.loading || indexed.loading || setupPending;
   const showPlaceholder = loading && !groups?.length;
 
   useEffect(() => {
     if (!initialize) return;
-    const controller = new AbortController();
-
-    void initializePrivateMeetingDatabase(workspaceId, controller.signal).catch(() => {
-      if (!controller.signal.aborted) setSetupFailed(true);
-    });
-
-    return () => controller.abort();
+    return startMeetingRequest(
+      (signal) => initializePrivateMeetingDatabase(workspaceId, signal),
+      () => setSetupFailed(undefined),
+      (_, retryable) => setSetupFailed(retryable ? 'transient' : 'permanent')
+    );
   }, [workspaceId, initialize]);
 
   // Only the explicit Open action navigates away from the aggregate.
@@ -153,14 +152,12 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
       >
         {failed && (
           <div data-testid='meetings-sync-error'>
-            <MeetingRetry message={t('meetings.syncError')} retry={retry} />
+            <MeetingError message={t('meetings.syncError')} />
           </div>
         )}
-        {needsSource && setupFailed && (
-          <MeetingRetry message={t('meetings.setupError')} retry={() => setSetupFailed(false)} />
-        )}
-        {source.failed && <MeetingRetry message={t('meetings.noteError')} retry={source.retry} />}
-        {indexed.error && <MeetingRetry message={indexed.error} retry={indexed.retry} />}
+        {needsSource && setupFailed && <MeetingError message={t('meetings.setupError')} />}
+        {source.failed && <MeetingError message={t('meetings.noteError')} />}
+        {indexed.error && <MeetingError message={indexed.error} />}
         {groups && groups.length > 0 ? (
           <MeetingTable
             groups={groups}

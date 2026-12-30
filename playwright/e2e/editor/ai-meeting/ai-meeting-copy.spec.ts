@@ -125,13 +125,14 @@ test.describe('AI Meeting Block - Copy Actions', () => {
     });
     await page.waitForTimeout(1500);
 
-    // Select the empty Notes tab explicitly; Summary is available for generation.
+    // Select the empty Notes tab before opening its copy action.
     await AIMeetingSelectors.tab(page, 'notes').click();
     await AIMeetingSelectors.moreMenu(page).click();
     await page.waitForTimeout(500);
 
     // The copy button should be disabled (rendered with disabled attribute)
-    const disabledCopy = page.locator('.MuiPopover-paper button:disabled').filter({ hasText: /Copy/ });
+    const disabledCopy = AIMeetingSelectors.copyButton(page);
+    await expect(disabledCopy).toBeDisabled();
     await expect(disabledCopy).toBeVisible();
     await expect(disabledCopy).toHaveText('Copy notes');
   });

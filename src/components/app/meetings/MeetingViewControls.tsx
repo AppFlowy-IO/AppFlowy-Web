@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { AggregatePatch, AggregateSnapshot } from '@/application/integrations/meeting-aggregate';
+import type { AggregateSnapshot, AggregateUpdate } from '@/application/integrations/meeting-aggregate';
 import { DatabaseViewLayout } from '@/application/types';
 import { ReactComponent as DownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as DescendingIcon } from '@/assets/icons/arrow_down.svg';
@@ -45,7 +45,7 @@ import type { MeetingRecord, MeetingSource } from './meeting-source-rows';
 
 export interface ViewProps {
   snapshot: AggregateSnapshot;
-  update: (patch: AggregatePatch) => void;
+  update: (change: AggregateUpdate) => void;
 }
 
 interface Props extends ViewProps {
@@ -204,7 +204,9 @@ function SortChip({ snapshot, update }: ViewProps) {
             sort
             open={open}
             onOpenChange={setOpen}
-            onSelect={(key) => update({ settings: { sort: { field: key, descending } } })}
+            onSelect={(key) =>
+              update(({ settings }) => ({ settings: { sort: { ...sortSetting(settings), field: key } } }))
+            }
           >
             <Button variant='outline' size='sm' className='w-[140px] flex-1 justify-start overflow-hidden rounded-full'>
               <MeetingFieldIcon field={field} />
@@ -231,7 +233,9 @@ function SortChip({ snapshot, update }: ViewProps) {
                     key={order}
                     aria-current={next === descending ? 'true' : undefined}
                     className={`${rowFocus} aria-[current=true]:bg-fill-content-visible aria-[current=true]:hover:bg-fill-content-visible-hover`}
-                    onSelect={() => update({ settings: { sort: { field, descending: next } } })}
+                    onSelect={() =>
+                      update(({ settings }) => ({ settings: { sort: { ...sortSetting(settings), descending: next } } }))
+                    }
                   >
                     {t(`grid.sort.${order}`)}
                     {next === descending && <DropdownMenuItemTick />}
@@ -392,7 +396,12 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
             {fields.map((key) => {
               const visible = key === 'title' || columns.includes(key);
               const toggle = () =>
-                update({ settings: { columns: visible ? columns.filter((c) => c !== key) : [...columns, key] } });
+                update(({ settings }) => {
+                  const current = settings.columns ?? visibleFields();
+                  const next = current.includes(key) ? current.filter((c) => c !== key) : [...current, key];
+
+                  return { settings: { columns: next } };
+                });
 
               return (
                 <DropdownMenuItem
@@ -468,7 +477,7 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
               className={rowFocus}
               onSelect={(event) => {
                 event.preventDefault();
-                update({ settings: { selected: selected ? null : [] } });
+                update(({ settings }) => ({ settings: { selected: settings.selected ? null : [] } }));
               }}
             >
               {t('meetings.allSources')}
@@ -485,11 +494,13 @@ export function MeetingViewOptions({ snapshot, update, sources, onSettings, onCr
                   className={rowFocus}
                   onSelect={(event) => {
                     event.preventDefault();
-                    const ids = new Set(selected ?? sources.map((source) => source.databaseId));
+                    update((current) => {
+                      const ids = new Set(current.settings.selected ?? Object.keys(current.sources));
 
-                    if (included) ids.delete(databaseId);
-                    else ids.add(databaseId);
-                    update({ settings: { selected: [...ids].sort() } });
+                      if (ids.has(databaseId)) ids.delete(databaseId);
+                      else if (current.sources[databaseId]) ids.add(databaseId);
+                      return { settings: { selected: [...ids].sort() } };
+                    });
                   }}
                 >
                   <DatabaseSourceIcon view={display} />

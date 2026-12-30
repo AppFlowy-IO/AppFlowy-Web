@@ -45,6 +45,7 @@ async function recording(initialPreview = false) {
   const { target, note, read } = meetingNote();
   let recorder!: MeetingRecorder;
   const finished = jest.fn();
+  const toView = jest.fn(async () => undefined);
 
   function Note({ editable = false }: { editable?: boolean }) {
     useMeetingRecording(
@@ -72,7 +73,7 @@ async function recording(initialPreview = false) {
     const availability = useMeetingAvailability();
 
     return (
-      <MeetingRecorderProvider enabled={availability} userId='alice' workspaceId='work' toView={async () => undefined}>
+      <MeetingRecorderProvider enabled={availability} userId='alice' workspaceId='work' toView={toView}>
         <Consumer />
         {preview && (
           <EditorPreviewContextProvider enabled>
@@ -101,6 +102,7 @@ async function recording(initialPreview = false) {
   return {
     recorder,
     read,
+    toView,
     session: recorder.getSnapshot().active!.session,
     callbacks: jest.mocked(MeetingTranscription).mock.calls[0][1],
     preview: () => view.rerender(<Workspace preview />),
@@ -109,19 +111,60 @@ async function recording(initialPreview = false) {
   };
 }
 
-it('keeps the floating controls compact and the stop action distinct while paused', async () => {
-  const { callbacks } = await recording();
+it('offers only return and stop in the floating bar, including when paused', async () => {
+  const { callbacks, session, toView } = await recording();
   const panel = screen.getByRole('region', { name: 'document.aiMeeting.meetingSpace' });
-
-  expect(Array.from(panel.classList)).toEqual(expect.arrayContaining(['p-300', 'gap-1.5', 'shadow-toolbar']));
   const buttons = within(panel);
+  const open = buttons.getByRole('button', { name: 'document.aiMeeting.openMeeting' });
   const stop = buttons.getByRole('button', { name: 'document.aiMeeting.stopTranscribing' });
 
+  expect(buttons.getAllByRole('button')).toEqual([open, stop]);
+  expect(buttons.queryByText('document.aiMeeting.meetingSpace')).toBeNull();
+  expect(open.textContent).toBe('');
   expect(stop.classList.contains('text-text-error')).toBe(true);
-  expect(buttons.getByRole('button', { name: 'document.aiMeeting.pauseTranscribing' })).toBeTruthy();
+  fireEvent.click(open);
+  expect(toView).toHaveBeenCalledWith('database', 'row');
+  expect(session.stop).not.toHaveBeenCalled();
+
   await act(async () => callbacks.onState('paused'));
-  expect(buttons.getByRole('button', { name: 'document.aiMeeting.resumeTranscribing' })).toBeTruthy();
-  expect(buttons.getByRole('button', { name: 'document.aiMeeting.stopTranscribing' })).toBe(stop);
+  expect(buttons.getAllByRole('button')).toEqual([open, stop]);
+  expect(buttons.getByRole('status').textContent).toBe('document.aiMeeting.recordingState.paused');
+  fireEvent.click(stop);
+  await act(async () => callbacks.onState('stopping'));
+  expect((stop as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(stop);
+  expect(session.stop).toHaveBeenCalledTimes(1);
+});
+
+it('updates only the waveform inside Stop from captured audio and rests when paused', async () => {
+  const renders = jest.spyOn(controls, 'FloatingRecordingControls');
+  const { callbacks, recorder } = await recording();
+  const stop = screen.getByRole('button', { name: 'document.aiMeeting.stopTranscribing' });
+  const heights = () => Array.from(stop.querySelectorAll<HTMLElement>('[aria-hidden] > span'), (bar) => bar.style.height);
+  const audio = (sample: number) => callbacks.onAudio?.(new Int16Array([sample, -sample]).buffer, 48000);
+  const silent = ['3px', '3px', '3px', '3px'];
+  const changed = jest.fn();
+  const unsubscribe = recorder.subscribe(changed);
+
+  renders.mockClear();
+  await act(async () => audio(1));
+  expect(heights()).toEqual(silent);
+  await act(async () => audio(8000));
+  expect(heights().every((height) => parseFloat(height) > 3)).toBe(true);
+  await act(async () => audio(0));
+  expect(heights()).toEqual(silent);
+  await act(async () => audio(8000));
+  expect(changed).not.toHaveBeenCalled();
+  expect(renders).not.toHaveBeenCalled();
+  expect(MeetingCheckpoint.prototype.audio).toHaveBeenCalledTimes(4);
+  unsubscribe();
+
+  await act(async () => callbacks.onState('paused'));
+  await act(async () => audio(8000));
+  expect(heights()).toEqual(silent);
+  await act(async () => callbacks.onState('recording'));
+  await act(async () => audio(8000));
+  expect(heights()).not.toEqual(silent);
 });
 
 it('emphasizes recovery and requires a destructive confirmation before discarding', async () => {
@@ -226,7 +269,7 @@ it.each(['meetings', 'AI', 'unmount'])(
 );
 
 it('sends partial words to the note without rerendering the floating controls', async () => {
-  const renders = jest.spyOn(controls, 'MeetingRecordingControls');
+  const renders = jest.spyOn(controls, 'FloatingRecordingControls');
   const { callbacks, recorder } = await recording();
   const listener = jest.fn();
   const unsubscribe = recorder.subscribePartial(listener);
@@ -237,9 +280,9 @@ it('sends partial words to the note without rerendering the floating controls', 
   expect(recorder.getPartial()).toBe('Word 9');
   expect(renders).not.toHaveBeenCalled();
   await act(async () => callbacks.onState('paused'));
-  expect(screen.getByText('document.aiMeeting.resumeTranscribing')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('document.aiMeeting.recordingState.paused');
   await act(async () => callbacks.onState('recording'));
-  expect(screen.getByText('document.aiMeeting.pauseTranscribing')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('document.aiMeeting.recordingState.recording');
   await act(async () => callbacks.onState('idle'));
   expect(recorder.getPartial()).toBe('');
   unsubscribe();

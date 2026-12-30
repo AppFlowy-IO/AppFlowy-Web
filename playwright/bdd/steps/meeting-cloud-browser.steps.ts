@@ -7,18 +7,27 @@ import {
   checkCapabilities,
   coordinate,
   createMeetingNote,
-  localService,
   type MeetingCloud,
   type Participants,
   test,
 } from '../../support/meeting-cloud';
 import { installAudioSources, tones } from '../../support/meeting-recording';
+import { mockServerInfoPreservingCapabilities } from '../../support/server-info-helpers';
 
 const { Given, When, Then } = createBdd(test, { tags: '@meeting-browser or @meeting-legacy' });
 const block = (page: Page) => page.locator('.ai-meeting-block');
+const openInApp = (page: Page) => block(page).getByRole('button', { name: 'Open in AppFlowy', exact: true });
 const reminder = (page: Page) => page.getByRole('status').filter({ hasText: 'Cloud planning' });
-const serverInfo = '**/api/server-info';
 const grant = { status: 'granted' };
+
+async function showBrowserStart(page: Page) {
+  await block(page).getByRole('button', { name: 'Transcription options', exact: true }).click();
+  const start = page.getByRole('menuitem', { name: 'Start in browser', exact: true });
+
+  await expect(start).toBeEnabled();
+  expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual([]);
+  return start;
+}
 
 // Only the audio hardware and provider WebSocket are synthetic. Token issuance,
 // including the ownership check, goes through the configured meeting server.
@@ -64,7 +73,7 @@ async function openNote(cloud: MeetingCloud, page: Page, peers: Participants) {
     page.goto(`/app/${cloud.workspaceId}/${id}`, { waitUntil: 'commit' }),
   ]);
 
-  await expect(block(page).getByRole('button', { name: 'Start transcribing' })).toBeEnabled({ timeout: 30_000 });
+  await expect(openInApp(page)).toBeEnabled({ timeout: 30_000 });
   return (await info.json()).data;
 }
 
@@ -76,25 +85,13 @@ Given('I have opened a Cloud meeting note in Web', async ({ meetingCloud, page, 
   await openNote(meetingCloud, page, peers);
 });
 
-Given('I have opened a Cloud meeting note while coordination is disabled', async ({ meetingCloud, page, peers }) => {
-  const off = localService('MEETING_OFF_URL');
-
-  await checkCapabilities(meetingCloud, 'off', off);
-  // Steer discovery to another real replica. The browser must refresh its cached
-  // false flag on start even if it has not reached the five-minute refresh timer.
-  await page.route(serverInfo, async (route) => {
-    const response = await route.fetch({ url: off + '/api/server-info' });
-
-    await route.fulfill({ response });
-  });
+Given('I have opened a Cloud meeting note with stale coordination information', async ({ meetingCloud, page, peers }) => {
+  // Only the cached response is stale. The lease and subsequent requests use the current Cloud.
+  await mockServerInfoPreservingCapabilities(page, { enable_meeting_coordination: false });
   const info = await openNote(meetingCloud, page, peers);
 
   expect(info.enable_meeting_coordination).toBe(false);
-});
-
-When('coordination is activated and Desktop starts recording', async ({ meetingCloud, page, peers }) => {
-  await page.unroute(serverInfo);
-  expect(await coordinate(meetingCloud, peers.desktop, { action: 'acquire' })).toMatchObject(grant);
+  await page.unroute('**/api/server-info**');
 });
 
 Given('Desktop starts recording in my Cloud workspace', async ({ meetingCloud, peers }) => {
@@ -105,19 +102,10 @@ When('Desktop releases its Cloud recording', async ({ meetingCloud, peers }) => 
   expect(await coordinate(meetingCloud, peers.desktop, { action: 'release' })).toEqual(grant);
 });
 
-async function startMicrophone(page: Page) {
-  await block(page).getByRole('button', { name: 'Start transcribing', exact: true }).click();
-  await page.getByRole('button', { name: 'Microphone only' }).click();
-}
-
 When('I attempt microphone transcription in Web', async ({ page }) => {
-  await startMicrophone(page);
-});
+  const start = await showBrowserStart(page);
 
-When('I start transcription from the tab that cached the disabled flag', async ({ page }) => {
-  const [fresh] = await Promise.all([page.waitForResponse(serverInfo), startMicrophone(page)]);
-
-  expect((await fresh.json()).data.enable_meeting_coordination).toBe(true);
+  await start.click();
 });
 
 Then('Web reports the Desktop conflict before requesting audio or a token', async ({ page, peers }) => {
@@ -126,7 +114,7 @@ Then('Web reports the Desktop conflict before requesting audio or a token', asyn
   ).toBeVisible();
   expect(peers.browserActions).toEqual(['acquire']);
   expect(peers.browserTokens).toEqual([]);
-  expect(await page.evaluate(() => window.meetingTestInputs.length)).toBe(0);
+  expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual([]);
 });
 
 Then('Web streams audio using the newly granted recording session', async ({ peers }) => {
@@ -158,7 +146,7 @@ Then('Desktop cannot take over until I stop transcription in Web', async ({ meet
 Then('Web streams audio without sending any lease request or recording session ID', async ({ page, peers }) => {
   await expect.poll(() => peers.capturedFrames).toBeGreaterThan(1);
   await block(page).getByRole('button', { name: 'Stop transcribing' }).click();
-  await expect(block(page).getByRole('button', { name: 'Start transcribing' })).toBeEnabled();
+  await expect(openInApp(page)).toBeEnabled();
   expect(peers.browserTokens).toEqual([undefined]);
   expect(peers.browserActions).toEqual([]);
 });
@@ -226,7 +214,7 @@ Then(
   async ({ meetingCloud, page, peers }) => {
     await expect(page).toHaveURL(new RegExp(`/app/${meetingCloud.workspaceId}/${peers.viewId}`), { timeout: 30_000 });
     await expect(block(page).getByText('desktop@example.test', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Microphone only' })).toHaveCount(0);
+    expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual([]);
     expect(peers.browserWrites).toEqual([]);
     expect(peers.browserActions).toEqual(['remind', 'reserve']);
     expect(peers.browserTokens).toEqual([]);
@@ -266,5 +254,5 @@ Then('Web hides unsupported meeting settings and still offers transcription', as
   await expect(settings.getByTestId('settings-menu-meeting_notes')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(settings).toBeHidden();
-  await expect(block(page).getByRole('button', { name: 'Start transcribing' })).toBeEnabled();
+  await showBrowserStart(page);
 });

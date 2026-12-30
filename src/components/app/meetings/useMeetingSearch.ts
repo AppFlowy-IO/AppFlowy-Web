@@ -6,6 +6,8 @@ import { captureTokenSession } from '@/application/session/token';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { getErrorMessage, isUnsupportedRouteError } from '@/utils/errors';
 
+import { startMeetingRequest } from './meeting-request';
+
 function subscribeOnline(refresh: () => void) {
   window.addEventListener('online', refresh);
   window.addEventListener('offline', refresh);
@@ -31,30 +33,30 @@ export function useMeetingSearch(workspaceId: string, search: string, scope: str
       return;
     return { workspaceId, query, scope, server, session: { generation, userId } };
   }, [workspaceId, query, scope, server, online, generation, userId]);
-  const [result, setResult] = useState<{ request: typeof request; matches?: MeetingMatches; error?: string }>();
+  const [result, setResult] = useState<{
+    request: typeof request;
+    matches?: MeetingMatches;
+    error?: string;
+    retryable?: boolean;
+  }>();
   const current = request && result?.request === request ? result : undefined;
+  const settled = !!current && !current.retryable;
 
   useEffect(() => {
     // A freshly linked or selected source is searchable only after its
     // aggregate edit reaches the server. Unrelated edits keep existing hits.
-    if (!request || !synced || current) return;
-    const controller = new AbortController();
-
-    void searchMeetingRows(request.workspaceId, request.query, request.session, controller.signal, streamId)
-      .then((matches) => {
-        if (!controller.signal.aborted) setResult({ request, matches });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setResult({ request, error: isUnsupportedRouteError(error) ? undefined : getErrorMessage(error) });
-      });
-    return () => controller.abort();
-  }, [request, synced, current, streamId]);
+    if (!request || !synced || settled) return;
+    return startMeetingRequest(
+      (signal) => searchMeetingRows(request.workspaceId, request.query, request.session, signal, streamId),
+      (matches) => setResult({ request, matches }),
+      (error, retryable) =>
+        setResult({ request, retryable, error: isUnsupportedRouteError(error) ? undefined : getErrorMessage(error) })
+    );
+  }, [request, synced, settled, streamId]);
 
   return {
     matches: current?.matches,
     loading: !!request && synced && !current,
     error: current?.error,
-    retry: () => setResult(undefined),
   };
 }

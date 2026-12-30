@@ -127,9 +127,8 @@ describe('AI meeting recording attempts', () => {
   }
 
   async function start() {
-    fireEvent.click(screen.getByText('document.aiMeeting.startTranscribing'));
     await act(async () => {
-      fireEvent.click(screen.getByText('document.aiMeeting.microphoneOnly'));
+      fireEvent.click(screen.getByText('document.aiMeeting.startTranscribing'));
       await flush();
     });
   }
@@ -140,6 +139,20 @@ describe('AI meeting recording attempts', () => {
       await flush();
     });
   }
+
+  it('requests only the microphone on the first click and releases it on Stop', async () => {
+    const getDisplayMedia = jest.fn();
+
+    Object.assign(navigator.mediaDevices, { getDisplayMedia });
+    mount();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    await start();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(getDisplayMedia).not.toHaveBeenCalled();
+    expect(screen.queryByText('document.aiMeeting.audioSourceHint')).toBeNull();
+    await stop();
+    expect(microphone.audio.stop).toHaveBeenCalled();
+  });
 
   it.each([
     [SubscriptionPlan.Free, 'server'],

@@ -3,7 +3,7 @@ import { createBdd, test as bdd } from 'playwright-bdd';
 
 import { fixtureHTML, test as integrations } from '../../support/integrations-server';
 import { desktopMeeting } from '../../support/meeting-note';
-import { meetingPath, mockMeeting, openMeeting, readBackup } from '../../support/meeting-recording';
+import { meetingPath, mockMeeting, openMeeting, readBackup, startWithTabAudio } from '../../support/meeting-recording';
 
 type Meeting = Awaited<ReturnType<typeof openMeeting>>;
 type Requests = { settings: number; usage: number };
@@ -31,9 +31,16 @@ const start = (page: Page) => page.getByRole('button', { name: 'Start transcribi
 const tracks = (page: Page) => page.evaluate(() => window.meetingTestInputs.map(({ track }) => track.readyState));
 const warning = (page: Page) => page.getByText(/Rechecking meeting availability/);
 
+async function expectRecordingControls(scope: Page | Locator) {
+  const stop = scope.getByRole('button', { name: 'Stop transcribing' });
+
+  await expect(stop).toBeVisible();
+  await expect(stop.locator('[aria-hidden] > span')).toHaveCount(4);
+  await expect(scope.getByRole('button', { name: /^(Pause|Resume)$/ })).toHaveCount(0);
+}
+
 async function record(page: Page, meeting: Meeting) {
-  await start(page).click();
-  await page.getByRole('button', { name: 'Meeting tab and microphone' }).click();
+  await startWithTabAudio(page);
   await expect(meeting.saved).toContainText('"recording_state":"recording"');
   await expect.poll(meeting.frames).toBeGreaterThan(1);
 }
@@ -69,7 +76,6 @@ export const test = mergeTests(bdd, integrations).extend<Fixtures>({
     const original = await openMeeting(page, integrationsURL, true);
 
     await start(page).click();
-    await page.getByRole('button', { name: 'Microphone only' }).click();
     await expect.poll(() => page.evaluate(readBackup)).toMatchObject({ pending: { text: 'Launch on Friday.' } });
     await expect(original.saved).not.toContainText('Launch on Friday.');
     page.once('dialog', (dialog) => void dialog.accept());
@@ -199,7 +205,7 @@ Then('both audio sources keep streaming to the original note', async ({ page, me
 
   await expect.poll(meeting.frames).toBeGreaterThan(before + 1);
   expect(await tracks(page)).toEqual(['live', 'live']);
-  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expectRecordingControls(page);
   await expect(meeting.saved).toContainText('"recording_state":"recording"');
 });
 
@@ -228,7 +234,7 @@ When('the server confirms that meetings are enabled again', async ({ page }) => 
 
 Then('the recorder returns to normal without asking for audio again', async ({ page }) => {
   await expect(warning(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expectRecordingControls(page);
   expect(await tracks(page)).toEqual(['live', 'live']);
 });
 
@@ -245,7 +251,9 @@ When('I leave the note while the speaker is still talking', async ({ page, meeti
 });
 
 Then('the floating meeting controls show no partial transcript', async ({ page }) => {
-  await expect(bar(page).getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(bar(page).getByRole('button')).toHaveCount(2);
+  await expect(bar(page).getByRole('button', { name: 'Open meeting' })).toBeVisible();
+  await expectRecordingControls(bar(page));
   await expect(bar(page)).not.toContainText('Launch on Friday');
 });
 
@@ -255,6 +263,10 @@ When('I return through the meeting controls', async ({ page }) => {
 
 Then('I see the latest words in the note before they are saved', async ({ meeting }) => {
   await expect(meeting.block.getByText('Launch on Friday morning.')).toBeVisible();
+  await expectRecordingControls(meeting.block);
+  const afterReturn = meeting.frames();
+
+  await expect.poll(meeting.frames).toBeGreaterThan(afterReturn);
   await expect(meeting.saved).not.toContainText('Launch on Friday');
   await meeting.block.getByRole('button', { name: 'Stop transcribing' }).click();
   await expect(meeting.saved).toContainText('Launch on Friday morning.');
@@ -312,9 +324,9 @@ Then('I can record any of the three notes without identifying speakers', async (
   await expect(start(page)).toHaveCount(3);
   expect(preferences.requests).toEqual({ settings: 1, usage: 1 });
   await start(page).nth(1).click();
-  await page.getByRole('button', { name: 'Microphone only' }).click();
   await expect(snapshot(page)).toContainText('"recording_state":"recording"');
   await expect(snapshot(page)).toContainText('"speaker_labels":false');
+  expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual(['microphone']);
 });
 
 Given('two Google Calendar meetings are starting soon', async ({ calendar }) => {
@@ -342,8 +354,7 @@ Then('the first meeting opens and I can start the second reminder in Japanese', 
 });
 
 When('Web has both audio sources and is waiting for a streaming token', async ({ page, token }) => {
-  await start(page).click();
-  await page.getByRole('button', { name: 'Meeting tab and microphone' }).click();
+  await startWithTabAudio(page);
   await token.requested;
   expect(await tracks(page)).toEqual(['live', 'live']);
 });
@@ -383,12 +394,30 @@ Given('Desktop owns the workspace recording', async ({ meeting, page }) => {
 });
 
 When('I try to record just my microphone', async ({ page }) => {
+  expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual([]);
   await start(page).click();
-  await page.getByRole('button', { name: 'Microphone only' }).click();
+});
+
+Then('Web streams only the microphone without sharing a tab', async ({ page, meeting }) => {
+  await expect.poll(meeting.frames).toBeGreaterThan(1);
+  await expect(meeting.block.getByText('Launch on Friday.')).toBeVisible();
+  expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual(['microphone']);
+  expect(await tracks(page)).toEqual(['live']);
+});
+
+When('I stop transcription in the note', async ({ meeting }) => {
+  await meeting.block.getByRole('button', { name: 'Stop transcribing' }).click();
+});
+
+Then('the microphone is released and the transcript is saved', async ({ page, meeting }) => {
+  await expect(meeting.saved).toContainText('"recording_state":"recorded"');
+  await expect(meeting.saved).toContainText('Launch on Friday.');
+  expect(await tracks(page)).toEqual(['ended']);
 });
 
 Then('Web explains the Desktop conflict without opening a microphone', async ({ page, meeting }) => {
   await expect(meeting.block.getByRole('alert')).toContainText('AppFlowy Desktop is already recording');
+  expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual([]);
   expect(await tracks(page)).toEqual([]);
   expect(meeting.frames()).toBe(0);
   await expect(meeting.saved).not.toContainText('web_recording_id');
@@ -434,5 +463,5 @@ When('I open the second meeting while Desktop files it', async ({ page, calendar
 Then('Web opens the existing database row without making a new note or starting audio', async ({ page }) => {
   await expect(page.getByTestId('existing-meeting')).toHaveText(`${sharedView}/${sharedRow}`);
   await expect(page.getByTestId('document-content')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Microphone only' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stop transcribing' })).toHaveCount(0);
 });

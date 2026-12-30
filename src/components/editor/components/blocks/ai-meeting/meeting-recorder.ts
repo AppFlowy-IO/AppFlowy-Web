@@ -25,6 +25,7 @@ import { getSummaryLanguageCode } from './ai-meeting.summary-language';
 export interface ActiveRecording extends MeetingTarget {
   session: MeetingTranscription;
   state: Exclude<TranscriptionState, 'idle'>;
+  inputIssue: () => 'noFrames' | 'noSound' | 'muted' | 'waiting' | undefined;
   backupUnavailable?: boolean;
 }
 
@@ -35,6 +36,7 @@ interface MeetingDocument {
 
 interface RecordingOptions extends MeetingDocument {
   target: MeetingTarget;
+  transcriptTabIndex?: number;
   source: MeetingAudioSource;
   pendingDuration: number;
   language?: string;
@@ -51,6 +53,21 @@ interface Snapshot {
 }
 
 const key = (viewId: string, blockId: string) => JSON.stringify([viewId, blockId]);
+
+const inputGraceMs = 4000;
+const speechGraceMs = 8000;
+
+// Use the same noise floor for the meter and the silent-input warning.
+function audioLevel(frame: ArrayBuffer) {
+  const samples = new Int16Array(frame);
+  let sum = 0;
+
+  for (const sample of samples) sum += sample * sample;
+  const level = samples.length ? (Math.sqrt(sum / samples.length) / 32768) ** 0.4 : 0;
+  const noiseFloor = 0.06;
+
+  return Math.max(0, (level - noiseFloor) / (1 - noiseFloor));
+}
 
 export function matches(target: MeetingTarget | undefined, viewId: string, blockId: string) {
   return target?.viewId === viewId && target.blockId === blockId;
@@ -130,6 +147,7 @@ export class MeetingRecorder {
   private listeners = new Set<() => void>();
   private partial = '';
   private partialListeners = new Set<() => void>();
+  private levelListeners = new Set<(level: number) => void>();
   private summaries = new Set<string>();
   private attempt = 0;
   private refreshId = 0;
@@ -152,6 +170,15 @@ export class MeetingRecorder {
   };
 
   getSnapshot = () => this.snapshot;
+
+  // Only the meter needs live levels. Never store them in the
+  // recording snapshot or wake the editor on each audio frame.
+  subscribeAudioLevel(listener: (level: number) => void) {
+    this.levelListeners.add(listener);
+    return () => {
+      this.levelListeners.delete(listener);
+    };
+  }
 
   // Only the inline transcript needs provisional words. Keep these updates
   // out of the snapshot used by the floating controls and other note blocks.
@@ -288,12 +315,26 @@ export class MeetingRecorder {
     const id = uuid();
     let started = false;
     let hasTranscript = false;
+    let lastFrameMs = 0;
+    let lastSoundMs: number | undefined;
     let interrupted = false;
     let lost = false;
     let checkpoint: MeetingCheckpoint | undefined;
     const writeTurn = createLiveTranscriptWriter(editor, blockId, transcriptId, identify);
     const release = doc && this.retain?.(doc as YDoc);
     const current = () => this.snapshot.active?.session === session;
+    // Read on the existing recording clock. Paused time doesn't count, and
+    // the editor doesn't need a re-render for each 100 ms audio frame.
+    const inputIssue: ActiveRecording['inputIssue'] = () => {
+      const elapsed = session.elapsedMs;
+
+      if (elapsed - lastFrameMs >= inputGraceMs) return 'noFrames';
+      if (session.microphoneMuted && elapsed >= inputGraceMs) return 'muted';
+      if (hasTranscript || this.partial) return;
+      if (elapsed - (lastSoundMs ?? 0) >= inputGraceMs) return 'noSound';
+      if (elapsed >= speechGraceMs) return 'waiting';
+    };
+
     const update = (change: Partial<ActiveRecording>) => {
       const { active } = this.snapshot;
 
@@ -355,6 +396,14 @@ export class MeetingRecorder {
         if (hasTranscript && !interrupted) {
           if (onFinished) onFinished();
           else this.summaries.add(key(viewId, blockId));
+        } else if (!hasTranscript && !interrupted && !this.snapshot.error && session.elapsedMs >= inputGraceMs) {
+          // The provider can acknowledge Terminate without ever returning a word.
+          // Keep an audible failed take available through the existing WAV recovery flow.
+          const heardSound = lastSoundMs !== undefined;
+          const reason = inputIssue() === 'noFrames' ? 'captureFailed' : heardSound ? 'noSpeech' : 'noSound';
+
+          interrupted = heardSound;
+          fail(new MeetingRecordingError(reason), interrupted ? id : undefined);
         }
       }
 
@@ -386,6 +435,7 @@ export class MeetingRecorder {
         if (!current()) return;
         if (state === 'idle') return finish();
         if (lost) return;
+        if (state === 'recording' && started) lastFrameMs = session.elapsedMs;
         if (state === 'recording' && this.snapshot.error) this.publish({ error: undefined });
         if (state === 'recording' && !started) {
           const data = read();
@@ -395,6 +445,8 @@ export class MeetingRecorder {
           updateMeetingData(editor, blockId, {
             web_recording_id: id,
             recording_state: 'recording',
+            // Select once on successful capture. Pausing or resuming must preserve a switch to Notes.
+            ...(options.transcriptTabIndex !== undefined && { selected_tab_index: options.transcriptTabIndex }),
             transcription_type: 'realtime',
             speaker_labels: identify,
             transcript_language: language || 'auto',
@@ -412,7 +464,15 @@ export class MeetingRecorder {
 
         update({ state });
       },
-      onAudio: (data, sampleRate) => checkpoint?.audio(data, sampleRate),
+      onAudio: (data, sampleRate) => {
+        checkpoint?.audio(data, sampleRate);
+        if (!current() || lost || this.snapshot.active?.state !== 'recording') return;
+        const level = audioLevel(data);
+
+        lastFrameMs = session.elapsedMs;
+        if (level > 0) lastSoundMs = lastFrameMs;
+        this.levelListeners.forEach((listener) => listener(level));
+      },
       onPartial: (partial, turn) => {
         if (!current() || lost) return;
         checkpoint?.partial(
@@ -440,7 +500,7 @@ export class MeetingRecorder {
     doc?.on('destroy', abandon);
     doc?.on('afterTransaction', checkOwnership);
     this.publish({
-      active: { ...target, session, state: 'starting', backupUnavailable: !!this.retain && !this.userId },
+      active: { ...target, session, inputIssue, state: 'starting', backupUnavailable: !!this.retain && !this.userId },
       error: undefined,
     });
     try {

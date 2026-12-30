@@ -56,8 +56,8 @@ export function meetingRequest(
   });
 }
 
-export async function coordinate(cloud: MeetingCloud, session: Session, command: Command, url = cloud.url) {
-  const response = await meetingRequest(cloud, url, 'coordinate', { ...session, ...command });
+export async function coordinate(cloud: MeetingCloud, session: Session, command: Command) {
+  const response = await meetingRequest(cloud, cloud.url, 'coordinate', { ...session, ...command });
 
   expect(response.status(), `${session.client} ${command.action}`).toBe(200);
   const body = await response.json();
@@ -67,12 +67,8 @@ export async function coordinate(cloud: MeetingCloud, session: Session, command:
   return body.data as MeetingDecision;
 }
 
-export async function checkCapabilities(
-  cloud: MeetingCloud,
-  mode: 'active' | 'drain' | 'off' | 'legacy',
-  url = cloud.url
-) {
-  const response = await cloud.request.get(`${url}/api/server-info`, {
+export async function checkCapabilities(cloud: MeetingCloud, version: 'current' | 'legacy') {
+  const response = await cloud.request.get(`${cloud.url}/api/server-info`, {
     headers: { 'x-platform': 'web' },
   });
 
@@ -81,8 +77,8 @@ export async function checkCapabilities(
 
   expect(code).toBe(0);
   expect(data).toMatchObject({ ai_enabled: true, enable_meeting: true });
-  if (mode === 'legacy') expect(data).not.toHaveProperty('enable_meeting_coordination');
-  else expect(data.enable_meeting_coordination).toBe(mode !== 'off');
+  if (version === 'legacy') expect(data).not.toHaveProperty('enable_meeting_coordination');
+  else expect(data.enable_meeting_coordination).toBe(true);
 }
 
 // Per-scenario actors keep Redis state (including 24-hour calendar claims) independent

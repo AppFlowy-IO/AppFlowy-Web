@@ -14,7 +14,7 @@ describe('meeting PCM audio packets', () => {
     }
   });
 
-  it.each([24_000, 44_100, 48_000])('sends consecutive 100 ms PCM16 packets at %i Hz', (rate) => {
+  function setup(rate: number) {
     const packets: Int16Array[] = [];
     let processor: Processor | undefined;
 
@@ -32,6 +32,30 @@ describe('meeting PCM audio packets', () => {
     jest.isolateModules(() => {
       require('../meeting-audio-worklet');
     });
+
+    return { packets, processor };
+  }
+
+  it.each([
+    { name: 'ordinary stereo', mic: [0.5, 0.25], tab: [], expected: 0.375 },
+    { name: 'inverted stereo', mic: [0.5, -0.5], tab: [], expected: 0.5 },
+    { name: 'nearly inverted mic with tab', mic: [-0.5, 0.49], tab: [0.25, 0.125], expected: -0.3125 },
+    { name: 'tab during a microphone gap', mic: [], tab: [0.25], expected: 0.25 },
+    { name: 'silent mic', mic: [0, 0], tab: [], expected: 0 },
+    { name: 'clipped mix', mic: [0.75], tab: [0.5], expected: 1 },
+  ])('converts $name to mono PCM without losing the microphone', ({ mic, tab, expected }) => {
+    const { packets, processor } = setup(48_000);
+    const channel = (value: number) => new Float32Array(4800).fill(value);
+
+    processor?.process([mic.map(channel), tab.map(channel)]);
+    expect(packets).toHaveLength(1);
+    const pcm = Math.trunc(expected * (expected < 0 ? 32768 : 32767));
+
+    expect(packets[0].every((sample) => sample === pcm)).toBe(true);
+  });
+
+  it.each([24_000, 44_100, 48_000])('sends consecutive 100 ms PCM16 packets at %i Hz', (rate) => {
+    const { packets, processor } = setup(rate);
 
     // Audio rendering supplies 128-frame blocks; packet boundaries must retain
     // leftover samples across calls and keep the same duration after each send.

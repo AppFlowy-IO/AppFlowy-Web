@@ -2,7 +2,7 @@ import { consumeMeetingStart, requestMeetingStart } from '../meeting-start';
 
 const intent = { workspaceId: 'workspace', userId: 'user', documentId: 'note' };
 
-it('opens the chooser once for the original note, account and workspace', () => {
+it('requests focus once for the original note, account and workspace', () => {
   requestMeetingStart(intent);
   expect(consumeMeetingStart({ ...intent, documentId: 'other' })).toBe(false);
   expect(consumeMeetingStart(intent)).toBe(true);
@@ -25,7 +25,7 @@ it('cancels failed navigation without clearing a newer request', () => {
   expect(consumeMeetingStart(intent)).toBe(true);
 });
 
-it('does not show the chooser after a stalled navigation', () => {
+it('does not request focus after a stalled navigation', () => {
   jest.useFakeTimers();
   try {
     requestMeetingStart(intent);

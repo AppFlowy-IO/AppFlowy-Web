@@ -4,7 +4,7 @@ import {
   MeetingCheckpoint,
   resolveMeetingBackup,
 } from '@/application/integrations/meeting-recovery';
-import { MeetingTranscription } from '@/application/integrations/meeting-transcription';
+import { MeetingRecordingError, MeetingTranscription } from '@/application/integrations/meeting-transcription';
 import { deleteBlock } from '@/application/slate-yjs/utils/yjs';
 
 import { applyAudioTranscript, updateMeetingData } from '../ai-meeting.import';
@@ -46,6 +46,75 @@ beforeEach(() => {
   jest.mocked(resolveMeetingBackup).mockImplementation(async (_user, backup, recover, apply) => {
     if (!apply(backup) && recover) throw new Error('The meeting has changed');
   });
+});
+
+it.each([1, 2])('opens Transcript at index %i once capture succeeds and respects later tab changes', async (index) => {
+  const { recorder, note, target, read } = fixture();
+
+  updateMeetingData(note.editor, target.blockId, { selected_tab_index: 0 });
+  await recorder.start({
+    ...note, target, source: 'microphone', pendingDuration: 0, speakerLabels: true, transcriptTabIndex: index,
+  });
+  const callbacks = jest.mocked(MeetingTranscription).mock.calls[0][1];
+
+  expect(read()?.selected_tab_index).toBe(0);
+  callbacks.onState('recording');
+  expect(read()?.selected_tab_index).toBe(index);
+  updateMeetingData(note.editor, target.blockId, { selected_tab_index: index - 1 });
+  callbacks.onState('paused');
+  callbacks.onState('recording');
+  callbacks.onTranscript('Still taking notes', 0);
+  expect(read()?.selected_tab_index).toBe(index - 1);
+  callbacks.onState('idle');
+});
+
+it('distinguishes stalled, silent and audible input even without a mounted meter', async () => {
+  const { recorder, start } = fixture();
+  const callbacks = await start();
+  const { session, inputIssue } = recorder.getSnapshot().active!;
+  let elapsed = 3999;
+
+  Object.defineProperty(session, 'elapsedMs', { get: () => elapsed });
+  expect(inputIssue()).toBeUndefined();
+  elapsed = 4000;
+  expect(inputIssue()).toBe('noFrames');
+  callbacks.onAudio?.(new Int16Array([1, -1]).buffer, 48000);
+  expect(inputIssue()).toBe('noSound');
+  callbacks.onAudio?.(new Int16Array([4000, -4000]).buffer, 48000);
+  expect(inputIssue()).toBeUndefined();
+  elapsed = 8000;
+  // A single click when opening the mic must not mask subsequent silence.
+  callbacks.onAudio?.(new Int16Array([0, 0]).buffer, 48000);
+  expect(inputIssue()).toBe('noSound');
+  callbacks.onAudio?.(new Int16Array([4000, -4000]).buffer, 48000);
+  expect(inputIssue()).toBe('waiting');
+  callbacks.onPartial('Live words');
+  expect(inputIssue()).toBeUndefined();
+  callbacks.onTranscript('Live words', 0);
+  callbacks.onPartial('');
+  expect(inputIssue()).toBeUndefined();
+  Object.defineProperty(session, 'microphoneMuted', { value: true, configurable: true });
+  expect(inputIssue()).toBe('muted');
+  Object.defineProperty(session, 'microphoneMuted', { value: false });
+  elapsed = 12000;
+  expect(inputIssue()).toBe('noFrames');
+  callbacks.onState('paused');
+  callbacks.onState('recording');
+  expect(inputIssue()).toBeUndefined();
+  callbacks.onState('idle');
+  expect(recorder.getSnapshot().error).toBeUndefined();
+});
+
+it('explains an empty stop without audio frames and drops the empty checkpoint', async () => {
+  const { recorder, start } = fixture();
+  const callbacks = await start();
+  const { session } = recorder.getSnapshot().active!;
+
+  Object.defineProperty(session, 'elapsedMs', { value: 11000 });
+  callbacks.onState('stopping');
+  callbacks.onState('idle');
+  expect(MeetingRecordingError).toHaveBeenCalledWith('captureFailed');
+  expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(false);
 });
 
 it('retains just one sync owner across remounts and queues a background summary once', async () => {

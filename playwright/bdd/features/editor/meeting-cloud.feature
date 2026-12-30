@@ -2,7 +2,7 @@
 Feature: Coordinate AI meetings across clients signed in to the same workspace
 
   Background:
-    Given a new meeting workspace on active Cloud
+    Given a new meeting workspace on current Cloud
 
   Scenario: Two devices start recording at the same time
     When Web and Desktop concurrently request the recording lease
@@ -38,18 +38,16 @@ Feature: Coordinate AI meetings across clients signed in to the same workspace
     When Desktop publishes the page reference before syncing its document
     Then Web cannot open the missing document or reserve a duplicate page
 
-  @meeting-rollout
-  Scenario: An active recording survives a rolling coordination rollback
+  Scenario: A second Web session cannot take ownership of a live recording
     Given Web owns the Cloud recording lease
-    When new claims reach draining and disabled Cloud replicas
-    Then those replicas still enforce ownership on renewals and token requests
-    And the owner can release on a disabled replica and Desktop can acquire on active Cloud
+    Then another Web session cannot acquire, renew or release the recording or request its token
+    When Web returns its recording lease
+    Then the released session cannot request another token
 
-  @meeting-rollout
-  Scenario: A reservation made before rollback can still be published
+  Scenario: Retrying publication of a meeting page does not create a duplicate
     Given Desktop reserves a meeting page
-    When Desktop publishes the page through a draining Cloud replica
-    Then an active replica returns that same page to Web and suppresses another reminder
+    When Desktop publishes the same meeting page twice
+    Then Cloud returns that page to Web and suppresses another reminder
 
   @meeting-gateway
   Scenario: Gateway preserves recording ownership while supporting older clients

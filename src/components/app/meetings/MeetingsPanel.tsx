@@ -24,6 +24,7 @@ import { DateFormat, SettingMenuItem, TimeFormat } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
+import { ReactComponent as MeetingsCalendar } from '@/assets/icons/meetings_calendar.svg';
 import { ReactComponent as RefreshIcon } from '@/assets/icons/reload.svg';
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import { notify } from '@/components/_shared/notify';
@@ -42,8 +43,8 @@ import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
 import { MeetingNotes } from './MeetingNotes';
 import {
   focus,
+  MeetingError,
   MeetingLabel,
-  MeetingRetry,
   MeetingSection,
   MeetingSectionSkeleton,
   useMeetingEventTime,
@@ -309,11 +310,11 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
           </Tooltip>
         }
       >
-        {failed && <MeetingRetry message={t('meetings.calendarError')} retry={refresh} />}
+        {failed && <MeetingError message={t('meetings.calendarError')} retry={refresh} />}
         {showPlaceholder && <MeetingSectionSkeleton section='events' />}
         {schedule && !schedule.connected && (
-          <div className='flex flex-col items-center py-4 text-center'>
-            <CalendarIcon aria-hidden='true' className='h-5 w-5 text-text-secondary' />
+          <div className='flex flex-col items-center py-3 text-center'>
+            <MeetingsCalendar aria-hidden='true' className='h-10 w-10' />
             <p className='py-3 text-text-secondary'>{t('meetings.connect')}</p>
             <Button
               variant='outline'

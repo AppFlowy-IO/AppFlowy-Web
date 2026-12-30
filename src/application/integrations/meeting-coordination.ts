@@ -14,10 +14,9 @@ export async function shouldCoordinateMeeting(
   if (!info?.enable_meeting || info.ai_enabled === false) throw new Error('Meeting coordination unavailable');
   const cached = info.enable_meeting_coordination;
 
-  // Legacy servers omit the flag. An explicit off can change to active or
-  // drain while a tab is asleep, before the normal five-minute refresh.
-  // Calendar notes share the occurrence link even when recorder leases and
-  // reminder ownership are disabled. Drain is still decided by the server.
+  // Current Cloud always coordinates. A cached false can survive a server
+  // upgrade, so refresh it before taking the legacy path. Older Grid servers
+  // also support calendar reservations independently of recording leases.
   if (cached === true || (purpose === 'calendar-note' && info.supports_meeting_grid === true)) return true;
   if (cached === undefined && !previouslySupported) return false;
   const latest = await getServerInfo(signal);

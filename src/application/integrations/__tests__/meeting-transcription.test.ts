@@ -22,9 +22,10 @@ const flush = async () => {
   for (let index = 0; index < 20; index++) await Promise.resolve();
 };
 
-const track = () => ({ stop: jest.fn(), addEventListener: jest.fn() });
-const stream = (hasAudio = true) => {
-  const audio = track();
+const track = (deviceId = 'default') =>
+  Object.assign(new EventTarget(), { stop: jest.fn(), getSettings: () => ({ deviceId }) });
+const stream = (hasAudio = true, deviceId = 'default') => {
+  const audio = track(deviceId);
   const video = track();
 
   return { audio, video, getAudioTracks: () => (hasAudio ? [audio] : []), getTracks: () => [audio, video] };
@@ -60,7 +61,12 @@ describe('browser meeting transcription resource lifecycle', () => {
   const getDisplayMedia = jest.fn();
   const closeContext = jest.fn();
   const connectSource = jest.fn();
+  const disconnectSource = jest.fn();
   const disconnect = jest.fn();
+  let contextState: AudioContextState;
+  const resumeContext = jest.fn(async () => {
+    contextState = 'running';
+  });
   const callbacks = {
     onState: jest.fn(),
     onPartial: jest.fn(),
@@ -79,6 +85,7 @@ describe('browser meeting transcription resource lifecycle', () => {
     jest.clearAllMocks();
     microphone = stream();
     display = stream();
+    contextState = 'running';
     contextSampleRate = 48_000;
     processorPort = { onmessage: null };
     getUserMedia.mockResolvedValue(microphone);
@@ -95,7 +102,10 @@ describe('browser meeting transcription resource lifecycle', () => {
         constructor(options?: AudioContextOptions) {
           this.sampleRate = options?.sampleRate ?? contextSampleRate;
         }
-        createMediaStreamSource = () => {
+        get state() {
+          return contextState;
+        }
+        createMediaStreamSource = (input: MediaStream) => {
           // Firefox rejects captured audio when the context uses another rate.
           if (this.sampleRate !== contextSampleRate) {
             throw new DOMException(
@@ -104,9 +114,9 @@ describe('browser meeting transcription resource lifecycle', () => {
             );
           }
 
-          return { connect: connectSource };
+          return { connect: connectSource, disconnect: () => disconnectSource(input.getAudioTracks()[0]) };
         };
-        resume = async () => undefined;
+        resume = resumeContext;
         close = closeContext;
       },
       AudioWorkletNode: class {
@@ -114,7 +124,12 @@ describe('browser meeting transcription resource lifecycle', () => {
         connect = jest.fn();
         disconnect = disconnect;
       },
-      MediaStream: class {},
+      MediaStream: class {
+        constructor(private readonly tracks: MediaStreamTrack[]) {}
+        getAudioTracks() {
+          return this.tracks;
+        }
+      },
       WebSocket: FakeSocket,
     });
     session = new MeetingTranscription('workspace', callbacks);
@@ -280,6 +295,70 @@ describe('browser meeting transcription resource lifecycle', () => {
       expect(api.coordinateMeeting).toHaveBeenLastCalledWith('workspace', id, { action: 'release' });
     });
 
+    it('switches only the microphone while keeping the shared tab, lease and provider stream live', async () => {
+      await session.start('meeting');
+      const socket = FakeSocket.last;
+      const headset = stream(true, 'headset');
+
+      expect(session.microphoneId).toBe('default');
+      getUserMedia.mockResolvedValueOnce(headset);
+      await session.retryMicrophone('headset');
+
+      expect(getUserMedia).toHaveBeenLastCalledWith({
+        audio: expect.objectContaining({ deviceId: { exact: 'headset' } }),
+        video: false,
+      });
+      expect(session.microphoneId).toBe('headset');
+      expect(connectSource).toHaveBeenCalledTimes(3);
+      expect(connectSource.mock.calls[2][0]).toBe(connectSource.mock.calls[0][0]);
+      expect(disconnectSource).toHaveBeenCalledTimes(1);
+      expect(disconnectSource).toHaveBeenCalledWith(microphone.audio);
+      expect(microphone.audio.stop).toHaveBeenCalledTimes(1);
+      microphone.audio.dispatchEvent(new Event('ended'));
+      expect(display.audio.stop).not.toHaveBeenCalled();
+      expect(display.video.stop).not.toHaveBeenCalled();
+      expect(headset.audio.stop).not.toHaveBeenCalled();
+      expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+      expect(api.coordinateMeeting).toHaveBeenCalledTimes(1);
+      expect(api.getMeetingStreamingToken).toHaveBeenCalledTimes(1);
+      const frame = new ArrayBuffer(9600);
+
+      processorPort.onmessage?.({ data: frame } as MessageEvent<ArrayBuffer>);
+      expect(socket.send).toHaveBeenCalledWith(frame);
+      expect(callbacks.onState).toHaveBeenLastCalledWith('recording');
+      await session.stop();
+      expect(headset.audio.stop).toHaveBeenCalledTimes(1);
+      expect(display.audio.stop).toHaveBeenCalledTimes(1);
+      expect(microphone.audio.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['Stop', 'lease loss'])('releases a microphone granted after %s without attaching it', async (reason) => {
+      await session.start('microphone');
+      const headset = stream(true, 'headset');
+      let grant!: () => void;
+
+      getUserMedia.mockReturnValueOnce(
+        new Promise((resolve) => {
+          grant = () => resolve(headset);
+        })
+      );
+      const result = expect(session.retryMicrophone('headset')).rejects.toMatchObject({ name: 'AbortError' });
+
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      if (reason === 'Stop') await session.stop();
+      else {
+        api.coordinateMeeting.mockResolvedValueOnce({ status: 'lost' });
+        await jest.advanceTimersByTimeAsync(25_000);
+        expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'leaseLost' }));
+      }
+
+      grant();
+      await result;
+      expect(headset.audio.stop).toHaveBeenCalledTimes(1);
+      expect(connectSource).toHaveBeenCalledTimes(1);
+      expect(session.microphoneId).toBeUndefined();
+    });
+
     it('retries a transient renewal and stops on explicit loss', async () => {
       await session.start('microphone');
       api.coordinateMeeting.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ status: 'lost' });
@@ -316,12 +395,14 @@ describe('browser meeting transcription resource lifecycle', () => {
 
     it('returns a late grant after cancellation without opening the mic', async () => {
       let grant!: () => void;
+
       api.coordinateMeeting.mockReturnValueOnce(
         new Promise((resolve) => {
           grant = () => resolve({ status: 'granted', ttl_seconds: 90 });
         })
       );
       const starting = session.start('microphone');
+
       await session.stop();
       grant();
       await expect(starting).rejects.toMatchObject({ name: 'AbortError' });
@@ -373,6 +454,110 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(closeContext).toHaveBeenCalled();
     expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the original microphone connected if the replacement fails and allows retrying it', async () => {
+    await session.start('microphone');
+    const headset = stream(true, 'headset');
+
+    getUserMedia.mockResolvedValueOnce(headset);
+    connectSource.mockImplementationOnce(() => {
+      throw new Error('Cannot connect audio source');
+    });
+    await expect(session.retryMicrophone('headset')).rejects.toThrow('Cannot connect audio source');
+    expect(headset.audio.stop).toHaveBeenCalledTimes(1);
+    expect(disconnectSource).not.toHaveBeenCalled();
+    expect(microphone.audio.stop).not.toHaveBeenCalled();
+    expect(session.microphoneId).toBe('default');
+    expect(callbacks.onState).toHaveBeenLastCalledWith('recording');
+    getUserMedia.mockResolvedValueOnce(stream());
+    await session.retryMicrophone();
+    expect(getUserMedia).toHaveBeenLastCalledWith({
+      audio: expect.objectContaining({ deviceId: { exact: 'default' } }),
+      video: false,
+    });
+    expect(microphone.audio.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('resumes a suspended audio context without requesting another microphone', async () => {
+    await session.start('microphone');
+    contextState = 'suspended';
+    resumeContext.mockClear();
+    await session.retryMicrophone();
+    expect(resumeContext).toHaveBeenCalledTimes(1);
+    expect(contextState).toBe('running');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(disconnectSource).not.toHaveBeenCalled();
+    expect(microphone.audio.stop).not.toHaveBeenCalled();
+  });
+
+  it('interrupts recording and releases the microphone if the audio worklet fails', async () => {
+    await session.start('microphone');
+    const processor = connectSource.mock.calls[0][0] as AudioWorkletNode;
+
+    expect(callbacks.onState).toHaveBeenLastCalledWith('recording');
+    FakeSocket.last.message({ type: 'Turn', turn_order: 0, transcript: 'Before the interruption' });
+    processor.onprocessorerror?.(new Event('processorerror'));
+    await flush();
+
+    expect(callbacks.onError).toHaveBeenCalledTimes(1);
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'captureFailed' }));
+    expect(callbacks.onTranscript).toHaveBeenCalledWith('Before the interruption', 0);
+    expect(microphone.audio.stop).toHaveBeenCalledTimes(1);
+    expect(processor.onprocessorerror).toBeNull();
+    expect(processor.port.onmessage).toBeNull();
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('ignores empty turns without consuming their order or inventing text', async () => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: '' });
+    socket.message({ type: 'Turn', turn_order: 0, transcript: '  ', end_of_turn: true });
+    expect(callbacks.onPartial).not.toHaveBeenCalled();
+    expect(callbacks.onTranscript).not.toHaveBeenCalled();
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First words.', end_of_turn: true });
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First words.', end_of_turn: true });
+    await session.stop();
+    expect(callbacks.onTranscript.mock.calls).toEqual([['First words.', 0]]);
+  });
+
+  it('keeps partial speech and its speaker through blank updates until stop', async () => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'Still here', speaker_label: 'A' });
+    socket.message({ type: 'Turn', turn_order: 0, transcript: '  ' });
+    socket.message({ type: 'Turn', turn_order: 0, transcript: '', end_of_turn: true });
+    socket.message({ type: 'Turn', turn_order: 1, transcript: '', end_of_turn: true, speaker_label: 'B' });
+    expect(callbacks.onPartial.mock.calls).toEqual([['Still here', expect.objectContaining({ speaker: 'A' })]]);
+    expect(callbacks.onTranscript).not.toHaveBeenCalled();
+
+    await session.stop();
+    expect(callbacks.onTranscript.mock.calls).toEqual([['Still here', 0, expect.objectContaining({ speaker: 'A' })]]);
+  });
+
+  it('applies a late final to its own turn without replacing the newer partial', async () => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First' });
+    socket.message({ type: 'Turn', turn_order: 0, transcript: '', end_of_turn: true });
+    socket.message({ type: 'Turn', turn_order: 1, transcript: 'Second' });
+    expect(callbacks.onTranscript.mock.calls).toEqual([['First', 0]]);
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First turn.', end_of_turn: true });
+    expect(callbacks.onPartial).toHaveBeenLastCalledWith('Second');
+    socket.message({ type: 'Turn', turn_order: 1, transcript: 'Second turn.', end_of_turn: true });
+    await session.stop();
+    expect(callbacks.onTranscript.mock.calls).toEqual([
+      ['First', 0],
+      ['First turn.', 0],
+      ['Second turn.', 1],
+    ]);
   });
 
   it.each([
@@ -519,6 +704,23 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(callbacks.onTranscript.mock.calls).toEqual([
       ['See you', 0],
       ['See you tomorrow.', 0],
+    ]);
+  });
+
+  it('keeps the latest words received during stop even when the final turn is blank', async () => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'See' });
+    socket.send.mockImplementation(() => {
+      socket.message({ type: 'Turn', turn_order: 0, transcript: 'See you' });
+      socket.message({ type: 'Turn', turn_order: 0, transcript: '', end_of_turn: true });
+      socket.message({ type: 'Termination' });
+    });
+    await session.stop();
+    expect(callbacks.onTranscript.mock.calls).toEqual([
+      ['See', 0],
+      ['See you', 0],
     ]);
   });
 

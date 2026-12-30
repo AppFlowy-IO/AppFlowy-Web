@@ -23,6 +23,7 @@ export function createLiveTranscriptWriter(
 ) {
   const root = editor.sharedRoot;
   const turns = new Map<number, { id: string; parentId: string; textId: string; text: string }>();
+  let latestOrder = -1;
 
   return (text: string, order?: number, turn?: MeetingTurn) => {
     const current = readMeetingData(editor, meetingId);
@@ -69,6 +70,18 @@ export function createLiveTranscriptWriter(
 
       index = children.toArray().indexOf(wrapped ? previous.parentId : previous.id);
       if (index < 0) return false;
+    } else if (order !== undefined && order < latestOrder) {
+      // A turn whose first update was blank has no paragraph to correct.
+      // Anchor its first words to the next surviving turn in this recording.
+      const later = new Set<string>();
+
+      for (const [position, entry] of turns) {
+        if (position > order) later.add(entry.parentId === transcriptId ? entry.id : entry.parentId);
+      }
+
+      const next = children.toArray().findIndex((id) => later.has(id));
+
+      if (next >= 0) index = next;
     }
 
     assertDocExists(root).transact(() => {
@@ -96,6 +109,7 @@ export function createLiveTranscriptWriter(
       }
 
       if (order !== undefined) {
+        latestOrder = Math.max(latestOrder, order);
         turns.set(order, {
           id,
           parentId: paragraph.get(YjsEditorKey.block_parent),

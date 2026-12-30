@@ -630,6 +630,28 @@ describe('Flutter import state and editor integration', () => {
     expect(result.current.error).toBeUndefined();
   });
 
+  it('only reads the local language when a fallback is needed and keeps it across unrelated renders', () => {
+    const key = `ai-meeting-transcript-language:${mockWorkspaceId}`;
+    const get = jest.spyOn(Storage.prototype, 'getItem');
+    const reads = () => get.mock.calls.filter(([name]) => name === key).length;
+
+    try {
+      const saved = fixture({ transcript_language: 'fr' }, { readOnly: true, hasTranscript: true });
+
+      saved.rerender();
+      expect(saved.result.current.language).toBe('fr');
+      expect(reads()).toBe(0);
+      saved.unmount();
+      const fallback = fixture({}, { readOnly: true });
+
+      fallback.rerender();
+      fallback.rerender();
+      expect(reads()).toBe(1);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
   it('loads a workspace default, preserves a saved node language, and reloads when workspace changes', async () => {
     localStorage.setItem(`ai-meeting-transcript-language:${mockWorkspaceId}`, 'fr');
     const { result, rerender } = fixture();

@@ -1,6 +1,13 @@
 @ai-meeting
 Feature: Keep AI meeting notes and recordings consistent on Web
 
+  Scenario: Start transcribing requests only the microphone in one click
+    Given I have an empty AI meeting note
+    When I try to record just my microphone
+    Then Web streams only the microphone without sharing a tab
+    When I stop transcription in the note
+    Then the microphone is released and the transcript is saved
+
   Scenario: Opening a read-only feed preview leaves the original editor in control
     Given I am recording a meeting with tab audio and a microphone
     When I preview the same meeting in the database feed

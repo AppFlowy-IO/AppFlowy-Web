@@ -9,15 +9,15 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
 import {
-  type AggregatePatch,
   type AggregateSnapshot,
+  type AggregateUpdate,
   editAggregate,
   meetingKind,
   mergeAggregate,
   readAggregate,
 } from './meeting-aggregate-state';
 
-export type { AggregatePatch, AggregateSnapshot };
+export type { AggregatePatch, AggregateSnapshot, AggregateUpdate } from './meeting-aggregate-state';
 
 interface Replica {
   key: string;
@@ -82,7 +82,15 @@ class MeetingAggregate {
   getSnapshot = () => this.state;
 
   private setState(change: Partial<typeof this.state>) {
-    this.state = { ...this.state, ...change };
+    const next = { ...this.state, ...change };
+
+    if (
+      next.snapshot === this.state.snapshot &&
+      next.ready === this.state.ready &&
+      next.failed === this.state.failed &&
+      next.synced === this.state.synced
+    ) return;
+    this.state = next;
     this.notify?.();
   }
 
@@ -138,17 +146,17 @@ class MeetingAggregate {
     void this.sync();
   };
 
-  update = (patch: AggregatePatch) => {
+  update = (change: AggregateUpdate) => {
     if (!this.notify || !this.current()) return;
-    void this.edit(patch).catch(() => this.setState({ failed: true }));
+    void this.edit(change).catch(() => this.setState({ failed: true }));
   };
 
-  async edit(patch: AggregatePatch) {
+  async edit(change: AggregateUpdate) {
     const changed = await storage.transaction('rw', storage.replicas, async () => {
       const previous = await storage.replicas.get(this.key);
 
       this.assertCurrent();
-      const state = editAggregate(previous?.state, patch);
+      const state = editAggregate(previous?.state, change);
 
       if (!state || state === previous?.state) return false;
       await storage.replicas.put({ key: this.key, state, pending: true });

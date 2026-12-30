@@ -156,7 +156,7 @@ test('a dismissed reminder survives reload and a rescheduled meeting creates pri
   await expect(page.getByTestId('space-permission')).toHaveText('1');
   await expect(page.getByTestId('meeting-parent')).toBeEmpty();
   await expect(page.getByTestId('document-content')).toContainText('Alice (alice@example.com)');
-  await page.getByRole('button', { name: 'Microphone only', exact: true }).click();
+  await page.getByRole('button', { name: 'Start transcribing', exact: true }).click();
   await expect(page.getByText('Transcribing…', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('document-content')).toContainText('We agreed to ship the roadmap on Friday.');
   await page.getByRole('button', { name: 'Stop transcribing', exact: true }).click();

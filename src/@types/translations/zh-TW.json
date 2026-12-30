@@ -1543,6 +1543,10 @@
       "noPagesFound": "沒有找到該頁面"
     },
     "aiMeeting": {
+      "openInAppFlowy": "在 AppFlowy 中開啟",
+      "transcriptionOptions": "轉錄選項",
+      "startInBrowser": "在瀏覽器中開始",
+      "startInBrowserHint": "適合面對面會議。只會錄製麥克風收到的聲音。",
       "import": {
         "title": "AI 轉錄",
         "welcome": "將每場會議整理成方便分享的筆記",

@@ -20,6 +20,8 @@ export type AggregatePatch = {
   [K in keyof AggregateSnapshot]?: { [P in keyof AggregateSnapshot[K]]?: AggregateSnapshot[K][P] | null };
 };
 
+export type AggregateUpdate = AggregatePatch | ((current: AggregateSnapshot) => AggregatePatch);
+
 // Match collab::aggregate_database. Only the five root maps are shared Yjs types.
 // Sort and column order are each one atomic value. Rows and search never enter this document.
 export const meetingKind = 'meeting_notes';
@@ -101,8 +103,10 @@ export function readAggregate(state: string, previous?: AggregateSnapshot) {
   return next;
 }
 
-export function editAggregate(state: string | undefined, patch: AggregatePatch) {
+export function editAggregate(state: string | undefined, update: AggregateUpdate) {
   const doc = open(state);
+  // Resolve relative edits against the replica read inside the write transaction.
+  const patch = typeof update === 'function' ? update(snapshot(doc)) : update;
   let changed = false;
 
   doc.transact(() => {

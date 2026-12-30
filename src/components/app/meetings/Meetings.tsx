@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
-import { MeetingLoading, MeetingRetry } from './MeetingSection';
+import { MeetingError, MeetingLoading } from './MeetingSection';
 import { MEETINGS_ROUTE, meetingsPath } from './route';
 import { UpcomingEventsPreview, useUpcomingEventsPreview } from './upcoming-events-preview';
 
@@ -86,7 +86,7 @@ export function MeetingsPage() {
       ) : (
         <ErrorBoundary
           fallback={
-            <MeetingRetry
+            <MeetingError
               message={t('landingPage.error.title')}
               label={t('clientCompatibility.reload')}
               retry={() => window.location.reload()}

@@ -42,6 +42,36 @@ it('moves unchanged notes to Yesterday at local midnight and catches up when a s
   }
 });
 
+it('keeps the last ordering with current rows and drops removed or relinked rows before the worker replies', () => {
+  const original = global.Worker;
+  const worker = { postMessage: jest.fn(), terminate: jest.fn() } as unknown as Worker;
+
+  jest.useFakeTimers();
+  global.Worker = jest.fn().mockImplementation(() => worker);
+  try {
+    const { result, rerender, unmount } = renderHook((batch) => useMeetingQuery(batch, snapshot, ''), {
+      initialProps: rows,
+    });
+
+    act(() => { jest.advanceTimersByTime(55); });
+    act(() => {
+      worker.onmessage?.(new MessageEvent('message', { data: [{ id: 'all', indices: [2, 1, 0] }] }));
+    });
+    const updated = { ...rows[2], title: 'Edited title', canTrash: true };
+    const relinked = { ...rows[1], viewId: 'another view' };
+    const added = { ...rows[0], rowId: 'new' };
+
+    rerender([added, relinked, updated, ...rows.slice(3)]);
+    expect(result.current?.[0].rows).toEqual([updated]);
+    rerender([added, relinked, { ...updated, databaseId: 'different' }, ...rows.slice(3)]);
+    expect(result.current).toBeUndefined();
+    unmount();
+  } finally {
+    global.Worker = original;
+    jest.useRealTimers();
+  }
+});
+
 it('cancels a stale worker and projects the current result onto original records only', () => {
   const original = global.Worker;
   const workers: Worker[] = [];

@@ -67,6 +67,20 @@ describe('Flutter transcript document persistence', () => {
     expect(traverseBlock(blockId, sharedRoot)).toEqual(before);
   });
 
+  it('puts a late first result before later turns from the same recording', () => {
+    const { editor, sharedRoot, blockId, transcriptId } = fixture({ transcription_type: 'realtime' });
+    const earlier = createLiveTranscriptWriter(editor, blockId, transcriptId, false);
+    const write = createLiveTranscriptWriter(editor, blockId, transcriptId, true);
+
+    earlier('Earlier recording.', 5);
+    write('Third.', 2);
+    write('Second.', 1, { speaker: 'B' });
+    write('First.', 0);
+    const transcript = traverseBlock(transcriptId, sharedRoot)!;
+
+    expect(transcript.children.map(Node.string)).toEqual(['Earlier recording.', 'First.', 'Second.', 'Third.']);
+  });
+
   it('updates an unedited turn inside its original speaker without duplicating the wrapper', () => {
     const { editor, sharedRoot, blockId, transcriptId } = fixture({ transcription_type: 'realtime' });
     const write = createLiveTranscriptWriter(editor, blockId, transcriptId, true);

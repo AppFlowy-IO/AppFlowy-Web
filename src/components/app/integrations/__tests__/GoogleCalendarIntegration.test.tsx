@@ -131,7 +131,7 @@ it('ignores a disconnected calendar’s late response and allows a new launch', 
   expect(mockToView).toHaveBeenCalledWith('note', undefined);
 });
 
-it('cancels the scoped recording chooser when navigation fails', async () => {
+it('cancels the scoped recording focus request when navigation fails', async () => {
   const cancel = jest.fn();
   const { finish } = await beginLaunch();
 

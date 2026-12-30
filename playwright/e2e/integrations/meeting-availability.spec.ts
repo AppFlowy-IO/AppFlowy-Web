@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
+import { installAudioSources, tones } from '../../support/meeting-recording';
 import { mockServerInfo } from '../../support/server-info-helpers';
 
 const path = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
@@ -34,7 +35,7 @@ for (const enabled of [false, undefined, true]) {
 
       await expect(upload).toBeEnabled();
       await expect(block.getByRole('button', { name: 'New AI meeting notes' })).toBeEnabled();
-      await expect(block.getByRole('button', { name: 'Microphone only' })).toBeHidden();
+      await expect(block.getByRole('button', { name: 'Start transcribing' })).toBeHidden();
       await block.getByRole('textbox').fill('Saved meeting');
       await block.getByRole('textbox').press('Enter');
       server.setServerInfo({ enable_meeting: false });
@@ -55,38 +56,27 @@ for (const enabled of [false, undefined, true]) {
   });
 }
 
-test('Calendar opens the chooser in notes mode without capturing audio on mount', async ({ page, integrationsURL }) => {
-  await mockServerInfo(page, { ai_enabled: true, enable_meeting: true });
-  await page.route('**/api/workspace/*/settings/meeting-notes', (route) => route.fulfill({ status: 404 }));
-  await page.goto(`${integrationsURL}${path}?server-info&preferences`, { waitUntil: 'commit' });
-  await expect(page.getByTestId('code-document-snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
-  // A local Calendar action opens only the chooser. No capture starts on mount.
-  await page.evaluate(
-    async ({ moduleUrl, workspaceId, documentId }) => {
-      const { requestMeetingStart } = await import(moduleUrl);
+for (const [mode, action] of [
+  ['preferences', 'Start transcribing'],
+  ['desktop-handoff', 'Open in AppFlowy'],
+]) {
+  test(`Calendar focuses ${action} in Notes without requesting audio on mount`, async ({ page, integrationsURL }) => {
+    await mockServerInfo(page, { ai_enabled: true, enable_meeting: true });
+    await page.route('**/api/workspace/*/settings/meeting-notes', (route) => route.fulfill({ status: 404 }));
+    await page.addInitScript(installAudioSources, tones);
+    await page.goto(`${integrationsURL}${path}?server-info&calendar-start&${mode}`, { waitUntil: 'commit' });
+    await expect(page.getByTestId('code-document-snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
+    await page.getByTestId('editor-content').locator('.text-element').last().click();
+    await page.keyboard.type('/meeting');
+    await page.getByTestId('slash-menu-aiMeetingNote').click();
+    const block = page.locator('.ai-meeting-block');
 
-      requestMeetingStart({ workspaceId, documentId, userId: 'fixture' });
-    },
-    { moduleUrl: '/src/application/integrations/meeting-start.ts', workspaceId: path.split('/')[2], documentId: path.split('/')[3] }
-  );
-
-  await page.getByTestId('editor-content').locator('.text-element').last().click();
-  await page.keyboard.type('/meeting');
-  await page.getByTestId('slash-menu-aiMeetingNote').click();
-  const block = page.locator('.ai-meeting-block');
-
-  await expect(block.getByRole('button', { name: 'Microphone only' })).toBeVisible();
-  await expect(block.getByRole('button', { name: 'Meeting tab and microphone' })).toBeVisible();
-  const start = block.getByRole('button', { name: 'Start transcribing' });
-
-  await block.getByRole('button', { name: 'Microphone only' }).press('Escape');
-  await expect(start).toBeFocused();
-  await expect(start).toHaveAttribute('aria-expanded','false');
-  await start.press('Enter');
-  await block.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(start).toBeFocused();
-  await expect(block.getByRole('button', { name: 'Notes', exact:true })).toHaveAttribute('aria-pressed','true');
-});
+    await expect(block.getByRole('button', { name: action, exact: true })).toBeFocused();
+    await expect(block.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(block.getByRole('button', { name: /Microphone only|Meeting tab and microphone/ })).toHaveCount(0);
+    expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual([]);
+  });
+}
 
 test('saved meeting summary actions explain that AI meeting notes are unavailable', async ({ page, integrationsURL }) => {
   await mockServerInfo(page, { enable_meeting: false });
