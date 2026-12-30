@@ -682,11 +682,10 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
         >
           {/* Rows still loading: the lanes are not the result yet, so they never read as empty. */}
           {loading ? (
-            <RowsLoadingPill
-              testId={'timeline-loading-indicator'}
-              className='z-30'
-              style={{ top: TIMELINE_HEADER_HEIGHT + 8 }}
-            />
+            // The timeline opens scrolled to today, so the sign sticks to the part in view.
+            <div className='sticky left-0 top-0 z-30 h-0 w-full'>
+              <RowsLoadingPill testId={'timeline-loading-indicator'} style={{ top: TIMELINE_HEADER_HEIGHT + 8 }} />
+            </div>
           ) : null}
           <div className='relative' style={{ width: sidebarWidth + canvasWidth, minHeight: '100%' }}>
             <div className='sticky top-0 z-20 flex bg-background-primary' style={{ height: TIMELINE_HEADER_HEIGHT }}>

@@ -1,5 +1,4 @@
 import { endOfDay, startOfDay } from 'date-fns';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Filter, useConditionsReadOnly } from '@/application/database-yjs';
@@ -11,43 +10,46 @@ import {
   VerificationPredicate,
 } from '@/application/database-yjs/fields/verification';
 import { ReactComponent as ClearIcon } from '@/assets/icons/close.svg';
+import { verificationFilterConditions } from '@/components/database/components/filters/filter-conditions';
 import FieldMenuTitle from '@/components/database/components/filters/filter-menu/FieldMenuTitle';
+import FilterConditionsSelect from '@/components/database/components/filters/filter-menu/FilterConditionsSelect';
 import { useFilterValueUpdater } from '@/components/database/components/filters/filter-menu/FilterEditorContext';
+import {
+  verificationFilterContent,
+  verificationLimitDate,
+  verificationLimitLabel,
+} from '@/components/database/components/filters/overview/useFilterChipLabel';
+import { DateFilterValuePicker } from '@/components/database/components/filters/value-controls/DateFilterValuePicker';
+import { filterValueItemClassName } from '@/components/database/components/filters/value-controls/filter-value-item';
+import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
-import { DropdownMenuItemTick, dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DropdownMenuItemTick } from '@/components/ui/dropdown-menu';
+import { Separator } from '@/components/ui/separator';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
+import { useDayFormat } from './useDayFormat';
+import { VerificationStatusIcon, VerificationStatusLabel } from './VerificationStatusIcon';
+
+/** In the order of the groups. */
 const statuses = [
-  VerificationFilterStatus.Unverified,
-  VerificationFilterStatus.Verified,
-  VerificationFilterStatus.Expired,
-];
-const statusNames = ['Unverified', 'Verified', 'Expired'] as const;
-const conditions = [
-  VerificationFilterCondition.Is,
-  VerificationFilterCondition.IsNot,
-  VerificationFilterCondition.IsEmpty,
-  VerificationFilterCondition.IsNotEmpty,
-];
-const conditionKeys = [
-  'grid.textFilter.is',
-  'grid.textFilter.isNot',
-  'grid.textFilter.isEmpty',
-  'grid.textFilter.isNotEmpty',
+  { value: VerificationFilterStatus.Verified, status: 'verified' },
+  { value: VerificationFilterStatus.Expired, status: 'expired' },
+  { value: VerificationFilterStatus.Unverified, status: 'unverified' },
 ] as const;
+
+function hasStatus({ condition }: VerificationPredicate) {
+  return condition === VerificationFilterCondition.Is || condition === VerificationFilterCondition.IsNot;
+}
 
 /** One native leaf editor, shared by the simple chip and advanced rule value. */
 export function VerificationFilterMenu({
   filter,
   showHeader = true,
-  showConditions = true,
   disabled = false,
 }: {
   filter: Filter;
   showHeader?: boolean;
-  showConditions?: boolean;
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
@@ -76,86 +78,76 @@ export function VerificationFilterMenu({
 
   return (
     <div className='flex flex-col gap-1' data-testid='verification-filter'>
-      {showHeader && <FieldMenuTitle fieldId={filter.fieldId} filterId={filter.id} renderConditionSelect={null} />}
-      {showConditions &&
-        conditions.map((condition) => (
-          <button
-            key={condition}
-            type='button'
-            disabled={cannotEdit}
-            data-testid={`filter-condition-${condition}`}
-            aria-pressed={value.condition === condition}
-            className={cn(dropdownMenuItemVariants({ variant: 'default' }), 'w-full text-left')}
-            onClick={() => update({ condition })}
-          >
-            {t(conditionKeys[condition])}
-            {value.condition === condition && <DropdownMenuItemTick />}
-          </button>
-        ))}
-      {(value.condition === VerificationFilterCondition.Is || value.condition === VerificationFilterCondition.IsNot) &&
-        statuses.map((status) => (
-          <button
-            key={status}
-            type='button'
-            disabled={cannotEdit}
-            data-testid={`verification-filter-${status}`}
-            aria-pressed={value.status === status}
-            className={cn(dropdownMenuItemVariants({ variant: 'default' }), 'w-full text-left')}
-            onClick={() => update({ status })}
-          >
-            {t(`grid.verification.status${statusNames[status]}`, { defaultValue: statusNames[status] })}
-            {value.status === status && <DropdownMenuItemTick />}
-          </button>
-        ))}
+      {showHeader && (
+        <FieldMenuTitle
+          fieldId={filter.fieldId}
+          filterId={filter.id}
+          renderConditionSelect={
+            <FilterConditionsSelect
+              filter={filter}
+              conditions={verificationFilterConditions(t)}
+              disabled={cannotEdit}
+              onSelect={(condition) => update({ condition })}
+            />
+          }
+        />
+      )}
+      {hasStatus(value) && (
+        <div>
+          {statuses.map(({ value: option, status }) => (
+            <button
+              key={status}
+              type='button'
+              disabled={cannotEdit}
+              data-testid={`verification-filter-${option}`}
+              aria-pressed={value.status === option}
+              className={filterValueItemClassName}
+              onClick={() => update({ status: option })}
+            >
+              <VerificationStatusLabel status={status} />
+              {value.status === option && <DropdownMenuItemTick />}
+            </button>
+          ))}
+        </div>
+      )}
       {value.condition !== VerificationFilterCondition.IsEmpty && (
         <>
-          <VerificationExpiryFilter
-            boundary='expiresAfterMicros'
-            value={value.expiresAfterMicros}
-            disabled={cannotEdit}
-            update={update}
-          />
-          <VerificationExpiryFilter
-            boundary='expiresBeforeMicros'
-            value={value.expiresBeforeMicros}
-            disabled={cannotEdit}
-            update={update}
-          />
+          {hasStatus(value) && <Separator className='my-1' />}
+          <div className='grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 px-2 py-1 text-sm'>
+            <VerificationExpiryFilter
+              boundary='expiresAfterMicros'
+              value={value.expiresAfterMicros}
+              disabled={cannotEdit}
+              update={update}
+            />
+            <VerificationExpiryFilter
+              boundary='expiresBeforeMicros'
+              value={value.expiresBeforeMicros}
+              disabled={cannotEdit}
+              update={update}
+            />
+          </div>
         </>
       )}
     </div>
   );
 }
 
-export function VerificationFilterValue({ filter, disabled }: { filter: Filter; disabled?: boolean }) {
+/** The value of a rule in one line, for the advanced filter. */
+export function VerificationFilterSummary({ filter }: { filter: Filter }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const formatDay = useDayFormat();
   const value = parseVerificationFilter(filter.condition, filter.content ?? '');
-
-  if (value.condition === VerificationFilterCondition.IsEmpty) return <div className='min-w-0 flex-[7]' />;
-  const name =
-    value.condition === VerificationFilterCondition.IsNotEmpty
-      ? t('grid.verification.expirationDate', { defaultValue: 'Expiration date' })
-      : t(`grid.verification.status${statusNames[value.status]}`, { defaultValue: statusNames[value.status] });
+  const status = hasStatus(value) && statuses.find((item) => item.value === value.status)?.status;
+  const content = verificationFilterContent(value, t, formatDay);
 
   return (
-    <div className='min-w-0 flex-[7]'>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant='outline'
-            className='h-8 w-full justify-start truncate'
-            disabled={disabled}
-            data-testid='advanced-filter-verification-input'
-          >
-            {name}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align='start' className='w-[320px] p-2'>
-          <VerificationFilterMenu filter={filter} disabled={disabled} showHeader={false} showConditions={false} />
-        </PopoverContent>
-      </Popover>
-    </div>
+    <span className='flex min-w-0 items-center gap-2'>
+      {status && <VerificationStatusIcon status={status} />}
+      <span className={cn('min-w-0', !content && 'text-text-tertiary')}>
+        <TemplateLabel>{content || t('grid.verification.anyDate')}</TemplateLabel>
+      </span>
+    </span>
   );
 }
 
@@ -171,58 +163,56 @@ function VerificationExpiryFilter({
   update: (patch: Partial<VerificationPredicate>) => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const formatDay = useDayFormat();
   const upper = boundary === 'expiresBeforeMicros';
-  const label = upper
-    ? t('grid.verification.expiresOnOrBefore', { defaultValue: 'Expires on or before' })
-    : t('grid.verification.expiresOnOrAfter', { defaultValue: 'Expires on or after' });
-  const candidate = value === null ? undefined : new Date(Number(value / 1000n));
-  const date = candidate && Number.isFinite(candidate.getTime()) ? candidate : undefined;
-  const dateLabel = date
-    ? date.toLocaleDateString()
-    : value === null
-    ? t('grid.verification.anyDate', { defaultValue: 'Any date' })
-    : t('grid.verification.unsupportedDate', { defaultValue: 'Unsupported date' });
+  const label = t(upper ? 'grid.verification.expiresOnOrBefore' : 'grid.verification.expiresOnOrAfter');
+  const dateLabel = value === null ? t('grid.verification.anyDate') : verificationLimitLabel(value, t, formatDay);
 
   return (
-    <div className='flex items-center gap-1'>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button variant='ghost' size='sm' disabled={disabled} className='h-auto flex-1 justify-start py-2 text-left'>
-            <span className='flex flex-col'>
-              <span>{label}</span>
-              <span className='text-text-secondary'>{dateLabel}</span>
-            </span>
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className='w-fit p-2' onCloseAutoFocus={(event) => event.preventDefault()}>
-          <Calendar
-            mode='single'
-            selected={date}
-            defaultMonth={date}
-            onSelect={(selected) => {
+    <>
+      <span aria-hidden='true' className='text-text-secondary'>
+        {label}
+      </span>
+      <div className='flex min-w-0 items-center gap-1'>
+        <div className='min-w-0 flex-1'>
+          <DateFilterValuePicker
+            isRange={false}
+            closeOnSingleSelect
+            selected={{ from: value === null ? undefined : verificationLimitDate(value) }}
+            disabled={disabled}
+            label={
+              <>
+                <span className='sr-only'>{label}</span>
+                <span className={cn('truncate', value === null && 'text-text-tertiary')}>{dateLabel}</span>
+              </>
+            }
+            onSelect={({ from }) => {
+              if (!from) return;
               // Bounds include the whole local calendar day, including microseconds.
-              const micros = selected
-                ? BigInt((upper ? endOfDay(selected) : startOfDay(selected)).getTime()) * 1000n + (upper ? 999n : 0n)
-                : null;
+              const micros =
+                BigInt((upper ? endOfDay(from) : startOfDay(from)).getTime()) * 1000n + (upper ? 999n : 0n);
 
               update({ [boundary]: micros });
-              setOpen(false);
             }}
           />
-        </PopoverContent>
-      </Popover>
-      {value !== null && (
-        <Button
-          variant='ghost'
-          size='icon-sm'
-          aria-label={`${t('button.clear', { defaultValue: 'Clear' })} ${label}`}
-          disabled={disabled}
-          onClick={() => update({ [boundary]: null })}
-        >
-          <ClearIcon className='h-4 w-4' />
-        </Button>
-      )}
-    </div>
+        </div>
+        {value !== null && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant='ghost'
+                size='icon-sm'
+                aria-label={`${t('button.clear')} ${label}`}
+                disabled={disabled}
+                onClick={() => update({ [boundary]: null })}
+              >
+                <ClearIcon aria-hidden='true' className='h-5 w-5' />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('grid.field.clearDate')}</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+    </>
   );
 }

@@ -33,6 +33,7 @@ import DatabaseStickyBottomOverlay from '@/components/database/components/sticky
 import DatabaseStickyHorizontalScrollbar from '@/components/database/components/sticky-overlay/DatabaseStickyHorizontalScrollbar';
 import DatabaseStickyTopOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyTopOverlay';
 import { getScrollParent } from '@/components/global-comment/utils';
+import { VerificationGroupsUnavailable } from '@/components/page-verification/VerificationGroupsUnavailable';
 import { TooltipGroupProvider } from '@/components/ui/tooltip';
 
 import { useNavigationKey } from './useNavigationKey';
@@ -42,10 +43,12 @@ export interface GroupProps {
 }
 
 export const Group = ({ groupId }: GroupProps) => {
-  const { columns, allColumns, groupResult, fieldId, groupRowsReady, notFound, groupingRows } = useRowsByGroup(groupId);
+  const { columns, allColumns, groupResult, fieldId, groupRowsReady, notFound, unavailable, groupingRows } =
+    useRowsByGroup(groupId);
   const searchQuery = useDatabaseSearchQuery();
 
   if (notFound) return <BoardNoGroup fieldId={fieldId} />;
+  if (unavailable) return <VerificationGroupsUnavailable />;
 
   // The grouping field initializes in an effect before the rows can hydrate.
   // Keep the loading state throughout both stages, including that first render.

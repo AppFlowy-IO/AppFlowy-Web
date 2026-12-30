@@ -7,6 +7,7 @@ import {
   useSetGridGroupVisibilityDispatch,
   useToggleGridGroupCollapsedDispatch,
 } from '@/application/database-yjs/dispatch';
+import { VerificationStatus } from '@/application/page-verification/types';
 import { ReactComponent as ArrowDownFilledIcon } from '@/assets/icons/arrow_down_filled.svg';
 import { ReactComponent as ArrowRightFilledIcon } from '@/assets/icons/arrow_right_filled.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
@@ -17,6 +18,7 @@ import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/datab
 import type { RenderRow } from '@/components/database/components/grid/grid-row';
 import { useCreateGridGroupRow } from '@/components/database/components/grid/grid-row/GridNewRow';
 import { RowCreationSpinner, useRowCreationAction } from '@/components/database/hooks/useRowCreationAction';
+import { VerificationStatusLabel } from '@/components/page-verification/VerificationStatusIcon';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -100,6 +102,8 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
           </span>
           <span className='truncate'>{data.groupFieldName}</span>
         </div>
+      ) : data.groupFieldType === FieldType.Verification ? (
+        <VerificationStatusLabel status={data.groupId as VerificationStatus} />
       ) : (
         <span className='max-w-[360px] truncate'>{data.groupLabel}</span>
       )}

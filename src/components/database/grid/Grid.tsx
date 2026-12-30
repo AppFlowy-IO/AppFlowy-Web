@@ -11,6 +11,7 @@ import {
   DEFAULT_GRID_OPTIONS,
   GridOptionsContext,
 } from '@/components/database/grid/useGridContext';
+import { VerificationGroupsUnavailable } from '@/components/page-verification/VerificationGroupsUnavailable';
 
 export function Grid() {
   const { fields } = useRenderFields();
@@ -42,7 +43,9 @@ export function Grid() {
           data-hydrating={hydrating ? 'true' : undefined}
           className={`database-grid relative grid-table-${viewId} flex min-h-0 w-full flex-1 flex-col`}
         >
-          {searchFoundNothing ? (
+          {grouping.unavailable ? (
+            <VerificationGroupsUnavailable />
+          ) : searchFoundNothing ? (
             <DatabaseSearchEmptyState />
           ) : (
             // Memoized: a progress-only tick re-renders this component, not the rows.

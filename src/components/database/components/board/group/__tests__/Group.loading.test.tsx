@@ -85,6 +85,7 @@ const loadingResult = {
   fieldId: 'status-field-id',
   groupResult: new Map(),
   groupRowsReady: false,
+  unavailable: false,
   hideEmptyGroups: false,
   notFound: false,
   groupingRows: {},
@@ -157,6 +158,16 @@ describe('Board group loading state', () => {
 
     expect(screen.queryByTestId('kanban-skeleton')).toBeNull();
     expect(screen.getByTestId('board-columns').textContent).toBe('Hydrated board');
+  });
+
+  it('says that the statuses of the groups cannot be read, in place of a skeleton without end', () => {
+    mockUseRowsByGroup.mockReturnValue({ ...loadingResult, groupRowsReady: true, unavailable: true });
+
+    render(<Group groupId='verification' />);
+
+    expect(screen.getByRole('status').textContent).toBe('grid.verification.unavailable');
+    expect(screen.queryByTestId('kanban-skeleton')).toBeNull();
+    expect(screen.queryByTestId('board-columns')).toBeNull();
   });
 
   it('shows "No results" in place of the columns when a settled search matches no card (WP09)', () => {

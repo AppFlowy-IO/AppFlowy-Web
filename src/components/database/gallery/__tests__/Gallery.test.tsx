@@ -405,6 +405,19 @@ describe('Gallery pagination lifecycle', () => {
     expect(screen.queryByTestId('mock-group-tile-todo')).toBeNull();
   });
 
+  it('says that the statuses of the groups cannot be read, in place of a loader without end', () => {
+    mockUseGalleryView.mockReturnValue({
+      compactMode: false,
+      grouping: { isGrouped: true, ready: true, rowOrders: rows, unavailable: true, visibleGroups: [] },
+    });
+
+    render(<Gallery />);
+
+    expect(screen.getByRole('status').textContent).toBe('grid.verification.unavailable');
+    expect(screen.queryByTestId('gallery-loading')).toBeNull();
+    expect(screen.queryByTestId('gallery-no-groups')).toBeNull();
+  });
+
   it('shows the desktop empty state when grouping leaves no visible group', () => {
     mockGroupedView([], 'Category');
 
