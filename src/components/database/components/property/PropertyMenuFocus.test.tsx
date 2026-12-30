@@ -7,6 +7,8 @@ import NumberPropertyMenuContent from '@/components/database/components/property
 import PropertyProfile from '@/components/database/components/property/PropertyProfile';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
+import type { ReactNode } from 'react';
+
 beforeAll(async () => {
   await createInstance()
     .use(initReactI18next)
@@ -27,7 +29,9 @@ jest.mock('@/application/database-yjs/dispatch', () => ({
   useUpdateNumberTypeOption: () => jest.fn(),
 }));
 jest.mock('@/components/database/components/field/FieldCustomIcon', () => () => null);
-jest.mock('@/components/_shared/cutsom-icon', () => ({ CustomIconPopover: () => null }));
+jest.mock('@/components/_shared/cutsom-icon', () => ({
+  CustomIconPopover: ({ children }: { children: ReactNode }) => children,
+}));
 
 function propertyMenu() {
   return (
@@ -40,6 +44,12 @@ function propertyMenu() {
     </DropdownMenu>
   );
 }
+
+it('names the icon button and the name field in the language of the app', () => {
+  render(propertyMenu());
+  expect(screen.getByRole('button', { name: zh.disclosureAction.changeIcon })).toBeTruthy();
+  expect(screen.getByLabelText(zh.board.propertyName)).toBe(screen.getByTestId('property-name-input'));
+});
 
 describe('property editor focus during opening', () => {
   it('selects the field name on mount without overwriting a new caret on rerender', async () => {

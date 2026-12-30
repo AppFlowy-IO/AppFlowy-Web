@@ -7,15 +7,19 @@ import { RowMetaKey, useDatabaseContext, useReadOnly } from '@/application/datab
 import { useUpdateCellDispatch, useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
 import type { RichTextDelta } from '@/application/database-yjs/fields/text/rich-text';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
+import { isVerificationReadOnly } from '@/application/page-verification/breadcrumb';
 import { usePublishContext } from '@/application/publish';
 import { RowCoverType, ViewIconType } from '@/application/types';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
+import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
+import { useBreadcrumb } from '@/components/app/app.hooks';
 import { RichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
 import RichTextCellContent from '@/components/database/components/cell/text/rich-text/RichTextCellContent';
 import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
 import { useRowPeekBannerActions } from '@/components/database/row-peek/RowPeekBannerActions';
 import { CellMentionContext } from '@/components/editor/components/leaf/mention/CellMentionContext';
 import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
+import { VerificationHeader } from '@/components/page-verification/VerificationHeader';
 import AddIconCover from '@/components/view-meta/AddIconCover';
 import { useHeaderHover } from '@/components/view-meta/useHeaderHover';
 import { cn } from '@/lib/utils';
@@ -55,6 +59,8 @@ export function Title({
   const { uploadFile, workspaceId } = useDatabaseContext();
   const published = usePublishContext();
   const showVerification = !templateStyle && !published && !!workspaceId;
+  const inPhoneLayout = useMobileContext();
+  const crumbs = useBreadcrumb();
 
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
   const { ref: headerRef, isHover } = useHeaderHover();
@@ -137,42 +143,39 @@ export function Title({
     />
   );
 
-  const actions =
-    !readOnly || showVerification ? (
-      <AddIconCover
-        variant={bannerActions ? 'peek' : 'default'}
-        iconTabs={['emoji']}
-        defaultIconTab={'emoji'}
-        visible={showActions}
-        hasIcon={!!icon}
-        hasCover={hasCover}
-        onUpdateIcon={handleUpdateIcon}
-        onAddCover={() => {
-          updateRowMeta(
-            RowMetaKey.CoverId,
-            JSON.stringify({
-              cover_type: RowCoverType.AssetCover,
-              data: 1,
-            })
-          );
-        }}
-        onUploadFile={onUploadFile}
-        contentClassName={
-          headerSlot ? 'px-0' : templateStyle ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6'
-        }
-        readOnly={readOnly}
-      >
-        {showVerification && (
-          <PageVerificationControl
-            targetId={rowId}
-            workspaceId={workspaceId}
-            showAction={showActions}
-            readOnly={readOnly}
-            displayMode='action'
-          />
-        )}
-      </AddIconCover>
-    ) : null;
+  const actions = !readOnly ? (
+    <AddIconCover
+      variant={bannerActions ? 'peek' : 'default'}
+      iconTabs={['emoji']}
+      defaultIconTab={'emoji'}
+      visible={showActions}
+      hasIcon={!!icon}
+      hasCover={hasCover}
+      onUpdateIcon={handleUpdateIcon}
+      onAddCover={() => {
+        updateRowMeta(
+          RowMetaKey.CoverId,
+          JSON.stringify({
+            cover_type: RowCoverType.AssetCover,
+            data: 1,
+          })
+        );
+      }}
+      onUploadFile={onUploadFile}
+      contentClassName={
+        headerSlot ? 'px-0' : templateStyle ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6'
+      }
+    >
+      {showVerification && !inPhoneLayout && (
+        <PageVerificationControl
+          targetId={rowId}
+          workspaceId={workspaceId}
+          showAction={showActions}
+          displayMode='action'
+        />
+      )}
+    </AddIconCover>
+  ) : null;
 
   const toolbarHeight = templateStyle
     ? icon
@@ -180,7 +183,7 @@ export function Title({
         ? 'h-11'
         : 'h-[200px]'
       : 'h-10'
-    : hasCover && icon && !showVerification
+    : hasCover && icon && (readOnly || inPhoneLayout || !showVerification)
     ? 'h-4'
     : 'h-[36px]';
 
@@ -264,6 +267,14 @@ export function Title({
           </CellMentionContext.Provider>
         </div>
       </div>
+      {showVerification && inPhoneLayout && (
+        <VerificationHeader
+          targetId={rowId}
+          workspaceId={workspaceId}
+          readOnly={isVerificationReadOnly(crumbs, rowId, readOnly)}
+          className='px-[var(--row-page-inset,96px)] max-sm:px-6'
+        />
+      )}
     </div>
   );
 }

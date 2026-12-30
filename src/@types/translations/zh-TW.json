@@ -592,6 +592,13 @@
       "enableNotifications": {
         "label": "啟用通知",
         "hint": "關閉以停止顯示本機通知。"
+      },
+      "titles": {
+        "verification": "頁面驗證"
+      },
+      "verification": {
+        "changed": "此驗證後來已變更或移除。",
+        "checkStatus": "開啟此提醒以查看目前狀態。"
       }
     },
     "appearance": {
@@ -924,7 +931,12 @@
       "optionAlreadyExist": "選項已存在",
       "person": {
         "searchForMore_other": "搜尋以尋找另外 {{count}} 人"
-      }
+      },
+      "verificationFieldName": "驗證",
+      "verificationUntil": "至 {{date}}",
+      "verificationExpired": "已過期 {{date}}",
+      "verificationIndefinitely": "無限期",
+      "switchPrimaryFieldTooltip": "無法變更主要欄位的欄位類型"
     },
     "rowPage": {
       "newField": "新增欄位",
@@ -947,7 +959,8 @@
       "ascending": "升冪",
       "descending": "降冪",
       "deleteAllSorts": "刪除所有排序",
-      "addSort": "新增排序"
+      "addSort": "新增排序",
+      "reorder": "調整排序條件的順序"
     },
     "row": {
       "duplicate": "複製",
@@ -1020,7 +1033,10 @@
       "min": "最小值",
       "sum": "總和",
       "countChecked": "已勾選",
-      "countUnchecked": "未勾選"
+      "countUnchecked": "未勾選",
+      "countUnique": "唯一值計數",
+      "percentEmpty": "空白百分比",
+      "percentNotEmpty": "非空白百分比"
     },
     "openPagesIn": {
       "title": "頁面開啟方式",
@@ -1129,7 +1145,8 @@
     },
     "person": {
       "count_one": "{{count}} 位人員",
-      "count_other": "{{count}} 位人員"
+      "count_other": "{{count}} 位人員",
+      "unknownUser": "未知使用者"
     },
     "relation": {
       "emptySearchResult": "找不到記錄",
@@ -1192,6 +1209,61 @@
         "pageList": "prop() 只能讀取單一頁面。若要處理頁面清單，請使用 map(current.prop(\"{{name}}\")) 或 first()",
         "pageType": "prop() 需要一個頁面，收到的類型為 {{actual}}"
       }
+    },
+    "verification": {
+      "statusVerified": "已驗證",
+      "statusExpired": "已過期",
+      "statusUnverified": "未驗證",
+      "verify": "驗證",
+      "verifyPage": "驗證頁面",
+      "for90Days": "90 天",
+      "for30Days": "30 天",
+      "for7Days": "7 天",
+      "pickDate": "選擇日期",
+      "futureDateRequired": "請選擇未來的到期日。",
+      "verifiedBy": "驗證者",
+      "verifiedOn": "驗證日期",
+      "expiresOn": "到期日",
+      "expiredOn": "過期日期",
+      "expiresNever": "無限期",
+      "renew": "重新驗證",
+      "remove": "移除驗證",
+      "removeTitle": "移除驗證？",
+      "removeDescription": "此頁面將不再顯示驗證者和有效期限。你可以隨時重新驗證。",
+      "verifiedUntilTooltip": "由 {{name}} 驗證，有效期間為 {{start}} 至 {{end}}",
+      "verifiedIndefinitelyTooltip": "由 {{name}} 驗證，自 {{start}} 起無限期有效",
+      "expiredTooltip": "已過期：由 {{name}} 驗證，有效期間為 {{start}} 至 {{end}}",
+      "clickToVerify": "點選以驗證",
+      "upgradeTitle": "使用 Pro 方案驗證任何頁面",
+      "upgradePageDescription": "將重要頁面標記為已驗證，讓你的團隊輕鬆辨識可信且最新的資訊。升級到 Pro 即可使用頁面驗證功能。",
+      "upgrade": "升級到 Pro",
+      "addProperty": "新增「驗證」屬性",
+      "addPropertyDescription": "為此資料庫新增一個「驗證」屬性，供所有檢視共用。各列的初始狀態為「未驗證」。",
+      "addPropertyAgainDescription": "在此資料庫的所有檢視中重新顯示「驗證」屬性。所有頁面的驗證都會保留。",
+      "setupDescription": "若要驗證列的頁面，請先在此資料庫中新增「驗證」屬性。列與其頁面共用同一項驗證。",
+      "openDatabaseToSetup": "若要驗證此列，請先開啟資料庫並新增「驗證」屬性。",
+      "editPermissionRequired": "你需要有編輯此資料庫屬性的權限。",
+      "alreadyAdded": "已新增",
+      "deleteTitle": "刪除「驗證」屬性？",
+      "deletePropertyDescription": "刪除此屬性會移除此資料庫中所有頁面的驗證，包括驗證者和有效期限。此操作會影響此資料庫的所有檢視，且無法復原。資料庫中的列和其他屬性都會保留。",
+      "deletePropertyOnlyDescription": "只會刪除此屬性。所有頁面的驗證都會保留。",
+      "clearTitle": "清除所有驗證？",
+      "clearPropertyDescription": "此操作會移除此資料庫中所有頁面的驗證，包括驗證者和有效期限，影響此資料庫的所有檢視，且無法復原。屬性及其設定都會保留。",
+      "conversionTitle": "變更「驗證」屬性的類型？",
+      "conversionDescription": "變更此屬性的類型會移除此資料庫中所有頁面的驗證，包括驗證者和有效期限。此操作會影響此資料庫的所有檢視，且無法復原。資料庫中的列、其他屬性以及此屬性原有的值都會保留。",
+      "conversionPropertyOnlyDescription": "只會變更此屬性。所有頁面的驗證以及此屬性原有的值都會保留。",
+      "conversionConfirm": "變更類型",
+      "updateFailed": "無法更新驗證，請再試一次。",
+      "changed": "此驗證已變更，請重新開啟。",
+      "conversionError": "無法更新此屬性，請再試一次。",
+      "unavailable": "此資料庫無法使用驗證功能。",
+      "anyDate": "任何日期",
+      "expiresOnOrAfter": "到期日不早於",
+      "expiresOnOrBefore": "到期日不晚於",
+      "actions": "驗證操作",
+      "unsupportedDate": "不支援的日期",
+      "reconnect": "重新連接驗證",
+      "reconnectDescription": "此屬性與其驗證記錄的連接已中斷。請重新連接，才能再次驗證頁面。"
     }
   },
   "document": {
@@ -2576,7 +2648,8 @@
     "CONTENT_UNAVAILABLE": "無法找到該內容。",
     "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。",
     "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。",
-    "PERMISSION_REQUIRED": "你沒有權限執行此操作。"
+    "PERMISSION_REQUIRED": "你沒有權限執行此操作。",
+    "PAGE_OPEN_PROBLEM": "無法開啟此頁面。"
   },
   "presentation": {
     "present": "簡報",
@@ -2891,5 +2964,8 @@
     "dashboardOnlineRequired": "請連上網路後再為儀表板小工具建立檢視。"
   },
   "searchLabel": "搜尋",
-  "untitled": "無標題"
+  "untitled": "無標題",
+  "breadcrumbs": {
+    "label": "麵包屑導覽"
+  }
 }

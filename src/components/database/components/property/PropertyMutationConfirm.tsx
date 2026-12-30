@@ -27,50 +27,29 @@ export function PropertyMutationConfirm({
     if (!column) return { action: () => (kind === 'delete' ? deleteProperty(fieldId) : clearCells(fieldId)) };
     return { column, action: () => (kind === 'delete' ? verification.remove(column) : verification.clear(column)) };
   });
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
   const deleting = kind === 'delete';
   const description = column
-    ? deleting
-      ? column.keepsRecords
-        ? t('grid.verification.deletePropertyOnlyDescription', {
-            defaultValue: 'Only this property will be deleted. All pages keep their verification.',
-          })
-        : t('grid.verification.deletePropertyDescription', {
-            defaultValue:
-              'Deleting this property removes verification, verifier details, and expiration dates from every row in this database. Your rows and other properties remain.',
-          })
-      : t('grid.verification.clearPropertyDescription', {
-          defaultValue:
-            'Remove verification from all pages in this database? The property and its settings will remain.',
-        })
+    ? t(
+        !deleting
+          ? 'grid.verification.clearPropertyDescription'
+          : column.keepsRecords
+          ? 'grid.verification.deletePropertyOnlyDescription'
+          : 'grid.verification.deletePropertyDescription'
+      )
     : t(deleting ? 'grid.field.deleteFieldPromptMessage' : 'grid.field.clearFieldPromptMessage');
 
   return (
     <PropertyActionConfirm
-      open
       onClose={onClose}
-      title={t(deleting ? 'grid.field.delete' : 'grid.field.clear')}
+      onConfirm={action}
+      title={
+        column
+          ? t(deleting ? 'grid.verification.deleteTitle' : 'grid.verification.clearTitle')
+          : t(deleting ? 'grid.field.delete' : 'grid.field.clear')
+      }
       description={description}
       confirmLabel={t(deleting ? 'button.delete' : 'button.clear')}
-      pending={pending}
-      error={error}
-      onConfirm={() => {
-        if (pending) return;
-        setPending(true);
-        setError('');
-        void Promise.resolve()
-          .then(action)
-          .then(onClose)
-          .catch((cause: unknown) => {
-            setError(
-              cause instanceof Error
-                ? cause.message
-                : t('grid.verification.updateFailed', { defaultValue: 'Could not update Verification.' })
-            );
-          })
-          .finally(() => setPending(false));
-      }}
+      errorFallback={t(column ? 'grid.verification.updateFailed' : 'grid.verification.conversionError')}
     >
       {children}
     </PropertyActionConfirm>

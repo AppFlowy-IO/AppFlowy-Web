@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+
 import { useFieldSelector } from '@/application/database-yjs';
 import { useUpdatePropertyIconDispatch, useUpdatePropertyNameDispatch } from '@/application/database-yjs/dispatch';
 import { YjsDatabaseKey } from '@/application/types';
@@ -22,6 +24,7 @@ function PropertyProfile({
   onNext?: () => void;
   onEnter?: () => void;
 } & HTMLAttributes<HTMLDivElement>) {
+  const { t } = useTranslation();
   const { field } = useFieldSelector(fieldId);
   const name = field?.get(YjsDatabaseKey.name);
   const updateDispatch = useUpdatePropertyNameDispatch(fieldId);
@@ -51,7 +54,7 @@ function PropertyProfile({
             updateIcon(icon.value);
           }}
         >
-          <Button variant={'outline'} className={'h-8 w-8 p-0'}>
+          <Button variant={'outline'} className={'h-8 w-8 p-0'} aria-label={t('disclosureAction.changeIcon')}>
             <FieldCustomIcon fieldId={fieldId} className={'h-5 w-5 text-text-secondary'} />
           </Button>
         </CustomIconPopover>
@@ -75,6 +78,8 @@ export function PropertyProfileContent({
   onNext?: () => void;
   onEnter?: () => void;
 } & HTMLAttributes<HTMLDivElement>) {
+  const { t } = useTranslation();
+
   return (
     <div
       {...props}
@@ -86,7 +91,7 @@ export function PropertyProfileContent({
       {icon}
       <Input
         data-testid={'property-name-input'}
-        aria-label='Property name'
+        aria-label={t('board.propertyName')}
         readOnly={!onNameChange}
         ref={selectNameOnMount}
         value={name}

@@ -2,6 +2,7 @@ import { IconButton, Paper, Tooltip } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getBreadcrumbVerificationTarget } from '@/application/page-verification/breadcrumb';
 import { UIVariant, View } from '@/application/types';
 import { ReactComponent as PrivateIcon } from '@/assets/icons/lock.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
@@ -12,7 +13,7 @@ import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAppOutline, useToView } from '@/components/app/app.hooks';
 import ResultEvidence from '@/components/app/search/ResultEvidence';
 import type { SearchResultEvidence } from '@/components/app/search/search-evidence';
-import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
+import { VerificationMark } from '@/components/page-verification/VerificationMark';
 
 function ListItem({
   itemId,
@@ -161,7 +162,8 @@ function ListItem({
               <HighlightedText text={displayTitle} query={query} />
             )}
           </div>
-          <PageVerificationControl targetId={rowId || view.view_id} badgeOnly />
+          {/* A tab has the verification of its database, as in the breadcrumb of its page. */}
+          <VerificationMark targetId={rowId || getBreadcrumbVerificationTarget([...ancestors, view])?.view_id} />
           {!preview && !evidence && !displaySubtitle && (
             <div className={'flex min-w-0 items-center gap-2 overflow-hidden text-sm text-text-secondary'}>
               {breadcrumbs}

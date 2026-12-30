@@ -1,96 +1,89 @@
-import { MenuItem, MenuList } from '@mui/material';
-import { addDays, endOfDay } from 'date-fns';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useMayKnowVerification } from '@/application/page-verification/capability';
+import { ClientValidationError } from '@/application/errors/client-validation-error';
 import { useDatabaseVerification } from '@/application/page-verification/database';
-import { verificationStore, useVerification } from '@/application/page-verification/store';
 import { VerificationExpiration, verificationTooltip } from '@/application/page-verification/types';
-import { usePublishContext } from '@/application/publish';
 import { removePageVerification, verifyPage } from '@/application/services/js-services/http/page-verification-api';
-import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
-import { ReactComponent as ChevronLeft } from '@/assets/icons/alt_arrow_left.svg';
-import { ReactComponent as ClockIcon } from '@/assets/icons/clock_alarm.svg';
-import { ReactComponent as CalendarIcon } from '@/assets/icons/date.svg';
-import { ReactComponent as ExpiredIcon } from '@/assets/icons/verification_expired.svg';
-import { ReactComponent as VerifiedIcon } from '@/assets/icons/verified.svg';
 import { ReactComponent as VerifyIcon } from '@/assets/icons/verify.svg';
-import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
-import MentionDatePicker from '@/components/editor/components/leaf/mention/MentionDatePicker';
-import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
+import { notify } from '@/components/_shared/notify';
+import { PropertyActionConfirm } from '@/components/database/components/property/PropertyActionConfirm';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Popover, PopoverAnchor, PopoverTrigger } from '@/components/ui/popover';
+import { preventTooltipOnFocus, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import HeaderToolbarButton from '@/components/view-meta/HeaderToolbarButton';
 import { cn } from '@/lib/utils';
+import { getErrorMessage } from '@/utils/errors';
 
+import { useDayFormat } from './useDayFormat';
+import { stopRepeatedPress, useDoublePressGuard } from './useDoublePressGuard';
+import { usePageVerification } from './usePageVerification';
+import { VerificationPeriod } from './VerificationPanels';
+import { VerificationAction, VerificationPopover } from './VerificationPopover';
+import { VerificationStatusIcon } from './VerificationStatusIcon';
 import { VerificationUpgrade } from './VerificationUpgrade';
 
-const expirationOptions = [
-  { kind: 'ninety_days', label: 'For 90 days', days: 90 },
-  { kind: 'thirty_days', label: 'For 30 days', days: 30 },
-  { kind: 'seven_days', label: 'For 7 days', days: 7 },
-  { kind: 'indefinitely', label: 'Indefinitely', days: null },
-  { kind: 'custom', label: 'Pick a date', days: null },
-] as const;
+/** Stretches the button of a value over the cell around it. */
+const wholeCell = "after:absolute after:inset-0 after:content-['']";
 
-function expirationPreview(days: number) {
-  const now = new Date();
-  const until = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-
-  return `Until ${until.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(until.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
-  })}`;
-}
-
-/** One control is used by headers, row cells, search results and page mentions. */
+/** The status of a page or row with its details, or the button to verify it. Page headers and cells use it. */
 export function PageVerificationControl({
   targetId,
   workspaceId: workspaceProp,
-  badgeOnly = false,
   showAction = true,
   readOnly = false,
   displayMode = 'all',
   wrap = false,
   placeholder,
-  container,
   expectedPropertyId,
+  style,
+  editing,
+  setEditing,
 }: {
   /** Native cells must match the Cloud generation bound to their field. */
   expectedPropertyId?: string;
   targetId?: string;
   workspaceId?: string;
-  badgeOnly?: boolean;
   showAction?: boolean;
   readOnly?: boolean;
   /** Split header actions from breadcrumb status; status also includes expired records. */
   displayMode?: 'all' | 'action' | 'status' | 'cell';
   wrap?: boolean;
   placeholder?: string;
-  /** Keep overlays inside a host dialog's focus and stacking boundary. */
-  container?: HTMLElement | null;
+  /** Set on cards: the text style of the values beside it. */
+  style?: CSSProperties;
+  /** Set by a cell that opens the popover from anywhere in it, like other cell editors. */
+  editing?: boolean;
+  setEditing?: (editing: boolean) => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const currentWorkspaceId = useCurrentWorkspaceIdOptional();
-  const workspaceId = workspaceProp ?? currentWorkspaceId;
-  const userId = useAuthenticatedUserIdOptional();
-  const published = usePublishContext();
-  const mayKnow = useMayKnowVerification();
-  const store = mayKnow && !published && workspaceId && userId ? verificationStore(workspaceId, userId) : undefined;
-  const { data } = useVerification(store, targetId);
+  const { t } = useTranslation();
+  const formatDay = useDayFormat();
+  const { store, workspaceId, userId, data: loaded } = usePageVerification(targetId, workspaceProp);
   const databaseVerification = useDatabaseVerification();
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = setEditing ? !!editing : localOpen;
+  const setOpen = setEditing ?? setLocalOpen;
   const [tooltipOpen, setTooltipOpen] = useState(false);
-  const [screen, setScreen] = useState<'details' | 'verify' | 'custom' | 'upgrade' | 'setup'>('details');
-  const [customDate, setCustomDate] = useState(() => addDays(new Date(), 8));
-  const [includeTime, setIncludeTime] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [running, setRunning] = useState<VerificationAction>();
+  const pending = running !== undefined;
   const [error, setError] = useState('');
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  /** The verification that the person is asked about before it is removed. */
+  const [questionedId, setQuestionedId] = useState<string>();
   const closeWithPointer = useRef(false);
+  const guardClick = useDoublePressGuard();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const focusTrigger = useCallback(() => trigger.current?.focus({ preventScroll: true }), []);
+  // Read when an answer arrives: the popover may have been closed since the request started.
+  const isOpen = useRef(open);
+
+  isOpen.current = open;
+
+  // Adding the property empties the store until the page is loaded again. The popover waits for it.
+  const lastData = useRef(loaded);
+  const data = loaded ?? (running === 'setup' ? lastData.current : undefined);
+
+  lastData.current = data;
 
   // A response belongs to the mounted control and the authenticated scope that
   // started it. Returning to the same account/property must not revive an old action.
@@ -108,6 +101,9 @@ export function PageVerificationControl({
     epoch: 0,
     active: true,
   });
+
+  // The property that is being added belongs to the action which adds it.
+  if (running === 'setup') owner.current.propertyId = propertyId;
 
   if (
     owner.current.store !== store ||
@@ -142,34 +138,47 @@ export function PageVerificationControl({
     };
   }, []);
 
+  const loadedEpoch = data ? epoch : undefined;
+  const lastEpoch = useRef(loadedEpoch);
+
   useEffect(() => {
+    const previous = lastEpoch.current;
+
+    lastEpoch.current = loadedEpoch;
+    // A cell can ask for the popover before its value has arrived.
+    if (previous === undefined || previous === loadedEpoch) return;
     setOpen(false);
     setTooltipOpen(false);
-    setError('');
-    setPending(false);
+    setRunning(undefined);
     setUpgradeOpen(false);
-  }, [epoch]);
+    setQuestionedId(undefined);
+  }, [loadedEpoch, setOpen]);
+
+  // A cell also opens and closes the popover from outside.
+  useEffect(() => {
+    if (!open) setError('');
+  }, [open]);
+
+  // It speaks of one verification, and closes when somebody else removes or replaces that one.
+  const isQuestioned = canEdit && questionedId !== undefined && data?.verification?.id === questionedId;
+  const owesFocus = useRef(false);
+
+  // The question does not give the focus back itself, and the button cannot take it before the request is over.
+  useEffect(() => {
+    if (isQuestioned) {
+      owesFocus.current = true;
+    } else if (owesFocus.current && !pending) {
+      owesFocus.current = false;
+      focusTrigger();
+    }
+  }, [focusTrigger, isQuestioned, pending]);
 
   if (!data || !store || !workspaceId || !targetId) return null;
   if (expectedPropertyId !== undefined && (!expectedPropertyId || data.property?.id !== expectedPropertyId)) return null;
-  const hasDatabaseContext = !!data.database_id && databaseVerification.databaseId === data.database_id;
-  const needsNativeSetup =
-    !!data.database_id && (!data.property || (hasDatabaseContext && !databaseVerification.fieldId));
   const record = data.verification;
-  // A date without a time stays verified through the selected local calendar day.
-  const customExpiration = includeTime ? customDate : endOfDay(customDate);
 
-  if (!record && (badgeOnly || !canEdit)) return null;
+  if (!record && !canEdit) return null;
   if ((record && displayMode === 'action') || (!record && displayMode === 'status')) return null;
-
-  // Read at the click: the many badges of a table do not have to follow the hosting of the server.
-  const requiresUpgrade = () => getWorkspacePlanPolicy().verificationRequiresUpgrade(data.eligible);
-  const chooseAction = () => {
-    setError('');
-    setCustomDate(addDays(new Date(), 8));
-    setIncludeTime(false);
-    setScreen(requiresUpgrade() ? 'upgrade' : needsNativeSetup ? 'setup' : 'verify');
-  };
 
   const ownsAction = () => owner.current.active && owner.current.epoch === epoch;
   const assertCurrentAction = () => {
@@ -182,31 +191,36 @@ export function PageVerificationControl({
       current.property?.id !== propertyId ||
       (expectedPropertyId !== undefined && (!expectedPropertyId || current.property?.id !== expectedPropertyId))
     ) {
-      throw new Error(
-        t('grid.verification.changed', { defaultValue: 'Verification changed. Reopen this control and try again.' })
-      );
+      throw new ClientValidationError('VERIFICATION_CHANGED');
     }
   };
 
-  const perform = async (action: () => Promise<void>) => {
+  const showError = (e: unknown) => {
+    const message = getErrorMessage(e, t('grid.verification.updateFailed'));
+
+    if (isOpen.current) setError(message);
+    else notify.error(message);
+  };
+
+  const perform = async (name: VerificationAction, action: () => Promise<void>, onError = showError) => {
     if (!ownsAction() || !canEdit || pending) return;
-    setPending(true);
+    setRunning(name);
     setError('');
     try {
       assertCurrentAction();
       await action();
     } catch (e) {
       if (!ownsAction()) return;
-      setError(e instanceof Error ? e.message : 'Could not update verification. Please try again.');
       // Plans and permissions can change while a popover is open.
       void store.refresh(targetId).catch(() => undefined);
+      onError(e);
     } finally {
-      if (ownsAction()) setPending(false);
+      if (ownsAction()) setRunning(undefined);
     }
   };
 
-  const save = (expiration: VerificationExpiration) =>
-    perform(async () => {
+  const save = (period: VerificationPeriod, expiration: VerificationExpiration) =>
+    perform(period, async () => {
       const version = store.claimVersion(targetId);
       const result = await verifyPage(workspaceId, targetId, expiration, data.property?.id);
 
@@ -217,49 +231,48 @@ export function PageVerificationControl({
 
       setOpen(false);
     });
-  const remove = (event: MouseEvent<HTMLButtonElement>) => {
-    if (requiresUpgrade()) {
-      setScreen('upgrade');
-      return;
-    }
+  const remove = () =>
+    perform(
+      'remove',
+      async () => {
+        const current = store.snapshot(targetId).data;
 
-    const fromPointer = event.detail > 0;
+        if (!current || current.property?.id !== data.property?.id || current.verification?.id !== questionedId) {
+          throw new ClientValidationError('VERIFICATION_CHANGED');
+        }
 
-    void perform(async () => {
-      const current = store.snapshot(targetId).data;
+        const version = store.claimVersion(targetId);
+        const result = await removePageVerification(workspaceId, targetId);
 
-      if (!current || current.property?.id !== data.property?.id || current.verification?.id !== record?.id) {
-        throw new Error(
-          t('grid.verification.changed', { defaultValue: 'Verification changed. Reopen this control and try again.' })
-        );
+        assertCurrentAction();
+        if (!store.acceptMutation(result, targetId, version)) {
+          void store.refresh(targetId).catch(() => undefined);
+        }
+      },
+      // The question stays open and shows it.
+      (e) => {
+        throw e;
       }
-
-      const version = store.claimVersion(targetId);
-      const result = await removePageVerification(workspaceId, targetId);
-
-      assertCurrentAction();
-      closeWithPointer.current = fromPointer;
-      if (!store.acceptMutation(result, targetId, version)) {
-        void store.refresh(targetId).catch(() => undefined);
+    );
+  const addProperty = () =>
+    perform('setup', async () => {
+      await databaseVerification.create();
+      // The periods need the page with its property. The news of it from Cloud can discard the first read.
+      for (let read = 0; read < 2 && !store.snapshot(targetId).data?.property; read++) {
+        await store.refresh(targetId).catch(() => undefined);
       }
-
-      setOpen(false);
     });
-  };
 
-  const label = record ? (data.status === 'expired' ? 'Expired' : 'Verified') : 'Verify';
+  const label = !record
+    ? t('grid.verification.verify', { defaultValue: 'Verify' })
+    : t(data.status === 'expired' ? 'grid.verification.statusExpired' : 'grid.verification.statusVerified');
   const cellLabel = record?.expires_at
     ? t(data.status === 'expired' ? 'grid.field.verificationExpired' : 'grid.field.verificationUntil', {
-        date: new Date(record.expires_at).toLocaleDateString(i18n.language, {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        }),
+        date: formatDay(new Date(record.expires_at)),
+        interpolation: { escapeValue: false },
       })
     : t('grid.field.verificationIndefinitely');
   const displayLabel = record && displayMode === 'cell' ? cellLabel : label;
-  const formatDay = (date: Date) =>
-    date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'short', day: 'numeric' });
   const tooltip = record ? verificationTooltip(record, t, formatDay) : '';
   const button =
     !record && displayMode === 'cell' ? (
@@ -270,7 +283,8 @@ export function PageVerificationControl({
         disabled={pending}
         className={cn(
           'w-full cursor-pointer justify-start rounded-none p-0 text-text-tertiary hover:bg-transparent',
-          placeholder ? 'h-auto min-h-5 text-left' : 'h-full min-h-7'
+          placeholder ? 'h-auto min-h-5 text-left' : 'h-full min-h-5',
+          wholeCell
         )}
         onClick={(event) => event.stopPropagation()}
       >
@@ -280,41 +294,44 @@ export function PageVerificationControl({
       <HeaderToolbarButton
         aria-label={label}
         disabled={pending}
-        className={cn(!showAction && !open && 'opacity-0 focus-visible:opacity-100 max-sm:opacity-100')}
+        className={cn(
+          !showAction &&
+            !open &&
+            'opacity-0 focus-visible:opacity-100 max-sm:opacity-100 [@media(hover:none)]:opacity-100'
+        )}
         onClick={(event) => event.stopPropagation()}
       >
-        <VerifyIcon className='h-5 w-5 text-icon-primary' />
+        <VerifyIcon className={cn('h-5 w-5', pending ? 'text-icon-tertiary' : 'text-icon-primary')} />
         {label}
       </HeaderToolbarButton>
     ) : (
       <Button
         variant='ghost'
         type='button'
-        aria-label={displayLabel}
+        // The icon beside the date is what says that the row is verified.
+        aria-label={displayMode === 'cell' && data.status === 'verified' ? `${label}, ${cellLabel}` : displayLabel}
         disabled={pending}
+        style={style}
         className={cn(
-          'h-7 shrink-0 gap-1 whitespace-nowrap px-1 py-0.5 focus-visible:ring-2 focus-visible:ring-border-theme-thick',
-          displayMode === 'cell' && data.status === 'verified'
-            ? 'text-text-primary'
-            : data.status === 'verified'
-            ? 'text-text-info'
-            : 'text-text-secondary',
-          displayMode === 'cell' &&
-            'h-auto min-h-5 max-w-full shrink justify-start rounded-none p-0 leading-5 hover:bg-transparent',
-          displayMode === 'cell' && (wrap ? 'whitespace-normal text-left' : 'overflow-hidden')
+          'h-7 gap-1 px-1 py-0.5 font-normal text-text-secondary',
+          displayMode !== 'cell' && 'text-xs',
+          displayMode === 'cell' && [
+            'h-auto min-h-5 max-w-full shrink justify-start rounded-none p-0 leading-5 text-text-primary hover:bg-transparent',
+            wrap ? 'items-start whitespace-normal text-left' : 'overflow-hidden',
+            style ? 'w-fit' : wholeCell,
+          ]
         )}
         onClick={(event) => {
           event.stopPropagation();
         }}
       >
-        {data.status === 'verified' ? (
-          <VerifiedIcon aria-hidden='true' className='h-5 w-5 text-icon-info-thick' />
-        ) : (
-          <ExpiredIcon aria-hidden='true' className='h-5 w-5 text-icon-warning-thick' />
-        )}
-        {!badgeOnly && <span className={displayMode === 'cell' && !wrap ? 'truncate' : undefined}>{displayLabel}</span>}
+        <VerificationStatusIcon status={data.status} className={style && 'h-3.5 w-3.5'} />
+        <span className={displayMode === 'cell' && !wrap ? 'truncate' : undefined}>{displayLabel}</span>
       </Button>
     );
+
+  // A dialog around the button keeps the focus to itself, and its paper cuts off what does not fit in it.
+  const dialogContainer = trigger.current?.closest<HTMLElement>('.MuiDialog-container');
 
   return (
     <>
@@ -323,24 +340,19 @@ export function PageVerificationControl({
         onOpenChange={(next) => {
           setOpen(next);
           setTooltipOpen(false);
-          if (next) {
-            setError('');
-            record ? setScreen('details') : chooseAction();
-          }
         }}
       >
         <Tooltip
+          delayDuration={500}
           disableHoverableContent
           open={Boolean(record) && !open && tooltipOpen}
           onOpenChange={(next) => setTooltipOpen(next && !open)}
         >
-          <TooltipTrigger
-            asChild
-            // Saving restores keyboard focus; only hovering should reveal the tooltip.
-            onFocus={(event) => event.preventDefault()}
-          >
+          <TooltipTrigger asChild onFocus={preventTooltipOnFocus}>
             <PopoverTrigger
+              ref={trigger}
               asChild
+              onClickCapture={guardClick('button')}
               onPointerDown={() => {
                 closeWithPointer.current = true;
               }}
@@ -351,200 +363,61 @@ export function PageVerificationControl({
               {button}
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent container={container ?? undefined} className='break-normal [overflow-wrap:anywhere]'>
+          <TooltipContent sideOffset={4} className='max-w-xs break-words'>
             {tooltip}
           </TooltipContent>
         </Tooltip>
-        <PopoverContent
-          container={container}
-          align='start'
-          onPointerDownCapture={() => {
-            closeWithPointer.current = true;
-          }}
-          onKeyDownCapture={(event) => {
-            closeWithPointer.current = false;
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
+        {/*
+         * Like the other editors, it opens at the edge of the cell, not at the value in it.
+         * It stands after the trigger, because Radix takes the anchor that registers last.
+         */}
+        {displayMode === 'cell' && !style && <PopoverAnchor className='pointer-events-none absolute inset-0' />}
+        {open && (
+          <VerificationPopover
+            data={data}
+            canEdit={canEdit}
+            database={databaseVerification}
+            running={running}
+            error={error}
+            container={dialogContainer}
+            byPointer={closeWithPointer}
+            guardClick={guardClick}
+            onClose={() => setOpen(false)}
+            focusTrigger={focusTrigger}
+            onStepChange={() => setError('')}
+            onSave={save}
+            onRemove={() => {
               setOpen(false);
-              setTooltipOpen(false);
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            // Pointer actions must not reopen the tooltip by focusing the badge
-            // after the pointer has left. Keyboard users still regain focus.
-            if (closeWithPointer.current) event.preventDefault();
-            closeWithPointer.current = false;
-          }}
-          className={cn(
-            'border border-border-primary text-sm text-text-primary shadow-menu',
-            screen === 'verify' || screen === 'custom' ? 'w-[280px] p-2' : 'w-80 space-y-3 p-4'
-          )}
-          onClick={(event) => event.stopPropagation()}
-        >
-          {screen === 'upgrade' ? (
-            <>
-              <h3 className='font-semibold'>Verify any page with Pro</h3>
-              <p>
-                Mark important pages as verified so your team can easily identify trusted, up-to-date information.
-                Upgrade to Pro to unlock Page Verification.
-              </p>
-              <Button
-                onClick={() => {
-                  setOpen(false);
-                  setUpgradeOpen(true);
-                }}
-              >
-                Upgrade to Pro
-              </Button>
-            </>
-          ) : screen === 'setup' ? (
-            <>
-              <h3 className='font-semibold'>Add Verification to the database</h3>
-              <p>
-                {hasDatabaseContext
-                  ? t('grid.verification.setupDescription', {
-                      defaultValue:
-                        'Add the Verification property before verifying a row page. Its cell and page will share the same verification.',
-                    })
-                  : t('grid.verification.openDatabaseToSetup', {
-                      defaultValue: 'Open the database and add the Verification property before verifying this row.',
-                    })}
-              </p>
-              {hasDatabaseContext && (
-                <Button
-                  disabled={pending || databaseVerification.readOnly || !databaseVerification.state?.can_edit}
-                  onClick={() =>
-                    void perform(async () => {
-                      if (!data.database_id) return;
-                      await databaseVerification.create();
-                      // Setup changes the binding. The normal subscriptions load
-                      // that generation before a subsequent Verify action.
-                      if (ownsAction()) setOpen(false);
-                    })
-                  }
-                >
-                  Add Verification
-                </Button>
-              )}
-            </>
-          ) : screen === 'verify' ? (
-            <>
-              <h3 className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>Verify page</h3>
-              <MenuList autoFocus disablePadding aria-label='Verify page'>
-                {expirationOptions.map((option) => (
-                  <MenuItem
-                    key={option.kind}
-                    disabled={pending}
-                    className='!min-h-8 !items-start !gap-2 !rounded-300 !px-2 !py-1.5 !text-sm !leading-5 !text-text-primary hover:!bg-fill-content-hover focus:!bg-fill-content-hover'
-                    onMouseMove={(event) => event.currentTarget.focus()}
-                    onClick={() => {
-                      if (option.kind === 'custom') {
-                        setError('');
-                        setScreen('custom');
-                      } else {
-                        // Seven days uses the existing custom-expiration API for older servers.
-                        void save(
-                          option.kind === 'seven_days'
-                            ? { kind: 'custom', expires_at: new Date(Date.now() + 7 * 86400000).toISOString() }
-                            : { kind: option.kind }
-                        );
-                      }
-                    }}
-                  >
-                    {option.days !== null ? (
-                      <ClockIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
-                    ) : option.kind === 'indefinitely' ? (
-                      <VerifyIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
-                    ) : (
-                      <CalendarIcon aria-hidden='true' className='h-5 w-5 shrink-0' />
-                    )}
-                    <span className='flex flex-col'>
-                      <span>{option.label}</span>
-                      {option.days !== null && (
-                        <span className='text-xs leading-[18px] text-text-secondary'>
-                          {expirationPreview(option.days)}
-                        </span>
-                      )}
-                    </span>
-                  </MenuItem>
-                ))}
-              </MenuList>
-            </>
-          ) : screen === 'custom' ? (
-            <>
-              <Button
-                variant='ghost'
-                className='w-full justify-start px-2'
-                disabled={pending}
-                onClick={() => {
-                  setError('');
-                  setScreen('verify');
-                }}
-              >
-                <ChevronLeft aria-hidden='true' className='h-4 w-4' />
-                Verify page
-              </Button>
-              <div className={cn(pending && 'pointer-events-none opacity-50')}>
-                <MentionDatePicker
-                  date={customDate}
-                  includeTime={includeTime}
-                  reminderOption='none'
-                  onDateChange={setCustomDate}
-                  onIncludeTimeChange={setIncludeTime}
-                />
-              </div>
-              {customExpiration.getTime() <= Date.now() && (
-                <p role='alert' className='px-2 text-text-error'>
-                  Choose a future expiration date.
-                </p>
-              )}
-              <Button
-                className='mt-2 w-full'
-                disabled={pending || !(customExpiration.getTime() > Date.now())}
-                onClick={() => void save({ kind: 'custom', expires_at: customExpiration.toISOString() })}
-              >
-                {record ? 'Renew verification' : 'Verify'}
-              </Button>
-            </>
-          ) : (
-            <>
-              <h3 className='font-semibold'>{label}</h3>
-              {record && (
-                <dl className='space-y-2'>
-                  <div>
-                    <dt className='text-text-secondary'>Verified by</dt>
-                    <dd>{record.verified_by.name || 'Unknown user'}</dd>
-                  </div>
-                  <div>
-                    <dt className='text-text-secondary'>Verified on</dt>
-                    <dd>{new Date(record.verified_at).toLocaleString()}</dd>
-                  </div>
-                  <div>
-                    <dt className='text-text-secondary'>Expires on</dt>
-                    <dd>{record.expires_at ? new Date(record.expires_at).toLocaleString() : 'Indefinitely'}</dd>
-                  </div>
-                </dl>
-              )}
-              {canEdit && (
-                <div className='flex flex-col gap-2'>
-                  <Button disabled={pending} onClick={chooseAction}>
-                    Renew verification
-                  </Button>
-                  <Button variant='ghost' disabled={pending} onClick={remove}>
-                    Remove verification
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-          {error && (
-            <p role='alert' className='text-text-error'>
-              {error}
-            </p>
-          )}
-        </PopoverContent>
+              setQuestionedId(record?.id);
+            }}
+            onAddProperty={addProperty}
+            onUpgrade={() => {
+              setOpen(false);
+              setUpgradeOpen(true);
+            }}
+          />
+        )}
       </Popover>
+      {isQuestioned && (
+        <span
+          className='contents'
+          onClickCapture={guardClick('question')}
+          onKeyDownCapture={stopRepeatedPress}
+          // The cell or card around the button must not take them.
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <PropertyActionConfirm
+            container={dialogContainer}
+            title={t('grid.verification.removeTitle')}
+            description={t('grid.verification.removeDescription')}
+            confirmLabel={t('button.remove')}
+            errorFallback={t('grid.verification.updateFailed')}
+            onConfirm={remove}
+            onClose={() => setQuestionedId(undefined)}
+          />
+        </span>
+      )}
       {upgradeOpen && <VerificationUpgrade onDone={() => setUpgradeOpen(false)} />}
     </>
   );

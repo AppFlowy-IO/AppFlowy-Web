@@ -51,15 +51,48 @@ it.each(['delete', 'clear'] as const)(
   }
 );
 
-it('keeps a rejected native mutation open and shows its error', async () => {
-  mockVerification.remove.mockRejectedValue(new Error('Property generation changed'));
+it('keeps a rejected native mutation open with a translated error and lets the person try again', async () => {
+  mockVerification.remove.mockRejectedValueOnce(new Error('Property generation changed'));
   const close = jest.fn();
 
   render(<PropertyMutationConfirm fieldId='field' kind='delete' onClose={close} />);
   fireEvent.click(screen.getByRole('button', { name: 'button.delete' }));
-  await screen.findByText('Property generation changed');
+  expect((await screen.findByRole('alert')).textContent).toBe('grid.verification.updateFailed');
   expect(close).not.toHaveBeenCalled();
   expect(mockDelete).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'button.delete' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(mockVerification.remove).toHaveBeenCalledTimes(2);
+});
+
+it('waits for the answer of the server before it can be closed', async () => {
+  let finish!: () => void;
+
+  mockVerification.remove.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  const close = jest.fn();
+
+  render(<PropertyMutationConfirm fieldId='field' kind='delete' onClose={close} />);
+  const dialog = screen.getByRole('dialog');
+
+  expect(screen.getByRole('button', { name: 'button.close' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'button.delete' }));
+  expect(dialog.getAttribute('aria-busy')).toBe('true');
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'button.cancel' }).disabled).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+  finish();
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+});
+
+it('does not speak of Verification when another property could not be deleted', async () => {
+  mockVerification.readColumn.mockReturnValue(undefined);
+  mockDelete.mockImplementationOnce(() => {
+    throw new Error('Field not found');
+  });
+  render(<PropertyMutationConfirm fieldId='field' kind='delete' onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'button.delete' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('grid.verification.conversionError');
 });
 
 it('retains ordinary property deletion behavior', async () => {
@@ -77,4 +110,9 @@ it.each([
   mockVerification.readColumn.mockReturnValue({ ...column, keepsRecords });
   render(<PropertyMutationConfirm fieldId='field' kind='delete' onClose={jest.fn()} />);
   expect(screen.getByRole('dialog').textContent).toContain(text);
+});
+
+it('says that clearing a column is final', () => {
+  render(<PropertyMutationConfirm fieldId='field' kind='clear' onClose={jest.fn()} />);
+  expect(screen.getByRole('dialog').textContent).toContain('grid.verification.clearPropertyDescription');
 });
