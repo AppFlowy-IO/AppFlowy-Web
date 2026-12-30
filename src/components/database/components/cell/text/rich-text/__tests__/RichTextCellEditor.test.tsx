@@ -483,6 +483,60 @@ describe('RichTextCellEditor', () => {
       expect(editor.history.undos).toHaveLength(0);
     });
 
+    it('keeps typing before the same word when a peer adds a prefix to a row title', async () => {
+      const { editor, rerenderWith } = await renderEditor({ value: 'Cedar and Maple', variant: 'title' });
+
+      act(() => Transforms.select(editor, { path: [0, 0], offset: 10 }));
+      rerenderWith({ value: '東京 Cedar and Maple' });
+      await flush();
+
+      expect(savedTexts()).toEqual([]);
+      await act(async () => {
+        editor.insertText('서울 ');
+      });
+      expect(Editor.string(editor, [])).toBe('東京 Cedar and 서울 Maple');
+    });
+
+    it('keeps a backward selection across a deletion and a new formatting boundary', async () => {
+      const { editor, rerenderWith } = await renderEditor({ value: '🌲 Cedar and Maple' });
+
+      act(() => {
+        Transforms.select(editor, { anchor: { path: [0, 0], offset: 12 }, focus: { path: [0, 0], offset: 3 } });
+      });
+      rerenderWith({
+        value: 'Cedar and Maple',
+        richText: [{ insert: 'Cedar', attributes: { bold: true } }, { insert: ' and Maple' }],
+      });
+      await flush();
+
+      expect(editor.selection).toEqual({
+        anchor: { path: [0, 1], offset: 4 },
+        focus: { path: [0, 0], offset: 0 },
+      });
+      expect(savedTexts()).toEqual([]);
+    });
+
+    it('keeps a selection inside concurrent insertions at its edges', async () => {
+      const { editor, rerenderWith } = await renderEditor({ value: 'Maple' });
+
+      act(() => Transforms.select(editor, Editor.range(editor, [])));
+      rerenderWith({ value: '🍁 Maple 東京' });
+      await flush();
+
+      expect(Editor.string(editor, editor.selection!)).toBe('Maple');
+    });
+
+    it('collapses a selection in an emptied cell without writing the old text back', async () => {
+      const { editor, rerenderWith } = await renderEditor();
+
+      act(() => Transforms.select(editor, Editor.range(editor, [])));
+      rerenderWith({ value: '' });
+      await flush();
+
+      expect(editor.selection).toEqual(Editor.range(editor, []));
+      expect(savedTexts()).toEqual([]);
+    });
+
     it('shows a change made elsewhere while the draft is clean', async () => {
       const { editable, rerenderWith } = await renderEditor();
 

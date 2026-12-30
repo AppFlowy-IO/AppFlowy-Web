@@ -1,4 +1,5 @@
-import { Descendant, Editor, Element, Node, Path, Range, Text, Transforms } from 'slate';
+import Delta from 'quill-delta';
+import { Descendant, Editor, Element, Node, Path, Point, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import {
@@ -150,6 +151,38 @@ export function richTextToSlateValue(delta: RichTextDelta): Descendant[] {
       children: children.length > 0 ? children : [{ text: '' }],
     },
   ];
+}
+
+/**
+ * A cell is replaced as one paragraph. Slate paths can change even when a
+ * peer only formats a word, so follow both endpoints in the underlying text.
+ * Each mention or equation counts as its placeholder, regardless of its label.
+ */
+export function selectionAfterCellChange(editor: Editor, paragraph: Descendant): Range | null {
+  const { selection } = editor;
+
+  if (!selection) return null;
+
+  const change = new Delta().insert(Node.string(editor)).diff(new Delta().insert(Node.string(paragraph)));
+  const start = Editor.start(editor, []);
+  const end = Range.isExpanded(selection) ? Range.end(selection) : null;
+
+  function remap(point: Point): Point {
+    const offset = Editor.string(editor, { anchor: start, focus: point }).length;
+    // Keep an insertion just outside the right edge out of the selected text.
+    let remaining = change.transformPosition(offset, !!end && Point.equals(point, end));
+
+    for (const [leaf, path] of Node.texts(paragraph)) {
+      if (remaining <= leaf.text.length) return { path: [0, ...path], offset: remaining };
+      remaining -= leaf.text.length;
+    }
+
+    const [last, path] = Node.last(paragraph, []);
+
+    return { path: [0, ...path], offset: Node.string(last).length };
+  }
+
+  return { anchor: remap(selection.anchor), focus: remap(selection.focus) };
 }
 
 export function slateValueToRichText(nodes: Descendant[], copyLabels?: ReadonlyMap<string, string>): RichTextDelta {
