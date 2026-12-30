@@ -1,6 +1,7 @@
 import { getBreadcrumbVerificationTarget, isLockedPage } from '@/application/page-verification/breadcrumb';
 import { UIVariant, View } from '@/application/types';
 import { isSpaceView } from '@/application/view-utils';
+import { markInPath } from '@/components/_shared/breadcrumb/narrow-path';
 import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
 import { VerificationMark } from '@/components/page-verification/VerificationMark';
 
@@ -19,5 +20,5 @@ export function BreadcrumbMark({ crumbs, crumb, variant }: { crumbs: View[]; cru
 
   if (variant !== UIVariant.App || isSpaceView(crumb) || crumb !== getBreadcrumbVerificationTarget(path)) return null;
 
-  return <VerificationMark targetId={crumb.view_id} />;
+  return <VerificationMark targetId={crumb.view_id} className={markInPath} />;
 }

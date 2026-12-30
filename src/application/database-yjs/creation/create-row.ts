@@ -15,6 +15,7 @@ import {
 } from '@/application/db';
 import { isDatabaseStorageFenceCurrent, withDatabaseStorageFence } from '@/application/db/database-storage-fence';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
+import { addNewPage } from '@/application/page-verification/store';
 import { createRow as openCachedRow } from '@/application/services/js-services/cache';
 import { postDefaultRowCreation } from '@/application/services/js-services/http/atomic-row-creation-api';
 import { readCollabStates } from '@/application/services/js-services/http/collab-api';
@@ -195,7 +196,11 @@ export class CommittedRowActivationError extends ClientValidationError {
 export async function createCloudRow(intent: CloudRowCreationIntent): Promise<string> {
   const preview = templatePreview(intent.databaseDoc);
 
-  if (!preview) return publishCloudRow(intent);
+  if (!preview) {
+    addNewPage(intent.rowId);
+    return publishCloudRow(intent);
+  }
+
   if (preview.linked) return publishCloudRow(preview.linkedRowIntent(intent));
   const id = preview.addRow(intent);
 

@@ -96,6 +96,17 @@ Feature: Verifications are not lost by accident
       | row     | verification |
       | Flights | Indefinitely |
 
+  Scenario: The table stays grouped when the property that I grouped by becomes Verification
+    When I open "Policies"
+    And I group the table by "Area"
+    And I change the type of "Area" to Verification
+    And I verify the row "Flights" "Indefinitely"
+    Then the groups of the table are:
+      | group      | rows                       |
+      | Verified   | Flights                    |
+      | Expired    |                            |
+      | Unverified | Expenses, Hotels, Visitors |
+
   Scenario: The other column goes away while I am asked
     Given a teammate who can edit the "Handbook" space
     When I open "Policies"

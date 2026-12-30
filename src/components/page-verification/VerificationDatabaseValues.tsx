@@ -5,13 +5,16 @@ import {
   publishExternalDatabaseFields,
   registerExternalDatabaseFields,
 } from '@/application/database-yjs/external-fields';
+import type { VerificationSnapshot } from '@/application/database-yjs/fields/verification';
 import { getInlineViewRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { observeViewRowOrders, viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { useDatabaseVerification } from '@/application/page-verification/database';
 import { findBoundVerificationFields, isVerificationField } from '@/application/page-verification/native';
 import { verificationFieldSnapshot, verificationSnapshotText } from '@/application/page-verification/snapshot';
-import { VerificationStore, verificationStore } from '@/application/page-verification/store';
+import { isNewPage, VerificationStore, verificationStore } from '@/application/page-verification/store';
 import { YDatabaseField, YjsDatabaseKey } from '@/application/types';
+
+const NEW_PAGE: VerificationSnapshot = { status: 'unverified', expiresAtMicros: null };
 
 /** Lets formulas, filters, sorts and calculations read the records through one column. */
 function VerificationColumnValues({
@@ -32,7 +35,10 @@ function VerificationColumnValues({
     const fieldId = field.get(YjsDatabaseKey.id);
     const readSnapshot = (rowId: string) => {
       if (fields.get(fieldId) !== field) return undefined;
-      return verificationFieldSnapshot(field, databaseId, propertyId, store.snapshot(rowId).data);
+      const { data } = store.snapshot(rowId);
+
+      if (!data && isNewPage(rowId)) return NEW_PAGE;
+      return verificationFieldSnapshot(field, databaseId, propertyId, data);
     };
 
     return registerExternalDatabaseFields(fields, [
@@ -43,7 +49,7 @@ function VerificationColumnValues({
         isPending: (rowId) => {
           const { data, loading, error } = store.snapshot(rowId);
 
-          return !data && (loading || error !== undefined);
+          return !data && !isNewPage(rowId) && (loading || error !== undefined);
         },
       },
     ]);

@@ -96,6 +96,18 @@ Feature: The Verification property of a database
       | Visitors |              |
     And "Policies" has no verified rows
 
+  # The question opens where the pointer is, so the second click must not answer it.
+  Scenario: A double click does not delete the property
+    Given the rows "Flights" of "Policies" are verified in a Verification property
+    When I open "Policies"
+    And I double-click "Delete property" in the menu of the Verification column
+    Then I read "Deleting this property removes the verification of every page in this database, including who verified it and until when."
+    And the rows "Flights" of "Policies" are still verified
+    When I cancel
+    Then the Verification column shows me:
+      | row     | verification |
+      | Flights | Indefinitely |
+
   Scenario: I clear all verifications and keep the property
     Given the rows "Flights, Hotels" of "Policies" are verified in a Verification property
     When I open "Policies"

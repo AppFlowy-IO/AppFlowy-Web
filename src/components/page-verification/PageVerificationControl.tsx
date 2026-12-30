@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 
 import { ClientValidationError } from '@/application/errors/client-validation-error';
 import { useDatabaseVerification } from '@/application/page-verification/database';
-import { VerificationExpiration, verificationTooltip } from '@/application/page-verification/types';
+import { PageVerification, VerificationExpiration, verificationTooltip } from '@/application/page-verification/types';
 import { removePageVerification, verifyPage } from '@/application/services/js-services/http/page-verification-api';
 import { ReactComponent as VerifyIcon } from '@/assets/icons/verify.svg';
+import { wordInPath } from '@/components/_shared/breadcrumb/narrow-path';
 import { notify } from '@/components/_shared/notify';
 import { PropertyActionConfirm } from '@/components/database/components/property/PropertyActionConfirm';
 import { Button } from '@/components/ui/button';
@@ -16,12 +17,16 @@ import { cn } from '@/lib/utils';
 import { getErrorMessage } from '@/utils/errors';
 
 import { useDayFormat } from './useDayFormat';
-import { stopRepeatedPress, useDoublePressGuard } from './useDoublePressGuard';
+import { useDoublePressGuard } from './useDoublePressGuard';
 import { usePageVerification } from './usePageVerification';
 import { VerificationPeriod } from './VerificationPanels';
 import { VerificationAction, VerificationPopover } from './VerificationPopover';
 import { VerificationStatusIcon } from './VerificationStatusIcon';
 import { VerificationUpgrade } from './VerificationUpgrade';
+
+/** A slow server does not hold back the message of a failed request for long. */
+const MAX_REFRESH_MS = 2_000;
+const wait = (ms: number) => new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ms));
 
 /** Stretches the button of a value over the cell around it. */
 const wholeCell = "after:absolute after:inset-0 after:content-['']";
@@ -89,6 +94,11 @@ export function PageVerificationControl({
   // started it. Returning to the same account/property must not revive an old action.
   const canEdit = !!data?.can_edit && !readOnly;
   const propertyId = data?.property?.id;
+  /** The popover and the questions belong to the button, and close when the page has none any more. */
+  const hasButtonFor = (page: PageVerification) =>
+    (expectedPropertyId === undefined || (!!expectedPropertyId && page.property?.id === expectedPropertyId)) &&
+    (page.verification ? displayMode !== 'action' : page.can_edit && !readOnly && displayMode !== 'status');
+  const hasButton = !!data && hasButtonFor(data);
   const owner = useRef({
     store,
     userId,
@@ -146,13 +156,17 @@ export function PageVerificationControl({
 
     lastEpoch.current = loadedEpoch;
     // A cell can ask for the popover before its value has arrived.
-    if (previous === undefined || previous === loadedEpoch) return;
+    const isChanged = previous !== undefined && previous !== loadedEpoch;
+    // What belongs to a button that went away must not come back together with it.
+    const isLeftOver = loadedEpoch !== undefined && !hasButton;
+
+    if (!isChanged && !isLeftOver) return;
     setOpen(false);
     setTooltipOpen(false);
     setRunning(undefined);
     setUpgradeOpen(false);
     setQuestionedId(undefined);
-  }, [loadedEpoch, setOpen]);
+  }, [hasButton, loadedEpoch, setOpen]);
 
   // A cell also opens and closes the popover from outside.
   useEffect(() => {
@@ -173,33 +187,23 @@ export function PageVerificationControl({
     }
   }, [focusTrigger, isQuestioned, pending]);
 
-  if (!data || !store || !workspaceId || !targetId) return null;
-  if (expectedPropertyId !== undefined && (!expectedPropertyId || data.property?.id !== expectedPropertyId)) return null;
+  if (!data || !hasButton || !store || !workspaceId || !targetId) return null;
   const record = data.verification;
 
-  if (!record && !canEdit) return null;
-  if ((record && displayMode === 'action') || (!record && displayMode === 'status')) return null;
-
+  const isHere = () => owner.current.active && owner.current.store === store && owner.current.targetId === targetId;
   const ownsAction = () => owner.current.active && owner.current.epoch === epoch;
+  const isAllowed = (page: PageVerification | undefined) =>
+    canEdit && !!page?.can_edit && page.property?.id === owner.current.propertyId;
   const assertCurrentAction = () => {
-    const current = ownsAction() ? store.snapshot(targetId).data : undefined;
-
-    if (
-      !ownsAction() ||
-      !canEdit ||
-      !current?.can_edit ||
-      current.property?.id !== propertyId ||
-      (expectedPropertyId !== undefined && (!expectedPropertyId || current.property?.id !== expectedPropertyId))
-    ) {
+    if (!ownsAction() || !isAllowed(store.snapshot(targetId).data)) {
       throw new ClientValidationError('VERIFICATION_CHANGED');
     }
   };
 
+  const messageOf = (e: unknown) => getErrorMessage(e, t('grid.verification.updateFailed'));
   const showError = (e: unknown) => {
-    const message = getErrorMessage(e, t('grid.verification.updateFailed'));
-
-    if (isOpen.current) setError(message);
-    else notify.error(message);
+    if (isOpen.current) setError(messageOf(e));
+    else notify.error(messageOf(e));
   };
 
   const perform = async (name: VerificationAction, action: () => Promise<void>, onError = showError) => {
@@ -210,10 +214,17 @@ export function PageVerificationControl({
       assertCurrentAction();
       await action();
     } catch (e) {
-      if (!ownsAction()) return;
-      // Plans and permissions can change while a popover is open.
-      void store.refresh(targetId).catch(() => undefined);
-      onError(e);
+      // Not refused, only overtaken: the page shows what has changed.
+      if (!isHere() || (!ownsAction() && e instanceof ClientValidationError)) return;
+      // Plans and permissions can change while a popover is open. Often that is the reason, and then the place
+      // that would show the message closes together with it.
+      const latest =
+        (await Promise.race([store.refresh(targetId).catch(() => undefined), wait(MAX_REFRESH_MS)])) ??
+        store.snapshot(targetId).data;
+
+      if (!isHere()) return;
+      if (latest && ownsAction() && isAllowed(latest) && hasButtonFor(latest)) onError(e);
+      else notify.error(messageOf(e));
     } finally {
       if (ownsAction()) setRunning(undefined);
     }
@@ -326,7 +337,9 @@ export function PageVerificationControl({
         }}
       >
         <VerificationStatusIcon status={data.status} className={style && 'h-3.5 w-3.5'} />
-        <span className={displayMode === 'cell' && !wrap ? 'truncate' : undefined}>{displayLabel}</span>
+        <span className={cn(displayMode === 'cell' && !wrap && 'truncate', displayMode === 'status' && wordInPath)}>
+          {displayLabel}
+        </span>
       </Button>
     );
 
@@ -401,8 +414,6 @@ export function PageVerificationControl({
       {isQuestioned && (
         <span
           className='contents'
-          onClickCapture={guardClick('question')}
-          onKeyDownCapture={stopRepeatedPress}
           // The cell or card around the button must not take them.
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}

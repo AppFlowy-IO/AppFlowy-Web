@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { PageVerification } from '@/application/page-verification/types';
+import { notify } from '@/components/_shared/notify';
 import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { SERVER_INFO_LOADING, ServerInfoState, updateServerInfo } from '@/utils/server-info';
@@ -43,6 +44,7 @@ jest.mock('@/application/page-verification/store', () => ({
   useVerification: (store: unknown) => ({ data: store && mockData }),
 }));
 jest.mock('@/application/publish', () => ({ usePublishContext: () => undefined }));
+jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn() } }));
 jest.mock('@/application/services/js-services/http/page-verification-api', () => ({
   removePageVerification: (...args: unknown[]) => mockRemoveVerification(...args),
   verifyPage: (...args: unknown[]) => mockVerify(...args),
@@ -376,9 +378,8 @@ it('rejects a verify action when live permission was revoked before its click', 
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Renew verification' }));
   mockCurrentData = { ...mockData, can_edit: false };
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    'The verification changed. Please reopen it.'
-  );
+  // Not in the popover, which closes as soon as the news is on the screen.
+  await waitFor(() => expect(notify.error).toHaveBeenCalledWith('The verification changed. Please reopen it.'));
   expect(mockVerify).not.toHaveBeenCalled();
 });
 

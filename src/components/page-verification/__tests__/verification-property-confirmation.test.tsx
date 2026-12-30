@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 
 import type { VerificationColumn } from '@/application/page-verification/native';
 import { PropertyMutationConfirm } from '@/components/database/components/property/PropertyMutationConfirm';
@@ -17,6 +18,10 @@ jest.mock('@/application/page-verification/database', () => ({
 }));
 
 const column: VerificationColumn = { fieldId: 'field', propertyId: 'generation-a', keepsRecords: false };
+
+beforeAll(() => {
+  window.PointerEvent = MouseEvent as typeof PointerEvent;
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -110,6 +115,60 @@ it.each([
   mockVerification.readColumn.mockReturnValue({ ...column, keepsRecords });
   render(<PropertyMutationConfirm fieldId='field' kind='delete' onClose={jest.fn()} />);
   expect(screen.getByRole('dialog').textContent).toContain(text);
+});
+
+describe.each(['delete', 'clear'] as const)('a double click on "%s" in the menu', (kind) => {
+  const place = { clientX: 700, clientY: 450 };
+  let time: jest.SpyInstance;
+
+  function Menu() {
+    const [open, setOpen] = useState(false);
+
+    return open ? (
+      <PropertyMutationConfirm fieldId='field' kind={kind} onClose={() => setOpen(false)} />
+    ) : (
+      <button onClick={() => setOpen(true)}>Menu item</button>
+    );
+  }
+
+  beforeEach(() => {
+    time = jest.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
+    render(<Menu />);
+    fireEvent.click(screen.getByText('Menu item'), { ...place, detail: 1 });
+    time.mockReturnValue(1150);
+  });
+  afterEach(() => time.mockRestore());
+
+  it('does not answer the question that has come there', async () => {
+    const action = kind === 'delete' ? mockVerification.remove : mockVerification.clear;
+    const answer = screen.getByRole('button', { name: `button.${kind}` });
+
+    fireEvent.click(answer, { ...place, detail: 2 });
+    expect(action).not.toHaveBeenCalled();
+    time.mockReturnValue(1600);
+    fireEvent.click(answer, { ...place, detail: 1 });
+    expect(action).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('does not close the question either', async () => {
+    const outside = document.querySelector('[data-slot="dialog-overlay"]') as Element;
+
+    // The dialog listens for presses outside of it a moment after it has opened.
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    fireEvent.pointerDown(outside, { ...place, button: 0 });
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    time.mockReturnValue(1600);
+    fireEvent.pointerDown(outside, { ...place, button: 0 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('is not what a quick answer at another place is', () => {
+    const action = kind === 'delete' ? mockVerification.remove : mockVerification.clear;
+
+    fireEvent.click(screen.getByRole('button', { name: `button.${kind}` }), { ...place, clientX: 800, detail: 1 });
+    expect(action).toHaveBeenCalledTimes(1);
+  });
 });
 
 it('says that clearing a column is final', () => {

@@ -45,18 +45,23 @@ cannot be added there.
 
 `PageVerificationControl` is the button with the details, the renewal and the removal.
 Removing asks first, because nobody can bring the claim back. The question belongs to
-one claim: it closes when somebody else removes or renews the page meanwhile. On phones
-and in narrow windows, the control stands below the title (`VerificationHeader`) and
-opens a sheet. Phones show pages read-only but can still verify them, unless the page
-is locked. In links (breadcrumb, search, mentions), `VerificationMark` only shows the
-status and leaves the click to the link.
+one claim: it closes when somebody else removes or renews the page meanwhile. The second
+click of a double click never answers a question that has just opened
+(`useDoublePressGuard`). A panel whose button is gone stays closed when the button comes
+back. On phones and in narrow windows, the control stands below the title
+(`VerificationHeader`) and opens a sheet. Phones show pages read-only but can still verify
+them, unless the page is locked. In links (title bar, breadcrumb block, search, mentions),
+`VerificationMark` only shows the status and leaves the click to the link. In a narrow path
+of pages, the marks of the links and the word of the status make room for the names.
 
 `VerificationDatabaseValues` watches raw row orders, including rows currently
 excluded by filters. It registers authenticated, generation-checked readers
 with `external-fields.ts`; linked views independently own their registrations.
 The claim and property stores discard dormant authorization and fence obsolete
 responses after mutations, permission changes or subscription teardown.
-Changing row membership keeps subscriptions for existing rows. Concurrent
+Changing row membership keeps subscriptions for existing rows. A row that this
+client has created counts as unverified until Cloud answers for it, so that it
+shows up in its group at once. Concurrent
 subscribers share in-flight reads, and claim versions prevent late actions
 from overwriting a newer renewal or removal.
 
@@ -84,7 +89,9 @@ Formulas and calculations use the same ephemeral reader and cannot fall back
 to cells preserved from an earlier field type.
 
 Grouping and calculation selections remain in Cloud view settings, as on
-Desktop. Status grouping cannot be edited by moving cards between groups.
+Desktop. A view is grouped by status also when it was grouped by a property that
+became Verification since then: its native group setting still names that column.
+Status grouping cannot be edited by moving cards between groups.
 History and templates retain the native schema without loading live claims.
 
 Focused regression tests:

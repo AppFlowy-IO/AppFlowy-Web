@@ -9,8 +9,10 @@ import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import BreadcrumbItem from '@/components/_shared/breadcrumb/BreadcrumbItem';
 import BreadcrumbMoreModal from '@/components/_shared/breadcrumb/BreadcrumbMoreModal';
 import { BreadcrumbMark, BreadcrumbStatus } from '@/components/_shared/breadcrumb/BreadcrumbVerification';
+import { pathContainer } from '@/components/_shared/breadcrumb/narrow-path';
 import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { getPlatform } from '@/utils/platform';
 
 export interface BreadcrumbProps {
@@ -106,7 +108,7 @@ export function Breadcrumb({ crumbs: path, toView, variant }: BreadcrumbProps) {
   return (
     <div
       data-testid='breadcrumb-navigation'
-      className={'relative flex h-full w-full flex-1 items-center gap-2 overflow-hidden'}
+      className={cn('relative flex h-full w-full flex-1 items-center gap-2 overflow-hidden', pathContainer)}
     >
       {renderCrumb}
       <BreadcrumbMoreModal

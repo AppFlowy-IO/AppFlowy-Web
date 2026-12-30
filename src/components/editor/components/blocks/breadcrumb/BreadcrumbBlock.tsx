@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { UIVariant, View } from '@/application/types';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as Divider } from '@/assets/icons/title_bar_divider.svg';
+import { BreadcrumbMark } from '@/components/_shared/breadcrumb/BreadcrumbVerification';
+import { pathContainer } from '@/components/_shared/breadcrumb/narrow-path';
 import { useBreadcrumbTitle } from '@/components/_shared/breadcrumb/useBreadcrumbTitle';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
@@ -12,6 +14,7 @@ import { EditorElementProps } from '@/components/editor/editor.type';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 import { useDocumentPath } from './useDocumentPath';
 
@@ -25,6 +28,7 @@ function Crumb({
   onActivate,
   menu,
   label,
+  mark,
 }: {
   view: View;
   variant: UIVariant;
@@ -32,6 +36,8 @@ function Crumb({
   onActivate?: () => void;
   menu?: boolean;
   label?: boolean;
+  /** Stands behind the name and belongs to its link. */
+  mark?: ReactNode;
 }) {
   const { t } = useTranslation();
   const title = useBreadcrumbTitle(view, variant) || t('menuAppHeader.defaultNewPageName');
@@ -50,6 +56,14 @@ function Crumb({
         <PageIcon view={view} iconSize={14} className='h-3.5 w-3.5 shrink-0' />
       ) : null}
       <span className='truncate'>{title}</span>
+      {menu ? (
+        mark
+      ) : (
+        // It has a tooltip of its own, which says more than the name.
+        <span className='contents' onPointerMove={(event) => event.stopPropagation()}>
+          {mark}
+        </span>
+      )}
     </>
   );
 
@@ -159,7 +173,16 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
         : () => navigate(view.view_id);
 
     return (
-      <Crumb key={view.view_id} view={view} variant={variant} current={current} onActivate={activate} menu={menu} />
+      <Crumb
+        key={view.view_id}
+        view={view}
+        variant={variant}
+        current={current}
+        onActivate={activate}
+        menu={menu}
+        // The page itself shows its status above the title.
+        mark={!current && <BreadcrumbMark crumbs={views} crumb={view} variant={variant} />}
+      />
     );
   };
 
@@ -170,7 +193,10 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
         ref={row}
         contentEditable={false}
         aria-label={t('breadcrumbs.label')}
-        className='flex min-h-7 w-full select-none items-center overflow-hidden text-sm tracking-[0.2px] text-text-secondary'
+        className={cn(
+          'flex min-h-7 w-full select-none items-center overflow-hidden text-sm tracking-[0.2px] text-text-secondary',
+          pathContainer
+        )}
         onMouseDown={(event) => event.stopPropagation()}
       >
         {deleted && (

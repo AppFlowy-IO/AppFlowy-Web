@@ -156,10 +156,11 @@ import {
 import {
   assertFieldMutation,
   bindVerificationField,
+  getVerificationPropertyId,
   getVerificationSourceType,
   VerificationFieldGuard,
 } from '@/application/page-verification/native';
-import { VerificationStatus } from '@/application/page-verification/types';
+import { VerificationPropertyState, VerificationStatus } from '@/application/page-verification/types';
 import {
   DatabaseViewLayout,
   DateFormat,
@@ -2782,12 +2783,24 @@ function generateBoardGroup(database: YDatabase, fieldOrders: YDatabaseFieldOrde
   return groups;
 }
 
-function hasBoardCompatibleGroup(database: YDatabase, groups: YDatabaseGroups | undefined) {
+/** `verification` is what Cloud says about the property, if it has answered. */
+function hasBoardCompatibleGroup(
+  database: YDatabase,
+  groups: YDatabaseGroups | undefined,
+  verification: VerificationPropertyState | undefined
+) {
   if (!groups?.length) return false;
 
   const fieldId = groups?.get(0)?.get(YjsDatabaseKey.field_id);
   const field = fieldId ? database.get(YjsDatabaseKey.fields)?.get(fieldId) : undefined;
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
+
+  if (isVerificationField(field)) {
+    const propertyId = getVerificationPropertyId(field);
+
+    // Without a connection to the property, as in a copied database, the column has no groups.
+    return propertyId !== '' && (!verification || verification.property?.id === propertyId);
+  }
 
   return [FieldType.SingleSelect, FieldType.MultiSelect, FieldType.Checkbox].includes(fieldType);
 }
@@ -3096,6 +3109,7 @@ export function useUpdateDatabaseLayout(viewId: string) {
   const sharedRoot = useSharedRoot();
   const viewDocDeps = useDatabaseViewDocDeps();
 
+  const { state: verification } = useDatabaseVerification();
   const enhanceCalendarLayoutByFieldExists = useEnhanceCalendarLayoutByFieldExists();
 
   return useCallback(
@@ -3127,7 +3141,7 @@ export function useUpdateDatabaseLayout(viewId: string) {
             if (layout === DatabaseViewLayout.Board) {
               const groups = view.get(YjsDatabaseKey.groups);
 
-              if (!hasBoardCompatibleGroup(database, groups)) {
+              if (!hasBoardCompatibleGroup(database, groups, verification)) {
                 view.set(YjsDatabaseKey.groups, generateBoardGroup(database, fieldOrders));
               }
 
@@ -3234,7 +3248,7 @@ export function useUpdateDatabaseLayout(viewId: string) {
 
       applyLayout();
     },
-    [database, enhanceCalendarLayoutByFieldExists, sharedRoot, viewDocDeps, viewId]
+    [database, enhanceCalendarLayoutByFieldExists, sharedRoot, verification, viewDocDeps, viewId]
   );
 }
 

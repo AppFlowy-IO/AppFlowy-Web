@@ -139,6 +139,106 @@ describe('an error', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('moves to a toast when it means that the person may not verify any more', async () => {
+    render(<PageVerificationControl targetId='page' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verify' }));
+    jest.mocked(api.verifyPage).mockRejectedValueOnce(failure);
+    page = { ...unverified, can_edit: false };
+    press.pointer(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(toast.error).mock.calls[0][0]).toBe(failureText);
+  });
+
+  it('shows as a toast when the news of that came first', async () => {
+    const request = pending(jest.mocked(api.verifyPage));
+
+    render(<PageVerificationControl targetId='page' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verify' }));
+    press.pointer(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
+    page = { ...unverified, can_edit: false };
+    await act(async () => invalidateActiveVerifications(true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await request.reject(failure);
+
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(failureText);
+  });
+
+  it('moves to a toast when the question about the verification closes', async () => {
+    page = verified;
+    render(<PageVerificationControl targetId='page' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verified' }));
+    press.pointer(await screen.findByRole('menuitem', { name: 'Remove verification' }));
+    jest.mocked(api.removePageVerification).mockRejectedValueOnce(failure);
+    page = { ...verified, can_edit: false };
+    press.pointer(await screen.findByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(failureText);
+  });
+
+  it('moves to a toast when somebody has deleted the property', async () => {
+    page = { ...unverified, database_id: 'database', property: { id: 'property', database_id: 'database' } };
+    render(<PageVerificationControl targetId='page' displayMode='action' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verify' }));
+    jest.mocked(api.verifyPage).mockRejectedValueOnce(failure);
+    page = { ...page, property: null };
+    press.pointer(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(failureText);
+  });
+
+  it('does not wait long when the page cannot be read again', async () => {
+    render(<PageVerificationControl targetId='page' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verify' }));
+    const request = pending(jest.mocked(api.verifyPage));
+
+    pending(jest.mocked(api.getPageVerification));
+    press.pointer(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
+    jest.useFakeTimers();
+    try {
+      await request.reject(failure);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(() => jest.advanceTimersByTimeAsync(2_000));
+      expect(screen.getByRole('alert').textContent).toBe(failureText);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('is no news any more when the person has left the page', async () => {
+    const request = pending(jest.mocked(api.verifyPage));
+    const { unmount } = render(<PageVerificationControl targetId='page' />);
+
+    press.pointer(await screen.findByRole('button', { name: 'Verify' }));
+    press.pointer(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
+    unmount();
+    await request.reject(failure);
+
+    expect(api.getPageVerification).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('is nothing that Cloud has saved while the person lost the right to edit', async () => {
+    const request = pending(jest.mocked(api.verifyPage));
+
+    render(<PageVerificationControl targetId='page' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verify' }));
+    press.pointer(await screen.findByRole('menuitem', { name: 'Indefinitely' }));
+    page = { ...verified, can_edit: false };
+    await act(async () => invalidateActiveVerifications(true));
+    await screen.findByRole('button', { name: 'Verified' });
+    await request.resolve(page);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('shows as a toast when the popover was closed while the request ran', async () => {
     const request = pending(jest.mocked(api.verifyPage));
 
@@ -150,6 +250,39 @@ describe('an error', () => {
     await request.reject(failure);
 
     expect(toast.error).toHaveBeenCalledWith(failureText);
+  });
+});
+
+describe('a popover whose button went away', () => {
+  /** Somebody else changed the page. */
+  const change = async (next: PageVerification) => {
+    page = next;
+    await act(async () => invalidateActiveVerifications(false));
+  };
+
+  it('stays closed when the page is verified again for somebody who can only read', async () => {
+    page = { ...verified, can_edit: false };
+    render(<PageVerificationControl targetId='page' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verified' }));
+    await screen.findByRole('dialog');
+
+    await change({ ...unverified, can_edit: false });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await change({ ...verified, can_edit: false });
+    await screen.findByRole('button', { name: 'Verified' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stays closed when "Verify" comes back after somebody else verified the page', async () => {
+    render(<PageVerificationControl targetId='page' displayMode='action' />);
+    press.pointer(await screen.findByRole('button', { name: 'Verify' }));
+    await screen.findByRole('dialog');
+
+    await change(verified);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await change(unverified);
+    await screen.findByRole('button', { name: 'Verify' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
