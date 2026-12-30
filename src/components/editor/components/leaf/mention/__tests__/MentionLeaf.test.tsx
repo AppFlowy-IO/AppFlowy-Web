@@ -57,6 +57,25 @@ describe('MentionLeaf database references', () => {
     expect(screen.queryByTestId('mention-page')).toBeNull();
   });
 
+  it.each([undefined, 'Project tracker'])('resolves a desktop tab with only a view ID and optional name %s', (name) => {
+    render(
+      <MentionLeaf
+        mention={{
+          type: MentionType.PageRef,
+          database_view_id: 'database-view-id',
+          data: name ? { database_name: name } : undefined,
+        }}
+        text={{ text: '' }}
+      >
+        {' '}
+      </MentionLeaf>
+    );
+
+    expect(screen.getByTestId('mention-database').textContent).toBe(name ?? '');
+    expect(mockMentionDatabase).toHaveBeenCalledWith(expect.objectContaining({ databaseViewId: 'database-view-id' }));
+    expect(screen.queryByTestId('mention-page')).toBeNull();
+  });
+
   it('keeps legacy title-less database references on the page renderer', () => {
     render(
       <MentionLeaf

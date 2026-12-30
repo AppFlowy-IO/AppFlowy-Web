@@ -15,15 +15,24 @@ const defaultPage = { layout: ViewLayout.Document };
 export function MentionPageIcon({
   view = defaultPage,
   linked = true,
+  documentLabel = false,
 }: {
   view?: ComponentProps<typeof PageIcon>['view'];
   linked?: boolean;
+  documentLabel?: boolean;
 }) {
+  const custom = !!view.icon?.value;
+
   return (
     <>
-      <PageIcon view={view} className='ml-0.5 flex h-[1.25em] w-[1.25em] items-center text-text-primary' />
-      {linked && (
-        <span className='absolute left-0 top-0 ml-0.5'>
+      <PageIcon
+        view={view}
+        className={documentLabel
+          ? custom ? 'flex size-[1em] items-center justify-center' : 'size-[1.25em] text-icon-secondary'
+          : 'ml-0.5 flex h-[1.25em] w-[1.25em] items-center text-text-primary'}
+      />
+      {linked && !(documentLabel && custom) && (
+        <span className={documentLabel ? 'absolute inset-0' : 'absolute left-0 top-0 ml-0.5'}>
           <LinkArrowOverlay className='link-arrow-overlay h-[1.25em] w-[1.25em]' />
         </span>
       )}

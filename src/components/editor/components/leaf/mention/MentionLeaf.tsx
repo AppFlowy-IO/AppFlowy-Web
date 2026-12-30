@@ -34,12 +34,14 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
     row_document_id,
   } = mention;
   const databaseRowId = row_id || database_row_id;
-  const rawDatabaseTitle = mention.data?.title;
+  const tabOnly = !page_id && Boolean(database_view_id);
+  const rawDatabaseTitle = mention.data?.title || (tabOnly && !databaseRowId && mention.data?.database_name);
   const databaseTitle =
     typeof rawDatabaseTitle === 'string' && rawDatabaseTitle.length > 0 ? rawDatabaseTitle : undefined;
   const isDatabaseReference =
     type === MentionType.PageRef &&
-    ((Boolean(databaseRowId) && Boolean(database_id || database_view_id || page_id)) ||
+    (tabOnly ||
+      (Boolean(databaseRowId) && Boolean(database_id || database_view_id || page_id)) ||
       (Boolean(database_id) && Boolean(databaseTitle)));
 
   const reminder = useMemo(() => {
@@ -52,9 +54,8 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
       return <span className='text-text-action'>{variable}</span>;
     }
 
-    // New database mentions include their selected display title. Keep legacy
-    // title-less database references on MentionPage so they can still resolve
-    // their label from the outline.
+    // Desktop can store just a tab ID. Title-less references with a page ID
+    // still use the page renderer to resolve their label from the outline.
     if (isDatabaseReference) {
       return (
         <MentionDatabase

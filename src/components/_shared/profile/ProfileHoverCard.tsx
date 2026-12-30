@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { type MentionablePerson, MentionPersonRole } from '@/application/types';
 import { ReactComponent as DeletedIcon } from '@/assets/icons/deactivated_user.svg';
 import { ReactComponent as ContactIcon } from '@/assets/icons/profile_contact.svg';
+import { MentionTooltip } from '@/components/_shared/mention/MentionTooltip';
 import { chatMentionReader } from '@/components/ai-chat/mentions/chat-mention-reader';
 import { personAvatar, personRole } from '@/components/ai-chat/mentions/person-card-details';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
@@ -11,7 +12,6 @@ import { PreviewBanner } from '@/components/app/settings/profile/PreviewBanner';
 import { renderProfileMarkdown } from '@/components/app/settings/profile/profileMarkdown';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 import type { ReactElement } from 'react';
@@ -30,25 +30,20 @@ export function ProfileHoverCard({
   ...profile
 }: Omit<ProfileCardProps, 'person'> & { children: ReactElement; person: MentionablePerson | null | undefined }) {
   return (
-    <Tooltip delayDuration={500}>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      {person !== undefined && (
-        <TooltipContent
-          aria-label={profile.name}
-          // Portal events bubble through the mention. Keep the caret while following a bio link.
-          onMouseDown={(event) => {
-            event.stopPropagation();
-            if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
-          }}
-          onClick={(event) => event.stopPropagation()}
-          side='bottom'
-          sideOffset={4}
-          className='w-[280px] max-w-[90vw] break-words rounded-400 bg-surface-layer-01 p-0 text-text-primary shadow-popover'
-        >
-          <ProfileCard {...profile} person={person} />
-        </TooltipContent>
-      )}
-    </Tooltip>
+    <MentionTooltip
+      trigger={children}
+      aria-label={profile.name}
+      // Portal events bubble through the mention. Keep the caret while following a bio link.
+      onMouseDown={(event) => {
+        event.stopPropagation();
+        if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
+      }}
+      onClick={(event) => event.stopPropagation()}
+      align='center'
+      className='w-[280px] max-w-[90vw] break-words rounded-400 bg-surface-layer-01 p-0 text-text-primary shadow-popover'
+    >
+      {person !== undefined ? <ProfileCard {...profile} person={person} /> : null}
+    </MentionTooltip>
   );
 }
 
