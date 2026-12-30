@@ -4,8 +4,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AccessLevel, IPeopleWithAccessType, Role } from '@/application/types';
 
 import { AccessLevelDropdown } from '../AccessLevelDropdown';
+import { PagePermissions } from '../PagePermissions';
 
 import type { ComponentProps, ReactNode } from 'react';
+
+const mockUpdatePolicy = jest.fn<(...args: unknown[]) => Promise<void>>();
+
+jest.mock('@/application/services/domains', () => ({
+  AccessService: { updatePageSharingSettings: (...args: unknown[]) => mockUpdatePolicy(...args) },
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -21,6 +28,7 @@ jest.mock('react-i18next', () => ({
         'shareAction.fullAccessDescription': 'Can edit and share with others',
         'shareAction.readAndWrite': 'Can edit',
         'shareAction.readOnly': 'Can view',
+        'pageSharing.noAccess': 'No access',
         'shareAction.removeAccess': 'Remove access',
       };
 
@@ -92,6 +100,65 @@ function renderAccessLevelDropdown(overrides: Partial<ComponentProps<typeof Acce
 }
 
 describe('AccessLevelDropdown', () => {
+  it('confirms an inherited person edit against the selected version and leaves a direct row linked', async () => {
+    const person = createPerson({ access_level: AccessLevel.ReadOnly });
+    const onAccessLevelChange = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const onRemoveAccess = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const onChanged = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+
+    mockUpdatePolicy.mockResolvedValue(undefined);
+    const menu = (version: string, emails: string[]) => (
+      <PagePermissions
+        workspaceId='workspace'
+        viewId='audit'
+        unavailable={false}
+        settings={{
+          mode: 'inherit',
+          can_manage: true,
+          parent_name: 'Quality assurance',
+          version,
+          has_exceptions: false,
+          space_defaults_blocked: false,
+          direct_grants: { group_ids: [], emails },
+        }}
+        onChanged={onChanged}
+      >
+        <AccessLevelDropdown
+          person={person}
+          canModify
+          currentUserHasFullAccess
+          isYou={false}
+          onAccessLevelChange={onAccessLevelChange}
+          onRemoveAccess={onRemoveAccess}
+        />
+      </PagePermissions>
+    );
+    const { rerender } = render(menu('selected', []));
+
+    expect(screen.queryByText('Remove access')).toBeNull();
+    fireEvent.click(screen.getByText('No access'));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    fireEvent.click(screen.getByText('pageSharing.cancel'));
+    expect(mockUpdatePolicy).not.toHaveBeenCalled();
+    expect(onRemoveAccess).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Can edit'));
+    rerender(menu('newer', []));
+    fireEvent.click(screen.getByText('pageSharing.confirm'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(mockUpdatePolicy).toHaveBeenCalledWith('workspace', 'audit', 'change', 'selected', {
+      target: { email: person.email },
+      access_level: AccessLevel.ReadAndWrite,
+    });
+    expect(onAccessLevelChange).not.toHaveBeenCalled();
+
+    rerender(menu('newer', [person.email]));
+    fireEvent.click(screen.getByText('Remove access'));
+    await waitFor(() => expect(onRemoveAccess).toHaveBeenCalledWith(person.email));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(mockUpdatePolicy).toHaveBeenCalledTimes(1);
+  });
+
   it('lets full-access users change, remove, or grant full access when allowed', () => {
     renderAccessLevelDropdown({
       currentUserCanGrantFullAccess: true,
@@ -99,7 +166,7 @@ describe('AccessLevelDropdown', () => {
 
     const trigger = screen.getByRole('button', { name: 'Full access' });
 
-    expect(trigger.disabled).toBe(false);
+    expect(trigger.hasAttribute('disabled')).toBe(false);
     expect(screen.getByText('Can view')).toBeTruthy();
     expect(screen.getByText('Can comment')).toBeTruthy();
     expect(screen.getByText('Can view and comment')).toBeTruthy();
@@ -134,7 +201,7 @@ describe('AccessLevelDropdown', () => {
       person: createPerson({ access_level: AccessLevel.ReadAndWrite }),
     });
 
-    expect(screen.getByRole('button', { name: 'Can edit' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Can edit' }).hasAttribute('disabled')).toBe(false);
     expect(screen.getByText('Full access')).toBeTruthy();
     expect(screen.getByText('Can edit and share with others')).toBeTruthy();
   });

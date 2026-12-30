@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 
 import { AccessLevelDropdown } from './AccessLevelDropdown';
+import { usePagePermissions } from './PagePermissions';
 import { PersonAvatar } from './PersonAvatar';
 
 interface PersonItemProps {
@@ -38,9 +39,11 @@ export function PersonItem({
   onTurnIntoMember,
 }: PersonItemProps) {
   const { t } = useTranslation();
+  const sharing = usePagePermissions();
   const canModifyThisPerson =
+    !sharing?.unavailable &&
     !permissionChangeDisabledReason &&
-    !isInheritedWorkspaceAccess &&
+    (!isInheritedWorkspaceAccess || Boolean(sharing?.direct)) &&
     currentUserHasFullAccess &&
     !isYou &&
     person.role !== Role.Owner &&

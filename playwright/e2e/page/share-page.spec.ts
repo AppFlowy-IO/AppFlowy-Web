@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { DropdownSelectors, PageSelectors, SidebarSelectors, ShareSelectors } from '../../support/selectors';
+import { PageSelectors, SidebarSelectors, ShareSelectors } from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { createUserAccount } from '../../support/auth-utils';
@@ -336,33 +336,24 @@ test.describe('Share Page Test', () => {
     await openSharePopover(page);
     await ensureShareTab(page);
 
-    // When: setting the access level to "Can edit" before inviting
+    // When: adding user B and choosing "Can edit" in the invite box
     testLog.info('Inviting user B with "Can edit" access level');
     const popover = ShareSelectors.sharePopover(page);
-    const accessButtons = popover.locator('button');
-    const count = await accessButtons.count();
 
-    for (let i = 0; i < count; i++) {
-      const button = accessButtons.nth(i);
-      const text = (await button.textContent() || '').toLowerCase();
-      if (text.includes('view') || text.includes('edit') || text.includes('read only')) {
-        await button.click({ force: true });
-        await page.waitForTimeout(500);
+    const inviteLevel = ShareSelectors.emailTagInput(page).getByRole('button', { name: /Can view|Can edit/ });
 
-        const menu = DropdownSelectors.menu(page);
-        await menu.getByText(/can edit|edit/i).first().click({ force: true });
-        await page.waitForTimeout(500);
-        break;
-      }
-    }
-
-    // And: inviting user B via email
     await addEmailTag(page, userBEmail);
+    await inviteLevel.click();
+    await page.locator('[data-slot="popover-content"]').last().getByText('Can edit', { exact: true }).click();
+    await expect(inviteLevel).toContainText('Can edit');
+
+    // And: sending the invitation
     await clickInviteButton(page);
     await page.waitForTimeout(3000);
 
-    // Then: user B appears in the share list
+    // Then: user B appears in the share list with the chosen level
     await expect(popover.getByText(userBEmail).first()).toBeVisible({ timeout: 10000 });
+    await expect(ShareSelectors.personRow(page, userBEmail)).toContainText('Can edit');
     testLog.info('User B successfully invited');
 
     await page.keyboard.press('Escape');
