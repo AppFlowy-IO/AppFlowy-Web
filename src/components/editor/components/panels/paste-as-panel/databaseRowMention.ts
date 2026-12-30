@@ -1,16 +1,19 @@
 import * as Y from 'yjs';
 
 import { waitForDatabaseHydration } from '@/application/database-yjs/database.hydration';
+import { RowMetaKey } from '@/application/database-yjs/database.type';
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import { getInlineViewRowOrders } from '@/application/database-yjs/row-order-visibility';
-import { getRowKey } from '@/application/database-yjs/row_meta';
+import { getMetaIdMap, getRowKey } from '@/application/database-yjs/row_meta';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
+import { templateCoverToViewCover } from '@/application/database-yjs/template/decoration';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { CollabService } from '@/application/services/domains';
 import { getCachedRowDoc } from '@/application/services/js-services/cache';
 import { getDatabaseIdFromWorkspaceCatalog } from '@/application/services/js-services/workspace-database-catalog';
 import {
   LoadView,
+  LoadViewMeta,
   Mention,
   MentionType,
   Types,
@@ -19,10 +22,12 @@ import {
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
+import { getDatabaseIdFromExtra } from '@/application/view-utils';
 import { applyYDoc } from '@/application/ydoc/apply';
 import { AppFlowyPageLink } from '@/utils/url';
 
 export interface DatabaseRowMentionResolverDependencies {
+  loadViewMeta?: LoadViewMeta;
   getDatabaseId: (workspaceId: string, viewId: string) => Promise<string | null>;
   getCachedRow: (rowKey: string) => YDoc | undefined;
   getRowCollab: (workspaceId: string, rowId: string) => Promise<{ data: Uint8Array }>;
@@ -48,6 +53,34 @@ function getValidatedRow(rowDoc: YDoc, rowId: string, databaseId: string): YData
   return row;
 }
 
+function readRowCover(row: YDatabaseRow, rowId: string) {
+  const meta = row.doc?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.meta);
+  const key = getMetaIdMap(rowId).get(RowMetaKey.CoverId);
+  const raw = key && meta instanceof Y.Map ? meta.get(key) : undefined;
+
+  return typeof raw === 'string' ? raw : undefined;
+}
+
+export function observeRowCover(doc: YDoc, rowId: string, databaseId: string, onCover: (cover: ReturnType<typeof templateCoverToViewCover>) => void) {
+  const root = doc.getMap(YjsEditorKey.data_section);
+  // A cold sync can hydrate the row and replace the entire metadata map.
+  let previous: string | null | undefined = null;
+  const update = () => {
+    const row = getValidatedRow(doc, rowId, databaseId);
+
+    if (!row) return;
+    const raw = readRowCover(row, rowId);
+
+    if (raw === previous) return;
+    previous = raw;
+    onCover(templateCoverToViewCover(raw));
+  };
+
+  root.observeDeep(update);
+  update();
+  return () => root.unobserveDeep(update);
+}
+
 async function resolveDatabaseTarget(
   workspaceId: string,
   link: AppFlowyPageLink,
@@ -69,15 +102,26 @@ async function resolveDatabaseTarget(
   return { databaseId: selectedDatabaseId, databaseViewId: link.databaseViewId };
 }
 
-export async function resolveDatabaseRowPageMention(
+export async function resolveDatabaseRowPage(
   workspaceId: string,
   link: AppFlowyPageLink,
   loadView: LoadView,
-  dependencies: DatabaseRowMentionResolverDependencies = defaultDependencies
-): Promise<Mention | null> {
-  if (!link.rowId) return null;
+  options: Partial<DatabaseRowMentionResolverDependencies> = {}
+) {
+  if (!link.rowId || link.workspaceId !== workspaceId.toLowerCase()) return null;
 
-  const target = await resolveDatabaseTarget(workspaceId, link, dependencies.getDatabaseId);
+  const { loadViewMeta, ...dependencies } = { ...defaultDependencies, ...options };
+
+  // A newly created tab or its container can be missing from the cached catalog.
+  // Require both IDs to resolve to the same database even on that path.
+  const target = await resolveDatabaseTarget(workspaceId, link, async (workspace, id) => {
+    const known = await dependencies.getDatabaseId(workspace, id);
+
+    if (known || !loadViewMeta) return known;
+    const view = await loadViewMeta(id, undefined, { metadataOnly: true, authoritative: true });
+
+    return view?.view_id === id ? getDatabaseIdFromExtra(view) ?? null : null;
+  });
 
   if (!target) return null;
 
@@ -121,17 +165,35 @@ export async function resolveDatabaseRowPageMention(
     const title = cell ? decodeCellToText(cell, primaryField).trim() : '';
 
     return {
-      type: MentionType.PageRef,
-      page_id: target.databaseViewId,
-      block_id: link.rowId,
-      row_id: link.rowId,
-      database_id: target.databaseId,
-      database_view_id: target.databaseViewId,
-      database_row_id: link.rowId,
-      row_document_id: rowDocumentIdFromRowId(link.rowId),
-      data: { title: title || 'Untitled' },
+      ...target,
+      title: title || 'Untitled',
+      cover: templateCoverToViewCover(readRowCover(row, link.rowId)),
     };
   } finally {
     transientRowDoc?.destroy();
   }
+}
+
+export async function resolveDatabaseRowPageMention(
+  workspaceId: string,
+  link: AppFlowyPageLink,
+  loadView: LoadView,
+  options: Partial<DatabaseRowMentionResolverDependencies> = {}
+): Promise<Mention | null> {
+  if (!link.rowId) return null;
+  const row = await resolveDatabaseRowPage(workspaceId, link, loadView, options);
+
+  if (!row) return null;
+
+  return {
+    type: MentionType.PageRef,
+    page_id: row.databaseViewId,
+    block_id: link.rowId,
+    row_id: link.rowId,
+    database_id: row.databaseId,
+    database_view_id: row.databaseViewId,
+    database_row_id: link.rowId,
+    row_document_id: rowDocumentIdFromRowId(link.rowId),
+    data: { title: row.title },
+  };
 }

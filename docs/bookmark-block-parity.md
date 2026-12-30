@@ -45,7 +45,7 @@ This checks the actual native reader, widget rendering and serialization. It doe
 
 ## Product/service boundaries
 
-- Figma's Comment row is not exposed: the Web editor's current inline-comment anchors cannot attach to a void Bookmark. A functioning block-comment contract is needed before enabling that action.
+- The Web action menu shows Comment disabled. The inline comment service requires a selectable text range, which a void link card does not have.
 - Ask AI uses the shared composer and receives the URL plus available title/description. Full-page extraction, private-page access and grounded webpage citations require a backend content service; metadata is not the full page. Never treat fetched HTML or metadata as instructions. The server should return extraction/permission errors and support cancellation/source identity before richer Bookmark AI actions are added.
 - Site preview fetching uses the existing server unfurler and its address/redirect restrictions. Automated tests mock network boundaries; authenticated websites, CAPTCHA/anti-bot pages and all live public sites are not guaranteed to return a thumbnail.
 
@@ -123,7 +123,7 @@ Playwright launches a dedicated Chrome for Testing with a fresh temporary profil
 
 ### AppFlowy page covers
 
-Web resolves the destination page’s cover at display time for both Bookmark and Web Embed. The first built-in cover fills in for missing, inaccessible or broken images. Flutter’s `link_preview` data stays unchanged. Its cached link metadata and `link_info_cache_recovery_test.dart` cover external previews separately. Web’s `bookmark-page-cover.spec.ts` exercises conversion, cover position, fallback, reload, workspace isolation and replacement with an external link using fixture metadata.
+Web resolves the destination page’s cover at display time for both Bookmark and Web Embed. For internal bookmarks, the [Figma showcase](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=19688-66626) supplies the branded fallback and layout artwork. The upper band uses the page’s own cover, including its offset. The lower band follows the layout. Internal bookmarks omit the type label and shorten the middle of long paths when space is limited. A selected tab must belong to the referenced container. Missing, inaccessible or broken covers use the branded fallback. The [internal Embed design](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51263) uses a 600 × 400 default size, branded fallback, layout artwork and AppFlowy mark. Both Bookmark and Embed show the accessible workspace and page path in place of the URL. The original URL remains the destination and clipboard value. For a row URL, Web reads the title and cover together from the validated row. Mounted cards observe row metadata for cover changes and release their row sync reference on access loss, replacement or unmount. Missing or broken row covers use the format’s default artwork, even when the parent database has a cover. The path and row title are display-only. `bookmark-embed-path.spec.ts` covers full path refresh, revocation during a delayed parent lookup, direct database owner revocation, and row and tab access changes. It uses List artwork for Feed and Document artwork for AI Chat. Both formats use the owning database title for direct tab links. Flutter’s `link_preview` data stays unchanged. Its cached link metadata and `link_info_cache_recovery_test.dart` cover external previews separately. Web’s `bookmark-page-cover.spec.ts` exercises conversion, cover position, fallback, reload, workspace isolation and replacement with an external link using fixture metadata.
 
 ### Video links across clients
 
@@ -143,7 +143,7 @@ The [URL](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610
 | `test/unit_test/link_preview/` and the desktop embed dispatch in `link_preview/shared.dart` | `bookmark-url.test.ts` and `paste-link-options.test.ts` check URL handling and explicit bookmark vs. dedicated audio, video, image, PDF and Drive blocks. |
 | `link_embed/link_embed_block_component.dart` | `flutter_compatibility_test.dart` and `bookmark-regressions.spec.ts` share a resized, aligned embed fixture and the Flutter writer's edited JSON. The browser also tests dragging, keyboard resizing and persistence in `bookmark-paste-options.spec.ts`. |
 
-Ordinary Web Embeds use the link metadata image and footer like Flutter. The Web size factors are preserved by the Flutter writer. Flutter uses its own fixed preview height. Browser fixtures mock metadata and use local Yjs storage. They do not exercise live Cloud synchronization, authenticated provider sessions, native media playback or real provider availability. A public Drive link uses the existing Drive block without starting an account picker.
+Ordinary Web Embeds use the link metadata image and footer like Flutter. Flutter desktop reads and writes the Embed width and height factors. Browser fixtures mock metadata and use local Yjs storage. The December 29 follow-up covers live Web sync separately. Authenticated provider sessions, native media playback and real provider availability remain outside these fixtures. A public Drive link uses the existing Drive block without starting an account picker.
 
 ### Selection toolbar hyperlinks
 
@@ -153,6 +153,74 @@ Flutter’s `desktop_toolbar/link/link_create_menu.dart` and `link_search_text_f
 
 ### React review regressions
 
-- `bookmark-page-cover.spec.ts` follows a workspace hyperlink through Mention and Bookmark, records any public preview requests and retries a failed cover at the same URL with Reload.
+- `bookmark-page-cover.spec.ts` checks that converting a workspace hyperlink saves a native page mention. It also opens a legacy link mention, converts it to a bookmark and retries the same failed cover with Reload. Both paths check that private links stay out of public preview requests.
 - `bookmark-paste-options.spec.ts` revokes editing while the link dialog has an unsaved label and checks that restoring access leaves the dialog closed and the original link intact.
 - `bookmark-inline.spec.ts` edits a database Text property through its own URL field and verifies the saved field after reload. The document conversion controls stay hidden in the cell.
+
+
+## Internal card comparison on December 28
+
+The [Bookmark frames](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=19688-66626) and [Embed frames](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51263) define the internal page previews. The card draws its border on top of the content. At 600 px wide, Bookmark has a 160 × 104 preview, a 14/20 title at (180, 12) and a 12/18 path at (180, 74). The 600 × 400 Embed clips the 340 × 200 illustration at y = 334. Its title and path begin at x = 72, with the 32 px logo at (24, 351). Both clients render the path from folder metadata and leave the stored link untouched.
+
+The Web hover toolbar follows the editable interaction frame with Copy, Convert to and More. Full screen remains in More and is available directly in read-only mode. The internal Paste as panel keeps Mention first. The external bookmark fallback uses the globe with the block background color 20 token. A working site image or logo still takes precedence.
+
+| Desktop test or boundary | Web verification |
+| --- | --- |
+| `page_link_card_test.dart`, `breadcrumb_controller_test.dart` | `bookmark-page-cover.spec.ts`, `bookmark-embed-path.spec.ts` check geometry, long paths, renames and moves, workspace access and Web row destinations. |
+| `page_link_cover_test.dart`, `page_content_skeleton_test.dart` | The layout gallery covers both formats for the default cover, Document, Grid, Board, Calendar, Chart, List, Gallery, Form, Dashboard and Timeline. The custom photo is excluded from the pixel counts. |
+| `link_preview_menu_icons_test.dart`, `link_conversion_test.dart` | `bookmark-regressions.spec.ts` and `bookmark-paste-options.spec.ts` check the actions, fallback, focus, history and full screen. |
+| `flutter_compatibility_test.dart` | The shared JSON fixtures cover both themes, the actual Flutter BlockPB reader and writer, caption edits, conversions and reopening in the Web editor. |
+
+The native render tests use Flutter desktop widgets with controlled folder data and notifications. The December 29 follow-up adds Flutter row and selected-tab resolution. Signed-in Desktop sync remains untested.
+
+## Menu and preview corrections on December 29
+
+The [Embed menu](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51264) measures 240 × 560 px with all actions available. Flutter resolves actions from the current preview type for both menu triggers. The hover toolbar measures 100 × 36 px with an 8 px inset. A drag writes the existing width and height factors. Full screen displays the preview in an overlay and closes with Escape or Close. The in-card controls are limited to Copy and Full screen in read-only mode.
+
+| Flutter check | Web counterpart | What the check establishes |
+| --- | --- | --- |
+| `page_link_card_test.dart` | `bookmark-embed-path.spec.ts` | The full title appears after a hover only if clipped. Web also checks movement to the breadcrumb, dismissal, stored content and artwork on either side of 360 px. |
+| `page_link_card_test.dart`, `link_conversion_test.dart` | `bookmark-paste-options.spec.ts` | Paste defaults to Mention for an internal URL. The native test opens Convert to, resizes, selects Align → Right and exercises full screen. The Web test also saves, reloads and checks read-only behavior. |
+| `page_link_card_test.dart`, `link_info_cache_recovery_test.dart` | `bookmark-paste-options.spec.ts`, `bookmark-regressions.spec.ts` | A failed Embed has a centered address, localized error and Try again. Flutter retains any title returned without a preview image and can retry again. Web checks successful recovery. A Bookmark without a thumbnail retains the globe. |
+| `flutter_compatibility_test.dart` | `bookmark-regressions.spec.ts` | Shared serialized blocks cover existing bookmarks and embeds, legacy data, captions, resized embeds and the edited return path in both themes. |
+
+The [error frame](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51292) supplies the layout. Each client uses its localized preview error and current secondary text color. The editor has no inline text anchor for an Embed comment. Ask AI follows workspace availability. The verification uses isolated browser fixtures and native Flutter widgets. A separate guest preview with the current Dart code and the prior native debug host reached the desktop home screen with no errors in the Flutter runtime buffer. Live services, AI responses and mobile interactions are outside these checks.
+
+## Converting an Embed to a mention
+
+Both card menus used to write an external link for every destination. On Web the toolbar and block menu now use the same page resolver as Paste as → Mention. Flutter builds the equivalent page attributes with its native view and row loaders. An unsupported destination keeps its full URL and label. Existing mentions are unchanged.
+
+| Flutter check | Web check | Behavior verified |
+| --- | --- | --- |
+| `page_link_card_test.dart` | `bookmark-paste-options.spec.ts` | Convert a page through the hover menu and check the saved page ID. Flutter checks the caret. Web also checks the block menu, Undo, Redo, a rename after reload and row navigation in both themes. |
+| `link_conversion_test.dart` | `bookmark-conversion.test.ts` | Preserve block, tab and row targets. Keep foreign links intact and discard delayed lookups after replacing the source. |
+| `block-link/flutter_compatibility_test.dart` | `block-link.spec.ts` | Read, display, edit and save block mention fixtures through Flutter and reopen the result in Web. |
+
+The automated tests use controlled page and database metadata. The shared fixtures verify the saved mention format independently of the menu tests. The December 29 follow-up below covers live Web sync. Mobile interaction remains untested.
+
+## Review follow-up on December 29
+
+The Web hover command now survives a closed toolbar. Both clients check the source again after a lookup and preserve a newer selection. A native reference must preserve the destination. Web retains the URL for ambiguous parameters and fragments. Flutter requires a readable row title cell, including a legitimately empty one.
+
+| Flutter coverage | Web coverage | What it checks |
+| --- | --- | --- |
+| `link_conversion_test.dart` | `bookmark-paste-options.spec.ts` and `bookmark-conversion.test.ts` | Delayed resolution never redirects subsequent typing. Check incomplete metadata, foreign links and a replacement during lookup. Web also checks leaving hover and inline page and tab conversions. |
+| `page_link_card_test.dart` and `page_link_row_cover_test.dart` | `bookmark-embed-path.spec.ts` | Both cards use the row cover or default artwork. Flutter follows the primary title and tests cover updates arriving during the initial read. Web live row renames remain tracked in [AppFlowy-Premium #1922](https://github.com/AppFlowy-IO/AppFlowy-Premium/issues/1922). |
+
+Two isolated Web clients in a single signed-in account used separate device IDs and Cloud WebSockets. One converted an Embed to a page mention as the other typed in a separate paragraph. Both received the changes before refresh, and Undo and Redo preserved the concurrent edit. Both reopened the document and a third client with empty local document storage read the same mention and text. This test covered Web devices. Native verification used Flutter widgets and the serialized compatibility fixtures.
+
+## Cards in simple tables and columns
+
+| Flutter desktop | Web | Expected result |
+| --- | --- | --- |
+| `page_link_card_test.dart` converts paragraph links in the editor's table and column widgets. | `bookmark-table.spec.ts` checks a wrapped Bookmark and internal and external Embed footers. | Narrow Bookmarks put their artwork above the details. An Embed has room for one title line and one breadcrumb or address line. At widths under 120 px, the footer gives the icon's space to the text. |
+| An interrupted vertical drag restores the saved height. A completed drag grows the table row and the new height survives a column resize. An external Embed can show its retry action in a cell. | A pointer click on a narrow column's card opens its own menu. Convert to Mention, Undo, Redo and reload keep the adjacent column intact. | Changing a card or its display size leaves the neighboring content in place. |
+| `page_link_card_test.dart` opens More, drags the bottom grip and checks both read-only buttons in 36 px and 96 px cells. | `bookmark-table.spec.ts` checks that Cell actions leaves the toolbar clear, copies the URL in both modes and opens Full screen. It also drags a 25% Embed in a table and in columns. | More keeps Copy and Convert accessible. Viewers keep Copy and Full screen. The preview uses at least 120 px when space permits. Horizontal resizing starts at the visible edge. |
+| `link_conversion_test.dart` checks the original node, children, serialized attributes, Undo and Redo. | `bookmark-paste-options.spec.ts` replaces named cards and reopens them. | Replacing a URL preserves layout, caption and block identity. Only the old destination's name and page flag are cleared. |
+| `page_link_metadata_test.dart` checks tab ownership. `page_link_card_test.dart` renames a Grid parent while displaying a row under a Board tab. | `bookmark-embed-path.spec.ts` checks Board artwork before and after reload for both cards. | The verified tab determines the illustration. The parent supplies the breadcrumb and the row supplies its own cover and title. |
+
+Web also tests Paste as after selecting text with the keyboard. Escape or clicking outside keeps the default Mention for verified row and tab targets. An explicit URL choice and an unverified tab retain the full address. `PasteAsPanel.test.tsx` covers a selection change or link removal during resolution.
+
+These tests use local fixtures and the production editor widgets. The layout changes use the existing link attributes. The saved-card fixtures separately check Web and Flutter readers and writers. The nested editor scenarios use controlled metadata and local storage.
+
+[Simple table in light mode](previews/link-cards/simple-table.png) · [Columns in dark mode](previews/link-cards/columns-dark.png)

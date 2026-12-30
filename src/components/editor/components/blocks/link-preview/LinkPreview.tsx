@@ -4,7 +4,9 @@ import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { BlockType, LinkPreviewType } from '@/application/types';
+import { BlockType, layoutMap, LinkPreviewType, ViewLayout } from '@/application/types';
+import { getFirstChildView, isDatabaseContainer, isDatabaseLayout } from '@/application/view-utils';
+import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
 import bookmarkIcon from '@/assets/icons/bookmark/bookmark.svg';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
@@ -13,14 +15,17 @@ import { EditorElementProps, LinkPreviewNode } from '@/components/editor/editor.
 import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
-import { parseAppFlowyPageRoute } from '@/utils/url';
+import { normalizeAppRouteId, parseAppFlowyPageLink, parseAppFlowyPageRoute } from '@/utils/url';
 
 import { BlockCaption } from '../BlockCaption';
 import { ImageIcon } from '../image/ImageIcons';
 
 import { BOOKMARK_ACTION_EVENT, BookmarkAction, bookmarkUrl, writableBookmark } from './bookmark-actions';
 import { BookmarkMenu } from './BookmarkMenu';
+import { LinkCardTitle } from './LinkCardTitle';
+import { PageLinkBreadcrumb } from './PageLinkBreadcrumb';
 import { PageLinkCover } from './PageLinkCover';
+import { usePageLinkRow } from './usePageLinkRow';
 import { WebEmbed } from './WebEmbed';
 import './bookmark.scss';
 
@@ -50,10 +55,15 @@ export const LinkPreview = memo(
       () => source && typeof window !== 'undefined' ? parseAppFlowyPageRoute(source, window.location.hostname) : undefined,
       [source]
     );
-    const pageId =
-      page && !page.searchParams.has('r') && page.workspaceId.toLowerCase() === workspaceId?.toLowerCase()
-        ? page.viewId
-        : undefined;
+    const isEmbed = node.data.preview_type === LinkPreviewType.Embed;
+    const isRow = page?.searchParams.has('r');
+    const rowLink = useMemo(() => {
+      if (!source || !isRow) return;
+      const link = parseAppFlowyPageLink(source, window.location.hostname);
+
+      return link?.rowId ? link : undefined;
+    }, [isRow, source]);
+    const pageId = page && (!isRow || rowLink) && page.workspaceId === workspaceId?.toLowerCase() ? page.viewId : undefined;
     const isPage = !!page || !!node.data.is_page_link;
     const { view, accessRevision, retry } = usePageReferenceMetadata({
       pageId: pageId ?? '',
@@ -62,11 +72,44 @@ export const LinkPreview = memo(
       eventEmitter,
     });
     const data = !isPage && preview?.url === url ? preview.data : fallback;
+    // A copied database link can address either the container or one of its
+    // tabs directly. Use the container's title and the linked tab's layout.
+    const tabId = isDatabaseContainer(view) ? normalizeAppRouteId(page?.searchParams.get('v') ?? '') : undefined;
+    const parentId = view && isDatabaseLayout(view.layout) && !isDatabaseContainer(view)
+      ? view.parent_view_id
+      : undefined;
+    const relatedId = parentId || tabId;
+    const { view: related, retry: retryRelated, accessRevision: relatedRevision } = usePageReferenceMetadata({
+      pageId: relatedId && relatedId !== pageId ? relatedId : '',
+      metadataOnly: true,
+      loadViewMeta,
+      eventEmitter,
+    });
+    const owner = parentId && related?.view_id === parentId && isDatabaseContainer(related) ? related : undefined;
+    const tab = tabId && related?.parent_view_id === pageId ? related : undefined;
+    const layout = tab?.layout ?? getFirstChildView(view)?.layout ?? view?.layout;
+    const thumbnail = layout === undefined || layout === ViewLayout.AIChat ? 'document' : layoutMap[layout] ?? 'document';
+    const revision = accessRevision + relatedRevision;
+    const row = usePageLinkRow(rowLink, view, tab, revision);
+    const rowTitle = row?.title;
+    const displayView = isRow && !rowTitle ? null : owner ?? view;
+    const cover = isRow ? row?.cover : displayView?.extra?.cover ?? view?.extra?.cover;
     const pageCover = isPage ? (
-      <PageLinkCover key={`${url}:${accessRevision}`} cover={view?.extra?.cover} />
+      <PageLinkCover key={`${url}:${revision}`} cover={cover} bookmark={!isEmbed} />
     ) : null;
-    const title = node.data.link_name || view?.name || data.title || url;
-    const isEmbed = node.data.preview_type === LinkPreviewType.Embed;
+    const pageTitle = displayView && (displayView.name?.trim() || t('menuAppHeader.defaultNewPageName'));
+    const label = isPage && node.data.link_name === url ? undefined : node.data.link_name;
+    const title = label || rowTitle || pageTitle || (isPage ? 'AppFlowy' : data.title || url);
+    const description = !isPage && data.description;
+    const breadcrumb = displayView && (
+      <PageLinkBreadcrumb
+        bookmark={!isEmbed}
+        view={displayView}
+        parent={parentId && !owner ? related : undefined}
+        revision={revision}
+        rowTitle={rowTitle}
+      />
+    );
     const image = data.image?.url || data.logo?.url;
     const safeImage = image && bookmarkUrl(image);
     const closeAssistant = useCallback(() => setAssistant(false), []);
@@ -76,7 +119,11 @@ export const LinkPreview = memo(
       metadataRequest.current?.abort();
       if (!source) return;
       if (isPage) {
-        if (refresh) retry();
+        if (refresh) {
+          retry();
+          if (relatedId) retryRelated();
+        }
+
         return;
       }
 
@@ -90,7 +137,7 @@ export const LinkPreview = memo(
         .catch(() => {
           if (!controller.signal.aborted) setPreview((last) => last?.url === url ? last : { url, data: fallback });
         });
-    }, [fallback, source, url, isPage, retry]);
+    }, [fallback, source, url, isPage, retry, relatedId, retryRelated]);
 
     useEffect(() => {
       loadPreview();
@@ -161,11 +208,22 @@ export const LinkPreview = memo(
               key={url}
               node={node}
               title={title}
-              pageCover={pageCover}
+              breadcrumb={breadcrumb}
+              pageCover={pageCover && (
+                <div className='embed-page-preview'>
+                  {pageCover}
+                  <span
+                    aria-hidden='true'
+                    className='embed-page-layout'
+                    style={{ backgroundImage: `url(/covers/embeds/${thumbnail === 'feed' ? 'list' : thumbnail}.png)` }}
+                  />
+                </div>
+              )}
               image={data.image?.url && bookmarkUrl(data.image.url)}
               logo={data.logo?.url && bookmarkUrl(data.logo.url)}
               loading={!!source && preview?.url !== url}
               readOnly={readOnly}
+              menuOpen={!!menu}
               onMenu={setMenu}
               onRetry={() => loadPreview(true)}
             />
@@ -174,23 +232,36 @@ export const LinkPreview = memo(
               href={source}
               target='_blank'
               rel='noopener noreferrer'
-              className='bookmark-card'
+              className={isPage ? 'bookmark-card bookmark-page' : 'bookmark-card'}
               aria-label={title}
               onClick={(event) => {
                 event.stopPropagation();
                 if (!source) event.preventDefault();
               }}
             >
-              {pageCover && <div className='bookmark-thumbnail'>{pageCover}</div>}
-              {!pageCover && safeImage && failedImage !== safeImage && (
-                <img className='bookmark-thumbnail' src={safeImage} alt='' onError={() => setFailedImage(safeImage)} />
+              {pageCover && (
+                <div className='bookmark-thumbnail'>
+                  {pageCover}
+                  <span
+                    aria-hidden='true'
+                    className='bookmark-layout'
+                    style={{ backgroundImage: `url(/covers/bookmarks/${thumbnail}.png)` }}
+                  />
+                </div>
               )}
+              {!pageCover && (safeImage && failedImage !== safeImage ? (
+                <img className='bookmark-thumbnail' src={safeImage} alt='' onError={() => setFailedImage(safeImage)} />
+              ) : (
+                <span className='bookmark-thumbnail flex items-center justify-center bg-block-bg-color-20' aria-hidden>
+                  <EarthIcon className='h-9 w-9 text-text-secondary' />
+                </span>
+              ))}
               <div className='bookmark-details'>
                 <div>
-                  <div className='bookmark-title'>{title}</div>
-                  {data.description && <div className='bookmark-description'>{data.description}</div>}
+                  <LinkCardTitle title={title} />
+                  {description && <div className='bookmark-description'>{description}</div>}
                 </div>
-                <div className='bookmark-url'>{url}</div>
+                {isPage ? breadcrumb : <div className='bookmark-url'>{url}</div>}
               </div>
             </a>
           )}

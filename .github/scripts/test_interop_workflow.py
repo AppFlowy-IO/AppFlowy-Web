@@ -57,6 +57,40 @@ class InteropWorkflowTest(unittest.TestCase):
         self.assertEqual(self.step("Resolve latest Cloud release")["if"],
                          "steps.cloud-selection.outputs.enabled != 'true'")
 
+    def test_only_default_permissions_on_cloud_0244_use_the_repaired_source(self):
+        released = "c2d19d3accf409efc210b708099a14f828a41064"
+        repaired = "0332ad7eee506c770e36e6785b6c355cc6488466"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Stub the registry, then execute the actual workflow selection.
+            script = r"""
+docker() {
+  case "$*" in
+    *Manifest.Digest*) printf '"sha256:%064d"\n' 1 ;;
+    *.Image*) printf '{"config":{"Labels":{"org.opencontainers.image.revision":"%s"}}}\n' "$REVISION" ;;
+    *) return 1 ;;
+  esac
+}
+""" + self.step("Resolve latest Cloud release")["run"]
+            for group, version, revision, expected in (
+                ("space-permissions-bdd", "", released, repaired),
+                ("space-permissions-bdd", "0.24.4-amd64", released, released),
+                ("space-permissions-bdd", "", "f" * 40, "f" * 40),
+                ("template-interop", "", released, released),
+                ("database", "", released, released),
+            ):
+                with self.subTest(group=group, version=version, revision=revision):
+                    output = root / "env"
+                    output.write_text("")
+                    env = {**os.environ, "GITHUB_ENV": str(output), "RUNNER_TEMP": directory,
+                           "TEST_GROUP": group, "REQUESTED_VERSION": version,
+                           "CLOUD_IMAGE_TAG": version or "latest-amd64", "REVISION": revision}
+                    subprocess.run(["bash", "-eo", "pipefail", "-c", script],
+                                   env=env, check=True, capture_output=True)
+                    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                    self.assertEqual(values["CLOUD_REVISION"], expected)
+                    self.assertEqual("SHARING_SERVICES" in values, expected == repaired)
+
     def test_complete_exact_pair_uses_tools_but_partial_or_conflicting_pairs_fail(self):
         pair = {"CLOUD_SOURCE_SHA": "b" * 40, "IMAGE_RUN_ID": "123"}
         code, output = self.selection(**pair)

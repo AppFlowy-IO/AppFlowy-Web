@@ -1,6 +1,7 @@
 import { expect, Page } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
+import { pasteBlockLinkAsMention } from '../../support/paste-as-mention';
 
 const fixturePath = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
 const block = (page: Page) => page.locator('[data-block-type="math_equation"]');
@@ -15,6 +16,7 @@ async function insertEquation(page: Page, formula = 'E=mc^2') {
   await page.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(block(page).locator('.katex')).toBeVisible();
 }
+
 async function openMenu(page: Page) {
   await block(page).first().hover();
   await page.getByTestId('math-equation-options').first().click();
@@ -147,6 +149,7 @@ test('$$ opens the editor on new lines after existing equations using the physic
     await page.keyboard.press('Enter');
     await expect(input(page)).toHaveCount(0);
   }
+
   await expect(block(page)).toHaveCount(4);
 });
 
@@ -250,6 +253,7 @@ test('six-dot menu matches equation actions and places second-level menus beside
 
   await expect(deleteRow.locator('path')).toHaveCSS('stroke', deleteColor);
   const deleteBackground = await deleteRow.evaluate((row) => getComputedStyle(row).backgroundColor);
+
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('delete-hover.png') });
   await menu.getByRole('menuitem', { name: 'Duplicate', exact: true }).hover();
   await expect(menu.getByRole('menuitem', { name: 'Duplicate', exact: true })).toHaveCSS('background-color', deleteBackground);
@@ -269,6 +273,7 @@ test('six-dot menu matches equation actions and places second-level menus beside
       expect((await icon.locator('svg').boundingBox())!.width).toBeCloseTo(15.0013, 1);
       await expect(icon.locator('svg')).toHaveCSS('height', '16px');
     }
+
     const submenu = page.getByTestId('math-equation-submenu');
 
     for (let i = 0; i < 2; i++) {
@@ -278,6 +283,7 @@ test('six-dot menu matches equation actions and places second-level menus beside
         await expect(submenu.getByRole('menuitem')).toHaveText(['Ask AI', 'Explain equation', 'Check equation']);
       } else await expect(submenu.getByRole('menuitem', { name: 'Page', exact: true })).toBeVisible();
     }
+
     if (label === 'Ask AI') await expect(submenu).toHaveCSS('height', '112px');
     const parentRect = (await menu.boundingBox())!;
     const childRect = (await submenu.boundingBox())!;
@@ -427,6 +433,7 @@ for (const action of ['generate', 'explain', 'check'] as const) {
         .getByRole('menuitem', { name: action === 'explain' ? 'Explain equation' : 'Check equation', exact: true })
         .click();
     }
+
     const panel = page.getByTestId('math-equation-ai');
     const apply = panel.getByRole('button', { name: action === 'explain' ? 'Insert below' : 'Insert', exact: true });
 
@@ -468,6 +475,7 @@ for (const action of ['generate', 'explain', 'check'] as const) {
     } finally {
       deliverResponse();
     }
+
     await expect(apply).toBeEnabled();
     await expect(panel.getByTestId('math-equation-ai-loading')).toHaveCount(0);
     await expect(panel.getByRole('textbox')).toBeVisible();
@@ -505,6 +513,7 @@ test('submenus switch directly, stay open on repeated clicks, and dismiss from o
     await expect(submenu.getByRole('menuitem', { name: label === 'Ask AI' ? 'Explain equation' : 'Page', exact: true })).toBeEnabled();
     await expect(submenu.getByRole('menuitem', { name: label === 'Ask AI' ? 'Page' : 'Explain equation', exact: true })).toHaveCount(0);
   }
+
   await page.keyboard.press('Escape');
   await expect(submenu).toHaveCount(0);
   await expect(menu.getByRole('menuitem', { name: 'Ask AI', exact: true })).toBeFocused();
@@ -526,7 +535,7 @@ test('pasting a copied equation block link uses its formula and the standard men
 
   await editor(page).click({ position: { x: 20, y: bounds.height - 200 } });
   await editor(page).locator('[data-block-type="paragraph"]').last().click();
-  await page.keyboard.press('ControlOrMeta+v');
+  await pasteBlockLinkAsMention(page);
   const mention = editor(page).locator('.mention-inline');
 
   await expect(mention.locator('.mention-content')).toHaveText(formula);

@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 const fixtures: { name: string; data: string; flutterEditedData: string }[] = JSON.parse(
   readFileSync(new URL('../../fixtures/bookmark/cross-platform-blocks.json', import.meta.url), 'utf8')
 );
+
 import { test, expect, insert, block, more, snapshot, url, fixturePath } from '../../support/bookmark';
+import { pasteBlockLinkAsMention } from '../../support/paste-as-mention';
 
 for (const multiline of [false, true]) {
   test(`caption triple-click selects all text, multiline=${multiline}`, async ({ page }) => {
@@ -19,6 +21,7 @@ for (const multiline of [false, true]) {
       await caption.press('Shift+Enter');
       await caption.pressSequentially('Second caption line');
     }
+
     await expect(caption).toHaveValue(text);
     await expect(snapshot(page)).toContainText('First caption line');
     await caption.click({ position: { x: 12, y: 18 } });
@@ -200,6 +203,23 @@ test('late metadata cannot replace a newer URL and failed reload keeps the usabl
   await expect(snapshot(page)).toContainText('https://example.com/new');
 });
 
+test('an external bookmark without artwork keeps its globe and address after reload', async ({ page }) => {
+  await page.route('**/api/link-preview?**', (route) => route.fulfill({ json: { title: 'Example article' } }));
+  await insert(page);
+
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    const card = block(page).locator('.bookmark-card');
+    const thumbnail = card.locator('.bookmark-thumbnail');
+
+    await expect(card.locator('.bookmark-title')).toHaveText('Example article');
+    await expect(card.locator('.bookmark-url')).toHaveText(url);
+    await expect(thumbnail).toHaveCSS('width', '160px');
+    await expect(thumbnail.locator('svg')).toHaveCSS('width', '36px');
+    await expect(thumbnail.locator('svg')).toHaveCSS('height', '36px');
+  }
+});
+
 test('thumbnail and Figma card dimensions, broken thumbnail fallback, short viewport picker', async ({ page }, info) => {
   // Use a real image response without relying on a live website or Vite fallback routing.
   await page.route('**/bookmark-test.png', (route) =>
@@ -215,7 +235,7 @@ test('thumbnail and Figma card dimensions, broken thumbnail fallback, short view
     })
   );
   await insert(page);
-  const image = block(page).locator('.bookmark-thumbnail');
+  const image = block(page).locator('img.bookmark-thumbnail');
 
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
@@ -226,6 +246,10 @@ test('thumbnail and Figma card dimensions, broken thumbnail fallback, short view
   await page.route('**/bookmark-test.png', (route) => route.fulfill({ status: 404, body: '' }));
   await page.reload();
   await expect(image).toHaveCount(0);
+  const placeholder = block(page).locator('span.bookmark-thumbnail');
+
+  await expect(placeholder).toHaveCSS('width', '160px');
+  await expect(placeholder.locator('svg')).toBeVisible();
   await expect(block(page).locator('.bookmark-url')).toHaveText(url);
   await page.setViewportSize({ width: 640, height: 320 });
   await (await more(page)).getByRole('button', { name: 'Replace', exact: true }).click();
@@ -285,10 +309,13 @@ for (const trigger of ['six-dot', 'three-dot'] as const) {
     const menu = page.getByTestId('bookmark-menu');
     const slots = menu.locator('button > [aria-hidden="true"]');
 
+    await expect(menu.getByRole('button', { name: 'Open in browser' })).toHaveCount(0);
+    await expect(menu.getByRole('button', { name: 'Comment' })).toBeDisabled();
     for (const slot of await slots.all()) {
       await expect(slot).toHaveCSS('width', '20px');
       await expect(slot).toHaveCSS('height', '20px');
     }
+
     const reload = menu.getByRole('button', { name: 'Reload', exact: true }).locator('.bookmark-menu-icon');
     const artwork = await reload.evaluate(async (element) => {
       const style = getComputedStyle(element);
@@ -351,7 +378,7 @@ test('copied bookmark mention visibly highlights the destination and then clears
 
   await editor.click({ position: { x: 20, y: bounds.height - 200 } });
   await editor.locator('[data-block-type="paragraph"]').last().click();
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+  await pasteBlockLinkAsMention(page);
   const mention = page.getByTestId('editor-content').locator('.mention-inline');
 
   await expect(mention).toContainText('example.com/article');

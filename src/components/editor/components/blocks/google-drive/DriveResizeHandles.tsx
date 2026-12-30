@@ -13,18 +13,43 @@ const labels = {
 } as const;
 
 type Size = ReturnType<typeof driveSize>;
+export const MIN_RESIZE_WIDTH = 120;
+
 export function DriveResizeHandles({
   container,
+  renderedCard,
   data,
   onDraft,
   onCommit,
 }: {
+  renderedCard?: RefObject<HTMLDivElement>;
   container: RefObject<HTMLDivElement>;
   data: GoogleDriveBlockData;
   onDraft: (value?: Size) => void;
   onCommit: (value: Size) => void;
 }) {
   const { t } = useTranslation();
+  // A nested Embed can be wider than its saved fraction or capped at
+  // its default width. Vertical drags should keep an existing fraction.
+  const availableWidth = () =>
+    renderedCard ? container.current?.getBoundingClientRect().width : container.current?.clientWidth;
+  const currentSize = (horizontal: boolean, width: number) => {
+    const size = driveSize(data);
+
+    if (renderedCard?.current && (horizontal || data.width_factor === undefined)) {
+      size.width_factor = Math.min(1, renderedCard.current.getBoundingClientRect().width / width);
+    }
+
+    return size;
+  };
+
+  const commitSize = (initial: Size, next: Size) => {
+    // Hitting the minimum should not overwrite a smaller saved fraction.
+    if (next.width_factor !== initial.width_factor || next.height_factor !== initial.height_factor) {
+      onCommit(next);
+    }
+  };
+
   const cleanup = useRef<() => void>();
 
   // A remote replacement/resize must cancel the gesture captured for the old
@@ -45,14 +70,14 @@ export function DriveResizeHandles({
             event.preventDefault();
             event.stopPropagation();
             cleanup.current?.();
-            const width = container.current?.clientWidth;
+            const width = availableWidth();
 
             if (!width) return;
-            const initial = driveSize(data);
+            const horizontal = side === 'left' || side === 'right';
+            const initial = currentSize(horizontal, width);
             const { clientX, clientY, pointerId } = event;
             const handle = event.currentTarget;
             let next = initial;
-            const horizontal = side === 'left' || side === 'right';
 
             // Cross-origin iframes can swallow moves despite pointer capture.
             // Mark the gesture before the first move so the preview yields input.
@@ -67,7 +92,7 @@ export function DriveResizeHandles({
               next = horizontal
                 ? {
                     ...initial,
-                    width_factor: Math.min(1, Math.max(Math.min(120 / width, 1), initial.width_factor + delta * factor)),
+                    width_factor: Math.min(1, Math.max(MIN_RESIZE_WIDTH / width, initial.width_factor + delta * factor)),
                   }
                 : { ...initial, height_factor: Math.min(3, Math.max(0.3, initial.height_factor + delta * factor)) };
               onDraft(next);
@@ -85,7 +110,7 @@ export function DriveResizeHandles({
             const commit = () => {
               dispose();
               onDraft(undefined);
-              onCommit(next);
+              commitSize(initial, next);
             };
 
             const cancel = () => {
@@ -105,12 +130,16 @@ export function DriveResizeHandles({
             if (!(horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']).includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
-            const size = driveSize(data);
+            const width = availableWidth();
+
+            if (!width) return;
+            const size = currentSize(horizontal, width);
             const direction = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
             const factor = side === 'left' || side === 'top' ? -1 : 1;
-            const minimum = Math.min(120 / (container.current?.clientWidth || 120), 1);
+            const minimum = MIN_RESIZE_WIDTH / width;
 
-            onCommit(
+            commitSize(
+              size,
               horizontal
                 ? { ...size, width_factor: Math.min(1, Math.max(minimum, size.width_factor + direction * factor * 0.05)) }
                 : { ...size, height_factor: Math.min(3, Math.max(0.3, size.height_factor + direction * factor * 0.05)) }

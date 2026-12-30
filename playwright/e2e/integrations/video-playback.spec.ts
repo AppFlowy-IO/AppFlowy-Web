@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { mockVideoProvider } from '../../support/video-provider';
-import { block, embed, expect, fixturePath, insert, more, snapshot, test } from '../../support/video';
+import { block, embed, expect, fixturePath, insert, more, pickSpeed, snapshot, test } from '../../support/video';
 
 const crossPlatformBlocks: { name: string; data: string; expectedWidth: number }[] = JSON.parse(
   readFileSync(new URL('../../fixtures/video/cross-platform-blocks.json', import.meta.url), 'utf8')
@@ -235,9 +235,11 @@ test('small video exposes compact controls and only More in its hover toolbar', 
   await expect(toolbar.getByRole('button', { name: 'Video options', exact: true })).toBeVisible();
   await expect(toolbar.getByRole('button', { name: 'Full screen', exact: true })).not.toBeVisible();
   await block(page).locator('.video-compact-controls').getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('button', { name: 'Playback speed', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '1.5x', exact: true }).click();
-  await expect(block(page).locator('.video-preview > video')).toHaveJSProperty('playbackRate', 1.5);
+  const speed = page.getByRole('button', { name: 'Playback speed', exact: true });
+
+  await expect(page.locator('.MuiPopover-paper').filter({ has: speed })).toHaveCSS('opacity', '1');
+  await speed.click();
+  await pickSpeed(page, 1.5);
 });
 
 test('a mounted hidden host defers initialization until visible and does not reload on subsequent hiding', async ({

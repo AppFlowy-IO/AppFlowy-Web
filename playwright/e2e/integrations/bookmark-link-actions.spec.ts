@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test';
-
 import { block, expect, fixturePath, more, snapshot, test, url } from '../../support/bookmark';
+
+import type { Page } from '@playwright/test';
 
 async function openDocument(page: Page, base: string, seed: object) {
   const target = new URL(fixturePath + '?block-type=link_preview&page-preview', base);
@@ -71,6 +71,7 @@ test('editing a formatted link preserves styles, comments and the next link', as
     await expect(modal.getByLabel('Link Name')).toHaveValue(label);
     return modal;
   };
+
   const modal = await edit();
   const updated = 'https://example.com/revised';
 
@@ -210,13 +211,13 @@ test('revocation hides private metadata and prevents a late Reload from restorin
   await expect.poll(() => requests).toBe(2);
   await access(false);
   await expect(title).not.toHaveText('Project plan');
-  await expect(image).toHaveAttribute('src', '/covers/m_cover_image_1.png');
+  await expect(image).toHaveAttribute('src', '/covers/bookmarks/default.png');
   const stale = page.waitForResponse(meta);
 
   release!();
   await (await stale).finished();
   await expect(title).not.toHaveText('Project plan');
-  await expect(image).toHaveAttribute('src', '/covers/m_cover_image_1.png');
+  await expect(image).toHaveAttribute('src', '/covers/bookmarks/default.png');
   await access(true);
   await expect.poll(() => requests).toBe(3);
   await expect(title).toHaveText('Project plan');
@@ -268,7 +269,7 @@ test('Reload retries a protected cover with the current session after access is 
 
   await expect.poll(() => authenticatedRequests).toBeGreaterThan(0);
   await expect.poll(() => anonymousRequests).toBeGreaterThan(0);
-  await expect(image).toHaveAttribute('src', '/covers/m_cover_image_1.png');
+  await expect(image).toHaveAttribute('src', '/covers/bookmarks/default.png');
   const menu = await more(page);
   const before = authenticatedRequests;
 

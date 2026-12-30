@@ -36,6 +36,16 @@ export async function more(page: Page) {
   return page.getByTestId('video-menu');
 }
 
+export async function pickSpeed(page: Page, rate: number) {
+  const menu = page.getByRole('menu', { name: 'Playback speed', exact: true });
+
+  // The top row can move between pointer down and up during the popover's entrance.
+  await expect(page.locator('.MuiPopover-paper').filter({ has: menu })).toHaveCSS('opacity', '1');
+  await menu.getByRole('menuitemradio', { name: rate === 1 ? 'Default' : `${rate}x`, exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(block(page).locator('.video-preview > video')).toHaveJSProperty('playbackRate', rate);
+}
+
 // A fixture runs for every spec, including multiple specs in the same worker.
 // Registering beforeEach at module scope only initialized the first importer.
 const test = baseTest.extend({

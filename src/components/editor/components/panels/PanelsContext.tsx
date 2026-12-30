@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BaseRange, Editor, Element, Point, Text } from 'slate';
 import { TextInsertTextOptions } from 'slate/dist/interfaces/transforms/text';
 import { ReactEditor } from 'slate-react';
@@ -75,7 +75,7 @@ export const PanelProvider = ({
   transientMentionSearch = false,
   inlineEquations = true,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
   editor: ReactEditor;
   /** Panels typing may open; defaults to all. A host that renders only some panels lists those. */
   triggers?: PanelType[];
@@ -366,6 +366,7 @@ export const PanelProvider = ({
 
       switch (key) {
         case 'Escape':
+          if (activePanelRef.current === PanelType.PasteAs) return;
           e.stopPropagation();
           closePanel();
           break;
@@ -399,7 +400,8 @@ export const PanelProvider = ({
 
   useEffect(() => {
     const handleDocumentKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !openRef.current) return;
+      // Paste as applies the default format on dismissal.
+      if (e.key !== 'Escape' || !openRef.current || activePanelRef.current === PanelType.PasteAs) return;
 
       e.stopPropagation();
       e.preventDefault();

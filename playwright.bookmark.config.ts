@@ -3,8 +3,7 @@ import { chromium, defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './playwright/e2e/integrations',
   testMatch: '**/bookmark*.spec.ts',
-  // Each theme owns its browser context and Vite worker. Run the two projects
-  // together so browser installation does not consume the CI test budget.
+  // CI runs each theme in its own job, with a Vite server per worker.
   workers: process.env.CI ? 2 : 1,
   forbidOnly: !!process.env.CI,
   timeout: 90_000,

@@ -5,6 +5,7 @@ import { expect, Page } from '@playwright/test';
 
 import { checkCaptionExit } from '../../support/block-caption';
 import { fixtureHTML, test } from '../../support/integrations-server';
+import { pasteBlockLinkAsMention } from '../../support/paste-as-mention';
 
 const fixturePath = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
 const assets = path.resolve('playwright/fixtures/pdfs');
@@ -182,7 +183,7 @@ test('pasting a copied PDF block link uses its filename with standard mention tr
 
   await editor.click({ position: { x: 20, y: bounds.height - 200 } });
   await editor.locator('[data-block-type="paragraph"]').last().click();
-  await page.keyboard.press('ControlOrMeta+v');
+  await pasteBlockLinkAsMention(page);
   const mention = editor.locator('.mention-inline');
   const label = mention.locator('.mention-content');
 

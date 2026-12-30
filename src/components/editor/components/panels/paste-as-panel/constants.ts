@@ -12,6 +12,7 @@ export enum PasteAsMenuType {
 export interface PasteAsMenuPayload {
   url: string;
   range: Range;
+  insertedPage?: { pageId: string; blockId?: string };
   position?: {
     top: number;
     left: number;
