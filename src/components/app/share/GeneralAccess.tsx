@@ -44,6 +44,7 @@ export function GeneralAccess({
   const resolvedAccessLevel =
     accessLevel === undefined ? (sectionType === ShareSectionType.Public ? AccessLevel.FullAccess : null) : accessLevel;
   const isRestricted = resolvedAccessLevel === null;
+  const levelLabel = isRestricted ? '' : accessLevelLabel(resolvedAccessLevel, t);
 
   if (!selectedWorkspace) {
     return null;
@@ -105,8 +106,12 @@ export function GeneralAccess({
               {sharing?.restrict ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant='ghost' data-testid='general-access-menu' aria-label={t('shareAction.generalAccess')}>
-                      {!isRestricted && accessLevelLabel(resolvedAccessLevel, t)}
+                    <Button
+                      variant='ghost'
+                      data-testid='general-access-menu'
+                      aria-label={`${t('shareAction.generalAccess')}: ${levelLabel || t('shareAction.restricted')}`}
+                    >
+                      {levelLabel}
                       <ArrowDownIcon className='text-icon-secondary' />
                     </Button>
                   </DropdownMenuTrigger>
@@ -119,7 +124,7 @@ export function GeneralAccess({
                 </DropdownMenu>
               ) : !isRestricted && (
                 <div className='mr-2 px-3 py-1.5 text-sm text-text-secondary'>
-                  {accessLevelLabel(resolvedAccessLevel, t)}
+                  {levelLabel}
                 </div>
               )}
             </div>

@@ -414,9 +414,12 @@ export async function updatePageSharingSettings(
 ) {
   const url = '/api/workspace/' + workspaceId + '/views/' + viewId + '/sharing-policy';
 
-  await executeAPIVoidRequest(() => getAxios()?.post<APIResponse>(url, { mode, version, change }));
-  invalidateShareDetailCache(workspaceId);
-  invalidateObjectPermissionRequests(workspaceId);
+  try {
+    await executeAPIVoidRequest(() => getAxios()?.post<APIResponse>(url, { mode, version, change }));
+  } finally {
+    // A refusal means that the list on screen can be out of date as well.
+    invalidateShareDetailCache(workspaceId);
+  }
 }
 
 export async function revokeGroupAccess(

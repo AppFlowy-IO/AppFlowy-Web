@@ -144,8 +144,8 @@ function SharePanel({
         {failed && (
           <div role='alert' className='flex w-full items-center justify-between gap-2 px-2 text-sm'>
             <span>{t('pageSharing.loadFailed')}</span>
-            <Button size='sm' variant='link' onClick={refreshPolicy}>
-              {t('landingPage.error.retry')}
+            <Button size='sm' variant='link' onClick={() => void refreshPeople()}>
+              {t('button.retry')}
             </Button>
           </div>
         )}

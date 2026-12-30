@@ -207,6 +207,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
   const [currentUserPermission, setCurrentUserPermission] = useState<ObjectPermission | null>(null);
   const [shareAuthority, setShareAuthority] = useState<ShareAuthority>();
   const loadPeopleRequestSeq = useRef(0);
+  const currentScopeKey = useRef(scopeKey);
   const pendingRevocations = useRef<{ scopeKey: string; emails: Map<string, number> }>({
     scopeKey,
     emails: new Map(),
@@ -230,6 +231,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
   const hasPrivateAncestor = viewAncestry?.some((view) => view.is_private) ?? false;
   const workspaceRole = userWorkspaceInfo?.selectedWorkspace?.role;
 
+  currentScopeKey.current = scopeKey;
   if (directGroupSnapshotRef.current.scopeKey !== scopeKey) {
     directGroupSnapshotRef.current = { scopeKey, groups: [], loaded: false };
   }
@@ -239,6 +241,9 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
       if (!currentWorkspaceId || !viewId || !currentUserEmail) {
         return;
       }
+
+      // A change that ends after its page was left must not empty the list of the page open now.
+      if (currentScopeKey.current !== scopeKey) return;
 
       const requestSeq = ++loadPeopleRequestSeq.current;
 

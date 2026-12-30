@@ -980,6 +980,29 @@ describe('useShareAccessDetails', () => {
     expect(result.current.editableGroupIds.size).toBe(0);
   });
 
+  it('keeps the list of the page that is open when a change of the page before it ends', async () => {
+    const secondPerson = { ...removedPerson, email: 'second@appflowy.io' };
+
+    mockGetShareDetail.mockImplementation(async (_workspaceId, viewId) => ({
+      shared_with: [viewId === 'view-1' ? removedPerson : secondPerson],
+      groups: [sharedGroup],
+    }));
+    const { result, rerender } = renderHook(({ viewId }) => useShareAccessDetails(viewId, true), {
+      initialProps: { viewId: 'view-1' },
+    });
+
+    await waitFor(() => expect(result.current.people).toEqual([removedPerson]));
+    const refreshFirstPage = result.current.loadPeople;
+
+    rerender({ viewId: 'view-2' });
+    await waitFor(() => expect(result.current.people).toEqual([secondPerson]));
+    await act(async () => {
+      await refreshFirstPage(undefined, true);
+    });
+    expect(result.current.people).toEqual([secondPerson]);
+    expect(result.current.groups).toEqual([sharedGroup]);
+  });
+
   it('does not leak direct editability when switching views and the new direct read fails', async () => {
     const secondViewGroup = {
       ...sharedGroup,
