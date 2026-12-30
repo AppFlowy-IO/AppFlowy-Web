@@ -13,7 +13,8 @@ function GridNewProperty ({ rowKey }: { rowKey: string }) {
     setActivePropertyId,
   } = useGridContext();
 
-  return <div
+  return <button
+    type='button'
     data-testid="grid-new-property-button"
     onClick={() => {
       const id = onNewProperty(FieldType.RichText);
@@ -24,7 +25,7 @@ function GridNewProperty ({ rowKey }: { rowKey: string }) {
   >
     <PlusIcon className={'w-5 h-5'} />
     {t('grid.field.newProperty')}
-  </div>;
+  </button>;
 }
 
 export default GridNewProperty;

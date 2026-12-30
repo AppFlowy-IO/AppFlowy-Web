@@ -100,8 +100,13 @@ export interface DatabaseSettingGroupProps {
  * retains as metadata never render, so they are not offered either.
  */
 export function getDatabaseGroupVisibilityGroups(
-  grouping: Pick<GridGrouping, 'groups' | 'hideEmptyGroups'>
+  grouping: Pick<GridGrouping, 'fieldType' | 'groups' | 'hideEmptyGroups'>
 ): GridGroup[] {
+  // Desktop always lists every verification status, empty ones included, with its own hidden flag.
+  if (grouping.fieldType === FieldType.Verification) {
+    return grouping.groups.map((group) => ({ ...group, visible: !group.hidden }));
+  }
+
   return grouping.groups.filter((group) =>
     grouping.hideEmptyGroups ? group.rows.length > 0 : !group.automaticallyHidden
   );
@@ -111,8 +116,12 @@ export function getDatabaseGroupVisibilityGroups(
 export function useGroupableProperties() {
   const { properties } = usePropertiesSelector(false);
 
+  // Verification groups come from Cloud, not from cells, so the cell grouped list leaves it out.
   return useMemo(
-    () => properties.filter((property) => DATABASE_GROUPABLE_FIELD_TYPES.includes(property.type)),
+    () =>
+      properties.filter(
+        (property) => property.type === FieldType.Verification || DATABASE_GROUPABLE_FIELD_TYPES.includes(property.type)
+      ),
     [properties]
   );
 }

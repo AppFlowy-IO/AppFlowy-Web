@@ -12,6 +12,7 @@ import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAppOutline, useToView } from '@/components/app/app.hooks';
 import ResultEvidence from '@/components/app/search/ResultEvidence';
 import type { SearchResultEvidence } from '@/components/app/search/search-evidence';
+import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
 
 function ListItem({
   itemId,
@@ -22,6 +23,7 @@ function ListItem({
   subtitle,
   title,
   view,
+  rowId,
   onClick,
   onClose,
 }: {
@@ -33,6 +35,8 @@ function ListItem({
   subtitle?: string;
   title?: string;
   view: View;
+  /** The row that a database result opens; `view` is then the database that holds it. */
+  rowId?: string | null;
   onClick: () => void;
   onClose: () => void;
 }) {
@@ -157,6 +161,7 @@ function ListItem({
               <HighlightedText text={displayTitle} query={query} />
             )}
           </div>
+          <PageVerificationControl targetId={rowId || view.view_id} badgeOnly />
           {!preview && !evidence && !displaySubtitle && (
             <div className={'flex min-w-0 items-center gap-2 overflow-hidden text-sm text-text-secondary'}>
               {breadcrumbs}

@@ -12,6 +12,7 @@ import {
 } from '@/application/database-yjs';
 import type { Row } from '@/application/database-yjs';
 import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { DatabaseSearchEmptyState } from '@/components/database/components/conditions/DatabaseSearchEmptyState';
 import { cn } from '@/lib/utils';
@@ -224,7 +225,9 @@ function ListContent() {
                   remainingCount={groupRemainingRowCount}
                 />
               ) : null}
-              {!readOnly ? <ListGroupFooter fieldId={grouping.fieldId} groupId={group.id} /> : null}
+              {!readOnly && groupTakesNewRows(grouping.fieldType, group.id) ? (
+                <ListGroupFooter fieldId={grouping.fieldId} groupId={group.id} />
+              ) : null}
             </>
           ) : null}
 

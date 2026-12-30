@@ -9,10 +9,12 @@ let mockSorts: { id: string }[] = [];
 const mockUseColumnsDrag = jest.fn();
 
 jest.mock('@/application/database-yjs', () => ({
+  FieldType: { Verification: 20 },
   PADDING_END: 100,
   useBoardLayoutSettings: () => ({ groupCalculation: undefined, showColorColumns: false }),
   useDatabaseContext: () => ({ navigateToRow: jest.fn(), paddingEnd: 0, paddingStart: 0 }),
   useDatabaseSearchQuery: () => mockSearchQuery,
+  useFieldType: () => 3,
   useReadOnly: () => false,
   useRowsByGroup: jest.fn(),
   useSortsSelector: () => mockSorts,

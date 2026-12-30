@@ -150,6 +150,7 @@ function ViewList({
             evidence={item.evidence}
             query={query}
             view={item.view}
+            rowId={item.rowId}
             onClick={() => {
               setSelection({ key: selectionKey, id: item.id });
               void navigateToView(item.view.view_id, resultTarget(item));

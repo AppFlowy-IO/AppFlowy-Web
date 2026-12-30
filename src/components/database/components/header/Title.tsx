@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { RowMetaKey, useDatabaseContext, useReadOnly } from '@/application/datab
 import { useUpdateCellDispatch, useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
 import type { RichTextDelta } from '@/application/database-yjs/fields/text/rich-text';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
+import { usePublishContext } from '@/application/publish';
 import { RowCoverType, ViewIconType } from '@/application/types';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import { RichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
@@ -14,7 +15,9 @@ import RichTextCellContent from '@/components/database/components/cell/text/rich
 import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
 import { useRowPeekBannerActions } from '@/components/database/row-peek/RowPeekBannerActions';
 import { CellMentionContext } from '@/components/editor/components/leaf/mention/CellMentionContext';
+import { PageVerificationControl } from '@/components/page-verification/PageVerificationControl';
 import AddIconCover from '@/components/view-meta/AddIconCover';
+import { useHeaderHover } from '@/components/view-meta/useHeaderHover';
 import { cn } from '@/lib/utils';
 import { isFlagEmoji } from '@/utils/emoji';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -50,11 +53,14 @@ export function Title({
   const updateCell = useUpdateCellDispatch(rowId, fieldId);
 
   const { uploadFile, workspaceId } = useDatabaseContext();
+  const published = usePublishContext();
+  const showVerification = !templateStyle && !published && !!workspaceId;
 
   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
-  const [isHover, setIsHover] = useState(false);
+  const { ref: headerRef, isHover } = useHeaderHover();
   const bannerActions = useRowPeekBannerActions();
   const headerSlot = !icon && !hasCover && !templateStyle ? bannerActions?.slot : null;
+  const showActions = !!headerSlot || isHover;
 
   const handleUpdateIcon = useCallback(
     ({ value }: { value: string; ty: ViewIconType }) => {
@@ -131,30 +137,42 @@ export function Title({
     />
   );
 
-  const actions = !readOnly ? (
-    <AddIconCover
-      variant={bannerActions ? 'peek' : 'default'}
-      iconTabs={['emoji']}
-      defaultIconTab={'emoji'}
-      visible={!!headerSlot || isHover}
-      hasIcon={!!icon}
-      hasCover={hasCover}
-      onUpdateIcon={handleUpdateIcon}
-      onAddCover={() => {
-        updateRowMeta(
-          RowMetaKey.CoverId,
-          JSON.stringify({
-            cover_type: RowCoverType.AssetCover,
-            data: 1,
-          })
-        );
-      }}
-      onUploadFile={onUploadFile}
-      contentClassName={
-        headerSlot ? 'px-0' : templateStyle ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6'
-      }
-    />
-  ) : null;
+  const actions =
+    !readOnly || showVerification ? (
+      <AddIconCover
+        variant={bannerActions ? 'peek' : 'default'}
+        iconTabs={['emoji']}
+        defaultIconTab={'emoji'}
+        visible={showActions}
+        hasIcon={!!icon}
+        hasCover={hasCover}
+        onUpdateIcon={handleUpdateIcon}
+        onAddCover={() => {
+          updateRowMeta(
+            RowMetaKey.CoverId,
+            JSON.stringify({
+              cover_type: RowCoverType.AssetCover,
+              data: 1,
+            })
+          );
+        }}
+        onUploadFile={onUploadFile}
+        contentClassName={
+          headerSlot ? 'px-0' : templateStyle ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6'
+        }
+        readOnly={readOnly}
+      >
+        {showVerification && (
+          <PageVerificationControl
+            targetId={rowId}
+            workspaceId={workspaceId}
+            showAction={showActions}
+            readOnly={readOnly}
+            displayMode='action'
+          />
+        )}
+      </AddIconCover>
+    ) : null;
 
   const toolbarHeight = templateStyle
     ? icon
@@ -162,20 +180,13 @@ export function Title({
         ? 'h-11'
         : 'h-[200px]'
       : 'h-10'
-    : hasCover && icon
+    : hasCover && icon && !showVerification
     ? 'h-4'
     : 'h-[36px]';
 
   return (
     <div
-      onMouseEnter={() => {
-        if (readOnly) return;
-        setIsHover(true);
-      }}
-      onMouseLeave={() => {
-        if (readOnly) return;
-        setIsHover(false);
-      }}
+      ref={headerRef}
       className={'row-banner relative flex w-full flex-col'}
       data-has-icon={!!icon}
       data-has-cover={hasCover}

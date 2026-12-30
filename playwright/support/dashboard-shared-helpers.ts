@@ -130,7 +130,7 @@ function isBusy(body: ApiEnvelope<unknown> | null | undefined, atomicDatabaseCre
 }
 
 /** Send a request, again after a short pause while the server answers "busy". */
-async function sendUntilNotBusy<T>(send: () => Promise<APIResponse>, atomicDatabaseCreation = false) {
+export async function sendUntilNotBusy<T>(send: () => Promise<APIResponse>, atomicDatabaseCreation = false) {
   for (let attempt = 1; ; attempt += 1) {
     const response = await send();
     const text = await response.text();

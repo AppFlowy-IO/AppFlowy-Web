@@ -6,7 +6,7 @@ import { ReactComponent as ArrowDownSvg } from '@/assets/icons/alt_arrow_down.sv
 import ConditionMenu from '@/components/database/components/sorts/ConditionMenu';
 import { Button } from '@/components/ui/button';
 
-function SortCondition ({ sort }: { sort: Sort }) {
+function SortCondition ({ sort, disabled }: { sort: Sort; disabled?: boolean }) {
   const condition = sort.condition;
   const { t } = useTranslation();
   const conditionText = useMemo(() => {
@@ -22,6 +22,7 @@ function SortCondition ({ sort }: { sort: Sort }) {
 
   return (
     <Button
+      disabled={disabled}
       variant={'outline'}
       size={'sm'}
       onClick={() => {

@@ -1,7 +1,14 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
-import { useBoardLayoutSettings, useGroupsSelector, useReadOnly } from '@/application/database-yjs';
+import {
+  FieldType,
+  useBoardLayoutSettings,
+  useFieldType,
+  useGroupsSelector,
+  useReadOnly,
+} from '@/application/database-yjs';
 import { useMoveCardDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch';
+import { groupTakesNewRows } from '@/application/page-verification/grouping';
 import { useRowCreationAction } from '@/components/database/hooks/useRowCreationAction';
 
 // --- Actions context (stable — callbacks only) ---
@@ -84,18 +91,28 @@ export const BoardProvider = ({ children }: { children: React.ReactNode }) => {
   const groups = useGroupsSelector();
   const groupId = groups[0];
   const { fieldId } = useBoardLayoutSettings();
+  const fieldType = useFieldType(fieldId ?? '');
   const onMoveCard = useMoveCardDispatch();
 
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
-  const [creatingColumnId, setCreatingColumnId] = useState<string | null>(null);
+  const [creatingColumnId, setCreatingColumn] = useState<string | null>(null);
   const [requestedColumnId, setRequestedColumnId] = useState<string | null>(null);
   const { pending, run } = useRowCreationAction();
   const onNewCard = useNewRowDispatch();
 
+  // A column that takes no new cards shows no new card, which would end this state again.
+  const setCreatingColumnId = useCallback(
+    (columnId: string | null) => {
+      if (columnId && !groupTakesNewRows(fieldType, columnId)) return;
+      setCreatingColumn(columnId);
+    },
+    [fieldType]
+  );
+
   const createCard = useCallback(
     async (columnId: string, beforeCardId?: string) => {
-      if (!fieldId || readOnly) return null;
+      if (!fieldId || readOnly || !groupTakesNewRows(fieldType, columnId)) return null;
       const cellsData = {
         [fieldId]: columnId,
       };
@@ -113,7 +130,7 @@ export const BoardProvider = ({ children }: { children: React.ReactNode }) => {
       setEditingCardId(`${columnId}/${cardId}`);
       return cardId;
     },
-    [fieldId, onNewCard, readOnly, run]
+    [fieldId, fieldType, onNewCard, readOnly, run]
   );
 
   const moveCard = useCallback(
@@ -128,11 +145,11 @@ export const BoardProvider = ({ children }: { children: React.ReactNode }) => {
       startColumnId: string;
       finishColumnId: string;
     }) => {
-      if (!fieldId || readOnly) return;
+      if (!fieldId || readOnly || fieldType === FieldType.Verification) return;
       onMoveCard({ rowId, beforeRowId, fieldId, startColumnId, finishColumnId });
       setSelectedCardIds([`${finishColumnId}/${rowId}`]);
     },
-    [fieldId, onMoveCard, readOnly]
+    [fieldId, fieldType, onMoveCard, readOnly]
   );
 
   const actionsValue = useMemo(
@@ -144,7 +161,7 @@ export const BoardProvider = ({ children }: { children: React.ReactNode }) => {
       createCard,
       moveCard,
     }),
-    [groupId, createCard, moveCard]
+    [groupId, setCreatingColumnId, createCard, moveCard]
   );
 
   const selectionValue = useMemo(

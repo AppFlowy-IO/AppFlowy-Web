@@ -18,6 +18,7 @@ describe('workspace plan deployment policies', () => {
     expect(policy.hasProAccess(SubscriptionPlan.Free)).toBe(true);
     expect(policy.hasProAccess(null)).toBe(true);
     expect(policy.getUpgradeMessage('Storage is full')).toBeUndefined();
+    expect(policy.verificationRequiresUpgrade(false)).toBe(false);
     expect(policy.requiresOnlineViewCreation(ViewLayout.Form)).toBe(false);
     expect(policy.requiresOnlineViewCreation(ViewLayout.Chart)).toBe(false);
   });
@@ -34,6 +35,8 @@ describe('workspace plan deployment policies', () => {
     expect(policy.requiresOnlineViewCreation(ViewLayout.Chart)).toBe(true);
     expect(policy.requiresOnlineViewCreation(ViewLayout.Grid)).toBe(false);
     expect(policy.getUpgradeMessage('Upgrade to Pro to create more forms.')).toBe('Upgrade to Pro to create more forms.');
+    expect(policy.verificationRequiresUpgrade(false)).toBe(true);
+    expect(policy.verificationRequiresUpgrade(true)).toBe(false);
   });
 
   it('does not interpret missing or unavailable server info as a self-hosted bypass', () => {
@@ -46,6 +49,7 @@ describe('workspace plan deployment policies', () => {
       expect(policy.bypassesPlanLimits).toBe(false);
       expect(policy.hasProAccess(SubscriptionPlan.Pro)).toBe(false);
       expect(policy.getUpgradeMessage('Limit reached')).toBeUndefined();
+      expect(policy.verificationRequiresUpgrade(false)).toBe(false);
       expect(() => assertViewCreationOnline(ViewLayout.Chart)).toThrow('Connect to the internet');
     }
   });

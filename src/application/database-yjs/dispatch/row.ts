@@ -75,6 +75,7 @@ import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
 import { getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
+import { isVerificationField } from '@/application/page-verification/native';
 import {
   ensureRowDocumentView,
   rowDocumentExists,
@@ -200,6 +201,7 @@ export function useMoveCardDispatch() {
       startColumnId: string;
       finishColumnId: string;
     }) => {
+      if (isVerificationField(database.get(YjsDatabaseKey.fields)?.get(fieldId))) return;
       if (!view) {
         throw new Error(`Unable to reorder card`);
       }
@@ -985,7 +987,8 @@ export function useDuplicateRowDispatch() {
           if (!field) return;
           const type = Number(field.get(YjsDatabaseKey.type));
 
-          if (!isAttributionFieldType(type)) cells.set(fieldId, cloneDatabaseCell(type, cell as YDatabaseCell));
+          if (isAttributionFieldType(type) || type === FieldType.Verification) return;
+          cells.set(fieldId, cloneDatabaseCell(type, cell as YDatabaseCell));
         });
         let documentState: Uint8Array | undefined;
 
