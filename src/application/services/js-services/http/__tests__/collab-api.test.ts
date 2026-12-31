@@ -27,6 +27,8 @@ jest.mock('@/application/services/js-services/http/core', () => ({
   executeAPIVoidRequest: jest.fn(),
   getAxios: jest.fn(),
   parseRetryAfterSecs: jest.fn(),
+  handleAPIResponseError: jest.requireActual('../core').handleAPIResponseError,
+  handleAPIError: jest.requireActual('../core').handleAPIError,
 }));
 
 const mockGetAxios = getAxios as unknown as jest.Mock;
@@ -366,6 +368,22 @@ describe('collabFullSyncBatch', () => {
 describe('databaseBlobDiff', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('preserves the capacity error in an HTTP 200 binary page response', async () => {
+    const data = Uint8Array.from(new TextEncoder().encode(JSON.stringify({ code: 1079, message: 'busy' }))).buffer;
+    const post = jest.fn().mockResolvedValue({
+      status: 200,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'retry-after': '2' },
+      data,
+    });
+
+    mockGetAxios.mockReturnValue({ post });
+    await expect(databaseBlobDiff('workspace', 'database', { version: 3 })).rejects.toMatchObject({
+      code: 1079,
+      httpStatus: 200,
+      retryAfterSecs: 2,
+    });
   });
 
   it('round-trips a paged protobuf request and response', async () => {

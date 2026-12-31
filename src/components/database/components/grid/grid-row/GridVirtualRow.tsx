@@ -201,6 +201,7 @@ function GridVirtualRow({
               rowId={rowId}
               rowKey={rowKey}
               groupFieldId={rowData.groupFieldId}
+              groupFieldType={rowData.groupFieldType}
               groupId={rowData.groupId}
               canDrag={canDrag}
             />

@@ -5,7 +5,7 @@ import {
   hasRowDocRevision,
   type RowDocRevision,
 } from '@/application/database-yjs/row-doc-revision';
-import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { readVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import { meetingField, parseMeetingAttendees } from '@/application/integrations/meeting-field';
 import {
@@ -47,9 +47,7 @@ export interface MeetingRecord {
 // Membership and tombstones come from the original database. A source's own
 // saved filters, grouping and sort do not apply to this aggregate.
 export function visibleRows(database: YDatabase, viewId: string) {
-  const orders = database.get(Key.views)?.get(viewId)?.get(Key.row_orders);
-
-  return materializeVisibleRowOrders(orders?.toArray(), getInlineViewRowOrders(database)?.toArray());
+  return readVisibleRowOrders(database, database.get(Key.views)?.get(viewId));
 }
 
 export function matchingRow(doc: YDoc | undefined, databaseId: string, rowId: string): YDatabaseRow | undefined {

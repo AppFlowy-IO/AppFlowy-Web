@@ -162,7 +162,7 @@ export async function meetingDatabaseView(
   return target.tab;
 }
 
-type FilingSource = Pick<MeetingSource, 'connectionId' | 'seriesId' | 'relatedSeries'>;
+type FilingSource = Pick<MeetingSource, 'connectionId' | 'seriesId' | 'relatedSeries' | 'calendarReadIncomplete'>;
 
 function seriesDestination(event: FilingSource, preferences: MeetingPreferences): MeetingDestination | undefined {
   const matches = preferences.filingRules.filter(({ connectionId, seriesId }) =>
@@ -189,7 +189,7 @@ export function resolveMeetingDestination(
 
   if (database && policy?.mode === 'database' && policy.required_for_all) return database;
   // A failed read must not silently replace someone's private choice with a shared default.
-  if (!preferences) return { kind: 'privateSpace' };
+  if (!preferences || event.calendarReadIncomplete) return { kind: 'privateSpace' };
   return seriesDestination(event, preferences) ?? preferences.defaultDestination ?? database ?? { kind: 'privateSpace' };
 }
 
@@ -215,6 +215,7 @@ export async function loadMeetingDestination(event: MeetingSource, signal: Abort
 
   if (
     setup &&
+    !event.calendarReadIncomplete &&
     preferences &&
     !preferences.defaultDestination &&
     !seriesDestination(event, preferences) &&

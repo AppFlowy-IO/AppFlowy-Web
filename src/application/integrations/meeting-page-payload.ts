@@ -19,6 +19,7 @@ export type MeetingSource =
       connectionId?: undefined;
       seriesId?: undefined;
       relatedSeries?: undefined;
+      calendarReadIncomplete?: undefined;
     };
 
 export function calendarAttendees(event: MeetingSource) {

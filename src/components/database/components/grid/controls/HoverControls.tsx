@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useSortsSelector } from '@/application/database-yjs';
+import type { FieldType } from '@/application/database-yjs/database.type';
 import { ReactComponent as DragIcon } from '@/assets/icons/drag.svg';
 import { ReactComponent as AddIcon } from '@/assets/icons/plus.svg';
 import DeleteRowConfirm from '@/components/database/components/database-row/DeleteRowConfirm';
@@ -65,6 +66,7 @@ function HoverControlsImpl({
   rowId,
   rowKey,
   groupFieldId,
+  groupFieldType,
   groupId,
   dragHandleRef,
   canDrag = true,
@@ -73,6 +75,7 @@ function HoverControlsImpl({
   rowId: string;
   rowKey: string;
   groupFieldId?: string;
+  groupFieldType?: FieldType;
   groupId?: string;
   canDrag?: boolean;
   /**
@@ -89,7 +92,7 @@ function HoverControlsImpl({
 
   // The controls outlive the menu and its sorting confirmation. Atomic row
   // creation must keep its owner mounted until the server commits.
-  const actions = useHoverControlsActions(rowId, groupFieldId, groupId);
+  const actions = useHoverControlsActions(rowId, groupFieldId, groupId, groupFieldType);
   const { onAddRowBelow, onAddRowAbove, addAboveLoading, addBelowLoading } = actions;
   const { t } = useTranslation();
 
@@ -134,7 +137,7 @@ function HoverControlsImpl({
           compact ? 'pt-1.5' : 'py-1.5'
         )}
       >
-        {compact || rows?.showAddButtons === false ? null : (
+        {compact || !actions.canInsert || rows?.showAddButtons === false ? null : (
           <Tooltip disableHoverableContent>
             <TooltipTrigger asChild>
               <Button

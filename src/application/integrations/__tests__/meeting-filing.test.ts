@@ -143,6 +143,24 @@ it('enforces required filing and matches series by connection and ID before pers
   expect(meetingDestinationForView({ ...target, access_level: AccessLevel.ReadOnly })).toBeUndefined();
 });
 
+it('avoids optional shared filing and setup while calendar identities are incomplete', async () => {
+  const incomplete = { ...event, calendarReadIncomplete: true };
+  const preferences = { ...defaults, defaultDestination: saved };
+
+  expect(resolveMeetingDestination(incomplete, database, preferences)).toEqual({ kind: 'privateSpace' });
+  expect(resolveMeetingDestination(incomplete, { ...database, required_for_all: true }, preferences))
+    .toMatchObject({ kind: 'database', databaseId, id: viewId });
+  jest.mocked(getMeetingPolicy).mockResolvedValue({ mode: 'disabled' });
+  await jest.mocked(getServerInfoSnapshot).withImplementation(
+    () => ({ status: 'available', info: { enable_page_history: false, supports_meeting_grid: true } }),
+    async () => {
+      await expect(loadMeetingDestination(incomplete, new AbortController().signal, true)).resolves
+        .toEqual({ kind: 'privateSpace' });
+      expect(ensureDefaultMeetingDatabase).not.toHaveBeenCalled();
+    }
+  );
+});
+
 it('opens a readable locked database without offering it as a filing destination', async () => {
   const readOnly = { ...target, access_level: AccessLevel.ReadOnly };
   const folder = { ...container, is_locked: true, children: [readOnly] };

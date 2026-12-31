@@ -220,7 +220,9 @@ export class MeetingRecorder {
 
   bindBackup(backup: MeetingBackup, document: MeetingDocument) {
     if (backup.discarded) {
-      finishInterruptedMeeting(document, backup, false);
+      // A cached note can mount before Yjs delivers the interrupted session.
+      // A false result still means we finished it, with no transcript.
+      if (finishInterruptedMeeting(document, backup, false) === undefined) return;
       void deleteMeetingBackup(backup)
         .then(this.refresh)
         .catch(() => undefined);
@@ -279,7 +281,7 @@ export class MeetingRecorder {
         const recorded = finishInterruptedMeeting(note, saved, recover);
 
         if (recorded && recover) this.summaries.add(key(saved.viewId, saved.blockId));
-        return !recover || recorded !== undefined;
+        return recorded !== undefined;
       });
     } finally {
       await this.refresh();

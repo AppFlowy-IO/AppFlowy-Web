@@ -22,6 +22,7 @@ export interface CalendarEvent {
   connectionId: string;
   seriesId?: string;
   relatedSeries?: Pick<MeetingSeries, 'connectionId' | 'seriesId'>[];
+  calendarReadIncomplete?: boolean;
   summary: string;
   start: number;
   end?: number;
@@ -109,6 +110,20 @@ function invitationSource(event: CalendarEvent) {
   return JSON.stringify([event.connectionId, event.calendarId, event.id]);
 }
 
+// Display one invitation, but honor filing rules for every copy of the occurrence.
+function withRelatedSeries(primary: CalendarEvent, other: CalendarEvent): CalendarEvent {
+  const series = [...(primary.relatedSeries ?? [])];
+  const add = (connectionId: string, seriesId?: string) => {
+    if (!seriesId || (connectionId === primary.connectionId && seriesId === primary.seriesId)) return;
+    if (!series.some((item) => item.connectionId === connectionId && item.seriesId === seriesId))
+      series.push({ connectionId, seriesId });
+  };
+
+  add(other.connectionId, other.seriesId);
+  other.relatedSeries?.forEach((item) => add(item.connectionId, item.seriesId));
+  return series.length === (primary.relatedSeries?.length ?? 0) ? primary : { ...primary, relatedSeries: series };
+}
+
 // A shared occurrence has one filing reservation. Use the same account for
 // reminders and the panel, even when calendar requests finish out of order.
 function mergeInvitation(events: Map<string, CalendarEvent>, event: CalendarEvent) {
@@ -118,21 +133,10 @@ function mergeInvitation(events: Map<string, CalendarEvent>, event: CalendarEven
   if (existing) {
     const extra = event.attendees.length - existing.attendees.length;
     const replace = extra > 0 || (extra === 0 && invitationSource(event) < invitationSource(existing));
-    const primary = replace ? event : existing;
-    const other = replace ? existing : event;
-    // The richer copy supplies display details, but a filing rule can belong
-    // to any account that received this occurrence.
-    const series = [...(primary.relatedSeries ?? [])];
-    const add = (connectionId: string, seriesId?: string) => {
-      if (!seriesId || (connectionId === primary.connectionId && seriesId === primary.seriesId)) return;
-      if (!series.some((item) => item.connectionId === connectionId && item.seriesId === seriesId))
-        series.push({ connectionId, seriesId });
-    };
+    const merged = replace ? withRelatedSeries(event, existing) : withRelatedSeries(existing, event);
 
-    add(other.connectionId, other.seriesId);
-    other.relatedSeries?.forEach((item) => add(item.connectionId, item.seriesId));
-    if (!replace && series.length === (primary.relatedSeries?.length ?? 0)) return false;
-    events.set(key, series.length ? { ...primary, relatedSeries: series } : primary);
+    if (merged === existing) return false;
+    events.set(key, merged);
     return true;
   }
 
@@ -153,11 +157,54 @@ function hasSavedDismissal(storageKey: string): boolean {
   }
 }
 
-export async function fetchCalendarEvent(event: CalendarEvent, signal?: AbortSignal) {
-  const latest = await refreshInvitation(event, signal);
+export async function fetchCalendarEvent(event: CalendarEvent, signal = new AbortController().signal) {
+  const { workspaceId, start } = event;
+  const revision = connectionsRevision(workspaceId);
+  const connections = await calendarConnections(workspaceId, signal);
+  const account = connections.findIndex(({ id }) => id === event.connectionId);
 
-  if (!latest || !event.relatedSeries || calendarReminderKey(latest) !== calendarReminderKey(event)) return latest;
-  return { ...latest, relatedSeries: event.relatedSeries };
+  if (account < 0) return;
+  // A partial schedule may never have seen the copy with a private filing rule.
+  // Rebuild the identities from a narrow window on every selected calendar.
+  const [googleInstance, reads] = await Promise.all([
+    event.calendarId ? undefined : refreshInvitation(event, signal),
+    Promise.allSettled(connections.map((connection) => upcomingEvents(workspaceId, connection, signal, start, 60_000))),
+  ]);
+
+  checkCalendarRequest(signal);
+  if (revision !== connectionsRevision(workspaceId)) throw new DOMException('Calendar connections changed', 'AbortError');
+
+  // Keep the selected instance authoritative. A failed read should leave the
+  // reminder available, while a confirmed cancellation should dismiss it.
+  let latest = googleInstance;
+
+  if (event.calendarId) {
+    const selected = reads[account];
+
+    if (selected.status === 'rejected' || selected.value.failed.has(event.calendarId))
+      throw new Error('Could not verify calendar invitation');
+    latest = selected.value.events.find((item) => item.calendarId === event.calendarId && item.id === event.id);
+  }
+
+  if (!latest || latest.id !== event.id) return;
+  const key = calendarReminderKey(event);
+
+  if (calendarReminderKey(latest) !== key) return latest;
+  let incomplete = false;
+
+  for (const read of reads) {
+    if (read.status === 'rejected') {
+      incomplete = true;
+      continue;
+    }
+
+    if (read.value.failed.size) incomplete = true;
+    for (const copy of read.value.events) {
+      if (copy.start === start && calendarReminderKey(copy) === key) latest = withRelatedSeries(latest, copy);
+    }
+  }
+
+  return incomplete ? { ...latest, calendarReadIncomplete: true } : latest;
 }
 
 async function refreshInvitation(event: CalendarEvent, signal?: AbortSignal) {
@@ -590,7 +637,7 @@ export class CalendarReminders {
     if (!scheduled || this.lifetime.signal.aborted) return;
     this.reminders.delete(key);
     try {
-      const event = await fetchCalendarEvent(scheduled.event, this.lifetime.signal);
+      const event = await refreshInvitation(scheduled.event, this.lifetime.signal);
 
       if (
         !event ||

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { Role } from '@/application/types';
@@ -8,6 +8,11 @@ import { Meetings, MeetingsPage } from '../Meetings';
 let mockRole = Role.Member;
 let mockWorkspace = 'work';
 let mockEnabled = true;
+const mockPrepareNavigation = jest.fn();
+
+jest.mock('@/components/database/row-peek/RowPeekLayout', () => ({
+  useRowPeekLayout: () => ({ prepareNavigation: mockPrepareNavigation }),
+}));
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/app/app.hooks', () => ({
@@ -37,9 +42,22 @@ function workspace(path: string) {
 }
 
 beforeEach(() => {
+  mockPrepareNavigation.mockReset().mockResolvedValue(true);
   mockRole = Role.Member;
   mockWorkspace = 'work';
   mockEnabled = true;
+});
+
+it('waits for the open row and stays on the current page when saving is refused', async () => {
+  let finish!: (saved: boolean) => void;
+
+  mockPrepareNavigation.mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }));
+  render(workspace('/app/work/previous?r=draft'));
+  fireEvent.click(screen.getByRole('button', { name: 'meetings.title' }));
+  expect(mockPrepareNavigation).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Current page')).toBeTruthy();
+  await act(async () => { finish(false); });
+  expect(screen.getByText('Current page')).toBeTruthy();
 });
 
 it('keeps the sidebar usable when the full Meetings page cannot be downloaded', async () => {

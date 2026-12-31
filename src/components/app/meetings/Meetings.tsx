@@ -8,6 +8,7 @@ import { ReactComponent as MeetingIcon } from '@/assets/icons/ai_meeting.svg';
 import { useMeetingsAccess } from '@/components/app/hooks/useMeetingsAccess';
 import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { sidebarActionClass, sidebarActionLabelClass } from '@/components/app/sidebarAction';
+import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
@@ -47,6 +48,7 @@ export function Meetings() {
   const { workspaceId, available } = useMeetingsAccess();
   const active = !!useMatch(MEETINGS_ROUTE);
   const navigate = useNavigate();
+  const peekLayout = useRowPeekLayout();
 
   if (!available || !workspaceId) return null;
 
@@ -55,8 +57,9 @@ export function Meetings() {
       variant='ghost'
       aria-current={active ? 'page' : undefined}
       className={cn(sidebarActionClass, active && '!bg-fill-theme-select')}
-      onClick={() => {
-        if (!active) navigate(meetingsPath(workspaceId));
+      onClick={async () => {
+        if (active || (peekLayout && !(await peekLayout.prepareNavigation()))) return;
+        navigate(meetingsPath(workspaceId));
       }}
     >
       <MeetingIcon aria-hidden='true' className={active ? undefined : 'opacity-70'} />

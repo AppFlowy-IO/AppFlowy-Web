@@ -1225,6 +1225,75 @@ describe('database blob prefetch deduplication', () => {
     });
   });
 
+  it.each([
+    ['HTTP', { response: { status: 429, headers: { 'retry-after': '30' } } }],
+    ['normalized', { code: 1079, retryAfterSecs: 30 }],
+    ['HTTP date', { response: { status: 429, headers: { 'Retry-After': 'Thu, 01 Jan 2026 00:00:30 GMT' } } }],
+  ])('waits the full server delay for a busy %s response', async (kind, error) => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const databaseId = 'capacity-' + kind;
+
+    databaseIds.add(databaseId);
+    mockedDatabaseBlobDiff.mockRejectedValueOnce(error).mockResolvedValueOnce(readyDiff());
+    const prefetch = prefetchDatabaseBlobDiff('workspace', databaseId);
+
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(mockedDatabaseBlobDiff).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await prefetch;
+    expect(mockedDatabaseBlobDiff).toHaveBeenCalledTimes(2);
+  });
+
+  it('defers a retry that exceeds the browser timer range', async () => {
+    const databaseId = 'capacity-overflow';
+    const failure = { response: { status: 429, headers: { 'retry-after': '2147484' } } };
+
+    databaseIds.add(databaseId);
+    mockedDatabaseBlobDiff.mockRejectedValueOnce(failure);
+    await expect(prefetchDatabaseBlobDiff('workspace', databaseId)).rejects.toBe(failure);
+    expect(mockedDatabaseBlobDiff).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a busy continuation without skipping rows or consuming the Pending retry', async () => {
+    jest.useFakeTimers();
+    const databaseId = 'busy-meeting-source';
+    const nextCursor = new Uint8Array([9, 8, 7]);
+
+    databaseIds.add(databaseId);
+    mockedDatabaseBlobDiff
+      .mockResolvedValueOnce(pageDiff({ hasMore: true, nextCursor }))
+      .mockRejectedValueOnce({ code: 1079, httpStatus: 200, retryAfterSecs: 2 })
+      .mockResolvedValueOnce(pageDiff({ status: database_blob.DiffStatus.PENDING, retryAfterSecs: 1 }))
+      .mockResolvedValueOnce(readyDiff());
+
+    const prefetch = prefetchDatabaseBlobDiff('workspace', databaseId);
+
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(mockedDatabaseBlobDiff).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(`af_database_blob_rid:${databaseId}`)).toBeNull();
+    await jest.advanceTimersByTimeAsync(1001);
+    await prefetch;
+    expect(mockedDatabaseBlobDiff).toHaveBeenCalledTimes(4);
+    for (const call of mockedDatabaseBlobDiff.mock.calls.slice(1)) {
+      expect(call[2].page?.cursor).toEqual(nextCursor);
+    }
+  });
+
+  it.each([[1079, 4], [1012, 1]])('bounds capacity retries and fails closed on denial (code %i)', async (code, calls) => {
+    jest.useFakeTimers();
+    const databaseId = `unavailable-meeting-source-${code}`;
+    const failure = { code, httpStatus: 200 };
+
+    databaseIds.add(databaseId);
+    mockedDatabaseBlobDiff.mockRejectedValue(failure);
+    const rejected = expect(prefetchDatabaseBlobDiff('workspace', databaseId)).rejects.toBe(failure);
+
+    await jest.advanceTimersByTimeAsync(8000);
+    await rejected;
+    expect(mockedDatabaseBlobDiff).toHaveBeenCalledTimes(calls);
+    expect(localStorage.getItem(`af_database_blob_rid:${databaseId}`)).toBeNull();
+  });
+
   it('retries a Pending page with the same cursor', async () => {
     jest.useFakeTimers();
 

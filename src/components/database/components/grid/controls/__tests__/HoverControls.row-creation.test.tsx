@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { FieldType } from '@/application/database-yjs/database.type';
 import { GridDragState } from '@/components/database/components/grid/drag-and-drop/GridDragContext';
 
 import { HoverControls } from '../HoverControls';
@@ -83,6 +84,26 @@ describe('row creation from the grid row menu', () => {
     fireEvent.click(confirm);
     expect(mockTrash).toHaveBeenCalledTimes(1);
     expect(mockTrash).toHaveBeenCalledWith(['row-a']);
+  });
+
+  it('removes both relative insertion controls for Created time groups', async () => {
+    render(
+      <HoverControls
+        rowId='row-a'
+        rowKey='row-a'
+        groupFieldId='created'
+        groupFieldType={FieldType.CreatedTime}
+        groupId='last-week'
+        state={{ type: GridDragState.IDLE }}
+      />
+    );
+    expect(screen.queryByTestId('row-add-button')).toBeNull();
+    fireEvent.click(screen.getByTestId('row-accessory-button'));
+    expect(await screen.findByTestId('row-menu-duplicate')).toBeTruthy();
+    expect(screen.getByTestId('row-menu-delete')).toBeTruthy();
+    expect(screen.queryByTestId('row-menu-insert-above')).toBeNull();
+    expect(screen.queryByTestId('row-menu-insert-below')).toBeNull();
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
   it('can hide the row plus without changing the list of menu actions', async () => {

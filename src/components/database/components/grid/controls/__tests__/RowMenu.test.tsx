@@ -21,6 +21,7 @@ jest.mock('../HoverControls.hooks', () => {
       const { pending, run } = useRowCreationAction();
 
       return {
+        canInsert: true,
         addAboveLoading: false,
         addBelowLoading: false,
         duplicateLoading: pending,

@@ -360,7 +360,9 @@ function SourceRows({ source, id, publish, walkFailed }: RowProps) {
       const orders = visibleRows(db, viewId);
       const rows: MeetingRecord[] = [];
       const observed = new Set<YDoc>();
-      let failed = walkFailed || !orders;
+      // A failed bulk request falls back to loading rows individually. Report
+      // missing or invalid live rows, and keep the bulk retry independent.
+      let failed = !orders;
       let waiting = !blobPrefetchComplete;
 
       for (const { id: rowId } of orders ?? []) {

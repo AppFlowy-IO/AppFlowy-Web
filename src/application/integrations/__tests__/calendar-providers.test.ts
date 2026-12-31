@@ -141,6 +141,28 @@ it('revalidates only the selected instance, then stops reading when all calendar
   expect(api.listCalendarEvents).toHaveBeenCalledTimes(2);
 });
 
+it('rechecks sibling calendars on the same account before filing', async () => {
+  saveCalendars('ws', 'ms', [primary, secondary]);
+  api.listCalendarEvents.mockImplementation(async (_workspace, _connection, id) => {
+    if (id === secondary.id) throw new Error('Unavailable');
+    return [event];
+  });
+  const { events } = await loadUpcomingMeetings('ws', signal);
+
+  await expect(fetchCalendarEvent(events[0], signal)).resolves.toMatchObject({ calendarReadIncomplete: true });
+  api.listCalendarEvents.mockResolvedValue([event]);
+  const verified = await fetchCalendarEvent(events[0], signal);
+
+  expect(verified?.relatedSeries).toEqual([{
+    connectionId: 'ms',
+    seriesId: uuidv5(JSON.stringify(['outlook-calendar', secondary.id, event.series_id]), uuidv5.URL),
+  }]);
+
+  // A transient read failure must not be treated as cancellation of the selected invitation.
+  api.listCalendarEvents.mockRejectedValueOnce(new Error('Unavailable'));
+  await expect(fetchCalendarEvent(events[0], signal)).rejects.toThrow();
+});
+
 it('keeps existing Google primary series rules while isolating identical IDs on secondary calendars', async () => {
   api.listConnections.mockResolvedValue([{ ...outlook, provider: 'google-calendar' }]);
   saveCalendars('ws', 'ms', [primary, secondary]);

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useContext } from 'react';
 
 import { APP_EVENTS } from '@/application/constants';
-import { listMeetingBackups, MeetingCheckpoint } from '@/application/integrations/meeting-recovery';
+import { deleteMeetingBackup, listMeetingBackups, MeetingCheckpoint } from '@/application/integrations/meeting-recovery';
 import { MeetingRecordingError, MeetingTranscription } from '@/application/integrations/meeting-transcription';
 import { AccessService } from '@/application/services/domains';
 import { Types } from '@/application/types';
@@ -205,6 +205,38 @@ it('updates only the waveform inside Stop from captured audio and rests when pau
   await act(async () => callbacks.onState('recording'));
   await act(async () => audio(8000));
   expect(heights()).not.toEqual(silent);
+});
+
+it('reconciles the matching discarded session when a cached note receives its recording ID', async () => {
+  const { target, note, read } = meetingNote();
+  const recorder = new MeetingRecorder('work', 'alice');
+  const marker = {
+    ...target, id: 'session', owner: 'alice', createdAt: 1, updatedAt: 0, bytes: 0, sampleRate: 48000, discarded: true,
+  };
+
+  jest.mocked(listMeetingBackups).mockResolvedValueOnce([{ ...marker, id: 'older' }, marker]);
+  jest.mocked(deleteMeetingBackup).mockResolvedValue(undefined);
+  await recorder.refresh();
+
+  function Note() {
+    useMeetingRecording(
+      note.editor, target.viewId, target.blockId, note.transcriptId, read()?.web_recording_id, true, false, jest.fn()
+    );
+    return null;
+  }
+
+  const view = render(<Note />, {
+    wrapper: ({ children }) => <MeetingRecorderContext.Provider value={recorder}>{children}</MeetingRecorderContext.Provider>,
+  });
+
+  expect(deleteMeetingBackup).not.toHaveBeenCalled();
+  updateMeetingData(note.editor, target.blockId, {
+    transcription_type: 'realtime', recording_state: 'recording', web_recording_id: marker.id,
+  });
+  await act(async () => { view.rerender(<Note />); });
+  expect(read()?.recording_state).toBe('idle');
+  expect(deleteMeetingBackup).toHaveBeenCalledTimes(1);
+  expect(deleteMeetingBackup).toHaveBeenCalledWith(marker);
 });
 
 it('emphasizes recovery and requires a destructive confirmation before discarding', async () => {

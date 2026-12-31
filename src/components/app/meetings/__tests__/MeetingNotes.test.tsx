@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import {
   initializePrivateMeetingDatabase,
@@ -7,6 +7,7 @@ import {
 import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
 import * as gridFrames from '@/components/database/components/grid/GridFrames';
 
+import { queryMeetings } from '../meeting-query';
 import { MeetingNotes } from '../MeetingNotes';
 import { MeetingTable } from '../MeetingTable';
 
@@ -197,6 +198,65 @@ it('reports an unavailable source without a retry action or hiding other notes',
   expect(screen.getByRole('alert').textContent).toBe('meetings.noteError');
   expect(screen.queryByText('button.retry')).toBeNull();
   expect(screen.getByText('Source note')).toBeTruthy();
+});
+
+it('shows all 128 meetings from four sources exactly once when Show more cuts across months', () => {
+  const sources = ['Product', 'Clients', 'QA', 'Weekly'].map((name) => ({
+    databaseId: `db-${name}`, viewId: `tab-${name}`, name,
+  }));
+  const rows = sources.flatMap(({ databaseId, viewId, name }, hour) =>
+    Array.from({ length: 32 }, (_, day) => ({
+      databaseId,
+      viewId,
+      rowId: `${databaseId}-${day}`,
+      title: `Review ${day}`,
+      attendees: [],
+      filedIn: name,
+      createdTime: new Date(2026, 11, 16 + day, 9 + hour).getTime(),
+      canTrash: false,
+    }))
+  );
+  const snapshot = {
+    sources: Object.fromEntries(sources.map(({ databaseId, viewId }) => [databaseId, viewId])),
+    settings: { group: 'month', columns: ['title', 'createdTime', 'filedIn'] },
+    widths: {},
+    filters: {},
+  };
+  const groups = queryMeetings(rows, snapshot, '', 'en', new Date(2027, 0, 16), 'Today', 'Yesterday');
+
+  render(
+    <MeetingTable
+      groups={groups}
+      sources={sources}
+      snapshot={snapshot}
+      update={mockUpdate}
+      searching={false}
+      peek={mockPeek}
+      openDatabase={mockToView}
+      trash={jest.fn()}
+    />
+  );
+
+  const expected = [...rows]
+    .sort((a, b) => b.createdTime - a.createdTime)
+    .map(({ rowId, title, createdTime, filedIn }) => [
+      `meeting-row-${rowId}`, title, new Date(createdTime).toISOString(), filedIn,
+    ]);
+  const visible = (name: string) =>
+    within(screen.getByRole('table', { name })).getAllByTestId(/^meeting-row-/).map((row) => [
+      row.dataset.testid,
+      within(row).getByText(/^Review \d+$/).textContent,
+      row.querySelector('time')?.dateTime,
+      within(row).getByTestId(/^meeting-filed-in-/).textContent,
+    ]);
+
+  expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(100);
+  expect(visible('Jan 2027')).toEqual(expected.slice(0, 64));
+  expect(visible('Dec 2026')).toEqual(expected.slice(64, 100));
+  fireEvent.click(screen.getByText('dashboard.picker.showMore'));
+  expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(128);
+  expect([...visible('Jan 2027'), ...visible('Dec 2026')]).toEqual(expected);
+  expect(screen.queryByText('dashboard.picker.showMore')).toBeNull();
 });
 
 it('can expand the last group after a live insert fills the first page', () => {

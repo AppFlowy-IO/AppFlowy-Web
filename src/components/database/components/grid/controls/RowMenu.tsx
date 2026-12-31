@@ -93,7 +93,11 @@ function RowMenu({
     ]
   );
 
-  return <GridRowMenuContent actions={actions} onClose={onClose} menu={rows?.menu} />;
+  const available = rowActions.canInsert
+    ? actions
+    : actions.filter(({ action }) => action !== 'insertAbove' && action !== 'insertBelow');
+
+  return <GridRowMenuContent actions={available} onClose={onClose} menu={rows?.menu} />;
 }
 
 export default RowMenu;

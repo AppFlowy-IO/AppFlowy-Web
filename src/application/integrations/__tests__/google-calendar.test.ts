@@ -332,6 +332,54 @@ describe('Google Calendar meeting reminders', () => {
     });
   });
 
+  it('rechecks missing accounts before filing and drops stale series from previous reads', async () => {
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'other' }]);
+    let other: string | undefined;
+
+    api.queryIntegration.mockImplementation(async (_workspace, id, endpoint) => {
+      if (id === 'other') {
+        if (!other) throw new Error('Unavailable');
+        return { items: [{ ...event(), id: 'copy', recurringEventId: other }] };
+      }
+      return endpoint.endsWith('/event') ? event() : { items: [event()] };
+    });
+    const schedule = await loadUpcomingMeetings('workspace', new AbortController().signal);
+
+    expect(schedule.incomplete).toBe(true);
+    const [invitation] = schedule.events;
+
+    await expect(fetchCalendarEvent(invitation)).resolves.toMatchObject({ calendarReadIncomplete: true });
+    other = 'private-series';
+    const recovered = await fetchCalendarEvent(invitation);
+
+    expect(recovered?.calendarReadIncomplete).toBeFalsy();
+    expect(recovered?.relatedSeries).toEqual([{ connectionId: 'other', seriesId: other }]);
+    other = 'replacement';
+    expect((await fetchCalendarEvent(recovered!))?.relatedSeries).toEqual([{ connectionId: 'other', seriesId: other }]);
+  });
+
+  it('never substitutes a different account for a cancelled invitation at the same time', async () => {
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'other' }]);
+    const { events } = await loadUpcomingMeetings('workspace', new AbortController().signal);
+
+    api.queryIntegration.mockImplementation(async (_workspace, id, endpoint) => {
+      const copy = id === 'calendar' ? { ...event(), status: 'cancelled' } : event();
+
+      return endpoint.endsWith('/event') ? copy : { items: [copy] };
+    });
+    await expect(fetchCalendarEvent(events[0])).resolves.toBeUndefined();
+  });
+
+  it('rejects a verification if calendar selection changes during the occurrence read', async () => {
+    const { events } = await loadUpcomingMeetings('workspace', new AbortController().signal);
+
+    api.queryIntegration.mockImplementationOnce(async () => {
+      notifyConnectionsChanged('workspace');
+      return event();
+    });
+    await expect(fetchCalendarEvent(events[0])).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('keeps simultaneous Meet lookup invitations and their note reservations distinct', async () => {
     const invitations = ['team-a', 'team-b'].map((id) => ({
       ...event(), id, hangoutLink: `https://meet.google.com/lookup/${id}`,

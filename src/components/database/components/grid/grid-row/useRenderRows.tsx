@@ -135,6 +135,7 @@ export function useRenderRows(
                 rowId: row.id,
                 groupId: group.id,
                 groupFieldId: grouping.fieldId,
+                groupFieldType: grouping.fieldType,
               }))
             : []),
           !group.collapsed &&

@@ -61,6 +61,7 @@ async function interruptedMeeting() {
   return {
     detach,
     note,
+    blockId: target.blockId,
     first: (recover: boolean) => first.resolveBackup(a, recover),
     second: (recover: boolean) => second.resolveBackup(b, recover),
     merge() {
@@ -90,6 +91,38 @@ it('clears a crashed recording after sign-out without retaining audio or private
 
   expect(data?.web_recording_id).toBeUndefined();
   expect(data?.recording_state).toBe('idle');
+});
+
+it('retains a discarded marker until sync delivers the interrupted recording to a cached note', async () => {
+  const { note } = await interruptedMeeting();
+
+  await clearMeetingBackups('alice', { keepSessionMarkers: true });
+  const recorder = new MeetingRecorder('work', 'alice');
+
+  await recorder.refresh();
+  const [marker] = recorder.getSnapshot().backups;
+
+  updateMeetingData(note.editor, marker.blockId, { web_recording_id: undefined, recording_state: 'idle' });
+  recorder.bindBackup(marker, note);
+  // Let the fire-and-forget IndexedDB transaction start before reading the marker.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(await listMeetingBackups('alice', 'work')).toHaveLength(1);
+
+  updateMeetingData(note.editor, marker.blockId, { web_recording_id: marker.id, recording_state: 'recording' });
+  recorder.bindBackup(marker, note);
+  expect(readMeetingData(note.editor, marker.blockId)?.recording_state).toBe('idle');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(await listMeetingBackups('alice', 'work')).toEqual([]);
+});
+
+it('keeps a marker when the user discards audio before the recording has synced', async () => {
+  const tabs = await interruptedMeeting();
+
+  updateMeetingData(tabs.note.editor, tabs.blockId, { web_recording_id: undefined, recording_state: 'idle' });
+  await tabs.first(false);
+  expect(await listMeetingBackups('alice', 'work')).toEqual([
+    expect.objectContaining({ id: 'session', discarded: true, bytes: 0 }),
+  ]);
 });
 
 it('merges concurrent recoveries into one sentence and one summary', async () => {

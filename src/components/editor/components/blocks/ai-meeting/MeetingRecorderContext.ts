@@ -33,11 +33,10 @@ export function useMeetingRecording(
   });
   const backup = useSyncExternalStore(subscribe, () => {
     const backups = recorder?.getSnapshot().backups;
-    const visible = backups?.find((entry) => !entry.discarded);
+    const marker = recordingId && backups?.find((entry) => entry.discarded && entry.id === recordingId);
+    const backup = marker || backups?.find((entry) => !entry.discarded);
 
-    return backups?.find(
-      (entry) => entry.viewId === viewId && entry.blockId === blockId && (entry.discarded || visible === entry)
-    );
+    return backup && backup.viewId === viewId && backup.blockId === blockId ? backup : undefined;
   });
 
   useEffect(() => {

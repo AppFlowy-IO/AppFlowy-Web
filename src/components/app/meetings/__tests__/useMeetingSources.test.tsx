@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 
 import { prefetchDatabaseBlobDiff } from '@/application/database-blob';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { storageViewId } from '@/application/database-yjs/row-placements-doc';
 import { ensureRowDocumentView, rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { AccessService } from '@/application/services/domains';
 import { getCachedRowDoc } from '@/application/services/js-services/cache';
@@ -595,6 +596,22 @@ it('keeps a permission-denied source out of the document loader, and retries it 
   expect(mockLoad).toHaveBeenCalledTimes(2);
 });
 
+it('clears the source warning once every ordered row has loaded individually', async () => {
+  const source = fixture('QA');
+
+  jest.mocked(prefetchDatabaseBlobDiff).mockRejectedValueOnce(new Error('busy'));
+  render(<Host links={source.links} />);
+  await waitFor(() => expect(result.loading).toBe(false));
+  expect(result.rows.map(({ databaseId, rowId }) => [databaseId, rowId])).toEqual([[source.databaseId, source.rowId]]);
+  expect(result.failed).toBe(false);
+
+  // The bulk refresh is still retried to reconcile remote changes.
+  act(() => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(prefetchDatabaseBlobDiff).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.loading).toBe(false));
+  expect(result.failed).toBe(false);
+});
+
 it('recovers a failed row download on reconnect without reopening healthy or denied sources', async () => {
   const left = fixture('Left');
   const right = fixture('Right');
@@ -708,6 +725,25 @@ it('omits unrelated documents and waits for real creation time before declaring 
   await waitFor(() => expect(result.rows).toEqual([]));
   expect(result.failed).toBe(true);
   expect(mockLoad).toHaveBeenCalledTimes(1);
+});
+
+it.each(['anchored', 'inherited'])('opens canonical notes in a linked %s tab and observes their removal', async (mode) => {
+  const source = fixture('Team');
+  const storageId = storageViewId(source.databaseId);
+  const canonical = Y.Array.from([{ id: source.rowId, height: 40 }]);
+
+  source.orders.delete(0, 1);
+  if (mode === 'anchored') source.tab.set('row_placements', new Y.Map());
+  (source.database.get('views') as Y.Map<unknown>).set(
+    storageId,
+    map({ id: storageId, database_id: source.databaseId, is_inline: true, row_orders: canonical })
+  );
+  render(<Host links={source.links} />);
+  await waitFor(() => expect(result.rows.map((row) => row.rowId)).toEqual([source.rowId]));
+  await act(() => result.peek(result.rows[0]));
+  expect(screen.getByText('side:' + source.rowId)).toBeTruthy();
+  act(() => canonical.delete(0, 1));
+  await waitFor(() => expect(result.rows).toEqual([]));
 });
 
 it('observes remote membership changes and the inline view’s tombstone without reloading', async () => {
