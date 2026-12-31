@@ -103,9 +103,9 @@ it('offers only linked or dedicated databases in the meeting-only destination pi
     databaseId: view.view_id,
     name: view.name,
   }));
-  render(<MeetingDestinationOptions purpose='open' sources={{ linked: 'linked-tab' }} onChange={onChange} />);
+  render(<MeetingDestinationOptions purpose='move' sources={{ linked: 'linked-tab' }} onChange={onChange} />);
   expect(meetingDestinationForView).toHaveBeenCalledWith(
-    expect.objectContaining({ view_id: 'linked' }), undefined, undefined, 'open'
+    expect.objectContaining({ view_id: 'linked' }), undefined, undefined, 'move'
   );
   expect(screen.queryByRole('button', { name: /Ordinary/ })).toBeNull();
   expect(screen.getByRole('button', { name: /Linked/ })).toBeTruthy();
@@ -141,7 +141,7 @@ it('finds unlinked meeting containers from the catalog with collapsed and shallo
     databaseId: view.view_id,
     name: view.name,
   }));
-  render(<MeetingDestinationOptions purpose='open' onChange={jest.fn()} />);
+  render(<MeetingDestinationOptions purpose='move' onChange={jest.fn()} />);
   expect(screen.getByRole('button', { name: /Collapsed/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: /Shallow/ })).toBeTruthy();
   expect(screen.getAllByTestId('meeting-note-database-icon')).toHaveLength(2);

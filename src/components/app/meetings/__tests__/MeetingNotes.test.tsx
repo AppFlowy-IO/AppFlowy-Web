@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+import { moveMeetingRow } from '@/application/integrations/meeting-rows';
 import {
   initializePrivateMeetingDatabase,
   openPrivateMeetingDatabase,
@@ -18,6 +19,8 @@ const mockUpdate = jest.fn();
 const mockCreate = jest.fn();
 const mockToView = jest.fn();
 const mockPrepare = jest.fn();
+const mockRefreshMove = jest.fn();
+let mockWritable = false;
 let mockFailed = false;
 let mockSupported = true;
 let mockSynced = true;
@@ -42,10 +45,14 @@ jest.mock('@/components/database/row-peek/RowPeekLayout', () => ({
 jest.mock('@/components/app/settings/MeetingDatabaseDialog', () => ({ MeetingDatabaseDialog: () => null }));
 jest.mock('@/application/services/domains/search', () => ({ searchMeetingRows: jest.fn() }));
 jest.mock('@/components/app/settings/MeetingDestinationPicker', () => ({
-  MeetingDestinationOptions: ({ onChange }: { onChange: (value: { kind: string; id: string }) => void }) => (
-    <button onClick={() => onChange({ kind: 'database', id: 'tab' })}>Open source</button>
+  MeetingDestinationOptions: ({ onChange }: { onChange: (value: { kind: string; id: string; databaseId: string }) => void }) => (
+    <>
+      <button onClick={() => onChange({ kind: 'database', id: 'other', databaseId: 'db' })}>Current</button>
+      <button onClick={() => onChange({ kind: 'database', id: 'target-tab', databaseId: 'target' })}>Move</button>
+    </>
   ),
 }));
+jest.mock('@/application/integrations/meeting-rows', () => ({ moveMeetingRow: jest.fn() }));
 jest.mock('@/application/integrations/meeting-settings', () => ({
   initializePrivateMeetingDatabase: jest.fn(),
   openPrivateMeetingDatabase: jest.fn(),
@@ -72,7 +79,7 @@ jest.mock('../useMeetingSources', () => ({
             attendees: [],
             filedIn: 'Roadmap',
             createdTime: 1,
-            canTrash: false,
+            canTrash: mockWritable,
           },
         ],
     sources: mockEmpty ? [] : [{ databaseId: 'db', viewId: 'tab', name: 'Roadmap' }],
@@ -80,11 +87,12 @@ jest.mock('../useMeetingSources', () => ({
     loading: mockSourceLoading,
     failed: mockSourceFailed,
     peek: mockPeek,
+    refreshMove: mockRefreshMove,
     sourceHosts: <div>Original source</div>,
   }),
 }));
 jest.mock('@/i18n/useAppLocale', () => ({ useAppLocale: () => 'en' }));
-jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn() } }));
+jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn(), warning: jest.fn() } }));
 
 const view = () => <MeetingNotes workspaceId='workspace' busy={false} onCreate={mockCreate} />;
 
@@ -110,6 +118,7 @@ afterAll(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPrepare.mockResolvedValue(true);
+  mockWritable = false;
   mockFailed = false;
   mockSupported = true;
   mockSynced = true;
@@ -195,7 +204,7 @@ it('keeps the list idle while side peek moves between notes and ignores repeat c
       searching={false}
       peek={mockPeek}
       onPeekOrder={(value) => { order = value; }}
-      openDatabase={mockToView}
+      onMove={mockToView}
       trash={jest.fn()}
     />
   );
@@ -216,7 +225,7 @@ it('keeps the list idle while side peek moves between notes and ignores repeat c
     for (const move of [order.actions('First')!.next!, order.actions('Second')!.previous!]) {
       mockPeek.mockClear().mockReturnValueOnce(hold());
       act(() => { move(); });
-      expect(table.querySelector('button:disabled')).toBeNull();
+      expect(table.querySelector('button:disabled:not([data-testid^="meeting-filed-in-"])')).toBeNull();
       act(() => { move(); });
       expect(mockPeek).toHaveBeenCalledTimes(1);
       await act(async () => { finish(); });
@@ -228,21 +237,124 @@ it('keeps the list idle while side peek moves between notes and ignores repeat c
   }
 });
 
-it('keeps the current note open if a database navigation cannot save its draft', async () => {
+async function chooseDatabase(label = 'Move') {
+  fireEvent.click(screen.getByTestId('meeting-filed-in-row'));
+  const button = await screen.findByText(label);
+
+  await act(async () => { fireEvent.click(button); });
+}
+
+it('prevents a read-only meeting from being moved', () => {
+  render(view());
+  expect(screen.getByTestId('meeting-filed-in-row').hasAttribute('disabled')).toBe(true);
+});
+
+it('disables cloud moves while offline and restores them on reconnect', () => {
+  mockWritable = true;
+  const status = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+
+  try {
+    render(view());
+    const filed = screen.getByTestId('meeting-filed-in-row');
+
+    expect(filed.hasAttribute('disabled')).toBe(true);
+    status.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    expect(filed.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(filed);
+    expect(screen.getByText('Move')).toBeTruthy();
+    status.mockReturnValue(false);
+    fireEvent(window, new Event('offline'));
+    expect(screen.queryByText('Move')).toBeNull();
+    expect(moveMeetingRow).not.toHaveBeenCalled();
+  } finally {
+    status.mockRestore();
+  }
+});
+
+const movedNote = {
+  row_id: 'row',
+  document_id: 'doc',
+  database_id: 'target',
+  view_id: 'target-tab',
+  added_field_ids: [],
+  omitted_field_ids: [],
+};
+
+it('moves only after a draft saves, leaves the current database alone and never navigates', async () => {
+  mockWritable = true;
   mockPrepare.mockResolvedValueOnce(false);
   render(view());
-  const open = async () => {
-    fireEvent.click(screen.getByTestId('meeting-filed-in-row'));
-    const button = await screen.findByText('Open source');
-
-    await act(async () => { fireEvent.click(button); });
-  };
-
-  await open();
+  await chooseDatabase('Current');
+  expect(mockPrepare).not.toHaveBeenCalled();
+  await chooseDatabase();
   expect(mockPrepare).toHaveBeenCalledTimes(1);
+  expect(moveMeetingRow).not.toHaveBeenCalled();
+  jest.mocked(moveMeetingRow).mockResolvedValueOnce(movedNote);
+  await chooseDatabase();
+  expect(moveMeetingRow).toHaveBeenCalledTimes(1);
   expect(mockToView).not.toHaveBeenCalled();
-  await open();
-  expect(mockToView).toHaveBeenCalledWith('tab');
+  expect(mockRefreshMove).toHaveBeenCalledWith('db', 'target');
+  const patch = mockUpdate.mock.calls[0][0];
+
+  expect(patch({ sources: {} })).toEqual({ sources: { target: 'target-tab' } });
+  expect(patch({ sources: { target: 'existing' } })).toEqual({});
+  expect(notify.warning).not.toHaveBeenCalled();
+});
+
+it('links and refreshes the destination with one warning when Cloud skips two-way relations', async () => {
+  mockWritable = true;
+  jest.mocked(moveMeetingRow).mockResolvedValueOnce({
+    ...movedNote,
+    added_field_ids: ['deadline'],
+    omitted_field_ids: ['previous-meetings', 'follow-up-meetings'],
+  });
+  render(view());
+  await chooseDatabase();
+  expect(moveMeetingRow).toHaveBeenCalledTimes(1);
+  expect(mockUpdate.mock.calls[0][0]({ sources: {} })).toEqual({ sources: { target: 'target-tab' } });
+  expect(mockRefreshMove).toHaveBeenCalledWith('db', 'target');
+  expect(notify.warning).toHaveBeenCalledTimes(1);
+  expect(notify.warning).toHaveBeenCalledWith('meetings.moveOmitted');
+  expect(notify.error).not.toHaveBeenCalled();
+  expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('aborts a pending move when switching workspaces and ignores a late success', async () => {
+  mockWritable = true;
+  let finish!: () => void;
+
+  jest.mocked(moveMeetingRow).mockReturnValueOnce(new Promise((resolve) => {
+    finish = () => resolve({ ...movedNote, omitted_field_ids: ['previous-meetings'] });
+  }));
+  const { rerender } = render(view());
+
+  await chooseDatabase();
+  expect(screen.getByTestId('meeting-filed-in-row').hasAttribute('disabled')).toBe(true);
+  const signal = jest.mocked(moveMeetingRow).mock.calls[0][4];
+
+  expect(signal.aborted).toBe(false);
+  rerender(<MeetingNotes workspaceId='another-workspace' busy={false} onCreate={mockCreate} />);
+  expect(signal.aborted).toBe(true);
+  await act(async () => { finish(); });
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(mockRefreshMove).not.toHaveBeenCalled();
+  expect(notify.warning).not.toHaveBeenCalled();
+  expect(notify.error).not.toHaveBeenCalled();
+});
+
+it.each(['permission denied', 'request timed out'])('keeps the source and revalidates on %s', async (message) => {
+  mockWritable = true;
+  jest.mocked(moveMeetingRow).mockRejectedValueOnce(new Error(message));
+  render(view());
+  await chooseDatabase();
+  expect(mockToView).not.toHaveBeenCalled();
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(mockRefreshMove).toHaveBeenCalledWith('db', 'target');
+  expect(screen.getByTestId('meeting-filed-in-row').textContent).toBe('Roadmap');
+  expect(screen.getByTestId('meeting-row-row').getAttribute('data-database-id')).toBe('db');
+  expect(notify.error).toHaveBeenCalledWith('meetings.moveError');
+  expect(notify.warning).not.toHaveBeenCalled();
 });
 
 it('vetoes hiding the current source or all sources when a draft cannot be saved', async () => {
@@ -273,6 +385,7 @@ it('keeps cached rows through a sync failure and recovery, and unmounts on a con
   expect(screen.getByRole('alert').textContent).toBe('meetings.syncError');
   expect(screen.queryByText('button.retry')).toBeNull();
   expect(screen.getByText('Source note')).toBeTruthy();
+  mockWritable = false;
   mockFailed = false;
   rerender(view());
   expect(screen.queryByRole('alert')).toBeNull();
@@ -328,7 +441,7 @@ it.each(['local', 'paged'])('shows 128 meetings from four sources exactly once a
       update={mockUpdate}
       searching={false}
       peek={mockPeek}
-      openDatabase={mockToView}
+      onMove={mockToView}
       trash={jest.fn()}
     />
   );
@@ -391,7 +504,7 @@ it('fills a short viewport and rechecks after collapse without spinning or auto-
       update={mockUpdate}
       searching={false}
       peek={mockPeek}
-      openDatabase={mockToView}
+      onMove={mockToView}
       trash={jest.fn()}
     />
   );
@@ -432,7 +545,7 @@ it('can expand the last group after a live insert fills the first page', () => {
       update={mockUpdate}
       searching={false}
       peek={mockPeek}
-      openDatabase={mockToView}
+      onMove={mockToView}
       trash={jest.fn()}
     />
   );
@@ -595,6 +708,7 @@ it('avoids provisioning on failure, filtered results, excluded sources, offline 
   mockFailed = true;
   const { rerender } = render(view());
 
+  mockWritable = false;
   mockFailed = false;
   mockFilters = { title: 'filtered' };
   rerender(view());
@@ -636,7 +750,7 @@ it.each([true, false])('isolates minute updates from row renders with timestamps
         update={mockUpdate}
         searching={false}
         peek={peek}
-        openDatabase={mockToView}
+        onMove={mockToView}
         trash={jest.fn()}
       />
     );

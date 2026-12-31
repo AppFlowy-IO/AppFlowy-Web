@@ -8,10 +8,20 @@ The opt-in suites use the full Web app and authenticated Playwright requests. Ea
 | [@meeting-browser](features/editor/meeting-cloud-browser.feature) | Desktop priority, Web recording and renewal, opening an existing page and handling stale server information |
 | [@meeting-filing](features/editor/meeting-cloud-filing.feature) | Saved preferences, stale edits and the persisted calendar row and document |
 | [@meeting-template](features/editor/meeting-cloud-template.feature) | Distinct meeting IDs and intact block references when two rows use the same blank Desktop preset |
+| [@meeting-move](features/editor/meeting-cloud-move.feature) | Move a note from **Filed in**, preserve its row, document and meeting block across reloads, and clear a two-way project link |
 | `@meeting-gateway` | Valid, foreign, released and omitted session IDs plus a one-second usage update |
 | [@meeting-legacy](features/editor/meeting-cloud-legacy.feature) | Older Web server-info without coordination and an unavailable meeting settings endpoint |
 
 ## Meeting Grid sync
+
+Run the move scenarios with the local Web and Cloud settings below. Each creates a fresh account.
+The first moves a note to a new database and back, checks both databases, and verifies that choosing
+the current database sends no move. The second links a note to a project using a two-way relation.
+It checks both directions in Cloud before the move, then verifies the warning and the removal of both links.
+
+```sh
+RUN_MEETING_CLOUD=1 pnpm test:e2e:bdd --project=chromium --workers=1 --grep @meeting-move
+```
 
 [The two-browser Grid test](../e2e/app/meeting-grid-realtime.spec.ts) signs in to the same test workspace from two isolated browser contexts. It checks the private Grid identity, row creation and title edits, side peek, and removal after Move to trash. It fails if a receiving client reloads, reopens the database, or calls the old history endpoints.
 

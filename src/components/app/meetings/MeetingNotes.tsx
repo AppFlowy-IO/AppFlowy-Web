@@ -1,11 +1,15 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useContext, useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { v5 as uuidv5 } from 'uuid';
 
 import { useMeetingAggregate } from '@/application/integrations/meeting-aggregate';
+import { moveMeetingRow } from '@/application/integrations/meeting-rows';
 import {
   initializePrivateMeetingDatabase,
+  type MeetingDestination,
   openPrivateMeetingDatabase,
 } from '@/application/integrations/meeting-settings';
+import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
 import { notify } from '@/components/_shared/notify';
 import { useAppOperations } from '@/components/app/app.hooks';
@@ -15,17 +19,19 @@ import { MeetingDatabaseDialog } from '@/components/app/settings/MeetingDatabase
 import { DatabaseToolbarSearch } from '@/components/database/components/conditions/DatabaseSearchAction';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { RowPeekOrderContext, type RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
+import { MeetingRecorderContext } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderContext';
 import { Button } from '@/components/ui/button';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 import { meetingGridOptions } from './meeting-grid-options';
 import { isField, sortSetting } from './meeting-query';
-import { startMeetingRequest } from './meeting-request';
+import { isOnline, startMeetingRequest, subscribeOnline } from './meeting-request';
 import { focus, MeetingError, MeetingLoading, MeetingSection, MeetingSectionSkeleton } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
 import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
 import { useMeetingQuery } from './useMeetingQuery';
 import { useMeetingSearch } from './useMeetingSearch';
-import { useMeetingSources } from './useMeetingSources';
+import { type MeetingRecord, useMeetingSources } from './useMeetingSources';
 
 type Props = {
   workspaceId: string;
@@ -60,7 +66,10 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
   const [peekOrder, setPeekOrder] = useState<RowPeekOrder>();
   const [search, setSearch] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<MeetingRecord | 'open'>();
+  const [moving, setMoving] = useState(false);
+  const online = useSyncExternalStore(subscribeOnline, isOnline);
+  const recorder = useContext(MeetingRecorderContext);
   const request = useRef<AbortController>();
   const [opening, setOpening] = useState(false);
   const needle = useDeferredValue(search);
@@ -112,7 +121,44 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
     }
   };
 
-  const openDatabase = (id: string) => void afterSave(() => toView(id));
+  const move = async (row: MeetingRecord, destination: Extract<MeetingDestination, { kind: 'database' }>) => {
+    // Both operations require a writable, unlocked source. A move also needs Cloud.
+    if (!row.canTrash || row.databaseId === destination.databaseId || request.current) return;
+    const server = getCloudBaseURL();
+    const session = captureTokenSession();
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && isTokenSessionCurrent(session) && getCloudBaseURL() === server;
+
+    request.current = controller;
+    setMoving(true);
+    try {
+      if (peekLayout && !(await peekLayout.prepareNavigation())) return;
+      if (!current()) return;
+      const active = recorder?.getSnapshot().active;
+
+      if (!isOnline() || (active && active.viewId === uuidv5('document_id', row.rowId))) {
+        notify.error(t('meetings.moveError'));
+        return;
+      }
+
+      const result = await moveMeetingRow(workspaceId, row, destination, session, controller.signal);
+
+      if (!current()) return;
+      // Preserve selected sources and any existing tab for the destination.
+      update(({ sources }) => sources[result.database_id] ? {} : { sources: { [result.database_id]: result.view_id } });
+      source.refreshMove(row.databaseId, destination.databaseId);
+      if (result.omitted_field_ids.length) notify.warning(t('meetings.moveOmitted'));
+    } catch {
+      if (current()) {
+        // A lost HTTP response can still mean Cloud committed the move.
+        source.refreshMove(row.databaseId, destination.databaseId);
+        notify.error(t('meetings.moveError'));
+      }
+    } finally {
+      request.current = undefined;
+      if (!controller.signal.aborted) setMoving(false);
+    }
+  };
 
   // Only the explicit Open action navigates away from the aggregate.
   const openPrivate = async () => {
@@ -140,7 +186,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
     sources: source.sources,
     rows: source.rows,
     onSettings,
-    onCreateDatabase: canCreate ? () => setCreating(true) : undefined,
+    onCreateDatabase: canCreate ? () => setCreating('open') : undefined,
     onPrivate: canProvision && !opening && !setupPending ? () => void openPrivate() : undefined,
   };
 
@@ -200,8 +246,9 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
             peek={source.peek}
             onPeekOrder={setPeekOrder}
             trash={source.trash}
-            openDatabase={openDatabase}
-            onCreateDatabase={controls.onCreateDatabase}
+            onMove={(row, destination) => void move(row, destination)}
+            moveDisabled={!canProvision || !online || moving || opening}
+            onCreateDatabase={canCreate ? setCreating : undefined}
           />
         ) : (
           !loading &&
@@ -217,13 +264,16 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
         {showPlaceholder ? (
           <MeetingSectionSkeleton section='notes' />
         ) : (
-          (opening || indexed.loading) && <MeetingLoading />
+          (opening || moving || indexed.loading) && <MeetingLoading />
         )}
       </MeetingSection>
       {creating && (
         <MeetingDatabaseDialog
-          onCreated={(destination) => openDatabase(destination.id)}
-          onClose={() => setCreating(false)}
+          onCreated={(destination) => {
+            if (creating === 'open') void afterSave(() => toView(destination.id));
+            else void move(creating, destination);
+          }}
+          onClose={() => setCreating(undefined)}
         />
       )}
     </div>

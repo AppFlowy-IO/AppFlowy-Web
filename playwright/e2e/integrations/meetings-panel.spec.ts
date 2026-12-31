@@ -592,7 +592,7 @@ test('Filed in stays aligned to the row and clipped titles are readable by keybo
     await filedIn.press('Enter');
     const picker = page.getByRole('dialog');
 
-    await expect(picker.getByText('Open a meeting database')).toHaveCSS('color', primary);
+    await expect(picker.getByText('Move to', { exact: true })).toHaveCSS('color', primary);
     await expect(picker.getByRole('button', { name: /My meetings/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(picker.getByRole('alert')).toHaveCount(0);
 

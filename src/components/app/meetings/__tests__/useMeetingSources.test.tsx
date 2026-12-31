@@ -248,7 +248,7 @@ afterEach(() => {
 function pagedMeetings(first = fixture('First'), second = fixture('Second')) {
   saveGoTrueAuth(JSON.stringify({ access_token: 'test', refresh_token: 'test', expires_at: 2000000000, user: { id: 'user' } }));
 
-  jest.mocked(listMeetingNoteRows).mockResolvedValue({
+  const page = {
     items: [first, second].map(({ databaseId, viewId, rowId }) => ({
       database_id: databaseId, view_id: viewId, row_id: rowId, view_name: 'Page', title: 'From page',
       created_at: 1000, last_modified: 1500, created_by: '345', last_edited_by: '345', can_write: true,
@@ -256,10 +256,28 @@ function pagedMeetings(first = fixture('First'), second = fixture('Second')) {
     })),
     has_more: false,
     next_cursor: null,
-  });
+  };
+
+  jest.mocked(listMeetingNoteRows).mockResolvedValue(page);
   render(<RowPeekLayout><Host links={{ ...first.links, ...second.links }} paged /></RowPeekLayout>);
-  return { first, second };
+  return { first, second, page };
 }
+
+it('refreshes the moved identity in place without opening either database or losing its sibling', async () => {
+  const { first, second, page } = pagedMeetings();
+
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  expect(result.rows[0].databaseId).toBe(first.databaseId);
+  const moved = { ...page.items[0], database_id: second.databaseId, view_id: second.viewId, view_name: 'New source' };
+
+  jest.mocked(listMeetingNoteRows).mockResolvedValue({ ...page, items: [moved, page.items[1]] });
+  act(() => result.refreshMove(first.databaseId, second.databaseId));
+  await waitFor(() => expect(result.rows[0]?.databaseId).toBe(second.databaseId));
+  expect(result.rows.map((row) => row.rowId)).toEqual([first.rowId, second.rowId]);
+  expect(result.rows[0].filedIn).toBe('New source');
+  expect(mockLoad).not.toHaveBeenCalled();
+  expect(mockCreateRow).not.toHaveBeenCalled();
+});
 
 it('excludes only the trashed tab or source Grid from local queries while keeping its link for restore', async () => {
   const first = fixture('First');

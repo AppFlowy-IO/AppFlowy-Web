@@ -65,8 +65,9 @@ interface Props extends ViewProps {
   peek: (row: MeetingRecord) => Promise<void>;
   onPeekOrder?: (order: MeetingPeekOrder) => void;
   trash: (row: MeetingRecord) => Promise<void>;
-  openDatabase: (id: string) => void;
-  onCreateDatabase?: () => void;
+  onMove: (row: MeetingRecord, destination: Extract<MeetingDestination, { kind: 'database' }>) => void;
+  onCreateDatabase?: (row: MeetingRecord) => void;
+  moveDisabled?: boolean;
 }
 
 // A cold peek otherwise downloads Grid after the permission check and the editor
@@ -94,17 +95,25 @@ function Location({
   row,
   display,
   sources,
-  openDatabase,
+  onMove,
   onCreate,
+  moveDisabled,
 }: {
   row: MeetingRecord;
   display?: MeetingSource['display'];
   sources: Record<string, string>;
-  openDatabase: (id: string) => void;
-  onCreate?: () => void;
+  onMove: Props['onMove'];
+  onCreate?: Props['onCreateDatabase'];
+  moveDisabled?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const disabled = !row.canTrash || moveDisabled;
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
   const current: MeetingDestination = {
     kind: 'database',
     name: row.filedIn,
@@ -118,7 +127,8 @@ function Location({
         <Button
           variant='ghost'
           type='button'
-          className={`${cellAction} w-full text-text-secondary`}
+          disabled={disabled}
+          className={`${cellAction} w-full text-text-secondary disabled:opacity-100`}
           data-testid={`meeting-filed-in-${row.rowId}`}
         >
           <DatabaseSourceIcon view={display} className='h-4 w-4 shrink-0 text-text-secondary' />
@@ -127,15 +137,15 @@ function Location({
       </PopoverTrigger>
       {open && (
         <PopoverContent align='end' collisionPadding={8} className='w-80 max-w-full p-2 text-text-primary'>
-          <p className='mb-2 px-1 font-medium'>{t('meetings.openDatabase')}</p>
+          <p className='mb-2 px-1 font-medium'>{t('meetings.moveTo')}</p>
           <MeetingDestinationOptions
             value={current}
             sources={sources}
-            purpose='open'
+            purpose='move'
             onChange={(value) => {
               if (value?.kind !== 'database') return;
               setOpen(false);
-              openDatabase(value.id);
+              if (value.databaseId !== row.databaseId) onMove(row, value);
             }}
           />
           {onCreate && (
@@ -144,7 +154,7 @@ function Location({
               className={`${rowFocus} mt-2 w-full justify-start`}
               onClick={() => {
                 setOpen(false);
-                onCreate();
+                onCreate(row);
               }}
             >
               <PlusIcon className='h-5 w-5 text-text-secondary' aria-hidden='true' />
@@ -272,7 +282,7 @@ function MeetingTime({ value }: { value: number }) {
 
 interface RowActions {
   open: (row: MeetingRecord) => void;
-  openDatabase: Props['openDatabase'];
+  onMove: Props['onMove'];
   onCreate?: Props['onCreateDatabase'];
   remove: (row: MeetingRecord) => void;
 }
@@ -284,11 +294,12 @@ interface RowProps {
   display?: MeetingSource['display'];
   attendeeWidth: number;
   disabled: boolean;
+  moveDisabled?: boolean;
   actions: RowActions;
 }
 
 const MeetingRow = memo(function MeetingRow({
-  row, columns, sources, display, attendeeWidth, disabled, actions,
+  row, columns, sources, display, attendeeWidth, disabled, moveDisabled, actions,
 }: RowProps) {
   const { t } = useTranslation();
 
@@ -324,7 +335,8 @@ const MeetingRow = memo(function MeetingRow({
             row={row}
             display={display}
             sources={sources}
-            openDatabase={actions.openDatabase}
+            onMove={actions.onMove}
+            moveDisabled={moveDisabled}
             onCreate={actions.onCreate}
           />
         );
@@ -367,7 +379,7 @@ const MeetingRow = memo(function MeetingRow({
 });
 
 export const MeetingTable = memo(function MeetingTable({
-  groups, sources, paging, searching, snapshot, update, peek, onPeekOrder, trash, openDatabase, onCreateDatabase,
+  groups, sources, paging, searching, snapshot, update, peek, onPeekOrder, trash, onMove, onCreateDatabase, moveDisabled,
 }: Props) {
   const { t } = useTranslation();
   const label = useFieldLabel();
@@ -394,7 +406,7 @@ export const MeetingTable = memo(function MeetingTable({
   const [openingRowId, setOpeningRowId] = useState<string>();
   const folded = (id: string) => !searching && collapsed.has(id);
   const visibleLimit = paging ? Infinity : limit;
-  const latest = useLatest({ peek, onPeekOrder, groups, folded, visibleLimit, openDatabase, onCreateDatabase, t });
+  const latest = useLatest({ peek, onPeekOrder, groups, folded, visibleLimit, onMove, onCreateDatabase, t });
   const canCreate = !!onCreateDatabase;
   const actions = useMemo<RowActions>(() => {
     const visit = async (row: MeetingRecord) => {
@@ -418,8 +430,8 @@ export const MeetingTable = memo(function MeetingTable({
         setOpeningRowId(row.rowId);
         void visit(row).finally(() => setOpeningRowId(undefined));
       },
-      openDatabase: (id) => latest.current.openDatabase(id),
-      onCreate: canCreate ? () => latest.current.onCreateDatabase?.() : undefined,
+      onMove: (row, destination) => latest.current.onMove(row, destination),
+      onCreate: canCreate ? (row) => latest.current.onCreateDatabase?.(row) : undefined,
       remove: setDeleting,
     };
   }, [canCreate, latest]);
@@ -575,6 +587,7 @@ export const MeetingTable = memo(function MeetingTable({
                           display={displays.get(row.databaseId)}
                           attendeeWidth={attendeeWidth}
                           disabled={openingRowId === row.rowId}
+                          moveDisabled={moveDisabled}
                           actions={actions}
                         />
                       ))}

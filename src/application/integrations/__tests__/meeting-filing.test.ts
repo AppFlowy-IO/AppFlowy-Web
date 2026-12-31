@@ -161,18 +161,27 @@ it('avoids optional shared filing and setup while calendar identities are incomp
   );
 });
 
-it('opens a readable locked database without offering it as a filing destination', async () => {
+it('requires a writable unlocked destination when filing and moving', async () => {
   const readOnly = { ...target, access_level: AccessLevel.ReadOnly };
-  const folder = { ...container, is_locked: true, children: [readOnly] };
+  const folder = { ...container, is_locked: true, children: [target] };
 
-  expect(meetingDestinationForView(folder, tab, undefined, 'open')).toEqual(tab);
-  expect(meetingDestinationForView(readOnly, tab, undefined, 'open')).toEqual({ ...tab, name: readOnly.name });
-  await expect(meetingDatabaseView(event.workspaceId, folder, saved, 'open')).resolves.toBe(readOnly);
-  await expect(meetingDatabaseView(event.workspaceId, readOnly, tab, 'open')).resolves.toBe(readOnly);
-  await expect(meetingDatabaseView('other', { ...readOnly, workspace_id: event.workspaceId }, tab, 'open'))
+  for (const purpose of ['file', 'move'] as const) {
+    expect(meetingDestinationForView(folder, tab, undefined, purpose)).toBeUndefined();
+    expect(meetingDestinationForView({ ...container, children: [readOnly] }, tab, undefined, purpose)).toBeUndefined();
+    expect(meetingDestinationForView(container, tab, undefined, purpose)).toEqual(tab);
+  }
+  await expect(meetingDatabaseView(event.workspaceId, folder, saved)).resolves.toBeUndefined();
+  await expect(meetingDatabaseView(event.workspaceId, readOnly, tab)).resolves.toBeUndefined();
+  await expect(meetingDatabaseView('other', { ...target, workspace_id: event.workspaceId }, tab))
     .resolves.toBeUndefined();
-  expect(meetingDestinationForView(folder, tab)).toBeUndefined();
   await expect(meetingFilingView(event.workspaceId, readOnly, tab)).resolves.toBeUndefined();
+});
+
+it('excludes standalone pages when moving between meeting databases', () => {
+  const page = { ...target, layout: ViewLayout.Document, extra: undefined };
+
+  expect(meetingDestinationForView(page, tab, undefined, 'move')).toBeUndefined();
+  expect(meetingDestinationForView(page)).toMatchObject({ kind: 'page' });
 });
 
 it('selects a visible, writable row tab and keeps previously saved tab IDs', () => {

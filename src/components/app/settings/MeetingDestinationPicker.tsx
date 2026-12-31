@@ -134,15 +134,14 @@ interface DatabaseChoice {
 async function verifyChoice(
   workspaceId: string,
   loadViewMeta: LoadViewMeta,
-  { item, containerId }: DatabaseChoice,
-  purpose: MeetingDestinationPurpose
+  { item, containerId }: DatabaseChoice
 ) {
   const ids = containerId ? [containerId, item.id] : [item.id];
   const tabs = await Promise.all(
     ids.map(async (id) => {
       const meta = await loadViewMeta(id, undefined, { authoritative: true });
 
-      return meetingDatabaseView(workspaceId, meta, { ...item, id }, purpose);
+      return meetingDatabaseView(workspaceId, meta, { ...item, id });
     })
   );
 
@@ -185,7 +184,7 @@ export function MeetingDestinationOptions({
         const container = isDatabaseContainer(view);
         const kind = container ? view.extra?.database_kind ?? entry?.container.database_kind : undefined;
 
-        if (purpose === 'open' && kind !== 'meeting' && sources?.[item.databaseId] !== item.id) return;
+        if (purpose !== 'file' && kind !== 'meeting' && sources?.[item.databaseId] !== item.id) return;
         options.push({
           item,
           containerId: container ? view.view_id : undefined,
@@ -239,7 +238,7 @@ export function MeetingDestinationOptions({
       pending.current = choice;
       setChecking(true);
       setUnavailable(false);
-      const verified = workspaceId && (await verifyChoice(workspaceId, loadViewMeta, choice, purpose).catch(() => false));
+      const verified = workspaceId && (await verifyChoice(workspaceId, loadViewMeta, choice).catch(() => false));
 
       if (pending.current !== choice) return;
       pending.current = undefined;
@@ -255,7 +254,7 @@ export function MeetingDestinationOptions({
 
   const selected = choices.find(({ item, containerId }) => {
     if (!value) return false;
-    if (value.kind === 'database' && value.id === containerId) {
+    if (value.kind === 'database' && (purpose === 'move' || value.id === containerId)) {
       return value.databaseId === item.databaseId;
     }
 

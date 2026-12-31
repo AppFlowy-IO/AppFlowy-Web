@@ -105,6 +105,7 @@ export function useMeetingSources(
   }, [trashList]);
   const [snapshots, setSnapshots] = useState(() => new Map<string, SourceState>());
   const [rowsBySource, setRowsBySource] = useState(() => new Map<string, MeetingRecord[]>());
+  const [moveVersion, setMoveVersion] = useState(0);
   const [attempts, setAttempts] = useState(() => new Map<string, number>());
   const [openSource, setOpenSource] = useState<OpenSource>();
   const retain = useCallback((source: OpenSource) => {
@@ -379,9 +380,16 @@ export function useMeetingSources(
 
   return {
     rows,
+    // The server has moved the row. Revalidate every loaded page, or remount
+    // just the two affected live sources for a local sort, filter or search.
+    refreshMove: (from: string, to: string) => {
+      setMoveVersion((value) => value + 1);
+      if (refreshPages) refreshPages();
+      else retrySources([from, to].filter((id) => links[id]).map((id) => JSON.stringify([workspaceId, id, links[id]])));
+    },
     // Removals, relinks and permission changes invalidate indexed matches.
     // Row edits, grouping and column resizes keep the same search scope.
-    searchScope: searchableKeys.length ? JSON.stringify(searchableKeys.sort()) : '',
+    searchScope: searchableKeys.length ? JSON.stringify([moveVersion, ...searchableKeys.sort()]) : '',
     sources: locations,
     paging: pages && {
       more: pages.more,
