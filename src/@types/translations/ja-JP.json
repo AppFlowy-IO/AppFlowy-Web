@@ -2841,6 +2841,7 @@
     "menuName": "ドキュメント",
     "aiMeeting": {
       "chat": {
+        "enterQuestion": "先に質問を入力してください。",
         "insufficient": "この会議には、質問に答えるための十分な情報が見つかりませんでした。",
         "ask": "AI に質問",
         "prompt": "この会議について質問",

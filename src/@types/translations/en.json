@@ -2875,6 +2875,7 @@
     "menuName": "Document",
     "aiMeeting": {
       "chat": {
+        "enterQuestion": "Type a question first.",
         "insufficient": "I couldn’t find enough information in this meeting to answer that.",
         "ask": "Ask AI",
         "prompt": "Ask about this meeting",

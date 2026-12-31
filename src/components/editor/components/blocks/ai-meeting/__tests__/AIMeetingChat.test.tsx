@@ -139,13 +139,45 @@ describe('Private meeting questions', () => {
     expect(screen.getByText(translations.document.aiMeeting.chat.unavailable)).toBeTruthy();
   });
 
+  it('shows the Send shortcut on sustained keyboard focus and closes it on blur', async () => {
+    const { input } = setup();
+
+    fireEvent.change(input, { target: { value: 'Who?' } });
+    const button = screen.getByRole('button', { name: 'Send question' });
+
+    expect(button.getAttribute('aria-keyshortcuts')).toBe('Enter');
+    act(() => button.focus());
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Send question (Enter)');
+    act(() => input.focus());
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('repositions the trigger only when a resize pushes it outside the viewport', () => {
+    setup();
+    const trigger = screen.getByRole('button', { name: 'Ask AI' });
+
+    trigger.scrollIntoView = jest.fn();
+    fireEvent(window, new Event('resize'));
+    expect(trigger.scrollIntoView).not.toHaveBeenCalled();
+    jest.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({ top: 1100, bottom: 1140 } as DOMRect);
+    fireEvent(window, new Event('resize'));
+    expect(trigger.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
   it('handles IME composition, newlines and UTF-8 byte boundaries', async () => {
     const { input } = setup();
 
     send(input, '   ');
     send(input, '会'.repeat(667));
-    expect(screen.getByRole('alert').textContent).toContain('2,000');
+    const error = screen.getByRole('alert');
+
+    expect(error.textContent).toContain('2,000');
+    expect(input.getAttribute('aria-describedby')).toBe(error.id);
+    expect(input.closest('.border-border-error-thick')).toBeTruthy();
     fireEvent.change(input, { target: { value: '会'.repeat(666) + 'ab' } });
+    expect(input.hasAttribute('aria-describedby')).toBe(false);
+    expect(input.closest('.border-border-error-thick')).toBeNull();
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
     expect(client.ask).not.toHaveBeenCalled();

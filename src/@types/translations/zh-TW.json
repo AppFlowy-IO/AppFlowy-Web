@@ -1544,6 +1544,7 @@
     },
     "aiMeeting": {
       "chat": {
+        "enterQuestion": "請先輸入問題。",
         "insufficient": "這次會議中沒有足夠的資訊來回答這個問題。",
         "ask": "詢問 AI",
         "prompt": "就這次會議提問",

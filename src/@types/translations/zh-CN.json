@@ -1677,6 +1677,7 @@
     "menuName": "文档",
     "aiMeeting": {
       "chat": {
+        "enterQuestion": "请先输入问题。",
         "insufficient": "这次会议中没有足够的信息来回答这个问题。",
         "ask": "询问 AI",
         "prompt": "就这次会议提问",

@@ -2396,6 +2396,7 @@
     },
     "aiMeeting": {
       "chat": {
+        "enterQuestion": "먼저 질문을 입력하세요.",
         "insufficient": "이 회의에서 질문에 답할 만한 정보를 충분히 찾지 못했습니다.",
         "ask": "AI에게 질문",
         "prompt": "이 회의에 관해 질문하기",

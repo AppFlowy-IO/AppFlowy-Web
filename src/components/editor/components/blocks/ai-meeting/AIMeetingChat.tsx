@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -9,9 +9,12 @@ import {
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as ArrowUpIcon } from '@/assets/icons/arrow_up.svg';
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
+import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 import { COPY_META, formatTimestamp, type TabKey } from './ai-meeting.utils';
 import { useMeetingChat } from './useMeetingChat';
@@ -26,6 +29,44 @@ interface Props {
   client?: MeetingChatClient;
 }
 
+function SendQuestion({ disabledReason, onSend }: { disabledReason?: string; onSend: () => void }) {
+  const { t } = useTranslation();
+  const send = t('document.aiMeeting.chat.send');
+  const [open, setOpen] = useState(false);
+  const timer = useRef<number>();
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  return (
+    <Tooltip delayDuration={500} open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        asChild
+        onFocus={(event) => {
+          // Radix applies its delay to hover only. Give keyboard focus the same delay.
+          event.preventDefault();
+          if (event.target.matches(':focus-visible')) timer.current = window.setTimeout(() => setOpen(true), 500);
+        }}
+        onBlur={() => window.clearTimeout(timer.current)}
+      >
+        <span className='inline-flex shrink-0'>
+          <Button
+            type='button'
+            size='icon'
+            className='rounded-full text-icon-on-fill'
+            aria-label={send}
+            aria-keyshortcuts='Enter'
+            disabled={!!disabledReason}
+            onClick={onSend}
+          >
+            <ArrowUpIcon className='h-4 w-4' aria-hidden />
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={4} className='max-w-xs'>{disabledReason || `${send} (Enter)`}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function AIMeetingChat({
   workspaceId, sourceId, meetingBlockId, title, contentRef, showTab, client = meetingChatClient,
 }: Props) {
@@ -37,10 +78,28 @@ export function AIMeetingChat({
   const log = useRef<HTMLDivElement>(null);
   const chat = useMeetingChat(client, workspaceId, sourceId, meetingBlockId);
   const prompt = t('document.aiMeeting.chat.prompt');
+  const lengthErrorId = useId();
+  const lengthError = chat.tooLong ? t('document.aiMeeting.chat.tooLong') : undefined;
 
   useEffect(() => {
     if (open && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [chat.turns, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    // A narrower window can wrap row properties and push the popover anchor below the viewport.
+    const keepAnchorVisible = () => {
+      const button = trigger.current;
+      const rect = button?.getBoundingClientRect();
+
+      if (rect && (rect.top < 0 || rect.bottom > window.innerHeight)) {
+        button?.scrollIntoView({ block: 'center' });
+      }
+    };
+
+    window.addEventListener('resize', keepAnchorVisible);
+    return () => window.removeEventListener('resize', keepAnchorVisible);
+  }, [open]);
 
   function changeOpen(next: boolean) {
     if (next) chat.checkSession();
@@ -107,7 +166,7 @@ export function AIMeetingChat({
         <div className='flex items-center gap-2 border-b border-border-primary px-4 py-3'>
           <AIIcon className='h-5 w-5 shrink-0' aria-hidden />
           <div className='min-w-0 flex-1'>
-            <div className='truncate font-medium'>{title}</div>
+            <div className='font-medium'><TemplateLabel multiline>{title}</TemplateLabel></div>
             <div className='text-xs text-text-secondary'>{t('document.aiMeeting.chat.scope')}</div>
           </div>
           {chat.turns.length > 0 && (
@@ -164,7 +223,7 @@ export function AIMeetingChat({
                       onClick={() => void chat.openSource(question, source, () => reveal(source))}
                     >
                       <span className='text-text-secondary'>{number + 1}</span>
-                      <span className='truncate'>{label}</span>
+                      <TemplateLabel>{label}</TemplateLabel>
                     </Button>
                   );
                 })}
@@ -176,8 +235,11 @@ export function AIMeetingChat({
         <div className='space-y-2 px-4 pb-4'>
           {chat.error && <p role='alert' className='text-text-error'>{t(`document.aiMeeting.chat.${chat.error}` as const)}</p>}
           {chat.pending && <p role='status' className='text-text-secondary'>{t(`document.aiMeeting.chat.${chat.pending}` as const)}</p>}
-          {chat.tooLong && <p role='alert' className='text-text-error'>{t('document.aiMeeting.chat.tooLong')}</p>}
-          <div className='flex items-end gap-2 rounded-400 border border-border-primary p-2 focus-within:border-border-theme-thick'>
+          {lengthError && <p id={lengthErrorId} role='alert' className='text-text-error'>{lengthError}</p>}
+          <div className={cn(
+            'flex items-end gap-2 rounded-400 border p-2',
+            lengthError ? 'border-border-error-thick' : 'border-border-primary focus-within:border-border-theme-thick'
+          )}>
             <TextareaAutosize
               ref={input}
               variant='ghost'
@@ -187,6 +249,7 @@ export function AIMeetingChat({
               aria-label={prompt}
               placeholder={prompt}
               aria-invalid={chat.tooLong}
+              aria-describedby={lengthError ? lengthErrorId : undefined}
               readOnly={!!chat.pending}
               onChange={(event) => chat.setDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -199,19 +262,13 @@ export function AIMeetingChat({
             {chat.pending ? (
               <Button type='button' variant='ghost' size='sm' onClick={chat.cancel}>{t('button.cancel')}</Button>
             ) : (
-              <Button
-                type='button'
-                size='icon'
-                className='rounded-full text-text-on-fill'
-                aria-label={t('document.aiMeeting.chat.send')}
-                disabled={!chat.draft.trim() || chat.tooLong}
-                onClick={() => {
+              <SendQuestion
+                disabledReason={chat.draft.trim() ? lengthError : t('document.aiMeeting.chat.enterQuestion')}
+                onSend={() => {
                   void chat.ask();
                   input.current?.focus();
                 }}
-              >
-                <ArrowUpIcon className='h-4 w-4' aria-hidden />
-              </Button>
+              />
             )}
           </div>
         </div>
