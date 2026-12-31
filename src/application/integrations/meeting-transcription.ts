@@ -24,6 +24,7 @@ export class MeetingRecordingError extends Error {
     public readonly code:
       | 'unsupported'
       | 'captureFailed'
+      | 'backupFailed'
       | 'noSound'
       | 'noSpeech'
       | 'noSharedAudio'
@@ -156,11 +157,18 @@ export class MeetingTranscription {
 
       // Gateway checks quota on the token request and rejects zero-duration reports.
       if (pendingDuration > 0) {
-        const usage = await reportMeetingDuration(this.workspaceId, pendingDuration);
-
-        this.callbacks.onPendingDuration(0);
+        // Stop releases the devices immediately but waits for the original
+        // note to acknowledge this report before publishing the idle state.
+        this.billing = reportMeetingDuration(this.workspaceId, pendingDuration)
+          .then((usage) => {
+            this.callbacks.onPendingDuration(0);
+            if (usage.remaining_duration === 0) throw new MeetingRecordingError('quotaExceeded');
+          })
+          .finally(() => {
+            this.billing = undefined;
+          });
+        await this.billing;
         this.assertOpen();
-        if (usage.remaining_duration === 0) throw new MeetingRecordingError('quotaExceeded');
       }
 
       const { token } = await this.streamingToken();

@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
+import { RowPeekHostContext } from '@/components/database/row-peek/RowPeekGuards';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 
 const mockUpdateCell = jest.fn();
@@ -86,6 +87,49 @@ async function editTime(value: string) {
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440, writable: true });
   mockUpdateCell.mockReset().mockResolvedValue('written');
+});
+
+it('hides the editor and its picker during an access check without losing the pending value', async () => {
+  const release = jest.fn();
+  const retain = jest.fn(() => release);
+  const host = (suspended: boolean) => (
+    <RowPeekHostContext.Provider value={{ retain, suspended }}><Fixture /></RowPeekHostContext.Provider>
+  );
+  const { rerender } = render(host(false));
+
+  await editTime('18:45');
+  const row = screen.getByTestId('row-detail');
+  const input = screen.getByTestId('datetime-time-input');
+
+  rerender(host(true));
+  expect(screen.queryByTestId('row-detail')).toBeNull();
+  expect(screen.queryByTestId('datetime-time-input')).toBeNull();
+  const outside = screen.getByLabelText('Unrelated page input');
+
+  act(() => outside.focus());
+  fireEvent.keyDown(outside, { key: 'Escape' });
+  await act(async () => undefined);
+  expect(release).not.toHaveBeenCalled();
+  rerender(host(false));
+  expect(screen.getByTestId('row-detail')).toBe(row);
+  expect(screen.getByDisplayValue('18:45')).toBe(input);
+  expect(mockUpdateCell).not.toHaveBeenCalled();
+});
+
+it('releases the modal menu and its document lock while the row is suspended', async () => {
+  const retain = jest.fn(() => jest.fn());
+  const host = (suspended: boolean) => (
+    <RowPeekHostContext.Provider value={{ retain, suspended }}><Fixture /></RowPeekHostContext.Provider>
+  );
+  const { rerender } = render(host(false));
+
+  fireEvent.keyDown(await screen.findByTestId('row-detail-more-actions'), { key: 'Enter' });
+  await screen.findByRole('menu');
+  expect(document.body.style.pointerEvents).toBe('none');
+  rerender(host(true));
+  await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Unrelated page input' })).toBeTruthy();
 });
 
 it('flushes a portaled time draft and waits for its cell write before closing the row', async () => {

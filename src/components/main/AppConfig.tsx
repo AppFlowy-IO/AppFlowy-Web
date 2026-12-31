@@ -82,7 +82,9 @@ function AppConfig({ children }: { children: ReactNode }) {
         const owner = getTokenParsed()?.user?.id ?? id;
 
         if (owner !== null && owner !== undefined) {
-          void clearMeetingBackups(String(owner)).catch(() => Log.warn('Could not clear local meeting recordings'));
+          void clearMeetingBackups(String(owner), { keepSessionMarkers: true }).catch(() =>
+            Log.warn('Could not clear local meeting recordings')
+          );
         }
       }),
     []

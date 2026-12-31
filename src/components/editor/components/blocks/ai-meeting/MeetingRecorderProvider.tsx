@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -7,10 +7,12 @@ import { type MeetingBackup, meetingBackupWav, type MeetingTarget } from '@/appl
 import { AccessService } from '@/application/services/domains';
 import { type BindViewSync, Types } from '@/application/types';
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
+import { ReactComponent as MoreIcon } from '@/assets/ai-transcript/summary-more.svg';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { isCollabObjectPermissionForTarget } from '@/components/app/layers/permissionProbe';
+import { canLeaveRowPeek, RowPeekGuardRefContext } from '@/components/database/row-peek/RowPeekGuards';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,15 +22,22 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/download';
 
 import { matches, MeetingRecorder } from './meeting-recorder';
 import { MeetingRecorderContext } from './MeetingRecorderContext';
 import { FloatingRecordingControls, MeetingRecordingAlert, recordingButtonClass } from './MeetingRecordingControls';
+
+import './meeting-recorder.css';
 
 interface ProviderProps {
   children: ReactNode;
@@ -61,6 +70,7 @@ export function MeetingRecorderProvider(props: ProviderProps) {
   const { workspaceId, userId, enabled, children, toView } = props;
   const events = useContext(AppEventEmitterContext);
   const operations = useLatest(props);
+  const guard = useRef<(() => Promise<boolean>) | null>(null);
   const disabled = enabled === false;
   const [recorder] = useState(
     () =>
@@ -141,10 +151,15 @@ export function MeetingRecorderProvider(props: ProviderProps) {
     };
   }, [disabled, recorder]);
 
+  const returnToNote: ProviderProps['toView'] = async (id, blockId) => {
+    if (guard.current && !(await canLeaveRowPeek(guard))) return;
+    return toView(id, blockId);
+  };
+
   return (
     <MeetingRecorderContext.Provider value={recorder}>
-      {children}
-      {!disabled && <RecordingBar recorder={recorder} toView={toView} showBackups={!!enabled} />}
+      <RowPeekGuardRefContext.Provider value={guard}>{children}</RowPeekGuardRefContext.Provider>
+      {!disabled && <RecordingBar recorder={recorder} toView={returnToNote} showBackups={!!enabled} />}
     </MeetingRecorderContext.Provider>
   );
 }
@@ -187,53 +202,33 @@ function RecordingBar({
   return createPortal(
     <section
       className={cn(
-        'fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-lg flex-col rounded-400 border border-border-primary bg-surface-primary text-sm text-text-primary shadow-toolbar',
-        active ? 'w-fit gap-1.5 p-300' : 'gap-2 p-400'
+        'fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-lg flex-col rounded-400 bg-surface-primary text-sm text-text-primary shadow-toolbar',
+        active
+          ? 'ai-meeting-recorder w-fit gap-1.5 p-100 ring-1 ring-inset ring-border-primary'
+          : 'gap-2 border border-border-primary p-400'
       )}
       aria-label={t('document.aiMeeting.meetingSpace')}
     >
       {active ? (
         <FloatingRecordingControls active={active} recorder={recorder} onOpen={() => void open(active)} />
       ) : (
-        <div className='flex flex-wrap items-center justify-between gap-1.5'>
-          <strong className='mr-auto'>{t('document.aiMeeting.recovery.title')}</strong>
-          {interruptedId ? (
-            <Button
-              variant='ghost'
-              className={recordingButtonClass}
-              onClick={() => recorder.dismissInterruption(interruptedId)}
-            >
-              {t('document.aiMeeting.dismiss')}
-            </Button>
-          ) : backup && (
-            <Button variant='ghost' className={recordingButtonClass} onClick={() => recorder.deferBackup(backup)}>
-              {t('document.aiMeeting.recovery.later')}
-            </Button>
-          )}
-          {!bound && (
-            <Button variant='ghost' className={recordingButtonClass} onClick={() => void open(target)}>
-              {t('document.aiMeeting.openMeeting')}
-            </Button>
-          )}
-        </div>
+        <RecoveryActions
+          key={backup?.id ?? interruptedId}
+          recorder={recorder}
+          backup={backup}
+          bound={!!bound}
+          canRecover={!!bound && recoveryDocument.canRecover}
+          interruption={interruptedId ? { id: interruptedId, failure: error?.failure } : undefined}
+          onOpen={() => void open(target)}
+        />
       )}
       {openFailed && (
         <p role='alert' className='text-text-error'>
           {t('document.aiMeeting.launchFailed')}
         </p>
       )}
-      {interruptedId && <MeetingRecordingAlert failure={error?.failure} />}
       {active?.state === 'paused' && matches(error?.target, active.viewId, active.blockId) && (
         <MeetingRecordingAlert failure={error?.failure} />
-      )}
-      {!active && backup && (
-        <RecoveryActions
-          key={backup.id}
-          recorder={recorder}
-          backup={backup}
-          bound={!!bound}
-          canRecover={!!bound && recoveryDocument.canRecover}
-        />
       )}
     </section>,
     document.body
@@ -245,16 +240,23 @@ function RecoveryActions({
   backup,
   bound,
   canRecover,
+  interruption,
+  onOpen,
 }: {
   recorder: MeetingRecorder;
-  backup: MeetingBackup;
+  backup?: MeetingBackup;
   bound: boolean;
   canRecover: boolean;
+  interruption?: { id: string; failure: unknown };
+  onOpen: () => void;
 }) {
   const { t } = useTranslation();
+  const more = useRef<HTMLButtonElement>(null);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const perform = async (action: 'download' | 'recover' | 'discard') => {
+    if (!backup || busy) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -275,18 +277,68 @@ function RecoveryActions({
 
   return (
     <>
-      <p className='text-text-secondary' role='status'>
-        {new Date(backup.createdAt).toLocaleString()} ·{' '}
-        {t(
-          backup.recovered || (bound && !canRecover)
-            ? 'document.aiMeeting.recovery.saved'
-            : canRecover
-            ? 'document.aiMeeting.recovery.available'
-            : 'document.aiMeeting.recovery.hint'
+      <div className='flex items-center gap-2'>
+        <div className='flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 break-words'>
+          <strong>{t('document.aiMeeting.recovery.title')}</strong>
+          {backup && (
+            <time className='text-xs text-text-secondary' dateTime={new Date(backup.createdAt).toISOString()}>
+              {new Date(backup.createdAt).toLocaleString()}
+            </time>
+          )}
+        </div>
+        {backup && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={more}
+                type='button'
+                variant='ghost'
+                size='icon-lg'
+                aria-label={t('button.more')}
+                disabled={busy}
+                className='shrink-0 text-icon-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+              >
+                <MoreIcon aria-hidden className='h-5 w-5 [&_[fill]]:fill-current [&_[stroke]]:stroke-current' />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align='end'
+              collisionPadding={8}
+              onCloseAutoFocus={(event) => {
+                if (confirming) event.preventDefault();
+              }}
+            >
+              {!interruption && (
+                <DropdownMenuItem onSelect={() => recorder.deferBackup(backup)}>
+                  {t('document.aiMeeting.recovery.later')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem variant='destructive' onSelect={() => setConfirming(true)}>
+                {t('document.aiMeeting.recovery.discard')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
-      </p>
-      <div className='flex flex-wrap gap-1.5'>
-        {canRecover && !backup.recovered && (
+      </div>
+      {interruption && <MeetingRecordingAlert failure={interruption.failure} />}
+      {backup && (
+        <p className='text-text-secondary' role='status'>
+          {t(
+            backup.recovered || (bound && !canRecover)
+              ? 'document.aiMeeting.recovery.saved'
+              : canRecover
+              ? 'document.aiMeeting.recovery.available'
+              : 'document.aiMeeting.recovery.hint'
+          )}
+        </p>
+      )}
+      <div className='flex flex-wrap gap-1.5 empty:hidden'>
+        {!bound && (
+          <Button className={recordingButtonClass} onClick={onOpen} disabled={busy}>
+            {t('document.aiMeeting.openMeeting')}
+          </Button>
+        )}
+        {backup && canRecover && !backup.recovered && (
           <Button
             className='max-w-full whitespace-normal break-words focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
             disabled={busy}
@@ -295,7 +347,7 @@ function RecoveryActions({
             {t('document.aiMeeting.recovery.restore')}
           </Button>
         )}
-        {backup.bytes > 0 && (
+        {backup && backup.bytes > 0 && (
           <Button
             variant='outline'
             className={recordingButtonClass}
@@ -305,13 +357,26 @@ function RecoveryActions({
             {t('document.aiMeeting.recovery.download')}
           </Button>
         )}
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant='destructive-outline' className={recordingButtonClass} disabled={busy}>
-              {t('document.aiMeeting.recovery.discard')}
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
+        {interruption && (
+          <Button
+            variant='ghost'
+            className={recordingButtonClass}
+            disabled={busy}
+            onClick={() => recorder.dismissInterruption(interruption.id)}
+          >
+            {t('document.aiMeeting.dismiss')}
+          </Button>
+        )}
+      </div>
+      {backup && (
+        <AlertDialog open={confirming} onOpenChange={setConfirming}>
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              // The menu item is unmounted by the time the dialog closes.
+              event.preventDefault();
+              more.current?.focus();
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>{t('document.aiMeeting.recovery.confirmTitle')}</AlertDialogTitle>
               <AlertDialogDescription>{t('document.aiMeeting.recovery.confirmBody')}</AlertDialogDescription>
@@ -330,7 +395,7 @@ function RecoveryActions({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </div>
+      )}
       {failed && (
         <p role='alert' className='text-text-error'>
           {t('document.aiMeeting.recovery.error')}

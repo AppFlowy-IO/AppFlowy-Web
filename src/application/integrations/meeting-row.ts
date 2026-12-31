@@ -171,9 +171,15 @@ export async function prepareMeetingRow(
   page: CalendarPage,
   people: Attendees,
   signal: AbortSignal,
+  actorUid?: string | null,
   createFromTemplate?: MeetingGridDestination['createFromTemplate']
 ) {
-  if (createFromTemplate) return () => publishMeetingRow(view.view_id, () => createFromTemplate(page.name));
+  if (createFromTemplate) {
+    return (beforeCreate?: () => void) => {
+      beforeCreate?.();
+      return publishMeetingRow(view.view_id, () => createFromTemplate(page.name));
+    };
+  }
 
   const databaseDoc = await operations.loadView(view.view_id, false, false, {
     signal,
@@ -190,10 +196,13 @@ export async function prepareMeetingRow(
       ? await workspaceMembers(workspaceId, signal)
       : undefined;
 
-  return () =>
-    publishMeetingRow(view.view_id, () =>
+  return (beforeCreate?: () => void) => {
+    let dispatched = false;
+
+    return publishMeetingRow(view.view_id, () =>
       createRowInRelatedDatabase({
         workspaceId,
+        actorUid,
         sourceViewId: view.view_id,
         relatedDatabaseDoc: databaseDoc,
         primaryFieldId,
@@ -201,8 +210,18 @@ export async function prepareMeetingRow(
         loadViewMeta: operations.loadViewMeta,
         createRow: operations.createRow,
         bindViewSync: operations.bindViewSync,
-        assertCurrent: () => throwIfAborted(signal),
+        // Once sent, let the receipt reach the occurrence publisher. The
+        // atomic owner still checks account, workspace and database generation.
+        assertCurrent: () => {
+          if (!dispatched) throwIfAborted(signal);
+        },
+        onDispatch: () => {
+          if (dispatched) return;
+          beforeCreate?.();
+          dispatched = true;
+        },
         initialDocument: (id) => meetingRowDocument(id, page, meetingProperties(database, page, people, members)),
       })
     );
+  };
 }

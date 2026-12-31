@@ -11,6 +11,7 @@ import {
 } from '@/application/slate-yjs/command/const';
 import { INLINE_COMMENT_IDS_KEY } from '@/application/slate-yjs/types';
 import {
+  type AIMeetingBlockData,
   BlockData,
   BlockType,
   CollabOrigin,
@@ -1091,10 +1092,36 @@ export function deepCopyChildren(
   if (isRootCopy) remapCopiedBlockReferences(sharedRoot, copiedIds);
 }
 
+function resetCopiedMeeting(sharedRoot: YSharedRoot, block: YBlock) {
+  const data = dataStringTOJson(block.get(YjsEditorKey.block_data)) as AIMeetingBlockData;
+  const active = data.recording_state === 'recording' || data.recording_state === 'paused';
+
+  if (!active && !data.web_recording_id && !data.pending_billing_duration) return;
+  // Only the original block owns the capture, recovery copy and usage report.
+  if (active) {
+    const children = getChildrenArray(block.get(YjsEditorKey.block_children), sharedRoot);
+    const recorded = children.toArray().some((id) => {
+      const child = getBlock(id, sharedRoot);
+
+      return child?.get(YjsEditorKey.block_type) === BlockType.AIMeetingTranscriptionBlock &&
+        getChildrenArray(child.get(YjsEditorKey.block_children), sharedRoot).length > 0;
+    });
+
+    data.recording_state = recorded || data.transcript_id || data.audio_file_path ? 'recorded' : 'idle';
+    data.auto_start_recording = false;
+  }
+
+  delete data.web_recording_id;
+  delete data.pending_billing_duration;
+  block.set(YjsEditorKey.block_data, serializeBlockData(BlockType.AIMeetingBlock, data));
+}
+
 /** A move copies the subtree. References inside that copy must follow its new source IDs. */
 function remapCopiedBlockReferences(sharedRoot: YSharedRoot, copiedIds: ReadonlyMap<string, string>) {
   for (const id of copiedIds.values()) {
     const block = getBlock(id, sharedRoot);
+
+    if (block?.get(YjsEditorKey.block_type) === BlockType.AIMeetingBlock) resetCopiedMeeting(sharedRoot, block);
     const text = block && getText(block.get(YjsEditorKey.block_external_id), sharedRoot);
 
     if (!text) continue;

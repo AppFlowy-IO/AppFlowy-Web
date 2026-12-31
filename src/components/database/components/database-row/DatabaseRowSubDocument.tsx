@@ -39,8 +39,9 @@ import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/ut
 import { EditorSkeleton } from '@/components/_shared/skeleton/EditorSkeleton';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
-import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
 import { ApplyTemplate } from '@/components/database/components/template/ApplyTemplate';
+import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
+import { RowPeekLoading } from '@/components/database/row-peek/RowPeekLoading';
 import { Editor } from '@/components/editor';
 import type { EditorContentPadding } from '@/components/editor/EditorContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
@@ -752,7 +753,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   if (loading || (doc && documentId && !loadedDocMatchesCurrent)) {
     return (
       <div data-testid='row-document-loading'>
-        <EditorSkeleton />
+        <RowPeekLoading fallback={<EditorSkeleton />} />
       </div>
     );
   }

@@ -5,6 +5,7 @@ import { forwardRef } from 'react';
 
 import { ReactComponent as XIcon } from '@/assets/icons/close.svg';
 import { buttonVariants } from '@/components/ui/button';
+import { PortalContainerContext } from '@/components/ui/portal-container';
 import { cn } from '@/lib/utils';
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -15,7 +16,10 @@ function DialogTrigger({ ...props }: React.ComponentProps<typeof DialogPrimitive
   return <DialogPrimitive.Trigger data-slot='dialog-trigger' {...props} />;
 }
 
-function DialogPortal({ ...props }: React.ComponentProps<typeof DialogPrimitive.Portal>) {
+function DialogPortal(props: React.ComponentProps<typeof DialogPrimitive.Portal>) {
+  const scope = React.useContext(PortalContainerContext);
+
+  if (scope?.suspended) return null;
   return <DialogPrimitive.Portal data-slot='dialog-portal' {...props} />;
 }
 

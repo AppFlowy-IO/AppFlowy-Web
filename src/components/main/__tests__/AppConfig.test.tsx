@@ -288,7 +288,7 @@ describe('AppConfig authentication startup', () => {
       </AppConfig>
     );
     signOutCurrentUser(7);
-    expect(clearMeetingBackups).toHaveBeenCalledWith('recording-owner');
+    expect(clearMeetingBackups).toHaveBeenCalledWith('recording-owner', { keepSessionMarkers: true });
     expect(clearMeetingBackups).toHaveBeenCalledTimes(1);
   });
 

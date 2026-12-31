@@ -5,6 +5,7 @@ import { metaIdFromRowId } from '@/application/database-yjs/const';
 import { RowMetaKey } from '@/application/database-yjs/database.type';
 import { LoadRowDocument, YDoc, YjsEditorKey } from '@/application/types';
 import { EditorSkeleton } from '@/components/_shared/skeleton/EditorSkeleton';
+import { RowPeekLoading } from '@/components/database/row-peek/RowPeekLoading';
 import { Editor } from '@/components/editor';
 import type { EditorContentPadding } from '@/components/editor/EditorContext';
 
@@ -63,7 +64,7 @@ export const PublishRowSubDocument = memo(({ rowId, contentPadding }: PublishRow
 
   if (!documentId || !loadRowDocument) return null;
   if (loaded?.documentId !== documentId || loaded.loader !== loadRowDocument) {
-    return <EditorSkeleton />;
+    return <RowPeekLoading fallback={<EditorSkeleton />} />;
   }
 
   // Check if document has the expected structure

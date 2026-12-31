@@ -1,5 +1,5 @@
 import { Dialog, InputBase } from '@mui/material';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { View, ViewLayout } from '@/application/types';
@@ -42,7 +42,10 @@ export function Search() {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState<string>('');
   const [queryStartedAt, setQueryStartedAt] = useState<number>();
-  const [hasRecentTopics, setHasRecentTopics] = useState(false);
+  const hasRecentTopics = useRef(false);
+  const setHasRecentTopics = useCallback((available: boolean) => {
+    hasRecentTopics.current = available;
+  }, []);
   const [composing, setComposing] = useState(false);
   const [submittedWorkspace, setSubmittedWorkspace] = useState<string>();
   const [askingAI, setAskingAI] = useState<boolean>(false);
@@ -221,7 +224,7 @@ export function Search() {
           }}
           onKeyDown={(event) => {
             // Keep the ranked topic buttons reachable before Recent's document-level Tab shortcut.
-            if (event.key === 'Tab' && hasRecentTopics && !searchValue.trim()) event.stopPropagation();
+            if (event.key === 'Tab' && hasRecentTopics.current && !searchValue.trim()) event.stopPropagation();
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing) {
               event.stopPropagation();
               // Some IMEs end composition just before dispatching their confirmation key.

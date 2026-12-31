@@ -12,6 +12,15 @@
     @apply min-w-24 flex-1 text-2xl;
   }
 
+  // In a narrow peek the waveform already indicates that the mic is live.
+  .ai-meeting-header[data-compact="true"] .ai-meeting-recording-controls[data-state="recording"] {
+    justify-content: flex-end;
+
+    .ai-meeting-recording-state {
+      @apply sr-only;
+    }
+  }
+
   @container (max-width: 360px) {
     .ai-meeting-title {
       @apply basis-full text-xl;

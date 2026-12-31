@@ -120,6 +120,21 @@ it('enforces required filing and matches series by connection and ID before pers
     databaseId,
   });
   expect(resolveMeetingDestination(event, database, prefs)).toEqual(prefs.filingRules[0].destination);
+  const merged = { ...event, connectionId: 'other', relatedSeries: [{ connectionId: 'connection', seriesId: 'series' }] };
+
+  expect(resolveMeetingDestination(merged, database, prefs)).toEqual(prefs.filingRules[0].destination);
+  const conflict: MeetingPreferences = {
+    ...prefs,
+    defaultDestination: saved,
+    filingRules: [...prefs.filingRules, {
+      connectionId: 'other', seriesId: 'series', title: 'Team', destination: { kind: 'privateSpace' },
+    }],
+  };
+
+  expect(resolveMeetingDestination(merged, database, conflict)).toEqual({ kind: 'privateSpace' });
+  expect(resolveMeetingDestination(merged, { ...database, required_for_all: true }, conflict)).toMatchObject({
+    kind: 'database', databaseId, id: viewId,
+  });
   expect(resolveMeetingDestination({ ...event, connectionId: 'other' }, database, prefs)).toEqual(
     prefs.defaultDestination
   );
@@ -390,6 +405,62 @@ describe('New meeting in the private Grid', () => {
     expect(createFromTemplate).not.toHaveBeenCalled();
     expect(createCloudRow).not.toHaveBeenCalled();
   });
+});
+
+it.each(['preflight', 'expired', 'sent'])('checks calendar ownership at row dispatch (%s)', async (stage) => {
+  const doc = new Y.Doc({ guid: databaseId }) as YDoc;
+  const controller = new AbortController();
+  const db = new Y.Map();
+  const ops = {
+    loadViewMeta: jest.fn().mockResolvedValue(target),
+    loadView: jest.fn().mockResolvedValue(doc),
+    createRow: jest.fn(),
+  };
+
+  doc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, db);
+  db.set('id', databaseId);
+  db.set('views', new Y.Map([[viewId, new Y.Map([['is_inline', false]])]]));
+  db.set('fields', new Y.Map([['title', new Y.Map<unknown>([['is_primary', true], ['ty', 0]])]]));
+  let ready = false;
+  const beforeCreate = jest.fn(() => {
+    expect(ready).toBe(true);
+    if (stage === 'expired') throw new Error('Reservation expired');
+  });
+
+  jest.mocked(createCloudRow).mockImplementationOnce(async (intent) => {
+    const row = intent.rowDoc.getMap('data').get('data') as Y.Map<unknown>;
+
+    expect(row.get('created_by')).toBe('626259007224418304');
+    expect(row.get('last_edited_by')).toBe('626259007224418304');
+    if (stage === 'preflight') controller.abort();
+    intent.assertCurrent();
+    ready = true;
+    intent.onDispatch?.();
+    controller.abort();
+    intent.assertCurrent();
+    intent.onDispatch?.(); // A transport retry sends the same command.
+    return intent.rowId;
+  });
+
+  const creating = fileCalendarMeeting(
+    ops as unknown as AppOperationsContextType, event, '626259007224418304', page, 'Meetings', controller.signal, beforeCreate
+  );
+
+  if (stage === 'preflight') {
+    await expect(creating).rejects.toMatchObject({ name: 'AbortError' });
+    expect(beforeCreate).not.toHaveBeenCalled();
+  } else if (stage === 'expired') {
+    await expect(creating).rejects.toThrow('Reservation expired');
+    expect(controller.signal.aborted).toBe(false);
+  } else {
+    const created = await creating;
+
+    expect(beforeCreate).toHaveBeenCalledTimes(1);
+    expect(created.rowId).toBe(jest.mocked(createCloudRow).mock.calls[0][0].rowId);
+    expect(created.documentId).toBe(uuidv5('document_id', created.rowId!));
+  }
+
+  doc.destroy();
 });
 
 it.each([false, true])('publishes the row and meeting document together with fresh IDs (renamed fields: %s)', async (renamed) => {

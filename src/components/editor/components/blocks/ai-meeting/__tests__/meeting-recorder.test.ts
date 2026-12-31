@@ -136,6 +136,20 @@ it('explains an empty stop without audio frames and drops the empty checkpoint',
   expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(false);
 });
 
+it.each([true, false])('keeps only audible short clips without provider words (sound=%s)', async (audible) => {
+  const { recorder, start } = fixture();
+  const callbacks = await start();
+  const { session } = recorder.getSnapshot().active!;
+
+  Object.defineProperty(session, 'elapsedMs', { value: 650 });
+  callbacks.onAudio?.(new Int16Array([audible ? 4000 : 0]).buffer, 48000);
+  callbacks.onState('stopping');
+  callbacks.onState('idle');
+  expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(audible);
+  if (audible) expect(MeetingRecordingError).toHaveBeenCalledWith('noSpeech');
+  else expect(recorder.getSnapshot().error).toBeUndefined();
+});
+
 it('keeps audible audio without a transcript when another note tries to record', async () => {
   const { recorder, start, target } = fixture();
   const callbacks = await start();
@@ -287,16 +301,23 @@ it.each(['revoked', 'deleted', 'replaced', 'destroyed'])(
   }
 );
 
-it('continues capture with a warning if the browser refuses a checkpoint', async () => {
+it('leaves the note idle and retryable when the browser refuses the initial checkpoint', async () => {
   const f = fixture();
 
   jest.mocked(MeetingCheckpoint.prototype.begin).mockRejectedValueOnce(new Error('Quota exceeded'));
-  const cb = await f.start();
+  jest.mocked(MeetingTranscription.prototype.start).mockImplementationOnce(async () => {
+    await jest.mocked(MeetingTranscription).mock.calls[0][1].onReady?.();
+  });
+  const options = { ...f.note, target: f.target, source: 'microphone' as const, pendingDuration: 0, speakerLabels: true };
 
-  expect(f.recorder.getSnapshot().active?.backupUnavailable).toBe(true);
-  cb.onTranscript('Still transcribing', 0);
-  cb.onState('idle');
-  expect(f.text()).toBe('Still transcribing');
+  await f.recorder.start(options);
+  expect(MeetingRecordingError).toHaveBeenCalledWith('backupFailed');
+  expect(f.recorder.getSnapshot().active).toBeUndefined();
+  expect(f.read()?.web_recording_id).toBeUndefined();
+  expect(f.read()?.recording_state).not.toBe('recording');
+  expect(f.release).toHaveBeenCalledTimes(1);
+  await f.recorder.start(options);
+  expect(MeetingTranscription).toHaveBeenCalledTimes(2);
 });
 
 it.each(['unchanged', 'new-turn', 'new-session'])(

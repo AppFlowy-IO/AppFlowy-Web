@@ -3,7 +3,7 @@ import { getServerInfo } from '@/application/services/js-services/http/auth-api'
 import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
 
 import { notifyConnectionsChanged } from '../connection-events';
-import { calendarReminderKey, CalendarReminders, loadMeetingSeries, loadUpcomingMeetings, parseCalendarEvent } from '../google-calendar';
+import { calendarReminderKey, CalendarReminders, fetchCalendarEvent, loadMeetingSeries, loadUpcomingMeetings, parseCalendarEvent } from '../google-calendar';
 
 jest.mock('@/application/services/domains/integration', () => ({
   getConfiguredProviders: jest.fn(async () => ['google-calendar']),
@@ -312,6 +312,39 @@ describe('Google Calendar meeting reminders', () => {
       {},
       expect.any(AbortSignal)
     );
+  });
+
+  it('keeps the other account’s recurring filing identity through deduplication and verification', async () => {
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'second' }]);
+    api.queryIntegration.mockImplementation(async (_workspace, id, endpoint) => {
+      const item = id === 'calendar'
+        ? { ...event(), recurringEventId: 'private-series' }
+        : { ...event(), attendees: [...event().attendees, { email: 'second@example.test' }] };
+
+      return endpoint.endsWith('/event') ? item : { items: [item] };
+    });
+    const { events } = await loadUpcomingMeetings('workspace', new AbortController().signal);
+
+    expect(events).toHaveLength(1);
+    expect(await fetchCalendarEvent(events[0])).toMatchObject({
+      connectionId: 'second',
+      relatedSeries: [{ connectionId: 'calendar', seriesId: 'private-series' }],
+    });
+  });
+
+  it('keeps simultaneous Meet lookup invitations and their note reservations distinct', async () => {
+    const invitations = ['team-a', 'team-b'].map((id) => ({
+      ...event(), id, hangoutLink: `https://meet.google.com/lookup/${id}`,
+    }));
+
+    api.queryIntegration.mockResolvedValueOnce({ items: invitations });
+    const { events } = await loadUpcomingMeetings('workspace', new AbortController().signal);
+
+    expect(events.map(({ id }) => id)).toEqual(['team-a', 'team-b']);
+    expect(calendarReminderKey(events[0])).not.toBe(calendarReminderKey(events[1]));
+    const copy = { ...events[0], meetUrl: events[0].meetUrl + '/?authuser=1#join' };
+
+    expect(calendarReminderKey(copy)).toBe(calendarReminderKey(events[0]));
   });
 
   it('uses the same meeting code and UTC start across accounts, casing and tracking parameters', () => {

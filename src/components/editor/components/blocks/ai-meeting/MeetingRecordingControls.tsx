@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { MeetingRecordingError } from '@/application/integrations/meeting-transcription';
+import ProgressIcon from '@/assets/ai-transcript/progress.svg?url';
 import { ReactComponent as ReturnIcon } from '@/assets/icons/return_to_note.svg';
 import LoadingDots from '@/components/_shared/LoadingDots';
 import { useMeetingAvailability } from '@/components/app/hooks/useMeetingEnabled';
@@ -34,6 +35,8 @@ interface RecordingProps {
 
 interface InlineRecordingProps extends RecordingProps {
   transcriptSlot?: HTMLElement | null;
+  hasTranscript: boolean;
+  hasError: boolean;
 }
 
 // Only enumerate devices after capture has started and the input needs attention.
@@ -102,11 +105,14 @@ function MicrophoneRecovery({ session }: { session: ActiveRecording['session'] }
   );
 }
 
-function LiveTranscript({ active, recorder, transcriptSlot }: InlineRecordingProps) {
+function LiveTranscript({ active, recorder, transcriptSlot, hasTranscript, hasError }: InlineRecordingProps) {
   const { t } = useTranslation();
   const partial = useSyncExternalStore(recorder.subscribePartial, recorder.getPartial);
   const recording = active.state === 'recording';
   const issue = recording && active.inputIssue();
+  const showActivity = transcriptSlot && recording && !issue && !hasError;
+  // The first draft is delivered before the editor gets its first saved turn.
+  const hasWords = hasTranscript || !!partial;
   const content = (
     <>
       {partial && (
@@ -114,11 +120,17 @@ function LiveTranscript({ active, recorder, transcriptSlot }: InlineRecordingPro
           {partial}
         </p>
       )}
-      {issue ? (
+      {issue && (
         <p role='status' className='w-full break-words text-sm text-text-secondary'>
           {t(`document.aiMeeting.recordingInput.${issue}`)}
         </p>
-      ) : recording && transcriptSlot && <LoadingDots className='mt-1' />}
+      )}
+      {showActivity && !hasWords && !active.session.microphoneMuted && (
+        <p role='status' className='w-full break-words px-4 text-sm font-medium text-text-secondary'>
+          {t('document.aiMeeting.recordingInput.listening')}
+        </p>
+      )}
+      {showActivity && hasWords && <LoadingDots className='mt-1' />}
       {issue && transcriptSlot && <MicrophoneRecovery session={active.session} />}
     </>
   );
@@ -126,8 +138,9 @@ function LiveTranscript({ active, recorder, transcriptSlot }: InlineRecordingPro
   return transcriptSlot ? createPortal(content, transcriptSlot) : content;
 }
 
-export function MeetingRecordingControls({ active, recorder, transcriptSlot }: InlineRecordingProps) {
+export function MeetingRecordingControls(props: InlineRecordingProps) {
   const { t } = useTranslation();
+  const { active, recorder, transcriptSlot } = props;
   const { session, state } = active;
   const [seconds, setSeconds] = useState(() => Math.floor(session.elapsedMs / 1000));
 
@@ -141,10 +154,17 @@ export function MeetingRecordingControls({ active, recorder, transcriptSlot }: I
     return () => clearInterval(timer);
   }, [session, state]);
 
+  const status = (
+    <span role='status' className='inline-flex items-center gap-2'>
+      {state === 'starting' && <img src={ProgressIcon} alt='' className='h-4 w-4 animate-spin motion-reduce:animate-none' />}
+      {t(`document.aiMeeting.recordingState.${state}`)}
+    </span>
+  );
+
   return (
-    <div className='ai-meeting-recording-controls max-w-full flex-wrap items-center gap-1.5'>
+    <div className='ai-meeting-recording-controls max-w-full flex-wrap items-center gap-1.5' data-state={state}>
       <div className='ai-meeting-recording-state mr-auto flex flex-wrap items-center gap-1.5'>
-        <span role='status'>{t(`document.aiMeeting.recordingState.${state}`)}</span>
+        {state === 'starting' && transcriptSlot ? createPortal(status, transcriptSlot) : status}
         {state !== 'starting' && (
           <span className='tabular-nums text-text-secondary'>
             {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
@@ -163,7 +183,7 @@ export function MeetingRecordingControls({ active, recorder, transcriptSlot }: I
         </Button>
       )}
       <StopRecording active={active} recorder={recorder} />
-      <LiveTranscript active={active} recorder={recorder} transcriptSlot={transcriptSlot} />
+      <LiveTranscript {...props} />
       <RecordingNotices active={active} />
     </div>
   );
@@ -179,47 +199,66 @@ export function FloatingRecordingControls({
 
   return (
     <>
-      <div className='flex flex-wrap items-center justify-center gap-1.5'>
+      <div className='flex flex-wrap items-center justify-center'>
         <span role='status' className='sr-only'>
           {t(`document.aiMeeting.recordingState.${active.state}`)}
         </span>
-        <Tooltip delayDuration={500}>
-          <TooltipTrigger asChild>
-            <Button
-              type='button'
-              variant='ghost'
-              size='icon-xl'
-              className='text-[color:var(--semantic-icon-secondary)] focus-visible:bg-fill-content-hover focus-visible:ring-border-theme-thick'
-              aria-label={openLabel}
-              onClick={onOpen}
-            >
-              <ReturnIcon aria-hidden className='h-5 w-5' />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent sideOffset={4}>{openLabel}</TooltipContent>
-        </Tooltip>
-        <StopRecording active={active} recorder={recorder} />
+        <StopRecording floating active={active} recorder={recorder} />
+        <span className='ai-meeting-return-slot flex min-w-0 overflow-clip'>
+          <Tooltip delayDuration={500}>
+            <TooltipTrigger asChild>
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon-xl'
+                className='ai-meeting-return text-[color:var(--semantic-icon-secondary)] focus-visible:bg-fill-content-hover focus-visible:ring-border-theme-thick'
+                aria-label={openLabel}
+                onClick={onOpen}
+              >
+                <ReturnIcon aria-hidden className='h-5 w-5' />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4}>{openLabel}</TooltipContent>
+          </Tooltip>
+        </span>
       </div>
       <RecordingNotices active={active} />
     </>
   );
 }
 
-function StopRecording({ active, recorder }: RecordingProps) {
+function StopRecording({ active, recorder, floating }: RecordingProps & { floating?: boolean }) {
   const { t } = useTranslation();
+  const stopping = active.state === 'stopping';
+  const content = (
+    <>
+      <RecordingWave recorder={recorder} recording={active.state === 'recording'} />
+      {t('document.aiMeeting.import.stop')}
+    </>
+  );
 
   return (
     <Button
       type='button'
-      variant='destructive-outline'
+      variant={floating ? 'ghost' : 'destructive-outline'}
       size='lg'
-      className={`${recordingButtonClass} gap-1.5 rounded-full bg-fill-error-light`}
+      className={`${recordingButtonClass} gap-1.5 ${
+        floating ? 'relative text-text-error focus-visible:bg-fill-content-hover' : 'rounded-full bg-fill-error-light'
+      }`}
       aria-label={t('document.aiMeeting.stopTranscribing')}
-      disabled={active.state === 'stopping'}
+      disabled={stopping}
+      loading={floating && stopping}
       onClick={() => void active.session.stop()}
     >
-      <RecordingWave recorder={recorder} recording={active.state === 'recording'} />
-      {t('document.aiMeeting.import.stop')}
+      {floating ? (
+        <>
+          {/* The translated label still sizes the button while the spinner replaces it. */}
+          <span className={`ai-meeting-stop-content flex items-center gap-1.5 ${stopping ? 'invisible' : ''}`}>
+            {content}
+          </span>
+          {stopping && <img src={ProgressIcon} alt='' className='absolute h-4 w-4 animate-spin motion-reduce:animate-none' />}
+        </>
+      ) : content}
     </Button>
   );
 }

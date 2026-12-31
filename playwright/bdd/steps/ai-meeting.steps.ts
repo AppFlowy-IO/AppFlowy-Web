@@ -252,7 +252,8 @@ When('I leave the note while the speaker is still talking', async ({ page, meeti
 
 Then('the floating meeting controls show no partial transcript', async ({ page }) => {
   await expect(bar(page).getByRole('button')).toHaveCount(2);
-  await expect(bar(page).getByRole('button', { name: 'Open meeting' })).toBeVisible();
+  await bar(page).getByRole('button', { name: 'Stop transcribing' }).hover();
+  await expect(bar(page).getByRole('button', { name: 'Open meeting' })).toHaveCSS('opacity', '1');
   await expectRecordingControls(bar(page));
   await expect(bar(page)).not.toContainText('Launch on Friday');
 });

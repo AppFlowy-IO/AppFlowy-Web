@@ -1198,6 +1198,7 @@ export async function createRowInRelatedDatabase(args: {
   primaryText: string;
   /** Publish a caller-provided initial body atomically with the titled row. */
   initialDocument?: (rowId: string) => Pick<CloudRowCreationIntent, 'template' | 'documentState'>;
+  onDispatch?: CloudRowCreationIntent['onDispatch'];
   createRow?: (rowKey: string) => Promise<YDoc>;
   bindViewSync?: (doc: YDoc) => unknown;
   actorUid?: AttributionUid;
@@ -1287,6 +1288,7 @@ export async function createRowInRelatedDatabase(args: {
       rowDoc,
       position: { kind: 'end' },
       assertCurrent: args.assertCurrent,
+      onDispatch: args.onDispatch,
       registerRow: () => args.createRow!(rowKey),
       ...initial,
     });

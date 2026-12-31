@@ -315,6 +315,27 @@ describe('initializeDocumentStructure', () => {
 });
 
 describe('deepCopyBlock', () => {
+  it.each([false, true])('does not duplicate live recording ownership or usage (has words: %s)', (words) => {
+    const doc = new Y.Doc();
+
+    initializeDocumentStructure(doc, false);
+    const { sharedRoot } = getDocumentData(doc);
+    const data = { title: 'Notes', recording_state: 'paused', web_recording_id: 'original', pending_billing_duration: 30 };
+    const source = createBlock(sharedRoot, { ty: BlockType.AIMeetingBlock, data });
+    const transcript = createBlock(sharedRoot, { ty: BlockType.AIMeetingTranscriptionBlock, data: {} });
+
+    updateBlockParent(sharedRoot, transcript, source, 0);
+    if (words) createTextBlock({ sharedRoot, parent: transcript, type: BlockType.Paragraph, data: {}, text: 'Hello' });
+    const copy = getBlock(deepCopyBlock(sharedRoot, source)!, sharedRoot);
+    const copied = JSON.parse(copy.get(YjsEditorKey.block_data));
+
+    expect(copied).toMatchObject({ title: 'Notes', recording_state: words ? 'recorded' : 'idle' });
+    expect(copied.web_recording_id).toBeUndefined();
+    expect(copied.pending_billing_duration).toBeUndefined();
+    expect(JSON.parse(source.get(YjsEditorKey.block_data))).toEqual(data);
+    doc.destroy();
+  });
+
   it('strips view-scoped comment ids from a duplicated block and its descendants', () => {
     const doc = new Y.Doc();
 

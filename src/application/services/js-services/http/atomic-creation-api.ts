@@ -77,6 +77,7 @@ export function ownedRequestConfig(owner: AtomicCreationOwner, signal?: AbortSig
     signal,
     adapter(config) {
       owner.assertCurrent();
+      owner.onDispatch?.();
       return adapter(config);
     },
   };

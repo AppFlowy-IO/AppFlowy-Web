@@ -139,6 +139,25 @@ describe('browser meeting transcription resource lifecycle', () => {
     jest.useRealTimers();
   });
 
+  it('waits for a pending startup charge to be acknowledged before Stop releases the note', async () => {
+    let finish!: (usage: { remaining_duration: number }) => void;
+
+    api.reportMeetingDuration.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const starting = session.start('microphone', 17).catch(() => undefined);
+
+    await jest.advanceTimersByTimeAsync(0);
+    expect(api.reportMeetingDuration).toHaveBeenCalledWith('workspace', 17);
+    const stopping = session.stop();
+
+    await jest.advanceTimersByTimeAsync(0);
+    expect(callbacks.onState).not.toHaveBeenCalledWith('idle');
+    finish({ remaining_duration: 3600 });
+    await Promise.all([stopping, starting]);
+    expect(callbacks.onPendingDuration).toHaveBeenCalledWith(0);
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+    expect(api.reportMeetingDuration).toHaveBeenCalledTimes(1);
+  });
+
   describe('coordination with Desktop', () => {
     beforeEach(() => {
       mockCoordinate = true;

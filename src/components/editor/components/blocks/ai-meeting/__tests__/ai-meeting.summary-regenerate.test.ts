@@ -118,6 +118,7 @@ describe('ai-meeting.summary-regenerate', () => {
 
     it('accepts case-insensitive supported languages', () => {
       expect(getSummaryLanguageCode('ZH-cn')).toBe('zh-CN');
+      expect(getSummaryLanguageCode('pt_BR')).toBe('pt');
       expect(getSummaryLanguageCode('en')).toBe('en');
     });
 

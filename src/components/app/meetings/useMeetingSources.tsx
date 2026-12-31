@@ -17,6 +17,7 @@ export type { MeetingRecord, MeetingSource } from './meeting-source-rows';
 const MAX_LOADING = 2;
 
 type SourceState = Omit<SourceSnapshot, 'rows'>;
+type OpenSource = Pick<MeetingSource, 'databaseId' | 'viewId'> & { workspaceId: string };
 
 function splitSnapshot(snapshot?: SourceSnapshot) {
   if (!snapshot) return {};
@@ -30,6 +31,11 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
   const [snapshots, setSnapshots] = useState(() => new Map<string, SourceState>());
   const [rowsBySource, setRowsBySource] = useState(() => new Map<string, MeetingRecord[]>());
   const [attempts, setAttempts] = useState(() => new Map<string, number>());
+  const [openSource, setOpenSource] = useState<OpenSource>();
+  const retain = useCallback((source: OpenSource) => {
+    setOpenSource(source);
+    return () => setOpenSource((current) => (current === source ? undefined : current));
+  }, []);
   const selection = useMemo(() => selected && new Set(selected), [selected]);
   const publish = useCallback((id: string, snapshot?: SourceSnapshot) => {
     // Keep current actions and loading state without restarting the query
@@ -54,20 +60,25 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
   }, []);
   // A filter or width edit may produce an equivalent fresh map. Key each
   // subscription by its route so the other databases stay open.
-  const sources = useMemo(
-    () =>
-      Object.entries(links).map(([databaseId, viewId]) => {
-        const tab = findView(outline ?? [], viewId);
-        const parent = tab?.parent_view_id ? findView(outline ?? [], tab.parent_view_id) : undefined;
-        const display = isDatabaseContainer(parent) ? parent : undefined;
-        const locked = tab?.is_locked || display?.is_locked
-          ? true
-          : tab && (!tab.parent_view_id || parent || tab.parent_view_id === workspaceId) ? false : undefined;
+  const sources = useMemo(() => {
+    const routes = Object.entries(links);
 
-        return { databaseId, viewId, name: display?.name || tab?.name || '', display, locked };
-      }),
-    [links, outline, workspaceId]
-  );
+    // A remote unlink or relink can arrive without going through the local
+    // save guard. Keep only that editor's original host until the peek closes.
+    if (openSource?.workspaceId === workspaceId && links[openSource.databaseId] !== openSource.viewId)
+      routes.push([openSource.databaseId, openSource.viewId]);
+
+    return routes.map(([databaseId, viewId]) => {
+      const tab = findView(outline ?? [], viewId);
+      const parent = tab?.parent_view_id ? findView(outline ?? [], tab.parent_view_id) : undefined;
+      const display = isDatabaseContainer(parent) ? parent : undefined;
+      const locked = tab?.is_locked || display?.is_locked
+        ? true
+        : tab && (!tab.parent_view_id || parent || tab.parent_view_id === workspaceId) ? false : undefined;
+
+      return { databaseId, viewId, name: display?.name || tab?.name || '', display, locked };
+    });
+  }, [links, outline, workspaceId, openSource]);
 
   const activeKeys: string[] = [];
   const searchableKeys: string[] = [];
@@ -83,23 +94,28 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     const key = JSON.stringify([workspaceId, databaseId, viewId]);
     const state = snapshots.get(key);
 
-    locations.push({ ...source, name: state?.name || source.name, display: source.display ?? state?.display });
-    if (selection && !selection.has(databaseId)) continue;
+    const linked = links[databaseId] === viewId;
+    const retained =
+      openSource?.workspaceId === workspaceId && openSource.databaseId === databaseId && openSource.viewId === viewId;
+    const included = linked && (!selection || selection.has(databaseId));
+
+    if (linked) locations.push({ ...source, name: state?.name || source.name, display: source.display ?? state?.display });
+    if (!included && !retained) continue;
     // Only work that still needs its initial row pass takes a slot. Live
     // subscriptions remain mounted after settlement and observe later edits.
-    if (!state || state.loading) {
-      if (++loading > MAX_LOADING) continue;
+    if (included && (!state || state.loading)) {
+      if (++loading > MAX_LOADING && !retained) continue;
     }
 
-    if (state?.failed) failedKeys.push(key);
-    if (state?.downloadFailed) failedDownloads.push(key);
-    if (state) {
+    if (included && state?.failed) failedKeys.push(key);
+    if (included && state?.downloadFailed) failedDownloads.push(key);
+    if (included && state) {
       activeKeys.push(key);
       active.set(databaseId, state);
       if (rowsBySource.get(key)?.length) searchableKeys.push(key);
     }
 
-    const props = { workspaceId, databaseId, viewId, name: source.name, locked: source.locked, id: key, publish };
+    const props = { workspaceId, databaseId, viewId, name: source.name, locked: source.locked, id: key, publish, retain, included };
 
     sourceHosts.push(
       <ErrorBoundary key={`${key}:${attempts.get(key) ?? 0}`} fallback={<SourceFailure {...props} />}>

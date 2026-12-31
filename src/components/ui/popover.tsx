@@ -15,6 +15,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { markPopupEntrance } from '@/components/ui/popup-motion';
+import { PortalContainerContext } from '@/components/ui/portal-container';
 import { useMergedRef } from '@/components/ui/use-merged-ref';
 import { cn } from '@/lib/utils';
 
@@ -75,11 +76,22 @@ function BackdropPopover({
   );
 }
 
-function Popover({ modal, ...props }: PopoverProps) {
-  if (modal === 'backdrop') return <BackdropPopover {...props} />;
+function Popover({ modal, onOpenChange, ...props }: PopoverProps) {
+  const scope = useContext(PortalContainerContext);
+  // A detached picker still receives outside clicks and Escape on document.
+  // They belong to the visible page and must not flush a hidden draft.
+  const change = scope?.suspended ? undefined : onOpenChange;
+
+  if (modal === 'backdrop') return <BackdropPopover {...props} onOpenChange={change} />;
   return (
     <PopoverBackdropContext.Provider value={null}>
-      <PopoverPrimitive.Root data-slot='popover' modal={modal} {...props} />
+      <PopoverPrimitive.Root
+        data-slot='popover'
+        modal={modal}
+        {...props}
+        open={modal && scope?.suspended ? false : props.open}
+        onOpenChange={change}
+      />
     </PopoverBackdropContext.Provider>
   );
 }
@@ -273,10 +285,12 @@ const BackdropPopoverContent = forwardRef<HTMLDivElement, PopoverContentProps & 
 });
 
 const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(function PopoverContent(
-  { className, align = 'center', sideOffset = 4, container, ...props },
+  { className, align = 'center', sideOffset = 4, container: target, ...props },
   ref
 ) {
   const backdrop = useContext(PopoverBackdropContext);
+  const scope = useContext(PortalContainerContext);
+  const container = target ?? scope?.container;
 
   const motionRef = useMergedRef<HTMLDivElement, HTMLElement>(ref, markPopupEntrance);
 

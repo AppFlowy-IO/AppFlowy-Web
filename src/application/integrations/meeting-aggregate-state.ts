@@ -103,8 +103,18 @@ export function readAggregate(state: string, previous?: AggregateSnapshot) {
   return next;
 }
 
-export function editAggregate(state: string | undefined, update: AggregateUpdate) {
-  const doc = open(state);
+export interface AggregateEditor {
+  latest?: { state: string; doc: Y.Doc };
+}
+
+export function editAggregate(state: string | undefined, update: AggregateUpdate, editor?: AggregateEditor) {
+  // Consecutive edits from this replica share a Yjs client. A different
+  // persisted state (another tab, remote merge or rollback) always wins.
+  const previous = editor?.latest;
+  const doc = previous && previous.state === state ? previous.doc : open(state);
+
+  // An invalid edit or failed encode must never contaminate the next edit.
+  if (editor) editor.latest = undefined;
   // Resolve relative edits against the replica read inside the write transaction.
   const patch = typeof update === 'function' ? update(snapshot(doc)) : update;
   let changed = false;
@@ -121,7 +131,10 @@ export function editAggregate(state: string | undefined, update: AggregateUpdate
       }
     }
   });
-  return changed ? encode(doc) : state;
+  const next = changed ? encode(doc) : state;
+
+  if (editor && next) editor.latest = { state: next, doc };
+  return next;
 }
 
 export function mergeAggregate(current: string | undefined, incoming: string) {

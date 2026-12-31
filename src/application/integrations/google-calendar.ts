@@ -21,6 +21,7 @@ export interface CalendarEvent {
   workspaceId: string;
   connectionId: string;
   seriesId?: string;
+  relatedSeries?: Pick<MeetingSeries, 'connectionId' | 'seriesId'>[];
   summary: string;
   start: number;
   end?: number;
@@ -92,8 +93,14 @@ export function parseCalendarEvent(
 export function calendarReminderKey(event: CalendarEvent) {
   // Keep Meet links out of browser storage and system notification tags.
   const url = new URL(event.meetUrl);
-  const code = url.hostname === 'meet.google.com' && url.pathname.split('/').find(Boolean)?.toLowerCase();
-  const link = code ? `https://meet.google.com/${code}` : event.meetUrl;
+  let link = event.meetUrl;
+
+  if (url.hostname === 'meet.google.com') {
+    const code = /^\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?$/i.exec(url.pathname)?.[1];
+
+    if (code) link = `https://meet.google.com/${code.toLowerCase()}`;
+    else if (url.pathname.startsWith('/lookup/')) link = `https://meet.google.com${url.pathname.replace(/\/$/, '')}`;
+  }
 
   return uuidv5(`${link}|${event.start}`, uuidv5.URL);
 }
@@ -110,8 +117,23 @@ function mergeInvitation(events: Map<string, CalendarEvent>, event: CalendarEven
 
   if (existing) {
     const extra = event.attendees.length - existing.attendees.length;
+    const replace = extra > 0 || (extra === 0 && invitationSource(event) < invitationSource(existing));
+    const primary = replace ? event : existing;
+    const other = replace ? existing : event;
+    // The richer copy supplies display details, but a filing rule can belong
+    // to any account that received this occurrence.
+    const series = [...(primary.relatedSeries ?? [])];
+    const add = (connectionId: string, seriesId?: string) => {
+      if (!seriesId || (connectionId === primary.connectionId && seriesId === primary.seriesId)) return;
+      if (!series.some((item) => item.connectionId === connectionId && item.seriesId === seriesId))
+        series.push({ connectionId, seriesId });
+    };
 
-    if (extra < 0 || (extra === 0 && invitationSource(event) >= invitationSource(existing))) return false;
+    add(other.connectionId, other.seriesId);
+    other.relatedSeries?.forEach((item) => add(item.connectionId, item.seriesId));
+    if (!replace && series.length === (primary.relatedSeries?.length ?? 0)) return false;
+    events.set(key, series.length ? { ...primary, relatedSeries: series } : primary);
+    return true;
   }
 
   events.set(key, event);
@@ -132,6 +154,13 @@ function hasSavedDismissal(storageKey: string): boolean {
 }
 
 export async function fetchCalendarEvent(event: CalendarEvent, signal?: AbortSignal) {
+  const latest = await refreshInvitation(event, signal);
+
+  if (!latest || !event.relatedSeries || calendarReminderKey(latest) !== calendarReminderKey(event)) return latest;
+  return { ...latest, relatedSeries: event.relatedSeries };
+}
+
+async function refreshInvitation(event: CalendarEvent, signal?: AbortSignal) {
   const saved = selectedCalendars(event.workspaceId, event.connectionId);
 
   if (saved && !saved.some((item) => (event.calendarId ? item.id === event.calendarId : item.is_primary))) return;
@@ -508,7 +537,11 @@ export class CalendarReminders {
       for (const [key, event] of this.pending) {
         const latest = desired.get(key);
 
-        if (latest && invitationSource(latest) !== invitationSource(event)) {
+        if (latest && (
+          invitationSource(latest) !== invitationSource(event) ||
+          latest.seriesId !== event.seriesId ||
+          JSON.stringify(latest.relatedSeries) !== JSON.stringify(event.relatedSeries)
+        )) {
           // Keep the existing grant and notification. Only the copy used by
           // the visible reminder's Start action has changed.
           this.pending.set(key, latest);

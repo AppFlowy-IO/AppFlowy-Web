@@ -9,6 +9,7 @@ import { MeetingAudioSource, MeetingRecordingError } from '@/application/integra
 import { YjsEditor } from '@/application/slate-yjs';
 import { SubscriptionPlan } from '@/application/types';
 import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
+import { RowPeekHostContext } from '@/components/database/row-peek/RowPeekGuards';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { isAPIErrorCode } from '@/utils/errors';
@@ -26,6 +27,7 @@ export function AIMeetingRecording({
   transcriptTabIndex,
   startSlot,
   transcriptSlot,
+  hasTranscript = false,
   startWithTabRef,
   pendingDuration = 0,
   language,
@@ -40,6 +42,7 @@ export function AIMeetingRecording({
   transcriptTabIndex?: number;
   startSlot?: HTMLElement | null;
   transcriptSlot?: HTMLElement | null;
+  hasTranscript?: boolean;
   startWithTabRef?: Ref<() => void>;
   pendingDuration?: number;
   language?: string;
@@ -52,7 +55,8 @@ export function AIMeetingRecording({
   const userId = useAuthenticatedUserIdOptional();
   const editor = useSlateStatic() as YjsEditor;
   const shared = useContext(MeetingRecorderContext);
-  const recorder = useMemo(() => shared ?? new MeetingRecorder(workspaceId), [shared, workspaceId]);
+  const suspended = useContext(RowPeekHostContext)?.suspended;
+  const recorder = useMemo(() => shared ?? new MeetingRecorder(workspaceId, userId), [shared, workspaceId, userId]);
   const active = useSyncExternalStore(recorder.subscribe, () => {
     const current = recorder.getSnapshot().active;
 
@@ -113,9 +117,13 @@ export function AIMeetingRecording({
 
   const session = active?.session;
 
+  // Only visible inline controls replace the floating Stop button.
   useEffect(() => {
-    if (!session) return;
-    if (shared) return shared.attach();
+    if (session && shared && !suspended) return shared.attach();
+  }, [session, shared, suspended]);
+
+  useEffect(() => {
+    if (!session || shared) return;
     onActiveChange?.(true);
     const beforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -170,7 +178,13 @@ export function AIMeetingRecording({
           onStartInBrowser={() => start('microphone')}
         />
       ) : (
-        <MeetingRecordingControls active={active} recorder={recorder} transcriptSlot={transcriptSlot} />
+        <MeetingRecordingControls
+          active={active}
+          recorder={recorder}
+          transcriptSlot={transcriptSlot}
+          hasTranscript={hasTranscript}
+          hasError={!!failure}
+        />
       )}
       {!!failure && <MeetingRecordingAlert failure={failure} message={quotaMessage} />}
     </div>

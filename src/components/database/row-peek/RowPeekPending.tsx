@@ -5,6 +5,7 @@ import { ReactComponent as CloseIcon } from '@/assets/icons/double_arrow_right.s
 import DocumentSkeleton from '@/components/_shared/skeleton/DocumentSkeleton';
 import { Button } from '@/components/ui/button';
 
+import { RowPeekLoading } from './RowPeekLoading';
 import { useRowPeekEscape } from './RowPeekNavigation';
 import { RowPeekSurface } from './RowPeekSurface';
 import './row-peek.css';
@@ -28,7 +29,7 @@ export function RowPeekPending({ onClose, failed }: { onClose: () => void; faile
         {failed ? (
           <p role='alert' className='px-10 py-4 text-sm text-text-secondary'>{t('chat.openPagePreviewFailedToast')}</p>
         ) : (
-          <DocumentSkeleton />
+          <RowPeekLoading fallback={<DocumentSkeleton />} />
         )}
       </div>
     </RowPeekSurface>

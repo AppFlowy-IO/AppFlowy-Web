@@ -9,6 +9,7 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
 import {
+  type AggregateEditor,
   type AggregateSnapshot,
   type AggregateUpdate,
   editAggregate,
@@ -42,6 +43,7 @@ const mounted = new Map<string, MeetingAggregate>();
 // transaction over the network or replace local edits with a late response.
 class MeetingAggregate {
   readonly key: string;
+  private readonly editor: AggregateEditor = {};
   private state = { snapshot: empty, ready: false, failed: false, synced: false };
   // A cached snapshot can be rendered before the first GET. Only allow first-use
   // setup when the displayed replica matches the latest successful merge.
@@ -156,7 +158,7 @@ class MeetingAggregate {
       const previous = await storage.replicas.get(this.key);
 
       this.assertCurrent();
-      const state = editAggregate(previous?.state, change);
+      const state = editAggregate(previous?.state, change, this.editor);
 
       if (!state || state === previous?.state) return false;
       await storage.replicas.put({ key: this.key, state, pending: true });

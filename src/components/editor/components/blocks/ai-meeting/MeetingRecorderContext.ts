@@ -23,6 +23,7 @@ export function useMeetingRecording(
   // Feed and history previews can have the same view and block IDs as the live note.
   const workspaceRecorder = useContext(MeetingRecorderContext);
   const permissionPending = useContext(ViewPermissionPendingContext);
+  const canEdit = enabled && editable && !permissionPending;
   const recorder = useEditorPreviewId() ? null : workspaceRecorder;
   const subscribe = recorder?.subscribe ?? noop;
   const capturing = useSyncExternalStore(subscribe, () => {
@@ -44,13 +45,13 @@ export function useMeetingRecording(
   }, [capturing, editable, permissionPending, recorder, viewId]);
 
   useEffect(() => {
-    if (backup && editable && enabled && transcriptId) return recorder?.bindBackup(backup, { editor, transcriptId });
-  }, [backup, editable, enabled, transcriptId, recorder, editor, recordingId]);
+    if (backup && canEdit && transcriptId) return recorder?.bindBackup(backup, { editor, transcriptId });
+  }, [backup, canEdit, transcriptId, recorder, editor, recordingId]);
 
   useEffect(() => {
-    if (enabled && editable && viewId && hasTranscript && !capturing && recorder?.consumeSummary(viewId, blockId))
+    if (canEdit && viewId && hasTranscript && !capturing && recorder?.consumeSummary(viewId, blockId))
       onFinished();
-  }, [enabled, editable, viewId, blockId, hasTranscript, capturing, recordingId, recorder, onFinished]);
+  }, [canEdit, viewId, blockId, hasTranscript, capturing, recordingId, recorder, onFinished]);
 
-  return { capturing, recovering: enabled && editable && !!backup && backup.id === recordingId };
+  return { capturing, recovering: canEdit && !!backup && backup.id === recordingId };
 }

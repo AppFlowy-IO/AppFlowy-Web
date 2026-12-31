@@ -1,4 +1,4 @@
-import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { hasRowConditionData } from '@/application/database-yjs/condition-value-cache';
 import {
@@ -35,11 +35,13 @@ import {
   useScheduleDeferredCleanup,
 } from '@/components/app/app.hooks';
 import { ViewPermissionPendingContext } from '@/components/app/contexts/AppNavigationContext';
+import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { isCollabObjectPermissionForTarget } from '@/components/app/layers/permissionProbe';
 import { useViewActionPermissions } from '@/components/app/view-actions/useViewActionPermissions';
 import { Database } from '@/components/database';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 import { useDelayedFlag, useWidgetViewSnapshot } from '@/components/database/dashboard/hooks/useWidgetViewSnapshot';
+import { RowPeekHostContext } from '@/components/database/row-peek/RowPeekGuards';
 import { MeetingRecorderContext } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderContext';
 import { useDocumentLoader } from '@/components/editor/components/blocks/database/hooks/useDocumentLoader';
 import { resolveEmbeddedDatabaseCollabId } from '@/components/editor/components/blocks/database/hooks/useEmbeddedDatabasePermissions';
@@ -67,10 +69,15 @@ interface Props extends MeetingSource {
   id: string;
   workspaceId: string;
   locked?: boolean;
+  included: boolean;
   publish: (id: string, snapshot?: SourceSnapshot) => void;
+  retain: (source: Pick<Props, 'workspaceId' | 'databaseId' | 'viewId'>) => () => void;
 }
 
 const noop = () => undefined;
+
+type Capabilities = { canWrite: boolean; canComment: boolean; canShare: boolean };
+type PermissionCheck = 'pending' | 'retrying' | undefined;
 
 export function SourceFailure({ id, publish, pending = false }: Props & { pending?: boolean }) {
   useLayoutEffect(() => {
@@ -84,21 +91,54 @@ export function SourceFailure({ id, publish, pending = false }: Props & { pendin
 // document loader can serve even a previously cached collaboration.
 export const MeetingSourceHost = memo(function MeetingSourceHost(props: Props) {
   const eventEmitter = useEventEmitterOptional();
-  const { canRead, canWrite, canComment, canShare, hasLoadedViewActionPermissions } = useViewActionPermissions(
-    null,
-    true,
-    props.viewId,
-    { collabObjectId: props.databaseId, collabType: Types.Database },
-    { eventEmitter }
-  );
+  const { canRead, canWrite, canComment, canShare, hasLoadedViewActionPermissions, retryPermission } =
+    useViewActionPermissions(
+      null,
+      true,
+      props.viewId,
+      { collabObjectId: props.databaseId, collabType: Types.Database },
+      { eventEmitter }
+    );
 
-  if (!hasLoadedViewActionPermissions || !canRead)
-    return <SourceFailure {...props} pending={!hasLoadedViewActionPermissions} />;
-  return <GrantedSource {...props} canWrite={canWrite} canComment={canComment} canShare={canShare} />;
+  const [granted, setGranted] = useState<Capabilities>();
+  const checking = retryPermission ? 'retrying' : !hasLoadedViewActionPermissions ? 'pending' : undefined;
+  const retryDelay = useRef(1000);
+
+  useLayoutEffect(() => {
+    if (checking) return;
+    retryDelay.current = 1000;
+    setGranted(canRead ? { canWrite, canComment, canShare } : undefined);
+  }, [checking, canRead, canWrite, canComment, canShare]);
+
+  // Retry in place. Remounting a failed host would also tear down its draft.
+  useEffect(() => {
+    if (!retryPermission) return;
+    const stopFocus = onMeetingFocus(retryPermission);
+    const timer = setTimeout(() => {
+      retryDelay.current = Math.min(60_000, retryDelay.current * 2);
+      retryPermission();
+    }, retryDelay.current);
+
+    return () => {
+      stopFocus();
+      clearTimeout(timer);
+    };
+  }, [retryPermission]);
+
+  // While hidden, keep the same editor type. Switching a writable title to
+  // its read-only heading during a probe would discard any unsaved input.
+  const capabilities = checking ? granted : canRead ? { canWrite, canComment, canShare } : undefined;
+
+  if (!capabilities) return <SourceFailure {...props} pending={!hasLoadedViewActionPermissions} />;
+  return <GrantedSource {...props} checking={checking} {...capabilities} />;
 });
 
-function GrantedSource(props: Props & { canWrite: boolean; canComment: boolean; canShare: boolean }) {
-  const { workspaceId, databaseId, viewId, canWrite, canComment, canShare } = props;
+function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck }) {
+  const { workspaceId, databaseId, viewId, canWrite, canComment, canShare, checking, retain } = props;
+  const retainPeek = useCallback(
+    () => retain({ workspaceId, databaseId, viewId }),
+    [retain, workspaceId, databaseId, viewId]
+  );
   const operations = useAppOperations();
   const { loadView, bindViewSync, loadViewMeta, toView, uploadFile } = operations;
   const eventEmitter = useEventEmitterOptional();
@@ -115,11 +155,17 @@ function GrantedSource(props: Props & { canWrite: boolean; canComment: boolean; 
   });
   const snapshot = useWidgetViewSnapshot(doc, viewId);
   const missing = useDelayedFlag(Boolean(doc) && !snapshot.exists, 5000);
-  const [mount, setMount] = useState<Awaited<ReturnType<typeof loadMeetingMount>>>();
+  // undefined is pending or retrying. null is a confirmed missing or invalid mount.
+  const [mount, setMount] = useState<Awaited<ReturnType<typeof loadMeetingMount>> | null>();
   const [walkFailed, setWalkFailed] = useState(false);
 
   useEffect(() => {
-    if ((props.name && props.locked !== undefined) || !loadViewMeta) return;
+    if (props.name && props.locked !== undefined) {
+      setMount(undefined);
+      return;
+    }
+
+    if (!loadViewMeta) return;
     return startMeetingRequest(
       () => loadMeetingMount(workspaceId, viewId, loadViewMeta),
       (result) => {
@@ -127,15 +173,26 @@ function GrantedSource(props: Props & { canWrite: boolean; canComment: boolean; 
           (view) => !view.extra?.database_id || view.extra.database_id === databaseId
         );
 
-        setMount(matches ? result : undefined);
+        setMount(matches ? result : null);
       },
-      () => setMount(undefined)
+      (_, retryable) => setMount(retryable ? undefined : null)
     );
   }, [props.name, props.locked, databaseId, viewId, workspaceId, loadViewMeta]);
 
   const display = mount?.display;
   const locked = props.locked ?? mount?.locked;
-  const readOnly = !canWrite || locked !== false || getPlatform().isMobile;
+  const [wasEditable, setWasEditable] = useState(false);
+  const lockPending = canWrite && locked === undefined;
+  const suspended = !!checking || (lockPending && wasEditable);
+  const host = useMemo(() => ({ retain: retainPeek, suspended }), [retainPeek, suspended]);
+  const readOnly = getPlatform().isMobile || (suspended ? !wasEditable : !canWrite || locked !== false);
+
+  // An outline refresh can also evict a previously loaded parent. Preserve
+  // the hidden editor until both the lock and the permission are resolved.
+  useLayoutEffect(() => {
+    if (!suspended) setWasEditable(!readOnly);
+  }, [suspended, readOnly]);
+
   const name = props.name || display?.name || snapshot.name;
   const source = useMemo(() => ({ databaseId, viewId, name, display }), [databaseId, viewId, name, display]);
   const mismatched =
@@ -145,7 +202,8 @@ function GrantedSource(props: Props & { canWrite: boolean; canComment: boolean; 
       (doc.object_id ?? doc.guid) !== databaseId ||
       (snapshot.view?.has(Key.database_id) && snapshot.view.get(Key.database_id) !== databaseId));
 
-  if (notFound || noAccess || offline || missing || mismatched || (!loading && !doc))
+  if (notFound || noAccess || offline || missing || mismatched || (!loading && !doc) ||
+      (props.locked === undefined && mount === null))
     return <SourceFailure {...props} />;
   if (!doc || !snapshot.exists) return <SourceFailure {...props} pending />;
   const grid = (
@@ -188,24 +246,44 @@ function GrantedSource(props: Props & { canWrite: boolean; canComment: boolean; 
         onLoadStateChange={(state) => {
           if (state === 'failed') setWalkFailed(true);
         }}
-        sourceProjection={<SourceRows source={source} id={props.id} publish={props.publish} walkFailed={walkFailed} />}
+        sourceProjection={
+          <SourceProjection
+            source={source}
+            id={props.id}
+            publish={props.publish}
+            walkFailed={walkFailed}
+            hidden={suspended || !props.included}
+            retrying={checking === 'retrying'}
+          />
+        }
       />
     </Suspense>
   );
 
   return (
-    <ViewPermissionPendingContext.Provider value={canWrite && locked === undefined}>
-      {grid}
+    <ViewPermissionPendingContext.Provider value={!!checking || lockPending}>
+      <RowPeekHostContext.Provider value={host}>{grid}</RowPeekHostContext.Provider>
     </ViewPermissionPendingContext.Provider>
   );
 }
 
-function SourceRows({
-  source,
-  id,
-  publish,
-  walkFailed,
-}: Pick<Props, 'id' | 'publish'> & { source: MeetingSource; walkFailed: boolean }) {
+type RowProps = Pick<Props, 'id' | 'publish'> & { source: MeetingSource; walkFailed: boolean };
+
+// A recheck withdraws the rows and their actions, but the host is still
+// mounted. Keep its empty snapshot until the first authorized row batch
+// replaces it, so it never competes for a new source's loading slot.
+function SourceProjection({ hidden, retrying, ...props }: RowProps & { hidden: boolean; retrying: boolean }) {
+  const { id, publish } = props;
+
+  useLayoutEffect(() => () => publish(id), [id, publish]);
+  useLayoutEffect(() => {
+    if (hidden) publish(id, { name: '', rows: [], loading: false, failed: retrying });
+  }, [hidden, id, publish, retrying]);
+
+  return hidden ? null : <SourceRows {...props} />;
+}
+
+function SourceRows({ source, id, publish, walkFailed }: RowProps) {
   const { databaseId, viewId } = source;
   const db = useDatabase();
   const context = useDatabaseContext();
@@ -261,7 +339,6 @@ function SourceRows({
       clearTimeout(timer);
       databaseDoc.off('update', notify);
       watched.forEach((doc) => doc.off('update', notify));
-      publish(id);
     };
   }, [databaseDoc, id, publish]);
 

@@ -11,17 +11,18 @@ import { Types } from '@/application/types';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { ViewPermissionPendingContext } from '@/components/app/contexts/AppNavigationContext';
 import { useMeetingAvailability, useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
+import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
+import { RowPeekSurface } from '@/components/database/row-peek/RowPeekSurface';
 import { EditorPreviewContextProvider } from '@/components/editor/EditorPreviewContext';
 import { updateServerInfo } from '@/utils/server-info';
 
 import { updateMeetingData } from '../ai-meeting.import';
+import { MeetingRecorder } from '../meeting-recorder';
 import { MeetingRecorderContext, useMeetingRecording } from '../MeetingRecorderContext';
 import { MeetingRecorderProvider } from '../MeetingRecorderProvider';
 import * as controls from '../MeetingRecordingControls';
 
 import { meetingNote } from './meetingRecorderFixture';
-
-import type { MeetingRecorder } from '../meeting-recorder';
 
 jest.unmock('lodash-es/isEqual');
 jest.mock('@/application/integrations/meeting-transcription', () => ({
@@ -48,7 +49,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function recording(initialPreview = false, inRow = true) {
+async function recording(initialPreview = false, inRow = true, prepare?: () => Promise<boolean>) {
   const { target: row, note, read } = meetingNote();
   const target = inRow ? { ...row, databaseId: 'db' } : { ...row, rowId: undefined, databaseViewId: undefined };
   const events = new EventEmitter();
@@ -84,6 +85,13 @@ async function recording(initialPreview = false, inRow = true) {
     return (
       <MeetingRecorderProvider enabled={availability} userId='alice' workspaceId='work' toView={toView}>
         <Consumer />
+        {prepare && (
+          <RowPeekLayout>
+            <RowPeekSurface open mode='side' onClose={jest.fn()} closeImmediately={jest.fn()} prepare={prepare}>
+              <input aria-label='Draft' />
+            </RowPeekSurface>
+          </RowPeekLayout>
+        )}
         {preview && (
           <EditorPreviewContextProvider enabled>
             <Note />
@@ -123,14 +131,28 @@ async function recording(initialPreview = false, inRow = true) {
   };
 }
 
-it('offers only return and stop in the floating bar, including when paused', async () => {
+it.each([false, true])('respects a live row draft veto when returning to a recording (row=%s)', async (inRow) => {
+  const prepare = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const { toView, session } = await recording(false, inRow, prepare);
+  const open = screen.getByRole('button', { name: 'document.aiMeeting.openMeeting' });
+
+  await act(async () => { fireEvent.click(open); });
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(toView).not.toHaveBeenCalled();
+  expect(session.stop).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(open); });
+  expect(toView).toHaveBeenCalledTimes(1);
+  expect(toView).toHaveBeenCalledWith(inRow ? 'database' : 'note', inRow ? 'row' : expect.any(String));
+});
+
+it('offers only stop and return in the floating bar, including when paused', async () => {
   const { callbacks, session, toView } = await recording();
   const panel = screen.getByRole('region', { name: 'document.aiMeeting.meetingSpace' });
   const buttons = within(panel);
   const open = buttons.getByRole('button', { name: 'document.aiMeeting.openMeeting' });
   const stop = buttons.getByRole('button', { name: 'document.aiMeeting.stopTranscribing' });
 
-  expect(buttons.getAllByRole('button')).toEqual([open, stop]);
+  expect(buttons.getAllByRole('button')).toEqual([stop, open]);
   expect(buttons.queryByText('document.aiMeeting.meetingSpace')).toBeNull();
   expect(open.textContent).toBe('');
   expect(stop.classList.contains('text-text-error')).toBe(true);
@@ -139,13 +161,19 @@ it('offers only return and stop in the floating bar, including when paused', asy
   expect(session.stop).not.toHaveBeenCalled();
 
   await act(async () => callbacks.onState('paused'));
-  expect(buttons.getAllByRole('button')).toEqual([open, stop]);
+  expect(buttons.getAllByRole('button')).toEqual([stop, open]);
   expect(buttons.getByRole('status').textContent).toBe('document.aiMeeting.recordingState.paused');
   fireEvent.click(stop);
   await act(async () => callbacks.onState('stopping'));
   expect((stop as HTMLButtonElement).disabled).toBe(true);
+  expect(stop.getAttribute('aria-busy')).toBe('true');
+  expect(buttons.getByRole('status').textContent).toBe('document.aiMeeting.recordingState.stopping');
+  expect(stop.querySelectorAll('img')).toHaveLength(1);
+  expect(stop.querySelector('.ai-meeting-stop-content')?.classList.contains('invisible')).toBe(true);
   fireEvent.click(stop);
   expect(session.stop).toHaveBeenCalledTimes(1);
+  fireEvent.click(open);
+  expect(toView).toHaveBeenCalledTimes(2);
 });
 
 it('updates only the waveform inside Stop from captured audio and rests when paused', async () => {
@@ -204,7 +232,14 @@ it('emphasizes recovery and requires a destructive confirmation before discardin
   );
   const discard = 'document.aiMeeting.recovery.discard';
 
-  await screen.findByRole('button', { name: discard });
+  const more = await screen.findByRole('button', { name: 'button.more' });
+
+  expect(screen.getByText('document.aiMeeting.recovery.title')).toBeTruthy();
+  expect(screen.getByText(new Date(backup.createdAt).toLocaleString())).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'document.aiMeeting.openMeeting' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'document.aiMeeting.recovery.restore' })).toBeNull();
+  expect(screen.queryByText(discard)).toBeNull();
+  expect(screen.queryByText('document.aiMeeting.recovery.later')).toBeNull();
   act(() => {
     recorder.bindBackup(backup, note);
   });
@@ -213,13 +248,39 @@ it('emphasizes recovery and requires a destructive confirmation before discardin
   expect(restore.classList.contains('bg-fill-theme-thick')).toBe(true);
   const resolve = jest.spyOn(recorder, 'resolveBackup').mockResolvedValue(undefined);
 
-  fireEvent.click(screen.getByRole('button', { name: discard }));
+  expect(screen.queryByRole('button', { name: 'document.aiMeeting.openMeeting' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'document.aiMeeting.recovery.download' })).toBeTruthy();
+  fireEvent.keyDown(more, { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: discard }));
   expect(resolve).not.toHaveBeenCalled();
-  const confirm = within(screen.getByRole('alertdialog')).getByRole('button', { name: discard });
+  const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: discard });
 
   expect(confirm.classList.contains('bg-fill-error-thick')).toBe(true);
   await act(async () => { fireEvent.click(confirm); });
   expect(resolve).toHaveBeenCalledWith(backup, false);
+});
+
+it('defers recovery from More without discarding a backup with no audio', async () => {
+  const { target, note } = meetingNote();
+  const backup = {
+    ...target, id: 'pending', owner: 'alice', createdAt: 1, updatedAt: 1, bytes: 0, sampleRate: 48000,
+    pending: { transcriptId: note.transcriptId, text: 'Unfinished sentence' },
+  };
+  const resolve = jest.spyOn(MeetingRecorder.prototype, 'resolveBackup').mockResolvedValue(undefined);
+
+  jest.mocked(listMeetingBackups).mockResolvedValue([backup]);
+  render(
+    <MeetingRecorderProvider enabled userId='alice' workspaceId='work' toView={async () => undefined}>
+      <div />
+    </MeetingRecorderProvider>
+  );
+  const more = await screen.findByRole('button', { name: 'button.more' });
+
+  expect(screen.queryByRole('button', { name: 'document.aiMeeting.recovery.download' })).toBeNull();
+  fireEvent.keyDown(more, { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'document.aiMeeting.recovery.later' }));
+  expect(screen.queryByText('document.aiMeeting.recovery.title')).toBeNull();
+  expect(resolve).not.toHaveBeenCalled();
 });
 
 const readOnly = {
@@ -280,6 +341,7 @@ it('keeps the cause of an interrupted recording visible without a mounted note o
   });
   expect(read()?.web_recording_id).toBeUndefined();
   expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.recordingErrors.leaseLost');
+  expect(screen.queryByRole('button', { name: 'button.more' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'document.aiMeeting.dismiss' }));
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -314,6 +376,32 @@ it.each(['meetings', 'AI', 'unmount'])(
     expect(session.stop).toHaveBeenCalledTimes(1);
   }
 );
+
+it('only prompts for speech during an empty, healthy live recording', async () => {
+  const { recorder, callbacks } = await recording();
+  const active = recorder.getSnapshot().active!;
+  const transcriptSlot = document.createElement('div');
+  const props = { active, recorder, transcriptSlot, hasError: false, hasTranscript: false };
+  const { rerender } = render(<controls.MeetingRecordingControls {...props} />);
+  const listening = 'document.aiMeeting.recordingInput.listening';
+
+  expect(transcriptSlot.textContent).toBe(listening);
+  for (const state of ['paused', 'resuming', 'stopping'] as const) {
+    rerender(<controls.MeetingRecordingControls {...props} active={{ ...active, state }} />);
+    expect(transcriptSlot.textContent).toBe('');
+  }
+
+  rerender(<controls.MeetingRecordingControls {...props} hasError />);
+  expect(transcriptSlot.textContent).toBe('');
+  rerender(<controls.MeetingRecordingControls {...props} />);
+  expect(transcriptSlot.textContent).toBe(listening);
+  await act(async () => callbacks.onPartial('Hello'));
+  expect(transcriptSlot.textContent).toBe('Hello');
+  rerender(<controls.MeetingRecordingControls {...props} hasTranscript />);
+  await act(async () => callbacks.onPartial(''));
+  expect(transcriptSlot.textContent).toBe('');
+  await act(async () => callbacks.onState('idle'));
+});
 
 it('sends partial words to the note without rerendering the floating controls', async () => {
   const renders = jest.spyOn(controls, 'FloatingRecordingControls');

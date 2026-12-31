@@ -206,8 +206,12 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
     launch.current = request;
     setBusy(true);
     try {
+      // Avoid filing an extra note for each click on a draft that can't close.
+      if (peekLayout && !(await peekLayout.prepareNavigation())) return;
+      if (signal.aborted || launch.current !== request || !isTokenSessionCurrent(account) || server !== getCloudBaseURL()) return;
       if (profile && profile.uuid !== userId) throw new Error('Meeting account changed');
       let page: Awaited<ReturnType<typeof fileCalendarMeeting>>;
+      let created = !event;
       const latest = event && (await fetchCalendarEvent(event, signal));
 
       throwIfAborted(signal);
@@ -252,6 +256,7 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
         if (launch.current !== request) return;
         if (result.status === 'busy') return notify.warning(t('document.aiMeeting.creatingElsewhere'));
         if (result.status === 'unpublished') notify.warning(t('meetings.linkFailed'));
+        created = result.status === 'created';
         page = result.page;
       } else {
         page = await create();
@@ -259,12 +264,17 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
       }
 
       if (launch.current !== request || signal.aborted) return;
-      if (peekLayout?.owner) {
+      if (peekLayout) {
         const saved = await peekLayout.prepareNavigation();
 
-        if (!saved || launch.current !== request || signal.aborted) return;
+        if (launch.current !== request || signal.aborted) return;
+        if (!saved) {
+          if (created) notify.warning(t('meetings.savedWithoutOpening'));
+          return;
+        }
       }
 
+      if (!isTokenSessionCurrent(account) || server !== getCloudBaseURL()) return;
       await operations.toView(page.viewId, page.rowId);
     } catch {
       if (launch.current === request && !signal.aborted) {
@@ -320,7 +330,7 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
         {showPlaceholder && <MeetingSectionSkeleton section='events' />}
         {schedule && !schedule.connected && (
           <div className='flex flex-col items-center py-3 text-center'>
-            <MeetingsCalendar aria-hidden='true' className='h-10 w-10' />
+            <MeetingsCalendar aria-hidden='true' className='h-10 w-10 text-[color:var(--semantic-icon-secondary)]' />
             <p className='py-3 text-text-secondary'>{t('meetings.connect')}</p>
             <Button
               variant='outline'

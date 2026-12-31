@@ -276,6 +276,25 @@ it('rejects foreign kinds, oversized updates and embedded row orders before they
   expect(editAggregate(initial, { settings: { group: 'month' } })).toBe(initial);
 });
 
+it('bounds Yjs history for repeated width edits and keeps concurrent replicas independent', () => {
+  const editor = {};
+  let state = initial;
+
+  for (let width = 100; width < 700; width++) {
+    state = editAggregate(state, { widths: { title: width } }, editor)!;
+  }
+
+  expect(state.length).toBeLessThan(initial.length + 500);
+  const remote = editAggregate(initial, { widths: { date: 220 } }, {})!;
+  const merged = mergeAggregate(state, remote);
+
+  expect(readAggregate(merged).widths).toEqual({ title: 699, date: 220 });
+  expect(() => editAggregate(merged, { widths: { title: -1 } }, editor)).toThrow();
+  const corrected = editAggregate(merged, { widths: { date: 225 } }, editor)!;
+
+  expect(readAggregate(corrected).widths).toEqual({ title: 699, date: 225 });
+});
+
 // Emitted by collab::aggregate_database::AggregateDatabase::encode_v1 after
 // changing these properties on a fresh MeetingNotes document.
 it('reads an actual Rust Yrs snapshot and preserves unrelated settings when edited in Web', () => {

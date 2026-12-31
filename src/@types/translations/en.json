@@ -973,6 +973,7 @@
     "moveToTrashPrompt": "Move this meeting and its notes to Trash?",
     "actionError": "Couldn’t open this meeting. Refresh and try again.",
     "linkFailed": "Your note was saved, but the meeting shortcut could not be updated.",
+    "savedWithoutOpening": "Your new meeting note was saved. Finish editing the open row to switch notes.",
     "unavailable": "Meetings are unavailable in this workspace."
   },
   "settings": {
@@ -3068,6 +3069,7 @@
       "launchFailed": "Unable to open meeting notes. Try again.",
       "recordingFailed": "Unable to transcribe this meeting. Check your audio permissions and try again.",
       "generateSummary": "Generate summary",
+      "aiSummary": "AI summary",
       "meetingAudio": "Meeting tab and microphone",
       "microphoneOnly": "Microphone only",
       "recordingState": {
@@ -3078,6 +3080,7 @@
         "stopping": "Finishing transcription…"
       },
       "recordingInput": {
+        "listening": "Listening. You can start speaking now.",
         "microphone": "Microphone",
         "retry": "Retry microphone",
         "failed": "Couldn’t connect to this microphone. Check browser permissions or select another microphone.",
@@ -3088,6 +3091,7 @@
       },
       "recordingErrors": {
         "captureFailed": "Audio capture stopped. Check your microphone connection and try again.",
+        "backupFailed": "Recording couldn't start because this browser couldn't save a recovery copy. Check site storage and available disk space, then try again.",
         "noSound": "No sound was detected. Check your microphone and try again.",
         "noSpeech": "No words were recognized. Check the microphone and spoken language before trying again.",
         "unsupported": "Audio capture is unavailable in this browser. Use a supported browser over HTTPS.",

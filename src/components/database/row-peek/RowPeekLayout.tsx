@@ -1,7 +1,8 @@
 import { Portal } from '@mui/material';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { RowPeekGuardRefContext } from './RowPeekGuards';
 import { loadSidePeekWidth, saveSidePeekWidth } from './side-peek-width';
 
 import type { CSSProperties, ReactNode } from 'react';
@@ -121,6 +122,10 @@ export function RowPeekLayout({
 
     return !current || ((await current.prepare()) && active.current === current);
   }, []);
+
+  const guardRef = useContext(RowPeekGuardRefContext);
+
+  useImperativeHandle(guardRef, () => prepareNavigation, [prepareNavigation]);
 
   const mountOverlayContainer = useCallback((next: HTMLElement) => {
     setOverlayContainer(next);

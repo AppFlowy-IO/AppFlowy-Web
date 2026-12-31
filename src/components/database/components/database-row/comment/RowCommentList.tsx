@@ -1,5 +1,7 @@
-import { memo } from 'react';
+import { memo, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { RowSidePeekContext } from '@/components/database/row-peek/RowPeekLoading';
 
 import AddCommentInput from './AddCommentInput';
 import { RowCommentProvider, useRowCommentData } from './RowCommentContext';
@@ -11,6 +13,7 @@ interface CommentListOptions {
 
 const RowCommentListInner = memo(function RowCommentListInner({ includeResolved = false }: CommentListOptions) {
   const { t } = useTranslation();
+  const side = useContext(RowSidePeekContext);
   const { comments, openComments, loading } = useRowCommentData();
   const visibleComments = includeResolved ? comments : openComments;
 
@@ -26,7 +29,7 @@ const RowCommentListInner = memo(function RowCommentListInner({ includeResolved 
 
       {/* Comment thread: list + input in one continuous column for thread lines */}
       {loading ? (
-        <div className={'py-4 text-center text-sm text-text-tertiary'}>...</div>
+        !side && <div className={'py-4 text-center text-sm text-text-tertiary'}>...</div>
       ) : (
         <div className={'flex flex-col'}>
           {visibleComments.map((comment, index) => (

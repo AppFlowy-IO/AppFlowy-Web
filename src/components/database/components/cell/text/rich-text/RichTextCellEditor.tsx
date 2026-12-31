@@ -717,8 +717,14 @@ function RichTextCellEditorInner({
 
     // The row can grow as its text opens, and the grid measures it in the next frame. Scrolled before that, the row
     // would count as out of sight and be removed.
+    const { children, selection } = editor;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => scrollCursorIntoView(editor));
+      frame = requestAnimationFrame(() => {
+        // A restore or incoming edit can replace Slate's nodes before React
+        // has attached their DOM elements. Only scroll the original cursor.
+        if (editor.children === children && editor.selection === selection && ReactEditor.isFocused(editor))
+          scrollCursorIntoView(editor);
+      });
     });
 
     return () => cancelAnimationFrame(frame);

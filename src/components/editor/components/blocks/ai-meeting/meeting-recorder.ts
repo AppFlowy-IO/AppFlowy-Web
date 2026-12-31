@@ -401,7 +401,7 @@ export class MeetingRecorder {
         if (hasTranscript && !interrupted) {
           if (onFinished) onFinished();
           else this.summaries.add(key(viewId, blockId));
-        } else if (!hasTranscript && !interrupted && session.elapsedMs >= inputGraceMs) {
+        } else if (!hasTranscript && !interrupted && (lastSoundMs !== undefined || session.elapsedMs >= inputGraceMs)) {
           // A rejected start on another note can set the shared error. Only
           // this recording's input determines whether to keep its WAV backup.
           const heardSound = lastSoundMs !== undefined;
@@ -425,16 +425,20 @@ export class MeetingRecorder {
 
     const session = new MeetingTranscription(workspaceId, {
       onReady: async () => {
-        if (!this.userId || !current() || lost) return;
+        if (!current() || lost) return;
+        if (!this.userId) throw new MeetingRecordingError('backupFailed');
         const backup = new MeetingCheckpoint(this.userId, target, id, warn);
 
         try {
           await backup.begin();
-          if (current() && this.snapshot.active?.state === 'starting') checkpoint = backup;
-          else await backup.close(false);
         } catch {
-          warn();
+          // A crash without a session record would leave a live marker in
+          // the shared document that no client could safely finalize.
+          throw new MeetingRecordingError('backupFailed');
         }
+
+        if (current() && !lost && this.snapshot.active?.state === 'starting') checkpoint = backup;
+        else await backup.close(false);
       },
       onState: (state) => {
         if (!current()) return;
@@ -494,7 +498,10 @@ export class MeetingRecorder {
         fail(failure, started && !recoverable ? id : undefined);
       },
       onPendingDuration: (seconds) => {
-        if (current() && !lost && (started || (pendingDuration && canStart(read())))) {
+        if (!current() || lost) return;
+        const data = read();
+
+        if (started || (pendingDuration && canStart(data) && data.pending_billing_duration === pendingDuration)) {
           updateMeetingData(editor, blockId, { pending_billing_duration: seconds });
         }
       },
@@ -505,7 +512,7 @@ export class MeetingRecorder {
     doc?.on('destroy', abandon);
     doc?.on('afterTransaction', checkOwnership);
     this.publish({
-      active: { ...target, session, inputIssue, state: 'starting', backupUnavailable: !!this.retain && !this.userId },
+      active: { ...target, session, inputIssue, state: 'starting' },
       error: undefined,
     });
     try {

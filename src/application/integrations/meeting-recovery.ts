@@ -166,14 +166,28 @@ export async function deleteMeetingBackup(record: MeetingBackup) {
   });
 }
 
-export async function clearMeetingBackups(userId: string) {
+export async function clearMeetingBackups(userId: string, options?: { keepSessionMarkers: boolean }) {
   const db = storage();
 
   await db.transaction('rw', db.sessions, db.chunks, async () => {
-    const ids = await db.sessions.where('owner').equals(ownerKey(userId)).primaryKeys();
+    const records = await db.sessions.where('owner').equals(ownerKey(userId)).toArray();
+    const ids = records.map(({ id }) => id);
 
     await db.chunks.where('session').anyOf(ids).delete();
     await db.sessions.bulkDelete(ids);
+    if (options?.keepSessionMarkers) {
+      // Sign-out destroys the audio and unfinished text. Retain only the
+      // identity needed to clear this exact interrupted session on next open.
+      // The existing Web Lock / heartbeat check still excludes live captures.
+      const markers = records.filter((record) => !record.recovered).map(
+        ({ id, owner, workspaceId, viewId, blockId, updatedAt }) => ({
+          id, owner, workspaceId, viewId, blockId, updatedAt,
+          discarded: true, createdAt: 0, bytes: 0, sampleRate: 0,
+        })
+      );
+
+      await db.sessions.bulkPut(markers);
+    }
   });
 }
 
@@ -265,8 +279,11 @@ export class MeetingCheckpoint {
       .then(async () => {
         if (this.failed) return;
         await db.transaction('rw', db.sessions, db.chunks, async () => {
-          // Sign-out can remove the record while a write is queued.
-          if (!(await db.sessions.update(snapshot.id, snapshot))) return;
+          // A write queued before sign-out must never restore discarded data.
+          const current = await db.sessions.get(snapshot.id);
+
+          if (!current || current.discarded || current.recovered) return;
+          await db.sessions.put(snapshot);
           if (pcm) await db.chunks.add({ session: snapshot.id, sequence, pcm });
         });
       })

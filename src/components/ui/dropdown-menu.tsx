@@ -6,6 +6,7 @@ import { forwardRef } from 'react';
 import { ReactComponent as ChevronRightIcon } from '@/assets/icons/alt_arrow_right.svg';
 import { ReactComponent as CheckIcon } from '@/assets/icons/tick.svg';
 import { markPopupEntrance } from '@/components/ui/popup-motion';
+import { PortalContainerContext } from '@/components/ui/portal-container';
 import { useMergedRef } from '@/components/ui/use-merged-ref';
 import { cn } from '@/lib/utils';
 
@@ -15,7 +16,12 @@ function DropdownMenu({ ...props }: React.ComponentProps<typeof DropdownMenuPrim
   return <DropdownMenuPrimitive.Root data-slot='dropdown-menu' {...props} />;
 }
 
-function DropdownMenuPortal({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
+function DropdownMenuPortal(props: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
+  const scope = React.useContext(PortalContainerContext);
+
+  // A detached Radix menu still locks pointer events and hides the rest of
+  // the document from assistive technology until its portal unmounts.
+  if (scope?.suspended) return null;
   return <DropdownMenuPrimitive.Portal data-slot='dropdown-menu-portal' {...props} />;
 }
 
@@ -30,7 +36,7 @@ type DropdownMenuContentProps = React.ComponentProps<typeof DropdownMenuPrimitiv
 
 function DropdownMenuContent({ className, sideOffset = 4, container, forceMount, ...props }: DropdownMenuContentProps) {
   return (
-    <DropdownMenuPrimitive.Portal container={container} forceMount={forceMount}>
+    <DropdownMenuPortal container={container} forceMount={forceMount}>
       <DropdownMenuPrimitive.Content
         ref={markPopupEntrance}
         data-slot='dropdown-menu-content'
@@ -50,7 +56,7 @@ function DropdownMenuContent({ className, sideOffset = 4, container, forceMount,
         )}
         {...props}
       />
-    </DropdownMenuPrimitive.Portal>
+    </DropdownMenuPortal>
   );
 }
 

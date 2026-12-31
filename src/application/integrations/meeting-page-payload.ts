@@ -18,6 +18,7 @@ export type MeetingSource =
       grid?: MeetingGridDestination;
       connectionId?: undefined;
       seriesId?: undefined;
+      relatedSeries?: undefined;
     };
 
 export function calendarAttendees(event: MeetingSource) {

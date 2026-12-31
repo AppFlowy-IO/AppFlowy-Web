@@ -386,6 +386,7 @@ export const AIMeetingBlock = memo(
       const summaryControl = !recording && !readOnly && regenerate.isAIEnabled && !importer.busy && !regenerate.isRegeneratingSummary && (hasSource || hasSummary) ? (
         <RegenerateMenu
           action={hasSummary ? 'regenerate' : 'generate'}
+          compact={compact && hasTranscript}
           disabledReason={meetingEnabled ? undefined : t('document.aiMeeting.notesUnavailable')}
           isRegenerating={regenerate.isRegeneratingSummary}
           menuOpen={regenerate.regenerateMenuOpen}
@@ -469,6 +470,7 @@ export const AIMeetingBlock = memo(
                   transcriptTabIndex={transcriptTabIndex}
                   startSlot={startInToolbar ? startSlot : null}
                   transcriptSlot={transcriptSlot}
+                  hasTranscript={hasTranscript}
                   startWithTabRef={startWithTabRef}
                   pendingDuration={data.pending_billing_duration}
                   language={importer.language}

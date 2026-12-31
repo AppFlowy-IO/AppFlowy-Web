@@ -162,8 +162,23 @@ export async function meetingDatabaseView(
   return target.tab;
 }
 
+type FilingSource = Pick<MeetingSource, 'connectionId' | 'seriesId' | 'relatedSeries'>;
+
+function seriesDestination(event: FilingSource, preferences: MeetingPreferences): MeetingDestination | undefined {
+  const matches = preferences.filingRules.filter(({ connectionId, seriesId }) =>
+    (event.connectionId === connectionId && event.seriesId === seriesId) ||
+    event.relatedSeries?.some((item) => item.connectionId === connectionId && item.seriesId === seriesId)
+  );
+  const first = matches[0]?.destination;
+
+  // Conflicting personal rules must never choose a shared destination by
+  // calendar response order. Mandatory workspace filing is checked first.
+  if (first && matches.some((rule) => !sameMeetingDestination(first, rule.destination))) return { kind: 'privateSpace' };
+  return first;
+}
+
 export function resolveMeetingDestination(
-  event: Pick<MeetingSource, 'connectionId' | 'seriesId'>,
+  event: FilingSource,
   policy: MeetingDatabasePolicy | undefined,
   preferences?: MeetingPreferences
 ): MeetingDestination {
@@ -175,11 +190,7 @@ export function resolveMeetingDestination(
   if (database && policy?.mode === 'database' && policy.required_for_all) return database;
   // A failed read must not silently replace someone's private choice with a shared default.
   if (!preferences) return { kind: 'privateSpace' };
-  const rule =
-    event.seriesId &&
-    preferences.filingRules.find((item) => item.connectionId === event.connectionId && item.seriesId === event.seriesId);
-
-  return (rule && rule.destination) || preferences.defaultDestination || database || { kind: 'privateSpace' };
+  return seriesDestination(event, preferences) ?? preferences.defaultDestination ?? database ?? { kind: 'privateSpace' };
 }
 
 export async function loadMeetingDestination(event: MeetingSource, signal: AbortSignal, setup = false) {
@@ -201,17 +212,12 @@ export async function loadMeetingDestination(event: MeetingSource, signal: Abort
 
   throwIfAborted(signal);
   const preferences = personal?.preferences;
-  const hasRule =
-    event.seriesId &&
-    preferences?.filingRules.some(
-      (rule) => rule.connectionId === event.connectionId && rule.seriesId === event.seriesId
-    );
 
   if (
     setup &&
     preferences &&
     !preferences.defaultDestination &&
-    !hasRule &&
+    !seriesDestination(event, preferences) &&
     policy?.mode === 'disabled' &&
     getServerInfoSnapshot().info?.supports_meeting_grid === true
   ) {

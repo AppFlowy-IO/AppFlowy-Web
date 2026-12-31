@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { toast } from 'sonner';
 
 import { notifyConnectionsChanged } from '@/application/integrations/connection-events';
 import { type CalendarEvent, CalendarReminders, fetchCalendarEvent } from '@/application/integrations/google-calendar';
 import { fileCalendarMeeting } from '@/application/integrations/meeting-page';
 import { requestMeetingStart } from '@/application/integrations/meeting-start';
+import { RowPeekGuardRefContext } from '@/components/database/row-peek/RowPeekGuards';
 
 import { GoogleCalendarIntegration } from '../GoogleCalendarIntegration';
 
@@ -13,6 +15,7 @@ let mockAvailable: boolean | undefined = true;
 const mockToView = jest.fn();
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
+jest.mock('sonner', () => ({ toast: { warning: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock('@/application/integrations/google-calendar', () => ({
   CALENDAR_REMINDER_LEAD_MS: 90_000,
   calendarReminderKey: (event: CalendarEvent) => event.id + event.start,
@@ -67,7 +70,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-async function beginLaunch() {
+async function beginLaunch(guard?: () => Promise<boolean>) {
   let finish!: (value: CalendarEvent) => void;
 
   jest.mocked(fetchCalendarEvent).mockReturnValueOnce(
@@ -75,7 +78,9 @@ async function beginLaunch() {
       finish = resolve;
     })
   );
-  const view = render(<GoogleCalendarIntegration />);
+  const view = render(guard
+    ? <RowPeekGuardRefContext.Provider value={{ current: guard }}><GoogleCalendarIntegration /></RowPeekGuardRefContext.Provider>
+    : <GoogleCalendarIntegration />);
   const show = jest.mocked(CalendarReminders).mock.calls[0][2];
 
   await act(async () => show(event));
@@ -84,6 +89,32 @@ async function beginLaunch() {
 
   return { view, signal, finish };
 }
+
+it.each([false, true])('respects a draft veto before following a reminder (already filed: %s)', async (filed) => {
+  const guard = jest.fn().mockResolvedValueOnce(filed).mockResolvedValue(false);
+  const tab = { close: jest.fn(), location: { replace: jest.fn() } };
+
+  jest.mocked(window.open).mockReturnValueOnce(tab as unknown as Window);
+  const { finish } = await beginLaunch(guard);
+
+  await act(async () => finish(event));
+  expect(fileCalendarMeeting).toHaveBeenCalledTimes(filed ? 1 : 0);
+  expect(guard).toHaveBeenCalledTimes(filed ? 2 : 1);
+  expect(jest.mocked(CalendarReminders).mock.results[0].value.dismiss).not.toHaveBeenCalled();
+  expect(requestMeetingStart).not.toHaveBeenCalled();
+  expect(mockToView).not.toHaveBeenCalled();
+  expect(tab.location.replace).not.toHaveBeenCalled();
+  expect(tab.close).toHaveBeenCalledTimes(1);
+  if (filed) {
+    expect(toast.warning).toHaveBeenCalledWith('meetings.savedWithoutOpening');
+    guard.mockResolvedValue(true);
+    jest.mocked(fetchCalendarEvent).mockResolvedValueOnce(event);
+    await act(async () => { fireEvent.click(screen.getByText('document.aiMeeting.startTranscribing')); });
+    expect(fileCalendarMeeting).toHaveBeenCalledTimes(1);
+    expect(mockToView).toHaveBeenCalledWith('note', undefined);
+    expect(requestMeetingStart).toHaveBeenCalledTimes(1);
+  }
+});
 
 it('keeps the reminder and pending launch through a change of language', async () => {
   const { view, signal, finish } = await beginLaunch();

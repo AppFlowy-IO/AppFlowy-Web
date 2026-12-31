@@ -30,7 +30,7 @@ export const SUMMARY_LANGUAGE_OPTIONS: SummaryLanguageOption[] = [
 
 export const getSummaryLanguageCode = (raw: unknown) => {
   if (typeof raw !== 'string' || !raw.trim()) return DEFAULT_SUMMARY_LANGUAGE;
-  const normalized = raw.trim();
+  const normalized = raw.trim().replace(/_/g, '-');
   const matched = SUMMARY_LANGUAGE_OPTIONS.find(
     (option) => option.code.toLowerCase() === normalized.toLowerCase()
   );

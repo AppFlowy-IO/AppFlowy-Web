@@ -193,6 +193,7 @@ async function startWithoutWords(page: Page, integrationsURL: string, silent: bo
   await block.getByRole('button', { name: 'Start transcribing' }).click();
   await expect(block).toHaveAttribute('data-ai-meeting-active', 'transcript');
   await expect.poll(connection.frames).toBeGreaterThan(0);
+  await expect(block.getByText('Listening. You can start speaking now.')).toBeVisible();
   await expect(block.getByText(/No sound detected|Waiting for speech/)).toHaveCount(0);
   return { block, saved, ...connection };
 }
@@ -202,6 +203,7 @@ test('a silent microphone warns while recording and Stop clears the silent backu
 
   // The worklet is sending real PCM frames, all zero, and the provider stays connected.
   await expect(block.getByText('No sound detected')).toBeVisible({ timeout: 10_000 });
+  await expect(block.getByText('Listening. You can start speaking now.')).toHaveCount(0);
   await expect(block.getByText('Waiting for speech')).toHaveCount(0);
   await expect.poll(async () => (await page.evaluate(readBackup))?.bytes).toBeGreaterThan(0);
   await block.getByRole('button', { name: 'Stop transcribing' }).click();
@@ -243,6 +245,7 @@ test('switching a silent microphone restores live transcription on the same stre
   await expect(saved).not.toContainText('Launch on Friday.');
   nextTurn();
   await expect(block.locator('.ai-meeting-section-transcription').getByText('Discuss rollout.')).toBeVisible();
+  await expect(block.getByText('Listening. You can start speaking now.')).toHaveCount(0);
   await block.getByRole('button', { name: 'Stop transcribing' }).click();
   await expect(saved).toContainText('"recording_state":"recorded"');
   await expect(saved).toContainText('Discuss rollout.');
@@ -254,11 +257,23 @@ test('switching a silent microphone restores live transcription on the same stre
   ]);
 });
 
+test('the first partial words replace the listening prompt before the turn is saved', async ({ page, integrationsURL }) => {
+  const { block, saved, sendPartial } = await startWithoutWords(page, integrationsURL, false);
+
+  sendPartial('The first draft.');
+  await expect(block.getByText('The first draft.', { exact: true })).toBeVisible();
+  await expect(block.getByText('Listening. You can start speaking now.')).toHaveCount(0);
+  await expect(saved).not.toContainText('The first draft.');
+  await block.getByRole('button', { name: 'Stop transcribing' }).click();
+  await expect(saved).toContainText('The first draft.');
+});
+
 test('audible input waits for speech until the first provider words arrive', async ({ page, integrationsURL }) => {
   const { block, saved, sendPartial } = await startWithoutWords(page, integrationsURL, false);
   const waiting = block.getByText('Waiting for speech');
 
   await expect(waiting).toBeVisible({ timeout: 15_000 });
+  await expect(block.getByText('Listening. You can start speaking now.')).toHaveCount(0);
   await expect(block.getByText('No sound detected')).toHaveCount(0);
   sendPartial('The microphone is working.');
   await expect(block.getByText('The microphone is working.', { exact: true })).toBeVisible();
@@ -295,9 +310,22 @@ test('Transcript shows live words in place before the turn is saved', async ({ p
   await expect(content.getByText('Launch on Friday morning.', { exact: true })).toBeVisible();
   await expect(block.getByText('Launch on Friday morning.', { exact: true })).toHaveCount(1);
   await expect(saved).not.toContainText('Launch on Friday');
+  const status = block.locator('.ai-meeting-recording-state');
+
+  await expect(status).toHaveCSS('position', 'static');
   await block.evaluate((node) => { node.style.width = '480px'; });
   const picker = block.getByRole('combobox', { name: 'Meeting section' });
 
+  await expect(status).toHaveCSS('position', 'absolute');
+  await expect(status.getByRole('status')).toContainText('Transcribing');
+  const stop = block.getByRole('button', { name: 'Stop transcribing' });
+
+  await expect.poll(async () => {
+    const titleBox = (await block.getByRole('textbox', { name: 'Meeting', exact: true }).boundingBox())!;
+    const stopBox = (await stop.boundingBox())!;
+
+    return stopBox.x - titleBox.x - titleBox.width;
+  }).toBeGreaterThanOrEqual(0);
   await picker.selectOption('notes');
   await expect(content).not.toContainText('Launch on Friday');
   await block.locator('[data-block-type="ai_meeting_notes"] .text-element').last().click();
@@ -369,6 +397,37 @@ test('a new AI Meeting Note accepts notes and records a labeled turn only after 
   expect(await page.evaluate(() => window.meetingTestInputs.map(({ track }) => track.readyState))).toEqual(['ended']);
 });
 
+async function expectReturnOnRight(stop: Locator, open: Locator) {
+  const stopBox = (await stop.boundingBox())!;
+  const openBox = (await open.boundingBox())!;
+
+  expect(openBox.x).toBeGreaterThanOrEqual(stopBox.x + stopBox.width);
+  expect(openBox.y).toBe(stopBox.y);
+}
+
+test.describe('floating meeting controls on touchscreens', () => {
+  test.use({ hasTouch: true });
+
+  test('returns to the recording without hovering', async ({ page, integrationsURL }, testInfo) => {
+    const { block, saved } = await openMeeting(page, integrationsURL);
+
+    await startWithTabAudio(page);
+    await expect(saved).toContainText('Launch on Friday.');
+    await page.getByRole('button', { name: 'Leave meeting' }).tap();
+    const bar = page.getByRole('region', { name: 'Meeting', exact: true });
+    const open = bar.getByRole('button', { name: 'Open meeting' });
+
+    await expect(open).toHaveCSS('opacity', '1');
+    await expect(open).toHaveCSS('transition-duration', '0s');
+    await expectReturnOnRight(bar.getByRole('button', { name: 'Stop transcribing' }), open);
+    await bar.screenshot({ path: testInfo.outputPath('meeting-recording-touch.png') });
+    await open.tap();
+    await expectLiveStop(block);
+    await block.getByRole('button', { name: 'Stop transcribing' }).tap();
+    await expect(saved).toContainText('"recording_state":"recorded"');
+  });
+});
+
 test('records into the original note while away and moves controls between pages', async ({
   page,
   integrationsURL,
@@ -391,10 +450,63 @@ test('records into the original note while away and moves controls between pages
   await expect(bar.getByRole('button')).toHaveCount(2);
   await expect(open).toHaveText('');
   await expectLiveStop(bar);
+  await expect(open).toHaveCSS('opacity', '0');
+  await expect(open).toHaveCSS('pointer-events', 'none');
+  await expect(stop).toHaveCSS('border-width', '0px');
+  await expect(stop).toHaveCSS('height', '40px');
+  const stopBounds = (await stop.boundingBox())!;
+  const compactWidth = (await bar.boundingBox())!.width;
+  const content = stop.locator('.ai-meeting-stop-content');
+
+  await expect(content).toHaveCSS('scale', '0.96');
+  await expect(bar).toHaveCSS('transition-duration', '0.15s');
+  // Freeze the reveal during its first frames, independent of CI rendering speed.
+  await bar.evaluate((toolbar) => {
+    toolbar.addEventListener('mouseenter', () => {
+      for (const animation of toolbar.getAnimations({ subtree: true })) {
+        if (animation instanceof CSSTransition && animation.transitionProperty !== 'height') {
+          animation.pause();
+          animation.currentTime = 25;
+        }
+      }
+    }, { once: true });
+  });
+  await stop.hover();
+  const partialWidth = (await bar.boundingBox())!.width;
+  const opacity = await open.evaluate((node) => Number(getComputedStyle(node).opacity));
+  const scale = await content.evaluate((node) => Number(getComputedStyle(node).scale));
+
+  expect(partialWidth).toBeGreaterThan(compactWidth);
+  expect(opacity).toBeGreaterThan(0);
+  expect(opacity).toBeLessThan(1);
+  expect(scale).toBeGreaterThan(0.96);
+  expect(scale).toBeLessThan(1);
+  expect((await stop.boundingBox())!.x).toBeCloseTo(stopBounds.x, 1);
+  await bar.screenshot({ path: testInfo.outputPath('meeting-recording-reveal.png') });
+  await bar.evaluate((toolbar) => toolbar.getAnimations({ subtree: true }).forEach((animation) => {
+    if (animation.playState === 'paused') animation.play();
+  }));
+  await expect(open).toHaveCSS('opacity', '1');
+  expect((await bar.boundingBox())!.width).toBeGreaterThan(partialWidth);
+  expect(await stop.boundingBox()).toEqual(stopBounds);
+  await expectReturnOnRight(stop, open);
+  await open.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Open meeting');
+  await page.mouse.move(0, 0);
+  await expect(open).toHaveCSS('opacity', '0');
+  await expect(content).toHaveCSS('scale', '0.96');
+  await stop.focus();
+  await expect(open).toHaveCSS('opacity', '1');
+  await expect(open).toHaveCSS('transition-duration', '0s');
+  await page.keyboard.press('Tab');
+  await expect(open).toBeFocused();
+  expect(await stop.boundingBox()).toEqual(stopBounds);
+  await expectReturnOnRight(stop, open);
+  await bar.screenshot({ path: testInfo.outputPath('meeting-recording-focus.png') });
   const whileAway = frames();
 
   await expect.poll(frames).toBeGreaterThan(whileAway);
-  await open.press('Enter');
+  await page.keyboard.press('Enter');
   await expect(bar).toHaveCount(0);
   await expectLiveStop(block);
   const afterReturn = frames();
@@ -407,7 +519,16 @@ test('records into the original note while away and moves controls between pages
   await bar.screenshot({ path: testInfo.outputPath('meeting-recording.png') });
   await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
   await bar.screenshot({ path: testInfo.outputPath('meeting-recording-dark.png') });
+  await stop.hover();
+  await expect(open).toHaveCSS('opacity', '1');
+  await expect(open.locator('svg path')).toHaveCSS('fill', 'rgb(181, 187, 211)');
+  await expect(stop).toHaveCSS('color', 'rgb(255, 125, 135)');
+  await expect(bars.first()).toHaveCSS('background-color', 'rgb(255, 125, 135)');
+  await bar.screenshot({ path: testInfo.outputPath('meeting-recording-dark-hover.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(open).toHaveCSS('transition-duration', '0s');
+  await expect(content).toHaveCSS('transition-duration', '0s');
+  await expect(bar).toHaveCSS('transition-duration', '0s');
   await expect(bars.nth(1)).toHaveCSS('height', '16px');
   await expect(bars.nth(1)).toHaveCSS('transition-property', 'none');
   expect(await tracks()).toEqual([
@@ -416,6 +537,7 @@ test('records into the original note while away and moves controls between pages
   ]);
   nextTurn();
   await expect(saved).toContainText('Discuss rollout.');
+  await stop.hover();
   await open.click();
   await expectLiveStop(block);
   expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual(['tab', 'microphone']);
@@ -423,7 +545,40 @@ test('records into the original note while away and moves controls between pages
   await expect(block.locator('.ai-meeting-section-transcription').getByText('Discuss rollout.')).toBeVisible();
   await expect(bar).toHaveCount(0);
   await page.getByRole('button', { name: 'Leave meeting' }).click();
-  await stop.click();
+  // Hold the final usage report so the pending state is observable even on fast machines.
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+
+  await page.route('**/v2/update-used-transcribe-duration', async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await stop.hover();
+  const beforeStop = (await stop.boundingBox())!;
+
+  try {
+    await stop.click();
+    await expect(stop).toBeDisabled();
+    await expect(content).toBeHidden();
+    await expect(open).toBeEnabled();
+    const spinner = stop.locator('img');
+
+    await expect(spinner).toBeVisible();
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+    expect(await stop.boundingBox()).toEqual(beforeStop);
+    const bounds = (await spinner.boundingBox())!;
+
+    expect(bounds).toMatchObject({ width: 16, height: 16 });
+    expect(bounds.x + bounds.width / 2).toBeCloseTo(beforeStop.x + beforeStop.width / 2, 1);
+    expect(bounds.y + bounds.height / 2).toBeCloseTo(beforeStop.y + beforeStop.height / 2, 1);
+    await bar.screenshot({ path: testInfo.outputPath('meeting-recording-stopping.png') });
+  } finally {
+    finish();
+  }
+
+  await expect(bar).toHaveCount(0);
   await expect(saved).toContainText('"recording_state":"recorded"');
   await expect(saved).not.toContainText('web_recording_id');
   await expect.poll(() => page.evaluate(readBackup)).toBeUndefined();
@@ -482,11 +637,16 @@ test('restores an interrupted turn without restarting capture and downloads the 
   await expect(saved).toContainText('"speaker_id":"B"');
   await expect(saved).not.toContainText('web_recording_id');
   await expect(recover).toHaveCount(0);
-  const discard = bar.getByRole('button', { name: 'Discard backup' });
+  const more = bar.getByRole('button', { name: 'More', exact: true });
+  const discard = page.getByRole('menuitem', { name: 'Discard backup' });
 
+  await expect(discard).toHaveCount(0);
+  await more.click();
   await discard.click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(discard).toBeFocused();
+  await expect(more).toBeFocused();
+  await more.press('Enter');
   await discard.click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard backup' }).click();
   await expect(bar).toHaveCount(0);

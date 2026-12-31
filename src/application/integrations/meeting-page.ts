@@ -59,11 +59,7 @@ export async function fileCalendarMeeting(
     await refreshCoordination?.();
     // Even when the lookup found no usable parent, a mandatory filing rule
     // may have been added while the workspace was loading.
-    if (
-      creatorUid &&
-      operations.addPage &&
-      !sameMeetingDestination(destination, await loadMeetingDestination(event, signal))
-    ) {
+    if (!sameMeetingDestination(destination, await loadMeetingDestination(event, signal))) {
       throw new Error('Meeting destination changed');
     }
 
@@ -108,6 +104,7 @@ export async function fileCalendarMeeting(
       page,
       calendarAttendees(event),
       signal,
+      creatorUid,
       grid && sameMeetingDestination(destination, grid) ? grid.createFromTemplate : undefined
     );
   }
@@ -120,10 +117,7 @@ export async function fileCalendarMeeting(
   }
 
   throwIfAborted(signal);
-  if (createRow) {
-    beforeCreate?.();
-    return createRow();
-  }
+  if (createRow) return createRow(beforeCreate);
 
   if (!operations.addPage) throw new Error('Meeting page creation is unavailable');
   beforeCreate?.();

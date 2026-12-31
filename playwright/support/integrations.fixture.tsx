@@ -305,7 +305,16 @@ if (location.pathname === '/meeting-preferences-fixture') {
     attendees: [],
   };
 
-  root.render(<RecordingFixture payload={calendarMeetingPage(event, event.summary, 'Attendees')} />);
+  root.render(
+    <AFConfigContext.Provider value={{
+      authenticatedUserId: workspaceContext.userWorkspaceInfo.userId,
+      isAuthenticated: true,
+      openLoginModal: () => undefined,
+      updateCurrentUser: async () => undefined,
+    }}>
+      <RecordingFixture payload={calendarMeetingPage(event, event.summary, 'Attendees')} />
+    </AFConfigContext.Provider>
+  );
 } else {
   const uid = '626259007224418304';
 

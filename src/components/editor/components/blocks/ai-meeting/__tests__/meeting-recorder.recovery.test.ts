@@ -12,7 +12,7 @@ import type { YjsEditor } from '@/application/slate-yjs';
 import { deleteBlock } from '@/application/slate-yjs/utils/yjs';
 import { YjsEditorKey } from '@/application/types';
 
-import { updateMeetingData } from '../ai-meeting.import';
+import { readMeetingData, updateMeetingData } from '../ai-meeting.import';
 import { MeetingRecorder } from '../meeting-recorder';
 
 import { meetingNote } from './meetingRecorderFixture';
@@ -71,6 +71,26 @@ async function interruptedMeeting() {
     },
   };
 }
+
+it('clears a crashed recording after sign-out without retaining audio or private text', async () => {
+  const { note } = await interruptedMeeting();
+
+  await clearMeetingBackups('alice', { keepSessionMarkers: true });
+  const recorder = new MeetingRecorder('work', 'alice');
+
+  await recorder.refresh();
+  const [marker] = recorder.getSnapshot().backups;
+
+  expect(marker).toMatchObject({ bytes: 0, discarded: true, id: 'session' });
+  expect(marker.pending).toBeUndefined();
+  await expect(meetingBackupWav(marker)).rejects.toThrow();
+  expect(await listMeetingBackups('bob', 'work')).toEqual([]);
+  recorder.bindBackup(marker, note);
+  const data = readMeetingData(note.editor, marker.blockId);
+
+  expect(data?.web_recording_id).toBeUndefined();
+  expect(data?.recording_state).toBe('idle');
+});
 
 it('merges concurrent recoveries into one sentence and one summary', async () => {
   const tabs = await interruptedMeeting();

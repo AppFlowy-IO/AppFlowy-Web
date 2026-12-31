@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -13,6 +13,7 @@ import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice
 import { DatabaseRow } from '@/components/database/DatabaseRow';
 import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { RowPeekBannerActionsProvider } from '@/components/database/row-peek/RowPeekBannerActions';
+import { RowPeekHostContext } from '@/components/database/row-peek/RowPeekGuards';
 import { RowPeekHeader } from '@/components/database/row-peek/RowPeekHeader';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import {
@@ -63,7 +64,11 @@ function DatabaseRowModal({
   const side = mode === 'side' && canShowSide;
   const contentRef = useRef<HTMLDivElement>(null);
   const [navigation] = useState(createRowPeekNavigation);
-  const prepare = useCallback(() => navigation.prepare(contentRef.current), [navigation]);
+  const suspended = useContext(RowPeekHostContext)?.suspended;
+  const prepare = useCallback(
+    () => suspended ? Promise.resolve(false) : navigation.prepare(contentRef.current),
+    [navigation, suspended]
+  );
   const currentRow = useRef<string | null>(rowId);
 
   useLayoutEffect(() => {
@@ -92,7 +97,7 @@ function DatabaseRowModal({
     });
   }, [closeImmediately, prepare, rowId]);
 
-  const onEscapeKeyDown = useRowPeekEscape(open, contentRef, close);
+  const onEscapeKeyDown = useRowPeekEscape(open && !suspended, contentRef, close);
 
   const openFullPage = async () => {
     if (!openPage || !(await prepare()) || currentRow.current !== rowId) return;

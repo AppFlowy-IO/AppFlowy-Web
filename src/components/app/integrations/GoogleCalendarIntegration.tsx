@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -14,13 +14,22 @@ import {
 import { openCalendarMeeting } from '@/application/integrations/meeting-calendar-launch';
 import { calendarMeetingPage, fileCalendarMeeting } from '@/application/integrations/meeting-page';
 import { requestMeetingStart } from '@/application/integrations/meeting-start';
+import { captureTokenSession, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { Role } from '@/application/types';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useAppOperations, useCurrentWorkspaceId, useUserWorkspaceInfo } from '@/components/app/app.hooks';
 import { useMeetingAvailability } from '@/components/app/hooks/useMeetingEnabled';
+import { canLeaveRowPeek, RowPeekGuardRefContext } from '@/components/database/row-peek/RowPeekGuards';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { getErrorMessage } from '@/utils/errors';
+
+type FiledReminder = {
+  result: Exclude<Awaited<ReturnType<typeof openCalendarMeeting>>, { status: 'busy' }>;
+  account: TokenSessionWitness;
+  server: string;
+};
 
 export function GoogleCalendarIntegration() {
   const workspaceId = useCurrentWorkspaceId();
@@ -43,11 +52,13 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
   const available = useLatest(enabled);
   const profile = useCurrentUserOptional();
   const operations = useAppOperations();
+  const guard = useContext(RowPeekGuardRefContext);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [now, setNow] = useState(Date.now);
   const [launching, setLaunching] = useState(false);
   const launchInFlight = useRef<AbortController>();
   const reminders = useRef<CalendarReminders>();
+  const filed = useRef(new Map<string, FiledReminder>());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,6 +103,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
         }
       },
       (key) => {
+        filed.current.delete(key);
         setEvents((current) => current.filter((event) => calendarReminderKey(event) !== key));
         notifications.get(key)?.close();
         notifications.delete(key);
@@ -102,6 +114,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
     service.setAvailable(available.current);
     const unsubscribe = onConnectionsChanged(workspaceId, () => {
       // A disconnected account must not file attendees from a late event response.
+      filed.current.clear();
       launchInFlight.current?.abort();
       launchInFlight.current = undefined;
       setLaunching(false);
@@ -171,6 +184,11 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
     if (launchInFlight.current || !available.current) return;
     const request = new AbortController();
     const { signal } = request;
+    const account = captureTokenSession();
+    const server = getCloudBaseURL();
+    const current = () =>
+      launchInFlight.current === request && !signal.aborted && available.current &&
+      isTokenSessionCurrent(account) && getCloudBaseURL() === server;
 
     launchInFlight.current = request;
     setLaunching(true);
@@ -183,7 +201,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
     try {
       const latest = await fetchCalendarEvent(event, signal);
 
-      if (signal.aborted || !available.current) {
+      if (!current()) {
         meetWindow?.close();
         return;
       }
@@ -200,12 +218,22 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
         return;
       }
 
+      if (!(await canLeaveRowPeek(guard)) || !current()) {
+        meetWindow?.close();
+        return;
+      }
+
       const title = `${latest.summary || translate.current('document.aiMeeting.titleDefault')} - ${new Date(
         latest.start
       ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
       if (profile && profile.uuid !== userId) throw new Error('Meeting account changed');
-      const result = await openCalendarMeeting(
+      // A draft can open during filing. A second click on this reminder must
+      // reuse its note even on a server without occurrence reservations.
+      const key = calendarReminderKey(latest);
+      const prior = filed.current.get(key);
+      const resume = prior && prior.server === server && isTokenSessionCurrent(prior.account) ? prior.result : undefined;
+      const result = resume ?? await openCalendarMeeting(
         latest,
         signal,
         (beforeCreate, refreshCoordination) =>
@@ -221,7 +249,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
           )
       );
 
-      if (signal.aborted || !available.current) {
+      if (!current()) {
         meetWindow?.close();
         return;
       }
@@ -233,7 +261,21 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
       }
 
       const { page } = result;
+      const saved = await canLeaveRowPeek(guard);
 
+      if (!current() || !saved) {
+        if (current() && result.status !== 'existing') {
+          filed.current.set(key, { result, account, server });
+          toast.warning(
+            translate.current(result.status === 'unpublished' ? 'document.aiMeeting.publishFailed' : 'meetings.savedWithoutOpening')
+          );
+        }
+
+        meetWindow?.close();
+        return;
+      }
+
+      filed.current.delete(key);
       reminders.current?.dismiss(event);
       if (meetWindow) meetWindow.location.replace(latest.meetUrl);
       if (result.status === 'created') {

@@ -147,6 +147,22 @@ describe('private Calendar destinations', () => {
     expect(createSpaceWithInitialPage).not.toHaveBeenCalled();
   });
 
+  it.each(['creator', 'addPage'])('respects a new mandatory rule without %s', async (missing) => {
+    const operations = missing === 'addPage' ? { ...ops, addPage: undefined } : ops;
+    const refresh = async () => {
+      jest.mocked(getMeetingPolicy).mockResolvedValue({
+        mode: 'database', required_for_all: true, database_id: 'db', view_id: 'tab',
+      });
+    };
+
+    await expect(fileCalendarMeeting(
+      operations, event, missing === 'creator' ? null : uid, page, 'Meetings', new AbortController().signal,
+      undefined, refresh
+    )).rejects.toThrow('Meeting destination changed');
+    expect(createSpaceWithInitialPage).not.toHaveBeenCalled();
+    expect(addPage).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('respects a newly mandatory database with an existing private space = %s', async (exists) => {
     loadViewMeta.mockResolvedValue({ view_id: event.workspaceId, children: exists ? [owned] : [] });
     jest.mocked(getMeetingPolicy).mockResolvedValueOnce(undefined).mockResolvedValueOnce({

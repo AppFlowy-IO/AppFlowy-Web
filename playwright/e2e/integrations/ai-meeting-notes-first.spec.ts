@@ -144,7 +144,13 @@ test('tab choices before the first summary use the same positions as desktop', a
   await expect(editor(page).getByText(transcriptText)).toBeVisible();
 
   await expect(tab(page, 'Summary')).toBeHidden();
-  await expect(meeting(page).locator('.ai-meeting-header').getByRole('button', { name: 'Generate summary' })).toBeVisible();
+  const header = meeting(page).locator('.ai-meeting-header');
+
+  await expect(header.getByRole('button', { name: 'Generate summary' })).toBeVisible();
+  await meeting(page).evaluate((node) => { node.style.width = '480px'; });
+  await expect(header.getByRole('button', { name: 'AI summary', exact: true })).toBeVisible();
+  await meeting(page).evaluate((node) => { node.style.removeProperty('width'); });
+  await expect(header.getByRole('button', { name: 'Generate summary' })).toBeVisible();
   expect(await savedMeetingData(page)).toMatchObject({ selected_tab_index: 1 });
 
   await tab(page, 'Notes').click();

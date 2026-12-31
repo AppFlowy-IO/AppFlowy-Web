@@ -136,7 +136,9 @@ export function applyAudioTranscript(
     updateMeetingData(editor, blockId, {
       transcript_id: result.id,
       ...(language ? { transcript_language: language } : {}),
-      ...(!currentData.summary_language && language ? { summary_language: getSummaryLanguageCode(language), summary_language_explicit: false } : {}),
+      ...(!currentData.summary_language && language
+        ? { summary_language: getSummaryLanguageCode(result.language), summary_language_explicit: false }
+        : {}),
       recording_state: 'recorded',
       show_notes_directly: false,
       last_modified: new Date().toISOString(),

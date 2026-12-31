@@ -1,6 +1,7 @@
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import * as React from 'react';
 
+import { PortalContainerContext } from '@/components/ui/portal-container';
 import { cn } from '@/lib/utils';
 
 function TooltipProvider ({ delayDuration = 0, ...props }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
@@ -52,6 +53,9 @@ function TooltipContent ({
 }: React.ComponentProps<typeof TooltipPrimitive.Content> & {
   container?: Element;
 }) {
+  const scope = React.useContext(PortalContainerContext);
+
+  if (scope?.suspended) return null;
   return (
     <TooltipPrimitive.Portal container={container}>
       <TooltipPrimitive.Content

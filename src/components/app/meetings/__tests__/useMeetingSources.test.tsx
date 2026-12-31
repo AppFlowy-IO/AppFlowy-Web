@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createContext } from 'react';
 import { v4 as uuid } from 'uuid';
 import * as Y from 'yjs';
 
@@ -22,6 +23,8 @@ const mockCreateRow = jest.fn();
 const mockDelete = jest.fn();
 const mockToView = jest.fn();
 const mockRight = jest.fn();
+const mockOutline = jest.fn();
+const mockPermissionRevision = createContext(0);
 let mockPeekOwner: symbol | null = null;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -48,14 +51,17 @@ jest.mock('@/components/app/app.hooks', () => ({
     createRow: mockCreateRow,
     deletePage: mockDelete,
   }),
-  useAppOutline: () => [],
+  useAppOutline: () => mockOutline(),
   useEventEmitterOptional: () => undefined,
   useLoadDatabaseRelations: () => undefined,
   useLoadViews: () => undefined,
   useScheduleDeferredCleanup: () => mockCleanup,
 }));
 jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
-  useViewActionPermissions: (_: unknown, __: unknown, view: string) => mockRight(view),
+  useViewActionPermissions: (_: unknown, __: unknown, view: string) => {
+    jest.requireActual('react').useContext(mockPermissionRevision);
+    return mockRight(view);
+  },
 }));
 jest.mock('@/application/services/domains', () => ({ AccessService: { getObjectPermission: jest.fn() } }));
 jest.mock('@/application/row-document/lifecycle', () => ({
@@ -76,15 +82,23 @@ jest.mock('@/components/database/DatabaseRow', () => ({ DatabaseRow: () => <div>
 jest.mock('@/components/database/DatabaseRowModal', () => {
   const { useDatabaseContext } = jest.requireActual('@/application/database-yjs/context');
   const { ViewPermissionPendingContext } = jest.requireActual('@/components/app/contexts/AppNavigationContext');
-  const { useContext } = jest.requireActual('react');
+  const { useContext, useLayoutEffect } = jest.requireActual('react');
+  const { RowPeekHostContext } = jest.requireActual('@/components/database/row-peek/RowPeekGuards');
 
-  return function TestRowModal({ rowId, initialMode }: { rowId: string; initialMode: string }) {
+  return function TestRowModal({ rowId, initialMode, onOpenChange }: {
+    rowId: string; initialMode: string; onOpenChange: (open: boolean) => void;
+  }) {
     const { readOnly, canComment } = useDatabaseContext();
     const pending = useContext(ViewPermissionPendingContext);
+    const { retain, suspended } = useContext(RowPeekHostContext);
+
+    useLayoutEffect(retain, [retain]);
 
     return (
-      <div data-read-only={readOnly} data-can-comment={canComment} data-pending={pending}>
+      <div hidden={suspended} data-read-only={readOnly} data-can-comment={canComment} data-pending={pending}>
         {initialMode}:{rowId}
+        {readOnly ? <h1>Title</h1> : <input aria-label='Draft' />}
+        <button onClick={() => onOpenChange(false)}>Close editor</button>
       </div>
     );
   };
@@ -163,6 +177,7 @@ function Host({
 beforeEach(() => {
   jest.clearAllMocks();
   mockPeekOwner = null;
+  mockOutline.mockReturnValue([]);
   mockLoad.mockImplementation(async (id) => views.get(id));
   mockRecording.mockReturnValue(undefined);
   mockMeta.mockImplementation(async (id) => ({ view_id: id, name: '', extra: { database_id: views.get(id)?.guid } }));
@@ -350,6 +365,188 @@ it('admits only two sources through the row pass and keeps successful subscripti
     sources[0].title.set('data', 'Still live');
   });
   await waitFor(() => expect(result.rows[0].title).toBe('Still live'));
+});
+
+it.each(['filter', 'unlink'])('retains a draft when a remote %s removes its source from the table', async (change) => {
+  const source = fixture('Team');
+  const { rerender } = render(<Host links={source.links} />);
+
+  await waitFor(() => expect(result.rows).toHaveLength(1));
+  await act(() => result.peek(result.rows[0]));
+  const draft = screen.getByRole('textbox');
+  const previous = result;
+
+  fireEvent.change(draft, { target: { value: 'Unsaved text' } });
+  rerender(change === 'filter' ? <Host links={source.links} selected={[]} /> : <Host links={{}} />);
+  expect(result.rows).toEqual([]);
+  expect(result.searchScope).toBe('');
+  expect(screen.getByDisplayValue('Unsaved text')).toBe(draft);
+  await expect(previous.trash(previous.rows[0])).rejects.toThrow();
+  await expect(previous.peek(previous.rows[0])).rejects.toThrow();
+  expect(mockDelete).not.toHaveBeenCalled();
+  expect(mockCleanup).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Close editor'));
+  await waitFor(() => expect(mockCleanup).toHaveBeenCalledWith(source.databaseId));
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('preserves a rejected title while the source parent and permissions reload', async () => {
+  const source = fixture('Team');
+  const tab = { view_id: source.viewId, parent_view_id: 'parent', name: 'Table', children: [] };
+  const outline = [{ view_id: 'parent', name: 'Team', extra: { is_database_container: true }, children: [tab] }];
+  const tree = (revision: number) => (
+    <mockPermissionRevision.Provider value={revision}><Host links={source.links} /></mockPermissionRevision.Provider>
+  );
+
+  mockOutline.mockReturnValue(outline);
+  mockMeta.mockReturnValue(new Promise(() => undefined));
+  const { rerender } = render(tree(0));
+
+  await waitFor(() => expect(result.rows[0]?.canTrash).toBe(true));
+  await act(() => result.peek(result.rows[0]));
+  const title = screen.getByRole('textbox');
+
+  fireEvent.change(title, { target: { value: 'Rejected draft' } });
+  mockOutline.mockReturnValue([]);
+  mockRight.mockReturnValue({ ...rights, hasLoadedViewActionPermissions: false, canRead: false, canWrite: false });
+  rerender(tree(1));
+  mockRight.mockReturnValue(rights);
+  rerender(tree(2));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(result.rows).toEqual([]);
+  mockOutline.mockReturnValue(outline);
+  rerender(tree(3));
+  expect(await screen.findByRole('textbox')).toBe(title);
+  expect(screen.getByDisplayValue('Rejected draft')).toBe(title);
+  expect(mockLoad).toHaveBeenCalledTimes(1);
+});
+
+it('releases a suspended editor if the source is confirmed missing', async () => {
+  const source = fixture('Team');
+
+  mockOutline.mockReturnValue([{ view_id: source.viewId, name: 'Team', children: [] }]);
+  const { rerender } = render(<Host links={source.links} />);
+
+  await waitFor(() => expect(result.rows[0]?.canTrash).toBe(true));
+  await act(() => result.peek(result.rows[0]));
+  const draft = screen.getByRole('textbox');
+  let confirmMissing!: () => void;
+  const lookup = new Promise<void>((resolve) => { confirmMissing = resolve; });
+
+  mockOutline.mockReturnValue([]);
+  mockMeta.mockReturnValueOnce(lookup);
+  rerender(<Host links={source.links} />);
+  expect(result.failed).toBe(false);
+  expect(result.rows).toEqual([]);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByLabelText('Draft')).toBe(draft);
+
+  await act(async () => {
+    confirmMissing();
+    await lookup;
+  });
+  await waitFor(() => expect(result.failed).toBe(true));
+  expect(result.rows).toEqual([]);
+  expect(screen.queryByLabelText('Draft')).toBeNull();
+});
+
+it('keeps all settled sources mounted during a workspace-wide permission check', async () => {
+  const links = { ...fixture('First').links, ...fixture('Second').links, ...fixture('Third').links };
+  const tree = (revision: number) => (
+    <mockPermissionRevision.Provider value={revision}><Host links={links} /></mockPermissionRevision.Provider>
+  );
+  const { rerender } = render(tree(0));
+
+  await waitFor(() => expect(result.rows).toHaveLength(3));
+  mockRight.mockReturnValue({ ...rights, hasLoadedViewActionPermissions: false, canRead: false, canWrite: false });
+  rerender(tree(1));
+  expect(result.rows).toEqual([]);
+  expect(mockCleanup).not.toHaveBeenCalled();
+  mockRight.mockReturnValue(rights);
+  rerender(tree(2));
+  await waitFor(() => expect(result.rows).toHaveLength(3));
+  expect(mockLoad).toHaveBeenCalledTimes(3);
+});
+
+it('keeps loading slots free while previously readable sources wait to retry permissions', async () => {
+  const first = fixture('First');
+  const second = fixture('Second');
+  const third = fixture('Third');
+  const links = { ...first.links, ...second.links };
+  const tree = (revision: number, routes: Record<string, string>) => (
+    <mockPermissionRevision.Provider value={revision}><Host links={routes} /></mockPermissionRevision.Provider>
+  );
+  const { rerender } = render(tree(0, links));
+
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  const retryPermission = jest.fn();
+
+  mockRight.mockImplementation((id) => id === third.viewId ? rights : {
+    ...rights, canRead: false, canWrite: false, retryPermission,
+  });
+  rerender(tree(1, links));
+  expect(result.rows).toEqual([]);
+  rerender(tree(1, { ...links, ...third.links }));
+  await waitFor(() => expect(result.rows.map((row) => row.databaseId)).toEqual([third.databaseId]));
+  expect(result.loading).toBe(false);
+});
+
+it('rechecks an initial permission timeout on focus before opening the database', async () => {
+  const source = fixture('Team');
+  const retryPermission = jest.fn();
+  const tree = (revision: number) => (
+    <mockPermissionRevision.Provider value={revision}><Host links={source.links} /></mockPermissionRevision.Provider>
+  );
+
+  mockRight.mockReturnValue({ ...rights, canRead: false, canWrite: false, retryPermission });
+  const { rerender } = render(tree(0));
+
+  expect(mockLoad).not.toHaveBeenCalled();
+  fireEvent.focus(window);
+  expect(retryPermission).toHaveBeenCalledTimes(1);
+  mockRight.mockReturnValue(rights);
+  rerender(tree(1));
+  await waitFor(() => expect(result.rows).toHaveLength(1));
+  fireEvent.focus(window);
+  expect(retryPermission).toHaveBeenCalledTimes(1);
+});
+
+it('hides a pending source, restores the same draft on grant and unmounts on denial', async () => {
+  const source = fixture('Team');
+  const tree = (revision: number) => (
+    <mockPermissionRevision.Provider value={revision}><Host links={source.links} /></mockPermissionRevision.Provider>
+  );
+  const { rerender } = render(tree(0));
+
+  await waitFor(() => expect(result.rows).toHaveLength(1));
+  await act(() => result.peek(result.rows[0]));
+  const draft = screen.getByRole('textbox');
+  const previous = result;
+
+  fireEvent.change(draft, { target: { value: 'In progress' } });
+  mockRight.mockReturnValue({ ...rights, hasLoadedViewActionPermissions: false, canRead: false, canWrite: false });
+  rerender(tree(1));
+  expect(result.rows).toEqual([]);
+  expect(result.searchScope).toBe('');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  await expect(previous.trash(previous.rows[0])).rejects.toThrow();
+  const retryPermission = jest.fn();
+
+  mockRight.mockReturnValue({ ...rights, canRead: false, canWrite: false, retryPermission });
+  rerender(tree(2));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.focus(window);
+  expect(retryPermission).toHaveBeenCalledTimes(1);
+  mockRight.mockReturnValue(rights);
+  rerender(tree(3));
+  await waitFor(() => expect(result.rows).toHaveLength(1));
+  expect(screen.getByDisplayValue('In progress')).toBe(draft);
+  expect(mockLoad).toHaveBeenCalledTimes(1);
+  mockRight.mockReturnValue({ ...rights, canRead: false, canWrite: false });
+  rerender(tree(4));
+  expect(screen.queryByDisplayValue('In progress')).toBeNull();
+  expect(result.rows).toEqual([]);
+  expect(mockCleanup).toHaveBeenCalledWith(source.databaseId);
 });
 
 it('stops reading deselected sources, including an explicit empty selection, and rejects stale actions', async () => {

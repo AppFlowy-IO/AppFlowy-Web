@@ -7,6 +7,7 @@ import { db } from '@/application/db';
 import { userFriendlyErrorMessage } from '@/application/errors/error-message';
 import { linkMeetingDatabase } from '@/application/integrations/meeting-aggregate';
 import { postAtomicCreation } from '@/application/services/js-services/http/atomic-creation-api';
+import { postRowCreation } from '@/application/services/js-services/http/atomic-row-creation-api';
 import { getAxios, initAPIService } from '@/application/services/js-services/http/core';
 import * as hydration from '@/application/services/js-services/http/created-page-hydration';
 import { createDefaultPage, recoverDefaultPage } from '@/application/services/js-services/http/page-default-creation';
@@ -394,6 +395,43 @@ it('guards the final adapter after an asynchronous request interceptor changes w
     getAxios()!.interceptors.request.eject(id);
   }
   expect(send).not.toHaveBeenCalled();
+});
+
+it.each(['before', 'after'])('checks cancellation up to the first row dispatch (cancel %s send)', async (when) => {
+  let dispatched = false;
+  const controller = new AbortController();
+  const owner = captureAtomicCreationOwner('workspace', () => {
+    if (!dispatched && controller.signal.aborted) throw new Error('Launch cancelled');
+  });
+  const onDispatch = jest.fn(() => { dispatched = true; });
+  const id = getAxios()!.interceptors.request.use(async (config) => {
+    await Promise.resolve();
+    if (when === 'before') controller.abort();
+    return config;
+  });
+
+  send.mockImplementationOnce(async (config: InternalAxiosRequestConfig) => {
+    expect(dispatched).toBe(true);
+    controller.abort();
+    return reply(config, receipt);
+  });
+  try {
+    const result = postRowCreation(
+      { ...owner, onDispatch }, 'database/db/row', {}, new AbortController().signal, Date.now() + 30_000
+    );
+
+    if (when === 'before') {
+      await expect(result).rejects.toBeDefined();
+      expect(onDispatch).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    } else {
+      await expect(result).resolves.toEqual(receipt);
+      expect(onDispatch).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    getAxios()!.interceptors.request.eject(id);
+  }
 });
 
 it('preserves the command owner across a valid access-token refresh', async () => {

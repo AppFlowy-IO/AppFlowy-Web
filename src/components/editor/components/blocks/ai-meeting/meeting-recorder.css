@@ -1,0 +1,47 @@
+/* Leave Return visible on touchscreens, including hybrid laptops. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .ai-meeting-recorder:not(:hover, :focus-within) .ai-meeting-return {
+    opacity: 0;
+    pointer-events: none;
+    translate: -0.375rem;
+  }
+
+  /* Offset half the added width so the centered bar expands only to the
+     right. When notices set the width, reserve Return's space instead. */
+  .ai-meeting-recorder:has(> :only-child) {
+    --return-width: 0rem;
+    translate: calc(var(--return-width) / 2);
+  }
+
+  .ai-meeting-recorder:has(> :only-child):is(:hover, :focus-within) {
+    --return-width: 2.5rem; /* icon-xl */
+  }
+
+  .ai-meeting-return-slot {
+    width: var(--return-width, auto);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Only scale the contents. Stop keeps its full hit area while animating. */
+    .ai-meeting-recorder:not(:hover, :focus-within) .ai-meeting-stop-content {
+      scale: 0.96;
+    }
+
+    .ai-meeting-recorder:not(:focus-within) {
+      --reveal: 150ms var(--af-ease-out);
+      transition: translate var(--reveal);
+    }
+
+    .ai-meeting-recorder:not(:focus-within) .ai-meeting-return-slot {
+      transition: width var(--reveal);
+    }
+
+    .ai-meeting-recorder:not(:focus-within) .ai-meeting-return {
+      transition: opacity var(--reveal), translate var(--reveal);
+    }
+
+    .ai-meeting-recorder:not(:focus-within) .ai-meeting-stop-content {
+      transition: scale var(--reveal);
+    }
+  }
+}

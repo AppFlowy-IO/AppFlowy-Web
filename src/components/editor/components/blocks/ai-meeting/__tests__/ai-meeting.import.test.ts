@@ -1,15 +1,17 @@
-import * as Y from 'yjs';
 import { Element, Node } from 'slate';
-import { createLiveTranscriptWriter } from '../ai-meeting.live-transcript';
+import * as Y from 'yjs';
 
-import { applyAudioTranscript, initializeMeetingSections, updateMeetingData } from '../ai-meeting.import';
 import { YjsEditor } from '@/application/slate-yjs';
-import { editMeetingSpeaker } from '../ai-meeting.speaker-edit';
-import { buildSpeakerInferenceTranscript } from '../ai-meeting.speaker-inference';
-import { buildTranscriptCopyText } from '../ai-meeting.utils';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { createBlock, dataStringTOJson, deleteBlock, getBlock, getChildrenArray, getText, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, YjsEditorKey, YSharedRoot } from '@/application/types';
+
+import { applyAudioTranscript, initializeMeetingSections, updateMeetingData } from '../ai-meeting.import';
+import { createLiveTranscriptWriter } from '../ai-meeting.live-transcript';
+import { editMeetingSpeaker } from '../ai-meeting.speaker-edit';
+import { buildSpeakerInferenceTranscript } from '../ai-meeting.speaker-inference';
+import { buildTranscriptCopyText } from '../ai-meeting.utils';
+
 
 function fixture(data = {}) {
   const doc = new Y.Doc();
@@ -61,6 +63,7 @@ describe('Flutter transcript document persistence', () => {
       children.delete(0);
       updateBlockParent(sharedRoot, first, getBlock(notesId, sharedRoot), 0);
     }
+
     const before = traverseBlock(blockId, sharedRoot);
 
     expect(write('Plan approved', 0, { speaker: 'A' })).toBe(false);
@@ -217,6 +220,15 @@ describe('Flutter transcript document persistence', () => {
     expect(meeting.get(YjsEditorKey.block_data)).toBe(beforeData);
     initializeMeetingSections(editor, blockId);
     expect(traverseBlock(blockId, sharedRoot)).toEqual(restored);
+  });
+
+  it.each(['zh-TW', 'zh-Hant', 'zh-HK', 'zh_Hant_TW'])('preserves the %s script for summaries while selecting Chinese', (language) => {
+    const { editor, blockId, transcriptId, meeting } = fixture({});
+
+    applyAudioTranscript(editor, blockId, transcriptId, { id: 'job', text: '音訊', language, segments: [] });
+    expect(dataStringTOJson(meeting.get(YjsEditorKey.block_data))).toMatchObject({
+      transcript_language: 'zh', summary_language: 'zh-TW', summary_language_explicit: false,
+    });
   });
 
   it('persists speakers, timestamps, language, job and meeting lifecycle metadata', () => {
