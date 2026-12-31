@@ -1113,6 +1113,7 @@ function resetCopiedMeeting(sharedRoot: YSharedRoot, block: YBlock) {
 
   delete data.web_recording_id;
   delete data.pending_billing_duration;
+  delete data.web_pending_billing_uncertain;
   block.set(YjsEditorKey.block_data, serializeBlockData(BlockType.AIMeetingBlock, data));
 }
 

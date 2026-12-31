@@ -1,4 +1,4 @@
-import { getMeetingStreamingToken, reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
+import { getMeetingStreamingToken } from '@/application/services/js-services/http/meeting-api';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 // Vite turns the worker URL into a default export when bundling this module.
@@ -6,6 +6,7 @@ import { getServerInfoSnapshot } from '@/utils/server-info';
 import audioWorkletUrl from './meeting-audio-worklet?worker&url';
 import { shouldCoordinateMeeting } from './meeting-coordination';
 import { MeetingRecordingLease } from './meeting-recording-lease';
+import { submitMeetingUsage } from './meeting-usage';
 import { detectedTranscriptLanguage } from './transcription-result';
 import { acquireTranscription, hasActiveTranscription, releaseTranscription } from './transcription-session';
 
@@ -78,7 +79,8 @@ export class MeetingTranscription {
   private stopping?: Promise<void>;
   private closed = false;
   private partial = '';
-  private lostPartial = false;
+  private unconfirmedAudioUntil = 0;
+  private lostAudio = false;
   private partialTurn?: number;
   private partialInfo?: MeetingTurn;
   private turns = new Set<number>();
@@ -89,11 +91,12 @@ export class MeetingTranscription {
     private readonly callbacks: {
       onState: (state: TranscriptionState) => void;
       onPartial: (text: string, turn?: MeetingTurn) => void;
-      onAudio?: (pcm: ArrayBuffer, sampleRate: number) => void;
+      /** Return false for a silent frame so it doesn't extend an unconfirmed turn. */
+      onAudio?: (pcm: ArrayBuffer, sampleRate: number) => boolean | void;
       onReady?: () => Promise<void>;
       onTranscript: (text: string, turnOrder?: number, turn?: MeetingTurn) => void;
       onError: (error: unknown, recoverable?: boolean) => void;
-      onPendingDuration: (seconds: number) => void;
+      onPendingDuration: (seconds: number, failure?: unknown) => void;
     }
   ) {}
 
@@ -159,7 +162,12 @@ export class MeetingTranscription {
       if (pendingDuration > 0) {
         // Stop releases the devices immediately but waits for the original
         // note to acknowledge this report before publishing the idle state.
-        this.billing = reportMeetingDuration(this.workspaceId, pendingDuration)
+        this.callbacks.onPendingDuration(pendingDuration);
+        this.billing = submitMeetingUsage(this.workspaceId, pendingDuration)
+          .catch((error: unknown) => {
+            this.callbacks.onPendingDuration(pendingDuration, error);
+            throw error;
+          })
           .then((usage) => {
             this.callbacks.onPendingDuration(0);
             if (usage.remaining_duration === 0) throw new MeetingRecordingError('quotaExceeded');
@@ -208,8 +216,10 @@ export class MeetingTranscription {
             return;
           }
 
-          this.callbacks.onAudio?.(data, sampleRate);
+          const audible = this.callbacks.onAudio?.(data, sampleRate);
+
           this.audioSeconds += data.byteLength / (sampleRate * 2);
+          if (data.byteLength && audible !== false) this.unconfirmedAudioUntil = this.audioSeconds;
           this.socket.send(data);
         }
       };
@@ -226,7 +236,7 @@ export class MeetingTranscription {
       this.assertOpen();
       this.startedAt = Date.now();
       this.billingTimer = setInterval(() => {
-        void this.reportUsage().catch((error: unknown) => this.fail(error));
+        void this.reportUsage().catch(() => this.stop());
       }, 60_000);
       this.callbacks.onState('recording');
     } catch (error) {
@@ -329,7 +339,7 @@ export class MeetingTranscription {
     this.pausedAt = Date.now();
     this.setAudioEnabled(false);
     this.callbacks.onState('paused');
-    void this.reportUsage().catch((error: unknown) => this.fail(error));
+    void this.reportUsage().catch(() => this.stop());
   }
 
   async resume() {
@@ -375,10 +385,12 @@ export class MeetingTranscription {
   private detachPausedSocket() {
     const socket = this.socket;
 
+    // The provider can disconnect before the first partial for the next
+    // turn. A replacement stream can never acknowledge those samples.
+    if (this.partial || this.unconfirmedAudioUntil || socket?.bufferedAmount) this.lostAudio = true;
+    this.unconfirmedAudioUntil = 0;
     this.socket = undefined;
     socket?.close();
-    // A later socket can only confirm its own turns.
-    if (this.partial) this.lostPartial = true;
     this.flushPartial();
     this.turns.clear();
   }
@@ -511,7 +523,13 @@ export class MeetingTranscription {
             this.partialInfo = info;
             if (info) this.callbacks.onPartial(this.partial, info);
             else this.callbacks.onPartial(this.partial);
-            if (message.end_of_turn) this.flushPartial();
+            if (message.end_of_turn) {
+              // A late final for an earlier turn cannot acknowledge newer speech.
+              const covered = typeof end !== 'number' || end >= Math.round((this.unconfirmedAudioUntil - timeOffset) * 1000);
+
+              if (covered && !socket.bufferedAmount) this.unconfirmedAudioUntil = 0;
+              this.flushPartial();
+            }
           } else if (message.type === 'Termination') {
             if (this.closed) this.finishSocket?.(true);
             else disconnected();
@@ -548,22 +566,24 @@ export class MeetingTranscription {
     this.callbacks.onPartial('');
   }
 
+  private get unreportedSeconds() {
+    return Math.ceil(this.elapsedMs / 1000) - this.reportedSeconds;
+  }
+
   private reportUsage() {
     if (this.billing) return this.billing;
-    if (!this.startedAt) return Promise.resolve();
-    const seconds = Math.ceil(this.elapsedMs / 1000) - this.reportedSeconds;
+    const seconds = this.unreportedSeconds;
 
     if (seconds <= 0) return Promise.resolve();
     this.callbacks.onPendingDuration(seconds);
-    this.billing = reportMeetingDuration(this.workspaceId, seconds)
-      .then((result) => {
-        this.reportedSeconds += seconds;
-        this.callbacks.onPendingDuration(0);
-        if (result.remaining_duration === 0) throw new MeetingRecordingError('quotaExceeded');
-      })
-      .finally(() => {
-        this.billing = undefined;
-      });
+    // Keep a rejected report until Stop observes it. Clearing it on failure
+    // would immediately resubmit the same duration when capture ends.
+    this.billing = submitMeetingUsage(this.workspaceId, seconds).then((result) => {
+      this.reportedSeconds += seconds;
+      this.callbacks.onPendingDuration(0);
+      if (result.remaining_duration === 0) throw new MeetingRecordingError('quotaExceeded');
+      this.billing = undefined;
+    });
     return this.billing;
   }
 
@@ -607,7 +627,7 @@ export class MeetingTranscription {
 
       // Without the provider's acknowledgement we may still be missing the
       // last turn. Keep the audio checkpoint and skip the automatic summary.
-      if ((!confirmed || this.lostPartial) && this.startedAt)
+      if ((!confirmed || this.lostAudio) && this.startedAt)
         this.callbacks.onError(new MeetingRecordingError('connectionFailed'));
       this.socket?.close();
       this.socket = undefined;
@@ -617,7 +637,10 @@ export class MeetingTranscription {
         if (this.billing) await this.billing;
         await this.reportUsage();
       } catch (error) {
-        this.callbacks.onError(error);
+        // Include any audio captured while a failed periodic report was in flight.
+        if (this.unreportedSeconds > 0) this.callbacks.onPendingDuration(this.unreportedSeconds, error);
+        // Usage settlement is independent of the provider's audio acknowledgement.
+        if (error instanceof MeetingRecordingError) this.callbacks.onError(error, true);
       }
 
       if (MeetingTranscription.activeSession === this) MeetingTranscription.activeSession = undefined;

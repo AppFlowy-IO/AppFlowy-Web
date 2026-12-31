@@ -761,7 +761,12 @@ function destroyStore(store: LoaderStore) {
  * @returns Cached read-only row docs that are not already in the main row map,
  * and the visible rows still without row data after a retry
  */
-export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'conditions', mode: 'cached' | 'live' = 'cached') {
+export function useBackgroundRowDocLoader(
+  requestedActive: boolean,
+  scope = 'conditions',
+  mode: 'cached' | 'live' = 'cached',
+  targetRowId?: string
+) {
   const rows = useRowMap();
   const view = useDatabaseView();
   const viewId = useDatabaseViewId();
@@ -794,7 +799,11 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   const readSeedsRevision = useCallback(() => (active ? getSeedsRevision?.() ?? 0 : 0), [active, getSeedsRevision]);
   const seedsRevision = useSyncExternalStore(subscribeSeedsProgress, readSeedsRevision, readSeedsRevision);
   const storeKey = `${dataSource?.id ?? databaseDoc.guid}:${viewId ?? 'unknown'}:${scope}:${mode}`;
-  const store = useMemo(() => getLoaderStore(storeKey), [storeKey]);
+  // Targeted live editors must not join a sibling's background queue or seed pass.
+  const store = useMemo(
+    () => getLoaderStore(targetRowId ? `${storeKey}:${targetRowId}` : storeKey),
+    [storeKey, targetRowId]
+  );
   const [rowOrderRevision, setRowOrderRevision] = useState(0);
   // Identifies this consumer's row map in the store for as long as the hook is mounted.
   const [consumer] = useState(() => Symbol('row-doc-consumer'));
@@ -968,7 +977,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   // It also runs for each page a walk in flight delivers (`seedsRevision`),
   // so conditions can start on those rows before the terminal page.
   useEffect(() => {
-    if (!active || !(seedsReady || seedsRevision > 0) || !peekRowDocFromSeed || !rowOrders) return;
+    if (!active || targetRowId || !(seedsReady || seedsRevision > 0) || !peekRowDocFromSeed || !rowOrders) return;
 
     if (seedsReady) {
       // A live notification may have arrived while a replacement walk's
@@ -995,7 +1004,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
       peekRowDocFromSeed,
       rowMaps: store.rowMaps,
     });
-  }, [active, database, seedsReady, seedsRevision, peekRowDocFromSeed, store, rowOrders, inlineRowOrders, rowOrderRevision, view]);
+  }, [active, targetRowId, database, seedsReady, seedsRevision, peekRowDocFromSeed, store, rowOrders, inlineRowOrders, rowOrderRevision, view]);
 
   // After detached hydration, recover rows absent from the blob through the
   // main row loader, realtime, or a read-only IndexedDB document.
@@ -1020,6 +1029,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
     };
 
     rowOrdersData.forEach(({ id }) => {
+      if (targetRowId && id !== targetRowId) return;
       if (!hasReadyRowDoc(id)) {
         store.backgroundQueue.add(id);
       }
@@ -1258,6 +1268,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
     isHistory,
     mode,
     active,
+    targetRowId,
     blobPrefetchComplete,
     rows,
     database,

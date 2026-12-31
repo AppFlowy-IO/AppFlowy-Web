@@ -161,6 +161,9 @@ export function queryMeetings(
       const right = value(b);
 
       if ((left === '') !== (right === '')) return left === '' ? 1 : -1;
+      // Keep ties in server cursor order when a page ends within one timestamp.
+      if (left === right && field === 'createdTime' && descending)
+        return compare(b.databaseId, a.databaseId) || compare(b.rowId, a.rowId);
       return (descending ? -1 : 1) * compare(left, right) || compare(a.rowId, b.rowId);
     });
   }

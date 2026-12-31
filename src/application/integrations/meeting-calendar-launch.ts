@@ -114,7 +114,10 @@ export async function openCalendarMeeting(
     try {
       checkLaunch();
       page = await create(() => {
-        checkLaunch();
+        // Keep an in-flight command independent of its UI, but never retry
+        // outside the original account or the reservation's lifetime.
+        if (!dispatched) throwIfAborted(signal);
+        if (!current()) throw new Error('Meeting account changed');
         if (Date.now() - started >= duration || performance.now() - tick >= duration) {
           throw new Error('Meeting creation timed out');
         }

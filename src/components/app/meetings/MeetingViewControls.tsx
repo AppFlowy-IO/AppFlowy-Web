@@ -250,7 +250,7 @@ function SortChip({ snapshot, update }: ViewProps) {
   );
 }
 
-export function useMeetingConditions(props: Props) {
+export function useMeetingConditions(props: Props, onPickingFilter: (active: boolean) => void) {
   const { t } = useTranslation();
   const label = useFieldLabel();
   const [expanded, setExpanded] = useState(false);
@@ -259,6 +259,8 @@ export function useMeetingConditions(props: Props) {
   const keys = Object.keys(props.snapshot.filters).filter(isField);
   const active = keys.length > 0;
   const previous = useRef(active);
+
+  useEffect(() => onPickingFilter(!!filter), [filter, onPickingFilter]);
 
   useEffect(() => {
     if (!previous.current && active) setExpanded(true);

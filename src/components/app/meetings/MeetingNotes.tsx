@@ -17,7 +17,7 @@ import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
-import { isField } from './meeting-query';
+import { isField, sortSetting } from './meeting-query';
 import { startMeetingRequest } from './meeting-request';
 import { focus, MeetingError, MeetingLoading, MeetingSection, MeetingSectionSkeleton } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
@@ -57,12 +57,23 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const { toView } = useAppOperations();
   const peekLayout = useRowPeekLayout();
   const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
-  const source = useMeetingSources(workspaceId, snapshot.sources, snapshot.settings.selected);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const request = useRef<AbortController>();
   const [opening, setOpening] = useState(false);
   const needle = useDeferredValue(search);
+  const [pickingFilter, setPickingFilter] = useState(false);
+  const { field, descending } = sortSetting(snapshot.settings);
+  // A partial chronological page cannot answer a global filter, keyword search,
+  // a different sort, or grouping by source. Use the complete local query for those.
+  const chronological = field === 'createdTime' && descending && snapshot.settings.group !== 'filedIn';
+  const local = !chronological || pickingFilter || !!needle.trim() || Object.keys(snapshot.filters).some(isField);
+  const source = useMeetingSources(
+    workspaceId,
+    snapshot.sources,
+    snapshot.settings.selected,
+    local || failed || !canProvision ? 'local' : synced ? 'paged' : 'waiting'
+  );
   const indexed = useMeetingSearch(workspaceId, needle, source.searchScope, synced);
   const groups = useMeetingQuery(source.rows, snapshot, needle, indexed.matches);
 
@@ -131,7 +142,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
     onPrivate: canProvision && !opening && !setupPending ? () => void openPrivate() : undefined,
   };
 
-  const conditions = useMeetingConditions(controls);
+  const conditions = useMeetingConditions(controls, setPickingFilter);
   const actions = {
     filter: conditions.filter,
     sort: conditions.sort,
@@ -172,11 +183,14 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
           </div>
         )}
         {needsSource && setupFailed && <MeetingError message={t('meetings.setupError')} />}
-        {source.failed && <MeetingError message={t('meetings.noteError')} />}
+        {source.failed && (
+          <MeetingError message={t('meetings.noteError')} retry={source.paging ? source.retry : undefined} />
+        )}
         {indexed.error && <MeetingError message={indexed.error} />}
         {groups && groups.length > 0 ? (
           <MeetingTable
             groups={groups}
+            paging={source.paging}
             sources={source.sources}
             searching={!!needle.trim()}
             snapshot={snapshot}

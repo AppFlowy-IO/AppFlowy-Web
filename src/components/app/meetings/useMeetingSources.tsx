@@ -6,9 +6,13 @@ import { isDatabaseContainer } from '@/application/view-utils';
 import { findView } from '@/components/_shared/outline/utils';
 import { useAppOutline } from '@/components/app/app.hooks';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
+import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
+import { getPlatform } from '@/utils/platform';
 
+import { pageRecords } from './meeting-source-rows';
 import { MeetingSourceHost, SourceFailure, type SourceSnapshot } from './MeetingSourceHost';
+import { type MeetingReadMode, useMeetingPages } from './useMeetingPages';
 
 import type { MeetingRecord, MeetingSource } from './meeting-source-rows';
 
@@ -26,7 +30,29 @@ function splitSnapshot(snapshot?: SourceSnapshot) {
   return { rows, state };
 }
 
-export function useMeetingSources(workspaceId: string, links: Record<string, string>, selected?: string[]) {
+type RowAction = 'peek' | 'trash';
+
+interface PendingAction {
+  key: string;
+  row: MeetingRecord;
+  action: RowAction;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}
+
+export function useMeetingSources(
+  workspaceId: string,
+  links: Record<string, string>,
+  selected?: string[],
+  mode: MeetingReadMode = 'local'
+) {
+  const pages = useMeetingPages(mode, workspaceId, links, selected);
+  const { users } = useMentionableUsersWithAutoFetch(!!pages?.items.length);
+  const [request, setRequest] = useState<PendingAction>();
+  const requested = request?.key;
+  const opening = useRef<{ key: string; result: Promise<void> }>();
+  const pending = useRef<{ request: PendingAction; dispatched?: boolean; finishPeek?: () => void }>();
+  const names = useMemo(() => new Map(pages?.items.map((row) => [row.database_id, row.view_name])), [pages?.items]);
   const outline = useAppOutline();
   const [snapshots, setSnapshots] = useState(() => new Map<string, SourceState>());
   const [rowsBySource, setRowsBySource] = useState(() => new Map<string, MeetingRecord[]>());
@@ -34,8 +60,22 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
   const [openSource, setOpenSource] = useState<OpenSource>();
   const retain = useCallback((source: OpenSource) => {
     setOpenSource(source);
+    const operation = pending.current;
+
+    if (operation?.request.key === JSON.stringify([source.workspaceId, source.databaseId, source.viewId]))
+      operation.finishPeek?.();
+
     return () => setOpenSource((current) => (current === source ? undefined : current));
   }, []);
+  // The row editor owns live edits. Reconcile the visible summaries when it closes.
+  const refreshPages = pages?.refresh;
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    if (wasOpen.current && !openSource) refreshPages?.();
+    wasOpen.current = !!openSource;
+  }, [openSource, refreshPages]);
+
   const selection = useMemo(() => selected && new Set(selected), [selected]);
   const publish = useCallback((id: string, snapshot?: SourceSnapshot) => {
     // Keep current actions and loading state without restarting the query
@@ -80,6 +120,19 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     });
   }, [links, outline, workspaceId, openSource]);
 
+  const items = pages?.items;
+  const pagedRows = useMemo(
+    () =>
+      items &&
+      pageRecords(
+        items,
+        sources.filter(({ databaseId, viewId }) => links[databaseId] === viewId && (!selection || selection.has(databaseId))),
+        users,
+        getPlatform().isMobile
+      ),
+    [items, sources, links, users, selection]
+  );
+
   const activeKeys: string[] = [];
   const searchableKeys: string[] = [];
   const sourceHosts: React.ReactNode[] = [];
@@ -99,8 +152,17 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
       openSource?.workspaceId === workspaceId && openSource.databaseId === databaseId && openSource.viewId === viewId;
     const included = linked && (!selection || selection.has(databaseId));
 
-    if (linked) locations.push({ ...source, name: state?.name || source.name, display: source.display ?? state?.display });
-    if (!included && !retained) continue;
+    if (linked) {
+      locations.push({
+        ...source,
+        name: state?.name || source.name || names.get(databaseId) || '',
+        display: source.display ?? state?.display,
+      });
+    }
+
+    // Ordinary page reads require no database or row documents. Mount a single source
+    // only when the user asks the existing Grid editor to act on one of its rows.
+    if ((!included || (pages && requested !== key)) && !retained) continue;
     // Only work that still needs its initial row pass takes a slot. Live
     // subscriptions remain mounted after settlement and observe later edits.
     if (included && (!state || state.loading)) {
@@ -119,7 +181,11 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
 
     sourceHosts.push(
       <ErrorBoundary key={`${key}:${attempts.get(key) ?? 0}`} fallback={<SourceFailure {...props} />}>
-        <MeetingSourceHost {...props} />
+        <MeetingSourceHost
+          {...props}
+          onDemand={!!pages}
+          targetRowId={pages && request?.key === key ? request.row.rowId : undefined}
+        />
       </ErrorBoundary>
     );
   }
@@ -128,8 +194,19 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
   const rows = useMemo(() => {
     const keys: string[] = JSON.parse(activeIds);
 
-    return keys.flatMap((key) => rowsBySource.get(key) ?? []);
-  }, [activeIds, rowsBySource]);
+    const local = keys.flatMap((key) => rowsBySource.get(key) ?? []);
+
+    if (!pagedRows) return local;
+    if (!local.length) return pagedRows;
+    // Preserve edits in the open row editor without extending the server's visible page.
+    const byId = new Map(local.map((row) => [row.rowId, row]));
+
+    return pagedRows.map((row) => {
+      const live = byId.get(row.rowId);
+
+      return live?.databaseId === row.databaseId && live.viewId === row.viewId ? live : row;
+    });
+  }, [activeIds, rowsBySource, pagedRows]);
 
   const retrySources = useCallback((keys: string[]) => {
     setAttempts((prev) => {
@@ -169,11 +246,89 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     };
   }, [retryIds, retrySources, deferRetry]);
 
-  const act = async (row: MeetingRecord, action: 'peek' | 'trash') => {
-    const invoke = active.get(row.databaseId)?.[action];
+  const act = async (row: MeetingRecord, action: RowAction) => {
+    if (!pages) {
+      const invoke = active.get(row.databaseId)?.[action];
 
-    if (!invoke) throw new Error('Meeting source is no longer available');
-    await invoke(row);
+      if (!invoke) throw new Error('Meeting source is no longer available');
+      return invoke(row);
+    }
+
+    if (pending.current) throw new Error('Another meeting action is in progress');
+    return new Promise<void>((resolve, reject) => {
+      const key = JSON.stringify([workspaceId, row.databaseId, row.viewId]);
+      const next = { key, row, action, resolve, reject };
+
+      pending.current = { request: next };
+      setRequest(next);
+    });
+  };
+
+  useEffect(() => {
+    const operation = pending.current;
+
+    if (!request || operation?.request !== request || operation.dispatched) return;
+    const { key, row, action, resolve, reject } = request;
+    const state = snapshots.get(key);
+    const current = rowsBySource.get(key)?.find((item) => item.rowId === row.rowId);
+    const valid =
+      key === JSON.stringify([workspaceId, row.databaseId, row.viewId]) &&
+      pagedRows?.some(
+        (item) => item.databaseId === row.databaseId && item.rowId === row.rowId && item.viewId === row.viewId
+      );
+
+    // A retained host may still be publishing the previous row when a second row is requested.
+    if (valid && (!state || (!current && (state.loading || (!state.failed && state.targetRowId !== row.rowId))) ||
+        (action === 'trash' && state.lockPending))) return;
+    const invoke = state?.[action];
+    const finish = (settle: () => void) => {
+      if (pending.current !== operation) return;
+      pending.current = undefined;
+      setRequest(undefined);
+      if (operation.dispatched && action === 'trash') refreshPages?.();
+      settle();
+    };
+
+    if (!valid || !invoke || !current) {
+      finish(() => reject(new Error('Meeting source is no longer available')));
+      return;
+    }
+
+    // Opening a modal schedules its render. Keep this source alive while the
+    // previous peek saves, until retain() takes over or the modal closes on veto.
+    operation.dispatched = true;
+    const retainPeek = () => {
+      operation.finishPeek = () => finish(resolve);
+
+      return operation.finishPeek;
+    };
+
+    const alreadyOpen =
+      openSource?.workspaceId === workspaceId &&
+      openSource.databaseId === row.databaseId &&
+      openSource.viewId === row.viewId;
+
+    void invoke(current, action === 'peek' && !alreadyOpen ? retainPeek : undefined).then(
+      () => {
+        if (!operation.finishPeek) finish(resolve);
+      },
+      (error) => finish(() => reject(error))
+    );
+  }, [request, snapshots, rowsBySource, workspaceId, pagedRows, refreshPages, openSource]);
+
+  // A second click on the same title or side-peek button joins the original action.
+  // Keep the exclusive guard for destructive actions and unrelated requests.
+  const peek = (row: MeetingRecord) => {
+    const key = JSON.stringify([workspaceId, row.databaseId, row.viewId, row.rowId]);
+
+    if (opening.current?.key === key) return opening.current.result;
+    if (pending.current) return act(row, 'peek');
+    const result = act(row, 'peek').finally(() => {
+      if (opening.current?.result === result) opening.current = undefined;
+    });
+
+    opening.current = { key, result };
+    return result;
   };
 
   return {
@@ -182,10 +337,16 @@ export function useMeetingSources(workspaceId: string, links: Record<string, str
     // Row edits, grouping and column resizes keep the same search scope.
     searchScope: searchableKeys.length ? JSON.stringify(searchableKeys.sort()) : '',
     sources: locations,
-    loading: loading > 0,
-    failed: failedKeys.length > 0,
-    retry: () => retrySources(failedKeys),
-    peek: (row: MeetingRecord) => act(row, 'peek'),
+    paging: pages && {
+      more: pages.more,
+      loadedRows: rows.length,
+      canLoadMore: !!pages.cursor && !pages.loading && !pages.failed,
+      loadingMore: pages.loadingMore,
+    },
+    loading: pages?.loading ?? loading > 0,
+    failed: pages?.failed ?? failedKeys.length > 0,
+    retry: pages?.retry ?? (() => retrySources(failedKeys)),
+    peek,
     trash: (row: MeetingRecord) => act(row, 'trash'),
     sourceHosts,
   };

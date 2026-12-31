@@ -280,10 +280,23 @@ it('keeps the original filing path on a legacy server', async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
+it('rechecks the deadline on a transport retry without cancelling an ambiguous first dispatch', async () => {
+  create.mockImplementationOnce(async (beforeCreate) => {
+    jest.advanceTimersByTime(114_000);
+    beforeCreate();
+    jest.advanceTimersByTime(1_000);
+    beforeCreate();
+    return page;
+  });
+  await expect(open()).rejects.toThrow('Meeting creation timed out');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it('publishes a committed page after its workspace UI was closed during creation', async () => {
   create.mockImplementationOnce(async (beforeCreate) => {
     beforeCreate();
     controller.abort();
+    beforeCreate();
     return page;
   });
   await expect(open()).resolves.toEqual({ status: 'created', page });

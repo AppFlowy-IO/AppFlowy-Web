@@ -5,6 +5,7 @@ import {
   openPrivateMeetingDatabase,
 } from '@/application/integrations/meeting-settings';
 import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
+import { notify } from '@/components/_shared/notify';
 import * as gridFrames from '@/components/database/components/grid/GridFrames';
 
 import { queryMeetings } from '../meeting-query';
@@ -124,17 +125,49 @@ beforeEach(() => {
   });
 });
 
-it('skips provisioning when a source exists, dispatches New without forcing a private Grid and peeks through the source', () => {
+it('skips provisioning when a source exists, dispatches New without forcing a private Grid and peeks through the source', async () => {
   render(view());
   expect(screen.getByText('Source note')).toBeTruthy();
   expect(openPrivateMeetingDatabase).not.toHaveBeenCalled();
   expect(initializePrivateMeetingDatabase).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('meetings-new'));
   expect(mockCreate).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByTestId('row-expand-button'));
+  await act(async () => { fireEvent.click(screen.getByTestId('row-expand-button')); });
   expect(mockPeek).toHaveBeenCalledWith(expect.objectContaining({ rowId: 'row', viewId: 'tab' }));
   expect(screen.queryByTestId('meeting-row-more-row')).toBeNull();
   expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('shows one pending peek across both controls and reports only a genuine failure', async () => {
+  let finish!: () => void;
+
+  mockPeek.mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve(undefined); }));
+  render(view());
+  const title = screen.getByRole('button', { name: 'Source note' });
+  const expand = screen.getByTestId('row-expand-button');
+
+  fireEvent.click(title);
+  expect(title.getAttribute('aria-busy')).toBe('true');
+  expect(title.hasAttribute('disabled')).toBe(true);
+  expect(title.querySelector('.animate-progress-container')).toBeTruthy();
+  expect(expand.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(expand);
+  fireEvent.click(title);
+  expect(mockPeek).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); });
+  expect(notify.error).not.toHaveBeenCalled();
+  expect(title.getAttribute('aria-busy')).not.toBe('true');
+  expect(title.hasAttribute('disabled')).toBe(false);
+  expect(title.querySelector('.animate-progress-container')).toBeNull();
+  expect(expand.hasAttribute('disabled')).toBe(false);
+
+  mockPeek.mockRejectedValueOnce(new Error('Meeting no longer available'));
+  await act(async () => { fireEvent.click(expand); });
+  expect(mockPeek).toHaveBeenCalledTimes(2);
+  expect(notify.error).toHaveBeenCalledTimes(1);
+  expect(notify.error).toHaveBeenCalledWith('meetings.actionError');
+  expect(title.hasAttribute('disabled')).toBe(false);
+  expect(expand.hasAttribute('disabled')).toBe(false);
 });
 
 it('keeps the current note open if a database navigation cannot save its draft', async () => {
@@ -200,7 +233,7 @@ it('reports an unavailable source without a retry action or hiding other notes',
   expect(screen.getByText('Source note')).toBeTruthy();
 });
 
-it('shows all 128 meetings from four sources exactly once when Show more cuts across months', () => {
+it.each(['local', 'paged'])('shows 128 meetings from four sources exactly once across months in %s mode', (mode) => {
   const sources = ['Product', 'Clients', 'QA', 'Weekly'].map((name) => ({
     databaseId: `db-${name}`, viewId: `tab-${name}`, name,
   }));
@@ -222,11 +255,16 @@ it('shows all 128 meetings from four sources exactly once when Show more cuts ac
     widths: {},
     filters: {},
   };
-  const groups = queryMeetings(rows, snapshot, '', 'en', new Date(2027, 0, 16), 'Today', 'Yesterday');
-
-  render(
+  const ordered = [...rows].sort((a, b) => b.createdTime - a.createdTime);
+  const more = jest.fn();
+  const table = (hasMore: boolean, loading = false) => (
     <MeetingTable
-      groups={groups}
+      groups={queryMeetings(
+        hasMore ? ordered.slice(0, 100) : rows, snapshot, '', 'en', new Date(2027, 0, 16), 'Today', 'Yesterday'
+      )}
+      paging={mode === 'paged'
+        ? { more, loadedRows: hasMore ? 100 : rows.length, canLoadMore: hasMore && !loading, loadingMore: loading }
+        : undefined}
       sources={sources}
       snapshot={snapshot}
       update={mockUpdate}
@@ -237,11 +275,10 @@ it('shows all 128 meetings from four sources exactly once when Show more cuts ac
     />
   );
 
-  const expected = [...rows]
-    .sort((a, b) => b.createdTime - a.createdTime)
-    .map(({ rowId, title, createdTime, filedIn }) => [
-      `meeting-row-${rowId}`, title, new Date(createdTime).toISOString(), filedIn,
-    ]);
+  const { rerender } = render(table(mode === 'paged'));
+  const expected = ordered.map(({ rowId, title, createdTime, filedIn }) => [
+    `meeting-row-${rowId}`, title, new Date(createdTime).toISOString(), filedIn,
+  ]);
   const visible = (name: string) =>
     within(screen.getByRole('table', { name })).getAllByTestId(/^meeting-row-/).map((row) => [
       row.dataset.testid,
@@ -253,10 +290,72 @@ it('shows all 128 meetings from four sources exactly once when Show more cuts ac
   expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(100);
   expect(visible('Jan 2027')).toEqual(expected.slice(0, 64));
   expect(visible('Dec 2026')).toEqual(expected.slice(64, 100));
-  fireEvent.click(screen.getByText('dashboard.picker.showMore'));
+  expect(screen.queryByText('grid.row.loadMore')).toBeNull();
+  expect(screen.queryByText('dashboard.picker.showMore')).toBeNull();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  const scroller = screen.getByRole('region', { name: 'meetings.recent' });
+
+  Object.defineProperties(scroller, { scrollHeight: { value: 4000 }, clientHeight: { value: 600 } });
+  fireEvent.scroll(scroller, { target: { scrollTop: 1000 } });
+  expect(more).not.toHaveBeenCalled();
+  expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(100);
+  fireEvent.scroll(scroller, { target: { scrollTop: 3350 } });
+  if (mode === 'paged') {
+    expect(more).toHaveBeenCalledTimes(1);
+    rerender(table(true, true));
+    expect(scroller.getAttribute('aria-busy')).toBe('true');
+    expect(within(scroller).getByRole('progressbar', { name: 'meetings.recent' })).toBeTruthy();
+    fireEvent.scroll(scroller, { target: { scrollTop: 3400 } });
+    rerender(table(false));
+    fireEvent.scroll(scroller, { target: { scrollTop: 3400 } });
+    expect(more).toHaveBeenCalledTimes(1);
+  }
+
+  expect(scroller.getAttribute('aria-busy')).toBe('false');
+  expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(128);
   expect([...visible('Jan 2027'), ...visible('Dec 2026')]).toEqual(expected);
   expect(screen.queryByText('dashboard.picker.showMore')).toBeNull();
+});
+
+it('fills a short viewport and rechecks after collapse without spinning or auto-retrying blocked loads', () => {
+  const more = jest.fn();
+  const row = {
+    rowId: '1', databaseId: 'db', viewId: 'tab', title: 'Note',
+    attendees: [], filedIn: 'Roadmap', createdTime: 1, canTrash: false,
+  };
+  const table = (canLoadMore: boolean, loadedRows = 1) => (
+    <MeetingTable
+      paging={{ more, loadedRows, canLoadMore, loadingMore: false }}
+      groups={[{ id: 'new', label: 'New', rank: 1, rows: [row] }]}
+      sources={[]}
+      snapshot={{ sources: {}, settings: { columns: ['title'] }, widths: {}, filters: {} }}
+      update={mockUpdate}
+      searching={false}
+      peek={mockPeek}
+      openDatabase={mockToView}
+      trash={jest.fn()}
+    />
+  );
+  const { rerender } = render(table(false));
+  const scroller = screen.getByTestId('meeting-aggregate-table');
+
+  Object.defineProperties(scroller, { scrollHeight: { value: 90 }, clientHeight: { value: 90 } });
+  fireEvent.scroll(scroller);
+  expect(more).not.toHaveBeenCalled();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  // A new response arrived, but its second row is still being grouped off-thread.
+  rerender(table(true, 2));
+  fireEvent.scroll(scroller);
+  expect(more).not.toHaveBeenCalled();
+  rerender(table(true));
+  expect(more).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByLabelText('New 1'));
+  expect(more).toHaveBeenCalledTimes(2);
+  rerender(table(false));
+  fireEvent.scroll(scroller);
+  expect(more).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('progressbar')).toBeNull();
 });
 
 it('can expand the last group after a live insert fills the first page', () => {
@@ -457,4 +556,49 @@ it('avoids provisioning on failure, filtered results, excluded sources, offline 
   mockSupported = false;
   rerender(view());
   expect(initializePrivateMeetingDatabase).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('isolates minute updates from row renders with timestamps visible=%s', async (timestamps) => {
+  jest.useFakeTimers();
+  const frames = jest.spyOn(gridFrames, 'GridRowFrame');
+
+  try {
+    const rows = Array.from({ length: 3 }, (_, index) => ({
+      rowId: String(index), databaseId: 'db', viewId: 'tab', title: `Note ${index}`,
+      attendees: [], filedIn: 'Roadmap', createdTime: Date.now(), canTrash: false,
+    }));
+    const snapshot = {
+      sources: { db: 'tab' }, settings: { columns: timestamps ? ['title', 'createdTime'] : ['title'] }, widths: {}, filters: {},
+    };
+    const table = (records: typeof rows, peek = mockPeek) => (
+      <MeetingTable
+        groups={[{ id: 'all', label: '', rank: 1, rows: records }]}
+        sources={[]}
+        snapshot={snapshot}
+        update={mockUpdate}
+        searching={false}
+        peek={peek}
+        openDatabase={mockToView}
+        trash={jest.fn()}
+      />
+    );
+    const { rerender } = render(table(rows));
+
+    expect(screen.queryAllByText('time.justNow')).toHaveLength(timestamps ? 3 : 0);
+    frames.mockClear();
+    act(() => { jest.advanceTimersByTime(60_000); });
+    expect(screen.queryAllByText('1 minute ago')).toHaveLength(timestamps ? 3 : 0);
+    expect(frames).not.toHaveBeenCalled();
+    const peek = jest.fn(async () => undefined);
+
+    rerender(table([rows[0], { ...rows[1], title: 'Edited' }, rows[2]], peek));
+    expect(screen.getByText('Edited')).toBeTruthy();
+    expect(frames.mock.calls.filter(([props]) => 'data-meeting-row-id' in props)).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByText('Note 0')); });
+    expect(peek).toHaveBeenCalledWith(rows[0]);
+    expect(mockPeek).not.toHaveBeenCalled();
+  } finally {
+    frames.mockRestore();
+    jest.useRealTimers();
+  }
 });

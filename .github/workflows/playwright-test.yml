@@ -979,6 +979,16 @@ jobs:
             pnpm test:interop:bootstrap
             BASE_URL=http://127.0.0.1:3089 pnpm test:interop:desktop
           elif [ "$TEST_BDD" = "true" ]; then
+            # The image and its seed archive come from the same Cloud revision. Older
+            # releases lack the rows route. Once declared, a missing fixture must fail.
+            if [[ "$TEST_GROUP" == mention-search-bdd ]]; then
+              rows_path='/api/workspace/{workspace_id}/aggregate-databases/meeting_notes/rows'
+              route=$(jq -r --arg path "$rows_path" '.paths[$path].get | type' AppFlowy-Cloud-Premium/libs/appflowy-openapi/openapi.json)
+              if [[ "$route" == null ]]; then
+                echo "::notice::This Cloud revision predates Meeting Notes paging"
+                export CLOUD_WITHOUT_MEETING_NOTE_ROWS=1
+              fi
+            fi
             pnpm exec playwright test -c playwright.bdd.config.ts "${test_args[@]}" $TEST_SPEC
           else
             pnpm exec playwright test "${test_args[@]}" $TEST_SPEC

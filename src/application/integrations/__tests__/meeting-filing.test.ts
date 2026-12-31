@@ -473,7 +473,7 @@ it.each(['preflight', 'expired', 'sent'])('checks calendar ownership at row disp
   } else {
     const created = await creating;
 
-    expect(beforeCreate).toHaveBeenCalledTimes(1);
+    expect(beforeCreate).toHaveBeenCalledTimes(2);
     expect(created.rowId).toBe(jest.mocked(createCloudRow).mock.calls[0][0].rowId);
     expect(created.documentId).toBe(uuidv5('document_id', created.rowId!));
   }

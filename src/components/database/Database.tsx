@@ -415,6 +415,8 @@ function adoptParkedRowSync(rowKey: string): RowSyncRegistration | undefined {
 export interface Database2Props {
   /** Read all underlying rows with normal sync and peek, without mounting this view's Grid or applying its conditions. */
   sourceProjection?: React.ReactElement;
+  /** The projection opens individual rows through ensureRow and needs no database-wide seed walk. */
+  projectionOnDemand?: boolean;
   /** A single Grid with host-supplied chrome, backed by the normal database lifecycle. */
   embeddedGrid?: EmbeddedGrid;
   workspaceId: string;
@@ -925,7 +927,7 @@ function Database(props: Database2Props) {
   const [searchActive, setSearchActive] = useState(false);
 
   const getActiveViewRowDataNeed = useCallback((): RowDataNeed => {
-    if (projecting) return 'full';
+    if (projecting) return props.projectionOnDemand ? 'none' : 'full';
     const sharedRoot = doc.getMap(YjsEditorKey.data_section);
     const database = sharedRoot?.get(YjsEditorKey.database) as YDatabase | undefined;
     const view = database?.get(YjsDatabaseKey.views)?.get(activeViewId);
@@ -956,7 +958,7 @@ function Database(props: Database2Props) {
       (conditionsView?.get(YjsDatabaseKey.sorts)?.length ?? 0) > 0
       ? 'full'
       : 'delta';
-  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive, projecting]);
+  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive, projecting, props.projectionOnDemand]);
 
   const activeViewRowDataNeed = useSyncExternalStore(
     useCallback(
@@ -2127,7 +2129,13 @@ function Database(props: Database2Props) {
       let transferred = false;
       const transferSource = () => {
         releasePeekSource.current?.();
-        releasePeekSource.current = releaseSource;
+        const releaseHost = options?.retainPeek?.();
+
+        releasePeekSource.current = () => {
+          releaseHost?.();
+          releaseSource?.();
+        };
+
         transferred = true;
       };
 

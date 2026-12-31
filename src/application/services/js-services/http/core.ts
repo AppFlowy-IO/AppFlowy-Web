@@ -616,11 +616,31 @@ export function initAPIService(config: AFCloudConfig) {
   // produce many unique URLs, so bound the private cache independently.
   const responseStore = new Map<string, CachedResponse>();
   const sessionStore = new Map<string, CachedResponse>();
+  // A request owns its validator's body until it settles, even if newer
+  // pages displace it from the bounded session cache.
+  const revalidations = new Map<string, { requests: WeakMap<InternalAxiosRequestConfig, CachedResponse>; count: number }>();
+  const takeRevalidation = (config: InternalAxiosRequestConfig, key?: string) => {
+    if (!key || !config.sessionResponseCache) return;
+    const group = revalidations.get(key);
+    const page = group?.requests.get(config);
+
+    if (!group || !page) return;
+    group.requests.delete(config);
+    if (--group.count === 0) revalidations.delete(key);
+    return page;
+  };
+
   const storeFor = (config: EtagCacheConfig) => (config.sessionResponseCache ? sessionStore : responseStore);
+  const invalidateSessionPage = (key: string) => {
+    sessionStore.delete(key);
+    // Access denial or no-store also invalidates any evicted copies.
+    revalidations.delete(key);
+  };
 
   clearResponseStores = () => {
     responseStore.clear();
     sessionStore.clear();
+    revalidations.clear();
   };
 
   // Request: attach stored ETag as If-None-Match
@@ -629,9 +649,21 @@ export function initAPIService(config: AFCloudConfig) {
     const cacheKey = getEtagCacheKey(config);
 
     if (cacheKey) {
-      const etag = storeFor(config).get(cacheKey)?.etag;
+      const page = storeFor(config).get(cacheKey);
 
-      if (etag) setIfNoneMatchHeader(config, etag);
+      if (page) {
+        setIfNoneMatchHeader(config, page.etag);
+        if (config.sessionResponseCache) {
+          const group = revalidations.get(cacheKey) ?? { requests: new WeakMap(), count: 0 };
+
+          group.requests.set(config, page);
+          group.count++;
+          revalidations.set(cacheKey, group);
+          // Keep frequently revalidated pages resident as older cursors are loaded.
+          sessionStore.delete(cacheKey);
+          sessionStore.set(cacheKey, page);
+        }
+      }
     }
 
     return config;
@@ -643,19 +675,22 @@ export function initAPIService(config: AFCloudConfig) {
       const etag = response.headers?.['etag'];
       const cacheKey = getEtagCacheKey(response.config);
 
+      takeRevalidation(response.config, cacheKey);
       if (cacheKey) {
         const store = storeFor(response.config);
 
-        if (response.config.sessionResponseCache) store.delete(cacheKey);
         const cacheControl = String(response.headers?.['cache-control'] ?? '').toLowerCase();
 
         if (typeof etag === 'string' && etag && !cacheControl.includes('no-store')) {
+          if (response.config.sessionResponseCache) store.delete(cacheKey);
           store.set(cacheKey, { etag, data: response.data });
           if (sessionStore.size > sessionPageLimit) {
             const oldest = sessionStore.keys().next().value;
 
             if (oldest !== undefined) sessionStore.delete(oldest);
           }
+        } else if (response.config.sessionResponseCache) {
+          invalidateSessionPage(cacheKey);
         }
       }
 
@@ -664,19 +699,21 @@ export function initAPIService(config: AFCloudConfig) {
     (error) => {
       if (axios.isAxiosError(error) && error.config) {
         const key = getEtagCacheKey(error.config);
+        const pending = takeRevalidation(error.config, key);
         const store = storeFor(error.config);
         const status = error.response?.status;
 
         if (key && status === 304) {
-          const cached = store.get(key);
           const etag = error.response?.headers?.etag;
+          const cached = store.get(key) ?? pending;
 
           // A late 304 must never replay a newer entry with a different validator.
+          if (error.config.sessionResponseCache && (!pending || pending.etag !== etag)) return Promise.reject(error);
           if (cached && (cached.etag === etag || (!etag && !error.config.sessionResponseCache))) {
             return { ...error.response, status: 200, data: cached.data };
           }
         } else if (key && error.config.sessionResponseCache && (status === 401 || status === 403 || status === 404)) {
-          store.delete(key);
+          invalidateSessionPage(key);
         }
       }
 

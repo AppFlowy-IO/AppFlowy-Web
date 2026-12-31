@@ -8,6 +8,7 @@ import {
 import { readVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import { meetingField, parseMeetingAttendees } from '@/application/integrations/meeting-field';
+import type { MeetingNoteRow } from '@/application/integrations/meeting-rows';
 import {
   MentionablePerson,
   type View,
@@ -152,4 +153,47 @@ function rowDecoder(database: YDatabase, source: MeetingSource, users: readonly 
       editedBy: label(byUid.get(canonicalizeUserUid(row.get(Key.last_edited_by)) ?? '')),
     };
   };
+}
+
+// Resolve IDs against the current roster rather than persisting localized display names
+// in a page that can outlive a rename. Both the source and its tab must still match.
+export function pageRecords(
+  items: readonly MeetingNoteRow[],
+  sources: readonly (MeetingSource & { locked?: boolean })[],
+  users: readonly MentionablePerson[],
+  mobile: boolean
+): MeetingRecord[] {
+  const bySource = new Map(sources.map((source) => [source.databaseId, source]));
+  const byPersonId = getPersonIndex(users);
+  const byUid = getMentionableUserIndex(users);
+  const rows: MeetingRecord[] = [];
+
+  for (const item of items) {
+    const source = bySource.get(item.database_id);
+
+    if (!source || source.viewId !== item.view_id) continue;
+    const attendees: string[] = [];
+
+    for (const id of item.attendee_ids) {
+      const name = label(byPersonId.get(id));
+
+      if (name) attendees.push(name);
+    }
+
+    rows.push({
+      databaseId: item.database_id,
+      viewId: item.view_id,
+      rowId: item.row_id,
+      title: item.title,
+      attendees: [...attendees, ...item.external_attendees],
+      createdTime: item.created_at * 1000,
+      editedTime: item.last_modified > 0 ? item.last_modified * 1000 : undefined,
+      createdBy: label(byUid.get(canonicalizeUserUid(item.created_by) ?? '')),
+      editedBy: label(byUid.get(canonicalizeUserUid(item.last_edited_by) ?? '')),
+      filedIn: source.name || item.view_name,
+      canTrash: item.can_write && !mobile && !source.locked,
+    });
+  }
+
+  return rows;
 }

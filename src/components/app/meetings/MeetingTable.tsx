@@ -1,4 +1,16 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type CSSProperties,
+  memo,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MeetingDestination } from '@/application/integrations/meeting-settings';
@@ -6,6 +18,7 @@ import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DragIcon } from '@/assets/icons/drag.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
 import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
 import { MeetingDestinationOptions } from '@/components/app/settings/MeetingDestinationPicker';
@@ -30,6 +43,7 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipGroupProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAppLocale } from '@/i18n/useAppLocale';
 
@@ -46,10 +60,25 @@ interface Props extends ViewProps {
   groups: MeetingGroup[];
   sources: MeetingSource[];
   searching: boolean;
+  paging?: { more: () => void; loadedRows: number; canLoadMore: boolean; loadingMore: boolean };
   peek: (row: MeetingRecord) => Promise<void>;
   trash: (row: MeetingRecord) => Promise<void>;
   openDatabase: (id: string) => void;
   onCreateDatabase?: () => void;
+}
+
+// A cold peek otherwise downloads Grid after the permission check and the editor
+// after opening the row. Warm code on intent, without touching any source data.
+let editorCode: Promise<unknown> | undefined;
+
+function preloadMeetingEditor() {
+  editorCode ??= Promise.all([
+    import('@/components/database/Database'),
+    import('@/components/editor/Editor'),
+  ]).catch(() => {
+    // A failed speculative import must not block the normal open or a later retry.
+    editorCode = undefined;
+  });
 }
 
 const pageSize = 100;
@@ -195,19 +224,160 @@ const rowStyle = { gridTemplateColumns: 'var(--meeting-columns)' };
 const { viewport, rows: rowOptions } = meetingGridOptions;
 const weight = (key: Field) => (key === 'title' ? 5 : 3);
 
-export function MeetingTable({ groups, sources, searching, snapshot, update, peek, trash, openDatabase, onCreateDatabase }: Props) {
+const Clock = createContext<{ date: ReturnType<typeof meetingTimeFormatter>; now: number } | null>(null);
+
+// Keep a single clock per table. Only timestamp cells subscribe to its ticks.
+function MeetingClock({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  const locale = useAppLocale();
+  const [now, setNow] = useState(Date.now);
+  const date = useMemo(() => enabled ? meetingTimeFormatter(locale) : null, [enabled, locale]);
+  const value = useMemo(() => date && { date, now }, [date, now]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+
+    return () => window.clearInterval(timer);
+  }, [enabled]);
+
+  return (
+    <Clock.Provider value={value}>
+      <TooltipGroupProvider delayDuration={500}>{children}</TooltipGroupProvider>
+    </Clock.Provider>
+  );
+}
+
+function MeetingTime({ value }: { value: number }) {
+  const { t } = useTranslation();
+  const { date, now } = useContext(Clock)!;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <time className={`truncate ${rowFocus}`} tabIndex={0} dateTime={new Date(value).toISOString()}>
+          {date.label(value, now, t('time.justNow'))}
+        </time>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={4}>{date.exact(value)}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+interface RowActions {
+  open: (row: MeetingRecord) => void;
+  openDatabase: Props['openDatabase'];
+  onCreate?: Props['onCreateDatabase'];
+  remove: (row: MeetingRecord) => void;
+}
+
+interface RowProps {
+  row: MeetingRecord;
+  columns: Field[];
+  sources: Record<string, string>;
+  display?: MeetingSource['display'];
+  attendeeWidth: number;
+  disabled: boolean;
+  busy: boolean;
+  actions: RowActions;
+}
+
+const MeetingRow = memo(function MeetingRow({
+  row, columns, sources, display, attendeeWidth, disabled, busy, actions,
+}: RowProps) {
+  const { t } = useTranslation();
+
+  function cell(key: Field) {
+    const value = row[key];
+
+    switch (key) {
+      case 'title':
+        return (
+          <>
+            <Button
+              variant='ghost'
+              type='button'
+              className={`${cellAction} flex-1 font-medium text-text-primary disabled:opacity-100`}
+              loading={busy}
+              disabled={disabled}
+              onClick={() => actions.open(row)}
+            >
+              {busy ? (
+                <Progress aria-hidden='true' variant='primary' className='h-4 w-4 shrink-0' />
+              ) : (
+                <NotesIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
+              )}
+              <TemplateLabel>{row.title || t('menuAppHeader.defaultNewPageName')}</TemplateLabel>
+            </Button>
+            <div className='hidden shrink-0 group-focus-within/meeting-row:flex group-hover/meeting-row:flex [@media(hover:none)]:flex'>
+              <RowPeekButton
+                side={rowOptions.openPagesIn === 'side_peek'}
+                disabled={disabled}
+                onOpen={() => actions.open(row)}
+              />
+            </div>
+          </>
+        );
+      case 'filedIn':
+        return (
+          <Location
+            row={row}
+            display={display}
+            sources={sources}
+            openDatabase={actions.openDatabase}
+            onCreate={actions.onCreate}
+          />
+        );
+      case 'attendees':
+        return <Attendees names={row.attendees} width={attendeeWidth} />;
+      default:
+        return typeof value === 'number' ? (
+          <MeetingTime value={value} />
+        ) : (
+          <span className='truncate'>{row[key]}</span>
+        );
+    }
+  }
+
+  return (
+    <GridRowFrame
+      role='row'
+      style={rowStyle}
+      data-testid={`meeting-row-${row.rowId}`}
+      data-meeting-row-id={row.rowId}
+      data-database-id={row.databaseId}
+      className='group/meeting-row grid items-center'
+    >
+      <div className='flex justify-center'>
+        {row.canTrash && <RowMenuButton row={row} onDelete={() => actions.remove(row)} />}
+      </div>
+      {columns.map((key) => (
+        <GridCellFrame
+          role='cell'
+          key={key}
+          onPointerEnter={key === 'title' ? preloadMeetingEditor : undefined}
+          onFocusCapture={key === 'title' ? preloadMeetingEditor : undefined}
+          className='h-9 min-w-0 items-center border-b border-border-primary py-1'
+        >
+          {cell(key)}
+        </GridCellFrame>
+      ))}
+    </GridRowFrame>
+  );
+});
+
+export const MeetingTable = memo(function MeetingTable({
+  groups, sources, paging, searching, snapshot, update, peek, trash, openDatabase, onCreateDatabase,
+}: Props) {
   const { t } = useTranslation();
   const label = useFieldLabel();
-  const locale = useAppLocale();
-  const date = useMemo(() => meetingTimeFormatter(locale), [locale]);
-  const [now, setNow] = useState(Date.now);
   const [deleting, setDeleting] = useState<MeetingRecord>();
   const [limit, setLimit] = useState(pageSize);
   const [collapsed, setCollapsed] = useState(() => new Set<string>());
   const resizeFrame = useRef<number>();
-  const [container, { width }] = useElementSize();
+  const [container, { width, height }] = useElementSize();
   const displays = new Map(sources.map((source) => [source.databaseId, source.display]));
-  const columns = visibleFields(snapshot.settings.columns);
+  const columns = useMemo(() => visibleFields(snapshot.settings.columns), [snapshot.settings.columns]);
   const unit = (width - viewport.paddingStart) / columns.reduce((sum, key) => sum + weight(key), 0);
   const widths = columns.map((key) =>
     columnWidth(key, snapshot.widths[key] ?? (width ? Math.floor(unit * weight(key)) : undefined))
@@ -217,16 +387,47 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
     ...columns.map((key, i) => `var(--meeting-resize-${key}, ${widths[i]}px)`),
   ];
   const attendeeWidth = widths[columns.indexOf('attendees')];
-  const open = (row: MeetingRecord) => void peek(row).catch(() => notify.error(t('meetings.actionError')));
+  const [opening, setOpening] = useState<MeetingRecord>();
+  const latest = useLatest({ peek, opening, openDatabase, onCreateDatabase, t });
+  const canCreate = !!onCreateDatabase;
+  const actions = useMemo<RowActions>(() => ({
+    open: (row) => {
+      if (latest.current.opening) return;
+      setOpening(row);
+      void latest.current.peek(row)
+        .catch(() => notify.error(latest.current.t('meetings.actionError')))
+        .finally(() => setOpening(undefined));
+    },
+    openDatabase: (id) => latest.current.openDatabase(id),
+    onCreate: canCreate ? () => latest.current.onCreateDatabase?.() : undefined,
+    remove: setDeleting,
+  }), [canCreate, latest]);
+
   const folded = (id: string) => !searching && collapsed.has(id);
-  let remaining = limit;
+  let remaining = paging ? Infinity : limit;
   const count = groups.reduce((total, group) => total + (folded(group.id) ? 0 : group.rows.length), 0);
+  const [revealing, reveal] = useTransition();
+  const loadingMore = paging?.loadingMore ?? revealing;
+  // Large lists keep the previous groups while the worker sorts an incoming page.
+  // Wait for its rows (including collapsed groups) before checking the old scroll position.
+  const canLoadMore = paging
+    ? paging.canLoadMore && groups.reduce((sum, group) => sum + group.rows.length, 0) === paging.loadedRows
+    : count > limit;
+  const more = paging?.more;
+  const loadAtEnd = useCallback(() => {
+    const box = container.current;
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    if (!canLoadMore || loadingMore || !box?.clientHeight) return;
+    const { clientHeight, scrollHeight, scrollTop } = box;
 
-    return () => window.clearInterval(timer);
-  }, []);
+    if (scrollHeight > clientHeight && (scrollTop <= 0 || scrollTop + clientHeight < scrollHeight - 120)) return;
+    if (more) more();
+    else reveal(() => setLimit(limit + pageSize));
+  }, [canLoadMore, loadingMore, container, more, reveal, limit]);
+
+  // A short page or a collapsed month can leave no scrollbar to reach older notes.
+  // Recheck after layout changes and when a background refresh releases the request.
+  useEffect(loadAtEnd, [loadAtEnd, height, count, collapsed, groups.length]);
 
   // All groups inherit the same preview. The handle clears it on commit,
   // cancellation and unmount, without rerendering cells on pointer movement.
@@ -246,63 +447,19 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
     });
   }
 
-  function cell(row: MeetingRecord, key: Field) {
-    const value = row[key];
-
-    switch (key) {
-      case 'title':
-        return (
-          <>
-            <Button
-              variant='ghost'
-              type='button'
-              className={`${cellAction} flex-1 font-medium text-text-primary`}
-              onClick={() => open(row)}
-            >
-              <NotesIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
-              <TemplateLabel>{row.title || t('menuAppHeader.defaultNewPageName')}</TemplateLabel>
-            </Button>
-            <div className='hidden shrink-0 group-focus-within/meeting-row:flex group-hover/meeting-row:flex [@media(hover:none)]:flex'>
-              <RowPeekButton side={rowOptions.openPagesIn === 'side_peek'} onOpen={() => open(row)} />
-            </div>
-          </>
-        );
-      case 'filedIn':
-        return (
-          <Location
-            row={row}
-            display={displays.get(row.databaseId)}
-            sources={snapshot.sources}
-            openDatabase={openDatabase}
-            onCreate={onCreateDatabase}
-          />
-        );
-      case 'attendees':
-        return <Attendees names={row.attendees} width={attendeeWidth} />;
-      default:
-        return typeof value === 'number' ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <time className={`truncate ${rowFocus}`} tabIndex={0} dateTime={new Date(value).toISOString()}>
-                {date.label(value, now, t('time.justNow'))}
-              </time>
-            </TooltipTrigger>
-            <TooltipContent sideOffset={4}>{date.exact(value)}</TooltipContent>
-          </Tooltip>
-        ) : (
-          <span className='truncate'>{row[key]}</span>
-        );
-    }
-  }
-
   return (
     <>
       <div
         ref={container}
         className='appflowy-scroller max-h-[max(180px,72vh)] overflow-auto'
         data-testid='meeting-aggregate-table'
+        role='region'
+        aria-label={t('meetings.recent')}
+        aria-busy={loadingMore}
+        tabIndex={0}
+        onScroll={loadAtEnd}
       >
-        <TooltipGroupProvider delayDuration={500}>
+        <MeetingClock enabled={columns.includes('createdTime') || columns.includes('editedTime')}>
           <div
             className='text-sm text-text-secondary'
             style={
@@ -314,7 +471,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
           >
             {groups.map(({ id, label: groupLabel, rows }) => {
               // An insert can fill the page just before a collapsed group.
-              // Keep its heading reachable when there is no Show more button.
+              // Keep that heading reachable so expanding it can reveal the next rows.
               const atLimit = remaining === 0;
 
               if (atLimit && count > limit) return null;
@@ -377,26 +534,17 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
                         ))}
                       </GridRowFrame>
                       {visible.map((row) => (
-                        <GridRowFrame
+                        <MeetingRow
                           key={row.rowId}
-                          role='row'
-                          style={rowStyle}
-                          data-testid={`meeting-row-${row.rowId}`}
-                          className='group/meeting-row grid items-center'
-                        >
-                          <div className='flex justify-center'>
-                            {row.canTrash && <RowMenuButton row={row} onDelete={() => setDeleting(row)} />}
-                          </div>
-                          {columns.map((key) => (
-                            <GridCellFrame
-                              role='cell'
-                              key={key}
-                              className='h-9 min-w-0 items-center border-b border-border-primary py-1'
-                            >
-                              {cell(row, key)}
-                            </GridCellFrame>
-                          ))}
-                        </GridRowFrame>
+                          row={row}
+                          columns={columns}
+                          sources={snapshot.sources}
+                          display={displays.get(row.databaseId)}
+                          attendeeWidth={attendeeWidth}
+                          disabled={!!opening}
+                          busy={opening?.rowId === row.rowId && opening.databaseId === row.databaseId}
+                          actions={actions}
+                        />
                       ))}
                     </div>
                   )}
@@ -404,13 +552,13 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
               );
             })}
           </div>
-        </TooltipGroupProvider>
+        </MeetingClock>
+        {loadingMore && (
+          <div className='pointer-events-none sticky bottom-0 left-0 flex h-9 items-center justify-center'>
+            <Progress role='progressbar' aria-label={t('meetings.recent')} variant='primary' />
+          </div>
+        )}
       </div>
-      {count > limit && (
-        <Button className={focus} variant='ghost' onClick={() => setLimit((value) => value + pageSize)}>
-          {t('dashboard.picker.showMore', { count: count - limit })}
-        </Button>
-      )}
       <AlertDialog
         open={!!deleting}
         onOpenChange={(open) => {
@@ -440,4 +588,4 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
       </AlertDialog>
     </>
   );
-}
+});

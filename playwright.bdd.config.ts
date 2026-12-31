@@ -22,6 +22,7 @@ const testDir = defineBddConfig({
 
 function optInSuites(): RegExp | undefined {
   const skipped = [
+    ...(process.env.CLOUD_WITHOUT_MEETING_NOTE_ROWS === '1' ? ['@meeting-note-paging'] : []),
     // Disposable local services only. These suites exercise different Cloud versions.
     ...(process.env.RUN_MEETING_CLOUD === '1' ? [] : ['@meeting-cloud']),
     ...(process.env.RUN_MEETING_LEGACY === '1' ? [] : ['@meeting-legacy']),

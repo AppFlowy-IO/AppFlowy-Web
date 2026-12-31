@@ -91,3 +91,10 @@ it('unions local and indexed matches only for visible rows, then honors selectio
   expect(run('transcript', ['one'], { title: 'Solo' })).toEqual(['c']);
   expect(run('transcript', ['one'], { attendees: 'unknown' })).toEqual([]);
 });
+
+it('uses the server database and row ID tie-breakers when creation times match', () => {
+  const rows = [meeting('a', 'two', 'A'), meeting('z', 'one', 'B'), meeting('b', 'two', 'C')];
+  const groups = queryMeetings(rows, { settings: {}, filters: {} }, '', 'en', now, 'Today', 'Yesterday');
+
+  expect(groups[0].rows.map(({ rowId }) => rowId)).toEqual(['b', 'a', 'z']);
+});

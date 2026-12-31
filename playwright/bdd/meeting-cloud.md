@@ -30,6 +30,30 @@ title must stay out of the response. Clearing the search restores the other visi
 RUN_MEETING_CLOUD=1 pnpm exec playwright test playwright/e2e/app/meeting-grid-search.spec.ts --project=chromium
 ```
 
+## Paging the four linked databases
+
+The [Meeting Notes paging scenario](features/editor/meeting-note-paging.feature) uses the existing
+Nathan account from Cloud’s `af_server_20261231.zip` fixture. Start Web against that restored local
+stack with the aggregate rows API available. Use a clean copy of the fixture because the check
+compares the IDs, titles and creation times of all 128 notes. Run from the Web checkout with
+`BASE_URL` set to the local Web origin.
+
+```sh
+pnpm test:e2e:bdd --project=chromium --workers=1 --grep @meeting-note-paging --trace=off
+```
+
+The test opens Meetings, checks the first 100 displayed notes, scrolls the grid and checks the
+remaining 28. It verifies the cursor, checks each rendered row against the response and detects
+full source database downloads. The checksum in the steps comes from the original four
+source lists, ordered by creation time descending. It hashes a JSON array
+of `[database_id, view_id, row_id, title, created_at]` tuples with creation time in Unix seconds.
+If the fixture changes intentionally, recompute the checksum from the source records.
+A local workspace can have extra rows from unrelated sources. The test checks those rows
+against the UI as well, while CI requires exactly 128 rows in total.
+
+Web CI runs this scenario in `mention-search-bdd` once the pinned Cloud contract includes the
+rows route. A declared route with missing fixture data fails the test.
+
 ## Prepare disposable services
 
 Use loopback HTTP endpoints with GoTrue password signup and automatic email confirmation. Use an isolated PostgreSQL database, Redis and object storage. The suite leaves its test accounts and documents on that stack. Discard the stack after testing.

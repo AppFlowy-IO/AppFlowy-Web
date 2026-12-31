@@ -211,6 +211,37 @@ describe('useBackgroundRowDocLoader', () => {
     }
   );
 
+  it('opens only the requested meeting in a paged source and skips the full seed pass', async () => {
+    const { databaseDoc, databaseId, rowOrders, viewId } = createDatabaseFixture();
+    const ids = Array.from({ length: 31 }, (_, i) => `meeting-${i + 2}`);
+
+    rowOrders.push(ids.map((id) => ({ id, height: 44 })));
+    const ensureRow = jest.fn(async (id: string) => createRowDoc(id, databaseId, {}));
+    const peekRowDocFromSeed = jest.fn(() => null);
+    const context: DatabaseContextState = {
+      activeViewId: viewId, databaseDoc, databasePageId: viewId, readOnly: false,
+      rowMap: {}, workspaceId: 'workspace-id', blobPrefetchComplete: true, ensureRow, peekRowDocFromSeed,
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>
+    );
+    const { rerender, unmount } = renderHook(
+      (id: string) => useBackgroundRowDocLoader(true, 'meeting-peek', 'live', id),
+      { wrapper, initialProps: 'meeting-32' }
+    );
+    const connected = () => ensureRow.mock.calls.map(([id]) => id);
+
+    try {
+      await waitFor(() => expect(connected()).toEqual(['meeting-32']));
+      rerender('initial-row');
+      await waitFor(() => expect(connected()).toEqual(['meeting-32', 'initial-row']));
+      expect(peekRowDocFromSeed).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      databaseDoc.destroy();
+    }
+  });
+
   it('reconnects every meeting after a new row pass preloads only the first 30 of 32 rows', async () => {
     const { databaseDoc, databaseId, rowOrders, viewId } = createDatabaseFixture();
     const ids = ['initial-row', ...Array.from({ length: 31 }, (_, i) => `meeting-${i + 2}`)];

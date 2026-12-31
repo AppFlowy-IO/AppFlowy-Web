@@ -320,7 +320,10 @@ describe('deepCopyBlock', () => {
 
     initializeDocumentStructure(doc, false);
     const { sharedRoot } = getDocumentData(doc);
-    const data = { title: 'Notes', recording_state: 'paused', web_recording_id: 'original', pending_billing_duration: 30 };
+    const data = {
+      title: 'Notes', recording_state: 'paused', web_recording_id: 'original',
+      pending_billing_duration: 30, web_pending_billing_uncertain: true,
+    };
     const source = createBlock(sharedRoot, { ty: BlockType.AIMeetingBlock, data });
     const transcript = createBlock(sharedRoot, { ty: BlockType.AIMeetingTranscriptionBlock, data: {} });
 
@@ -332,6 +335,7 @@ describe('deepCopyBlock', () => {
     expect(copied).toMatchObject({ title: 'Notes', recording_state: words ? 'recorded' : 'idle' });
     expect(copied.web_recording_id).toBeUndefined();
     expect(copied.pending_billing_duration).toBeUndefined();
+    expect(copied.web_pending_billing_uncertain).toBeUndefined();
     expect(JSON.parse(source.get(YjsEditorKey.block_data))).toEqual(data);
     doc.destroy();
   });

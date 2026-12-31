@@ -243,6 +243,7 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
           signal,
           () => {
             beforeCreate?.();
+            if (publishing.current) return;
             publishing.current = true;
             onSavingChange(true);
           },

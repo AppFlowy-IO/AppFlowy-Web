@@ -11,6 +11,7 @@ import { softDeleteRowsInDatabase } from '@/application/database-yjs/dispatch/ro
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { useBackgroundRowDocLoader } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
+import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import { loadMeetingMount } from '@/application/integrations/meeting-mount';
 import {
   ensureRowDocumentView,
@@ -58,10 +59,12 @@ import {
 
 export interface SourceSnapshot extends Pick<MeetingSource, 'name' | 'display'> {
   rows: MeetingRecord[];
+  targetRowId?: string;
   loading: boolean;
   failed: boolean;
+  lockPending?: boolean;
   downloadFailed?: boolean;
-  peek?: (row: MeetingRecord) => Promise<void>;
+  peek?: (row: MeetingRecord, retainPeek?: () => () => void) => Promise<void>;
   trash?: (row: MeetingRecord) => Promise<void>;
 }
 
@@ -70,6 +73,8 @@ interface Props extends MeetingSource {
   workspaceId: string;
   locked?: boolean;
   included: boolean;
+  onDemand: boolean;
+  targetRowId?: string;
   publish: (id: string, snapshot?: SourceSnapshot) => void;
   retain: (source: Pick<Props, 'workspaceId' | 'databaseId' | 'viewId'>) => () => void;
 }
@@ -79,7 +84,7 @@ const noop = () => undefined;
 type Capabilities = { canWrite: boolean; canComment: boolean; canShare: boolean };
 type PermissionCheck = 'pending' | 'retrying' | undefined;
 
-export function SourceFailure({ id, publish, pending = false }: Props & { pending?: boolean }) {
+export function SourceFailure({ id, publish, pending = false }: Pick<Props, 'id' | 'publish'> & { pending?: boolean }) {
   useLayoutEffect(() => {
     publish(id, { name: '', rows: [], loading: pending, failed: !pending });
     return () => publish(id);
@@ -246,9 +251,12 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
         onLoadStateChange={(state) => {
           if (state === 'failed') setWalkFailed(true);
         }}
+        projectionOnDemand={props.onDemand}
         sourceProjection={
           <SourceProjection
             source={source}
+            onDemand={props.onDemand}
+            targetRowId={props.targetRowId}
             id={props.id}
             publish={props.publish}
             walkFailed={walkFailed}
@@ -267,7 +275,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
   );
 }
 
-type RowProps = Pick<Props, 'id' | 'publish'> & { source: MeetingSource; walkFailed: boolean };
+type RowProps = Pick<Props, 'id' | 'publish' | 'onDemand' | 'targetRowId'> & { source: MeetingSource; walkFailed: boolean };
 
 // A recheck withdraws the rows and their actions, but the host is still
 // mounted. Keep its empty snapshot until the first authorized row batch
@@ -283,14 +291,33 @@ function SourceProjection({ hidden, retrying, ...props }: RowProps & { hidden: b
   return hidden ? null : <SourceRows {...props} />;
 }
 
-function SourceRows({ source, id, publish, walkFailed }: RowProps) {
+function SourceRows({ source, id, publish, walkFailed, onDemand, targetRowId }: RowProps) {
   const { databaseId, viewId } = source;
   const db = useDatabase();
   const context = useDatabaseContext();
   const { databaseDoc, rowMap, navigateToRow, deletePage, loadViewMeta } = context;
   const recorder = useContext(MeetingRecorderContext);
+  const lockPending = useContext(ViewPermissionPendingContext);
   const { blobPrefetchComplete } = useRowPassState(context);
-  const { cachedRowDocs, unavailableRowIds } = useBackgroundRowDocLoader(true, 'meeting-aggregate', 'live');
+  const { cachedRowDocs, unavailableRowIds } = useBackgroundRowDocLoader(
+    !onDemand || !!targetRowId,
+    onDemand ? 'meeting-peek' : 'meeting-aggregate',
+    'live',
+    targetRowId
+  );
+  // Publish membership for previous/next. Otherwise peek navigation mounts a full
+  // filtered Grid selector, which can hydrate every sibling just to show the arrows.
+  const [navigation, setNavigation] = useState<ReturnType<typeof visibleRows>>();
+
+  useLayoutEffect(() => {
+    if (!onDemand) return;
+    const update = () => setNavigation(visibleRows(db, viewId));
+
+    update();
+    databaseDoc.on('update', update);
+    return () => { databaseDoc.off('update', update); };
+  }, [onDemand, db, databaseDoc, viewId]);
+  usePublishRowOrders(navigation, onDemand);
   const { users } = useMentionableUsersWithAutoFetch(true);
   const canTrash = Boolean(context.canWrite && !context.readOnly && deletePage && loadViewMeta);
   const read = useMemo(() => meetingRowReader(db, source, users, canTrash), [db, source, users, canTrash]);
@@ -357,16 +384,18 @@ function SourceRows({ source, id, publish, walkFailed }: RowProps) {
         return;
       }
 
-      const orders = visibleRows(db, viewId);
+      const orders = onDemand ? navigation : visibleRows(db, viewId);
       const rows: MeetingRecord[] = [];
       const observed = new Set<YDoc>();
       // A failed bulk request falls back to loading rows individually. Report
       // missing or invalid live rows, and keep the bulk retry independent.
       let failed = !orders;
-      let waiting = !blobPrefetchComplete;
+      let waiting = !onDemand && !blobPrefetchComplete;
 
       for (const { id: rowId } of orders ?? []) {
         const live = rowMap?.[rowId];
+
+        if (onDemand && rowId !== targetRowId && !live) continue;
         const doc = hasRowConditionData(live) ? live : cachedRowDocs[rowId];
 
         if (live) observed.add(live);
@@ -375,6 +404,7 @@ function SourceRows({ source, id, publish, walkFailed }: RowProps) {
         const record = doc && row && read(doc, row);
 
         if (record) rows.push(record);
+        if (onDemand && rowId !== targetRowId) continue;
         if (!hasRowConditionData(live) && !unavailableRowIds.has(rowId)) waiting = true;
         else if (!record || !hasRowConditionData(live)) failed = true;
       }
@@ -398,13 +428,15 @@ function SourceRows({ source, id, publish, walkFailed }: RowProps) {
         name: source.name,
         display: source.display,
         rows,
+        targetRowId,
         failed,
+        lockPending: lockPending && !!loadViewMeta,
         downloadFailed: walkFailed,
-        loading: !settled.current,
-        async peek(row) {
+        loading: onDemand ? waiting : !settled.current,
+        async peek(row, retainPeek) {
           assertAvailable(row);
           if (!navigateToRow) throw new Error('Meeting peek unavailable');
-          return Promise.resolve(navigateToRow(row.rowId));
+          return Promise.resolve(navigateToRow(row.rowId, undefined, { retainPeek }));
         },
         async trash(row) {
           const documentId = rowDocumentIdFromRowId(row.rowId);

@@ -45,6 +45,8 @@ import { useCurrentUser } from '@/components/main/app.hooks';
 export interface NavigateToRowOptions {
   /** New pages open for editing. Drill-downs use the chart's record-opening defaults. */
   source?: 'drilldown' | 'new_row';
+  /** Hold a lazily mounted source from modal scheduling until the peek takes over or closes. */
+  retainPeek?: () => () => void;
 }
 
 export interface DatabaseContextState {
