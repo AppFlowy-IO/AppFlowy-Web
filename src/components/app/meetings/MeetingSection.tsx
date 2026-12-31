@@ -21,7 +21,7 @@ interface Props {
 
 export function MeetingSection({ icon, title, actions, filters, children, surface = 'card' }: Props) {
   return (
-    <section className='space-y-1.5'>
+    <section className='flex min-w-0 flex-col gap-1.5'>
       <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-4'>
         <h3 className='flex items-center gap-1.5 font-semibold text-text-secondary'>
           {icon}

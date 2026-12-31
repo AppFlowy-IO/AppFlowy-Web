@@ -297,7 +297,7 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
   const calendarBusy = busy || !!schedule?.cached;
 
   return (
-    <div className='min-w-0 space-y-5 text-sm text-text-primary'>
+    <div className='flex min-w-0 flex-col gap-5 text-sm text-text-primary'>
       <MeetingSection
         title={t('meetings.upcoming')}
         icon={<CalendarIcon aria-hidden='true' className='h-5 w-5' />}

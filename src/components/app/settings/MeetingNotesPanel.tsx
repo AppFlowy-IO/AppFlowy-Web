@@ -260,7 +260,7 @@ export default function MeetingNotesPanel({
                   />
                 </TabsContent>
               )}
-              <TabsContent value='preferences' className='space-y-5'>
+              <TabsContent value='preferences' className='flex-col gap-5 data-[state=active]:flex'>
                 <div className='flex flex-wrap items-center justify-between gap-3'>
                   <div className='flex min-w-48 flex-1 items-start gap-3'>
                     <LanguageIcon aria-hidden='true' className='h-5 w-5 shrink-0 text-text-secondary' />
@@ -319,7 +319,7 @@ export default function MeetingNotesPanel({
               </TabsContent>
               <TabsContent value='filing'>
                 {locationNotice ?? (
-                  <div className='space-y-5'>
+                  <div className='flex flex-col gap-5'>
                     <h3 className='border-b border-border-primary pb-3 text-base font-semibold'>
                       {t('settings.meetingNotes.defaults')}
                     </h3>

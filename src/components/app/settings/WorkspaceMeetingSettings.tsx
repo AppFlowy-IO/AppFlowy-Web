@@ -57,7 +57,7 @@ export function WorkspaceMeetingSettings({ database, required, owner, disabled, 
   };
 
   return (
-    <div className='space-y-5'>
+    <div className='flex flex-col gap-5'>
       <div className='flex flex-wrap items-center gap-3'>
         <DatabaseIcon aria-hidden='true' className='h-5 w-5 shrink-0 text-text-secondary' />
         <div className='min-w-48 flex-1'>
