@@ -8,7 +8,7 @@ import { useReadOnly, useSlateStatic } from 'slate-react';
 import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { BlockType } from '@/application/types';
+import { BlockType, UIVariant } from '@/application/types';
 import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_transcript_tab.svg';
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_notes.svg';
 import { ReactComponent as SummaryIcon } from '@/assets/icons/ai_summary_tab.svg';
@@ -31,6 +31,7 @@ import {
   hasChildBlocks,
   parseSpeakerInfoMap,
 } from './ai-meeting.utils';
+import { AIMeetingChat } from './AIMeetingChat';
 import {
   AIMeetingErrorBanner,
   AIMeetingImportActions,
@@ -98,7 +99,8 @@ export const AIMeetingBlock = memo(
       const meetingEnabled = useMeetingEnabled();
       const readOnly = slateReadOnly || editor.isElementReadOnly(node as unknown as Element);
       const data = node.data ?? {};
-      const { workspaceId, viewId } = useEditorContext();
+      const { workspaceId, viewId, mentionContext, variant, readSummary } = useEditorContext();
+      const sourceId = mentionContext?.row_id ?? viewId;
       const containerRef = useRef<HTMLDivElement | null>(null);
       const contentRef = useRef<HTMLDivElement | null>(null);
       const setRefs = useCallback(
@@ -374,6 +376,8 @@ export const AIMeetingBlock = memo(
         }
       }, [activeTabKey, handleRegenerateMenuClose]);
 
+      const canAsk = canTranscribe && !isTemplate && variant !== UIVariant.Publish && !readSummary &&
+        !recording && !importer.busy && (hasSource || hasSummary);
       const showRecorder = WEB_LIVE_MEETINGS_ENABLED && !showWelcome && !isTemplate && !readOnly &&
         (meeting.capturing || (canTranscribe && (localCapture || canStartRecording)));
       const showStart = showRecorder && !!workspaceId && !!viewId && !capturing && canStartRecording;
@@ -436,6 +440,17 @@ export const AIMeetingBlock = memo(
                 disabled={readOnly}
                 aria-label={t('document.aiMeeting.titleDefault', { defaultValue: DEFAULT_TITLE })}
               />
+              {canAsk && workspaceId && sourceId && node.blockId && (
+                <AIMeetingChat
+                  key={`${workspaceId}:${sourceId}:${node.blockId}`}
+                  workspaceId={workspaceId}
+                  sourceId={sourceId}
+                  meetingBlockId={node.blockId}
+                  title={displayTitle}
+                  contentRef={contentRef}
+                  showTab={setLocalTab}
+                />
+              )}
               {importer.busy && (
                 <Button
                   type="button"

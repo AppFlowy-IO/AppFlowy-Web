@@ -2874,6 +2874,21 @@
     },
     "menuName": "Document",
     "aiMeeting": {
+      "chat": {
+        "insufficient": "I couldn’t find enough information in this meeting to answer that.",
+        "ask": "Ask AI",
+        "prompt": "Ask about this meeting",
+        "scope": "Private chat · This meeting only",
+        "send": "Send question",
+        "decisions": "What did we decide?",
+        "followUps": "Who owns the next steps?",
+        "partial": "The answer covers only part of this meeting.",
+        "tooLong": "Shorten your question to 2,000 bytes or less.",
+        "asking": "Reading this meeting…",
+        "checking": "Checking the source…",
+        "unavailable": "The meeting or passage is no longer available. Refresh the page and try again.",
+        "failed": "Couldn’t answer this question. Try again."
+      },
       "openInAppFlowy": "Open in AppFlowy",
       "transcriptionOptions": "Transcription options",
       "startInBrowser": "Start in browser",

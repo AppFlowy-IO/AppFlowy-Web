@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Node } from 'slate';
 
 import translations from '@/@types/translations/en.json';
-import { AIMeetingBlockData, BlockType } from '@/application/types';
+import { AIMeetingBlockData, BlockType, UIVariant } from '@/application/types';
 import { AIMeetingNode } from '@/components/editor/editor.type';
 
 import { AIMeetingBlock } from '../AIMeetingBlock';
@@ -33,6 +33,9 @@ let mockRegeneratingSummary = false;
 let mockPreprocessingSpeakers = false;
 let mockSummaryError: string | undefined;
 let mockWorkspaceId = 'workspace';
+let mockVariant = UIVariant.App;
+let mockRowId: string | undefined;
+const mockMeetingChat = jest.fn();
 let mockImporter: AIMeetingImportState;
 let mockImportOptions: { onFinished: () => void };
 const mockGenerateSummary = jest.fn();
@@ -55,7 +58,9 @@ jest.mock('@/application/slate-yjs/command', () => ({
   },
 }));
 jest.mock('@/components/editor/EditorContext', () => ({
-  useEditorContext: () => ({ workspaceId: mockWorkspaceId, viewId: 'view' }),
+  useEditorContext: () => ({
+    workspaceId: mockWorkspaceId, viewId: 'view', variant: mockVariant, mentionContext: { row_id: mockRowId },
+  }),
 }));
 jest.mock('../useAIMeetingImport', () => ({
   useAIMeetingImport: (options: { onFinished: () => void }) => {
@@ -67,6 +72,7 @@ jest.mock('../useAIMeetingRegenerate', () => ({
   SUMMARY_LANGUAGE_OPTIONS: [],
   useAIMeetingRegenerate: () => ({ isAIEnabled: true, isRegeneratingSummary: mockRegeneratingSummary, isPreprocessingSpeakers: mockPreprocessingSpeakers, summaryError: mockSummaryError, dismissSummaryError: mockDismissSummaryError, handleRegenerateSummary: mockGenerateSummary, handleCancelSummary: mockCancelSummary, handleTranscriptReady: mockTranscriptReady, handleRegenerateMenuClose: mockCloseRegenerateMenu }),
 }));
+jest.mock('../AIMeetingChat', () => ({ AIMeetingChat: (props: unknown) => { mockMeetingChat(props); return null; } }));
 jest.mock('../AIMeetingRecording', () => ({ AIMeetingRecording: (props: unknown) => mockRecording(props) }));
 jest.mock('../useAIMeetingClipboard', () => ({ useAIMeetingClipboard: () => ({ handleCopy: jest.fn() }) }));
 jest.mock('../AIMeetingMoreMenu', () => ({ AIMeetingMoreMenu: () => null }));
@@ -101,6 +107,8 @@ beforeEach(() => {
   mockPreprocessingSpeakers = false;
   mockSummaryError = undefined;
   mockWorkspaceId = 'workspace';
+  mockRowId = undefined;
+  mockVariant = UIVariant.App;
   mockImporter = {
     workspaceId: 'workspace', reportError: jest.fn(), available: true, busy: false, stage: 'idle', progress: undefined, error: undefined, errorCode: undefined,
     message: '', usage: undefined, quotaExceeded: false, errorDismissed: false, showPromotion: false, dismissPromotion: jest.fn(),
@@ -109,6 +117,33 @@ beforeEach(() => {
   };
 });
 afterEach(cleanup);
+
+describe('Saved meeting chat entry', () => {
+  it.each([undefined, 'row'])('attaches the exact meeting and governing document or row (%s) for viewers', (rowId) => {
+    mockRowId = rowId;
+    mockReadOnly = true;
+    renderBlock(meeting({ title: 'Design review' }, ['', 'Private meeting notes', '']));
+    expect(mockMeetingChat).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: 'workspace', sourceId: rowId ?? 'view', meetingBlockId: 'meeting', title: 'Design review',
+    }));
+  });
+
+  it.each(['empty', 'recording', 'importing', 'disabled', 'template', 'published', 'offline'])(
+    'hides chat on a meeting that is %s',
+    (state) => {
+      mockImporter.busy = state === 'importing';
+      mockMeetingEnabled = state !== 'disabled';
+      mockIsTemplate = state === 'template';
+      if (state === 'published') mockVariant = UIVariant.Publish;
+      if (state === 'offline') mockWorkspaceId = '';
+      renderBlock(meeting(
+        state === 'recording' ? { recording_state: 'recording' } : {},
+        ['', state === 'empty' ? '' : 'Private meeting notes', '']
+      ));
+      expect(mockMeetingChat).not.toHaveBeenCalled();
+    }
+  );
+});
 
 describe('Flutter transcript block integration', () => {
   it('shows the language support banner on the first insertion and remembers dismissal per workspace', () => {

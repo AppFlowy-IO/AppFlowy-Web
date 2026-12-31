@@ -2395,6 +2395,21 @@
       "chooseFile": "파일 선택"
     },
     "aiMeeting": {
+      "chat": {
+        "insufficient": "이 회의에서 질문에 답할 만한 정보를 충분히 찾지 못했습니다.",
+        "ask": "AI에게 질문",
+        "prompt": "이 회의에 관해 질문하기",
+        "scope": "비공개 채팅 · 이 회의만 해당",
+        "send": "질문 보내기",
+        "decisions": "무엇을 결정했나요?",
+        "followUps": "후속 작업 담당자는 누구인가요?",
+        "partial": "이 답변은 회의의 일부만 다룹니다.",
+        "tooLong": "질문을 2,000바이트 이하로 줄여 주세요.",
+        "asking": "회의 내용을 읽는 중…",
+        "checking": "출처 확인 중…",
+        "unavailable": "회의 또는 인용된 구절을 더 이상 사용할 수 없습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+        "failed": "질문에 답할 수 없습니다. 다시 시도하세요."
+      },
       "openInAppFlowy": "AppFlowy에서 열기",
       "transcriptionOptions": "전사 옵션",
       "startInBrowser": "브라우저에서 시작",

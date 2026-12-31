@@ -1543,6 +1543,21 @@
       "noPagesFound": "沒有找到該頁面"
     },
     "aiMeeting": {
+      "chat": {
+        "insufficient": "這次會議中沒有足夠的資訊來回答這個問題。",
+        "ask": "詢問 AI",
+        "prompt": "就這次會議提問",
+        "scope": "私人對話 · 僅限本次會議",
+        "send": "傳送問題",
+        "decisions": "我們做了哪些決定？",
+        "followUps": "誰負責後續行動？",
+        "partial": "回答僅涵蓋本次會議的部分內容。",
+        "tooLong": "請將問題縮短至 2,000 位元組以內。",
+        "asking": "正在閱讀會議內容…",
+        "checking": "正在核對來源…",
+        "unavailable": "會議或引用的段落已無法使用。請重新整理頁面後再試。",
+        "failed": "暫時無法回答此問題，請再試一次。"
+      },
       "openInAppFlowy": "在 AppFlowy 中開啟",
       "transcriptionOptions": "轉錄選項",
       "startInBrowser": "在瀏覽器中開始",

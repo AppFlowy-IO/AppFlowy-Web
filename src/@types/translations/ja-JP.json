@@ -2840,6 +2840,21 @@
     },
     "menuName": "ドキュメント",
     "aiMeeting": {
+      "chat": {
+        "insufficient": "この会議には、質問に答えるための十分な情報が見つかりませんでした。",
+        "ask": "AI に質問",
+        "prompt": "この会議について質問",
+        "scope": "非公開チャット · この会議のみ",
+        "send": "質問を送信",
+        "decisions": "何が決まりましたか？",
+        "followUps": "次のアクションの担当者は誰ですか？",
+        "partial": "この回答は会議の一部のみを対象としています。",
+        "tooLong": "質問は 2,000 バイト以内にしてください。",
+        "asking": "会議の内容を確認中…",
+        "checking": "引用元を確認中…",
+        "unavailable": "会議または引用箇所を利用できません。ページを再読み込みしてやり直してください。",
+        "failed": "回答できませんでした。もう一度お試しください。"
+      },
       "openInAppFlowy": "AppFlowy で開く",
       "transcriptionOptions": "文字起こしのオプション",
       "startInBrowser": "ブラウザーで開始",

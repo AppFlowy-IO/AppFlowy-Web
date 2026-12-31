@@ -1676,6 +1676,21 @@
     },
     "menuName": "文档",
     "aiMeeting": {
+      "chat": {
+        "insufficient": "这次会议中没有足够的信息来回答这个问题。",
+        "ask": "询问 AI",
+        "prompt": "就这次会议提问",
+        "scope": "私密对话 · 仅限本次会议",
+        "send": "发送问题",
+        "decisions": "我们做了哪些决定？",
+        "followUps": "谁负责后续行动？",
+        "partial": "回答仅涵盖本次会议的部分内容。",
+        "tooLong": "请将问题缩短至 2,000 字节以内。",
+        "asking": "正在阅读会议内容…",
+        "checking": "正在核对来源…",
+        "unavailable": "会议或引用的段落已不可用。请刷新页面后重试。",
+        "failed": "暂时无法回答此问题，请重试。"
+      },
       "openInAppFlowy": "在 AppFlowy 中打开",
       "transcriptionOptions": "转录选项",
       "startInBrowser": "在浏览器中开始",

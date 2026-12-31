@@ -1,7 +1,10 @@
 import axios from 'axios';
 import MockAdapter from 'axios-mock-adapter';
 
+import { Log } from '@/utils/log';
+
 import { getAxios, initAPIService } from '../core';
+import { meetingChatClient } from '../meeting-chat-api';
 import { coordinateMeeting, getMeetingStreamingToken, deleteMeetingTranscript, getMeetingParagraphs, getMeetingTranscript, getMeetingUsage, submitMeetingTranscript, uploadMeetingAudio } from '../meeting-api';
 
 jest.mock('@/application/session/token', () => ({
@@ -39,6 +42,38 @@ describe('Flutter meeting HTTP contract', () => {
   });
   afterEach(() => { http.reset(); storage.reset(); });
   afterAll(() => { http.restore(); storage.restore(); });
+
+  it('posts only identifiers and user questions, never logging the answer or copying it to the source check', async () => {
+    const signal = new AbortController().signal;
+    const question = {
+      source_id: 'row', meeting_block_id: 'meeting', question: 'Who owns it?', previous_questions: ['What changed?'],
+    };
+    const source = { block_id: 'passage', meeting_section: 'notes', revision: 'rev' } as const;
+    const reply = { answer: 'Private response', sources: [source], complete: true };
+    const endpoint = '/api/ai/workspace/meeting-chat';
+
+    http.onPost(matchCloudPath(endpoint)).reply(200, { code: 0, data: reply });
+    http.onPost(matchCloudPath(endpoint + '/source')).reply(200, { code: 0, data: { block_id: 'passage' } });
+    await expect(meetingChatClient.ask('workspace', question, signal)).resolves.toEqual(reply);
+    await expect(meetingChatClient.checkSource('workspace', question, source, signal)).resolves.toBe(true);
+    expect(http.history.post.map((request) => JSON.parse(request.data))).toEqual([
+      question, { ...question, block_id: 'passage', revision: 'rev' },
+    ]);
+    expect(http.history.post.every((request) => request.signal === signal)).toBe(true);
+    expect(JSON.stringify(jest.mocked(Log.debug).mock.calls)).not.toContain(reply.answer);
+  });
+
+  it('rejects a malformed answer and refuses to navigate to a substituted passage', async () => {
+    const signal = new AbortController().signal;
+    const question = { source_id: 'doc', meeting_block_id: 'meeting', question: 'What changed?' };
+    const source = { block_id: 'original', meeting_section: 'summary', revision: 'rev' } as const;
+    const endpoint = '/api/ai/workspace/meeting-chat';
+
+    http.onPost(matchCloudPath(endpoint)).reply(200, { code: 0, data: { answer: 'Missing sources' } });
+    http.onPost(matchCloudPath(endpoint + '/source')).reply(200, { code: 0, data: { block_id: 'other' } });
+    await expect(meetingChatClient.ask('workspace', question, signal)).rejects.toThrow();
+    await expect(meetingChatClient.checkSource('workspace', question, source, signal)).resolves.toBe(false);
+  });
 
   it('sends a web recording session to the workspace coordinator and token issuer only when present', async () => {
     const session = '55cf2d31-900a-4fb7-b155-82f77e2671e0';
