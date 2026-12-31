@@ -165,7 +165,7 @@ test('Meetings uses both Outlook and iCloud calendars and opens the existing not
   await expect(page.getByText('iCloud review')).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: 'iCloud review' });
 
-  await row.getByRole('button', { name: /Prepare/ }).click();
+  await row.getByRole('button', { name: 'Create meeting note', exact: true }).click();
   await expect.poll(() => occurrences).toEqual([
     expect.objectContaining({ action: 'reserve', occurrence_id: expect.any(String), link_calendar_note: true }),
   ]);
@@ -252,7 +252,7 @@ test('conditional upcoming events preview a push, then reconcile changes missed 
     await expect.poll(() => validators.length).toBe(2);
     // The page must already show the cached row while the 304 is held.
     await expect(meetings.getByText(original.title)).toBeVisible();
-    await expect(meetings.getByRole('link', { name: 'Join' })).toHaveCount(0);
+    await expect(meetings.getByRole('link', { name: 'Join meeting', exact: true })).toHaveCount(0);
     await expect(refresh).toBeDisabled();
   } finally {
     confirm();
@@ -260,7 +260,7 @@ test('conditional upcoming events preview a push, then reconcile changes missed 
 
   await expect(refresh).toBeEnabled();
   await expect(meetings.getByText(original.title)).toBeVisible();
-  await expect(meetings.getByRole('link', { name: 'Join' })).toHaveAttribute('href', original.meeting_url);
+  await expect(meetings.getByRole('link', { name: 'Join meeting', exact: true })).toHaveAttribute('href', original.meeting_url);
   const frame = protobuf.Writer.create().uint32(18).fork().uint32(122).fork()
     .uint32(10).string('workspace').uint32(18).string('ms').uint32(26).string('main')
     .uint32(34).string(JSON.stringify([invitation])).ldelim().ldelim().finish();

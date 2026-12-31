@@ -214,13 +214,13 @@ test('shows one placeholder per empty section and displays cached meetings befor
     await expect(note).toBeVisible();
     await expect(meetings.getByRole('progressbar')).toHaveCount(0);
     await expect(refresh).toBeDisabled();
-    await expect(meetings.getByRole('button', { name: 'Prepare notes' }).first()).toBeDisabled();
+    await expect(meetings.getByRole('button', { name: 'Create meeting note' }).first()).toBeDisabled();
   } finally {
     release();
   }
 
   await expect(refresh).toBeEnabled();
-  await expect(meetings.getByRole('button', { name: 'Prepare notes' }).first()).toBeEnabled();
+  await expect(meetings.getByRole('button', { name: 'Create meeting note' }).first()).toBeEnabled();
 });
 
 test('shows the first calendar page but waits for all invitations before filing', async ({ page, integrationsURL }) => {
@@ -245,7 +245,7 @@ test('shows the first calendar page but waits for all invitations before filing'
     return route.fulfill({ json: { code: 0, data: { data: { items: [] } } } });
   });
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
-  const prepare = meetings.getByRole('button', { name: 'Prepare notes' });
+  const prepare = meetings.getByRole('button', { name: 'Create meeting note' });
 
   try {
     await expect(meetings.getByText(first.summary)).toBeVisible();
@@ -254,6 +254,7 @@ test('shows the first calendar page but waits for all invitations before filing'
     release();
   }
 
+  await expect(meetings.getByRole('link', { name: 'Join meeting', exact: true })).toBeVisible();
   await expect(prepare).toBeEnabled();
   expect(pageNumber).toBe(2);
 });
@@ -861,7 +862,7 @@ test('calendar refresh stays aligned and notes sync recovers on reconnect', asyn
   expect(hint.x).toBeGreaterThan(bounds.x);
   expect(hint.y).toBeGreaterThan(bounds.y);
   expect(hint.y + hint.height).toBeLessThan(bounds.y + bounds.height);
-  for (const name of ['Prepare notes', 'New meeting']) {
+  for (const name of ['Create meeting note', 'New meeting']) {
     const action = (await meetings.getByRole('button', { name }).first().boundingBox())!;
 
     expect(action.x + action.width).toBeCloseTo(button.x + button.width, 0);
@@ -916,17 +917,20 @@ test('compact Calendar keeps actions below clipped titles and reveals them on fo
   await page.setViewportSize({ width: 380, height: 820 });
   const { meetings } = await setup(page, integrationsURL, { secondEvent });
   const title = meetings.getByText(secondEvent, { exact: true });
-  const prepare = meetings.getByRole('button', { name: 'Prepare notes' }).last();
+  const prepare = meetings.getByRole('button', { name: 'Create meeting note' }).last();
   const hint = page.locator('[data-slot="tooltip-content"]').filter({ hasText: secondEvent });
 
   await expect(title).toHaveAttribute('tabindex', '0');
+  await expect(meetings.getByRole('link', { name: 'Join meeting', exact: true }).last()).toBeInViewport();
+  await expect(prepare).toBeInViewport();
+  expect(await meetings.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const bounds = (await title.boundingBox())!;
 
   expect((await prepare.boundingBox())!.y).toBeGreaterThan(bounds.y + bounds.height);
   await page.keyboard.press('Tab');
   await title.focus();
   await expect(hint).toBeVisible();
-  await page.setViewportSize({ width: 1120, height: 820 });
+  await page.setViewportSize({ width: 1280, height: 820 });
   await expect(title).not.toHaveAttribute('tabindex', '0');
   await expect(hint).not.toBeVisible();
 });
