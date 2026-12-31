@@ -1,11 +1,12 @@
 import {
-  DatabaseContainerCatalogEntry,
-  getDatabaseContainerEntries,
-  getWorkspaceDatabaseCatalog,
-} from '@/application/services/domains/view';
-import { AccessLevel, View, ViewLayout } from '@/application/types';
+  databaseRowDestinationForView,
+  databaseRowView,
+  isWritableDestination,
+} from '@/application/database-row-destination';
+import type { DatabaseContainerCatalogEntry } from '@/application/services/domains/view';
+import { View, ViewLayout } from '@/application/types';
 import { throwIfAborted } from '@/application/utils/shared-request';
-import { isDashboardOwnedView, isDatabaseContainer, isEmbeddedView, isSpaceView } from '@/application/view-utils';
+import { isDatabaseContainer, isEmbeddedView } from '@/application/view-utils';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import {
@@ -19,77 +20,7 @@ import {
 
 import type { MeetingSource } from './meeting-page-payload';
 
-const rowLayouts = new Set([
-  ViewLayout.Grid,
-  ViewLayout.Board,
-  ViewLayout.List,
-  ViewLayout.Calendar,
-  ViewLayout.Gallery,
-  ViewLayout.Timeline,
-  ViewLayout.Feed,
-]);
-
 export type MeetingDestinationPurpose = 'file' | 'move';
-
-function eligible(view: View) {
-  return Boolean(
-    view.view_id &&
-      !view.is_locked &&
-      (view.access_level === undefined || view.access_level >= AccessLevel.ReadAndWrite) &&
-      !isDashboardOwnedView(view) &&
-      !view.extra?.linked_dashboard_source &&
-      !view.extra?.database_row_template &&
-      !view.extra?.row_document
-  );
-}
-
-function isRowTab(view: View) {
-  return eligible(view) && !isDatabaseContainer(view) && !isSpaceView(view) && rowLayouts.has(view.layout);
-}
-
-// Check both the folder and its own tab. A linked view elsewhere can have
-// different access, and moves and filing require a writable, unlocked destination.
-function meetingDatabaseTarget(
-  view: View,
-  preferred?: MeetingDestination,
-  entry?: DatabaseContainerCatalogEntry
-) {
-  if (!eligible(view) || isSpaceView(view)) return;
-  if (entry && (entry.container.view_id !== view.view_id || entry.container.dashboard_owner)) return;
-  const knownId = view.extra?.database_id || entry?.databaseId;
-
-  if (entry && entry.databaseId !== knownId) return;
-  if (!isDatabaseContainer(view)) {
-    return isRowTab(view) && knownId ? { tab: view, databaseId: knownId } : undefined;
-  }
-
-  const primary = entry?.primaryView;
-  const tabs = (view.children ?? []).filter(
-    (child) =>
-      isRowTab(child) &&
-      (child.view_id !== primary?.view_id ||
-        (!primary.dashboard_owner && (!primary.parent_view_id || primary.parent_view_id === view.view_id))) &&
-      (child.parent_view_id ? child.parent_view_id === view.view_id : !isEmbeddedView(child)) &&
-      (!child.workspace_id || !view.workspace_id || child.workspace_id === view.workspace_id)
-  );
-  const databaseId = knownId || tabs.find((child) => child.extra?.database_id)?.extra?.database_id;
-
-  if (
-    !databaseId ||
-    (!knownId && tabs.some((child) => child.extra?.database_id && child.extra.database_id !== databaseId))
-  )
-    return;
-  const matches = tabs.filter((child) =>
-    child.extra?.database_id ? child.extra.database_id === databaseId : child.view_id === primary?.view_id
-  );
-  const saved = preferred?.kind === 'database' && preferred.databaseId === databaseId ? preferred.id : undefined;
-  const tab =
-    matches.find((child) => child.view_id === saved) ??
-    matches.find((child) => child.view_id === primary?.view_id) ??
-    matches[0];
-
-  if (tab) return { tab, databaseId };
-}
 
 export function meetingDestinationForView(
   view: View,
@@ -97,18 +28,19 @@ export function meetingDestinationForView(
   entry?: DatabaseContainerCatalogEntry,
   purpose: MeetingDestinationPurpose = 'file'
 ): MeetingDestination | undefined {
-  const name = view.name.trim();
-
-  // A document-owned database and its row tabs are all marked embedded.
-  // Offer the container once, but allow filing into the exact saved tab below.
-  if (!name || (isEmbeddedView(view) && !isDatabaseContainer(view))) return;
   if (view.layout === ViewLayout.Document && !isDatabaseContainer(view)) {
-    return purpose === 'file' && eligible(view) ? { kind: 'page', id: view.view_id, name } : undefined;
+    const name = view.name.trim();
+
+    if (purpose === 'file' && name && !isEmbeddedView(view) && isWritableDestination(view)) {
+      return { kind: 'page', id: view.view_id, name };
+    }
+
+    return;
   }
 
-  const target = meetingDatabaseTarget(view, preferred, entry);
+  const target = databaseRowDestinationForView(view, entry, preferred?.kind === 'database' ? preferred : undefined);
 
-  if (target) return { kind: 'database', id: target.tab.view_id, name, databaseId: target.databaseId };
+  if (target) return { kind: 'database', ...target };
 }
 
 export async function meetingFilingView(
@@ -121,42 +53,10 @@ export async function meetingFilingView(
     return sameMeetingDestination(destination, meetingDestinationForView(view)) ? view : undefined;
   }
 
-  return meetingDatabaseView(workspaceId, view, destination);
+  return databaseRowView(workspaceId, view, destination);
 }
 
-export async function meetingDatabaseView(
-  workspaceId: string,
-  view: View | null | undefined,
-  destination: Extract<MeetingDestination, { kind: 'database' }>
-): Promise<View | undefined> {
-  if (!view || view.view_id !== destination.id || (view.workspace_id && view.workspace_id !== workspaceId)) return;
-  let entry: DatabaseContainerCatalogEntry | undefined;
-
-  // Older saved rules name the folder container, and some legacy tabs lack
-  // database_id. Catalog metadata never grants access to a missing folder view.
-  if (isDatabaseContainer(view) || !view.extra?.database_id) {
-    const catalog = await getWorkspaceDatabaseCatalog(workspaceId).catch((error: unknown) => {
-      if (error instanceof Error && error.name === 'AbortError') throw error;
-      return [];
-    });
-    const database = catalog.find((item) => item.database_id === destination.databaseId);
-
-    if (database && !isDatabaseContainer(view)) {
-      const tab = database.views.find((item) => item.view_id === view.view_id);
-
-      if (tab && !tab.is_container && !tab.dashboard_owner && isRowTab(view)) return view;
-      return;
-    }
-
-    entry = getDatabaseContainerEntries(catalog).find((item) => item.container.view_id === view.view_id);
-  }
-
-  const target = meetingDatabaseTarget(view, destination, entry);
-
-  if (target?.databaseId !== destination.databaseId) return;
-  if (target.tab.workspace_id && target.tab.workspace_id !== workspaceId) return;
-  return target.tab;
-}
+export { databaseRowView as meetingDatabaseView };
 
 type FilingSource = Pick<MeetingSource, 'connectionId' | 'seriesId' | 'relatedSeries' | 'calendarReadIncomplete'>;
 

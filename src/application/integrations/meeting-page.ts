@@ -1,10 +1,10 @@
+import { loadDatabaseMount } from '@/application/database-mount';
 import { AccessLevel, SpacePermission } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
 import { loadMeetingDestination, meetingFilingView, sameMeetingDestination } from './meeting-filing';
-import { loadMeetingMount } from './meeting-mount';
 import {
   type MeetingSource,
   calendarAttendees,
@@ -73,7 +73,7 @@ export async function fileCalendarMeeting(
 
   if (destination.kind === 'database') {
     // Legacy destinations can name a container, so include its child tabs.
-    const mount = await loadMeetingMount(event.workspaceId, destination.id, operations.loadViewMeta, true);
+    const mount = await loadDatabaseMount(event.workspaceId, destination.id, operations.loadViewMeta, true);
 
     metadata = mount && !mount.locked ? mount.tab : null;
   } else {

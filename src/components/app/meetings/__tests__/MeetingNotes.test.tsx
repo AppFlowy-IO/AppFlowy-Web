@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { moveMeetingRow } from '@/application/integrations/meeting-rows';
 import {
   initializePrivateMeetingDatabase,
   openPrivateMeetingDatabase,
 } from '@/application/integrations/meeting-settings';
 import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
+import { moveDatabaseRow } from '@/application/services/js-services/http/move-database-row-api';
 import { notify } from '@/components/_shared/notify';
 import * as gridFrames from '@/components/database/components/grid/GridFrames';
 import type { RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
@@ -52,7 +52,7 @@ jest.mock('@/components/app/settings/MeetingDestinationPicker', () => ({
     </>
   ),
 }));
-jest.mock('@/application/integrations/meeting-rows', () => ({ moveMeetingRow: jest.fn() }));
+jest.mock('@/application/services/js-services/http/move-database-row-api', () => ({ moveDatabaseRow: jest.fn() }));
 jest.mock('@/application/integrations/meeting-settings', () => ({
   initializePrivateMeetingDatabase: jest.fn(),
   openPrivateMeetingDatabase: jest.fn(),
@@ -266,7 +266,7 @@ it('disables cloud moves while offline and restores them on reconnect', () => {
     status.mockReturnValue(false);
     fireEvent(window, new Event('offline'));
     expect(screen.queryByText('Move')).toBeNull();
-    expect(moveMeetingRow).not.toHaveBeenCalled();
+    expect(moveDatabaseRow).not.toHaveBeenCalled();
   } finally {
     status.mockRestore();
   }
@@ -289,10 +289,10 @@ it('moves only after a draft saves, leaves the current database alone and never 
   expect(mockPrepare).not.toHaveBeenCalled();
   await chooseDatabase();
   expect(mockPrepare).toHaveBeenCalledTimes(1);
-  expect(moveMeetingRow).not.toHaveBeenCalled();
-  jest.mocked(moveMeetingRow).mockResolvedValueOnce(movedNote);
+  expect(moveDatabaseRow).not.toHaveBeenCalled();
+  jest.mocked(moveDatabaseRow).mockResolvedValueOnce(movedNote);
   await chooseDatabase();
-  expect(moveMeetingRow).toHaveBeenCalledTimes(1);
+  expect(moveDatabaseRow).toHaveBeenCalledTimes(1);
   expect(mockToView).not.toHaveBeenCalled();
   expect(mockRefreshMove).toHaveBeenCalledWith('db', 'target');
   const patch = mockUpdate.mock.calls[0][0];
@@ -304,14 +304,14 @@ it('moves only after a draft saves, leaves the current database alone and never 
 
 it('links and refreshes the destination with one warning when Cloud skips two-way relations', async () => {
   mockWritable = true;
-  jest.mocked(moveMeetingRow).mockResolvedValueOnce({
+  jest.mocked(moveDatabaseRow).mockResolvedValueOnce({
     ...movedNote,
     added_field_ids: ['deadline'],
     omitted_field_ids: ['previous-meetings', 'follow-up-meetings'],
   });
   render(view());
   await chooseDatabase();
-  expect(moveMeetingRow).toHaveBeenCalledTimes(1);
+  expect(moveDatabaseRow).toHaveBeenCalledTimes(1);
   expect(mockUpdate.mock.calls[0][0]({ sources: {} })).toEqual({ sources: { target: 'target-tab' } });
   expect(mockRefreshMove).toHaveBeenCalledWith('db', 'target');
   expect(notify.warning).toHaveBeenCalledTimes(1);
@@ -324,14 +324,14 @@ it('aborts a pending move when switching workspaces and ignores a late success',
   mockWritable = true;
   let finish!: () => void;
 
-  jest.mocked(moveMeetingRow).mockReturnValueOnce(new Promise((resolve) => {
+  jest.mocked(moveDatabaseRow).mockReturnValueOnce(new Promise((resolve) => {
     finish = () => resolve({ ...movedNote, omitted_field_ids: ['previous-meetings'] });
   }));
   const { rerender } = render(view());
 
   await chooseDatabase();
   expect(screen.getByTestId('meeting-filed-in-row').hasAttribute('disabled')).toBe(true);
-  const signal = jest.mocked(moveMeetingRow).mock.calls[0][4];
+  const signal = jest.mocked(moveDatabaseRow).mock.calls[0][4];
 
   expect(signal.aborted).toBe(false);
   rerender(<MeetingNotes workspaceId='another-workspace' busy={false} onCreate={mockCreate} />);
@@ -345,7 +345,7 @@ it('aborts a pending move when switching workspaces and ignores a late success',
 
 it.each(['permission denied', 'request timed out'])('keeps the source and revalidates on %s', async (message) => {
   mockWritable = true;
-  jest.mocked(moveMeetingRow).mockRejectedValueOnce(new Error(message));
+  jest.mocked(moveDatabaseRow).mockRejectedValueOnce(new Error(message));
   render(view());
   await chooseDatabase();
   expect(mockToView).not.toHaveBeenCalled();

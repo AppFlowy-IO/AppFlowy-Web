@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { FieldType } from '@/application/database-yjs/database.type';
-import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
+import { ReactComponent as FiledInIcon } from '@/assets/icons/filed_in.svg';
 import { ReactComponent as TitleIcon } from '@/assets/icons/text.svg';
 import { FieldTypeIcon } from '@/components/database/components/field/FieldTypeIcon';
 
@@ -29,6 +29,6 @@ export function MeetingFieldIcon({
   className?: string;
 }) {
   if (field === 'title') return <TitleIcon aria-hidden='true' className={className} />;
-  if (field === 'filedIn') return <DatabaseIcon aria-hidden='true' className={className} />;
+  if (field === 'filedIn') return <FiledInIcon aria-hidden='true' className={className} />;
   return <FieldTypeIcon type={types[field]} className={className} />;
 }

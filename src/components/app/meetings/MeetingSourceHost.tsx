@@ -1,5 +1,6 @@
 import { memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { loadDatabaseMount } from '@/application/database-mount';
 import { hasRowConditionData } from '@/application/database-yjs/condition-value-cache';
 import {
   type DatabaseContextState,
@@ -12,7 +13,6 @@ import { runDatabaseAction } from '@/application/database-yjs/history';
 import { useBackgroundRowDocLoader } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
-import { loadMeetingMount } from '@/application/integrations/meeting-mount';
 import {
   ensureRowDocumentView,
   rowDocumentIdFromRowId,
@@ -163,7 +163,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
   const snapshot = useWidgetViewSnapshot(doc, viewId);
   const missing = useDelayedFlag(Boolean(doc) && !snapshot.exists, 5000);
   // undefined is pending or retrying. null is a confirmed missing or invalid mount.
-  const [mount, setMount] = useState<Awaited<ReturnType<typeof loadMeetingMount>> | null>();
+  const [mount, setMount] = useState<Awaited<ReturnType<typeof loadDatabaseMount>> | null>();
   const [walkFailed, setWalkFailed] = useState(false);
 
   useEffect(() => {
@@ -174,7 +174,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
 
     if (!loadViewMeta) return;
     return startMeetingRequest(
-      () => loadMeetingMount(workspaceId, viewId, loadViewMeta),
+      () => loadDatabaseMount(workspaceId, viewId, loadViewMeta),
       (result) => {
         const matches = result && [result.tab, result.display].every(
           (view) => !view.extra?.database_id || view.extra.database_id === databaseId
@@ -482,7 +482,7 @@ async function trashOriginalRow(
   check();
   if (!loadViewMeta || !deletePage) throw new Error('Cannot move the meeting to trash');
   const [mount, permission] = await Promise.all([
-    loadMeetingMount(workspaceId, viewId, loadViewMeta),
+    loadDatabaseMount(workspaceId, viewId, loadViewMeta),
     AccessService.getObjectPermission(workspaceId, databaseId, Types.Database),
   ]);
   const view = mount?.tab;

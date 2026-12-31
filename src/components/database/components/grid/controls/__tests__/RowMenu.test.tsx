@@ -46,7 +46,7 @@ function OpenRowMenu() {
     <HoverControlsProvider value={{ showPreventDialog: (continueFn) => continueFn() }}>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger>row menu</DropdownMenuTrigger>
-        {open && <RowMenu actions={actions} onClose={() => setOpen(false)} onDelete={jest.fn()} />}
+        {open && <RowMenu rowId='row-a' actions={actions} onClose={() => setOpen(false)} onDelete={jest.fn()} />}
       </DropdownMenu>
     </HoverControlsProvider>
   );

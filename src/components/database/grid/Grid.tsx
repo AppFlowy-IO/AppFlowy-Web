@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import { useDatabaseContext, useDatabaseSearchQuery, useDatabaseViewId } from '@/application/database-yjs';
 import { DatabaseSearchEmptyState } from '@/components/database/components/conditions/DatabaseSearchEmptyState';
+import { GridRowMoveProvider } from '@/components/database/components/grid/controls/GridRowMoveProvider';
 import { useRenderFields } from '@/components/database/components/grid/grid-column';
 import GridVirtualizer from '@/components/database/components/grid/grid-table/GridVirtualizer';
 import { useGridGrouping } from '@/components/database/grid/GridGroupingContext';
@@ -28,25 +29,27 @@ export function Grid({ options }: { options?: GridOptions }) {
 
   return (
     <GridProvider grouping={grouping} options={options}>
-      <div
-        data-testid='database-grid'
-        // Rows the grid lists after filters and sorts, once every row was read;
-        // large-database tests read it. While rows are read the grid shows the
-        // matches found so far (data-loaded-row-count).
-        data-row-count={hydrating ? undefined : rowOrders?.length}
-        data-loaded-row-count={hydrating ? rowOrders?.length ?? 0 : undefined}
-        data-hydrating={hydrating ? 'true' : undefined}
-        className={`database-grid relative grid-table-${viewId} flex min-h-0 w-full flex-1 flex-col`}
-      >
-        {grouping.unavailable ? (
-          <VerificationGroupsUnavailable />
-        ) : searchFoundNothing ? (
-          <DatabaseSearchEmptyState />
-        ) : (
-          // Memoized: a progress-only tick re-renders this component, not the rows.
-          <GridVirtualizer columns={fields} />
-        )}
-      </div>
+      <GridRowMoveProvider>
+        <div
+          data-testid='database-grid'
+          // Rows the grid lists after filters and sorts, once every row was read;
+          // large-database tests read it. While rows are read the grid shows the
+          // matches found so far (data-loaded-row-count).
+          data-row-count={hydrating ? undefined : rowOrders?.length}
+          data-loaded-row-count={hydrating ? rowOrders?.length ?? 0 : undefined}
+          data-hydrating={hydrating ? 'true' : undefined}
+          className={`database-grid relative grid-table-${viewId} flex min-h-0 w-full flex-1 flex-col`}
+        >
+          {grouping.unavailable ? (
+            <VerificationGroupsUnavailable />
+          ) : searchFoundNothing ? (
+            <DatabaseSearchEmptyState />
+          ) : (
+            // Memoized: a progress-only tick re-renders this component, not the rows.
+            <GridVirtualizer columns={fields} />
+          )}
+        </div>
+      </GridRowMoveProvider>
     </GridProvider>
   );
 }

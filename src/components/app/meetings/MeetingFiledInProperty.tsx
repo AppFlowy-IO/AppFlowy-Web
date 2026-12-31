@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useDatabase, useDatabaseContextOptional } from '@/application/database-yjs';
 import { UIVariant, YjsDatabaseKey } from '@/application/types';
-import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
+import { ReactComponent as FiledInIcon } from '@/assets/icons/filed_in.svg';
 import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 
@@ -54,7 +54,7 @@ function MeetingFiledInLink({ workspaceId, databaseId, viewId, onOpen }: LinkPro
   return (
     <div className='row-property mb-2 flex w-full items-start gap-2 pl-6 text-sm text-text-primary'>
       <div className='property-label flex items-center gap-1.5'>
-        <DatabaseIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
+        <FiledInIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
         <span className='truncate'>{t('meetings.filedIn')}</span>
       </div>
       <button

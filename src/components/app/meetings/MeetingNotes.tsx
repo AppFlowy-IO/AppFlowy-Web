@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { v5 as uuidv5 } from 'uuid';
 
 import { useMeetingAggregate } from '@/application/integrations/meeting-aggregate';
-import { moveMeetingRow } from '@/application/integrations/meeting-rows';
 import {
   initializePrivateMeetingDatabase,
   type MeetingDestination,
   openPrivateMeetingDatabase,
 } from '@/application/integrations/meeting-settings';
+import { moveDatabaseRow } from '@/application/services/js-services/http/move-database-row-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
 import { notify } from '@/components/_shared/notify';
@@ -141,7 +141,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
         return;
       }
 
-      const result = await moveMeetingRow(workspaceId, row, destination, session, controller.signal);
+      const result = await moveDatabaseRow(workspaceId, row, destination, session, controller.signal);
 
       if (!current()) return;
       // Preserve selected sources and any existing tab for the destination.
