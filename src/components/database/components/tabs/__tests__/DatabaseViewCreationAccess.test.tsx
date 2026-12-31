@@ -51,6 +51,7 @@ jest.mock('@/components/app/app.hooks', () => ({
   useOpenPageModal: () => undefined,
   useScheduleDeferredCleanup: () => undefined,
   useToView: () => jest.fn(),
+  useUserWorkspaceInfo: jest.requireActual('@/components/app/app.hooks').useUserWorkspaceInfo,
 }));
 jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => ({}) }));
 jest.mock('@/components/chat/request', () => ({ ChatRequest: jest.fn() }));

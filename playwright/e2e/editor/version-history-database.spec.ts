@@ -92,15 +92,13 @@ test.describe('Version History — embedded database', () => {
 
     expect(shortestVersionId).toBeTruthy();
     await shortestVersionItem.click();
-    await page.waitForFunction(
-      (versionId) => (window as Window & { __TEST_DOC__?: { version?: string } }).__TEST_DOC__?.version === versionId,
-      shortestVersionId
-    );
+    await expect(shortestVersionItem).toHaveAttribute('aria-pressed', 'true');
 
     testLog.step(5, 'Assert the embedded database renders inside the preview');
-    // The core regression assertion: the grid appears inside the modal.
-    // Before the fix this never resolved (perpetual CircularProgress).
-    const previewGrid = modal.getByTestId('database-grid');
+    // The live editor owns window.__TEST_DOC__. Only the loaded snapshot
+    // for this version can satisfy the grid and row assertions below.
+    const preview = modal.getByTestId(`version-history-preview-${shortestVersionId}`);
+    const previewGrid = preview.getByTestId('database-grid');
     await expect(previewGrid).toBeVisible({ timeout: 30000 });
 
     testLog.step(6, 'Assert the preview grid actually has data rows');
