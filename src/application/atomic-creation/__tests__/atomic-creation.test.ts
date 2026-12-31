@@ -1,10 +1,12 @@
 import 'fake-indexeddb/auto';
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import { v4 as uuidv4 } from 'uuid';
 import { deserialize, serialize } from 'v8';
 
 import { WEB_CLIENT_REPORTED_VERSION } from '@/application/compatibility/client-version';
-import { db } from '@/application/db';
+import { db, rotateDatabaseStorageFence } from '@/application/db';
 import { userFriendlyErrorMessage } from '@/application/errors/error-message';
+import { hasPendingAtomicRowFirstBody } from '@/application/row-document/atomic-first-body';
 import { postAtomicCreation } from '@/application/services/js-services/http/atomic-creation-api';
 import { getAxios, initAPIService } from '@/application/services/js-services/http/core';
 import * as hydration from '@/application/services/js-services/http/created-page-hydration';
@@ -747,16 +749,93 @@ describe('explicit server RetryLater during atomic creation', () => {
     }
   });
 
+  const rowPage: PublishRowDocumentRequest = {
+    request_id: command.request_id,
+    database_id: '00000000-0000-4000-8000-000000000004',
+    database_restore_id: '00000000-0000-0000-0000-000000000000',
+    row_id: '00000000-0000-4000-8000-000000000005',
+    source_view_id: command.parent_view_id,
+    name: 'Row page',
+    contribution: { kind: 'default_schema', schema_version: 'v1' },
+  };
+
+  it.each(['blank', 'authored', 'staged', 'late edit', 'late ACK', 'second restore', 'unconfirmed'])(
+    'only retires an untouched blank open after a confirmed restore (%s)', async (scenario) => {
+      const owner = captureAtomicCreationOwner('workspace');
+      const request: PublishRowDocumentRequest = { ...rowPage, database_id: uuidv4() };
+      const restoreId = uuidv4();
+      const target = command.view_id;
+
+      if (scenario === 'authored') request.contribution = { kind: 'default_actions', schema_version: 'v1', actions: [] };
+      await expect(runAtomicCreation({
+        owner, kind: 'row-document', request, logicalTarget: target, hydrate: jest.fn(),
+        beforeSubmit: async () => { throw new Error('interrupted'); },
+      })).rejects.toMatchObject({ committed: false });
+      const saved = (await findPendingAtomicCreation(owner, 'row-document', target))!;
+
+      expect(await hasPendingAtomicRowFirstBody('workspace', target)).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+      await rotateDatabaseStorageFence(request.database_id, restoreId, null);
+      if (scenario === 'staged') await db.atomic_creation.update(saved.id, { rowDocumentStagingJson: 'edit' });
+      send.mockImplementationOnce(async (config) => {
+        if (scenario === 'late edit') await db.atomic_creation.update(saved.id, { rowDocumentStagingJson: 'edit' });
+        if (scenario === 'late ACK') await db.atomic_creation.update(saved.id, { state: 'committed', receiptJson: '{}' });
+        if (scenario === 'second restore') await rotateDatabaseStorageFence(request.database_id, uuidv4(), restoreId);
+        return reply(config, { database_restore_id: scenario === 'unconfirmed' ? null : restoreId });
+      });
+
+      expect(await hasPendingAtomicRowFirstBody('workspace', target)).toBe(scenario !== 'blank');
+      expect(send.mock.calls.map(([config]) => config.method)).toEqual(
+        scenario === 'authored' || scenario === 'staged' ? [] : ['get']
+      );
+      const retained = await db.atomic_creation.get(saved.id);
+
+      if (scenario === 'blank') expect(retained).toBeUndefined();
+      else expect(retained?.requestJson).toBe(saved.requestJson);
+      if (scenario === 'late edit' || scenario === 'staged') expect(retained?.rowDocumentStagingJson).toBe('edit');
+      if (scenario === 'late ACK') expect(retained?.state).toBe('committed');
+    }
+  );
+
+  it('retains the original row page without a probe or a retry after a terminal refusal', async () => {
+    const owner = captureAtomicCreationOwner('workspace');
+
+    send.mockImplementationOnce(async (config) => ({
+      ...reply(config, undefined),
+      data: { code: 1008, message: 'invalid request' },
+    }));
+    await expect(runAtomicCreation({
+      owner, kind: 'row-document', request: rowPage, logicalTarget: command.view_id, hydrate: jest.fn(),
+    })).rejects.toMatchObject({ cause: { code: 1008 } });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await findPendingAtomicCreation(owner, 'row-document', command.view_id)).toMatchObject({
+      state: 'pending', requestJson: JSON.stringify(rowPage),
+    });
+  });
+
+  it('stops after the first row-page RetryLater when the database was restored', async () => {
+    const owner = captureAtomicCreationOwner('workspace');
+    const request = rowPage;
+
+    send.mockImplementationOnce(async (config) => retryLater(config));
+    send.mockImplementationOnce(async (config) => reply(config, { database_restore_id: command.parent_view_id }));
+    const hydrate = jest.fn();
+
+    await expect(runAtomicCreation({
+      owner, kind: 'row-document', request, logicalTarget: command.view_id, hydrate,
+    })).rejects.toMatchObject({ committed: false, cause: { message: expect.stringMatching(/restore generation/) } });
+    expect(send.mock.calls.map(([config]) => [config.method, config.url])).toEqual([
+      ['post', '/api/workspace/workspace/v2/page-view/row-document'],
+      ['get', `/api/workspace/workspace/database/${request.database_id}/restore-state`],
+    ]);
+    expect(hydrate).not.toHaveBeenCalled();
+    expect(await findPendingAtomicCreation(owner, 'row-document', command.view_id)).toMatchObject({
+      state: 'pending', requestJson: JSON.stringify(request),
+    });
+  });
+
   it('retries row-page creation with the same request while its durable Row source settles', async () => {
-    const request: PublishRowDocumentRequest = {
-      request_id: command.request_id,
-      database_id: '00000000-0000-4000-8000-000000000004',
-      database_restore_id: '00000000-0000-0000-0000-000000000000',
-      row_id: '00000000-0000-4000-8000-000000000005',
-      source_view_id: command.parent_view_id,
-      name: 'Row page',
-      contribution: { kind: 'default_schema', schema_version: 'v1' },
-    };
+    const request = rowPage;
     const rowReceipt: AtomicCreationReceipt<'row-document'> = {
       request_id: request.request_id,
       outcome: 'applied',
@@ -772,14 +851,18 @@ describe('explicit server RetryLater during atomic creation', () => {
     };
 
     send.mockImplementationOnce(async (config) => retryLater(config));
+    send.mockImplementationOnce(async (config) => reply(config, { database_restore_id: null }));
+    send.mockImplementationOnce(async (config) => retryLater(config));
     send.mockImplementation(async (config) => reply(config, rowReceipt));
     jest.useFakeTimers();
     const requestJson = JSON.stringify(request);
     const post = postAtomicCreation(captureAtomicCreationOwner('workspace'), 'row-document', requestJson);
 
-    await jest.advanceTimersByTimeAsync(100);
+    await jest.advanceTimersByTimeAsync(300);
     await expect(post).resolves.toEqual(rowReceipt);
     expect(send.mock.calls.map(([config]) => [config.url, config.data])).toEqual([
+      ['/api/workspace/workspace/v2/page-view/row-document', requestJson],
+      [`/api/workspace/workspace/database/${request.database_id}/restore-state`, undefined],
       ['/api/workspace/workspace/v2/page-view/row-document', requestJson],
       ['/api/workspace/workspace/v2/page-view/row-document', requestJson],
     ]);

@@ -656,6 +656,32 @@ describe('atomic row-page activation', () => {
     expect(atomic.runAtomicCreation).not.toHaveBeenCalled();
   });
 
+  it('keeps a pending request from an earlier restore out of row-page initialization', async () => {
+    const { input } = setup();
+    const requestJson = JSON.stringify({ database_restore_id: NIL, request_id: 'original' });
+    const record = { state: 'pending', requestJson };
+    const submit = jest.fn();
+
+    input.databaseDoc.databaseRestoreId = '00000000-0000-4000-8000-000000000007';
+    (atomic.findPendingAtomicCreation as jest.Mock).mockResolvedValue(record);
+    (atomic.recoverAtomicCreation as jest.Mock).mockImplementation(async ({ onPrepared, beforeSubmit }) => {
+      await onPrepared(record);
+      await beforeSubmit();
+      return submit();
+    });
+    const session = await prepareAtomicRowFirstBody(input);
+
+    try {
+      await expect(session.createEmpty()).rejects.toThrow(/restore generation/);
+      expect(atomic.atomicRead).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(atomic.runAtomicCreation).not.toHaveBeenCalled();
+      expect(record).toEqual({ state: 'pending', requestJson });
+    } finally {
+      session.dispose();
+    }
+  });
+
   it('retains the exact pending command and does not mint a second request on retry', async () => {
     const { input, remoteDocument, cached } = setup();
     const record = { requestJson: 'immutable', state: 'committed' };
