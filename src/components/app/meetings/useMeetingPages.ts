@@ -107,7 +107,7 @@ export function useMeetingPages(
     let chain: MeetingNotePage[] = [];
     let nextCheck = 0;
     let cancel: (() => void) | undefined;
-    let running = false;
+    let running: PageRequest | undefined;
     let queued = false;
 
     const publish = (page: Loaded) => {
@@ -121,7 +121,7 @@ export function useMeetingPages(
       // Preserve the original retry (including a failed scroll's cursor).
       if (cancel && Date.now() < retryWindow.until) return;
       if (running || loaded.unsupported || (append && !loaded.cursor)) return;
-      running = true;
+      running = reason;
       cancel?.();
       const before = loaded;
       let withCursor = false;
@@ -130,7 +130,7 @@ export function useMeetingPages(
         async (signal) => {
           // Automatic retries use the same continuation. Only show activity during the
           // actual request, leaving the error visible throughout any backoff.
-          running = true;
+          running = reason;
           publish({ ...before, loading: true, append, failed: false });
           const { pages, next } = await loadPages(chain, reason, nextCheck, (cursor) => {
             withCursor = !!cursor;
@@ -146,7 +146,14 @@ export function useMeetingPages(
           return { items, cursor, pages, next };
         },
         ({ items, cursor, pages, next }) => {
-          running = false;
+          running = undefined;
+          if (queued && !chain.length) {
+            // A trash update during the first read can make even the head stale.
+            queued = false;
+            fetchPages('refresh');
+            return;
+          }
+
           chain = pages;
           nextCheck = next;
           publish({ items, cursor, loading: false, failed: false });
@@ -156,7 +163,7 @@ export function useMeetingPages(
           }
         },
         (error, retryable) => {
-          running = false;
+          running = undefined;
           if (withCursor && isAPIErrorCode(error, ERROR_CODE.INVALID_REQUEST)) {
             // A source was relinked or lost permission while we were scrolling.
             chain = [];
@@ -177,18 +184,42 @@ export function useMeetingPages(
       );
     }
 
-    const refreshVisible = () => {
-      if (!document.hidden) fetchPages(loaded.failed && loaded.append ? 'append' : 'background');
+    const restart = () => {
+      cancel?.();
+      cancel = undefined;
+      running = undefined;
+      queued = false;
+      fetchPages('refresh');
     };
 
     const invalidate = () => {
-      cancel?.();
-      cancel = undefined;
-      running = false;
-      queued = false;
       chain = [];
       publish(empty);
-      fetchPages('refresh');
+      restart();
+    };
+
+    // Folder removals can contain only the remaining siblings. Once the workspace
+    // accepts a trash snapshot, recheck all loaded pages, including unchanged cursors.
+    let trashPending = false;
+    const refreshVisible = () => {
+      if (document.hidden) return;
+      if (trashPending) {
+        trashPending = false;
+        // Finish a full pass even if the workspace keeps changing, then recheck
+        // once. Supersede continuations before they can append deleted rows.
+        if (running === 'refresh') queued = true;
+        else restart();
+
+        return;
+      }
+
+      fetchPages(loaded.failed && loaded.append ? 'append' : 'background');
+    };
+
+    const trashUpdated = (payload: { workspaceId: string }) => {
+      if (payload?.workspaceId !== workspace) return;
+      trashPending = true;
+      refreshVisible();
     };
 
     actions.current = {
@@ -210,7 +241,7 @@ export function useMeetingPages(
     ];
 
     invalidations.forEach((event) => events?.on(event, invalidate));
-    events?.on(APP_EVENTS.TRASH_UPDATED, refreshVisible);
+    events?.on(APP_EVENTS.TRASH_UPDATED, trashUpdated);
     document.addEventListener('visibilitychange', refreshVisible);
     return () => {
       cancel?.();
@@ -218,7 +249,7 @@ export function useMeetingPages(
       clearInterval(timer);
       actions.current = undefined;
       invalidations.forEach((event) => events?.off(event, invalidate));
-      events?.off(APP_EVENTS.TRASH_UPDATED, refreshVisible);
+      events?.off(APP_EVENTS.TRASH_UPDATED, trashUpdated);
       document.removeEventListener('visibilitychange', refreshVisible);
     };
   }, [request, ready, events]);

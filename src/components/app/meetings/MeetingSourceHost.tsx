@@ -28,6 +28,7 @@ import {
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
+import { isDatabaseContainer } from '@/application/view-utils';
 import {
   useAppOperations,
   useEventEmitterOptional,
@@ -56,6 +57,7 @@ import {
   type MeetingSource,
   visibleRows,
 } from './meeting-source-rows';
+import { MeetingSourceContext } from './MeetingDatabaseLocation';
 
 export interface SourceSnapshot extends Pick<MeetingSource, 'name' | 'display'> {
   rows: MeetingRecord[];
@@ -184,7 +186,9 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
     );
   }, [props.name, props.locked, databaseId, viewId, workspaceId, loadViewMeta]);
 
-  const display = mount?.display;
+  const mounted = mount?.display;
+  const container = isDatabaseContainer(mounted) ? mounted : undefined;
+  const display = container ?? props.display ?? mounted;
   const locked = props.locked ?? mount?.locked;
   const [wasEditable, setWasEditable] = useState(false);
   const lockPending = canWrite && locked === undefined;
@@ -198,7 +202,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
     if (!suspended) setWasEditable(!readOnly);
   }, [suspended, readOnly]);
 
-  const name = props.name || display?.name || snapshot.name;
+  const name = container?.name || props.name || mounted?.name || snapshot.name;
   const source = useMemo(() => ({ databaseId, viewId, name, display }), [databaseId, viewId, name, display]);
   const mismatched =
     doc &&
@@ -270,7 +274,9 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
 
   return (
     <ViewPermissionPendingContext.Provider value={!!checking || lockPending}>
-      <RowPeekHostContext.Provider value={host}>{grid}</RowPeekHostContext.Provider>
+      <MeetingSourceContext.Provider value={source}>
+        <RowPeekHostContext.Provider value={host}>{grid}</RowPeekHostContext.Provider>
+      </MeetingSourceContext.Provider>
     </ViewPermissionPendingContext.Provider>
   );
 }

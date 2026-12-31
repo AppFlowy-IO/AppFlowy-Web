@@ -17,16 +17,18 @@ import { cn } from '@/lib/utils';
 
 import { Separator } from '../ui/separator';
 
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 export function DatabaseRow({
   appendBreadcrumb,
   rowId,
   compact = false,
+  leadingProperty,
 }: {
   rowId: string;
   appendBreadcrumb?: AppendBreadcrumb;
   compact?: boolean;
+  leadingProperty?: ReactNode;
 }) {
   const readOnly = useReadOnly();
   const side = useContext(RowSidePeekContext);
@@ -55,7 +57,7 @@ export function DatabaseRow({
 
         <div className={'row-page-body flex w-full flex-1 flex-col gap-4'}>
           <Suspense fallback={side ? null : <TableSkeleton columns={2} rows={4} />}>
-            <DatabaseRowProperties rowId={rowId} />
+            <DatabaseRowProperties rowId={rowId} leadingProperty={leadingProperty} />
           </Suspense>
           <div className={'row-properties-divider px-[var(--row-page-inset,96px)] max-sm:px-6'}>
             <Separator />

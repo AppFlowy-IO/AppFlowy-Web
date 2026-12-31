@@ -14,6 +14,7 @@ import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { MeetingDatabaseDialog } from '@/components/app/settings/MeetingDatabaseDialog';
 import { DatabaseToolbarSearch } from '@/components/database/components/conditions/DatabaseSearchAction';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
+import { RowPeekOrderContext, type RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
 import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
@@ -57,6 +58,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const { toView } = useAppOperations();
   const peekLayout = useRowPeekLayout();
   const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
+  const [peekOrder, setPeekOrder] = useState<RowPeekOrder>();
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const request = useRef<AbortController>();
@@ -163,7 +165,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
 
   return (
     <div data-testid='meetings-recent-notes' className='min-w-0'>
-      {source.sourceHosts}
+      <RowPeekOrderContext.Provider value={peekOrder}>{source.sourceHosts}</RowPeekOrderContext.Provider>
       <MeetingSection
         title={t('meetings.recent')}
         icon={<NotesIcon aria-hidden='true' className='h-5 w-5' />}
@@ -196,6 +198,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
             snapshot={snapshot}
             update={update}
             peek={source.peek}
+            onPeekOrder={setPeekOrder}
             trash={source.trash}
             openDatabase={openDatabase}
             onCreateDatabase={controls.onCreateDatabase}

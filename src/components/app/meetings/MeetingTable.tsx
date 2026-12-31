@@ -48,6 +48,7 @@ import { Tooltip, TooltipContent, TooltipGroupProvider, TooltipTrigger } from '@
 import { useAppLocale } from '@/i18n/useAppLocale';
 
 import { meetingGridOptions } from './meeting-grid-options';
+import { MeetingPeekOrder } from './meeting-peek-order';
 import { columnWidth, visibleFields, type Field, type MeetingGroup } from './meeting-query';
 import { meetingTimeFormatter } from './meeting-time';
 import { MeetingFieldIcon, useFieldLabel } from './MeetingField';
@@ -62,6 +63,7 @@ interface Props extends ViewProps {
   searching: boolean;
   paging?: { more: () => void; loadedRows: number; canLoadMore: boolean; loadingMore: boolean };
   peek: (row: MeetingRecord) => Promise<void>;
+  onPeekOrder?: (order: MeetingPeekOrder) => void;
   trash: (row: MeetingRecord) => Promise<void>;
   openDatabase: (id: string) => void;
   onCreateDatabase?: () => void;
@@ -82,7 +84,11 @@ function preloadMeetingEditor() {
 }
 
 const pageSize = 100;
-const cellAction = `min-w-0 shrink justify-start gap-1.5 p-0 text-left focus-visible:bg-fill-content-hover ${rowFocus}`;
+// Split the header inset between the cell and the button so the hover
+// background surrounds the icon without moving it out of alignment.
+const actionFrame = 'px-0.5 py-0';
+const cellLayout: Partial<Record<Field, string>> = { title: `${actionFrame} gap-1`, filedIn: actionFrame };
+const cellAction = `min-h-[30px] min-w-0 shrink justify-start gap-1.5 px-1.5 py-1 text-left focus-visible:bg-fill-content-hover ${rowFocus}`;
 
 function Location({
   row,
@@ -278,12 +284,11 @@ interface RowProps {
   display?: MeetingSource['display'];
   attendeeWidth: number;
   disabled: boolean;
-  busy: boolean;
   actions: RowActions;
 }
 
 const MeetingRow = memo(function MeetingRow({
-  row, columns, sources, display, attendeeWidth, disabled, busy, actions,
+  row, columns, sources, display, attendeeWidth, disabled, actions,
 }: RowProps) {
   const { t } = useTranslation();
 
@@ -298,15 +303,10 @@ const MeetingRow = memo(function MeetingRow({
               variant='ghost'
               type='button'
               className={`${cellAction} flex-1 font-medium text-text-primary disabled:opacity-100`}
-              loading={busy}
               disabled={disabled}
               onClick={() => actions.open(row)}
             >
-              {busy ? (
-                <Progress aria-hidden='true' variant='primary' className='h-4 w-4 shrink-0' />
-              ) : (
-                <NotesIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
-              )}
+              <NotesIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
               <TemplateLabel>{row.title || t('menuAppHeader.defaultNewPageName')}</TemplateLabel>
             </Button>
             <div className='hidden shrink-0 group-focus-within/meeting-row:flex group-hover/meeting-row:flex [@media(hover:none)]:flex'>
@@ -357,7 +357,7 @@ const MeetingRow = memo(function MeetingRow({
           key={key}
           onPointerEnter={key === 'title' ? preloadMeetingEditor : undefined}
           onFocusCapture={key === 'title' ? preloadMeetingEditor : undefined}
-          className='h-9 min-w-0 items-center border-b border-border-primary py-1'
+          className={`h-9 min-w-0 items-center border-b border-border-primary ${cellLayout[key] ?? 'py-1'}`}
         >
           {cell(key)}
         </GridCellFrame>
@@ -367,7 +367,7 @@ const MeetingRow = memo(function MeetingRow({
 });
 
 export const MeetingTable = memo(function MeetingTable({
-  groups, sources, paging, searching, snapshot, update, peek, trash, openDatabase, onCreateDatabase,
+  groups, sources, paging, searching, snapshot, update, peek, onPeekOrder, trash, openDatabase, onCreateDatabase,
 }: Props) {
   const { t } = useTranslation();
   const label = useFieldLabel();
@@ -376,6 +376,7 @@ export const MeetingTable = memo(function MeetingTable({
   const [collapsed, setCollapsed] = useState(() => new Set<string>());
   const resizeFrame = useRef<number>();
   const [container, { width, height }] = useElementSize();
+  const lastScrollTop = useRef(0);
   const displays = new Map(sources.map((source) => [source.databaseId, source.display]));
   const columns = useMemo(() => visibleFields(snapshot.settings.columns), [snapshot.settings.columns]);
   const unit = (width - viewport.paddingStart) / columns.reduce((sum, key) => sum + weight(key), 0);
@@ -387,24 +388,43 @@ export const MeetingTable = memo(function MeetingTable({
     ...columns.map((key, i) => `var(--meeting-resize-${key}, ${widths[i]}px)`),
   ];
   const attendeeWidth = widths[columns.indexOf('attendees')];
-  const [opening, setOpening] = useState<MeetingRecord>();
-  const latest = useLatest({ peek, opening, openDatabase, onCreateDatabase, t });
-  const canCreate = !!onCreateDatabase;
-  const actions = useMemo<RowActions>(() => ({
-    open: (row) => {
-      if (latest.current.opening) return;
-      setOpening(row);
-      void latest.current.peek(row)
-        .catch(() => notify.error(latest.current.t('meetings.actionError')))
-        .finally(() => setOpening(undefined));
-    },
-    openDatabase: (id) => latest.current.openDatabase(id),
-    onCreate: canCreate ? () => latest.current.onCreateDatabase?.() : undefined,
-    remove: setDeleting,
-  }), [canCreate, latest]);
-
+  // Serialize every visit, but only a click in the table owns a pending button.
+  // Next and Previous already show progress inside the side peek.
+  const opening = useRef(false);
+  const [openingRowId, setOpeningRowId] = useState<string>();
   const folded = (id: string) => !searching && collapsed.has(id);
-  let remaining = paging ? Infinity : limit;
+  const visibleLimit = paging ? Infinity : limit;
+  const latest = useLatest({ peek, onPeekOrder, groups, folded, visibleLimit, openDatabase, onCreateDatabase, t });
+  const canCreate = !!onCreateDatabase;
+  const actions = useMemo<RowActions>(() => {
+    const visit = async (row: MeetingRecord) => {
+      if (opening.current) return;
+      opening.current = true;
+      try {
+        await latest.current.peek(row);
+      } catch {
+        notify.error(latest.current.t('meetings.actionError'));
+      } finally {
+        opening.current = false;
+      }
+    };
+
+    return {
+      open: (row) => {
+        const current = latest.current;
+
+        if (opening.current) return;
+        current.onPeekOrder?.(new MeetingPeekOrder(current.groups, current.folded, current.visibleLimit, visit));
+        setOpeningRowId(row.rowId);
+        void visit(row).finally(() => setOpeningRowId(undefined));
+      },
+      openDatabase: (id) => latest.current.openDatabase(id),
+      onCreate: canCreate ? () => latest.current.onCreateDatabase?.() : undefined,
+      remove: setDeleting,
+    };
+  }, [canCreate, latest]);
+
+  let remaining = visibleLimit;
   const count = groups.reduce((total, group) => total + (folded(group.id) ? 0 : group.rows.length), 0);
   const [revealing, reveal] = useTransition();
   const loadingMore = paging?.loadingMore ?? revealing;
@@ -457,7 +477,20 @@ export const MeetingTable = memo(function MeetingTable({
         aria-label={t('meetings.recent')}
         aria-busy={loadingMore}
         tabIndex={0}
-        onScroll={loadAtEnd}
+        onScroll={({ currentTarget }) => {
+          const { scrollTop, scrollHeight, clientHeight } = currentTarget;
+          const scrollingDown = scrollTop > lastScrollTop.current;
+
+          lastScrollTop.current = scrollTop;
+          // The notes card ends the page. Reveal its bottom inset even on the final page of rows.
+          if (scrollingDown && scrollHeight - clientHeight - scrollTop <= 1) {
+            const page = currentTarget.closest('.appflowy-scroll-container');
+
+            if (page) page.scrollTop = page.scrollHeight;
+          }
+
+          loadAtEnd();
+        }}
       >
         <MeetingClock enabled={columns.includes('createdTime') || columns.includes('editedTime')}>
           <div
@@ -541,8 +574,7 @@ export const MeetingTable = memo(function MeetingTable({
                           sources={snapshot.sources}
                           display={displays.get(row.databaseId)}
                           attendeeWidth={attendeeWidth}
-                          disabled={!!opening}
-                          busy={opening?.rowId === row.rowId && opening.databaseId === row.databaseId}
+                          disabled={openingRowId === row.rowId}
                           actions={actions}
                         />
                       ))}

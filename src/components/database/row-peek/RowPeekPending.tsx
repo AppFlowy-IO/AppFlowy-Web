@@ -5,6 +5,7 @@ import { ReactComponent as CloseIcon } from '@/assets/icons/double_arrow_right.s
 import DocumentSkeleton from '@/components/_shared/skeleton/DocumentSkeleton';
 import { Button } from '@/components/ui/button';
 
+import { useRowPeekCanShow } from './RowPeekLayout';
 import { RowPeekLoading } from './RowPeekLoading';
 import { useRowPeekEscape } from './RowPeekNavigation';
 import { RowPeekSurface } from './RowPeekSurface';
@@ -15,12 +16,13 @@ import './row-peek.css';
 export function RowPeekPending({ onClose, failed }: { onClose: () => void; failed?: boolean }) {
   const { t } = useTranslation();
   const content = useRef<HTMLDivElement>(null);
+  const side = useRowPeekCanShow();
 
   useRowPeekEscape(true, content, onClose);
 
   return (
     <RowPeekSurface mode='side' open onClose={onClose} closeImmediately={onClose} prepare={async () => true}>
-      <div ref={content} className='row-peek h-full overflow-hidden' aria-busy={!failed}>
+      <div ref={content} className='row-peek h-full overflow-hidden' data-peek-mode={side ? 'side' : 'center'} aria-busy={!failed}>
         <div className='row-peek-header'>
           <Button variant='ghost' size='icon' className='row-peek-icon-button' aria-label={t('button.close')} onClick={onClose}>
             <CloseIcon className='h-5 w-5' />

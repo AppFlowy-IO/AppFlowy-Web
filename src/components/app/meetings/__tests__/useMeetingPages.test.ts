@@ -293,6 +293,86 @@ describe('background page checks', () => {
     await jest.advanceTimersByTimeAsync(ms);
   });
 
+  it('coalesces trash updates during the initial read and does not show superseded rows', async () => {
+    let first!: (value: ReturnType<typeof page>) => void;
+    let second!: (value: ReturnType<typeof page>) => void;
+
+    mockGet
+      .mockReturnValueOnce(new Promise((resolve) => { first = resolve; }))
+      .mockReturnValueOnce(new Promise((resolve) => { second = resolve; }));
+    const { result } = renderHook(() => useMeetingPages('paged', 'work', { a: 'tab-a', b: 'tab-b' }));
+
+    act(() => {
+      mockEvents.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: 'work', trashItems: [] });
+      mockEvents.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: 'work', trashItems: [{ view_id: 'tab-b' }] });
+    });
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    await act(async () => first(page('deleted')));
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(result.current?.items).toEqual([]);
+    await act(async () => second(page('remaining')));
+    expect(result.current?.items).toEqual(page('remaining').items);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+  });
+
+  it('finishes a slow refresh and rechecks once after a burst of trash updates', async () => {
+    let finishTail!: (value: ReturnType<typeof page>) => void;
+    let finishRecheck!: (value: ReturnType<typeof page>) => void;
+    const trash = () => {
+      mockEvents.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: 'work', trashItems: [] });
+    };
+
+    mockGet
+      .mockResolvedValueOnce(page('first', 'older'))
+      .mockResolvedValueOnce(page('second'))
+      .mockResolvedValueOnce(page('renamed', 'older'))
+      .mockReturnValueOnce(new Promise((resolve) => { finishTail = resolve; }))
+      .mockReturnValueOnce(new Promise((resolve) => { finishRecheck = resolve; }))
+      .mockResolvedValueOnce(page('latest'));
+    const { result } = renderHook(() => useMeetingPages('paged', 'work', { a: 'tab-a', b: 'tab-b' }));
+
+    await advance(0);
+    act(() => result.current?.more());
+    await advance(0);
+    act(trash);
+    await advance(0);
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    act(() => {
+      for (let i = 0; i < 10; i++) trash();
+    });
+    expect(mockGet.mock.calls[3][1].signal.aborted).toBe(false);
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    await act(async () => finishTail(page('updated')));
+    expect(result.current?.items.map((row) => row.row_id)).toEqual(['renamed', 'updated']);
+    expect(mockGet).toHaveBeenCalledTimes(5);
+    await act(async () => finishRecheck(page('renamed', 'older')));
+    expect(result.current?.items.map((row) => row.row_id)).toEqual(['renamed', 'latest']);
+    expect(result.current?.loading).toBe(false);
+    expect(mockGet.mock.calls.map(([, options]) => options.params.cursor)).toEqual([
+      undefined, 'older', undefined, 'older', undefined, 'older',
+    ]);
+  });
+
+  it('respects Retry-After when trash changes during a throttled continuation', async () => {
+    mockGet
+      .mockResolvedValueOnce(page('first', 'older'))
+      .mockRejectedValueOnce({ httpStatus: 429, retryAfterSecs: 30 })
+      .mockResolvedValueOnce(page('remaining'));
+    const { result } = renderHook(() => useMeetingPages('paged', 'work', { a: 'tab-a', b: 'tab-b' }));
+
+    await advance(0);
+    act(() => result.current?.more());
+    await advance(0);
+    act(() => {
+      mockEvents.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: 'work', trashItems: [{ view_id: 'tab-b' }] });
+    });
+    await advance(29_999);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(mockGet.mock.calls.map(([, options]) => options.params.cursor)).toEqual([undefined, 'older', undefined]);
+    expect(result.current?.items).toEqual(page('remaining').items);
+  });
+
   it('keeps the throttled continuation through focus, visibility, manual refresh and polling', async () => {
     mockGet
       .mockResolvedValueOnce(page('first', 'older'))
@@ -356,6 +436,7 @@ describe('background page checks', () => {
       act(() => result.current?.more());
       await advance(0);
     }
+
     const items = result.current?.items;
 
     expect(items).toHaveLength(33);

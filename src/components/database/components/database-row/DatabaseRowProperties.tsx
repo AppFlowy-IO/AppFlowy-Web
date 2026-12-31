@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import { FieldVisibility, isAIFieldType, useFieldsSelector, usePrimaryFieldId, useReadOnly } from '@/application/database-yjs';
 import { useReorderPropertiesDispatch } from '@/application/database-yjs/dispatch/property-order';
@@ -12,7 +12,15 @@ import { cn } from '@/lib/utils';
 
 const allVisibilities = [FieldVisibility.AlwaysShown, FieldVisibility.HideWhenEmpty, FieldVisibility.AlwaysHidden];
 
-export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId: string; templateStyle?: boolean }) {
+export function DatabaseRowProperties({
+  rowId,
+  templateStyle = false,
+  leadingProperty,
+}: {
+  rowId: string;
+  templateStyle?: boolean;
+  leadingProperty?: ReactNode;
+}) {
   const primaryFieldId = usePrimaryFieldId();
   const [isFilterHidden, setIsFilterHidden] = useState(true);
   const [activePropertyId, setActivePropertyId] = useState<string | null>(null);
@@ -86,6 +94,7 @@ export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId:
           templateStyle && 'px-0 py-0'
         )}
       >
+        {leadingProperty}
         {fields.map((field) => {
           return (
             <RowProperty

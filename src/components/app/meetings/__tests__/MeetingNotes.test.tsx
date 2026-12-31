@@ -7,6 +7,7 @@ import {
 import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
 import { notify } from '@/components/_shared/notify';
 import * as gridFrames from '@/components/database/components/grid/GridFrames';
+import type { RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
 
 import { queryMeetings } from '../meeting-query';
 import { MeetingNotes } from '../MeetingNotes';
@@ -138,18 +139,23 @@ it('skips provisioning when a source exists, dispatches New without forcing a pr
   expect(mockToView).not.toHaveBeenCalled();
 });
 
-it('shows one pending peek across both controls and reports only a genuine failure', async () => {
+it('keeps both row icons unchanged during a single pending peek and reports only a genuine failure', async () => {
   let finish!: () => void;
 
   mockPeek.mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve(undefined); }));
   render(view());
   const title = screen.getByRole('button', { name: 'Source note' });
   const expand = screen.getByTestId('row-expand-button');
+  const noteIcon = title.firstElementChild;
+  const peekIcon = expand.firstElementChild;
 
   fireEvent.click(title);
-  expect(title.getAttribute('aria-busy')).toBe('true');
+  expect(title.getAttribute('aria-busy')).not.toBe('true');
   expect(title.hasAttribute('disabled')).toBe(true);
-  expect(title.querySelector('.animate-progress-container')).toBeTruthy();
+  expect(title.firstElementChild).toBe(noteIcon);
+  expect(expand.firstElementChild).toBe(peekIcon);
+  expect(title.querySelector('.animate-progress-container')).toBeNull();
+  expect(expand.querySelector('.animate-progress-container')).toBeNull();
   expect(expand.hasAttribute('disabled')).toBe(true);
   fireEvent.click(expand);
   fireEvent.click(title);
@@ -168,6 +174,58 @@ it('shows one pending peek across both controls and reports only a genuine failu
   expect(notify.error).toHaveBeenCalledWith('meetings.actionError');
   expect(title.hasAttribute('disabled')).toBe(false);
   expect(expand.hasAttribute('disabled')).toBe(false);
+});
+
+it('keeps the list idle while side peek moves between notes and ignores repeat clicks', async () => {
+  const rows = ['First', 'Second'].map((title) => ({
+    rowId: title, databaseId: 'db', viewId: 'tab', title,
+    attendees: ['Nathan'], filedIn: 'Roadmap', createdTime: 1, canTrash: false,
+  }));
+  let order!: RowPeekOrder;
+  let finish!: () => void;
+  const hold = () => new Promise<undefined>((resolve) => { finish = () => resolve(undefined); });
+
+  mockPeek.mockReturnValueOnce(hold());
+  render(
+    <MeetingTable
+      groups={[{ id: 'all', label: '', rank: 1, rows }]}
+      sources={[]}
+      snapshot={{ sources: { db: 'tab' }, settings: {}, widths: {}, filters: {} }}
+      update={mockUpdate}
+      searching={false}
+      peek={mockPeek}
+      onPeekOrder={(value) => { order = value; }}
+      openDatabase={mockToView}
+      trash={jest.fn()}
+    />
+  );
+  const table = screen.getByTestId('meeting-aggregate-table');
+  const first = screen.getByRole('button', { name: 'First' });
+  const second = screen.getByRole('button', { name: 'Second' });
+
+  fireEvent.click(first);
+  expect(first.hasAttribute('disabled')).toBe(true);
+  expect(second.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(second);
+  expect(mockPeek).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); });
+
+  const frames = jest.spyOn(gridFrames, 'GridRowFrame');
+
+  try {
+    for (const move of [order.actions('First')!.next!, order.actions('Second')!.previous!]) {
+      mockPeek.mockClear().mockReturnValueOnce(hold());
+      act(() => { move(); });
+      expect(table.querySelector('button:disabled')).toBeNull();
+      act(() => { move(); });
+      expect(mockPeek).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(); });
+    }
+
+    expect(frames).not.toHaveBeenCalled();
+  } finally {
+    frames.mockRestore();
+  }
 });
 
 it('keeps the current note open if a database navigation cannot save its draft', async () => {

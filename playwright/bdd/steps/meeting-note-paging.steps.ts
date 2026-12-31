@@ -7,6 +7,9 @@ import protobuf from 'protobufjs';
 
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { DEFAULT_LOCAL_FIXTURE_PASSWORD } from '../../support/auth-utils';
+import { openRowDetailByRowId } from '../../support/row-detail-helpers';
+import { DatabaseGridSelectors, DatabaseViewSelectors } from '../../support/selectors';
+import { expectNoPeek, expectPeekOpen, navigatePeek, peek, peekNavigationButton } from '../../support/side-peek-helpers';
 
 import type { collab } from '../../../src/proto/messages';
 
@@ -17,11 +20,13 @@ const rowsPath = `/api/workspace/${workspaceId}/aggregate-databases/meeting_note
 // Independent of the API. From the af_server_20261231.zip fixture's creation manifest,
 // count each source row once, newest first, and hash JSON.stringify of the tuples below.
 const fixtureDigest = '631fabb7a392ccc981412a133d59855a4a4bb7efc0382e51a387bfe58f6e0fc4';
-const fixtureSources = new Set([
-  '7319c37d-e246-4f0e-b1be-3b5e82d55964', // Product & Design
-  '6066f9fd-360c-4ff8-91d7-b3b0b8bf8afd', // Cloud & Infrastructure
-  '1bc2beee-799a-4779-b89a-aaff410ea473', // Desktop, Web & Mobile
-  'd125fc4f-de11-46ed-876c-84eb5c05d417', // QA & Release
+// Cloud backup/README.md identifies the containers independently of the names
+// returned by the aggregate. All four tabs are called Grid.
+const fixtureSources = new Map([
+  ['7319c37d-e246-4f0e-b1be-3b5e82d55964', { name: 'Product & Design', viewId: 'c2bff4ca-4a54-4b85-b817-9ab35cb1b956' }],
+  ['6066f9fd-360c-4ff8-91d7-b3b0b8bf8afd', { name: 'Cloud & Infrastructure', viewId: 'b7a01fd9-0373-4099-b49f-ae2b6ae58b71' }],
+  ['1bc2beee-799a-4779-b89a-aaff410ea473', { name: 'Desktop, Web & Mobile', viewId: '7a796763-d3cf-4556-86f4-1f20662b1d1c' }],
+  ['d125fc4f-de11-46ed-876c-84eb5c05d417', { name: 'QA & Release', viewId: '153cef5c-2414-4b89-987e-bc472bbfee1b' }],
 ]);
 
 type Note = { database_id: string; view_id: string; row_id: string; title: string; created_at: number };
@@ -32,6 +37,7 @@ type Browse = {
   sourceReads: string[];
   first: LoadedPage;
   last?: LoadedPage;
+  peekOrder?: Note[];
   continuationGate?: Promise<void>;
 };
 const sessions = new WeakMap<Page, Browse>();
@@ -280,4 +286,105 @@ Then('on focus Web revalidates both pages with their own ETags and keeps the dis
 
   await expectDisplayed(page, [...first.items, ...last.items]);
   await expect(grid(page).locator('[data-meeting-row-id]').last()).toBeInViewport();
+});
+
+Then('the Filed in cells identify their meeting database containers', async ({ page }) => {
+  const state = session(page);
+  const notes = new Map(state.first.items.map((note) => [note.row_id, note]));
+  const rows = grid(page).locator('[data-meeting-row-id]');
+
+  // Preserve the displayed group order. A local account can also have private
+  // notes or a subset of these databases selected. Never change its selection.
+  await expect(rows.nth(1)).toBeVisible({ timeout: 30_000 });
+  const ids = await rows.evaluateAll((elements) => elements.map((row) => row.getAttribute('data-meeting-row-id')));
+  const order = ids.map((id) => {
+    const note = id && notes.get(id);
+
+    if (!note) throw new Error(`Unknown meeting row ${id}`);
+    return note;
+  });
+  const sources = new Set<string>();
+
+  for (const note of order) {
+    const source = fixtureSources.get(note.database_id);
+
+    if (!source) continue;
+    sources.add(note.database_id);
+    expect(note.view_id).toBe(source.viewId);
+    const row = grid(page).getByTestId(`meeting-row-${note.row_id}`);
+
+    await expect(row).toHaveAttribute('data-database-id', note.database_id);
+    await expect(row.getByTestId(`meeting-filed-in-${note.row_id}`)).toHaveText(source.name);
+  }
+
+  if (process.env.CI) expect(sources).toEqual(new Set(fixtureSources.keys()));
+  expect(sources.size).toBeGreaterThan(0);
+  state.peekOrder = order;
+});
+
+function displayedMeetings(page: Page) {
+  const order = session(page).peekOrder;
+
+  if (!order) throw new Error('Check the displayed meeting databases first');
+  const index = order.findIndex((note, i) =>
+    fixtureSources.has(note.database_id) &&
+    fixtureSources.has(order[i + 1]?.database_id) &&
+    note.database_id !== order[i + 1].database_id
+  );
+
+  if (index < 0) throw new Error('Expected adjacent meeting notes from different seeded databases');
+  return { current: order[index], next: order[index + 1], index, count: order.length };
+}
+
+async function expectMeetingPeek(page: Page, note: Note) {
+  const source = fixtureSources.get(note.database_id);
+
+  if (!source) throw new Error('Expected a seeded meeting database');
+  await expectPeekOpen(page, 'side', note.title);
+  await expect(peek(page).getByTestId('meeting-peek-filed-in')).toHaveText(source.name, { timeout: 15_000 });
+  await expect(peek(page).getByTestId('row-detail-header')).toBeVisible();
+  await expect(peek(page).getByTestId('present-button')).toHaveCount(0);
+}
+
+When('Nathan opens a meeting note in side peek', async ({ page }) => {
+  const { current } = displayedMeetings(page);
+  const row = grid(page).getByTestId(`meeting-row-${current.row_id}`);
+
+  await row.getByRole('button', { name: current.title, exact: true }).click();
+});
+
+Then('the meeting peek shows its database link and hides Present', async ({ page }) => {
+  await expectMeetingPeek(page, displayedMeetings(page).current);
+});
+
+Then('Next and Previous follow the displayed meeting order and update the database link', async ({ page }) => {
+  const { current, next, index, count } = displayedMeetings(page);
+
+  await expect(peekNavigationButton(page, 'previous')).toBeEnabled({ enabled: index > 0 });
+  await expect(peekNavigationButton(page, 'next')).toBeEnabled();
+  await navigatePeek(page, 'next', 'button');
+  await expectMeetingPeek(page, next);
+  await expect(peekNavigationButton(page, 'previous')).toBeEnabled();
+  await expect(peekNavigationButton(page, 'next')).toBeEnabled({ enabled: index + 2 < count });
+  await navigatePeek(page, 'previous', 'button');
+  await expectMeetingPeek(page, current);
+});
+
+When('Nathan follows the Filed in link in the meeting peek', async ({ page }) => {
+  await peek(page).getByTestId('meeting-peek-filed-in').click();
+});
+
+Then('the linked meeting database grid opens', async ({ page }) => {
+  const { current } = displayedMeetings(page);
+
+  await expectNoPeek(page);
+  await expect(DatabaseGridSelectors.grid(page)).toBeVisible({ timeout: 30_000 });
+  await expect(DatabaseViewSelectors.viewTab(page, current.view_id)).toHaveAttribute('data-state', 'active');
+});
+
+Then('a note opened from that grid also shows its database link and hides Present', async ({ page }) => {
+  const { current } = displayedMeetings(page);
+
+  await openRowDetailByRowId(page, current.row_id);
+  await expectMeetingPeek(page, current);
 });

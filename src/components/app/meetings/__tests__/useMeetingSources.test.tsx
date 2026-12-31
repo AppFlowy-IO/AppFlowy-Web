@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createContext } from 'react';
 import { v4 as uuid } from 'uuid';
 import * as Y from 'yjs';
@@ -11,7 +11,7 @@ import { ensureRowDocumentView, rowDocumentIdFromRowId } from '@/application/row
 import { AccessService } from '@/application/services/domains';
 import { getCachedRowDoc } from '@/application/services/js-services/cache';
 import { saveGoTrueAuth } from '@/application/session/token';
-import { Types } from '@/application/types';
+import { Types, ViewLayout } from '@/application/types';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 
 import { useMeetingSources } from '../useMeetingSources';
@@ -30,6 +30,11 @@ const mockDelete = jest.fn();
 const mockToView = jest.fn();
 const mockRight = jest.fn();
 const mockOutline = jest.fn();
+const mockCatalog = jest.fn();
+
+jest.mock('@/components/database/dashboard/hooks/useWorkspaceDatabases', () => ({
+  useWorkspaceDatabases: (workspaceId: string, enabled: boolean) => mockCatalog(workspaceId, enabled),
+}));
 const mockTrash = jest.fn();
 const mockPermissionRevision = createContext(0);
 let mockPeekOwner: symbol | null = null;
@@ -78,9 +83,11 @@ jest.mock('@/application/row-document/lifecycle', () => ({
   ensureRowDocumentView: jest.fn(),
   syncRowDocumentViewName: jest.fn(),
 }));
+const mockUsers = [{ uid: '345', person_id: 'person', name: 'Alice' }];
+
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => ({
   ...jest.requireActual('@/components/database/components/cell/person/useMentionableUsers'),
-  useMentionableUsersWithAutoFetch: () => ({ users: [{ uid: '345', person_id: 'person', name: 'Alice' }] }),
+  useMentionableUsersWithAutoFetch: () => ({ users: mockUsers }),
 }));
 jest.mock('@/components/database/DatabaseViews', () => () => <div>Unexpected Grid</div>);
 jest.mock('@/components/database/row-peek/RowPeekLayout', () => ({
@@ -207,6 +214,7 @@ beforeEach(() => {
   mockPeekOwner = null;
   mockPrepare = undefined;
   mockOutline.mockReturnValue([]);
+  mockCatalog.mockReturnValue({ databases: [] });
   mockTrash.mockReturnValue([]);
   mockLoad.mockImplementation(async (id) => views.get(id));
   mockRecording.mockReturnValue(undefined);
@@ -279,6 +287,27 @@ it('excludes only the trashed tab or source Grid from local queries while keepin
   expect(listMeetingNoteRows).not.toHaveBeenCalled();
 });
 
+it('looks up collapsed database titles for paged meetings without opening documents or fetching individual views', async () => {
+  const first = fixture('First');
+  const tab = {
+    view_id: first.viewId, parent_view_id: 'parent', name: 'Grid', layout: ViewLayout.Grid,
+    icon: null, is_container: false, embedded: false,
+  };
+  const parent = {
+    ...tab, view_id: 'parent', parent_view_id: 'space', name: 'My meetings', is_container: true, database_kind: 'meeting',
+  };
+  const databases = [{ database_id: first.databaseId, views: [tab, parent] }];
+
+  mockOutline.mockReturnValue([{ ...tab, children: [] }]);
+  mockCatalog.mockImplementation((_, enabled) => ({ databases: enabled ? databases : [] }));
+  pagedMeetings(first);
+  await waitFor(() => expect(result.rows[0]?.filedIn).toBe('My meetings'));
+  expect(result.sources[0].display?.extra?.database_id).toBe(first.databaseId);
+  expect(result.rows[1].filedIn).toBe('Page');
+  expect(mockLoad).not.toHaveBeenCalled();
+  expect(mockMeta).not.toHaveBeenCalled();
+});
+
 it('coalesces repeated peeks of a paged meeting while its source is loading', async () => {
   const { first } = pagedMeetings();
   let finish!: (doc: Y.Doc) => void;
@@ -301,6 +330,36 @@ it('coalesces repeated peeks of a paged meeting while its source is loading', as
   expect(mockLoad).toHaveBeenCalledTimes(1);
 });
 
+it.each(['loaded', 'close', 'escape'])('shows pending feedback in the side peek until %s', async (outcome) => {
+  mockPrepare = jest.fn().mockResolvedValue(true);
+  const { first } = pagedMeetings();
+  let finish!: (doc: Y.Doc) => void;
+
+  mockLoad.mockImplementationOnce(() => new Promise<Y.Doc>((resolve) => { finish = resolve; }));
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  let opening!: Promise<void>;
+
+  act(() => { opening = result.peek(result.rows[0]); });
+  const side = screen.getByTestId('database-side-peek');
+
+  expect((await within(side).findByRole('status')).textContent).toBe('loading');
+  expect(side.hidden).toBe(false);
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(mockOpenEditor).not.toHaveBeenCalled();
+  if (outcome === 'close') fireEvent.click(within(side).getByRole('button', { name: 'button.close' }));
+  if (outcome === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
+  await act(async () => { finish(first.doc); });
+  await opening;
+  expect(within(side).queryByRole('status')).toBeNull();
+  if (outcome === 'loaded') {
+    expect(await within(side).findByLabelText(first.rowId)).toBeTruthy();
+    expect(mockOpenEditor).toHaveBeenCalledTimes(1);
+  } else {
+    expect(side.hidden).toBe(true);
+    expect(mockOpenEditor).not.toHaveBeenCalled();
+  }
+});
+
 it('binds only the requested row and reuses the paged source when switching meetings', async () => {
   const first = fixture('First');
   const second = { ...first, ...meetingRow(first.databaseId, 'Second') };
@@ -310,10 +369,13 @@ it('binds only the requested row and reuses the paged source when switching meet
   await waitFor(() => expect(result.rows).toHaveLength(2));
 
   // Open the later row first so hydrating the start of the Grid is observable.
+  const untouched = result.rows[0];
+
   act(() => { void result.peek(result.rows[1]); });
   expect(await screen.findByText('side:' + second.rowId)).toBeTruthy();
   await waitFor(() => expect(result.rows[1].title).toBe('Second meeting'));
   expect(result.rows[0].title).toBe('From page');
+  expect(result.rows[0]).toBe(untouched);
   expect(new Set(mockCreateRow.mock.calls.map(([key]) => key))).toEqual(new Set([second.row.guid]));
   expect(prefetchDatabaseBlobDiff).not.toHaveBeenCalled();
 
@@ -322,6 +384,7 @@ it('binds only the requested row and reuses the paged source when switching meet
   expect(screen.queryByText('side:' + second.rowId)).toBeNull();
   act(() => { first.title.set('data', 'Edited after switching'); });
   await waitFor(() => expect(result.rows[0].title).toBe('Edited after switching'));
+  expect(listMeetingNoteRows).toHaveBeenCalledTimes(1);
   expect(mockLoad).toHaveBeenCalledTimes(1);
   expect(prefetchDatabaseBlobDiff).not.toHaveBeenCalled();
 });
@@ -373,11 +436,15 @@ it.each([true, false])('keeps both paged sources while the previous draft guard 
 
   act(() => { void result.peek(result.rows[1]); });
   await waitFor(() => expect(mockPrepare).toHaveBeenCalledTimes(1));
+  const panel = within(screen.getByTestId('database-side-peek'));
+
+  expect((await panel.findByRole('status')).textContent).toBe('loading');
   await expect(previousTrash(result.rows[0])).rejects.toThrow();
   expect(mockDelete).not.toHaveBeenCalled();
   expect(mockCleanup).not.toHaveBeenCalledWith(second.databaseId);
   expect(screen.getByLabelText(first.rowId)).toBe(draft);
   await act(async () => { finish(saved); });
+  expect(panel.queryByRole('status')).toBeNull();
   if (saved) {
     expect(await screen.findByLabelText(second.rowId)).toBeTruthy();
     await waitFor(() => expect(mockCleanup).toHaveBeenCalledWith(first.databaseId));

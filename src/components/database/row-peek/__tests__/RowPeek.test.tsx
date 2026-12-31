@@ -8,6 +8,7 @@ import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { useRowPeekNavigationGuard } from '@/components/database/row-peek/RowPeekNavigation';
+import { RowPeekOrderContext } from '@/components/database/row-peek/RowPeekOrder';
 import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
 
 const databaseViewIds = { databasePageId: 'database', activeViewId: 'view' };
@@ -822,4 +823,21 @@ it('advertises the P/N shortcuts supported by the row navigation buttons', async
   await screen.findByRole('textbox', { name: 'Draft second' });
   expect(screen.getByTestId('row-peek-previous').getAttribute('aria-keyshortcuts')).toBe('Control+Shift+P Meta+Shift+P');
   expect(screen.getByTestId('row-peek-next').getAttribute('aria-keyshortcuts')).toBe('Control+Shift+N Meta+Shift+N');
+});
+
+it('uses the host order for both the arrows and the keyboard across source grids', async () => {
+  const next = jest.fn();
+  const order = { actions: (id: string) => id === 'second' ? { next } : undefined };
+
+  render(
+    <RowPeekOrderContext.Provider value={order}>
+      <Fixture rowId='second' />
+    </RowPeekOrderContext.Provider>
+  );
+  await screen.findByRole('textbox', { name: 'Draft second' });
+  expect(screen.getByTestId<HTMLButtonElement>('row-peek-previous').disabled).toBe(true);
+  fireEvent.click(screen.getByTestId('row-peek-next'));
+  fireEvent.keyDown(document, { key: 'n', ctrlKey: true, shiftKey: true });
+  expect(next).toHaveBeenCalledTimes(2);
+  expect(mockNavigate).not.toHaveBeenCalled();
 });

@@ -1,16 +1,19 @@
 import isEqual from 'lodash-es/isEqual';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import { isDatabaseContainer } from '@/application/view-utils';
-import { findView } from '@/components/_shared/outline/utils';
-import { useAppOutline } from '@/components/app/app.hooks';
+import { useAppOutline, useAppTrash } from '@/components/app/app.hooks';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
+import { RowPeekLoading, RowSidePeekContext } from '@/components/database/row-peek/RowPeekLoading';
+import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
 import { getPlatform } from '@/utils/platform';
 
 import { pageRecords } from './meeting-source-rows';
+import { useMeetingDatabaseLocations } from './MeetingDatabaseLocation';
 import { MeetingSourceHost, SourceFailure, type SourceSnapshot } from './MeetingSourceHost';
 import { type MeetingReadMode, useMeetingPages } from './useMeetingPages';
 
@@ -40,6 +43,30 @@ interface PendingAction {
   reject: (error: unknown) => void;
 }
 
+function PendingMeetingPeek({ onClose }: { onClose: () => void }) {
+  const layout = useRowPeekLayout();
+  const [previous] = useState(() => layout?.owner);
+
+  useEffect(() => {
+    if (previous && layout?.owner !== previous) onClose();
+  }, [layout?.owner, previous, onClose]);
+
+  if (!layout?.canShow) return null;
+  if (!previous) return <RowPeekPending onClose={onClose} />;
+
+  // A switch must leave the old editor and its save guard in control until
+  // the destination is ready. Show progress inside its existing side panel.
+  if (!layout.container || layout.owner !== previous) return null;
+  return createPortal(
+    <div className='absolute inset-x-0 bottom-0 top-12 z-10 bg-surface-primary empty:hidden'>
+      <RowSidePeekContext.Provider value>
+        <RowPeekLoading fallback={null} />
+      </RowSidePeekContext.Provider>
+    </div>,
+    layout.container
+  );
+}
+
 export function useMeetingSources(
   workspaceId: string,
   links: Record<string, string>,
@@ -52,8 +79,30 @@ export function useMeetingSources(
   const requested = request?.key;
   const opening = useRef<{ key: string; result: Promise<void> }>();
   const pending = useRef<{ request: PendingAction; dispatched?: boolean; finishPeek?: () => void }>();
+  const closePendingPeek = useCallback(() => {
+    const operation = pending.current;
+
+    // Claiming the panel for the real editor also closes the placeholder.
+    if (!operation || operation.request !== request || operation.dispatched) return;
+    pending.current = undefined;
+    setRequest(undefined);
+    operation.request.resolve();
+  }, [request]);
   const names = useMemo(() => new Map(pages?.items.map((row) => [row.database_id, row.view_name])), [pages?.items]);
   const outline = useAppOutline();
+  const { trashList } = useAppTrash();
+  // Filtered and offline queries use local documents that can outlive a trashed
+  // source. Hide a confirmed removal without unlinking it or closing its draft.
+  const trashed = useMemo(() => {
+    const ids = new Set<string>();
+
+    for (const view of trashList ?? []) {
+      ids.add(view.view_id);
+      if (isDatabaseContainer(view) && view.extra.database_id) ids.add(view.extra.database_id);
+    }
+
+    return ids;
+  }, [trashList]);
   const [snapshots, setSnapshots] = useState(() => new Map<string, SourceState>());
   const [rowsBySource, setRowsBySource] = useState(() => new Map<string, MeetingRecord[]>());
   const [attempts, setAttempts] = useState(() => new Map<string, number>());
@@ -98,29 +147,21 @@ export function useMeetingSources(
       return next;
     });
   }, []);
-  // A filter or width edit may produce an equivalent fresh map. Key each
-  // subscription by its route so the other databases stay open.
-  const sources = useMemo(() => {
+  // Only an unlinked or relinked draft adds a route. Moving a peek between
+  // linked sources should leave the rest of the page's row objects intact.
+  const orphanedDraft = openSource?.workspaceId === workspaceId && links[openSource.databaseId] !== openSource.viewId
+    ? openSource
+    : undefined;
+  const routes = useMemo(() => {
     const routes = Object.entries(links);
 
-    // A remote unlink or relink can arrive without going through the local
-    // save guard. Keep only that editor's original host until the peek closes.
-    if (openSource?.workspaceId === workspaceId && links[openSource.databaseId] !== openSource.viewId)
-      routes.push([openSource.databaseId, openSource.viewId]);
+    if (orphanedDraft) routes.push([orphanedDraft.databaseId, orphanedDraft.viewId]);
 
-    return routes.map(([databaseId, viewId]) => {
-      const tab = findView(outline ?? [], viewId);
-      const parent = tab?.parent_view_id ? findView(outline ?? [], tab.parent_view_id) : undefined;
-      const display = isDatabaseContainer(parent) ? parent : undefined;
-      const locked = tab?.is_locked || display?.is_locked
-        ? true
-        : tab && (!tab.parent_view_id || parent || tab.parent_view_id === workspaceId) ? false : undefined;
-
-      return { databaseId, viewId, name: display?.name || tab?.name || '', display, locked };
-    });
-  }, [links, outline, workspaceId, openSource]);
+    return routes;
+  }, [links, orphanedDraft]);
 
   const items = pages?.items;
+  const sources = useMeetingDatabaseLocations(workspaceId, outline, routes, !!items?.length);
   const pagedRows = useMemo(
     () =>
       items &&
@@ -150,7 +191,8 @@ export function useMeetingSources(
     const linked = links[databaseId] === viewId;
     const retained =
       openSource?.workspaceId === workspaceId && openSource.databaseId === databaseId && openSource.viewId === viewId;
-    const included = linked && (!selection || selection.has(databaseId));
+    const removed = !pages && (trashed.has(viewId) || trashed.has(databaseId));
+    const included = linked && !removed && (!selection || selection.has(databaseId));
 
     if (linked) {
       locations.push({
@@ -177,7 +219,7 @@ export function useMeetingSources(
       if (rowsBySource.get(key)?.length) searchableKeys.push(key);
     }
 
-    const props = { workspaceId, databaseId, viewId, name: source.name, locked: source.locked, id: key, publish, retain, included };
+    const props = { ...source, workspaceId, id: key, publish, retain, included };
 
     sourceHosts.push(
       <ErrorBoundary key={`${key}:${attempts.get(key) ?? 0}`} fallback={<SourceFailure {...props} />}>
@@ -188,6 +230,10 @@ export function useMeetingSources(
         />
       </ErrorBoundary>
     );
+  }
+
+  if (request?.action === 'peek') {
+    sourceHosts.push(<PendingMeetingPeek key='pending-peek' onClose={closePendingPeek} />);
   }
 
   const activeIds = JSON.stringify(activeKeys);
