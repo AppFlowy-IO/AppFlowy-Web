@@ -10,6 +10,7 @@ import {
   atomicRead,
   captureAtomicCreationOwner,
   findPendingAtomicCreation,
+  parseAtomicCreationRequest,
   PublishRowDocumentRequest,
   recoverAtomicCreation,
   runAtomicCreation,
@@ -30,7 +31,7 @@ import {
   withDatabaseStorageFence,
 } from '@/application/db/database-storage-fence';
 import { getOrCreateRowSubDoc } from '@/application/services/js-services/cache';
-import { awaitAtomicRequest } from '@/application/services/js-services/http/atomic-creation-api';
+import { awaitAtomicRequest, readAtomicRestoreId } from '@/application/services/js-services/http/atomic-creation-api';
 import { CollabOrigin, RowDocumentSourcePayload, Types, YDoc, YDocWithMeta, YjsEditorKey } from '@/application/types';
 import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
 
@@ -417,10 +418,14 @@ export async function prepareAtomicRowFirstBody(input: {
               beforeSubmit,
               signal: controller.signal,
               onPrepared: async (record: AtomicCreationRecord<'row-document'>) => {
+                // Recovery replays the saved bytes. Current source reads alone cannot
+                // tell whether that command predates a restore. Keep its draft intact.
+                const saved = JSON.parse(record.requestJson) as PublishRowDocumentRequest;
+
+                if (record.state === 'pending' && saved.database_restore_id !== restoreId)
+                  throw new Error('The pending row page belongs to another restore generation.');
                 preparedRecord = record;
-                // Recovery must validate the original recipe, even if opening
-                // this page now requested an empty schema instead.
-                request = JSON.parse(record.requestJson) as PublishRowDocumentRequest;
+                request = saved;
                 stagingJson ??= record.rowDocumentStagingJson;
                 // A deliberate retry may repair a transient IndexedDB failure.
                 stagingWrites = stagingWrites.catch(() => undefined);
@@ -540,8 +545,43 @@ export async function prepareAtomicRowFirstBody(input: {
   }
 }
 
+/** Check whether recovery must precede a normal read. Retire only obsolete, untouched blank opens. */
 export async function hasPendingAtomicRowFirstBody(workspaceId: string, documentId: string): Promise<boolean> {
   const owner = captureAtomicCreationOwner(workspaceId);
+  const record = await findPendingAtomicCreation(owner, 'row-document', documentId);
 
-  return Boolean(await findPendingAtomicCreation(owner, 'row-document', documentId));
+  if (!record) return false;
+  if (record.state !== 'pending' || record.receiptJson !== undefined || record.rowDocumentStagingJson !== undefined)
+    return true;
+  const request = parseAtomicCreationRequest(record);
+
+  // A blank open carries no edits. Once both storage and Cloud have moved on,
+  // let the caller read the restored page before deciding whether to initialize it.
+  if (request.contribution?.kind !== 'default_schema' || request.contribution.schema_version !== 'v1') return true;
+  const fence = await captureDatabaseStorageFence(request.database_id, { required: true });
+
+  owner.assertCurrent();
+  if (!fence.epoch || fence.epoch === request.database_restore_id) return true;
+  if ((await readAtomicRestoreId(owner, request.database_id)) !== fence.epoch) return true;
+
+  // Another tab may have received the ACK, saved edits or replaced the request during the read.
+  return db.transaction('rw', db.atomic_creation, db.collab_custom, async () => {
+    const current = await db.atomic_creation.get(record.id);
+
+    owner.assertCurrent();
+    if (!current) return false;
+    if (
+      current.state !== 'pending' ||
+      current.receiptJson !== undefined ||
+      current.requestJson !== record.requestJson ||
+      current.rowDocumentStagingJson !== undefined ||
+      !(await matchesDatabaseStorageFence(fence))
+    ) return true;
+
+    owner.assertCurrent();
+    if (!isDatabaseStorageFenceCurrent(fence)) return true;
+    await db.atomic_creation.delete(record.id);
+    owner.assertCurrent();
+    return false;
+  });
 }

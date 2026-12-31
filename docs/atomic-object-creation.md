@@ -141,12 +141,23 @@ retains its immutable journal command and shows Retry without an editor; permiss
 denial shows no access. Reopening a row recovers a pending command before testing
 whether its document exists. Concurrent opens share the same active initialization.
 
+After a database restore, recovery compares the saved command's restore ID with
+the open database before sending it. Authored actions, staged edits and committed
+receipts stay in the journal. Only a pending v1 blank schema with no edits can be
+retired, after a fresh server read confirms the local storage generation. The
+transaction rechecks the request, edits, receipt state and storage generation.
+Opening then reads the restored page and initializes it only if still missing.
+
 Row-page initialization verifies the current Row and its source-view membership
 within the same 30-second attempt budget, then calls the atomic row-document API
 without a preliminary full-sync. Atomic row creation already commits the durable
 Row and membership. A legacy row can still be readable before its durable source
 exists; an explicit server `RetryLater` response retries the same immutable request
-within that budget. Ambiguous transport failures retain the command for recovery.
+within that budget. Current Cloud rejects an obsolete restore ID with
+`InvalidRequest` (1008). Older servers return `RetryLater` (−5) for that case too.
+On the first row-page `RetryLater`, Web checks the server restore marker once
+before retrying. Successful first writes need no extra read. Ambiguous transport
+failures retain the command for recovery.
 
 Hidden template source rows still originate in local Yjs state. Their template
 initialization explicitly requests a targeted Row full-sync after source validation

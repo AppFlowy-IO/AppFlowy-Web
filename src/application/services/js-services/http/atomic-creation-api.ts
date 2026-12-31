@@ -1,7 +1,12 @@
 import axios, { AxiosRequestConfig } from 'axios';
+import { NIL, validate as isUuid } from 'uuid';
 
 import { assertAtomicCreationAvailable, type AtomicCreationOwner } from '@/application/atomic-creation/owner';
-import type { AtomicCreationKind, AtomicCreationReceipt } from '@/application/atomic-creation/types';
+import type {
+  AtomicCreationKind,
+  AtomicCreationReceipt,
+  PublishRowDocumentRequest,
+} from '@/application/atomic-creation/types';
 import { WEB_CLIENT_REPORTED_VERSION } from '@/application/compatibility/client-version';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
@@ -144,6 +149,16 @@ export async function postAtomicCreation<K extends AtomicCreationKind>(
         // A newly synced Row can be readable from realtime cache before its
         // durable source exists. Keep the same journaled request while it settles.
         submissionOwner.assertCurrent();
+        // Older servers use RetryLater for both an obsolete restore ID and a
+        // temporary refusal. A tab can miss the notification, so verify once.
+        if (kind === 'row-document' && attempt === 0) {
+          const request = JSON.parse(requestJson) as PublishRowDocumentRequest;
+          const restoreId = await readAtomicRestoreId(submissionOwner, request.database_id, controller.signal);
+
+          if (restoreId !== request.database_restore_id)
+            throw new Error('The pending row page belongs to another restore generation.');
+        }
+
         await waitForCreationDependency(Math.min(100 * 2 ** attempt, 2_000), controller.signal);
       }
     }
@@ -151,6 +166,20 @@ export async function postAtomicCreation<K extends AtomicCreationKind>(
     clearTimeout(timeout);
     signal?.removeEventListener('abort', cancel);
   }
+}
+
+/** Read the committed generation using the same account and cancellation guards as the write. */
+export async function readAtomicRestoreId(owner: AtomicCreationOwner, databaseId: string, signal?: AbortSignal) {
+  const state = await atomicRead<{ database_restore_id: string | null }>(
+    owner,
+    `/api/workspace/${owner.workspaceId}/database/${encodeURIComponent(databaseId)}/restore-state`,
+    undefined,
+    signal
+  );
+
+  if (state?.database_restore_id === null) return NIL;
+  if (!isUuid(state?.database_restore_id)) throw new Error('Missing database restore state.');
+  return state.database_restore_id;
 }
 
 /** Uncached current-authority read. Callers validate the returned schema before publishing it. */
