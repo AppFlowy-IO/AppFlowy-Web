@@ -404,6 +404,7 @@
     "invitedMember": "成員（已邀請）"
   },
   "button": {
+    "search": "搜尋",
     "ok": "確定",
     "confirm": "確認",
     "done": "完成",
@@ -481,7 +482,55 @@
       "instruction4": "完成註冊後，請點選下方按鈕："
     }
   },
+  "meetings": {
+    "attendees": "與會者",
+    "createdTime": "建立時間",
+    "title": "會議",
+    "newMeeting": "新增會議",
+    "upcoming": "即將開始的活動",
+    "recent": "會議筆記",
+    "filedIn": "儲存位置",
+    "prepare": "建立會議筆記",
+    "join": "加入會議",
+    "connect": "連接日曆，查看即將開始的會議並事先準備筆記。",
+    "noUpcoming": "未來 7 天內沒有會議。",
+    "refresh": "重新整理會議",
+    "settings": "會議筆記設定",
+    "calendarError": "部分行事曆無法重新整理。請再試一次以查看最新會議。",
+    "noteError": "無法載入最近的會議筆記。",
+    "meetingNoteDatabase": "會議筆記",
+    "editedTime": "最後編輯時間",
+    "editedBy": "最後編輯者",
+    "createdBy": "建立者",
+    "visitedTime": "上次瀏覽時間",
+    "today": "今天",
+    "yesterday": "昨天",
+    "search": "搜尋會議筆記",
+    "relative": "相對日期",
+    "month": "月",
+    "none": "無",
+    "emptyValue": "空白",
+    "sources": "會議資料庫",
+    "allSources": "所有會議資料庫",
+    "openPrivate": "開啟我的會議",
+    "openDatabase": "開啟會議資料庫",
+    "unavailableSource": "無法使用此資料庫",
+    "emptyNotes": "還沒有會議筆記。請選擇「新增會議」或在連結的會議資料庫中新增一列。",
+    "setupError": "無法設定「我的會議」。",
+    "noResults": "找不到相符的會議筆記。",
+    "syncError": "無法同步會議資料庫和檢視設定。",
+    "trashError": "無法將此會議移至垃圾桶。",
+    "moveToTrash": "移至垃圾桶",
+    "moveToTrashPrompt": "要將此會議和相關筆記移至垃圾桶嗎？",
+    "actionError": "無法開啟此會議。請重新整理後再試一次。",
+    "linkFailed": "筆記已儲存，但無法更新會議捷徑。",
+    "savedWithoutOpening": "新會議筆記已儲存。請先完成目前列的編輯，再切換筆記。",
+    "unavailable": "這個工作區無法使用會議功能。"
+  },
   "settings": {
+    "connections": {
+      "menuLabel": "連線"
+    },
     "title": "設定",
     "popupMenuItem": {
       "settings": "設定",
@@ -1161,6 +1210,22 @@
       "filterModeTitle": "模式"
     },
     "conditionalColor": {
+      "addCondition": "新增條件",
+      "addGroup": "新增條件群組",
+      "removeCondition": "移除條件",
+      "removeGroup": "移除條件群組",
+      "all": "符合全部條件（且）",
+      "any": "符合任一條件（或）",
+      "and": "且",
+      "or": "或",
+      "duplicateRule": "複製規則",
+      "requiresPro": "需要專業版",
+      "proHint": "專業版可使用「且」或「或」組合條件。",
+      "locked": "請升級至專業版以編輯或複製此規則。",
+      "askOwner": "請洽工作區擁有者升級至專業版以組合條件。",
+      "checkFailed": "無法檢查權限。重試",
+      "conditionLimit": "此規則已達上限。請移除條件或減少條件群組的巢狀層級。",
+      "checking": "正在檢查權限…",
       "name": "條件式著色",
       "empty": "為符合條件的列著色，例如已逾期的任務。",
       "order": "如果一列符合多條規則，會以最上方的規則為準。",
@@ -1675,6 +1740,7 @@
     "github": "在 GitHub 上檢視"
   },
   "search": {
+    "sidebarSearchIcon": "搜尋並快速前往頁面",
     "label": "搜尋",
     "placeholder": {
       "actions": "搜尋操作..."

@@ -75,6 +75,16 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
     await app.init({ lng: language, fallbackLng: false, resources: { [language]: { translation } } });
   });
 
+  it('localizes every Meetings label without an English fallback', () => {
+    const keys = ['settings.connections.menuLabel', ...Object.keys(en.meetings).map((name) => `meetings.${name}`)];
+
+    for (const key of keys) {
+      const value = app.getResource(language, 'translation', key);
+
+      expect({ key, value }).toEqual({ key, value: expect.stringMatching(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]/) });
+    }
+  });
+
   it('provides local copy for sign-in, database layouts, settings and document actions', () => {
     const keys = [
       'signIn.signInWithEmail',
@@ -108,6 +118,8 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
       'error.generalError',
       'commandPalette.navigateHint',
       'search.clear',
+      'button.search',
+      'search.sidebarSearchIcon',
       'searchLabel',
       'untitled',
       'settings.billingPage.addons.removeDialog.description',
