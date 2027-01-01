@@ -17,6 +17,7 @@ import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { AIMeetingNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -102,6 +103,7 @@ export const AIMeetingBlock = memo(
       const readOnly = slateReadOnly || editor.isElementReadOnly(node as unknown as Element);
       const data = node.data ?? {};
       const { workspaceId, viewId, mentionContext, variant, readSummary, jumpBlockId } = useEditorContext();
+      const previewId = useEditorPreviewId();
       const sourceId = mentionContext?.row_id ?? viewId;
       const containerRef = useRef<HTMLDivElement | null>(null);
       const chatRef = useRef<AIMeetingChatHandle>(null);
@@ -694,6 +696,8 @@ export const AIMeetingBlock = memo(
                 <MeetingSkills
                   key={`skills:${chatKey}`}
                   workspaceId={workspaceId}
+                  inline={chatOpen || !!previewId || !!mentionContext?.row_id}
+                  onAsk={() => chatRef.current?.open()}
                   onRun={(prompt, skill) => chatRef.current?.runSkill(prompt, skill)}
                 />
               </div>

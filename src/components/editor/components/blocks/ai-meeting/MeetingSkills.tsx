@@ -1,11 +1,13 @@
 import { nanoid } from 'nanoid';
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import type { MeetingSkill } from '@/application/services/js-services/http/meeting-chat-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
+import { ReactComponent as EvaIcon } from '@/assets/icons/eva.svg';
 import { ReactComponent as MinusIcon } from '@/assets/icons/minus.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
@@ -15,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 const DEFAULTS = ['recap', 'detail', 'tasks'] as const;
 const MAX_SKILLS = 12;
@@ -57,7 +60,9 @@ function subscribe(refresh: () => void) {
   };
 }
 
-function SkillButton({ label, children, onClick }: { label: string; children: ReactNode; onClick: () => void }) {
+function SkillButton({ label, children, onClick, round }: {
+  label: string; children: ReactNode; onClick: () => void; round?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const timer = useRef<number>();
 
@@ -73,20 +78,82 @@ function SkillButton({ label, children, onClick }: { label: string; children: Re
         }}
         onBlur={() => { clearTimeout(timer.current); setOpen(false); }}
       >
-        <Button type='button' size='icon' variant='ghost' className='max-sm:h-10 max-sm:w-10' aria-label={label} onClick={onClick}>{children}</Button>
+        <Button
+          type='button'
+          size={round ? 'icon-lg' : 'icon'}
+          variant={round ? 'outline' : 'ghost'}
+          className={round ? 'h-10 w-10 rounded-full' : 'max-sm:h-10 max-sm:w-10'}
+          aria-label={label}
+          onClick={onClick}
+        >
+          {children}
+        </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
 }
 
+// The document scroller is transformed when the sidebar opens. Position the panel
+// in the viewport only when that document has enough unused space on the right.
+function useSkillDock(enabled: boolean) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const [docked, setDocked] = useState(false);
+
+  useLayoutEffect(() => {
+    const block = anchor.current?.closest<HTMLElement>('.ai-meeting-block');
+    const editor = block?.closest<HTMLElement>('[data-slate-editor]');
+
+    if (!enabled || !editor || !block || !window.IntersectionObserver || !window.ResizeObserver ||
+      editor.parentElement?.closest('[data-slate-editor], [data-peek-mode], [role="dialog"], [data-testid="chat-source-panel"]')) return;
+
+    const layout = editor.closest('.appflowy-layout');
+    let visible = false;
+
+    const measure = () => {
+      // Reserve the full expanded panel even while collapsed. Keep clear of the
+      // page outline at the right edge, Help below, and any open side panel.
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const bounds = block.getBoundingClientRect();
+      const pageRight = editor.getBoundingClientRect().right - parseFloat(getComputedStyle(editor).paddingRight);
+
+      setDocked(visible && bounds.width > 0 && window.innerHeight >= 28 * rem &&
+        window.innerWidth - Math.max(bounds.right, pageRight) >= 24 * rem &&
+        (!layout || layout.getBoundingClientRect().right >= document.documentElement.clientWidth) &&
+        editor.querySelectorAll('.ai-meeting-block').length === 1);
+    };
+
+    const visibility = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      measure();
+    });
+    const size = new ResizeObserver(measure);
+
+    visibility.observe(block);
+    size.observe(block);
+    size.observe(editor);
+    if (layout) size.observe(layout);
+    window.addEventListener('resize', measure);
+
+    return () => {
+      visibility.disconnect();
+      size.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [enabled]);
+
+  return { anchor, docked: enabled && docked };
+}
+
 interface Props {
   workspaceId: string;
+  inline?: boolean;
+  onAsk?: () => void;
   onRun: (prompt: string, skill: MeetingSkill) => void;
 }
 
 /** Each saved block owns this panel. Only manually saved templates are reusable between meetings. */
-export function MeetingSkills({ workspaceId, onRun }: Props) {
+export function MeetingSkills({ workspaceId, inline, onAsk, onRun }: Props) {
   const { t } = useTranslation();
   const [session] = useState(captureTokenSession);
   const [expanded, setExpanded] = useState(true);
@@ -112,6 +179,7 @@ export function MeetingSkills({ workspaceId, onRun }: Props) {
   const create = t('document.aiMeeting.skills.create');
   const library = t('document.aiMeeting.skills.library');
   const stale = !isTokenSessionCurrent(session);
+  const { anchor, docked } = useSkillDock(!inline && !stale && !!onAsk);
 
   if (stale) return null;
 
@@ -165,41 +233,55 @@ export function MeetingSkills({ workspaceId, onRun }: Props) {
 
   const primary = skills[0];
 
-  return (
-    <div contentEditable={false} className='flex justify-end px-4 pb-4' onKeyDown={(event) => event.stopPropagation()}>
-      <div
-        role='group'
-        aria-label={title}
-        className='min-w-0 max-w-full rounded-500 border border-border-primary bg-surface-primary p-2 shadow-sm'
-      >
-        {expanded && (
-          <>
-            <div className='flex items-center gap-1'>
-              <div className='min-w-0 flex-1 pl-2 text-xs text-text-secondary'><TemplateLabel>{title}</TemplateLabel></div>
-              <SkillButton label={library} onClick={() => setDialog('library')}>
-                <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
-              </SkillButton>
-              {!atLimit && <SkillButton label={create} onClick={() => edit()}>
-                <PlusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
-              </SkillButton>}
-              <SkillButton label={t('document.aiMeeting.skills.collapse')} onClick={() => setExpanded(false)}>
-                <MinusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
-              </SkillButton>
-            </div>
-            <div className='max-h-48 w-72 max-w-full overflow-y-auto'>{skills.map((skill) => row(skill))}</div>
-          </>
+  const panel = (
+    <div
+      role='group'
+      aria-label={title}
+      contentEditable={false}
+      data-meeting-skills={docked ? 'docked' : 'inline'}
+      className={cn(
+        'min-w-0 max-w-full rounded-500 border border-border-primary bg-surface-primary p-2 shadow-sm',
+        docked && 'fixed bottom-24 right-12 z-20 max-w-xs'
+      )}
+    >
+      {expanded && (
+        <>
+          <div className='flex items-center gap-1'>
+            <div className='min-w-0 flex-1 pl-2 text-xs text-text-secondary'><TemplateLabel>{title}</TemplateLabel></div>
+            <SkillButton label={library} onClick={() => setDialog('library')}>
+              <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+            </SkillButton>
+            {!atLimit && <SkillButton label={create} onClick={() => edit()}>
+              <PlusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+            </SkillButton>}
+            <SkillButton label={t('document.aiMeeting.skills.collapse')} onClick={() => setExpanded(false)}>
+              <MinusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+            </SkillButton>
+          </div>
+          <div className='max-h-48 w-72 max-w-full overflow-y-auto'>{skills.map((skill) => row(skill))}</div>
+        </>
+      )}
+      <div className='flex items-center justify-end gap-2 pt-1'>
+        <Button type='button' size='sm' variant='outline' className='min-w-0 shrink rounded-full shadow-sm max-sm:h-10'
+          onClick={() => run(primary)}>
+          <AIIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+          <TemplateLabel>{primary.name}</TemplateLabel>
+        </Button>
+        {!expanded && <SkillButton label={title} onClick={() => setExpanded(true)}>
+          <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+        </SkillButton>}
+        {onAsk && (
+          <SkillButton round label={`Eva · ${t('document.aiMeeting.chat.ask')}`} onClick={onAsk}>
+            <EvaIcon className='h-6 w-6' aria-hidden />
+          </SkillButton>
         )}
-        <div className='flex items-center justify-end gap-2 pt-1'>
-          <Button type='button' size='sm' variant='outline' className='min-w-0 shrink rounded-full shadow-sm max-sm:h-10'
-            onClick={() => run(primary)}>
-            <AIIcon className='h-4 w-4 text-icon-primary' aria-hidden />
-            <TemplateLabel>{primary.name}</TemplateLabel>
-          </Button>
-          {!expanded && <SkillButton label={title} onClick={() => setExpanded(true)}>
-            <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
-          </SkillButton>}
-        </div>
       </div>
+    </div>
+  );
+
+  return (
+    <div ref={anchor} contentEditable={false} className={docked ? 'contents' : 'flex justify-end px-4 pb-4'} onKeyDown={(event) => event.stopPropagation()}>
+      {docked ? createPortal(panel, document.body) : panel}
       <Dialog open={!!dialog} onOpenChange={(open) => { if (!open) setDialog(undefined); }}>
         <DialogContent
           size='sm'

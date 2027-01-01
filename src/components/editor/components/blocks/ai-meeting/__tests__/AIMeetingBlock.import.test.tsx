@@ -37,6 +37,7 @@ let mockVariant = UIVariant.App;
 let mockRowId: string | undefined;
 const mockMeetingChat = jest.fn();
 const mockRunSkill = jest.fn();
+const mockOpenChat = jest.fn();
 let mockImporter: AIMeetingImportState;
 let mockImportOptions: { onFinished: () => void };
 const mockGenerateSummary = jest.fn();
@@ -79,7 +80,7 @@ jest.mock('../AIMeetingChat', () => {
   return {
     AIMeetingChat: forwardRef(function MockChat(props, ref) {
       mockMeetingChat(props);
-      useImperativeHandle(ref, () => ({ runSkill: mockRunSkill }));
+      useImperativeHandle(ref, () => ({ runSkill: mockRunSkill, open: mockOpenChat }));
       return null;
     }),
   };
@@ -137,6 +138,14 @@ describe('Saved meeting chat entry', () => {
     expect(mockMeetingChat).toHaveBeenCalledWith(expect.objectContaining({
       workspaceId: 'workspace', sourceId: rowId ?? 'view', meetingBlockId: 'meeting', title: 'Design review',
     }));
+  });
+
+  it.each([undefined, 'row'])('opens Eva without running the suggested skill on a page or row (%s)', (rowId) => {
+    mockRowId = rowId;
+    renderBlock(meeting({ title: 'Design review' }, ['', 'Private meeting notes', '']));
+    fireEvent.click(screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.ask}` }));
+    expect(mockOpenChat).toHaveBeenCalledTimes(1);
+    expect(mockRunSkill).not.toHaveBeenCalled();
   });
 
   it('routes a skill into this meeting’s private chat without a document write', () => {

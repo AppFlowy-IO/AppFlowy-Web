@@ -17,14 +17,17 @@ import {
   meetingOutcome,
 } from '@/application/services/js-services/http/meeting-chat-api';
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
-import { ReactComponent as StopIcon } from '@/assets/icons/ai_stop_answering.svg';
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
-import { ReactComponent as SendIcon } from '@/assets/icons/filled_round_arrow_up.svg';
+import { ReactComponent as EvaIcon } from '@/assets/icons/eva.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useMeetingChatPeek } from '@/components/app/contexts/MeetingChatPeek';
+import { ChatInputFrame, chatInputTextClassName } from '@/components/chat/components/chat-input/input-frame';
+import { ChatSubmitControl } from '@/components/chat/components/chat-input/submit-control';
+import { AnswerActivity } from '@/components/chat/components/chat-messages/answer-activity';
 import { HumanQuestionBubble } from '@/components/chat/components/chat-messages/human-question';
+import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import {
@@ -35,7 +38,6 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogPortal, DialogTrigger } from '@/components/ui/dialog';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { cn } from '@/lib/utils';
 
 import { COPY_META, formatTimestamp, type TabKey } from './ai-meeting.utils';
 import { MeetingChatPendingContext, MeetingTaskDestinationContext, useMeetingChat } from './useMeetingChat';
@@ -43,6 +45,7 @@ import { MeetingChatPendingContext, MeetingTaskDestinationContext, useMeetingCha
 export type { MeetingSkill };
 
 export interface AIMeetingChatHandle {
+  open(): void;
   runSkill(question: string, skill: MeetingSkill): void;
 }
 
@@ -127,18 +130,13 @@ function SendQuestion({ disabledReason, onSend }: { disabledReason?: string; onS
         onBlur={() => window.clearTimeout(timer.current)}
       >
         <span className='inline-flex shrink-0'>
-          <Button
-            type='button'
-            size='icon'
-            variant='link'
-            className='p-0 text-fill-theme-thick'
+          <ChatSubmitControl
+            state='send'
             aria-label={send}
             aria-keyshortcuts='Enter'
             disabled={!!disabledReason}
             onClick={onSend}
-          >
-            <SendIcon className='h-7 w-7' aria-hidden />
-          </Button>
+          />
         </span>
       </TooltipTrigger>
       <TooltipContent sideOffset={4} className='max-w-xs'>{disabledReason || `${send} (Enter)`}</TooltipContent>
@@ -154,6 +152,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   const { open, width, setOpen } = useMeetingChatPeek();
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const [focused, setFocused] = useState(false);
   const log = useRef<HTMLDivElement | null>(null);
   const [historyHost, setHistoryHost] = useState<HTMLDivElement | null>(null);
   const readingPosition = useRef<{ top: number; focused: HTMLElement | null }>();
@@ -179,6 +178,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   }
 
   useImperativeHandle(ref, () => ({
+    open: () => changeOpen(true),
     runSkill(question, skill) {
       if (chat.pending) return;
       setOpen(true);
@@ -344,12 +344,12 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
           onClick={(event) => event.stopPropagation()}
         >
           <div className='flex shrink-0 items-center gap-2 border-b border-border-primary px-4 py-3'>
-            <AIIcon className='h-5 w-5 shrink-0' aria-hidden />
+            <EvaIcon className='h-6 w-6 shrink-0' aria-hidden />
             <div className='min-w-0 flex-1'>
               <DialogPrimitive.Title asChild>
                 <div className='font-medium'><TemplateLabel multiline>{title}</TemplateLabel></div>
               </DialogPrimitive.Title>
-              <div className='text-xs text-text-secondary'>{t('document.aiMeeting.chat.scope')}</div>
+              <div className='text-xs text-text-secondary'>Eva · {t('document.aiMeeting.chat.scope')}</div>
             </div>
             {chat.canClear && (
               <ClearHistory disabled={!!chat.pending} onConfirm={chat.clear} />
@@ -359,7 +359,19 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
             </Button>
           </div>
 
-          <div role='log' ref={attachLog} className='min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3'>
+          {/* Let the pending status announce itself once, then resume announcing replies. */}
+          <div
+            role='log'
+            aria-live={asking || chat.pending === 'loading' ? 'off' : undefined}
+            ref={attachLog}
+            className='min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3'
+          >
+            {chat.pending === 'loading' && (
+              <div role='status' aria-live='polite' className='flex items-center justify-center gap-2 text-text-secondary'>
+                <LoadingDots aria-hidden />
+                {t('document.aiMeeting.chat.loading')}
+              </div>
+            )}
             {chat.turns.length === 0 && !chat.pending && !chat.error && (
               <div className='flex flex-wrap gap-2'>
                 {[t('document.aiMeeting.chat.decisions'), t('document.aiMeeting.chat.followUps')].map((suggestion) => (
@@ -380,28 +392,34 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
               </div>
             )}
             {chat.turns.length > 0 && <div ref={attachHistory} />}
-            {asking && <HumanQuestionBubble name={name}>{chat.draft.trim()}</HumanQuestionBubble>}
+            {asking && (
+              <div className='chat-message flex min-w-0 flex-col gap-2'>
+                <HumanQuestionBubble name={name}>{chat.draft.trim()}</HumanQuestionBubble>
+                <AnswerActivity status={t('document.aiMeeting.chat.asking')} />
+              </div>
+            )}
           </div>
 
           <div className='shrink-0 space-y-2 px-4 pb-4 pt-2'>
             {chat.error && <p role='alert' className='text-text-error'>{t(`document.aiMeeting.chat.${chat.error}` as const)}</p>}
-            {chat.pending && <p role='status' className='text-text-secondary'>{t(`document.aiMeeting.chat.${chat.pending}` as const)}</p>}
+            {(chat.pending === 'checking' || chat.pending === 'clearing') && (
+              <p role='status' className='text-text-secondary'>{t(`document.aiMeeting.chat.${chat.pending}` as const)}</p>
+            )}
             {lengthError && <p id={lengthErrorId} role='alert' className='text-text-error'>{lengthError}</p>}
-            <div className={cn(
-              'flex w-full flex-col gap-1 rounded-400 border px-2 py-1',
-              lengthError ? 'border-border-error-thick' : 'border-border-primary focus-within:border-border-theme-thick focus-within:ring-1 focus-within:ring-ring'
-            )}>
+            <ChatInputFrame focused={focused} invalid={chat.tooLong}>
               <TextareaAutosize
                 ref={input}
                 variant='ghost'
                 maxRows={4}
-                className='min-h-8 w-full bg-transparent px-1.5 py-1'
+                className={`bg-transparent text-foreground placeholder:text-placeholder focus:caret-primary ${chatInputTextClassName}`}
                 value={asking ? '' : chat.draft}
                 aria-label={prompt}
                 placeholder={prompt}
                 aria-invalid={chat.tooLong}
                 aria-describedby={lengthError ? lengthErrorId : undefined}
                 readOnly={!chat.ready || !!chat.pending}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
                 onChange={(event) => chat.setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -417,12 +435,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
                   {t('document.aiMeeting.chat.onlyThisMeeting')}
                 </span>
                 {asking ? (
-                  <Button
-                    type='button' variant='link' size='icon' className='p-0 text-fill-theme-thick'
-                    aria-label={t('button.cancel')} onClick={chat.cancel}
-                  >
-                    <StopIcon className='h-7 w-7' aria-hidden />
-                  </Button>
+                  <ChatSubmitControl state='stop' aria-label={t('button.cancel')} onClick={chat.cancel} />
                 ) : (
                   <SendQuestion
                     disabledReason={chat.ready && !chat.pending && chat.draft.trim() ? lengthError : t('document.aiMeeting.chat.enterQuestion')}
@@ -433,7 +446,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
                   />
                 )}
               </div>
-            </div>
+            </ChatInputFrame>
           </div>
         </DialogPrimitive.Content>
       </DialogPortal>

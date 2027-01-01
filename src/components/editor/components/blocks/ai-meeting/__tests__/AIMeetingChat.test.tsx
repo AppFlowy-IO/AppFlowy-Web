@@ -147,6 +147,62 @@ async function reviewSummary() {
 }
 
 describe('Private meeting questions', () => {
+  it('shows one chat activity below the question while a reply is pending, including across a resize', async () => {
+    const labels = translations.document.aiMeeting.chat;
+    const before = window.innerWidth;
+    let finish!: (value: typeof reply) => void;
+
+    client.ask.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      window.innerWidth = 1440;
+      const { input } = await setup();
+
+      send(input);
+      for (const width of [1440, 390]) {
+        window.innerWidth = width;
+        fireEvent(window, new Event('resize'));
+        const log = screen.getByRole('log');
+        const activity = screen.getByRole('status');
+        const question = within(log).getByText(firstQuestion.question);
+
+        expect(log.getAttribute('aria-live')).toBe('off');
+        expect(log.contains(activity)).toBe(true);
+        expect(question.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(activity.textContent).toBe(labels.asking);
+        expect(activity.querySelector('[style*="dots-loading"]')).toBeTruthy();
+        expect(screen.getAllByText(labels.asking)).toHaveLength(1);
+        expect(screen.getByRole('button', { name: translations.button.cancel })).toBeTruthy();
+      }
+
+      await act(async () => finish(reply));
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(within(screen.getByRole('log')).getByText(reply.answer)).toBeTruthy();
+      expect(screen.getByRole('log').getAttribute('aria-live')).not.toBe('off');
+      expect(client.ask).toHaveBeenCalledTimes(1);
+    } finally {
+      window.innerWidth = before;
+      fireEvent(window, new Event('resize'));
+    }
+  });
+
+  it('uses the shared chat loading dots until private history is available', async () => {
+    let loaded!: () => void;
+
+    client.history.mockImplementationOnce(() => new Promise((resolve) => {
+      loaded = () => resolve({ version: 'v2', turns: [savedTurn] });
+    }));
+    mount();
+    open();
+    const loading = screen.getByRole('status');
+
+    expect(loading.textContent).toBe(translations.document.aiMeeting.chat.loading);
+    expect(loading.querySelector('[style*="dots-loading"]')).toBeTruthy();
+    await act(async () => loaded());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText(savedTurn.question)).toBeTruthy();
+    expect(client.ask).not.toHaveBeenCalled();
+  });
+
   it('keeps the same summary review when the dock changes to a full-screen dialog and back', async () => {
     const before = window.innerWidth;
 
@@ -515,6 +571,22 @@ describe('Private meeting questions', () => {
     expect(screen.getByText(translations.document.aiMeeting.chat.unavailable)).toBeTruthy();
   });
 
+  it('shares the chat composer focus ring and keeps the draft when focus moves to Send', async () => {
+    const { input } = await setup();
+    const button = screen.getByRole('button', { name: 'Send question' });
+
+    fireEvent.change(input, { target: { value: 'Ask about the decision' } });
+    act(() => input.focus());
+    const frame = input.closest('.border-border');
+
+    expect(frame?.contains(button)).toBe(true);
+    expect(frame?.classList.contains('ring-ring')).toBe(true);
+    act(() => button.focus());
+    expect(frame?.classList.contains('ring-0')).toBe(true);
+    expect(screen.getByDisplayValue('Ask about the decision')).toBe(input);
+    expect(client.ask).not.toHaveBeenCalled();
+  });
+
   it('shows the Send shortcut on sustained keyboard focus and closes it on blur', async () => {
     const { input } = await setup();
 
@@ -551,6 +623,38 @@ describe('Private meeting questions', () => {
     } finally {
       window.innerWidth = before;
       fireEvent(window, new Event('resize'));
+    }
+  });
+
+  it('sends only the chosen block on a page with two meetings and an ordinary checklist', async () => {
+    const shared = {
+      workspaceId: 'workspace', sourceId: 'strategy-page', client, showTab, contentRef: { current: null },
+    };
+    const meetings = ['design', 'launch'];
+
+    render(
+      <MeetingChatPeekProvider>
+        {meetings.map((id) => <AIMeetingChat key={id} {...shared} meetingBlockId={id} title={id} />)}
+        <label><input type='checkbox' />Send the launch brief</label>
+      </MeetingChatPeekProvider>
+    );
+
+    for (const [i, block] of meetings.entries()) {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Ask AI' })[i]);
+      const input = screen.getByRole('textbox');
+
+      await waitFor(() => expect(input.hasAttribute('readonly')).toBe(false));
+      expect(screen.queryByText(reply.answer)).toBeNull();
+      expect(screen.getByText(`Eva · ${translations.document.aiMeeting.chat.scope}`)).toBeTruthy();
+      const scope = { source_id: 'strategy-page', meeting_block_id: block };
+
+      expect(client.history).toHaveBeenNthCalledWith(i + 1, 'workspace', scope, expect.any(AbortSignal));
+      send(input, 'Which tasks did we agree to?');
+      await screen.findByText(reply.answer);
+      expect(client.ask).toHaveBeenNthCalledWith(i + 1, 'workspace', {
+        ...scope, question: 'Which tasks did we agree to?', history_version: 'v1', request_id: expect.any(String),
+      }, expect.any(AbortSignal));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     }
   });
 
@@ -705,6 +809,7 @@ describe('Private meeting questions', () => {
     if (action === 'Close') open();
     await act(async () => finish(reply));
     expect(screen.queryByText(reply.answer)).toBeNull();
+    expect(screen.queryByText(translations.document.aiMeeting.chat.asking)).toBeNull();
     if (action === 'Cancel') expect(screen.getByDisplayValue(firstQuestion.question)).toBeTruthy();
   });
 });

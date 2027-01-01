@@ -133,6 +133,90 @@ describe('After meeting skills', () => {
   });
 });
 
+describe('After meeting skills in the page margin', () => {
+  const { ResizeObserver, IntersectionObserver } = window;
+  const disconnect = jest.fn();
+  let show: (visible: boolean) => void;
+  let resize: () => void;
+
+  beforeEach(() => {
+    disconnect.mockClear();
+    document.documentElement.style.fontSize = '16px';
+    window.IntersectionObserver = jest.fn().mockImplementation((notify: (entries: { isIntersecting: boolean }[]) => void) => ({
+      observe: () => { show = (visible) => notify([{ isIntersecting: visible }]); },
+      disconnect,
+    }));
+    window.ResizeObserver = jest.fn().mockImplementation((notify: () => void) => {
+      resize = notify;
+      return { observe: jest.fn(), disconnect };
+    });
+  });
+
+  afterEach(() => {
+    window.ResizeObserver = ResizeObserver;
+    window.IntersectionObserver = IntersectionObserver;
+    document.documentElement.style.removeProperty('font-size');
+  });
+
+  it('docks only beside one visible block, keeps the quick action and opens chat without submitting', () => {
+    const onAsk = jest.fn();
+    const onRun = jest.fn();
+    const { container, unmount } = render(
+      <div data-slate-editor style={{ paddingRight: 0 }}>
+        <div className='ai-meeting-block'><MeetingSkills workspaceId='space' onRun={onRun} onAsk={onAsk} /></div>
+      </div>
+    );
+    const block = container.querySelector('.ai-meeting-block')!;
+    const panel = () => screen.getByRole('group', { name: copy.title });
+    const rect = jest.spyOn(block, 'getBoundingClientRect').mockReturnValue({ width: 500, right: window.innerWidth - 480 } as DOMRect);
+
+    expect(block.contains(panel())).toBe(true);
+    act(() => show(true));
+    expect(panel().dataset.meetingSkills).toBe('docked');
+    expect(block.contains(panel())).toBe(false);
+    click(`Eva · ${translations.document.aiMeeting.chat.ask}`);
+    expect(onAsk).toHaveBeenCalledTimes(1);
+    expect(onRun).not.toHaveBeenCalled();
+    click(copy.collapse);
+    click(copy.recap);
+    expect(onRun).toHaveBeenCalledWith(copy.recapPrompt, 'recap');
+
+    rect.mockReturnValue({ width: 500, right: window.innerWidth - 120 } as DOMRect);
+    act(resize);
+    expect(block.contains(panel())).toBe(true);
+    expect(screen.queryByText(copy.tasks)).toBeNull();
+    rect.mockReturnValue({ width: 500, right: window.innerWidth - 480 } as DOMRect);
+    act(resize);
+    expect(panel().dataset.meetingSkills).toBe('docked');
+    act(() => show(false));
+    expect(block.contains(panel())).toBe(true);
+    const another = document.createElement('div');
+
+    another.className = 'ai-meeting-block';
+    block.after(another);
+    act(() => show(true));
+    expect(block.contains(panel())).toBe(true);
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{ 'data-peek-mode': 'side' }, { 'data-slate-editor': true }, { role: 'dialog' }])(
+    'leaves skills inside an embedded editor %p',
+    (attrs) => {
+      render(
+        <div {...attrs}>
+          <div data-slate-editor>
+            <div className='ai-meeting-block'><MeetingSkills workspaceId='space' onRun={jest.fn()} onAsk={jest.fn()} /></div>
+          </div>
+        </div>
+      );
+      expect(screen.getByRole('group', { name: copy.title }).dataset.meetingSkills).toBe('inline');
+      expect(screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.ask}` })).toBeTruthy();
+      expect(window.IntersectionObserver).not.toHaveBeenCalled();
+    }
+  );
+});
+
 function setup() {
   const doc = new Y.Doc();
 

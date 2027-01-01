@@ -30,11 +30,16 @@ export function publicProgressText(step: string) {
   if (step.startsWith('Fetching http')) return 'Fetching web page';
 }
 
-export function AnswerActivity({ steps }: { steps: string[] }) {
+type AnswerActivityProps =
+  | { steps: string[]; status?: never }
+  | { status: string; steps?: never };
+
+/** A single pending status can sit inside an existing conversation log. */
+export function AnswerActivity({ steps, status }: AnswerActivityProps) {
   const { t } = useTranslation();
   const entries = (
     <ol className='flex flex-col gap-1'>
-      {steps.map((step) => (
+      {steps?.map((step) => (
         <li key={step} className='flex items-baseline gap-2'>
           <span aria-hidden='true' className='h-1.5 w-1.5 shrink-0 self-center rounded-full bg-current opacity-50' />
           {step === readingPagesStep ? t('chat.readingPages', { defaultValue: step }) : step}
@@ -44,9 +49,15 @@ export function AnswerActivity({ steps }: { steps: string[] }) {
   );
 
   return (
-    <div role='log' aria-label={t('chat.answerActivity')} aria-live='polite' aria-relevant='additions text' className='flex flex-col gap-1 pl-0.5 text-sm text-text-secondary'>
-      {steps.length ? entries : <span>{t('chat.generating')}</span>}
-      <LoadingDots />
+    <div
+      role={steps ? 'log' : 'status'}
+      aria-label={steps ? t('chat.answerActivity') : undefined}
+      aria-live='polite'
+      aria-relevant='additions text'
+      className='flex flex-col gap-1 pl-0.5 text-sm text-text-secondary'
+    >
+      {steps?.length ? entries : <span>{status ?? t('chat.generating')}</span>}
+      <LoadingDots aria-hidden />
     </div>
   );
 }

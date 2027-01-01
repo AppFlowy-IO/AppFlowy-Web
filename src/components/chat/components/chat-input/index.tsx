@@ -4,15 +4,12 @@ import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { ReactComponent as StopIcon } from '@/assets/icons/ai_stop_answering.svg';
 import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
-import { ReactComponent as SendIcon } from '@/assets/icons/filled_round_arrow_up.svg';
 import { ReactComponent as AutoTextIcon } from '@/assets/icons/text.svg';
 import { ReactComponent as ImageTextIcon } from '@/assets/icons/text_image.svg';
 import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { FormatGroup } from '@/components/chat/components/ui/format-group';
-import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { Textarea } from '@/components/chat/components/ui/textarea';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
 import { chatMentionRefusals } from '@/components/chat/lib/mention-refusals';
@@ -51,10 +48,12 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Log } from '@/utils/log';
 
+import { ChatInputFrame, chatInputTextClassName } from './input-frame';
 import { MentionRefusals } from './mention-refusals';
 import { ModelSelector } from './model-selector';
 import { PromptModal } from './prompt-modal';
 import { RelatedViews } from './related-views';
+import { ChatSubmitControl } from './submit-control';
 
 import type { TFunction } from 'i18next';
 
@@ -332,12 +331,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
       exit='hidden'
       className={'w-full'}
     >
-      <div
-        ref={containerRef}
-        className={`relative flex flex-col justify-between gap-1 border ${
-          focused ? 'border-primary ring-1 ring-ring' : 'ring-0'
-        } w-full rounded-[12px] border-border px-2 py-1 focus:border-primary`}
-      >
+      <ChatInputFrame ref={containerRef} focused={focused}>
         {responseMode === ChatInputMode.FormatResponse && (
           <FormatGroup
             setOutputLayout={(newOutLayout) => {
@@ -396,9 +390,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
             placeholder={t('chat.input.placeholder')}
             onBlur={handleBlur}
             rows={1}
-            className={
-              'h-full min-h-[32px] w-full resize-none !border-none !px-1.5 !py-1 !text-sm caret-primary !shadow-none !outline-none !ring-0'
-            }
+            className={chatInputTextClassName}
           />
         )}
 
@@ -486,30 +478,23 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
               onRemoveMention={handleRemoveMention}
             />
             {answerApplying ? (
-              <Button
+              <ChatSubmitControl
+                state='stop'
                 onClick={cancelAnswerStream}
                 aria-label={t('document.plugins.codeBlock.stop')}
-                size={'icon'}
-                variant={'link'}
-                className={'p-0 text-fill-theme-thick'}
-              >
-                <StopIcon className='h-7 w-7' />
-              </Button>
+              />
             ) : (
-              <Button
+              <ChatSubmitControl
+                state={questionSending && !sourceChoice ? 'sending' : 'send'}
+                aria-label={t('document.plugins.codeBlock.send')}
                 onClick={() => void handleSubmit(draft)}
-                size={'icon'}
-                variant={'link'}
-                className={'p-0 text-fill-theme-thick'}
                 disabled={!message.trim() || disabled}
                 data-testid='chat-input-send'
-              >
-                {questionSending && !sourceChoice ? <LoadingDots /> : <SendIcon className='h-7 w-7' />}
-              </Button>
+              />
             )}
           </div>
         </div>
-      </div>
+      </ChatInputFrame>
     </motion.div>
   );
 }
