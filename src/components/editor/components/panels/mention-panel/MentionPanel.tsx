@@ -1,5 +1,4 @@
 import { Button, Divider, LinearProgress } from '@mui/material';
-import { PopoverOrigin } from '@mui/material/Popover/Popover';
 import dayjs from 'dayjs';
 import {
   ReactNode,
@@ -47,7 +46,7 @@ import { ReactComponent as ReminderIcon } from '@/assets/icons/reminder_clock.sv
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import { ReactComponent as WarningIcon } from '@/assets/icons/warning.svg';
 import { usePresentPersonIds } from '@/components/_shared/comment-mention/useCommentMentionPicker';
-import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
+import { Popover } from '@/components/_shared/popover';
 import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import {
   matchingChoices,
@@ -58,6 +57,7 @@ import {
 import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { useEditorMenuPlacement } from '@/components/editor/components/panels/useEditorMenuPlacement';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Switch } from '@/components/ui/switch';
@@ -817,7 +817,7 @@ export function MentionPanel({
   const readOutline = useContext(AppOutlineReaderContext);
   const currentUser = useCurrentUserOptional();
   const { t } = useTranslation();
-  const ref = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<HTMLDivElement | null>(null);
   const open = isPanelOpen(PanelType.Mention) || isPanelOpen(PanelType.PageReference);
   const useLocalMentionFallback = open && !searchMentions && Boolean(loadViews);
   const hasMentionPanelSource = Boolean(searchMentions) || useLocalMentionFallback;
@@ -2201,7 +2201,7 @@ export function MentionPanel({
   useEffect(() => {
     if (selectedOptionIndex === undefined) return;
 
-    const el = ref.current?.querySelector(
+    const el = menu?.querySelector(
       `[data-option-category="${MentionTag.Result}"] [data-option-index="${selectedOptionIndex}"]`
     ) as HTMLButtonElement | null;
 
@@ -2209,7 +2209,7 @@ export function MentionPanel({
       behavior: 'smooth',
       block: 'nearest',
     });
-  }, [selectedOptionKey, selectedOptionIndex]);
+  }, [menu, selectedOptionKey, selectedOptionIndex]);
 
   const handleAddMention = useCallback(
     (mention: Mention) => {
@@ -2475,23 +2475,17 @@ export function MentionPanel({
       slateDom.removeEventListener('keydown', handleKeyDown);
     };
   }, [editor, open]);
-  const [transformOrigin, setTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
 
-  useEffect(() => {
-    if (open && panelPosition) {
-      const origins = calculateOptimalOrigins(panelPosition, 320, 560, undefined, 16);
-      const isAlignBottom = origins.transformOrigin.vertical === 'bottom';
-
-      setTransformOrigin(
-        isAlignBottom
-          ? origins.transformOrigin
-          : {
-              vertical: -30,
-              horizontal: origins.transformOrigin.horizontal,
-            }
-      );
-    }
-  }, [open, panelPosition]);
+  const placement = useEditorMenuPlacement({
+    editor,
+    menu,
+    origin: panelPosition,
+    open,
+    fromCaret: Boolean(activeTrigger),
+    // Include both one-pixel paper borders around the scrolling list.
+    width: 400 + 2,
+    height: (compact ? 256 : 560) + 2,
+  });
 
   return (
     <Popover
@@ -2500,13 +2494,16 @@ export function MentionPanel({
       open={open}
       onClose={closePanel}
       anchorReference={'anchorPosition'}
-      anchorPosition={panelPosition}
+      anchorPosition={placement?.position ?? panelPosition}
       disableAutoFocus={true}
       disableRestoreFocus={true}
       disableEnforceFocus={true}
-      transformOrigin={transformOrigin}
+      transformOrigin={placement?.transformOrigin}
       PaperProps={{
         sx: {
+          display: 'flex',
+          flexDirection: 'column',
+          maxHeight: placement?.maxHeight,
           border: '1px solid var(--border-primary)',
           backgroundColor: 'var(--surface-layer-04)',
           borderRadius: 'var(--border-radius-border-radius-l)',
@@ -2516,7 +2513,7 @@ export function MentionPanel({
       onMouseDown={(e) => e.preventDefault()}
     >
       <div
-        ref={ref}
+        ref={setMenu}
         className={`appflowy-scroller relative flex w-[400px] max-w-full flex-col overflow-y-auto bg-surface-layer-04 py-1 ${
           compact ? 'max-h-64' : 'max-h-[560px]'
         }`}
