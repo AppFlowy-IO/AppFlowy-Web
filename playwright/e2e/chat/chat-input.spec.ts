@@ -83,6 +83,23 @@ test.describe('Chat Input Tests', () => {
 
     await expect(browsePromptsDialog).toBeAttached();
     await expect(browsePromptsDialog).toBeVisible();
+
+    const card = browsePromptsDialog.getByRole('group', { name: 'Rewrite Content', exact: true });
+    const preview = card.getByRole('button', { name: /^Rewrite Content/ });
+    const usePrompt = card.getByRole('button', { name: 'Use prompt', exact: true });
+
+    await preview.hover();
+    await expect(usePrompt).toHaveCSS('opacity', '1');
+    const previewBox = await preview.boundingBox();
+    const actionBox = await usePrompt.boundingBox();
+
+    expect(previewBox!.x + previewBox!.width).toBeLessThanOrEqual(actionBox!.x);
+    await page.mouse.move(0, 0);
+    await preview.focus();
+    await page.keyboard.press('Tab');
+    await expect(usePrompt).toBeFocused();
+    await expect(usePrompt).toHaveCSS('opacity', '1');
+
     await page.keyboard.press('Escape');
     await expect(browsePromptsDialog).not.toBeAttached();
 
