@@ -920,7 +920,7 @@ describe('Eva page launcher', () => {
     const onRun = jest.fn();
     const support = { name: translations.questionBubble.help };
 
-    render(<MeetingChatPeekProvider><Help /><PageEva {...scope} meeting={['meeting', onRun]} /></MeetingChatPeekProvider>);
+    render(<MeetingChatPeekProvider><Help /><PageEva {...scope} meeting={{ id: 'meeting', anchor: document.body, run: onRun }} /></MeetingChatPeekProvider>);
     const panel = screen.getByRole('group', { name: skills.title });
 
     fireEvent.pointerEnter(panel);
@@ -964,7 +964,7 @@ describe('Eva page launcher', () => {
 
     render(
       <MeetingChatPeekProvider>
-        <PageEva {...scope} meeting={['meeting', onRun]} selectedBlockIds={['unrelated']} />
+        <PageEva {...scope} meeting={{ id: 'meeting', anchor: document.body, run: onRun }} selectedBlockIds={['unrelated']} />
       </MeetingChatPeekProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: skills.recap }));
@@ -982,7 +982,7 @@ describe('Eva page launcher', () => {
   it('restores focus after Escape without reopening the skills or running a prompt', async () => {
     const onRun = jest.fn();
 
-    render(<MeetingChatPeekProvider><PageEva {...scope} meeting={['meeting', onRun]} /></MeetingChatPeekProvider>);
+    render(<MeetingChatPeekProvider><PageEva {...scope} meeting={{ id: 'meeting', anchor: document.body, run: onRun }} /></MeetingChatPeekProvider>);
     fireEvent.click(launcher());
     await screen.findByText(copy.summarizePage);
     fireEvent.keyDown(document, { key: 'Escape' });

@@ -408,8 +408,12 @@ export const AIMeetingBlock = memo(
       const summaryReady = !!chatKey && hasSummary && !regenerate.isRegeneratingSummary;
 
       useLayoutEffect(() => {
-        if (!summaryReady || !registerMeeting) return;
-        return registerMeeting(node.blockId, (prompt, skill) => chatRef.current?.runSkill(prompt, skill));
+        if (!summaryReady || !registerMeeting || !containerRef.current) return;
+        return registerMeeting({
+          id: node.blockId,
+          anchor: containerRef.current,
+          run: (prompt, skill) => chatRef.current?.runSkill(prompt, skill),
+        });
       }, [summaryReady, node.blockId, registerMeeting]);
 
       const showRecorder = WEB_LIVE_MEETINGS_ENABLED && !showWelcome && !isTemplate && !readOnly &&
