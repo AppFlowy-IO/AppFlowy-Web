@@ -1,10 +1,14 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import React, { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PER_ROW_EMOJI_COUNT } from '@/components/_shared/emoji-picker/const';
 import EmojiItem from '@/components/_shared/emoji-picker/EmojiItem';
 import { Emoji } from '@/components/_shared/emoji-picker/EmojiPicker.hooks';
 
+// The avatar picker is narrower than the page picker. Match the row grouping
+// without reserving fixed gaps that clip the final column.
+const rowStyle = { gridTemplateColumns: `repeat(${PER_ROW_EMOJI_COUNT}, minmax(0, 1fr))` };
 
 function EmojisVirtualizer ({
   onSelected,
@@ -19,7 +23,7 @@ function EmojisVirtualizer ({
   onSelected: (emoji: string) => void;
 }) {
   const { t } = useTranslation();
-  const parentRef = React.useRef<HTMLDivElement>(null);
+  const parentRef = useRef<HTMLDivElement>(null);
 
   const virtualizer = useVirtualizer({
     count: data.length,
@@ -80,12 +84,11 @@ function EmojisVirtualizer ({
               key={virtualRow.key}
               data-index={virtualRow.index}
               ref={virtualizer.measureElement}
-              className={
-                'flex gap-2 w-full pb-2'
-              }
+              className="grid w-full justify-items-center pb-2"
+              style={rowStyle}
             >
               {data[virtualRow.index].type === 'category' ? (
-                <div className="text-text-secondary font-medium">
+                <div className="col-span-full w-full text-text-secondary font-medium">
                   {getCategoryName(
                     data[virtualRow.index].id,
                   )}
