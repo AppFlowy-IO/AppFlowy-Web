@@ -114,7 +114,12 @@ export type ColorSettingsValue = {
   };
 }[ColorSettingsControl];
 
+export type ColorCondition =
+  | { type: 'group'; node_id: string; operator: 'and' | 'or'; children: ColorCondition[] }
+  | { type: 'predicate'; node_id: string; rule: ColorSettingsRule };
+
 export interface ColorSettingsRule {
+  conditions?: ColorCondition;
   id: string;
   /** The property that the rule is named after. Without it, `title` is the name. */
   field_id: string | null;
@@ -136,10 +141,23 @@ export interface ColorSettingsRule {
 /** What somebody did in the settings. */
 export type ColorSettingsEdit =
   | { type: 'add'; field_id: string }
-  | { type: 'set_field'; id: string; field_id: string }
-  | { type: 'choose'; id: string; about: unknown; part: string; choice?: string }
-  | { type: 'set_value'; id: string; about: unknown; control: ColorSettingsControl; content: unknown }
-  | { type: 'toggle'; id: string; about: unknown; control: ColorSettingsControl; item: string; on: boolean }
+  | { type: 'duplicate'; id: string }
+  | { type: 'add_condition'; id: string; field_id: string; parent_id?: string; as_group: boolean }
+  | { type: 'set_operator'; id: string; node_id: string; operator: 'and' | 'or' }
+  | { type: 'remove_condition'; id: string; node_id: string }
+  | { type: 'set_target_field'; id: string; field_id: string }
+  | { type: 'set_field'; id: string; node_id?: string; field_id: string }
+  | { type: 'choose'; id: string; node_id?: string; about: unknown; part: string; choice?: string }
+  | { type: 'set_value'; id: string; node_id?: string; about: unknown; control: ColorSettingsControl; content: unknown }
+  | {
+      type: 'toggle';
+      id: string;
+      node_id?: string;
+      about: unknown;
+      control: ColorSettingsControl;
+      item: string;
+      on: boolean;
+    }
   | { type: 'set_color'; id: string; color: string | null }
   | { type: 'match_option'; id: string; on: boolean }
   | { type: 'move'; id: string; before: string | null }
@@ -186,17 +204,37 @@ export async function getRowColors(body: string, signal?: AbortSignal): Promise<
   );
 }
 
+/** The effective decision includes rollout exemptions that are absent from billing plans. */
+export async function getColorGroupAccess(workspaceId: string, signal: AbortSignal): Promise<boolean> {
+  const allowed = await executeAPIRequest<boolean>(
+    () =>
+      getAxios()?.get<APIResponse<boolean>>(`/api/workspace/${encodeURIComponent(workspaceId)}/pro-feature-access`, {
+        signal,
+        timeout: 8000,
+      }),
+    { suppressResponseDataLogging: true }
+  );
+
+  if (typeof allowed !== 'boolean') throw new Error('Missing workspace access decision');
+  return allowed;
+}
+
 /** Let the server describe the color settings of a view. With an edit, it also says what to store for it. */
 export async function getColorSettings(
   request: ColorSettingsRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  workspaceId?: string
 ): Promise<ColorSettingsAnswer> {
   return executeAPIRequest<ColorSettingsAnswer>(
     () =>
       getAxios()?.post<APIResponse<ColorSettingsAnswer>>(
         '/api/workspace/v1/row-colors/settings',
         stringifyStored(request),
-        { ...JSON_BODY, ...(signal ? { signal } : {}) }
+        {
+          ...JSON_BODY,
+          ...(signal ? { signal } : {}),
+          ...(workspaceId ? { params: { workspace_id: workspaceId } } : {}),
+        }
       ),
     { suppressResponseDataLogging: true }
   );

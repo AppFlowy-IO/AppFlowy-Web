@@ -23,14 +23,19 @@ import { DatabaseContext, DatabaseContextState } from '@/application/database-yj
 import { CalculationType, FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { SelectOptionColor } from '@/application/database-yjs/fields';
 import { rememberRollupTarget } from '@/application/database-yjs/rollup/filter';
-import { ColorSettingsControl, getColorSettings } from '@/application/services/js-services/http/conditional-color-api';
-import { YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import {
+  ColorCondition,
+  ColorSettingsControl,
+  getColorGroupAccess,
+  getColorSettings,
+} from '@/application/services/js-services/http/conditional-color-api';
+import { Role, YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { useRelationData } from '@/components/database/components/property/relation/useRelationData';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { SERVER_INFO_LOADING, updateServerInfo } from '@/utils/server-info';
 
-import { ColorRulesPanel } from '../ColorRulesPanel';
+import { ColorRulesPanel, ColorRulesSheetPages } from '../ColorRulesPanel';
 import { ColorRulesSettings, ColorRulesSheetHost } from '../ColorRulesSettings';
 import { RuleColorIcon } from '../RuleColorPalette';
 
@@ -39,6 +44,7 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 jest.mock('@/application/services/js-services/http/conditional-color-api', () => ({
   ...jest.requireActual('@/application/services/js-services/http/conditional-color-api'),
   getColorSettings: jest.fn(),
+  getColorGroupAccess: jest.fn(),
 }));
 
 jest.mock('@/components/database/components/property/relation/useRelationData', () => ({
@@ -55,6 +61,18 @@ jest.mock('@/components/database/components/cell/person/useMentionableUsers', ()
     loading: false,
     users: [{ person_id: 'ana', uid: '42', name: 'Ana', email: '', role: 0, avatar_url: null, invited: false }],
   }),
+}));
+
+const mockSearch = jest.fn();
+let mockRole = Role.Owner;
+
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useSearchParams: () => [new URLSearchParams(), mockSearch],
+}));
+jest.mock('@/components/app/app.hooks', () => ({
+  ...jest.requireActual('@/components/app/app.hooks'),
+  useUserWorkspaceInfoOptional: () => ({ selectedWorkspace: { id: 'workspace', role: mockRole } }),
 }));
 
 const mockAsk = jest.mocked(getColorSettings);
@@ -223,6 +241,463 @@ describe('the color rules in the settings of a view', () => {
     // Forgets the last answer too.
     updateServerInfo(getCloudBaseURL(), { status: 'unsupported' });
     updateServerInfo(getCloudBaseURL(), SERVER_INFO_LOADING);
+  });
+
+  describe('combining conditions', () => {
+    const access = jest.mocked(getColorGroupAccess);
+    const hosting = (selfHosted = false) =>
+      updateServerInfo(getCloudBaseURL(), {
+        status: 'available',
+        info: { self_hosted: selfHosted, enable_conditional_colors: true },
+      } as Parameters<typeof updateServerInfo>[1]);
+
+    beforeEach(() => {
+      mockRole = Role.Owner;
+      mockSearch.mockReset();
+      access.mockReset();
+      hosting();
+    });
+
+    describe('grouped edits and access changes', () => {
+      function groupFixture(startGrouped: boolean, customize?: (group: ColorCondition) => ColorCondition) {
+        let grouped = startGrouped;
+
+        access.mockResolvedValue(true);
+        mockAsk.mockImplementation(async (request) => {
+          if (request.edit?.type === 'add_condition') grouped = true;
+          if (request.edit?.type === 'remove_condition') grouped = false;
+          const answer = await server.answer(request);
+          const [leaf] = answer.rules;
+
+          leaf.target = {
+            id: 'target',
+            title: 'Apply to',
+            text: 'Entire row',
+            choice: 'row',
+            choices: [
+              { id: 'row', label: 'Entire row' },
+              { id: 'cell', label: 'This property' },
+            ],
+          };
+          if (!grouped) return answer;
+          const group: ColorCondition = {
+            type: 'group',
+            node_id: 'root',
+            operator: 'and',
+            children: [
+              { type: 'predicate', node_id: 'p1', rule: leaf },
+              { type: 'predicate', node_id: 'p2', rule: leaf },
+            ],
+          };
+
+          return {
+            ...answer,
+            rules: [
+              {
+                ...leaf,
+                about: null,
+                parts: [],
+                value: null,
+                conditions: customize?.(group) ?? group,
+              },
+            ],
+          };
+        });
+      }
+
+      it('can add a predicate but no deeper group on level 31', async () => {
+        groupFixture(true, (root) => {
+          let group = root;
+
+          for (let i = 0; i < 30; i++) {
+            group = { type: 'group', node_id: 'level-' + i, operator: 'and', children: [group] };
+          }
+
+          return group;
+        });
+        await open({ a: { field: 'title' } });
+        expect(screen.getAllByTestId('color-add-condition')).toHaveLength(31);
+        expect(screen.getAllByTestId('color-add-group')).toHaveLength(30);
+      });
+
+      it('includes the workspace on a color edit queued immediately after making the group', async () => {
+        groupFixture(false);
+        await open({ a: { field: 'title', color: 'Pink' } });
+        click('color-add-condition');
+        click('color-rule-property-hours');
+        fireEvent.click(screen.getByRole('button', { name: 'Jade' }));
+        await settled();
+        expect(mockAsk.mock.calls.filter(([q]) => q.edit).map(([q, , ws]) => [q.edit?.type, ws])).toEqual([
+          ['add_condition', 'workspace'],
+          ['set_color', 'workspace'],
+        ]);
+      });
+
+      it.each([0, 1])('saves pending text in predicate %i before a touch removes its sibling', async (index) => {
+        groupFixture(true);
+        await open({ a: { field: 'title', content: 'before' } });
+        const box = screen.getAllByRole('textbox', { name: 'Value' })[index];
+
+        act(() => box.focus());
+        fireEvent.change(box, { target: { value: 'after' } });
+        fireEvent.click(screen.getAllByTestId('color-remove-condition')[1 - index]);
+        await settled();
+        expect(server.edits).toMatchObject([
+          { type: 'set_value', node_id: 'p' + (index + 1), content: 'after' },
+          { type: 'remove_condition', node_id: 'p' + (2 - index) },
+        ]);
+        expect(stored('a')?.content).toBe('after');
+        expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('after');
+      });
+
+      it('duplicates the latest typed value without waiting for blur', async () => {
+        groupFixture(true);
+        await open({ a: { field: 'title', content: 'before' } });
+        const box = screen.getAllByRole('textbox', { name: 'Value' })[1];
+
+        act(() => box.focus());
+        fireEvent.change(box, { target: { value: 'after' } });
+        click('color-duplicate');
+        await settled();
+        expect(server.edits).toMatchObject([
+          { type: 'set_value', node_id: 'p2', content: 'after' },
+          { type: 'duplicate', id: 'a' },
+        ]);
+        expect(server.requests.at(-1)?.view.later).toMatchObject({ rules: { a: { content: 'after' } } });
+      });
+
+      it.each(['panel', 'sheet'])('closes the %s property picker on a same-field peer collapse', async (surface) => {
+        groupFixture(true, (root) => {
+          if (root.type === 'group') root.children[0].node_id = 'a';
+          return root;
+        });
+        setUp({ a: { field: 'title', content: 'before' } });
+        render(
+          withContext(
+            surface === 'panel' ? <ColorRulesPanel /> : <ColorRulesSheetPages isOpen onHeaderChange={jest.fn()} />
+          )
+        );
+        fireEvent.click(await screen.findByTestId('color-rule-row'));
+        fireEvent.click(screen.getAllByTestId('color-rule-part-property')[0]);
+        expect(screen.getByTestId('color-rule-property-hours')).toBeVisible();
+        mockAsk.mockImplementation(server.answer);
+        act(() => changeRule(viewIn(doc), 'a', 'content', 'survivor'));
+        expect(await screen.findByRole('textbox', { name: 'Value' })).toHaveValue('survivor');
+        expect(screen.queryByTestId('color-rule-property-hours')).toBeNull();
+        expect(server.edits).toEqual([]);
+      });
+
+      it('does not flush a removed predicate over the peer-promoted survivor', async () => {
+        groupFixture(true);
+        await open({ a: { field: 'title', content: 'before' } });
+        const box = screen.getAllByRole('textbox', { name: 'Value' })[0];
+
+        fireEvent.change(box, { target: { value: 'removed draft' } });
+        mockAsk.mockImplementation(server.answer);
+        act(() => changeRule(viewIn(doc), 'a', 'content', 'survivor'));
+        await waitFor(() => expect(screen.getAllByRole('textbox', { name: 'Value' })).toHaveLength(1));
+        await settled();
+        expect(server.edits).toEqual([]);
+        expect(stored('a')?.content).toBe('survivor');
+      });
+
+      it('loads the rollup for the second comparison before removing the first', async () => {
+        let resolve!: (doc: YDoc) => void;
+        const pending = new Promise<YDoc>((done) => (resolve = done));
+        const loadView = jest.fn(() => pending);
+
+        context = { getViewIdFromDatabaseId: async () => 'projects-view', loadView };
+        groupFixture(true);
+        await open({ a: { field: 'title' } });
+        fireEvent.click(screen.getAllByTestId('color-rule-part-property')[1]);
+        click('color-rule-property-stage');
+        fireEvent.click(screen.getAllByTestId('color-remove-condition')[0]);
+        await settled();
+        expect(loadView).toHaveBeenCalled();
+        expect(server.edits).toEqual([]);
+        resolve(databaseDoc({ id: 'projects', fields: { priority: fields.priority } }));
+        await waitFor(() => expect(stored('a')?.field).toBe('stage'));
+        expect(server.edits).toEqual([
+          { type: 'set_field', node_id: 'p2', field_id: 'stage', id: 'a' },
+          { type: 'remove_condition', node_id: 'p1', id: 'a' },
+        ]);
+        expect(part('property')).toContain('Stage');
+      });
+
+      it('keeps the stored "this week" filter when the editor fills in a default amount', async () => {
+        const thisWeek = { relative_direction: 'this', relative_unit: 'week' };
+
+        groupFixture(true, (node) => {
+          if (node.type === 'group' && node.children[0].type === 'predicate') {
+            const { value } = node.children[0].rule;
+
+            if (value?.control === 'period') value.content = { ...thisWeek, relative_amount: 1 };
+          }
+
+          return node;
+        });
+        await open({ a: { field: 'period', content: thisWeek } });
+        fireEvent.click(screen.getAllByTestId('color-rule-part-partA')[1]);
+        choose('Two');
+        await settled();
+        expect(server.edits).toMatchObject([{ type: 'choose', node_id: 'p2', choice: 'two' }]);
+        expect(server.requests.at(-1)?.view.later).toEqual(
+          fakeRules({ a: { field: 'period', content: thisWeek } }).later
+        );
+        expect(stored('a')?.content).toEqual(thisWeek);
+      });
+
+      it('offers the surviving property when the first property has been deleted', async () => {
+        groupFixture(true, (node) => {
+          if (node.type === 'group' && node.children[1].type === 'predicate') {
+            node.children[1].rule = { ...node.children[1].rule, field_id: 'title' };
+          }
+
+          return node;
+        });
+        await open({ a: { field: 'gone' } });
+        expect(screen.queryByTestId('color-rule-target-cell')).toBeNull();
+        click('color-target-title');
+        await settled();
+        expect(server.edits).toEqual([{ type: 'set_target_field', id: 'a', field_id: 'title' }]);
+      });
+
+      it.each([true, false])('omits the cell action when no property survives (grouped %s)', async (grouped) => {
+        groupFixture(grouped);
+        await open({ a: { field: 'gone' } });
+        expect(screen.getByTestId('color-rule-target-row')).toBeEnabled();
+        expect(screen.queryByTestId('color-rule-target-cell')).toBeNull();
+        expect(screen.queryAllByTestId(/^color-target-/)).toHaveLength(0);
+      });
+
+      it('restores keyboard focus to the second property after choosing it', async () => {
+        groupFixture(true);
+        await open({ a: { field: 'title', content: 'before' } });
+        const part = screen.getAllByTestId('color-rule-part-property')[1];
+
+        act(() => part.focus());
+        fireEvent.keyDown(part, { key: 'Enter' });
+        fireEvent.click(part);
+        const property = screen.getByTestId('color-rule-property-hours');
+
+        act(() => property.focus());
+        fireEvent.keyDown(property, { key: 'Enter' });
+        fireEvent.click(property);
+        await settled();
+        expect(screen.getAllByTestId('color-rule-part-property').indexOf(document.activeElement as HTMLElement)).toBe(1);
+      });
+
+      it('keeps a peer edit to a sibling while switching the group operator', async () => {
+        groupFixture(true);
+        await open({ a: { field: 'title', content: 'before' } });
+        const groupedAnswer = mockAsk.getMockImplementation()!;
+        let release: () => void = () => undefined;
+        const ready = new Promise<void>((resolve) => (release = resolve));
+
+        mockAsk.mockImplementationOnce(async (request) => {
+          const answer = await groupedAnswer(request);
+          const snapshot = answer.rules[0].conditions;
+
+          if (snapshot?.type !== 'group' || request.edit?.type !== 'set_operator')
+            throw new Error('Expected a grouped edit');
+          // The service replaces the entire condition, including the untouched sibling.
+          const sibling = snapshot.children[1];
+
+          if (sibling.type !== 'predicate') throw new Error('Missing sibling');
+          snapshot.operator = request.edit.operator;
+          await ready;
+          return {
+            ...answer,
+            writes: [{ path: ['later', 'rules', 'a', 'content'], value: sibling.rule.value?.content }],
+          };
+        });
+        click('color-match-or');
+        await settled();
+        expect(mockAsk.mock.calls.at(-1)?.[0].edit?.type).toEqual('set_operator');
+        act(() => changeRule(viewIn(doc), 'a', 'content', 'peer edit'));
+        expect(stored('a')?.content).toEqual('peer edit');
+        release();
+        await settled();
+        await settled();
+        expect(stored('a')?.content).toEqual('peer edit');
+        expect(mockAsk.mock.calls.filter(([q]) => q.edit?.type === 'set_operator')).toHaveLength(2);
+      });
+
+      it('stops retrying if every grouped write conflicts and keeps the peer value', async () => {
+        groupFixture(true);
+        await open({ a: { field: 'title', content: 'before' } });
+        const groupedAnswer = mockAsk.getMockImplementation()!;
+        let attempts = 0;
+
+        mockAsk.mockImplementation(async (request) => {
+          const answer = await groupedAnswer(request);
+
+          if (request.edit?.type !== 'set_operator') return answer;
+          if (++attempts > 4) throw new Error('Too many requests');
+          changeRule(viewIn(doc), 'a', 'content', 'peer ' + attempts);
+          return { ...answer, writes: [{ path: ['later', 'rules', 'a', 'content'], value: 'stale' }] };
+        });
+        click('color-match-or');
+        await waitFor(() => expect(toast.error).toHaveBeenCalled());
+        expect(attempts).toBe(4);
+        expect(stored('a')?.content).toBe('peer 4');
+      });
+
+      it('offers a retry if hosting lookup fails after the settings were available', async () => {
+        access.mockResolvedValue(true);
+        await open({ a: { field: 'title' } });
+        act(() => updateServerInfo(getCloudBaseURL(), { status: 'unavailable' }));
+        await settled();
+        const button = screen.getByTestId('color-add-condition');
+
+        expect(button.textContent).toBe(en.grid.conditionalColor.checkFailed);
+        expect(button.hasAttribute('disabled')).toBe(false);
+        expect(mockSearch).not.toHaveBeenCalled();
+      });
+    });
+
+    it('sends Free owners to plan comparison before starting a picker or making a write', async () => {
+      access.mockResolvedValue(false);
+      await open({ a: { field: 'title' } });
+      expect(screen.getByTestId('color-add-condition')).toHaveAccessibleName('Add condition (Requires Pro)');
+      click('color-add-group');
+      expect(mockSearch.mock.calls[0][0](new URLSearchParams()).get('action')).toBe('change_plan');
+      expect(screen.queryByTestId('color-rule-property-hours')).toBeNull();
+      expect(server.requests.some(({ edit }) => edit)).toBe(false);
+      click('color-duplicate');
+      await settled();
+      expect(server.requests.at(-1)?.edit).toEqual({ type: 'duplicate', id: 'a' });
+    });
+
+    it('keeps members out of checkout and refreshes access without replaying the attempt', async () => {
+      mockRole = Role.Member;
+      access.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      await open({ a: { field: 'title' } });
+      click('color-add-condition');
+      expect(toast.error).toHaveBeenCalledWith(en.grid.conditionalColor.askOwner, expect.anything());
+      expect(mockSearch).not.toHaveBeenCalled();
+      fireEvent.focus(window);
+      await settled();
+      expect(server.requests.some(({ edit }) => edit)).toBe(false);
+      click('color-add-condition');
+      click('color-rule-property-hours');
+      await settled();
+      expect(mockAsk).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          edit: expect.objectContaining({ type: 'add_condition', id: 'a', field_id: 'hours', as_group: false }),
+        }),
+        undefined,
+        'workspace'
+      );
+    });
+
+    it('does not sell an unknown plan and lets a retry recover', async () => {
+      access.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
+      await open({ a: { field: 'title' } });
+      click('color-add-condition');
+      await settled();
+      expect(mockSearch).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('color-rule-property-hours')).toBeNull();
+      click('color-add-group');
+      expect(screen.getByTestId('color-rule-property-hours')).toBeVisible();
+    });
+
+    it('refreshes a stale Pro decision when saving is denied and preserves the original rule', async () => {
+      access.mockResolvedValueOnce(true).mockResolvedValue(false);
+      await open({ a: { field: 'title', color: 'Pink' } });
+      const before = stored('a');
+
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      mockAsk.mockRejectedValueOnce(serverError(ERROR_CODE.INVALID_SUBSCRIPTION_PLAN));
+      click('color-add-condition');
+      click('color-rule-property-hours');
+      await settled();
+      expect(access).toHaveBeenCalledTimes(2);
+      expect(stored('a')).toEqual(before);
+      expect(screen.getByTestId('color-add-condition')).toHaveAccessibleName('Add condition (Requires Pro)');
+      expect(mockSearch).not.toHaveBeenCalled();
+      click('color-add-condition');
+      expect(mockSearch).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the picker open across tab focus until access actually changes', async () => {
+      access.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
+      await open({ a: { field: 'title' } });
+      click('color-add-condition');
+      fireEvent.focus(window);
+      await settled();
+      expect(screen.getByTestId('color-rule-property-hours')).toBeVisible();
+      fireEvent.focus(window);
+      await settled();
+      expect(screen.queryByTestId('color-rule-property-hours')).toBeNull();
+      expect(screen.getByTestId('color-add-condition')).toHaveAccessibleName('Add condition (Requires Pro)');
+      expect(server.requests.some(({ edit }) => edit)).toBe(false);
+    });
+
+    it('allows a self-hosted group without a billing request and permits cancellation', async () => {
+      hosting(true);
+      await open({ a: { field: 'title' } });
+      click('color-add-group');
+      click('color-rules-back');
+      expect(server.requests.some(({ edit }) => edit)).toBe(false);
+      expect(access).not.toHaveBeenCalled();
+      click('color-add-group');
+      click('color-rule-property-hours');
+      await settled();
+      expect(server.requests.at(-1)?.edit).toMatchObject({ type: 'add_condition', field_id: 'hours', as_group: true });
+    });
+
+    it('targets the chosen leaf and protects an existing group after a downgrade', async () => {
+      access.mockResolvedValueOnce(true).mockResolvedValue(false);
+      mockAsk.mockImplementation(async (request) => {
+        const answer = await server.answer({ ...request, edit: undefined });
+        const [leaf] = answer.rules;
+
+        return {
+          ...answer,
+          rules: [
+            {
+              ...leaf,
+              about: null,
+              conditions: {
+                type: 'group',
+                node_id: 'root',
+                operator: 'and',
+                children: [
+                  { type: 'predicate', node_id: 'p1', rule: leaf },
+                  {
+                    type: 'group',
+                    node_id: 'inner',
+                    operator: 'or',
+                    children: [{ type: 'predicate', node_id: 'p2', rule: leaf }],
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      });
+      await open({ a: { field: 'title', content: 'later' } });
+      fireEvent.click(screen.getAllByTestId('color-rule-part-property')[1]);
+      click('color-rule-property-hours');
+      await settled();
+      expect(mockAsk).toHaveBeenLastCalledWith(
+        expect.objectContaining({ edit: { type: 'set_field', id: 'a', node_id: 'p2', field_id: 'hours' } }),
+        undefined,
+        'workspace'
+      );
+      fireEvent.focus(window);
+      await settled();
+      expect(screen.getByTestId('color-group-locked')).toBeVisible();
+      expect(panel()).toHaveTextContent('AND');
+      expect(screen.queryByTestId('color-rule-part-property')).toBeNull();
+      const count = mockAsk.mock.calls.length;
+
+      click('color-duplicate');
+      expect(mockSearch).toHaveBeenCalledTimes(1);
+      expect(mockAsk).toHaveBeenCalledTimes(count);
+      expect(screen.getByTestId('color-rule-delete')).toBeEnabled();
+    });
   });
 
   describe('the list', () => {

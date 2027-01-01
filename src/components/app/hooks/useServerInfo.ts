@@ -15,6 +15,12 @@ import {
 
 export const SERVER_INFO_REFRESH_INTERVAL_MS = 5 * 60_000;
 const REVALIDATE_MIN_AGE_MS = 30_000;
+const RETRY_SERVER_INFO = 'appflowy:retry-server-info';
+
+/** Explicit retries use the auth layer's single, cancellable request loop. */
+export function retryServerInfo() {
+  window.dispatchEvent(new Event(RETRY_SERVER_INFO));
+}
 
 /** Reactive view of the same hosting decision used by non-React error handlers. */
 export function useIsOfficialHosted(): boolean {
@@ -86,6 +92,12 @@ export function useServerInfo(enabled: boolean, serverUrl: string): ServerInfoSt
       }
     };
 
+    const retry = () => {
+      if (inFlight || getServerInfoSnapshot(serverUrl).status === 'available') return;
+      updateServerInfo(serverUrl, SERVER_INFO_LOADING);
+      void refresh();
+    };
+
     const revalidate = () => {
       if (Date.now() - lastAttemptAt >= REVALIDATE_MIN_AGE_MS) void refresh();
     };
@@ -95,6 +107,7 @@ export function useServerInfo(enabled: boolean, serverUrl: string): ServerInfoSt
     };
 
     void refresh();
+    window.addEventListener(RETRY_SERVER_INFO, retry);
     window.addEventListener('online', revalidate);
     window.addEventListener('focus', revalidate);
     document.addEventListener('visibilitychange', handleVisibility);
@@ -103,6 +116,7 @@ export function useServerInfo(enabled: boolean, serverUrl: string): ServerInfoSt
       controller.abort();
       updateServerInfo(serverUrl, SERVER_INFO_LOADING);
       if (timer) clearTimeout(timer);
+      window.removeEventListener(RETRY_SERVER_INFO, retry);
       window.removeEventListener('online', revalidate);
       window.removeEventListener('focus', revalidate);
       document.removeEventListener('visibilitychange', handleVisibility);

@@ -7,9 +7,13 @@ import { useDatabaseContext } from '@/application/database-yjs/context';
 import type { ColorSettingsEdit } from '@/application/services/js-services/http/conditional-color-api';
 import { useDashboardCreationOnline } from '@/components/database/dashboard/hooks/useDashboardCreationOnline';
 
+import { findCondition } from './conditions';
 import { fillTemplate } from './rule-texts';
+import { useColorGroupAccess, ColorGroupAccess } from './useColorGroupAccess';
 
 export interface ColorRules extends ShownSettings {
+  groupAccess: ColorGroupAccess;
+  refreshAccess: () => void;
   isOnline: boolean;
   /** False while nothing can be stored. */
   canEdit: boolean;
@@ -24,24 +28,42 @@ export interface ColorRules extends ShownSettings {
 /** The color rules of the view, and what the settings do with them. They are kept up to date while `isOpen`. */
 export function useColorRules(isOpen = true): ColorRules {
   const { t } = useTranslation();
-  const { databaseDoc, activeViewId, readOnly, loadView, getViewIdFromDatabaseId } = useDatabaseContext();
+  const { databaseDoc, activeViewId, workspaceId, readOnly, loadView, getViewIdFromDatabaseId } = useDatabaseContext();
   const loaders = useMemo(() => ({ loadView, getViewIdFromDatabaseId }), [loadView, getViewIdFromDatabaseId]);
   const store = useMemo(() => colorSettingsStore(databaseDoc, activeViewId), [databaseDoc, activeViewId]);
   const settings = useSyncExternalStore(store.subscribe, store.getSettings, store.getSettings);
   const isOnline = useDashboardCreationOnline();
+  const { access: groupAccess, refresh: refreshAccess } = useColorGroupAccess(isOpen && isOnline && !readOnly);
   const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => (isOpen ? store.open(loaders) : undefined), [isOpen, store, loaders]);
 
   const edit = useCallback(
     async (next: ColorSettingsEdit) => {
-      const { added, message } = await store.edit(next, loaders);
+      if (readOnly) return;
+      const rule = 'id' in next ? store.getSettings().rules.find(({ id }) => id === next.id) : undefined;
+
+      // Unmounting a text input flushes its draft, even when a peer removed
+      // that predicate. A promoted single rule has no child node to edit.
+      if ('node_id' in next && next.node_id && !findCondition(rule?.conditions, next.node_id)) return;
+      const grouped =
+        next.type === 'add_condition' ||
+        next.type === 'set_operator' ||
+        next.type === 'remove_condition' ||
+        next.type === 'set_target_field' ||
+        (next.type !== 'move' && next.type !== 'delete' && !!rule?.conditions);
+
+      if (grouped && groupAccess !== 'allowed') return;
+      // A queued edit may run after a preceding edit turns this rule into a group.
+      const { added, message, planDenied } = await store.edit(next, loaders, workspaceId);
+
+      if (planDenied) refreshAccess();
 
       // Also after the settings were closed: then nothing else says it.
       if (message) toast.error(fillTemplate(message, t));
       return added;
     },
-    [store, loaders, t]
+    [store, loaders, t, readOnly, groupAccess, workspaceId, refreshAccess]
   );
 
   const move = useCallback(
@@ -61,7 +83,7 @@ export function useColorRules(isOpen = true): ColorRules {
   const canEdit = !readOnly && isOnline;
 
   return useMemo(
-    () => ({ ...settings, isOnline, canEdit, announcement, edit, move }),
-    [settings, isOnline, canEdit, announcement, edit, move]
+    () => ({ ...settings, groupAccess, refreshAccess, isOnline, canEdit, announcement, edit, move }),
+    [settings, groupAccess, refreshAccess, isOnline, canEdit, announcement, edit, move]
   );
 }

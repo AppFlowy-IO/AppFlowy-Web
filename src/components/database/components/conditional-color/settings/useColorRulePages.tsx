@@ -5,6 +5,7 @@ import { ShownRule } from '@/application/database-yjs/conditional-color/settings
 
 import { ColorRuleList } from './ColorRuleList';
 import { ColorRulePage, isTyped, PROPERTY_PAGE, VALUE_PAGE } from './ColorRulePage';
+import { ADD_CONDITION, ADD_GROUP, editPredicate, findCondition, partRowId } from './conditions';
 import { fillTemplate } from './rule-texts';
 import { RulePropertyPage } from './RulePropertyPage';
 import { RuleChoice, RuleHint } from './RuleRows';
@@ -16,6 +17,7 @@ interface Page {
   isNewRule?: boolean;
   ruleId?: string;
   part?: string;
+  nodeId?: string;
 }
 
 const LIST: Page = {};
@@ -25,7 +27,7 @@ const isList = ({ isNewRule, ruleId }: Page) => !isNewRule && ruleId === undefin
 /** The row that led to the page `left`, if it is on the page `next`. */
 function rowBehind(left: Page, next: Page): string | null {
   if (isList(next)) return left.isNewRule ? 'add' : left.ruleId ? `rule:${left.ruleId}` : null;
-  return left.part && !next.part && left.ruleId === next.ruleId ? `part:${left.part}` : null;
+  return left.part && !next.part && left.ruleId === next.ruleId ? partRowId(left.part, left.nodeId) : null;
 }
 
 function hasPart({ about, value, parts }: ShownRule, part: string): boolean {
@@ -87,7 +89,16 @@ export function useColorRulePages(colorRules: ColorRules, scroller?: RefObject<H
 
   // Others can take away what a page is about.
   const isRuleGone = chosen.ruleId !== undefined && !rule;
-  const isPartGone = !!rule && !!chosen.part && !hasPart(rule, chosen.part);
+  const node = chosen.nodeId ? findCondition(rule?.conditions, chosen.nodeId) : undefined;
+  const selected = node?.type === 'predicate' ? node.rule : rule;
+  const adding = chosen.part === ADD_CONDITION || chosen.part === ADD_GROUP;
+  const locked = (adding || !!rule?.conditions) && colorRules.groupAccess !== 'allowed';
+  const isPartGone =
+    !!selected &&
+    !!chosen.part &&
+    (locked ||
+      (!!chosen.nodeId && !node) ||
+      (adding ? (node ? node.type !== 'group' : selected.about === null) : !hasPart(selected, chosen.part)));
   const page = isRuleGone ? LIST : isPartGone ? { ruleId: chosen.ruleId } : chosen;
 
   const pageRef = useRef(page);
@@ -95,7 +106,7 @@ export function useColorRulePages(colorRules: ColorRules, scroller?: RefObject<H
   const listOffset = useRef(0);
   const returnRow = useRef<string | null>(null);
   const isFirst = useRef(true);
-  const { isNewRule, ruleId, part } = page;
+  const { isNewRule, ruleId, part, nodeId } = page;
 
   const open = (next: Page) => {
     returnRow.current = usesKeys.current ? rowBehind(pageRef.current, next) : null;
@@ -108,7 +119,7 @@ export function useColorRulePages(colorRules: ColorRules, scroller?: RefObject<H
   }, [isRuleGone, isPartGone]);
 
   useLayoutEffect(() => {
-    pageRef.current = { isNewRule, ruleId, part };
+    pageRef.current = { isNewRule, ruleId, part, nodeId };
     const root = rootRef.current;
 
     if (isFirst.current) {
@@ -125,7 +136,7 @@ export function useColorRulePages(colorRules: ColorRules, scroller?: RefObject<H
     returnRow.current = null;
     if (row) row.focus();
     else if (!root.contains(document.activeElement)) root.focus({ preventScroll: true });
-  }, [isNewRule, ruleId, part, scrollerRef]);
+  }, [isNewRule, ruleId, part, nodeId, scrollerRef]);
 
   // A row keeps the focus when it gets another place, or another content. The browser takes it away then.
   const focusedRow = useRef<string | null>(null);
@@ -164,12 +175,12 @@ export function useColorRulePages(colorRules: ColorRules, scroller?: RefObject<H
     if (id && isList(pageRef.current) && rootRef.current) open({ ruleId: id });
   };
 
-  const shownPart = rule?.parts.find(({ id }) => id === part);
+  const shownPart = selected?.parts.find(({ id }) => id === part);
 
   const titleOf = (): string => {
-    if (isNewRule || part === PROPERTY_PAGE) return t('grid.filter.selectProperty');
+    if (isNewRule || part === PROPERTY_PAGE || (part && adding)) return t('grid.filter.selectProperty');
     if (!rule) return t('grid.conditionalColor.name');
-    if (part === VALUE_PAGE && rule.value) return fillTemplate(rule.value.title, t);
+    if (part === VALUE_PAGE && selected?.value) return fillTemplate(selected.value.title, t);
     if (shownPart) return fillTemplate(shownPart.title, t);
     // Rules have no names, so their places tell them apart.
     const name = t('grid.conditionalColor.rule');
@@ -191,25 +202,53 @@ export function useColorRulePages(colorRules: ColorRules, scroller?: RefObject<H
       );
     }
 
-    const { id, about, value } = rule;
+    const predicate = selected ?? rule;
+    const { id, about, value } = predicate;
+    const editLeaf = editPredicate(edit, chosen.nodeId);
+
+    if (part && adding) {
+      return (
+        <RulePropertyPage
+          fieldIds={fieldIds}
+          selectedId={null}
+          onSelect={(fieldId) => {
+            void edit({
+              type: 'add_condition',
+              id,
+              field_id: fieldId,
+              as_group: part === ADD_GROUP,
+              parent_id: chosen.nodeId,
+            });
+            open({ ruleId: id });
+          }}
+        />
+      );
+    }
 
     if (part === PROPERTY_PAGE) {
       return (
         <RulePropertyPage
           fieldIds={fieldIds}
           onSelect={(fieldId) => {
-            void edit({ type: 'set_field', id, field_id: fieldId });
+            void editLeaf({ type: 'set_field', id, field_id: fieldId });
             open({ ruleId: id });
           }}
-          selectedId={rule.field_id}
+          selectedId={predicate.field_id}
         />
       );
     }
 
-    if (part === VALUE_PAGE && value) return <RuleValuePage canEdit={canEdit} edit={edit} rule={rule} value={value} />;
+    if (part === VALUE_PAGE && value)
+      return <RuleValuePage canEdit={canEdit} edit={editLeaf} rule={predicate} value={value} />;
 
     if (!shownPart) {
-      return <ColorRulePage onOpen={(next) => open({ ruleId: id, part: next })} rule={rule} rules={colorRules} />;
+      return (
+        <ColorRulePage
+          onOpen={(next, nodeId) => open({ ruleId: id, part: next, nodeId })}
+          rule={rule}
+          rules={colorRules}
+        />
+      );
     }
 
     return shownPart.choices.map(({ id: choice, label }) => (
@@ -217,7 +256,7 @@ export function useColorRulePages(colorRules: ColorRules, scroller?: RefObject<H
         isSelected={choice === shownPart.choice}
         key={choice}
         onSelect={() => {
-          if (choice !== shownPart.choice) void edit({ type: 'choose', id, about, part: shownPart.id, choice });
+          if (choice !== shownPart.choice) void editLeaf({ type: 'choose', id, about, part: shownPart.id, choice });
           open({ ruleId: id });
         }}
         testId='color-rule-choice'
