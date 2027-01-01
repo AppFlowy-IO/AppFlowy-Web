@@ -1,4 +1,3 @@
-import { Tooltip } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -8,6 +7,7 @@ import { ReactComponent as FilledStarIcon } from '@/assets/icons/filled_star.svg
 import { ReactComponent as StarIcon } from '@/assets/icons/star.svg';
 import { useAppFavorites, useCurrentWorkspaceId } from '@/components/app/app.hooks';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 export function FavoriteButton({
@@ -72,20 +72,25 @@ export function FavoriteButton({
     }
   }, [workspaceId, favoritesLoaded, isFavorite, viewId, beforeToggle, loadFavoriteViews, t]);
 
+  const label = isFavorite ? t('disclosureAction.unfavorite') : t('disclosureAction.favorite');
+
   return (
-    <Tooltip title={isFavorite ? t('disclosureAction.unfavorite') : t('disclosureAction.favorite')}>
-      <Button
-        data-testid={'favorite-button'}
-        aria-pressed={isFavorite}
-        aria-label={isFavorite ? t('disclosureAction.unfavorite') : t('disclosureAction.favorite')}
-        size={'icon'}
-        variant={'ghost'}
-        className={cn('text-icon-secondary', className)}
-        disabled={submitting || !favoritesLoaded}
-        onClick={handleToggle}
-      >
-        {isFavorite ? <FilledStarIcon /> : <StarIcon />}
-      </Button>
+    <Tooltip disableHoverableContent delayDuration={100}>
+      <TooltipTrigger asChild>
+        <Button
+          data-testid={'favorite-button'}
+          aria-pressed={isFavorite}
+          aria-label={label}
+          size={'icon'}
+          variant={'ghost'}
+          className={cn('text-icon-secondary', className)}
+          disabled={submitting || !favoritesLoaded}
+          onClick={handleToggle}
+        >
+          {isFavorite ? <FilledStarIcon /> : <StarIcon />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side='bottom' sideOffset={8}>{label}</TooltipContent>
     </Tooltip>
   );
 }

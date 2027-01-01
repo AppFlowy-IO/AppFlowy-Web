@@ -172,6 +172,19 @@ it('still exports when the row page cannot be prepared', async () => {
   expect(syncRowDocumentViewName).not.toHaveBeenCalled();
 });
 
+it('dismisses the favorite hint immediately when moving to the adjacent menu', async () => {
+  render(<Fixture />);
+  const star = screen.getByTestId('favorite-button');
+
+  fireEvent.mouseOver(star);
+  fireEvent.pointerMove(star, { pointerType: 'mouse' });
+  expect((await screen.findByRole('tooltip')).textContent).toContain('disclosureAction.favorite');
+
+  fireEvent.pointerOut(star, { pointerType: 'mouse' });
+  fireEvent.mouseOut(star);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+});
+
 it('commits and materializes the row before favoriting it with the saved title', async () => {
   mockPrepare.mockImplementation(async () => {
     mockTitle = '  Committed draft  ';
