@@ -47,11 +47,11 @@ function BreadcrumbMoreModal({
           <div
             key={crumb.view_id}
             onClick={() => {
-              if (index === 0) return;
+              if (crumb.extra?.is_space) return;
               onClose();
             }}
             className={`flex items-center gap-2 ${
-              index !== 0 ? 'cursor-pointer hover:bg-fill-content-hover' : ''
+              !crumb.extra?.is_space ? 'cursor-pointer hover:bg-fill-content-hover' : ''
             } rounded-[8px] py-1.5`}
             style={{
               paddingLeft: (index + 1) * 16,

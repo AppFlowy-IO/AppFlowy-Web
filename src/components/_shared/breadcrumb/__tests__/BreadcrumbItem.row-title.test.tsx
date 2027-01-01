@@ -156,6 +156,28 @@ describe('breadcrumb navigation with a selected database tab', () => {
       expect(toView.mock.calls).toEqual([['container']]);
     });
 
+    it('does not offer a path menu for a page with only a hidden space above it', () => {
+      const hidden = page('hidden', 'Hidden', ViewLayout.Document, { is_space: true, is_hidden_space: true });
+      const { path } = show([hidden, database, widget]);
+
+      expect(path.queryByText('Hidden')).toBeNull();
+      expect(path.queryByRole('button')).toBeNull();
+      expect(path.getByText('Projects')).toBeTruthy();
+    });
+
+    it('lets the compact path open the first visible page without exposing a hidden space', async () => {
+      const hidden = page('hidden', 'Hidden', ViewLayout.Document, { is_space: true, is_hidden_space: true });
+      const { toView, path } = show([hidden, page('parent', 'Planning'), database, widget]);
+
+      fireEvent.click(path.getByRole('button'));
+      const list = within(screen.getByRole('dialog'));
+
+      expect(list.queryByText('Hidden')).toBeNull();
+      fireEvent.click(list.getByText('Planning'));
+      expect(toView.mock.calls).toEqual([['parent']]);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
     it('leaves the hidden view out of the path of a row, also in the list of all pages', () => {
       const { toView, path } = show([space, page('parent', 'Planning'), database, widget, page('row', 'Roadmap')]);
 
