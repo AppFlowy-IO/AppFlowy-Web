@@ -11,41 +11,29 @@ function OutlineIcon({
   level: number;
   label?: string;
 }) {
-  if (isExpanded) {
-    return (
-      <button
-        aria-label={label}
-        aria-expanded={isExpanded}
-        data-testid="outline-toggle-collapse"
-        style={{
-          paddingLeft: 1.125 * level + 'em',
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          setIsExpanded(false);
-        }}
-        className={'opacity-50 hover:opacity-100'}
-      >
-        <ToggleListIcon className={'rotate-90 transform rounded-[2px] hover:bg-fill-content-hover'} />
-      </button>
-    );
-  }
-
   return (
     <button
+      type='button'
       aria-label={label}
       aria-expanded={isExpanded}
-      data-testid="outline-toggle-expand"
+      data-testid={isExpanded ? 'outline-toggle-collapse' : 'outline-toggle-expand'}
       style={{
-        paddingLeft: 1.125 * level + 'em',
+        // Indent is margin, not padding: the button itself stays exactly
+        // 24x28px (w-6/h-7) inside its slot, so it never overlaps the
+        // neighbouring control and fits the 30px row.
+        marginLeft: 1.125 * level + 'em',
       }}
-      className={'opacity-50 hover:opacity-100'}
       onClick={(e) => {
         e.stopPropagation();
-        setIsExpanded(true);
+        setIsExpanded(!isExpanded);
       }}
+      className={
+        'flex h-7 w-6 shrink-0 items-center justify-center opacity-50 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+      }
     >
-      <ToggleListIcon className={'rounded-[2px] hover:bg-fill-content-hover'} />
+      <ToggleListIcon
+        className={`${isExpanded ? 'rotate-90 transform ' : ''}rounded-[2px] hover:bg-fill-content-hover`}
+      />
     </button>
   );
 }

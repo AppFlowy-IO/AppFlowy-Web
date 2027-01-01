@@ -165,7 +165,7 @@ function ViewItem({
 
   const getIcon = useCallback(() => {
     return (
-      <span className={'flex h-full w-5 items-center justify-end text-sm'}>
+      <span className={'flex h-full w-6 shrink-0 items-center justify-center text-sm'}>
         <OutlineIcon
           level={level}
           isExpanded={isExpanded}

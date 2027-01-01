@@ -99,8 +99,17 @@ export function OutlineDrawer({
           <div className={'flex shrink-0 items-center pr-3'}>
             {rightActions}
             <div
-              className={isApp ? 'flex w-8 justify-end' : 'overflow-hidden transition-all duration-200 ease-in-out'}
-              style={isApp ? undefined : { width: rightActions || hovered ? 32 : 0, opacity: hovered ? 1 : 0 }}
+              className={
+                isApp
+                  ? 'flex w-9 justify-end'
+                  : // Publish: reveal on hover for mouse users, but keep the
+                    // 36px close target present where hover does not exist.
+                    `overflow-hidden transition-all duration-200 ease-in-out ${
+                      rightActions || hovered
+                        ? 'w-9 opacity-100'
+                        : 'w-0 opacity-0 [@media(hover:none)]:w-9 [@media(hover:none)]:opacity-100'
+                    }`
+              }
             >
               <Tooltip
                 title={
@@ -112,11 +121,7 @@ export function OutlineDrawer({
               >
                 <IconButton
                   aria-label={t('sideBar.closeSidebar')}
-                  className={
-                    isApp
-                      ? 'h-7 w-7 rounded-300 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
-                      : undefined
-                  }
+                  className='h-9 w-9 rounded-300 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
                   onClick={onClose}
                   size={'small'}
                 >

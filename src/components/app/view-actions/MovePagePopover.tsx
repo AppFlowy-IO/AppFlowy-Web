@@ -90,7 +90,7 @@ function MovePagePicker({ viewId, onMoved }: MovePageProps) {
           return (
             <div key={key} className='flex items-center gap-1' style={{ paddingLeft: query ? 0 : depth * 16 }}>
               {!query && (
-                <div className='flex w-5 shrink-0 justify-center'>
+                <div className='flex w-6 shrink-0 justify-center'>
                   {canExpand && <OutlineIcon level={0} label={name} isExpanded={isExpanded} setIsExpanded={toggle} />}
                 </div>
               )}
