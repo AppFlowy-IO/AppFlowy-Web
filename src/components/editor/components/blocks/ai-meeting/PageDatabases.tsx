@@ -143,13 +143,14 @@ function titleSpan(title: string, tokens: Token[]) {
 // Routing is deliberately narrower than the page agent. Only a read referring
 // to a unique, displayed title may leave the page's saved conversation.
 const read = /^(?:(?:can|could|would|will) you )?(?:please )?(?:summari[sz]e|describe|explain|analy[sz]e|show|list|count|find|give|tell|what|which|who|where|when|why|how|is|are|does|do|summary|overview)\b/;
-const write = /\b(?:add|append|assign|change|copy|create|delete|draft|edit|insert|make|move|post|publish|remove|rename|replace|save|send|set|share|update|write)\b/;
+const leadingScope = /^(?:in|on|within|from|for|using|about|regarding|based on|according to|looking at)$/;
+const write = /\b(?:add|append|archive|assign|change|clear|copy|create|delete|draft|duplicate|edit|export|insert|invite|make|move|overwrite|post|publish|remove|rename|replace|save|send|set|share|trash|update|write)\b/;
 
 export function resolvePageDatabase(question: string, tabs: readonly PageDatabaseTab[], workspaceId: string) {
   if (!tabs.length) return;
   const text = normalize(question);
 
-  if (!read.test(text) || write.test(text)) return;
+  if (write.test(text)) return;
   // Match normalized tokens, but splice the original string. Case folding and
   // Unicode normalization can change lengths, including before the title.
   const tokens: Token[] = [];
@@ -167,6 +168,15 @@ export function resolvePageDatabase(question: string, tabs: readonly PageDatabas
 
     if (!span) continue;
     if (target) return;
+    if (!read.test(text)) {
+      // "In <view>, what …" puts the question after the title. Only skip a
+      // complete scope phrase, so a later question cannot mask another intent.
+      const prefix = normalize(question.slice(0, span.start));
+      const body = normalize(question.slice(span.end)).replace(/^[,:;–—-]\s*/, '');
+
+      if (!leadingScope.test(prefix) || !read.test(body)) return;
+    }
+
     // The server applies the saved view. Passing its name to the model can
     // cause it to invent a second filter, sort or required column.
     target = { tab, question: question.slice(0, span.start) + 'this view' + question.slice(span.end) };

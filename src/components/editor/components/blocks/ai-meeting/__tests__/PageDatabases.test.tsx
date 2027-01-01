@@ -32,6 +32,9 @@ jest.mock('@/application/session/token', () => ({
 const title = 'Completed Onboarding with Salary Descending';
 const question = 'summarize the compelted on boarding with salary descending database';
 const tab = { title, viewId: 'selected', workspaceId: 'workspace' };
+const project = { ...tab, title: 'Completed Project', viewId: 'projects' };
+const projectQuestion = 'In the Completed Project database, what is the budget difference between Email Toolkit and Data Migrator? Include both budgets.';
+const employeeQuestion = 'In the Completed Onboarding with Salary Descending database, what is in the Text column for Raelynn Wright and Anna Wilson?';
 const answer = {
   history_version: 'ephemeral', answer: 'The first record is Raelynn.', complete: true,
   sources: [{ meeting_section: 'database' as const, block_id: 'row', revision: 'rev' }],
@@ -85,6 +88,32 @@ describe('explicit references to a tab on this page', () => {
     expect(match('How many entries in ' + title + ' and the Tasks view?')).toBeUndefined();
     expect(match('Who is in ' + title + '? Assign them tasks.')).toBeUndefined();
     expect(match('How many in ' + title + 's?')).toBeUndefined();
+  });
+
+  it.each([
+    [projectQuestion, 'In this view, what is the budget difference between Email Toolkit and Data Migrator? Include both budgets.'],
+    ['From the “Completed Project” view: Could you please show costs?', 'From this view: Could you please show costs?'],
+    ['Within Completed Project — list the owners.', 'Within this view — list the owners.'],
+    ['Using the Completed Project table how many entries are there?', 'Using this view how many entries are there?'],
+    ['For Completed Project，what is the total?', 'For this view，what is the total?'],
+  ])('keeps the read and punctuation after an opening view reference in %s', (text, rewritten) => {
+    expect(resolvePageDatabase(text, [tab, project], 'workspace')).toEqual({ tab: project, question: rewritten });
+  });
+
+  it.each([
+    'In the Completed Project database',
+    'In the Completed Project database, please take care of it.',
+    'In the Completed Project database, add a new row. What is the total?',
+    'In the Completed Project database, show owners and archive their tasks.',
+    'In the Completed Project database, who is responsible? Send them the budget.',
+    'In a different workspace, using Completed Project, how many rows are there?',
+    'In the Completed Project database, how many rows are also in ' + title + '?',
+  ])('keeps ambiguous and non-read requests on the page for %s', (text) => {
+    expect(resolvePageDatabase(text, [project, tab], 'workspace')).toBeUndefined();
+  });
+
+  it('rejects duplicate views even when the request begins with the title', () => {
+    expect(resolvePageDatabase(projectQuestion, [project, { ...project, viewId: 'other' }], 'workspace')).toBeUndefined();
   });
 
   it('rejects duplicate or competing titles and unrelated workspaces', () => {
@@ -186,6 +215,29 @@ describe('Eva answers from an embedded view', () => {
     });
     expect(client.history).toHaveBeenCalledTimes(1);
     expect(client.checkSource).not.toHaveBeenCalled();
+  });
+
+  it('routes a second scope-first question in the same open chat without reusing prior evidence', async () => {
+    const { client, send } = await setup();
+
+    send();
+    await screen.findByText(answer.answer);
+    client.ask.mockResolvedValueOnce({ ...answer, answer: 'A second view reply' });
+    send(employeeQuestion);
+    await screen.findByText('A second view reply');
+    const first = client.ask.mock.calls[0][1];
+    const second = client.ask.mock.calls[1][1];
+
+    expect(second).toEqual({
+      context: 'database', source_id: 'selected', request_id: expect.any(String), history_version: expect.any(String),
+      question: 'In this view, what is in the Text column for Raelynn Wright and Anna Wilson?',
+    });
+    expect(second.request_id).not.toBe(first.request_id);
+    expect(second.history_version).not.toBe(first.history_version);
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getByText(employeeQuestion)).toBeTruthy();
+    expect(screen.queryByText(answer.answer)).toBeNull();
+    expect(client.history).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a short original title if the replacement would push a valid request over 2,000 bytes', async () => {
