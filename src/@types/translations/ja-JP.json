@@ -2998,6 +2998,7 @@
         "summarySuccess": "要約をクリップボードにコピーしました",
         "notesSuccess": "メモをクリップボードにコピーしました",
         "transcriptSuccess": "文字起こしをクリップボードにコピーしました",
+        "awaitingTranscript": "最初の区間が保存されると、文字起こしをコピーできます。",
         "noContent": "コピーする内容がありません"
       },
       "regenerate": {

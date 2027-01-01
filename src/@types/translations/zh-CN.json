@@ -1772,6 +1772,7 @@
         "summarySuccess": "摘要已复制到剪贴板",
         "notesSuccess": "笔记已复制到剪贴板",
         "transcriptSuccess": "转录已复制到剪贴板",
+        "awaitingTranscript": "第一段转录内容保存后即可复制。",
         "noContent": "没有可复制的内容"
       },
       "regenerate": {

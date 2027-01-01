@@ -9,7 +9,7 @@ export function MeetingActionHint({ reason, children }: { reason?: string; child
       <TooltipTrigger asChild>
         <div className='inline-flex max-w-full' tabIndex={0} aria-label={reason}>{children}</div>
       </TooltipTrigger>
-      <TooltipContent>{reason}</TooltipContent>
+      <TooltipContent className='break-normal [overflow-wrap:anywhere]'>{reason}</TooltipContent>
     </Tooltip>
   );
 }

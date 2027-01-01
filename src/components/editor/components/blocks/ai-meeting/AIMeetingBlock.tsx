@@ -565,6 +565,7 @@ export const AIMeetingBlock = memo(
                     <AIMeetingMoreMenu
                       key={activeTabKey}
                       activeCopyItem={activeCopyItem}
+                      recording={recording}
                       onCopy={handleCopy}
                       besideStart={startInToolbar}
                       onShareTab={canShareTab ? () => startWithTabRef.current?.() : undefined}

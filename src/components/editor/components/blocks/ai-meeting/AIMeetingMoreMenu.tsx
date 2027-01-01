@@ -13,16 +13,27 @@ import type { CopyMeta } from './ai-meeting.utils';
 
 interface AIMeetingMoreMenuProps {
   activeCopyItem: CopyMeta;
+  recording: boolean;
   onCopy: () => Promise<boolean | void>;
   besideStart: boolean;
   notesSummary?: ReactNode;
   onShareTab?: () => void;
 }
 
-export const AIMeetingMoreMenu = memo(({ activeCopyItem, onCopy, besideStart, notesSummary, onShareTab }: AIMeetingMoreMenuProps) => {
+export const AIMeetingMoreMenu = memo(({
+  activeCopyItem,
+  recording,
+  onCopy,
+  besideStart,
+  notesSummary,
+  onShareTab,
+}: AIMeetingMoreMenuProps) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const label = t('document.aiMeeting.regenerate.moreActions');
+  const emptyHint = recording && activeCopyItem.tabKey === 'transcript'
+    ? t('document.aiMeeting.copy.awaitingTranscript')
+    : t('document.aiMeeting.copy.noContent');
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -54,7 +65,7 @@ export const AIMeetingMoreMenu = memo(({ activeCopyItem, onCopy, besideStart, no
             {t('document.aiMeeting.meetingAudio')}
           </Button>
         )}
-        <MeetingActionHint reason={activeCopyItem.hasContent ? undefined : t('document.aiMeeting.copy.noContent')}>
+        <MeetingActionHint reason={activeCopyItem.hasContent ? undefined : emptyHint}>
           <Button
             type='button'
             variant='ghost'

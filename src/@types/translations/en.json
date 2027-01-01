@@ -3011,6 +3011,7 @@
         "summarySuccess": "Summary copied to clipboard",
         "notesSuccess": "Notes copied to clipboard",
         "transcriptSuccess": "Transcript copied to clipboard",
+        "awaitingTranscript": "You can copy the transcript after the first segment is saved.",
         "noContent": "No content to copy"
       },
       "regenerate": {

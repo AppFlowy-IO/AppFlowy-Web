@@ -2461,6 +2461,9 @@
       "chooseFile": "파일 선택"
     },
     "aiMeeting": {
+      "copy": {
+        "awaitingTranscript": "첫 번째 구간이 저장되면 대화 기록을 복사할 수 있습니다."
+      },
       "generate": {
         "success": "요약이 생성되었습니다",
         "failed": "요약을 생성하지 못했습니다"
