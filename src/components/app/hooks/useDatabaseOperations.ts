@@ -287,22 +287,17 @@ export function useDatabaseOperations(
         throw new Error('Cannot find primary field');
       }
 
-      const contentField = fields.find(
-        (field) =>
-          !field.isPrimary &&
-          ((field.name.toLowerCase() === 'content' && field.fieldType === FieldType.RichText) ||
-            field.fieldType === FieldType.RichText)
-      );
+      // Match Desktop's defaults without assigning the title or content twice.
+      const textFields = fields.filter((field) => !field.isPrimary && field.fieldType === FieldType.RichText);
+      const contentField = textFields.find((field) => field.name.toLowerCase() === 'content') ?? textFields[0];
 
       if (!contentField) {
         throw new Error('Cannot find content field');
       }
 
-      const exampleField = fields.find(
-        (field) => field.name.toLowerCase() === 'example' && field.fieldType === FieldType.RichText
-      );
+      const exampleField = textFields.find((field) => field !== contentField && field.name.toLowerCase() === 'example');
       const categoryField = fields.find(
-        (field) => field.name.toLowerCase() === 'category' && field.fieldType === FieldType.RichText
+        (field) => !field.isPrimary && field !== contentField && field.name.toLowerCase() === 'category'
       );
 
       const config: PromptDatabaseConfiguration = {
