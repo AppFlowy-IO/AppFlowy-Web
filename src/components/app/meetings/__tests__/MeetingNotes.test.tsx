@@ -301,6 +301,43 @@ it('keeps search temporary, leaves source observers mounted and persists a spars
   expect(mockUpdate).toHaveBeenCalledTimes(1);
 });
 
+it('updates relative meeting times without rendering the grid again', () => {
+  jest.useFakeTimers();
+  const frames = jest.spyOn(gridFrames, 'GridRowFrame');
+
+  try {
+    const createdTime = Date.now();
+    const row = {
+      rowId: 'note', databaseId: 'db', viewId: 'tab', title: 'Review',
+      attendees: [], filedIn: 'Roadmap', createdTime, canTrash: false,
+    };
+
+    render(
+      <MeetingTable
+        groups={[{ id: 'all', label: '', rank: 0, rows: [row] }]}
+        sources={[]}
+        snapshot={{ sources: {}, settings: { columns: ['title', 'createdTime'] }, widths: {}, filters: {} }}
+        update={mockUpdate}
+        searching={false}
+        peek={mockPeek}
+        openDatabase={mockToView}
+        trash={jest.fn()}
+      />
+    );
+
+    const stamp = screen.getByText('time.justNow');
+
+    expect(frames).toHaveBeenCalled();
+    frames.mockClear();
+    act(() => { jest.advanceTimersByTime(60_000); });
+    expect(stamp.textContent).toBe('1 minute ago');
+    expect(frames).not.toHaveBeenCalled();
+  } finally {
+    frames.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('previews a resize without rendering rows, cancels cleanly and commits only the final width', () => {
   jest.useFakeTimers();
   const rows = jest.spyOn(gridFrames, 'GridRowFrame');
