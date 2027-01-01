@@ -16,7 +16,9 @@ import { queryMeetings } from '../meeting-query';
 import { MeetingNotes } from '../MeetingNotes';
 import { MeetingTable } from '../MeetingTable';
 
-const mockPeek = jest.fn(async () => undefined);
+import type { MeetingRecord } from '../meeting-source-rows';
+
+const mockPeek = jest.fn<Promise<undefined>, [MeetingRecord, RowPeekOrder]>(async () => undefined);
 const mockUpdate = jest.fn();
 const mockCreate = jest.fn();
 const mockToView = jest.fn();
@@ -167,7 +169,7 @@ it('skips provisioning when a source exists, dispatches New without forcing a pr
   fireEvent.click(screen.getByTestId('meetings-new'));
   expect(mockCreate).toHaveBeenCalledTimes(1);
   await act(async () => { fireEvent.click(screen.getByTestId('row-expand-button')); });
-  expect(mockPeek).toHaveBeenCalledWith(expect.objectContaining({ rowId: 'row', viewId: 'tab' }));
+  expect(mockPeek).toHaveBeenCalledWith(expect.objectContaining({ rowId: 'row', viewId: 'tab' }), expect.anything());
   expect(screen.queryByTestId('meeting-row-more-row')).toBeNull();
   expect(mockToView).not.toHaveBeenCalled();
 });
@@ -214,7 +216,6 @@ it('keeps the list idle while side peek moves between notes and ignores repeat c
     rowId: title, databaseId: 'db', viewId: 'tab', title,
     attendees: ['Nathan'], filedIn: 'Roadmap', createdTime: 1, canTrash: false,
   }));
-  let order!: RowPeekOrder;
   let finish!: () => void;
   const hold = () => new Promise<undefined>((resolve) => { finish = () => resolve(undefined); });
 
@@ -227,7 +228,6 @@ it('keeps the list idle while side peek moves between notes and ignores repeat c
       update={mockUpdate}
       searching={false}
       peek={mockPeek}
-      onPeekOrder={(value) => { order = value; }}
       onMove={mockToView}
       trash={jest.fn()}
     />
@@ -243,6 +243,7 @@ it('keeps the list idle while side peek moves between notes and ignores repeat c
   expect(mockPeek).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
 
+  const order = mockPeek.mock.calls[0][1];
   const frames = jest.spyOn(gridFrames, 'GridRowFrame');
 
   try {
@@ -252,6 +253,7 @@ it('keeps the list idle while side peek moves between notes and ignores repeat c
       expect(table.querySelector('button:disabled:not([data-testid^="meeting-filed-in-"])')).toBeNull();
       act(() => { move(); });
       expect(mockPeek).toHaveBeenCalledTimes(1);
+      expect(mockPeek.mock.calls[0][1]).toBe(order);
       await act(async () => { finish(); });
     }
 
@@ -271,6 +273,18 @@ async function chooseDatabase(label = 'Move') {
 it('prevents a read-only meeting from being moved', () => {
   render(view());
   expect(screen.getByTestId('meeting-filed-in-row').hasAttribute('disabled')).toBe(true);
+});
+
+it('warns about lost links and properties before a destination is chosen', async () => {
+  mockWritable = true;
+  render(view());
+  fireEvent.click(screen.getByTestId('meeting-filed-in-row'));
+  const picker = await screen.findByRole('dialog', { name: 'meetings.moveTo' });
+  const warning = within(picker).getByText('grid.row.moveWarning');
+
+  expect(picker.getAttribute('aria-describedby')).toBe(warning.id);
+  expect(warning.compareDocumentPosition(within(picker).getByText('Move')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(moveDatabaseRow).not.toHaveBeenCalled();
 });
 
 it('disables cloud moves while offline and restores them on reconnect', () => {
@@ -396,18 +410,29 @@ it('aborts a pending move when switching workspaces and ignores a late success',
   expect(notify.error).not.toHaveBeenCalled();
 });
 
-it.each(['permission denied', 'request timed out'])('keeps the source and revalidates on %s', async (message) => {
+it('reports a refused move as failed', async () => {
   mockWritable = true;
-  jest.mocked(moveDatabaseRow).mockRejectedValueOnce(new Error(message));
+  jest.mocked(moveDatabaseRow).mockRejectedValueOnce({ response: { status: 403 } });
   render(view());
   await chooseDatabase();
+  expect(notify.error).toHaveBeenCalledWith('meetings.moveError');
+  expect(notify.warning).not.toHaveBeenCalled();
+  expect(mockRefreshMove).not.toHaveBeenCalled();
+});
+
+it('asks the user to check both databases and revalidates without retrying a move whose receipt was lost', async () => {
+  mockWritable = true;
+  jest.mocked(moveDatabaseRow).mockRejectedValueOnce(new Error('request timed out'));
+  render(view());
+  await chooseDatabase();
+  expect(moveDatabaseRow).toHaveBeenCalledTimes(1);
   expect(mockToView).not.toHaveBeenCalled();
   expect(mockUpdate).not.toHaveBeenCalled();
   expect(mockRefreshMove).toHaveBeenCalledWith('db', 'target');
   expect(screen.getByTestId('meeting-filed-in-row').textContent).toBe('Roadmap');
   expect(screen.getByTestId('meeting-row-row').getAttribute('data-database-id')).toBe('db');
-  expect(notify.error).toHaveBeenCalledWith('meetings.moveError');
-  expect(notify.warning).not.toHaveBeenCalled();
+  expect(notify.warning).toHaveBeenCalledWith('grid.row.moveUnconfirmed');
+  expect(notify.error).not.toHaveBeenCalled();
 });
 
 it('vetoes hiding the current source or all sources when a draft cannot be saved', async () => {
@@ -819,7 +844,7 @@ it.each([true, false])('isolates minute updates from row renders with timestamps
     const snapshot = {
       sources: { db: 'tab' }, settings: { columns: timestamps ? ['title', 'createdTime'] : ['title'] }, widths: {}, filters: {},
     };
-    const table = (records: typeof rows, peek = mockPeek) => (
+    const table = (records: typeof rows, peek: (row: MeetingRecord, order: RowPeekOrder) => Promise<void> = mockPeek) => (
       <MeetingTable
         groups={[{ id: 'all', label: '', rank: 1, rows: records }]}
         sources={[]}
@@ -847,7 +872,7 @@ it.each([true, false])('isolates minute updates from row renders with timestamps
     expect(screen.getByText('Edited')).toBeTruthy();
     expect(frames.mock.calls.filter(([props]) => 'data-meeting-row-id' in props)).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getByText('Note 0')); });
-    expect(peek).toHaveBeenCalledWith(rows[0]);
+    expect(peek).toHaveBeenCalledWith(rows[0], expect.anything());
     expect(mockPeek).not.toHaveBeenCalled();
   } finally {
     frames.mockRestore();

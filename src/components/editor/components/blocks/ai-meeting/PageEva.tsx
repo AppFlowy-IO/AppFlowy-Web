@@ -1,10 +1,11 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Editor, Element, Range } from 'slate';
+import { Editor, Element, Path, Range, Text } from 'slate';
 import { ReactEditor } from 'slate-react';
 import { toast } from 'sonner';
 
+import type { MeetingChatSource } from '@/application/services/js-services/http/meeting-chat-api';
 import type { YjsEditor } from '@/application/slate-yjs';
 import { type MentionSearchContext, UIVariant } from '@/application/types';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
@@ -14,6 +15,7 @@ import { useIsTemplateDocument } from '@/components/database/components/template
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { PortalContainerContext } from '@/components/ui/portal-container';
+import { cn } from '@/lib/utils';
 import { isMac } from '@/utils/hotkeys';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from './AIMeetingChat';
@@ -27,6 +29,8 @@ interface Props {
   title: string;
   readOnly: boolean;
   database?: boolean;
+  /** Only the Meetings home can open an authorized citation in another row. */
+  openMeetingSource?: (source: MeetingChatSource, signal: AbortSignal) => Promise<boolean>;
   editor?: YjsEditor;
   selectedBlockIds?: string[];
   meetingContext?: MentionSearchContext;
@@ -39,11 +43,20 @@ function selectedBlocks(editor?: YjsEditor, ids?: string[]) {
   if (ids?.length) return [...new Set(ids)];
   if (!editor?.selection || Range.isCollapsed(editor.selection) || !ReactEditor.isFocused(editor)) return [];
   const blocks = new Set<string>();
+  const [start, end] = Range.edges(editor.selection);
 
-  for (const [node] of Editor.nodes(editor, {
-    at: editor.selection, mode: 'lowest', match: (n) => Element.isElement(n) && !!n.blockId,
-  })) {
-    if (Element.isElement(node) && node.blockId) blocks.add(node.blockId);
+  // A list item can own both highlighted text and another selected item.
+  // Walk actual text spans so touching a neighboring block at offset zero doesn't include it.
+  for (const [leaf, path] of Editor.nodes<Text>(editor, { at: editor.selection, match: Text.isText })) {
+    const from = Path.equals(path, start.path) ? start.offset : 0;
+    const to = Path.equals(path, end.path) ? end.offset : leaf.text.length;
+
+    if (from >= to) continue;
+    const block = Editor.above<Element>(editor, {
+      at: path, match: (node) => Element.isElement(node) && !!node.blockId,
+    });
+
+    if (block?.[0].blockId) blocks.add(block[0].blockId);
     if (blocks.size > 64) break;
   }
 
@@ -95,13 +108,17 @@ export function PageEva(props: Props) {
   const enabled = useAIEnabled();
 
   if (!userId || !enabled || !props.workspaceId || !props.sourceId) return null;
-  return <PageHost key={JSON.stringify([userId, props.workspaceId, props.sourceId, props.database])} {...props} />;
+  return <PageHost key={JSON.stringify([userId, props.workspaceId, props.sourceId, props.database, !!props.openMeetingSource])} {...props} />;
 }
 
 function PageHost(props: Props) {
-  const { keepMounted, showLauncher } = usePageEvaOwner(props.meetingContext?.row_id ? 2 : props.database ? 0 : 1);
+  const { scope, showLauncher } = usePageEvaOwner(props.meetingContext?.row_id ? 2 : props.database ? 0 : 1);
 
-  return keepMounted ? <PageChat {...props} showLauncher={showLauncher} /> : null;
+  return (
+    <PortalContainerContext.Provider value={scope}>
+      <PageChat {...props} showLauncher={showLauncher} />
+    </PortalContainerContext.Provider>
+  );
 }
 
 // A long page may have tables and notes far from its meeting. Keep tracking the block
@@ -128,7 +145,7 @@ function useMeetingInView(anchor?: HTMLElement) {
 }
 
 function PageChat({
-  workspaceId, sourceId, editor, title, meeting, meetingContext, selectedBlockIds, readOnly, database, showLauncher,
+  workspaceId, sourceId, editor, title, meeting, meetingContext, selectedBlockIds, readOnly, database, openMeetingSource, showLauncher,
 }: Props & { showLauncher: boolean }) {
   const { t } = useTranslation();
   const portal = useContext(PortalContainerContext);
@@ -199,7 +216,11 @@ function PageChat({
         <div
           ref={launcher}
           data-eva-launcher=''
-          className='fixed bottom-6 right-6 z-20 max-w-xs max-sm:inset-x-3 max-sm:bottom-3 max-sm:ml-auto max-sm:w-fit'
+          className={cn(
+            'fixed bottom-6 right-6 max-w-xs max-sm:inset-x-3 max-sm:bottom-3 max-sm:ml-auto max-sm:w-fit',
+            // The row launcher follows the peek in the DOM. Match the center dialog's layer.
+            meetingContext?.row_id ? 'z-50' : 'z-20'
+          )}
           onPointerDownCapture={() => { pointerSelection.current = selectedBlocks(editor, selectedBlockIds); }}
           onPointerCancel={() => { pointerSelection.current = undefined; }}
           onKeyDownCapture={() => { pointerSelection.current = undefined; }}
@@ -213,7 +234,7 @@ function PageChat({
               onAsk={onAsk}
               onRun={runSkill}
             />
-          ) : <EvaButton onAsk={onAsk} />}
+          ) : <EvaButton onAsk={onAsk} meetings={!!openMeetingSource} />}
         </div>,
         portal?.container ?? document.body
       )}
@@ -223,11 +244,12 @@ function PageChat({
         sourceId={sourceId}
         title={title || t('untitled')}
         database={database}
+        openMeetingSource={openMeetingSource}
         selectedBlockIds={selection}
         contentRef={content}
         onOpenChange={setOpen}
         onRestoreFocus={restoreFocus}
-        renderSkillActions={database ? undefined : (skill, reply, requestId, authorize, question) => (
+        renderSkillActions={database || openMeetingSource ? undefined : (skill, reply, requestId, authorize, question) => (
           <MeetingSkillActions
             key={requestId}
             requestId={requestId}

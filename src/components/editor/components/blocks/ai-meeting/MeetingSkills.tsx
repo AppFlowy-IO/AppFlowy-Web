@@ -4,13 +4,14 @@ import { useTranslation } from 'react-i18next';
 
 import type { MeetingSkill } from '@/application/services/js-services/http/meeting-chat-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import { ViewLayout } from '@/application/types';
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
-import { ReactComponent as EvaIcon } from '@/assets/icons/eva.svg';
 import { ReactComponent as MinusIcon } from '@/assets/icons/minus.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
 import { SupportMenu } from '@/components/_shared/help/Help';
+import { ViewIcon } from '@/components/_shared/view-icon';
 import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,6 +22,9 @@ import { cn } from '@/lib/utils';
 import { isMac } from '@/utils/hotkeys';
 
 const DEFAULTS = ['recap', 'detail', 'tasks'] as const;
+// These use the same private answer route as a personal prompt. Only the
+// original actions can request a task preview or summary replacement.
+const DRAFTS = ['actionDraft', 'handoff', 'gaps', 'painPoints', 'prd'] as const;
 const MAX_SKILLS = 12;
 const CHANGED = 'appflowy-meeting-skills-changed';
 
@@ -99,12 +103,13 @@ function SkillButton({ label, children, onClick, round, shortcut, hideTooltip }:
   );
 }
 
-export function EvaButton({ onAsk, expanded }: { onAsk: () => void; expanded?: boolean }) {
+export function EvaButton({ onAsk, expanded, meetings }: { onAsk: () => void; expanded?: boolean; meetings?: boolean }) {
   const { t } = useTranslation();
+  const label = t(meetings ? 'document.aiMeeting.chat.meetingsLaunch' : 'document.aiMeeting.chat.pageLaunch');
 
   return (
-    <SkillButton round shortcut hideTooltip={expanded} label={t('document.aiMeeting.chat.pageLaunch')} onClick={onAsk}>
-      <EvaIcon className='h-5 w-5' aria-hidden />
+    <SkillButton round shortcut hideTooltip={expanded} label={label} onClick={onAsk}>
+      <ViewIcon layout={ViewLayout.AIChat} size='small' className='text-icon-primary' aria-hidden />
     </SkillButton>
   );
 }
@@ -150,12 +155,16 @@ export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun
     }
   });
   const saved = savedSkills(text);
+  // Keep all nine existing personal slots. Edited drafts become personal
+  // shortcuts and only untouched suggestions yield space to new ones.
   const custom = saved.filter((s) => kind(s.id) === 'custom').slice(0, MAX_SKILLS - DEFAULTS.length);
-  const skills = [...custom, ...DEFAULTS.map((id) => saved.find((s) => s.id === id) ?? {
+  const slots = MAX_SKILLS - DEFAULTS.length - custom.length;
+  const suggestions = DRAFTS.filter((id) => !custom.some((s) => s.id === id)).slice(0, slots);
+  const skills = [...custom, ...[...DEFAULTS, ...suggestions].map((id) => saved.find((s) => s.id === id) ?? {
     id, name: t(`document.aiMeeting.skills.${id}`),
     prompt: t(docked && id === 'tasks' ? 'document.aiMeeting.skills.pageTasksPrompt' : `document.aiMeeting.skills.${id}Prompt`),
   })];
-  const atLimit = skills.length >= MAX_SKILLS;
+  const atLimit = slots === 0;
   const title = t('document.aiMeeting.skills.title');
   const create = t('document.aiMeeting.skills.create');
   const library = t('document.aiMeeting.skills.library');
@@ -256,7 +265,7 @@ export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun
         'min-w-0 max-w-full',
         (!docked || expanded) && 'rounded-500 bg-surface-primary p-2 shadow-sm ring-1 ring-border-primary',
         // Offset the panel padding to keep the shortcut and Eva under the pointer.
-        docked && expanded && 'translate-x-2 translate-y-2'
+        docked && expanded && 'flex max-h-[calc(100dvh-2rem)] translate-x-2 translate-y-2 flex-col overflow-y-auto'
       )}
       onPointerEnter={(event) => {
         if (docked && event.pointerType !== 'touch') setExpanded(true);
@@ -298,7 +307,9 @@ export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun
               <MinusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
             </SkillButton>
           </div>
-          <div className='max-h-48 w-72 max-w-full overflow-y-auto'>{otherSkills.map((skill) => row(skill))}</div>
+          <div className='max-h-48 min-h-10 w-72 max-w-full overflow-y-auto overscroll-contain'>
+            {otherSkills.map((skill) => row(skill))}
+          </div>
           {docked && (
             <div className='mt-1 border-t border-border-primary pt-1'>
               <SupportMenu placement='skills' open={supportOpen} onOpenChange={setSupportOpen} />
@@ -322,7 +333,7 @@ export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun
         )}
         {onAsk && (docked ? <EvaButton onAsk={onAsk} expanded={expanded} /> :
           <SkillButton round label={`Eva · ${t('document.aiMeeting.chat.ask')}`} onClick={onAsk}>
-            <EvaIcon className='h-5 w-5' aria-hidden />
+            <ViewIcon layout={ViewLayout.AIChat} size='small' className='text-icon-primary' aria-hidden />
           </SkillButton>
         )}
       </div>
@@ -367,7 +378,8 @@ export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun
               <DialogFooter className='flex-wrap'>
                 {saved.some((skill) => skill.id === draft.id) && (
                   <Button type='button' variant='ghost' onClick={() => save(true)}>
-                    {kind(draft.id) === 'custom' ? t('button.delete') : t('document.aiMeeting.skills.restore')}
+                    {[...DEFAULTS, ...DRAFTS].some((id) => id === draft.id)
+                      ? t('document.aiMeeting.skills.restore') : t('button.delete')}
                   </Button>
                 )}
                 <Button type='button' variant='outline' onClick={() => setDialog(undefined)}>{t('button.cancel')}</Button>

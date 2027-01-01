@@ -76,6 +76,12 @@ export function DatabaseDestinationList<T extends DatabaseRowDestination>({
   const [checking, setChecking] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const pending = useRef<DatabaseChoice<T>>();
+  const alertRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    // On short screens the entire picker may have scrolled to the selected row.
+    alertRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error, unavailable]);
 
   useEffect(() => {
     setChecking(false);
@@ -113,7 +119,7 @@ export function DatabaseDestinationList<T extends DatabaseRowDestination>({
 
   return (
     <>
-      <div className='flex items-center gap-2'>
+      <div className='flex shrink-0 items-center gap-2'>
         <SearchInput
           className='flex-1'
           disabled={disabled}
@@ -124,12 +130,14 @@ export function DatabaseDestinationList<T extends DatabaseRowDestination>({
         />
         {busy && <Progress variant='primary' role='progressbar' aria-label={t('loading')} />}
       </div>
-      <div className='appflowy-scroller mt-2 max-h-64 overflow-y-auto'>
-        {(error || unavailable) && (
-          <p role='alert' className='p-2 text-sm text-text-error'>
-            {unavailable ? t('settings.meetingNotes.databaseUnavailable') : t('settings.meetingNotes.loadFailed')}
-          </p>
-        )}
+      {(error || unavailable) && (
+        <p ref={alertRef} role='alert' className='shrink-0 px-2 pt-2 text-sm text-text-error'>
+          {unavailable ? t('settings.meetingNotes.databaseUnavailable') : t('settings.meetingNotes.loadFailed')}
+        </p>
+      )}
+      <div
+        className={`appflowy-scroller mt-2 max-h-64 overflow-y-auto empty:hidden ${matches.length > 1 ? 'min-h-16' : 'min-h-8'}`}
+      >
         {!loading && !error && !matches.length && (
           <p role='status' className='p-2 text-sm text-text-secondary'>
             {choices.length ? t('databaseSearch.noResults') : emptyLabel}
@@ -141,7 +149,9 @@ export function DatabaseDestinationList<T extends DatabaseRowDestination>({
             className={`h-auto min-h-8 aria-pressed:bg-fill-content-visible aria-pressed:hover:bg-fill-content-visible-hover aria-pressed:focus-visible:bg-fill-content-visible-hover ${databaseOptionStyle}`}
             variant='ghost'
             aria-pressed={isSelected && choice === selected}
-            disabled={disabled || busy}
+            // A known container and tab can be verified while the rest of
+            // the catalog is loading. Standalone tabs may still be aliases.
+            disabled={disabled || checking || (loading && !(verifyAll && choice.containerId))}
             onClick={() => void select(choice)}
           >
             <DatabaseSourceIcon view={choice.display} className='h-5 w-5 text-text-secondary' />

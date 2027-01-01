@@ -1,6 +1,6 @@
 import {
   createContext, type Dispatch, type ReactNode, type SetStateAction, useContext, useId,
-  useLayoutEffect, useState, useSyncExternalStore,
+  useLayoutEffect, useMemo, useState, useSyncExternalStore,
 } from 'react';
 
 import { PortalContainerContext } from '@/components/ui/portal-container';
@@ -45,7 +45,8 @@ export function useEvaOwnsSupport() {
 export function usePageEvaOwner(priority: number) {
   const id = useId();
   const [pages, setPages] = useContext(PageHosts) ?? [];
-  const suspended = useContext(PortalContainerContext)?.suspended;
+  const portal = useContext(PortalContainerContext);
+  const suspended = portal?.suspended;
   const chatOpen = useVisibleChat();
 
   useLayoutEffect(() => {
@@ -54,12 +55,14 @@ export function usePageEvaOwner(priority: number) {
     return () => setPages((current) => current.filter((item) => item.id !== id));
   }, [id, priority, setPages, suspended]);
 
-  // The row stays mounted through its access check and the layout effect that
-  // registers it again. Only a registered, visible page can claim the shortcut.
-  const detached = !!suspended || (!!pages && !pages.some((page) => page.id === id));
-  const active = !detached && (!pages || pages[pages.length - 1]?.id === id);
+  // Yield the dock and shortcut to the front page without discarding a draft
+  // when a row opens or returns from a permission check.
+  const active = !suspended && (!pages || pages[pages.length - 1]?.id === id);
+  const scope = useMemo(() => active || portal?.suspended
+    ? portal
+    : { container: portal?.container ?? document.body, suspended: true }, [active, portal]);
 
-  return { keepMounted: active || detached, showLauncher: active && !chatOpen };
+  return { scope, showLauncher: active && !chatOpen };
 }
 
 function subscribe(resize: () => void) {

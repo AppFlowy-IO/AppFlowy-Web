@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
-  forwardRef, lazy, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useId,
+  forwardRef, lazy, type ReactElement, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useId,
   useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,13 +16,12 @@ import {
   meetingChatClient,
   meetingOutcome,
 } from '@/application/services/js-services/http/meeting-chat-api';
-import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
+import { ViewLayout } from '@/application/types';
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
-import { ReactComponent as EvaIcon } from '@/assets/icons/eva.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
-import { SupportMenu } from '@/components/_shared/help/Help';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
+import { ViewIcon } from '@/components/_shared/view-icon';
 import { useMeetingChatPeek } from '@/components/app/contexts/MeetingChatPeek';
 import { ChatInputFrame, chatInputTextClassName } from '@/components/chat/components/chat-input/input-frame';
 import { ChatSubmitControl } from '@/components/chat/components/chat-input/submit-control';
@@ -56,6 +55,7 @@ interface Props {
   sourceId: string;
   meetingBlockId?: string;
   database?: boolean;
+  openMeetingSource?: (source: MeetingChatSource, signal: AbortSignal) => Promise<boolean>;
   selectedBlockIds?: string[];
   onRestoreFocus?: () => void;
   title: string;
@@ -89,7 +89,7 @@ function Answer({ text }: { text: string }) {
   );
 }
 
-function ClearHistory({ disabled, onConfirm, page }: { disabled: boolean; onConfirm: () => void; page: boolean }) {
+function ClearHistory({ disabled, onConfirm, description }: { disabled: boolean; onConfirm: () => void; description: string }) {
   const { t } = useTranslation();
 
   return (
@@ -102,7 +102,7 @@ function ClearHistory({ disabled, onConfirm, page }: { disabled: boolean; onConf
       <AlertDialogContent showCloseButton closeLabel={t('button.close')}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t('document.aiMeeting.chat.clearTitle')}</AlertDialogTitle>
-          <AlertDialogDescription>{t(page ? 'document.aiMeeting.chat.pageClearDescription' : 'document.aiMeeting.chat.clearDescription')}</AlertDialogDescription>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t('button.cancel')}</AlertDialogCancel>
@@ -115,9 +115,7 @@ function ClearHistory({ disabled, onConfirm, page }: { disabled: boolean; onConf
   );
 }
 
-function SendQuestion({ disabledReason, onSend }: { disabledReason?: string; onSend: () => void }) {
-  const { t } = useTranslation();
-  const send = t('document.aiMeeting.chat.send');
+function ChatActionTooltip({ label, children }: { label: string; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   const timer = useRef<number>();
 
@@ -133,25 +131,65 @@ function SendQuestion({ disabledReason, onSend }: { disabledReason?: string; onS
           if (event.target.matches(':focus-visible')) timer.current = window.setTimeout(() => setOpen(true), 500);
         }}
         onBlur={() => window.clearTimeout(timer.current)}
+        onClick={() => window.clearTimeout(timer.current)}
       >
-        <span className='inline-flex shrink-0'>
-          <ChatSubmitControl
-            state='send'
-            aria-label={send}
-            aria-keyshortcuts='Enter'
-            disabled={!!disabledReason}
-            onClick={onSend}
-          />
-        </span>
+        {children}
       </TooltipTrigger>
-      <TooltipContent sideOffset={4} className='max-w-xs'>{disabledReason || `${send} (Enter)`}</TooltipContent>
+      <TooltipContent sideOffset={4} className='max-w-xs'>{label}</TooltipContent>
     </Tooltip>
   );
 }
 
+function SendQuestion({ disabledReason, onSend }: { disabledReason?: string; onSend: () => void }) {
+  const { t } = useTranslation();
+  const send = t('document.aiMeeting.chat.send');
+
+  return (
+    <ChatActionTooltip label={disabledReason || `${send} (Enter)`}>
+      <span className='inline-flex shrink-0'>
+        <ChatSubmitControl
+          state='send'
+          aria-label={send}
+          aria-keyshortcuts='Enter'
+          disabled={!!disabledReason}
+          onClick={onSend}
+        />
+      </span>
+    </ChatActionTooltip>
+  );
+}
+
+const chatLabels = {
+  meetings: {
+    prompt: 'document.aiMeeting.chat.meetingsPrompt',
+    asking: 'document.aiMeeting.chat.meetingsAsking',
+    // The server supplies a subject prompt or a no-match message when there are no sources.
+    insufficient: null,
+    partial: 'document.aiMeeting.chat.meetingsPartial',
+    scope: 'document.aiMeeting.chat.onlyMeetings',
+    clear: 'document.aiMeeting.chat.meetingsClearDescription',
+  },
+  page: {
+    prompt: 'document.aiMeeting.chat.pagePrompt',
+    asking: 'document.aiMeeting.chat.pageAsking',
+    insufficient: 'document.aiMeeting.chat.pageInsufficient',
+    partial: 'document.aiMeeting.chat.pagePartial',
+    scope: 'document.aiMeeting.chat.onlyThisPage',
+    clear: 'document.aiMeeting.chat.pageClearDescription',
+  },
+  meeting: {
+    prompt: 'document.aiMeeting.chat.prompt',
+    asking: 'document.aiMeeting.chat.asking',
+    insufficient: 'document.aiMeeting.chat.insufficient',
+    partial: 'document.aiMeeting.chat.partial',
+    scope: 'document.aiMeeting.chat.onlyThisMeeting',
+    clear: 'document.aiMeeting.chat.clearDescription',
+  },
+} as const;
+
 export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIMeetingChat({
   workspaceId, sourceId, meetingBlockId, title, contentRef, showTab, client = meetingChatClient,
-  onOpenChange, renderSkillActions, selectedBlockIds, onRestoreFocus, database = false,
+  onOpenChange, renderSkillActions, selectedBlockIds, onRestoreFocus, database = false, openMeetingSource,
 }, ref) {
   const { t } = useTranslation();
   const { open, ownsChat, suspended, width, setOpen } = useMeetingChatPeek();
@@ -164,9 +202,11 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   const name = useCurrentUserOptional()?.name || 'Anonymous';
   const page = meetingBlockId === undefined;
   const selected = !!selectedBlockIds?.length;
-  const chat = useMeetingChat(client, workspaceId, sourceId, meetingBlockId, ownsChat, suspended, selectedBlockIds, database);
-  const prompt = t(selected ? 'document.aiMeeting.chat.selectionPrompt' :
-    page ? 'document.aiMeeting.chat.pagePrompt' : 'document.aiMeeting.chat.prompt');
+  const context = openMeetingSource ? 'meetings' : database ? 'database' : 'page';
+  const chat = useMeetingChat(client, workspaceId, sourceId, meetingBlockId, ownsChat, suspended, selectedBlockIds, context);
+  const scope = openMeetingSource ? 'meetings' : page ? 'page' : 'meeting';
+  const copy = chatLabels[scope];
+  const prompt = t(selected ? 'document.aiMeeting.chat.selectionPrompt' : copy.prompt);
   const asking = chat.pending === 'asking';
   const lengthErrorId = useId();
   const lengthError = chat.tooLong ? t('document.aiMeeting.chat.tooLong') : undefined;
@@ -204,7 +244,8 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
     }
   }
 
-  function reveal(source: MeetingChatSource) {
+  function reveal(source: MeetingChatSource, signal: AbortSignal) {
+    if (openMeetingSource) return openMeetingSource(source, signal);
     // Peeks and linked views may render copies of this document. A page
     // citation must stay in this Slate editor, even when block IDs repeat.
     if (source.meeting_section === 'database') return false;
@@ -281,29 +322,31 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
     return (
       <div key={id} className='chat-message flex min-w-0 flex-col gap-2'>
         <HumanQuestionBubble name={name}>{question}</HumanQuestionBubble>
-        <Answer text={reply.sources.length || outcome?.kind === 'clarify' ? reply.answer : t(page ? 'document.aiMeeting.chat.pageInsufficient' : 'document.aiMeeting.chat.insufficient')} />
-        {!reply.complete && <p className='text-xs text-text-secondary'>{t(page ? 'document.aiMeeting.chat.pagePartial' : 'document.aiMeeting.chat.partial')}</p>}
-        <div className='flex flex-wrap gap-1.5'>
+        <Answer text={!copy.insufficient || reply.sources.length || outcome?.kind === 'clarify'
+          ? reply.answer : t(copy.insufficient)} />
+        {!reply.complete && <p className='text-xs text-text-secondary'>{t(copy.partial)}</p>}
+        <div className='flex flex-wrap items-center gap-1.5'>
           {reply.sources.map((source, number) => {
             const label = [
+              openMeetingSource && source.title,
               t(`document.aiMeeting.tab.${source.meeting_section}` as const),
               source.speaker?.name,
               formatTimestamp(source.speaker?.start_seconds ?? undefined),
             ].filter(Boolean).join(' · ');
 
-            if (source.meeting_section === 'database') {
+            if (!openMeetingSource && source.meeting_section === 'database') {
               return <span key={source.block_id} className='text-xs text-text-secondary'>{number + 1} {label}</span>;
             }
 
             return (
               <Button
-                key={source.block_id}
+                key={JSON.stringify([source.source_id, source.block_id])}
                 type='button'
                 size='sm'
                 variant='outline'
                 className='max-w-full gap-1 px-2 text-xs'
                 disabled={pending}
-                onClick={() => void actions.current.authorize(turn, source, () => actions.current.reveal(source))}
+                onClick={() => void actions.current.authorize(turn, source, (signal) => actions.current.reveal(source, signal))}
               >
                 <span className='text-text-secondary'>{number + 1}</span>
                 <TemplateLabel>{label}</TemplateLabel>
@@ -311,12 +354,14 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
             );
           })}
           {reply.sources.length > 0 && (
-            <Button
-              type='button' size='icon' variant='ghost' aria-label={t('button.copy')} title={t('button.copy')}
-              onClick={() => void actions.current.copyAnswer(reply.answer)}
-            >
-              <CopyIcon className='h-5 w-5 text-icon-secondary' aria-hidden />
-            </Button>
+            <ChatActionTooltip label={t('button.copy')}>
+              <Button
+                type='button' size='icon' variant='ghost' aria-label={t('button.copy')}
+                onClick={() => void actions.current.copyAnswer(reply.answer)}
+              >
+                <CopyIcon className='h-5 w-5 text-[color:var(--semantic-icon-secondary)]' aria-hidden />
+              </Button>
+            </ChatActionTooltip>
           )}
         </div>
         {skill && reply.complete && reply.sources.length > 0 && renderSkillActions?.(
@@ -325,13 +370,13 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
         )}
       </div>
     );
-  }), [actions, chat.turns, chat.freshRequest, name, page, pending, renderSkillActions, t]);
+  }), [actions, chat.turns, chat.freshRequest, copy, name, openMeetingSource, pending, renderSkillActions, t]);
 
   return (
     <Dialog open={open} onOpenChange={changeOpen} modal={open && !width}>
       {!page && <DialogTrigger asChild>
         <Button ref={trigger} type='button' size='sm' variant='ghost' className='gap-1.5 font-medium'>
-          <AIIcon className='h-5 w-5' aria-hidden />
+          <ViewIcon layout={ViewLayout.AIChat} size='small' className='text-icon-primary' aria-hidden />
           {t('document.aiMeeting.chat.ask')}
         </Button>
       </DialogTrigger>}
@@ -369,16 +414,15 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
           onClick={(event) => event.stopPropagation()}
         >
           <div className='flex shrink-0 items-center gap-2 border-b border-border-primary px-4 py-3'>
-            <EvaIcon className='h-6 w-6 shrink-0' aria-hidden />
+            <ViewIcon layout={ViewLayout.AIChat} size='medium' className='shrink-0 text-icon-primary' aria-hidden />
             <div className='min-w-0 flex-1'>
               <DialogPrimitive.Title asChild>
                 <div className='font-medium'><TemplateLabel multiline>{chat.embeddedTitle ?? title}</TemplateLabel></div>
               </DialogPrimitive.Title>
               <div className='text-xs text-text-secondary'>{t(database || chat.embeddedTitle ? 'document.aiMeeting.chat.temporary' : 'document.aiMeeting.chat.scope')}</div>
             </div>
-            <SupportMenu placement='chat' />
             {chat.canClear && (
-              <ClearHistory page={page} disabled={!!chat.pending} onConfirm={chat.clear} />
+              <ClearHistory description={t(copy.clear)} disabled={!!chat.pending} onConfirm={chat.clear} />
             )}
             <Button type='button' size='icon' variant='ghost' aria-label={t('button.close')} onClick={() => changeOpen(false)}>
               <CloseIcon className='h-4 w-4' aria-hidden />
@@ -398,7 +442,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
                 {t('document.aiMeeting.chat.loading')}
               </div>
             )}
-            {!database && chat.turns.length === 0 && !chat.pending && !chat.error && (
+            {!database && !openMeetingSource && chat.turns.length === 0 && !chat.pending && !chat.error && (
               <div className='flex flex-wrap gap-2'>
                 {(page
                   ? [t('document.aiMeeting.chat.summarizePage'), t('document.aiMeeting.chat.pageTodos')]
@@ -424,16 +468,19 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
             {asking && (
               <div className='chat-message flex min-w-0 flex-col gap-2'>
                 <HumanQuestionBubble name={name}>{chat.draft.trim()}</HumanQuestionBubble>
-                <AnswerActivity status={t(page ? 'document.aiMeeting.chat.pageAsking' : 'document.aiMeeting.chat.asking')} />
+                <AnswerActivity status={t(copy.asking)} />
               </div>
             )}
           </div>
 
           <div className='shrink-0 space-y-2 px-4 pb-4 pt-2'>
-            {chat.error && <p role='alert' className='text-text-error'>{t(page && chat.error === 'unavailable'
+            {chat.error && <p role='alert' className='text-text-error'>{t(scope === 'page' && chat.error === 'unavailable'
               ? 'document.aiMeeting.chat.pageUnavailable' : `document.aiMeeting.chat.${chat.error}` as const)}</p>}
             {(chat.pending === 'checking' || chat.pending === 'clearing') && (
-              <p role='status' className='text-text-secondary'>{t(`document.aiMeeting.chat.${chat.pending}` as const)}</p>
+              <div role='status' className='flex items-center gap-2 text-text-secondary'>
+                <LoadingDots aria-hidden />
+                {t(`document.aiMeeting.chat.${chat.pending}` as const)}
+              </div>
             )}
             {lengthError && <p id={lengthErrorId} role='alert' className='text-text-error'>{lengthError}</p>}
             <ChatInputFrame focused={focused} invalid={chat.tooLong}>
@@ -462,11 +509,14 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
               <div className='flex items-center justify-between gap-2'>
                 <span className='flex min-w-0 items-center gap-1 px-1.5 text-xs text-text-secondary'>
                   <LockIcon className='h-4 w-4 shrink-0' aria-hidden />
-                  {t(selected ? 'document.aiMeeting.chat.onlySelection' :
-                    page ? 'document.aiMeeting.chat.onlyThisPage' : 'document.aiMeeting.chat.onlyThisMeeting')}
+                  {t(selected ? 'document.aiMeeting.chat.onlySelection' : copy.scope)}
                 </span>
                 {asking ? (
-                  <ChatSubmitControl state='stop' aria-label={t('button.cancel')} onClick={chat.cancel} />
+                  <ChatActionTooltip label={t('button.cancel')}>
+                    <span className='inline-flex shrink-0'>
+                      <ChatSubmitControl state='stop' aria-label={t('button.cancel')} onClick={chat.cancel} />
+                    </span>
+                  </ChatActionTooltip>
                 ) : (
                   <SendQuestion
                     disabledReason={chat.ready && !chat.pending && chat.draft.trim() ? lengthError : t('document.aiMeeting.chat.enterQuestion')}

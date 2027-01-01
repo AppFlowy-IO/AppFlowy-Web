@@ -162,9 +162,21 @@ it('places Move to after Duplicate, loads destinations on demand and cancels wit
     'row-menu-delete',
   ]);
   await openMoveDialog();
-  expect(screen.getByText('grid.row.moveWarning')).toBeTruthy();
+  expect(screen.queryByText('grid.row.moveWarning')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('textbox'));
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByTestId('grid-row-move-dialog')).toBeNull());
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+it.each(['hover', 'focus'])('reveals the move warning on %s without moving the row', async (action) => {
+  renderMenu();
+  await openMoveDialog();
+  const help = screen.getByRole('button', { name: 'grid.row.moveWarning' });
+
+  if (action === 'hover') fireEvent.pointerMove(help, { pointerType: 'mouse' });
+  else fireEvent.focus(help);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('grid.row.moveWarning');
   expect(mockSubmit).not.toHaveBeenCalled();
 });
 

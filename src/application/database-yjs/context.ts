@@ -1,16 +1,16 @@
 import EventEmitter from 'events';
-import type { CreateDatabaseViewPayload, CreateDatabaseViewResponse } from '@/application/types';
-
 
 import { AxiosInstance } from 'axios';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { DashboardExtraFilter } from '@/application/database-yjs/dashboard.type';
 import { retainDatabaseHistoryRow } from '@/application/database-yjs/history-row-store';
-import { getOverlayTarget } from '@/application/database-yjs/view-conditions-overlay';
 import type { RowOrdersSource, RowOrdersStore } from '@/application/database-yjs/row-orders-store';
+import { getOverlayTarget } from '@/application/database-yjs/view-conditions-overlay';
 import {
   BindViewSync,
+  type CreateDatabaseViewPayload,
+  type CreateDatabaseViewResponse,
   CreateRow,
   DatabaseRelations,
   DateFormat,
@@ -39,6 +39,7 @@ import {
   YDatabaseView,
 } from '@/application/types';
 import { DefaultTimeSetting, MetadataKey } from '@/application/user-metadata';
+import type { RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
 import { useCurrentUser } from '@/components/main/app.hooks';
 
 /** Where a record is opened from, for the "Open pages in" resolver (WP13 §3.8). */
@@ -47,6 +48,8 @@ export interface NavigateToRowOptions {
   source?: 'drilldown' | 'new_row';
   /** Hold a lazily mounted source from modal scheduling until the peek takes over or closes. */
   retainPeek?: () => () => void;
+  /** Use the host's visible row order for this peek, including across databases. */
+  peekOrder?: RowPeekOrder;
 }
 
 export interface DatabaseContextState {
@@ -210,6 +213,7 @@ export interface DatabaseContextState {
 
 export interface DatabaseRowPeekSource {
   rowOrdersSource?: RowOrdersSource;
+  peekOrder?: RowPeekOrder;
   permissionSource?: {
     sourceViewId: string;
     sourceDatabaseId?: string;

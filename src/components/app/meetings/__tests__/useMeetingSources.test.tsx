@@ -13,6 +13,7 @@ import { getCachedRowDoc } from '@/application/services/js-services/cache';
 import { saveGoTrueAuth } from '@/application/session/token';
 import { Types, ViewLayout } from '@/application/types';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
+import { database_blob } from '@/proto/database_blob';
 
 import { MeetingPeekOrder } from '../meeting-peek-order';
 import { useMeetingSources } from '../useMeetingSources';
@@ -102,6 +103,7 @@ jest.mock('@/components/database/DatabaseRowModal', () => {
   const { ViewPermissionPendingContext } = jest.requireActual('@/components/app/contexts/AppNavigationContext');
   const { useContext, useLayoutEffect } = jest.requireActual('react');
   const { RowPeekHostContext } = jest.requireActual('@/components/database/row-peek/RowPeekGuards');
+  const { RowPeekOrderContext } = jest.requireActual('@/components/database/row-peek/RowPeekOrder');
 
   return function TestRowModal({ rowId, initialMode, onOpenChange }: {
     rowId: string; initialMode: string; onOpenChange: (open: boolean) => void;
@@ -109,6 +111,7 @@ jest.mock('@/components/database/DatabaseRowModal', () => {
     const { readOnly, canComment } = useDatabaseContext();
     const pending = useContext(ViewPermissionPendingContext);
     const { retain, suspended } = useContext(RowPeekHostContext);
+    const next = useContext(RowPeekOrderContext)?.actions(rowId)?.next;
 
     useLayoutEffect(() => { mockOpenEditor(rowId); }, [rowId]);
     useLayoutEffect(() => mockPrepare ? undefined : retain(), [retain]);
@@ -119,6 +122,7 @@ jest.mock('@/components/database/DatabaseRowModal', () => {
       return (
         <RowPeekSurface open mode='side' prepare={mockPrepare} onClose={close} closeImmediately={close}>
           <input aria-label={rowId} />
+          {next && <button onClick={next}>Next meeting</button>}
         </RowPeekSurface>
       );
     }
@@ -127,6 +131,7 @@ jest.mock('@/components/database/DatabaseRowModal', () => {
       <div hidden={suspended} data-read-only={readOnly} data-can-comment={canComment} data-pending={pending}>
         {initialMode}:{rowId}
         {readOnly ? <h1>Title</h1> : <input aria-label='Draft' />}
+        {next && <button onClick={next}>Next meeting</button>}
         <button onClick={() => onOpenChange(false)}>Close editor</button>
       </div>
     );
@@ -225,6 +230,7 @@ beforeEach(() => {
   jest.mocked(getCachedRowDoc).mockImplementation((id) => docs.get(id));
   jest.mocked(prefetchDatabaseBlobDiff).mockImplementation(async (_workspace, _id, options) => {
     options?.onSeedsReady?.();
+    return database_blob.DatabaseBlobDiffResponse.create();
   });
   jest.mocked(ensureRowDocumentView).mockResolvedValue(true);
   (AccessService.getObjectPermission as jest.Mock).mockImplementation(async (_: string, id: string) => ({
@@ -286,21 +292,43 @@ it.each(['loaded', 'later', 'loading'])('can visit the next search result after 
   await waitFor(() => expect(result.rows).toHaveLength(2));
   const { peek, rows } = result;
   const failed = jest.fn();
-  const order = new MeetingPeekOrder(
-    [{ id: 'all', label: '', rank: 1, rows }], () => false, Infinity, (row) => void peek(row).catch(failed)
-  );
+  const order = new MeetingPeekOrder([{ id: 'all', label: '', rank: 1, rows }], () => false, Infinity, (row) => {
+    void peek(row, order).catch(failed);
+  });
 
-  await act(() => peek(rows[0]));
+  await act(() => peek(rows[0], order));
   expect(await screen.findByText('side:' + first.rowId)).toBeTruthy();
   view.rerender(<Host links={links} paged />);
   expect(result.paging).toBeDefined();
   if (state === 'loading') expect(result.rows).toHaveLength(0);
   else await waitFor(() => expect(result.rows).toHaveLength(state === 'later' ? 1 : 2));
-  act(() => { order.actions(first.rowId)?.next?.(); });
+  fireEvent.click(screen.getByText('Next meeting'));
   await act(async () => { release(); });
   await waitFor(() => expect(mockOpenEditor).toHaveBeenCalledWith(second.rowId));
   expect(failed).not.toHaveBeenCalled();
   expect(listMeetingNoteRows).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the current navigation order when opening a filtered row fails', async () => {
+  const first = fixture('First');
+  const second = fixture('Second');
+
+  render(<Host links={{ ...first.links, ...second.links }} />);
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  const { rows, peek } = result;
+  const visit = jest.fn();
+  const order = new MeetingPeekOrder([{ id: 'all', label: '', rank: 1, rows }], () => false, Infinity, visit);
+
+  await act(() => peek(rows[0], order));
+  expect(await screen.findByText('side:' + first.rowId)).toBeTruthy();
+  const removed = { ...rows[1], rowId: uuid() };
+  const filtered = new MeetingPeekOrder(
+    [{ id: 'filtered', label: '', rank: 1, rows: [removed] }], () => false, Infinity, jest.fn()
+  );
+
+  await act(async () => { await expect(peek(removed, filtered)).rejects.toThrow(); });
+  fireEvent.click(screen.getByText('Next meeting'));
+  expect(visit).toHaveBeenCalledWith(rows[1]);
 });
 
 it('defers the local move refresh for an editor opened while the move was in flight', async () => {
@@ -541,13 +569,22 @@ it.each([true, false])('keeps both paged sources while the previous draft guard 
   const { first, second } = pagedMeetings();
 
   await waitFor(() => expect(result.rows).toHaveLength(2));
-  act(() => { void result.peek(result.rows[0]); });
+  const visit = jest.fn();
+  const order = new MeetingPeekOrder(
+    [{ id: 'all', label: '', rank: 1, rows: result.rows }], () => false, Infinity, visit
+  );
+
+  act(() => { void result.peek(result.rows[0], order); });
   const draft = await screen.findByLabelText(first.rowId);
 
   fireEvent.change(draft, { target: { value: 'Unsaved' } });
   const previousTrash = result.trash;
 
-  act(() => { void result.peek(result.rows[1]); });
+  const filtered = new MeetingPeekOrder(
+    [{ id: 'filtered', label: '', rank: 1, rows: [result.rows[1]] }], () => false, Infinity, jest.fn()
+  );
+
+  act(() => { void result.peek(result.rows[1], filtered); });
   await waitFor(() => expect(mockPrepare).toHaveBeenCalledTimes(1));
   const side = screen.getByTestId('database-side-peek');
   const panel = within(side);
@@ -567,10 +604,13 @@ it.each([true, false])('keeps both paged sources while the previous draft guard 
   expect(panel.queryByRole('status')).toBeNull();
   if (saved) {
     expect(await screen.findByLabelText(second.rowId)).toBeTruthy();
+    expect(screen.queryByText('Next meeting')).toBeNull();
     await waitFor(() => expect(mockCleanup).toHaveBeenCalledWith(first.databaseId));
   } else {
     await waitFor(() => expect(mockCleanup).toHaveBeenCalledWith(second.databaseId));
     expect(screen.getByDisplayValue('Unsaved')).toBe(draft);
+    fireEvent.click(screen.getByText('Next meeting'));
+    expect(visit).toHaveBeenCalledWith(expect.objectContaining({ rowId: second.rowId }));
   }
 });
 
@@ -775,7 +815,7 @@ it('observes batched remote edits to a row added after an empty source has settl
   const edits: Uint8Array[] = [];
   const title = 'Title edited from a second browser';
 
-  source.row.on('update', (update) => edits.push(update));
+  source.row.on('update', (update: Uint8Array) => edits.push(update));
   for (let i = 1; i <= title.length; i++) source.title.set('data', title.slice(0, i));
   act(() => Y.applyUpdate(reader, Y.mergeUpdates(edits)));
   await waitFor(() => expect(result.rows[0]?.title).toBe(title));
@@ -792,11 +832,11 @@ it('admits only two sources through the row pass and keeps successful subscripti
 
   jest.mocked(prefetchDatabaseBlobDiff).mockImplementation(
     async (_workspace, id, options) =>
-      new Promise<void>((resolve) => {
+      new Promise<database_blob.DatabaseBlobDiffResponse>((resolve) => {
         pending.set(id, () => {
           pending.delete(id);
           options?.onSeedsReady?.();
-          resolve();
+          resolve(database_blob.DatabaseBlobDiffResponse.create());
         });
         peak = Math.max(peak, pending.size);
       })
@@ -1117,6 +1157,7 @@ it('finishes both pending downloads before retrying an earlier failed source', a
   const waitForSeeds: typeof prefetchDatabaseBlobDiff = async (_workspace, _id, options) => {
     await pending;
     options?.onSeedsReady?.();
+    return database_blob.DatabaseBlobDiffResponse.create();
   };
 
   prefetch.mockRejectedValueOnce(new Error('Offline')).mockImplementationOnce(waitForSeeds).mockImplementationOnce(waitForSeeds);

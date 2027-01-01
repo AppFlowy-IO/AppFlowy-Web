@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { v4 as uuid } from 'uuid';
 
 import {
-  MAX_MEETING_TURNS,
+  meetingHistoryLimit,
   type MeetingChatClient,
   type MeetingChatSource,
   type MeetingHistory,
@@ -41,14 +41,15 @@ export function useMeetingChat(
   ownsChat: boolean,
   suspended: boolean,
   selectedBlockIds?: string[],
-  database = false
+  context: NonNullable<MeetingScope['context']> = 'page'
 ) {
+  const database = context === 'database';
   // The owner changes with the login. The editor remounts this chat when the scope changes.
   const [session] = useState(captureTokenSession);
   const blocked = useLatest(suspended);
   const scope = useMemo<MeetingScope>(() => meetingBlockId === undefined
-    ? { source_id: sourceId, context: database ? 'database' : 'page' }
-    : { source_id: sourceId, meeting_block_id: meetingBlockId }, [sourceId, meetingBlockId, database]);
+    ? { source_id: sourceId, context }
+    : { source_id: sourceId, meeting_block_id: meetingBlockId }, [sourceId, meetingBlockId, context]);
   const [history, setHistory] = useState<MeetingHistory>();
   const tabs = useContext(PageDatabaseTabs);
   const [embedded, setEmbedded] = useState<{ tab: PageDatabaseTab; question: string; turns: MeetingTurn[] }>();
@@ -122,7 +123,8 @@ export function useMeetingChat(
     window.addEventListener('storage', changed);
     window.addEventListener('pagehide', invalidate);
     if (!database && typeof BroadcastChannel !== 'undefined') {
-      const name = ['meeting-chat', session.userId, workspaceId, sourceId, meetingBlockId].join(':');
+      const channelKind = context === 'meetings' ? 'meetings-chat' : 'meeting-chat';
+      const name = [channelKind, session.userId, workspaceId, sourceId, meetingBlockId].join(':');
 
       channel.current = new BroadcastChannel(name);
     }
@@ -135,7 +137,7 @@ export function useMeetingChat(
       channel.current?.close();
       channel.current = undefined;
     };
-  }, [ownsChat, session, workspaceId, sourceId, meetingBlockId, database, reset]);
+  }, [ownsChat, session, workspaceId, sourceId, meetingBlockId, context, database, reset]);
 
   async function run(action: Pending, request: (signal: AbortSignal) => Promise<boolean>, temporary = database): Promise<boolean> {
     if (active.current || !checkSession()) return false;
@@ -211,8 +213,15 @@ export function useMeetingChat(
     if (signal.aborted || !checkSession()) return false;
     const turn = { question, reply, request_id: body.request_id, skill: body.skill };
 
+    // A hidden exchange still occupies a server slot. Only the server knows
+    // whether this append evicted a visible or a hidden request.
+    const updated = scope.context === 'meetings' && current.has_hidden_turns
+      ? await client.history(workspaceId, scope, signal)
+      : { ...current, version, turns: [...current.turns, turn].slice(-meetingHistoryLimit(scope)) };
+
+    if (signal.aborted || !checkSession()) return false;
     setFreshRequest(turn.request_id);
-    setHistory({ ...current, version, turns: [...current.turns, turn].slice(-MAX_MEETING_TURNS) });
+    setHistory(updated);
     setDraft('');
     retry.current = undefined;
     return true;
@@ -297,8 +306,8 @@ export function useMeetingChat(
     });
   }
 
-  function authorize(turn: MeetingTurn, source: MeetingChatSource, reveal?: () => boolean) {
-    if (!history || embedded || !source || source.meeting_section === 'database') return Promise.resolve(false);
+  function authorize(turn: MeetingTurn, source: MeetingChatSource, reveal?: (signal: AbortSignal) => boolean | Promise<boolean>) {
+    if (!history || embedded || !source || (source.meeting_section === 'database' && context !== 'meetings')) return Promise.resolve(false);
     const question = {
       ...scope,
       question: turn.question,
@@ -310,7 +319,8 @@ export function useMeetingChat(
       const current = await client.checkSource(workspaceId, question, source, signal);
 
       if (signal.aborted || !checkSession()) return false;
-      if (!current || (reveal && !reveal())) {
+      if (!current || (reveal && !(await reveal(signal)))) {
+        if (signal.aborted) return false;
         reset('unavailable');
         return false;
       }

@@ -70,6 +70,17 @@ it('shows each editable destination under its container name and filters the cur
   expect(screen.getByRole('button', { name: 'Trip inbox' })).toBeTruthy();
 });
 
+it('verifies a loaded outline destination without waiting for the full catalog', async () => {
+  jest.mocked(useWorkspaceDatabases).mockReturnValue({ databases: [], loading: true, error: null });
+  const onSelect = jest.fn();
+
+  render(<DatabaseDestinationOptions excluding='source' onSelect={onSelect} />);
+  expect(mockLoadViewMeta).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Trip inbox' }));
+  await waitFor(() => expect(onSelect).toHaveBeenCalledWith({ id: 'row-tab', name: 'Trip inbox', databaseId: 'target' }));
+  expect(mockLoadViewMeta).toHaveBeenCalledTimes(2);
+});
+
 it('uses parent paths to disambiguate duplicate names without changing the submitted name', async () => {
   const space = { ...folder, view_id: 'space', layout: ViewLayout.Document, name: 'Travel', extra: { is_space: true } };
   const other = {
@@ -160,8 +171,34 @@ it.each([
 
   render(<DatabaseDestinationOptions excluding='source' onSelect={onSelect} />);
   fireEvent.click(screen.getByRole('button', { name: 'Trip inbox' }));
-  expect((await screen.findByRole('alert')).textContent).toBe('settings.meetingNotes.databaseUnavailable');
+  const alert = await screen.findByRole('alert');
+
+  expect(alert.textContent).toBe('settings.meetingNotes.databaseUnavailable');
+  expect(alert.closest('.appflowy-scroller')).toBeNull();
   expect(onSelect).not.toHaveBeenCalled();
+});
+
+it('brings a newly reported catalog error into view without moving focus out of search', () => {
+  const original = HTMLElement.prototype.scrollIntoView;
+  const scroll = jest.fn();
+
+  HTMLElement.prototype.scrollIntoView = scroll;
+  try {
+    const onSelect = jest.fn();
+    const { rerender } = render(<DatabaseDestinationOptions excluding='source' onSelect={onSelect} />);
+    const search = screen.getByRole('textbox');
+
+    search.focus();
+    jest.mocked(useWorkspaceDatabases).mockReturnValue({ databases: catalog, loading: false, error: 'Offline' });
+    rerender(<DatabaseDestinationOptions excluding='source' onSelect={onSelect} />);
+    const alert = screen.getByRole('alert');
+
+    expect(alert.textContent).toBe('settings.meetingNotes.loadFailed');
+    expect(scroll.mock.contexts).toContain(alert);
+    expect(document.activeElement).toBe(search);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
 });
 
 it.each(['closed', 'disabled'])('cancels a pending selection when the picker is %s', async (state) => {

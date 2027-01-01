@@ -2,14 +2,16 @@ import { NIL, validate as isUuid } from 'uuid';
 
 import { executeAPIRequest, getAxios } from './core';
 
-/** A row document is authorized by its row ID, a standalone note by its view ID. */
+/** Meetings home uses its workspace ID. A single row or document uses its own ID. */
 export type MeetingScope = { source_id: string } & (
-  | { context: 'page' | 'database'; meeting_block_id?: never }
+  | { context: 'page' | 'database' | 'meetings'; meeting_block_id?: never }
   | { context?: never; meeting_block_id: string }
 );
 
-/** The server returns the most recent exchanges in chronological order. */
-export const MAX_MEETING_TURNS = 30;
+/** Match the server’s retained request IDs. Older citations can no longer be checked. */
+export function meetingHistoryLimit(scope: MeetingScope) {
+  return scope.context === 'meetings' ? 6 : 30;
+}
 
 export type MeetingSkill = 'recap' | 'detail' | 'tasks' | 'custom';
 
@@ -23,6 +25,10 @@ export type MeetingQuestion = MeetingScope & {
 };
 
 export interface MeetingChatSource {
+  /** Meetings home citations identify the row and readable tab separately from the private thread. */
+  source_id?: string;
+  view_id?: string;
+  title?: string;
   block_id: string;
   revision: string;
   meeting_section: 'notes' | 'summary' | 'transcript' | 'page' | 'database';
@@ -116,13 +122,36 @@ function path(workspaceId: string) {
   return '/api/ai/' + encodeURIComponent(workspaceId) + '/meeting-chat';
 }
 
+// Match the browser's local calendar when rendering saved database formulas.
+// An offset alone cannot account for daylight saving on the date being read.
+function databaseTimezoneParams() {
+  try {
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+
+    if (timeZone && timeZone !== 'Etc/Unknown' && !/^[+-]/.test(timeZone)) return { timezone: timeZone };
+  } catch {
+    // Missing Intl support should not prevent asking about a view.
+  }
+}
+
 function validSource(source: MeetingChatSource, scope: MeetingScope) {
   const name = source?.speaker?.name;
   const start = source?.speaker?.start_seconds;
+  const meetings = scope.context === 'meetings';
 
-  if (scope.context === 'database') {
+  if (meetings) {
+    if (typeof source?.source_id !== 'string' || !isUuid(source.source_id) || source.source_id === NIL ||
+      typeof source.view_id !== 'string' || !isUuid(source.view_id) || source.view_id === NIL ||
+      typeof source.title !== 'string' || !source.title.trim()) return false;
+  } else if (source?.source_id !== undefined || source?.view_id !== undefined || source?.title !== undefined) {
+    // Cross-row links belong exclusively to the Meetings conversation.
+    return false;
+  }
+
+  if (scope.context === 'database' || (meetings && source.meeting_section === 'database')) {
     return source?.meeting_section === 'database' && !source.meeting_block_id && !source.speaker &&
       typeof source.block_id === 'string' && isUuid(source.block_id) && source.block_id !== NIL &&
+      (!meetings || source.block_id === source.source_id) &&
       typeof source.revision === 'string' && !!source.revision;
   }
 
@@ -131,8 +160,8 @@ function validSource(source: MeetingChatSource, scope: MeetingScope) {
     (source.checked === undefined || (typeof source.checked === 'boolean' &&
       (source.meeting_section === 'page' || source.meeting_section === 'notes'))) &&
     (source.meeting_section === 'page'
-      ? scope.context === 'page' && !source.meeting_block_id && !source.speaker
-      : ['notes', 'summary', 'transcript'].includes(source.meeting_section) && (scope.context === 'page'
+      ? (meetings || scope.context === 'page') && !source.meeting_block_id && !source.speaker
+      : ['notes', 'summary', 'transcript'].includes(source.meeting_section) && (meetings || scope.context === 'page'
         ? typeof source.meeting_block_id === 'string' && !!source.meeting_block_id
         : !source.meeting_block_id || source.meeting_block_id === scope.meeting_block_id)) &&
     (name === undefined || name === null || typeof name === 'string') &&
@@ -151,7 +180,7 @@ function validAnswer(reply: MeetingChatAnswer, scope: MeetingScope) {
 }
 
 function validHistory(data: MeetingHistory, scope: MeetingScope) {
-  return typeof data?.version === 'string' && !!data.version && Array.isArray(data.turns) && data.turns.length <= MAX_MEETING_TURNS &&
+  return typeof data?.version === 'string' && !!data.version && Array.isArray(data.turns) && data.turns.length <= meetingHistoryLimit(scope) &&
     (data.has_hidden_turns === undefined || typeof data.has_hidden_turns === 'boolean') &&
     data.turns.every((turn) =>
       typeof turn?.request_id === 'string' && turn.request_id &&
@@ -162,8 +191,11 @@ function validHistory(data: MeetingHistory, scope: MeetingScope) {
 
 export const meetingChatClient: MeetingChatClient = {
   async history(workspaceId, scope, signal) {
+    // Meetings history rechecks up to six subjects in pairs. Each Search read
+    // has a 26s deadline on a development server (11s in release builds).
+    const timeout = scope.context === 'meetings' ? 90_000 : 15_000;
     const data = await executeAPIRequest<MeetingHistory>(
-      () => getAxios()?.get(path(workspaceId) + '/history', { params: scope, signal, timeout: 15_000 }),
+      () => getAxios()?.get(path(workspaceId) + '/history', { params: scope, signal, timeout }),
       privateResponse
     );
 
@@ -188,8 +220,9 @@ export const meetingChatClient: MeetingChatClient = {
       // short conversation and never sends a history version or request ID.
       const { source_id, context, previous_questions, question: text } = question;
       const payload = { source_id, context, previous_questions, question: text };
+      const params = databaseTimezoneParams();
       const reply = await executeAPIRequest<MeetingChatAnswer>(
-        () => getAxios()?.post(path(workspaceId), payload, { signal, timeout: 120_000 }),
+        () => getAxios()?.post(path(workspaceId), payload, { params, signal, timeout: 120_000 }),
         privateResponse
       );
 
@@ -216,10 +249,12 @@ export const meetingChatClient: MeetingChatClient = {
     const payload = {
       source_id, ...(question.context ? { context: question.context } : { meeting_block_id }),
       question: text, history_version, request_id,
+      ...(question.context === 'meetings' && { citation_source_id: source.source_id }),
       block_id: source.block_id, revision: source.revision,
     };
+    const timeout = question.context === 'meetings' ? 30_000 : 15_000;
     const result = await executeAPIRequest<{ block_id: string }>(
-      () => getAxios()?.post(path(workspaceId) + '/source', payload, { signal, timeout: 15_000 }),
+      () => getAxios()?.post(path(workspaceId) + '/source', payload, { signal, timeout }),
       privateResponse
     );
 

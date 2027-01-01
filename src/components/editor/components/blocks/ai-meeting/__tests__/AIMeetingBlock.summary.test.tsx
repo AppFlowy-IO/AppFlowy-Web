@@ -10,7 +10,7 @@ import { getMeetingUsage } from '@/application/services/js-services/http/meeting
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
-import { createBlock, deleteBlock, getBlock, getChildrenArray, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
+import { createBlock, deleteBlock, getBlock, getChildrenArray, getPageId, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
 import { AIMeetingBlockData, BlockType, SubscriptionInterval, SubscriptionPlan, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { AIMeetingNode } from '@/components/editor/editor.type';
 
@@ -50,7 +50,7 @@ jest.mock('../ai-meeting.summary-regenerate', () => ({
   fetchSummaryRegenerateTemplateConfig: jest.fn(async () => null),
 }));
 
-function renderMeeting(missingSummary = false, transcriptJobId = 'job', linkTranscript = false) {
+function renderMeeting(missingSummary = false, transcriptJobId = 'job', linkedSection?: 'notes' | 'summary' | 'transcript') {
   const doc = new Y.Doc();
 
   docs.push(doc);
@@ -58,18 +58,25 @@ function renderMeeting(missingSummary = false, transcriptJobId = 'job', linkTran
   const sharedRoot = doc.getMap(YjsEditorKey.data_section) as YSharedRoot;
   const meeting = createBlock(sharedRoot, { ty: BlockType.AIMeetingBlock, data: { title: 'Imported video', speaker_info_map: { A: { name: 'Annie' } } } });
 
-  updateBlockParent(sharedRoot, meeting, getBlock(sharedRoot.get(YjsEditorKey.document).get(YjsEditorKey.page_id), sharedRoot), 0);
+  updateBlockParent(sharedRoot, meeting, getBlock(getPageId(sharedRoot), sharedRoot), 0);
   mockEditor = { sharedRoot, isElementReadOnly: () => false } as unknown as YjsEditor;
   const blockId = meeting.get(YjsEditorKey.block_id);
 
   initializeMeetingSections(mockEditor, blockId);
-  const [summaryId, , transcriptId] = getChildrenArray(meeting.get(YjsEditorKey.block_children), sharedRoot).toArray();
+  const [summaryId, notesId, transcriptId] = getChildrenArray(meeting.get(YjsEditorKey.block_children), sharedRoot).toArray();
 
   applyAudioTranscript(mockEditor, blockId, transcriptId, {
     id: transcriptJobId, text: 'Fix the search shortcut.', segments: [{ speaker: 'A', start: 403, end: 410, text: 'Fix the search shortcut.' }],
   });
-  if (linkTranscript) {
-    const section = getBlock(transcriptId, sharedRoot);
+  if (linkedSection) {
+    const target = { notes: notesId, summary: summaryId, transcript: transcriptId }[linkedSection];
+
+    if (linkedSection !== 'transcript') {
+      replaceBlockChildrenWithMarkdown({ editor: mockEditor, blockId: target, markdown: 'Meeting decisions.' });
+      updateMeetingData(mockEditor, blockId, { selected_tab_index: linkedSection === 'notes' ? 0 : 1 });
+    }
+
+    const section = getBlock(target, sharedRoot);
 
     mockJumpBlockId = getChildrenArray(section.get(YjsEditorKey.block_children), sharedRoot).toArray()[0];
   }
@@ -117,12 +124,31 @@ afterEach(() => {
 });
 
 describe('AI transcript summary UI with the real generation hook and Yjs document', () => {
-  it('reveals a linked transcript locally without changing the stored tab', () => {
-    const { container, sharedRoot, blockId } = renderMeeting(false, 'job', true);
+  it.each(['notes', 'summary', 'transcript'] as const)('reveals linked %s without changing the stored tab', (section) => {
+    const { container, sharedRoot, blockId } = renderMeeting(false, 'job', section);
 
     expect(mockJumpBlockId).toBeTruthy();
-    expect(container.querySelector('[data-ai-meeting-active]')?.getAttribute('data-ai-meeting-active')).toBe('transcript');
-    expect(traverseBlock(blockId, sharedRoot)?.data?.selected_tab_index).not.toBe(2);
+    expect(container.querySelector('[data-ai-meeting-active]')?.getAttribute('data-ai-meeting-active')).toBe(section);
+    const savedIndex = (traverseBlock(blockId, sharedRoot) as AIMeetingNode).data.selected_tab_index;
+
+    if (section === 'transcript') expect(savedIndex).not.toBe(2);
+    else expect(savedIndex).toBe(section === 'notes' ? 0 : 1);
+  });
+
+  it('keeps the linked transcript through summary hydration and respects the next manual tab switch', () => {
+    const { container, sharedRoot, blockId, summaryId } = renderMeeting(false, 'job', 'transcript');
+    const activeTab = () => container.querySelector('[data-ai-meeting-active]')?.getAttribute('data-ai-meeting-active');
+
+    act(() => {
+      replaceBlockChildrenWithMarkdown({ editor: mockEditor, blockId: summaryId, markdown: 'Saved summary.' });
+      updateMeetingData(mockEditor, blockId, { selected_tab_index: 0 });
+    });
+    expect(activeTab()).toBe('transcript');
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    expect((traverseBlock(blockId, sharedRoot) as AIMeetingNode).data.selected_tab_index).toBe(1);
+    expect(activeTab()).toBe('notes');
+    fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
+    expect(activeTab()).toBe('summary');
   });
 
   it.each(['job', ''])('regenerates a saved summary without checking minutes (transcript ID %p)', async (id) => {
@@ -160,7 +186,7 @@ describe('AI transcript summary UI with the real generation hook and Yjs documen
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     expect(container.querySelector('[data-ai-meeting-active="summary"][aria-busy="true"]')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('Generating AI summary');
-    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    const cancel = screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' });
 
     expect(cancel.disabled).toBe(false);
     expect(screen.getByRole('textbox').parentElement?.contains(cancel)).toBe(true);

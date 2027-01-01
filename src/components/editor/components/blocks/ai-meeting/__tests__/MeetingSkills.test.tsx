@@ -3,12 +3,16 @@ import { Element, Node } from 'slate';
 import * as Y from 'yjs';
 
 import translations from '@/@types/translations/en.json';
+import japanese from '@/@types/translations/ja-JP.json';
+import korean from '@/@types/translations/ko-KR.json';
+import simplifiedChinese from '@/@types/translations/zh-CN.json';
+import traditionalChinese from '@/@types/translations/zh-TW.json';
 import { ERROR_CODE } from '@/application/constants';
 import type { MeetingChatAnswer } from '@/application/services/js-services/http/meeting-chat-api';
 import { getView } from '@/application/services/js-services/http/view-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
-import { createBlock, deleteBlock, getBlock, getChildrenArray, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
+import { createBlock, deleteBlock, getBlock, getChildrenArray, getPageId, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { PortalContainerContext } from '@/components/ui/portal-container';
 
@@ -56,11 +60,140 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+function button(name: string) {
+  return screen.getByRole<HTMLButtonElement>('button', { name });
+}
+
 function click(name: string) {
-  fireEvent.click(screen.getByRole('button', { name }));
+  fireEvent.click(button(name));
 }
 
 describe('After meeting skills', () => {
+  it.each([
+    ['en', translations, /cite their commitments.*ask which speaker I am and stop/, /explicit acceptance.*giving an instruction does not own/],
+    ['ja-JP', japanese, /作業の出典.*どの発言者か尋ねてそこで止めて/, /明示的な引き受け.*指示しただけ.*担当者にしない/],
+    ['ko-KR', korean, /약속의 출처.*어떤 발언자인지 묻고 멈추세요/, /명시적으로 수락.*지시만 한 발언자.*간주하지 마세요/],
+    ['zh-CN', simplifiedChinese, /承诺的依据.*询问我是哪个发言人.*停下来/, /明确接受.*不要把下达指令的发言人当作负责人/],
+    ['zh-TW', traditionalChinese, /承諾的依據.*詢問我是哪位發言人.*停下來/, /明確接受.*不要把下達指示的發言人當作負責人/],
+  ] as const)('requires %s identity clarification with sources and explicit acceptance', (_, locale, who, accepted) => {
+    const skills = locale.document.aiMeeting.skills;
+
+    expect(skills.actionDraftPrompt).toMatch(who);
+    expect(skills.handoffPrompt).toMatch(accepted);
+  });
+
+  it.each([
+    ['en', translations, /later replies.*bugs.*expected behavior/, /scenarios.*independent customer reports/],
+    ['ja-JP', japanese, /後のやり取り.*不具合.*期待する動作/, /シナリオ.*独立した報告/],
+    ['ko-KR', korean, /후속 답변.*버그.*예상 동작/, /시나리오.*독립적인 고객 보고/],
+    ['zh-CN', simplifiedChinese, /后续回复.*故障.*预期行为/, /场景.*独立的客户反馈/],
+    ['zh-TW', traditionalChinese, /後續回覆.*錯誤.*預期行為/, /情境.*獨立的客戶回饋/],
+  ] as const)('retains the %s resolution and independent evidence checks', (_, locale, gaps, reports) => {
+    const skills = locale.document.aiMeeting.skills;
+
+    expect(skills.gapsPrompt).toMatch(gaps);
+    expect(skills.painPointsPrompt).toMatch(reports);
+  });
+
+  // An agreed “if X happens, do Y” rule can be settled even before X occurs.
+  it.each([
+    ['en', translations, /agreed conditions as decisions.*Exclude them from open items/],
+    ['ja-JP', japanese, /合意済みの条件は決定事項.*未確定事項から除いて/],
+    ['ko-KR', korean, /합의된 조건은 결정 사항.*미확정 항목에서 제외/],
+    ['zh-CN', simplifiedChinese, /已商定的条件归入决策.*未决事项中排除/],
+    ['zh-TW', traditionalChinese, /已議定的條件歸入決策.*未決事項中排除/],
+  ] as const)('keeps agreed conditions out of the %s open items', (_, locale, condition) => {
+    expect(locale.document.aiMeeting.skills.gapsPrompt).toMatch(condition);
+  });
+
+  // A question raised early in a meeting might be answered several turns later.
+  it.each([
+    ['en', translations, 'Check later replies', 'Exclude answered questions', 'none recorded'],
+    ['ja-JP', japanese, '後のやり取りを確認', '回答済みの質問は除いて', '記録なし'],
+    ['ko-KR', korean, '후속 답변을 확인', '해결된 질문은 제외', '기록 없음'],
+    ['zh-CN', simplifiedChinese, '查看后续回复', '排除已解答的问题', '无记录'],
+    ['zh-TW', traditionalChinese, '查看後續回覆', '排除已解答的問題', '無紀錄'],
+  ] as const)('asks the %s PRD to check later replies and allow no open questions', (_, locale, check, omit, none) => {
+    const { prdPrompt } = locale.document.aiMeeting.skills;
+
+    expect(prdPrompt).toContain(check);
+    expect(prdPrompt).toContain(omit);
+    expect(prdPrompt).toContain(none);
+  });
+
+  it.each([
+    ['en', translations, 'If the transcript is missing, ask for it', 'five short lines', 'never in the text'],
+    ['ja-JP', japanese, '文字起こしがなければ', '5行', '本文には入れない'],
+    ['ko-KR', korean, '전사문이 없으면', '다섯 줄', '본문에는 넣지 마세요'],
+    ['zh-CN', simplifiedChinese, '如果没有转录', '五行', '不要放在正文'],
+    ['zh-TW', traditionalChinese, '如果沒有逐字稿', '五行', '不要放在正文'],
+  ] as const)('keeps %s drafts out of quotation mode and citations out of prose', (_, locale, missing, format, sources) => {
+    const skills = locale.document.aiMeeting.skills;
+
+    expect(skills.handoffPrompt).toContain(missing);
+    expect(skills.prdPrompt).toContain(format);
+    expect(skills.prdPrompt).toContain(sources);
+    // The server treats these requests as a verbatim speaker quote, hiding
+    // notes and summaries that a draft needs when the transcript is absent.
+    const spokenQuote = /quote the speaker|speaker['’]s exact words|verbatim transcript|原话|原話|発言を引用|발언을 인용/i;
+
+    for (const id of ['actionDraft', 'handoff', 'gaps', 'painPoints', 'prd'] as const) {
+      expect(skills[`${id}Prompt`]).not.toMatch(spokenQuote);
+    }
+  });
+
+  it('runs new draft suggestions only on demand as private prompts, including action items', () => {
+    const onRun = jest.fn();
+
+    render(<MeetingSkills workspaceId='space' docked onRun={onRun} />);
+    fireEvent.pointerEnter(screen.getByRole('group', { name: copy.title }));
+    expect(onRun).not.toHaveBeenCalled();
+
+    for (const id of ['actionDraft', 'handoff', 'gaps', 'painPoints', 'prd'] as const) {
+      click(copy[id]);
+      expect(onRun).toHaveBeenLastCalledWith(copy[`${id}Prompt`], 'custom');
+    }
+
+    expect(onRun).toHaveBeenCalledTimes(5);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('retains personal templates and edited drafts ahead of suggestions within the 12 slots', () => {
+    const onRun = jest.fn();
+    const key = 'appflowy:meeting-skills:space:owner';
+    const templates = Array.from({ length: 8 }, (_, i) => ({ id: 'skill' + i, name: 'Test ' + i, prompt: 'Review' }));
+
+    localStorage.setItem(key, JSON.stringify([...templates, { id: 'prd', name: 'My PRD', prompt: 'Draft my PRD' }]));
+    render(<MeetingSkills workspaceId='space' onRun={onRun} />);
+    expect(button('Test 7')).toBeTruthy();
+    expect(button(copy.tasks)).toBeTruthy();
+    expect(screen.queryByText(copy.prd)).toBeNull();
+    expect(screen.queryByText(copy.actionDraft)).toBeNull();
+    expect(screen.queryByRole('button', { name: copy.create })).toBeNull();
+    click('My PRD');
+    expect(onRun).toHaveBeenCalledWith('Draft my PRD', 'custom');
+    click('Edit My PRD');
+    click(copy.restore);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(templates);
+    expect(button(copy.actionDraft)).toBeTruthy();
+    expect(button(copy.create)).toBeTruthy();
+  });
+
+  it('restores the built-in handoff prompt without duplicating the shortcut', () => {
+    const onRun = jest.fn();
+
+    render(<MeetingSkills workspaceId='space' onRun={onRun} />);
+    click('Edit ' + copy.handoff);
+    fireEvent.change(screen.getByRole('textbox', { name: copy.instructions }), { target: { value: 'Check owners' } });
+    click(translations.button.save);
+    click(copy.handoff);
+    expect(onRun).toHaveBeenLastCalledWith('Check owners', 'custom');
+    click('Edit ' + copy.handoff);
+    click(copy.restore);
+    click(copy.handoff);
+    expect(onRun).toHaveBeenLastCalledWith(copy.handoffPrompt, 'custom');
+  });
+
   it('runs only the clicked prompt and keeps the quick action available when collapsed', () => {
     const onRun = jest.fn();
 
@@ -85,7 +218,7 @@ describe('After meeting skills', () => {
     const input = screen.getByRole('textbox', { name: copy.instructions });
 
     fireEvent.change(input, { target: { value: '会'.repeat(670) } });
-    expect((screen.getByRole('button', { name: translations.button.save })).disabled).toBe(true);
+    expect(button(translations.button.save).disabled).toBe(true);
     fireEvent.change(input, { target: { value: 'Review my decisions' } });
     click(translations.button.save);
     expect(onRun).not.toHaveBeenCalled();
@@ -290,7 +423,7 @@ function setup() {
   const sharedRoot = doc.getMap(YjsEditorKey.data_section) as YSharedRoot;
   const meeting = createBlock(sharedRoot, { ty: BlockType.AIMeetingBlock, data: { title: 'Weekly standup' } });
 
-  updateBlockParent(sharedRoot, meeting, getBlock(sharedRoot.get(YjsEditorKey.document).get(YjsEditorKey.page_id), sharedRoot), 0);
+  updateBlockParent(sharedRoot, meeting, getBlock(getPageId(sharedRoot), sharedRoot), 0);
   const editor = { sharedRoot, isElementReadOnly: () => false } as unknown as YjsEditor;
   const meetingBlockId = meeting.get(YjsEditorKey.block_id);
 
@@ -335,7 +468,7 @@ describe('Private skill drafts and shared Yjs edits', () => {
     const tasks = read(notes).children.filter(Element.isElement).filter((node) => node.type === BlockType.TodoListBlock);
 
     expect(tasks.map((node) => Node.string(node))).toEqual(['Earlier note', 'Publish notes.', 'Send report']);
-    expect(tasks.every((node) => node.data.checked === false)).toBe(true);
+    for (const task of tasks) expect(task.data).toMatchObject({ checked: false });
     expect(read(transcript)).toEqual(original);
     expect(reviewMeetingEdit(props.editor, props.meetingBlockId, 'tasks')?.('Publish notes.')).toBe(false);
   });
@@ -439,7 +572,7 @@ describe('Database task review', () => {
   const validate = jest.mocked(validateTaskTarget);
   const wiki = jest.mocked(lookupTaskWiki);
   const load = jest.mocked(loadTaskOptions);
-  const submit = () => screen.getByRole('button', { name: labels.createTasks });
+  const submit = () => button(labels.createTasks);
 
   beforeEach(() => {
     (getView as jest.Mock).mockReset();
@@ -701,7 +834,7 @@ describe('Database task review', () => {
     fireEvent.change(title, { target: { value: 'Draft\troadmap' } });
     expect(title.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText(labels.controlCharacters)).toBeTruthy();
-    expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(true);
+    expect(button(labels.confirmAction).disabled).toBe(true);
     expect(publish).not.toHaveBeenCalled();
     fireEvent.change(title, { target: { value: 'Draft roadmap' } });
     click(labels.confirmAction);
@@ -738,7 +871,7 @@ describe('Database task review', () => {
     expect(publish.mock.calls[0][1].aborted).toBe(false);
     await act(async () => reject(new Error('timeout')));
     await screen.findByText(labels.failed);
-    expect(screen.getByTestId('task-destination').disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('task-destination').disabled).toBe(true);
     click(labels.retry);
     await screen.findByRole('link', { name: labels.open });
     expect(publish.mock.calls[1][0]).toEqual(publish.mock.calls[0][0]);
@@ -766,7 +899,7 @@ describe('Database task review', () => {
     click(labels.closeEditor);
     click(labels.decline);
     click(copy.addTasks);
-    expect(screen.getByRole('textbox', { name: copy.addTasks }).value).toBe('Updated task');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: copy.addTasks }).value).toBe('Updated task');
     expect(publish).not.toHaveBeenCalled();
   });
 
@@ -775,7 +908,7 @@ describe('Database task review', () => {
     await screen.findByText(labels.where);
     expect(validate).not.toHaveBeenCalled();
     await choose('task-destination', 'Inventory');
-    await waitFor(() => expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(false));
+    await waitFor(() => expect(button(labels.confirmAction).disabled).toBe(false));
     expect(validate).toHaveBeenCalledWith('workspace', 'other', expect.any(AbortSignal));
     expect(publish).not.toHaveBeenCalled();
   });
@@ -800,9 +933,9 @@ describe('Database task review', () => {
     render(<MeetingSkillActions {...fresh('Add tasks to Backlog')} />);
     expect(await screen.findByText(labels.invalidTarget)).toBeTruthy();
     expect(screen.queryByText(labels.named)).toBeNull();
-    expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(true);
+    expect(button(labels.confirmAction).disabled).toBe(true);
     await choose('task-destination', 'Inventory');
-    await waitFor(() => expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(false));
+    await waitFor(() => expect(button(labels.confirmAction).disabled).toBe(false));
     expect(publish).not.toHaveBeenCalled();
   });
 
@@ -902,7 +1035,7 @@ describe('Database task review', () => {
     await choose('task-destination-parent', 'Team');
     fireEvent.change(screen.getByLabelText(labels.documentName), { target: { value: 'Friday\tplan' } });
     expect(screen.getByText(labels.controlCharacters)).toBeTruthy();
-    expect(screen.getByRole('button', { name: labels.confirmCreate }).disabled).toBe(true);
+    expect(button(labels.confirmCreate).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(labels.documentName), { target: { value: 'Friday' } });
     expect(screen.getByText('Should I create “Friday” under “Team” with this checklist?')).toBeTruthy();
     click(labels.decline);
@@ -913,8 +1046,8 @@ describe('Database task review', () => {
   it('prepares a new grid inline with a default name but no implied parent', async () => {
     render(<MeetingSkillActions {...fresh('Create a task database from this meeting.')} />);
     await screen.findByTestId('task-destination-parent');
-    expect(screen.getByLabelText(labels.name).value).toEqual(labels.defaultName);
-    expect(screen.getByRole('button', { name: labels.confirmCreate }).disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>(labels.name).value).toEqual(labels.defaultName);
+    expect(button(labels.confirmCreate).disabled).toBe(true);
     expect(wiki).not.toHaveBeenCalled();
     await choose('task-destination-parent', 'Team');
     expect(validate).not.toHaveBeenCalled();
@@ -942,6 +1075,23 @@ describe('Database task review', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps the destination confirmation in the scrollable task form and describes the submit action', async () => {
+    const { props } = setup();
+    const name = 'Engineering documentation '.repeat(8).trim();
+
+    load.mockResolvedValueOnce({ ...options, databases: [{ id: 'grid', name, tabs: [] }] });
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' />);
+    await open();
+    await choose('task-destination', name);
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    const question = screen.getByText(labels.confirmAdd.replace('{{name}}', name));
+    const panel = screen.getByTestId('task-destination').closest('.overflow-y-auto');
+
+    expect(panel?.contains(question)).toBe(true);
+    expect(panel?.contains(submit())).toBe(false);
+    expect(submit().getAttribute('aria-describedby')).toBe(question.id);
   });
 
   it('narrows destinations locally and checks only the chosen database', async () => {
@@ -1176,7 +1326,7 @@ describe('Database task review', () => {
     await choose('task-assignee-0', 'Alex · other@team.test');
     fireEvent.click(submit());
     await screen.findByText(/some tasks may already be saved.*retry this same review to avoid duplicates/i);
-    expect((screen.getByTestId('task-destination')).disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('task-destination').disabled).toBe(true);
     expect((screen.getByLabelText(labels.task)).matches(':disabled')).toBe(true);
     click(labels.retry);
     await screen.findByRole('link', { name: labels.open });

@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 import { AtomicCreationPendingError } from '@/application/atomic-creation/journal';
 import {
   FieldType,
+  getPrimaryFieldId,
   getRowTimeString,
   RowMetaKey,
   useDatabase,
@@ -172,32 +173,6 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
     },
     [row, currentUser]
   );
-
-  const { properties, rowTitle } = useMemo(() => {
-    const properties = {};
-    let rowTitle = '';
-
-    if (!row) return { properties, rowTitle };
-
-    const cells = row.get(YjsDatabaseKey.cells);
-    const fields = database.get(YjsDatabaseKey.fields);
-    const fieldIds = Array.from(fields.keys());
-
-    fieldIds.forEach((fieldId) => {
-      const cell = cells.get(fieldId);
-      const field = fields.get(fieldId);
-      const name = field?.get(YjsDatabaseKey.name);
-
-      if (name) {
-        const value = getCellData(cell, field);
-
-        if (field?.get(YjsDatabaseKey.is_primary) && typeof value === 'string') rowTitle = value;
-        Object.assign(properties, { [name]: value });
-      }
-    });
-
-    return { properties, rowTitle };
-  }, [database, getCellData, row]);
 
   const [loading, setLoading] = useState(true);
   const [doc, setDoc] = useState<YDoc | null>(null);
@@ -650,8 +625,21 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   }, [loading, doc, documentId, loadedDocMatchesCurrent, bindViewSync, rowId]);
 
   const getMoreAIContext = useCallback(() => {
+    // Read the other cells only on demand, including edits made since the editor mounted.
+    const properties: Record<string, string> = {};
+
+    if (row) {
+      const cells = row.get(YjsDatabaseKey.cells);
+
+      database.get(YjsDatabaseKey.fields).forEach((field, fieldId) => {
+        const name = field.get(YjsDatabaseKey.name);
+
+        if (name) properties[name] = getCellData(cells.get(fieldId), field);
+      });
+    }
+
     return JSON.stringify(properties);
-  }, [properties]);
+  }, [database, getCellData, row]);
 
   const handleEditorConnected = useCallback((editor: YjsEditor) => {
     editorRef.current = editor;
@@ -785,6 +773,11 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   if (!document || !doc || !documentId || !row || !workspaceId || !context) return null;
 
   const { openPageModal: _openPageModal, ...editorContext } = context;
+  // useRowData observes edits in place. The Y.Map identity is stable across renames.
+  const primary = getPrimaryFieldId(database);
+  const rowTitle = primary
+    ? getCellData(row.get(YjsDatabaseKey.cells).get(primary), database.get(YjsDatabaseKey.fields).get(primary))
+    : '';
   // A row URL can point at a particular paragraph in its document. Other open rows
   // and embedded previews must never consume that target.
   const search = new URLSearchParams(window.location.search);

@@ -16,7 +16,6 @@ import { MeetingDatabaseDialog } from '@/components/app/settings/MeetingDatabase
 import { DatabaseToolbarSearch } from '@/components/database/components/conditions/DatabaseSearchAction';
 import { GridRowMove } from '@/components/database/components/grid/controls/grid-row-move';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
-import { RowPeekOrderContext, type RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
 import { MeetingRecorderContext } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderContext';
 import { Button } from '@/components/ui/button';
 
@@ -61,7 +60,6 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const { toView, loadViewMeta } = useAppOperations();
   const peekLayout = useRowPeekLayout();
   const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
-  const [peekOrder, setPeekOrder] = useState<RowPeekOrder>();
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState<MeetingRecord | 'open'>();
   const [moving, setMoving] = useState(false);
@@ -145,9 +143,14 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
       );
 
       if (!current()) return;
-      if (result === 'failed' || result === 'unconfirmed') {
+      if (result === 'unconfirmed') {
         // A lost HTTP response can still mean Cloud committed the move.
-        if (result === 'unconfirmed') source.refreshMove(row.databaseId, destination.databaseId);
+        source.refreshMove(row.databaseId, destination.databaseId);
+        notify.warning(t('grid.row.moveUnconfirmed'));
+        return;
+      }
+
+      if (result === 'failed') {
         notify.error(t('meetings.moveError'));
         return;
       }
@@ -215,7 +218,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
 
   return (
     <div data-testid='meetings-recent-notes' className='min-w-0'>
-      <RowPeekOrderContext.Provider value={peekOrder}>{source.sourceHosts}</RowPeekOrderContext.Provider>
+      {source.sourceHosts}
       <MeetingSection
         title={t('meetings.recent')}
         icon={<NotesIcon aria-hidden='true' className='h-5 w-5' />}
@@ -248,7 +251,6 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
             snapshot={snapshot}
             update={update}
             peek={source.peek}
-            onPeekOrder={setPeekOrder}
             trash={source.trash}
             onMove={(row, destination) => void move(row, destination)}
             moveDisabled={!canProvision || !online || moving || opening}

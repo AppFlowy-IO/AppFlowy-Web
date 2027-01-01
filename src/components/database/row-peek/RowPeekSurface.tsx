@@ -95,10 +95,12 @@ export function RowPeekSurface({
   const destination = authorized && !suspended ? (side ? layout?.container : center) : null;
 
   useLayoutEffect(() => {
-    if (!overlays || suspended || !authorized || !open) return;
+    // Append after the shell so controls at the dialog layer receive pointer events
+    // and aren't hidden by the modal manager when it registers the dialog.
+    if (!overlays || !attached || suspended || !authorized || !open) return;
     document.body.appendChild(overlays);
     return () => overlays.remove();
-  }, [authorized, open, overlays, suspended]);
+  }, [attached, authorized, open, overlays, suspended]);
 
   useLayoutEffect(() => {
     content.className = 'flex h-full min-h-0 w-full flex-col';

@@ -7,7 +7,7 @@ import { AtomicCreationPendingError } from '@/application/atomic-creation/journa
 import type { AtomicCreationRecord } from '@/application/atomic-creation/types';
 import { ERROR_CODE } from '@/application/constants';
 import { useDatabase, useDatabaseContextOptional, useRowData, useRowMetaSelector } from '@/application/database-yjs';
-import { RowMetaKey } from '@/application/database-yjs/database.type';
+import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
 import { collabIndexedDBExists, openCollabDB } from '@/application/db';
 import { hasPendingAtomicRowFirstBody, prepareAtomicRowFirstBody } from '@/application/row-document/atomic-first-body';
@@ -24,6 +24,7 @@ import {
   CollabOrigin,
   LoadRowDocumentOptions,
   YDatabase,
+  YDatabaseField,
   YDatabaseRow,
   YDoc,
   YjsDatabaseKey,
@@ -112,6 +113,8 @@ jest.mock('@/components/editor', () => {
   return {
     Editor: ({
       viewId,
+      pageChatTitle,
+      jumpBlockId,
       doc,
       readOnly,
       canComment,
@@ -123,6 +126,8 @@ jest.mock('@/components/editor', () => {
       onEditorConnected,
     }: {
       viewId: string;
+      pageChatTitle?: string;
+      jumpBlockId?: string;
       doc: { guid: string };
       readOnly: boolean;
       canComment?: boolean;
@@ -141,6 +146,8 @@ jest.mock('@/components/editor', () => {
       return (
         <div
           data-testid='row-document-editor'
+          data-eva-title={pageChatTitle}
+          data-jump-block={jumpBlockId}
           data-view-id={viewId}
           data-doc-id={doc.guid}
           data-read-only={String(readOnly)}
@@ -286,7 +293,7 @@ function configureRowDocumentTest({
     workspaceId: 'workspace-id',
   });
 
-  return { rows };
+  return { database, rows };
 }
 
 describe('DatabaseRowSubDocument', () => {
@@ -300,6 +307,62 @@ describe('DatabaseRowSubDocument', () => {
   afterEach(() => {
     expect(mockCheckIfRowDocumentExists).not.toHaveBeenCalled();
     jest.useRealTimers();
+  });
+
+  it.each([
+    ['?r=row&blockId=paragraph%262', 'paragraph&2'],
+    ['?r=another-row&blockId=paragraph', null],
+    ['?r=row', null],
+  ])('applies the Meetings citation anchor only to its exact row (%s)', async (search, expected) => {
+    const doc = new Y.Doc({ guid: 'meeting-note' }) as YDoc;
+
+    Y.applyUpdate(doc, createRowDocumentState(doc.guid));
+    configureRowDocumentTest({
+      documentIds: { row: doc.guid },
+      cachedDocs: new Map([[doc.guid, doc]]),
+      loadRowDocument: jest.fn().mockResolvedValue(doc),
+      createRowDocument: jest.fn(),
+    });
+    const original = window.location.href;
+
+    try {
+      window.history.replaceState({}, '', '/app/work/tab' + search);
+      render(<DatabaseRowSubDocument rowId='row' />);
+      const editor = await screen.findByTestId('row-document-editor');
+
+      expect(editor.getAttribute('data-jump-block')).toBe(expected);
+    } finally {
+      window.history.replaceState({}, '', original);
+    }
+  });
+
+  it('updates the Eva title when the primary cell changes in the same Yjs row', async () => {
+    const doc = new Y.Doc({ guid: 'meeting-note' }) as YDoc;
+
+    Y.applyUpdate(doc, createRowDocumentState(doc.guid));
+    const { database, rows } = configureRowDocumentTest({
+      documentIds: { row: doc.guid },
+      cachedDocs: new Map([[doc.guid, doc]]),
+      loadRowDocument: jest.fn().mockResolvedValue(doc),
+      createRowDocument: jest.fn(),
+    });
+    const field = new Y.Map<unknown>([
+      [YjsDatabaseKey.name, 'Title'], [YjsDatabaseKey.type, FieldType.RichText], [YjsDatabaseKey.is_primary, true],
+    ]) as YDatabaseField;
+    const cell = new Y.Map<unknown>([
+      [YjsDatabaseKey.field_type, FieldType.RichText], [YjsDatabaseKey.data, 'Before'],
+    ]);
+
+    database.get(YjsDatabaseKey.fields).set('title', field);
+    rows.get('row')!.get(YjsDatabaseKey.cells).set('title', cell);
+    const view = render(<DatabaseRowSubDocument rowId='row' />);
+    const editor = await screen.findByTestId('row-document-editor');
+
+    expect(editor.getAttribute('data-eva-title')).toBe('Before');
+    cell.set(YjsDatabaseKey.data, 'After');
+    // The mocked useRowData returns the same map on its next render.
+    view.rerender(<DatabaseRowSubDocument rowId='row' contentPadding='page' />);
+    expect(editor.getAttribute('data-eva-title')).toBe('After');
   });
 
   it.each([50, 300])('shows one delayed indicator for the side peek body while comments load (%dms)', async (delay) => {

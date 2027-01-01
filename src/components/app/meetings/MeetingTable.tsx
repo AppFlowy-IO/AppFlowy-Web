@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -63,8 +64,7 @@ interface Props extends ViewProps {
   sources: MeetingSource[];
   searching: boolean;
   paging?: { more?: () => void; grouping: boolean; hasMore: boolean; loadingMore: boolean };
-  peek: (row: MeetingRecord) => Promise<void>;
-  onPeekOrder?: (order: MeetingPeekOrder) => void;
+  peek: (row: MeetingRecord, order: MeetingPeekOrder) => Promise<void>;
   trash: (row: MeetingRecord) => Promise<void>;
   onMove: (row: MeetingRecord, destination: Extract<MeetingDestination, { kind: 'database' }>) => void;
   onCreateDatabase?: (row: MeetingRecord) => void;
@@ -132,6 +132,7 @@ function Location({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const warningId = useId();
   const disabled = !row.canTrash || moveDisabled;
 
   useEffect(() => {
@@ -160,8 +161,17 @@ function Location({
         </Button>
       </PopoverTrigger>
       {open && (
-        <PopoverContent align='end' collisionPadding={8} className='w-80 max-w-full p-2 text-text-primary'>
-          <p className='mb-2 px-1 font-medium'>{t('meetings.moveTo')}</p>
+        <PopoverContent
+          align='end'
+          collisionPadding={8}
+          aria-label={t('meetings.moveTo')}
+          aria-describedby={warningId}
+          className='flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[var(--radix-popover-content-available-width)] flex-col overflow-y-auto p-2 text-text-primary'
+        >
+          <p className='px-1 font-medium'>{t('meetings.moveTo')}</p>
+          <p id={warningId} className='mb-2 mt-1 px-1 text-xs text-text-secondary'>
+            {t('grid.row.moveWarning')}
+          </p>
           <MeetingDestinationOptions
             value={current}
             sources={sources}
@@ -414,7 +424,7 @@ const MeetingRow = memo(function MeetingRow({
 }, isEqual);
 
 export const MeetingTable = memo(function MeetingTable({
-  groups, sources, paging, searching, snapshot, update, peek, onPeekOrder, trash, onMove, onCreateDatabase, moveDisabled,
+  groups, sources, paging, searching, snapshot, update, peek, trash, onMove, onCreateDatabase, moveDisabled,
 }: Props) {
   const { t } = useTranslation();
   const label = useFieldLabel();
@@ -441,16 +451,16 @@ export const MeetingTable = memo(function MeetingTable({
   const [openingRowId, setOpeningRowId] = useState<string>();
   const folded = (id: string) => !searching && collapsed.has(id);
   const visibleLimit = paging ? Infinity : limit;
-  const latest = useLatest({ peek, onPeekOrder, groups, folded, visibleLimit, onMove, onCreateDatabase, t });
+  const latest = useLatest({ peek, groups, folded, visibleLimit, onMove, onCreateDatabase, t });
   const canCreate = !!onCreateDatabase;
   const { schedule, cancel, scrolling } = useEditorPreload();
 
   const actions = useMemo<RowActions>(() => {
-    const visit = async (row: MeetingRecord) => {
+    const visit = async (row: MeetingRecord, order: MeetingPeekOrder) => {
       if (opening.current) return;
       opening.current = true;
       try {
-        await latest.current.peek(row);
+        await latest.current.peek(row, order);
       } catch {
         notify.error(latest.current.t('meetings.actionError'));
       } finally {
@@ -465,9 +475,13 @@ export const MeetingTable = memo(function MeetingTable({
         const current = latest.current;
 
         if (opening.current) return;
-        current.onPeekOrder?.(new MeetingPeekOrder(current.groups, current.folded, current.visibleLimit, visit));
+        // Give the new modal its own order. A failed open or a veto leaves the current peek untouched.
+        const order = new MeetingPeekOrder(current.groups, current.folded, current.visibleLimit, (next) => {
+          void visit(next, order);
+        });
+
         setOpeningRowId(row.rowId);
-        void visit(row).finally(() => setOpeningRowId(undefined));
+        void visit(row, order).finally(() => setOpeningRowId(undefined));
       },
       onMove: (row, destination) => latest.current.onMove(row, destination),
       onCreate: canCreate ? (row) => latest.current.onCreateDatabase?.(row) : undefined,

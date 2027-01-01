@@ -4,6 +4,7 @@ import { loadDatabaseMount } from '@/application/database-mount';
 import { hasRowConditionData } from '@/application/database-yjs/condition-value-cache';
 import {
   type DatabaseContextState,
+  type NavigateToRowOptions,
   useDatabase,
   useDatabaseContext,
   useRowPassState,
@@ -66,7 +67,7 @@ export interface SourceSnapshot extends Pick<MeetingSource, 'name' | 'display'> 
   failed: boolean;
   lockPending?: boolean;
   downloadFailed?: boolean;
-  peek?: (row: MeetingRecord, retainPeek?: () => () => void) => Promise<void>;
+  peek?: (row: MeetingRecord, options?: NavigateToRowOptions) => Promise<void>;
   trash?: (row: MeetingRecord) => Promise<void>;
 }
 
@@ -441,10 +442,10 @@ function SourceRows({ source, id, publish, walkFailed, onDemand, pageRowIds, tar
         lockPending: lockPending && !!loadViewMeta,
         downloadFailed: walkFailed,
         loading: onDemand ? waiting : !settled.current,
-        async peek(row, retainPeek) {
+        async peek(row, options) {
           assertAvailable(row);
           if (!navigateToRow) throw new Error('Meeting peek unavailable');
-          return Promise.resolve(navigateToRow(row.rowId, undefined, { retainPeek }));
+          return Promise.resolve(navigateToRow(row.rowId, undefined, options));
         },
         async trash(row) {
           const documentId = rowDocumentIdFromRowId(row.rowId);

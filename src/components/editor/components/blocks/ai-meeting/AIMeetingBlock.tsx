@@ -287,24 +287,32 @@ export const AIMeetingBlock = memo(
       const selectedTab =
         (!readOnly && availableTabs.find((tab) => tab.key === storedTab)) || availableTabs[0] || TAB_DEFS[1];
       // Track the active section by name when generation adds or removes a tab.
-      const [localTab, setLocalTab] = useState<TabKey>(selectedTab.key);
+      const [localTab, selectTab] = useState<TabKey>(selectedTab.key);
+      const dismissedLink = useRef<string>();
+      const setLocalTab = useCallback((tab: TabKey) => {
+        dismissedLink.current = jumpBlockId;
+        selectTab(tab);
+      }, [jumpBlockId]);
 
       // The editor scrolls to a linked paragraph after mount. Reveal it first, without
       // persisting a tab change in the meeting shared with other readers.
-      const linkedTranscript = useMemo(() => {
-        const transcript = sectionNodes.transcriptNode;
+      const linkedTab = useMemo(() => {
+        if (!jumpBlockId) return;
+        for (const key of ['notes', 'summary', 'transcript'] as const) {
+          const section = sectionNodes[`${key}Node` as const];
 
-        if (!jumpBlockId || !transcript) return false;
-        for (const [element] of Node.elements(transcript)) {
-          if (element.blockId === jumpBlockId) return true;
+          if (!section) continue;
+          for (const [element] of Node.elements(section)) {
+            if (element.blockId === jumpBlockId) return key;
+          }
         }
+      }, [jumpBlockId, sectionNodes]);
 
-        return false;
-      }, [jumpBlockId, sectionNodes.transcriptNode]);
-
+      // Keep the link active through hydration, but don't replay it after a local choice.
       useEffect(() => {
-        setLocalTab(linkedTranscript ? 'transcript' : selectedTab.key);
-      }, [availableTabs.length, linkedTranscript, selectedTab.key]);
+        if (dismissedLink.current !== jumpBlockId) dismissedLink.current = undefined;
+        selectTab(linkedTab && !dismissedLink.current ? linkedTab : selectedTab.key);
+      }, [availableTabs.length, jumpBlockId, linkedTab, selectedTab.key]);
 
       const activeTab = availableTabs.find((tab) => tab.key === localTab) ?? selectedTab;
       const activeTabKey = activeTab.key;
@@ -318,7 +326,7 @@ export const AIMeetingBlock = memo(
 
           if (tab) setLocalTab(tab.key);
         },
-        [availableTabs]
+        [availableTabs, setLocalTab]
       );
 
       // Listen for tab switch custom events (used by InlineReference in readonly mode)
@@ -357,7 +365,7 @@ export const AIMeetingBlock = memo(
             CustomEditor.setBlockData(editor, node.blockId, { selected_tab_index: flutterIndex });
           }
         },
-        [availableTabs, editor, flutterTabs, node.blockId, readOnly, storedIndex]
+        [availableTabs, editor, flutterTabs, node.blockId, readOnly, setLocalTab, storedIndex]
       );
 
       // --- Copy item ---

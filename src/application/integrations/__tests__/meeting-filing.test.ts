@@ -2,6 +2,7 @@ import { Node } from 'slate';
 import { v5 as uuidv5 } from 'uuid';
 import * as Y from 'yjs';
 
+import { ERROR_CODE } from '@/application/constants';
 import {
   CommittedRowActivationError,
   createCloudRow,
@@ -10,6 +11,7 @@ import {
 import { decodeCreatedRowCollab } from '@/application/database-yjs/creation/encoded-collab';
 import { prepareTemplateRowGraph } from '@/application/database-yjs/creation/row-template-graph';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { ViewMetadataError } from '@/application/errors/view-metadata-error';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
 import { getMentionableUsers } from '@/application/services/domains/workspace';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
@@ -27,6 +29,7 @@ import {
 import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
+import { findMeetingTrashItem, MeetingDestinationUnavailable } from '../meeting-destination-trash';
 import {
   loadMeetingDestination,
   meetingDatabaseView,
@@ -401,6 +404,64 @@ describe('filing new notes as a workspace member', () => {
     expect(ops.loadViewMeta).toHaveBeenCalledWith(expected.id, undefined, expect.objectContaining({ authoritative: true }));
     expect(ops.loadView).not.toHaveBeenCalled();
     expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes a missing destination from transport and permission errors', async () => {
+    ops.loadViewMeta.mockRejectedValueOnce(new ViewMetadataError('not_found'));
+    await expect(create(adHoc)).rejects.toMatchObject({
+      destination: { kind: 'database', id: viewId, databaseId },
+      checkTrash: true,
+    });
+    const offline = new Error('offline');
+
+    ops.loadViewMeta.mockRejectedValueOnce(offline);
+    await expect(create(adHoc)).rejects.toBe(offline);
+    ops.loadViewMeta.mockResolvedValueOnce({ ...target, access_level: AccessLevel.ReadOnly });
+    await expect(create(adHoc)).rejects.toMatchObject({ checkTrash: false });
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('allows checking Trash for a tab hidden by an inaccessible parent', async () => {
+    ops.loadViewMeta.mockRejectedValueOnce({ code: ERROR_CODE.NOT_HAS_PERMISSION });
+    await expect(create(adHoc)).rejects.toMatchObject({
+      destination: { kind: 'database', id: viewId, databaseId },
+      checkTrash: true,
+    });
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('does not switch to a new policy destination on retry', async () => {
+    jest.mocked(getMeetingPolicy).mockResolvedValue({ ...database, required_for_all: true });
+    await expect(
+      fileCalendarMeeting(
+        ops as unknown as AppOperationsContextType,
+        adHoc,
+        '626259007224418304',
+        page,
+        'Meetings',
+        new AbortController().signal,
+        undefined,
+        undefined,
+        personal
+      )
+    ).rejects.toBeInstanceOf(MeetingDestinationUnavailable);
+    expect(ops.loadViewMeta).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('only matches a saved page or a database root from this workspace', () => {
+    const root = { ...container, extra: { ...container.extra, database_id: databaseId } };
+
+    expect(findMeetingTrashItem('workspace', tab, [root])).toBe(root);
+    expect(findMeetingTrashItem('workspace', tab, [{ ...root, workspace_id: 'other' }])).toBeUndefined();
+    expect(findMeetingTrashItem('workspace', tab, [{ ...root, view_id: '' }])).toBeUndefined();
+    expect(findMeetingTrashItem('workspace', tab, [{ ...root, is_locked: true }])).toBeUndefined();
+    expect(findMeetingTrashItem('workspace', tab, [{ ...root, access_level: AccessLevel.ReadOnly }])).toBeUndefined();
+    expect(findMeetingTrashItem('workspace', tab, [{ ...root, extra: { ...root.extra, embedded: true } }])).toBeUndefined();
+    expect(findMeetingTrashItem('workspace', tab, [{ ...root, children: [{ ...target, view_id: 'other' }] }])).toBeUndefined();
+    const notePage = { ...target, layout: ViewLayout.Document, extra: null };
+
+    expect(findMeetingTrashItem('workspace', { kind: 'page', id: viewId, name: 'Work' }, [notePage])).toBe(notePage);
   });
 
   it('propagates lost edit access at dispatch without writing to another database', async () => {

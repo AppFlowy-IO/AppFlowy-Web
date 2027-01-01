@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -252,6 +252,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
   }, []);
   const { inline } = scope;
   const isInline = !!inline;
+  const questionId = useId();
   const [target, setTarget] = useState(() =>
     (initial.value === NEW || initial.value === DOCUMENT) && !options.parents.length ? '' : initial.value
   );
@@ -394,6 +395,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
     : t(isDocument ? `${key}.createDocument` : `${key}.createTasks`);
   const confirm = (
     <Button type='button' size={inline ? 'sm' : 'default'} loading={busy}
+      aria-describedby={question ? questionId : undefined}
       disabled={!ready || !tasks || loadingMembers || chatPending} onClick={() => void submit()}>
       {busy ? t(`${key}.publishing`) : phase === 'failed' ? t(`${key}.retry`) : confirmLabel}
     </Button>
@@ -407,7 +409,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
 
   return (
     <>
-      <div ref={panel} className={inline ? 'space-y-2' : 'min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1'}>
+      <div ref={panel} className={inline ? 'space-y-2' : 'min-h-16 space-y-3 overflow-y-auto overscroll-contain px-1'}>
         <TaskDatabasePicker
           choices={choices} disabled={locked} value={target} label={destinationLabel}
           onChange={(value) => { setChecked(''); setTarget(value); }}
@@ -459,16 +461,17 @@ function TaskForm({ scope, options, initial, onBusy }: {
         )}
         {rationale && <p className='text-xs text-text-secondary'>{rationale}</p>}
         {inline && <p className='text-xs text-text-secondary'>{t(meetingBlockId ? `${key}.shared` : `${key}.sharedPage`)}</p>}
+        {hasControls ? (
+          <p role='alert' className='text-sm text-text-error'>{t(`${key}.controlCharacters`)}</p>
+        ) : !tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>}
+        {/* A long destination path must scroll with the fields, leaving room to review them. */}
+        {question && (
+          <p id={questionId} className='break-words text-sm font-medium' aria-live='polite'>{question}</p>
+        )}
       </div>
-      {hasControls ? (
-        <p role='alert' className='text-sm text-text-error'>{t(`${key}.controlCharacters`)}</p>
-      ) : !tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>}
       {typeof phase === 'object' && <p role='alert' className='pt-2 text-sm text-text-error'>{phase.refused}</p>}
       {(phase === 'failed' || phase === 'access') && (
         <p role='alert' className='pt-2 text-sm text-text-error'>{t(phase === 'failed' ? `${key}.failed` : `${key}.access`)}</p>
-      )}
-      {question && (
-        <p className='break-words text-sm font-medium' aria-live='polite'>{question}</p>
       )}
       {inline ? (
         <div className='flex flex-wrap items-center justify-end gap-2'>
@@ -608,7 +611,7 @@ export function MeetingDatabaseTasks(props: Props) {
           {t(`${key}.publish`)}
         </Button>
       </DialogTrigger>
-      <DialogContent size='md' className='flex min-w-0 flex-col overflow-hidden' closeLabel={t('button.close')}
+      <DialogContent size='md' className='flex min-w-0 flex-col overflow-y-auto' closeLabel={t('button.close')}
         onInteractOutside={(event) => {
           // The retained form is a React portal inside this dialog's DOM.
           if (event.target instanceof Node && host?.contains(event.target)) event.preventDefault();

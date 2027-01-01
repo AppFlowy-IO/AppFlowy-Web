@@ -33,13 +33,12 @@ export default function Help() {
 }
 
 type SupportMenuProps =
-  | { placement: 'floating' | 'chat'; open?: never; onOpenChange?: never }
+  | { placement: 'floating'; open?: never; onOpenChange?: never }
   | { placement: 'skills'; open: boolean; onOpenChange: (open: boolean) => void };
 
 export function SupportMenu({ placement, open, onOpenChange }: SupportMenuProps) {
   const { t } = useTranslation();
   const label = t('questionBubble.help');
-  const floating = placement === 'floating';
   const row = placement === 'skills';
 
   return (
@@ -60,9 +59,9 @@ export function SupportMenu({ placement, open, onOpenChange }: SupportMenuProps)
                 aria-label={label}
                 size='icon'
                 variant='ghost'
-                className={floating ? 'h-9 w-9 rounded-full border border-border-primary bg-surface-primary shadow-md hover:bg-surface-primary-hover' : undefined}
+                className='h-9 w-9 rounded-full border border-border-primary bg-surface-primary shadow-md hover:bg-surface-primary-hover'
               >
-                <SupportIcon aria-hidden className={floating ? 'h-5 w-5' : 'h-4 w-4'} />
+                <SupportIcon aria-hidden className='h-5 w-5' />
               </ActionButton>
             </PopoverTrigger>
           </TooltipTrigger>
@@ -71,7 +70,7 @@ export function SupportMenu({ placement, open, onOpenChange }: SupportMenuProps)
       )}
       <PopoverContent
         aria-label={label}
-        side={row ? 'left' : floating ? 'top' : 'bottom'}
+        side={row ? 'left' : 'top'}
         align='end'
         className='max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'
         onKeyDown={(event) => event.stopPropagation()}

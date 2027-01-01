@@ -10,6 +10,7 @@ import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { RowPeekLoading, RowSidePeekContext } from '@/components/database/row-peek/RowPeekLoading';
+import type { RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
 import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
 import { getPlatform } from '@/utils/platform';
 
@@ -40,6 +41,7 @@ interface PendingAction {
   key: string;
   row: MeetingRecord;
   action: RowAction;
+  peekOrder?: RowPeekOrder;
   resolve: () => void;
   reject: (error: unknown) => void;
 }
@@ -333,18 +335,18 @@ export function useMeetingSources(
     };
   }, [retryIds, retrySources, deferRetry]);
 
-  const act = async (row: MeetingRecord, action: RowAction) => {
+  const act = async (row: MeetingRecord, action: RowAction, peekOrder?: RowPeekOrder) => {
     if (!pages) {
       const invoke = active.get(row.databaseId)?.[action];
 
       if (!invoke) throw new Error('Meeting source is no longer available');
-      return invoke(row);
+      return invoke(row, action === 'peek' ? { peekOrder } : undefined);
     }
 
     if (pending.current) throw new Error('Another meeting action is in progress');
     return new Promise<void>((resolve, reject) => {
       const key = JSON.stringify([workspaceId, row.databaseId, row.viewId]);
-      const next = { key, row, action, resolve, reject };
+      const next = { key, row, action, peekOrder, resolve, reject };
 
       pending.current = { request: next };
       setRequest(next);
@@ -402,7 +404,11 @@ export function useMeetingSources(
       openSource.databaseId === row.databaseId &&
       openSource.viewId === row.viewId;
 
-    void invoke(current, action === 'peek' && !alreadyOpen ? retainPeek : undefined).then(
+    const options = action === 'peek'
+      ? { peekOrder: request.peekOrder, retainPeek: alreadyOpen ? undefined : retainPeek }
+      : undefined;
+
+    void invoke(current, options).then(
       () => {
         if (!operation.finishPeek) finish(resolve);
       },
@@ -418,13 +424,13 @@ export function useMeetingSources(
   const live = useLatest({ workspaceId, act });
   // A second click on the same title or side-peek button joins the original action.
   // Keep the exclusive guard for destructive actions and unrelated requests.
-  const peek = useCallback((row: MeetingRecord) => {
+  const peek = useCallback((row: MeetingRecord, peekOrder?: RowPeekOrder) => {
     if (live.current.workspaceId !== workspaceId) return Promise.reject(new Error('Meeting workspace changed'));
     const key = JSON.stringify([workspaceId, row.databaseId, row.viewId, row.rowId]);
 
     if (opening.current?.key === key) return opening.current.result;
     if (pending.current || opening.current) return Promise.reject(new Error('Another meeting action is in progress'));
-    const result = live.current.act(row, 'peek').finally(() => {
+    const result = live.current.act(row, 'peek', peekOrder).finally(() => {
       if (opening.current?.result === result) opening.current = undefined;
     });
 
