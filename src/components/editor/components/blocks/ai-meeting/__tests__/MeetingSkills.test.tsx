@@ -15,7 +15,7 @@ import { reviewMeetingEdit } from '../meeting-skill-drafts';
 import { loadTaskMembers, loadTaskOptions, lookupTaskWiki, publishMeetingTasks, validateTaskTarget } from '../meeting-task-publish';
 import { reviewedTasks, suggestedMember, taskLines } from '../meeting-task-review';
 import { MeetingSkillActions } from '../MeetingSkillActions';
-import { MeetingSkills } from '../MeetingSkills';
+import { EvaButton, MeetingSkills } from '../MeetingSkills';
 import { MeetingTaskDestinationContext } from '../useMeetingChat';
 
 const copy = translations.document.aiMeeting.skills;
@@ -155,6 +155,31 @@ describe('After meeting skills in the page corner', () => {
     click(`Eva · ${translations.document.aiMeeting.chat.pageLaunch}`);
     expect(onAsk).toHaveBeenCalledTimes(1);
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the shortcut tooltip on the ordinary page launcher', async () => {
+    render(<EvaButton onAsk={jest.fn()} />);
+    const eva = screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.pageLaunch}` });
+
+    act(() => eva.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/Chat about this page(⌘J|Ctrl\+J)/);
+  });
+
+  it('keeps the page tooltip off the follow-up row while the skills are expanded', () => {
+    jest.useFakeTimers();
+    try {
+      render(<MeetingSkills workspaceId='space' docked onRun={jest.fn()} onAsk={jest.fn()} />);
+      const eva = screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.pageLaunch}` });
+
+      fireEvent.pointerEnter(eva);
+      act(() => eva.focus());
+      fireEvent.pointerMove(eva);
+      act(() => { jest.advanceTimersByTime(600); });
+      expect(screen.getByRole('button', { name: copy.tasks })).toBeTruthy();
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('dismisses with minus or Escape and keeps the compact controls keyboard accessible', () => {

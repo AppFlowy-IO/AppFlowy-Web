@@ -60,8 +60,8 @@ function subscribe(refresh: () => void) {
   };
 }
 
-function SkillButton({ label, children, onClick, round, shortcut }: {
-  label: string; children: ReactNode; onClick: () => void; round?: boolean; shortcut?: boolean;
+function SkillButton({ label, children, onClick, round, shortcut, hideTooltip }: {
+  label: string; children: ReactNode; onClick: () => void; round?: boolean; shortcut?: boolean; hideTooltip?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const timer = useRef<number>();
@@ -69,7 +69,7 @@ function SkillButton({ label, children, onClick, round, shortcut }: {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   return (
-    <Tooltip delayDuration={500} open={open} onOpenChange={setOpen}>
+    <Tooltip delayDuration={500} open={open && !hideTooltip} onOpenChange={setOpen}>
       <TooltipTrigger
         asChild
         onFocus={(event) => {
@@ -98,11 +98,11 @@ function SkillButton({ label, children, onClick, round, shortcut }: {
   );
 }
 
-export function EvaButton({ onAsk }: { onAsk: () => void }) {
+export function EvaButton({ onAsk, expanded }: { onAsk: () => void; expanded?: boolean }) {
   const { t } = useTranslation();
 
   return (
-    <SkillButton round shortcut label={t('document.aiMeeting.chat.pageLaunch')} onClick={onAsk}>
+    <SkillButton round shortcut hideTooltip={expanded} label={t('document.aiMeeting.chat.pageLaunch')} onClick={onAsk}>
       <EvaIcon className='h-6 w-6' aria-hidden />
     </SkillButton>
   );
@@ -269,7 +269,7 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
             </SkillButton>
           </span>
         )}
-        {onAsk && (docked ? <EvaButton onAsk={onAsk} /> :
+        {onAsk && (docked ? <EvaButton onAsk={onAsk} expanded={expanded} /> :
           <SkillButton round label={`Eva · ${t('document.aiMeeting.chat.ask')}`} onClick={onAsk}>
             <EvaIcon className='h-6 w-6' aria-hidden />
           </SkillButton>
