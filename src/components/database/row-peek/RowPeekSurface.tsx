@@ -3,6 +3,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 import { RowTemplateMenuProvider } from '@/components/database/components/template/RowTemplateMenu';
 import { PortalContainerContext } from '@/components/ui/portal-container';
 
@@ -33,6 +34,7 @@ export function RowPeekSurface({
   closeImmediately: () => void;
 }) {
   const { t } = useTranslation();
+  const meetingWidth = useMeetingChatWidth();
   const layout = useRowPeekLayout();
   const host = useContext(RowPeekHostContext);
   const suspended = host?.suspended ?? false;
@@ -48,10 +50,11 @@ export function RowPeekSurface({
   // A page-modal peek has its own shell. Other peeks retain their page claim
   // for their lifetime, even while resizing or changing modes hides the side slot.
   const [requiresClaim] = useState(() => Boolean(layout && !hideBackdrop));
-  const callbacks = useRef({ prepare, closeImmediately, suspended });
+  const sideVisible = open && side && !suspended;
+  const callbacks = useRef({ prepare, closeImmediately, suspended, sideVisible });
 
   useLayoutEffect(() => {
-    callbacks.current = { prepare, closeImmediately, suspended };
+    callbacks.current = { prepare, closeImmediately, suspended, sideVisible };
   });
 
   const claim = layout?.claim;
@@ -70,6 +73,7 @@ export function RowPeekSurface({
     void claim(
       {
         id,
+        isSideVisible: () => callbacks.current.sideVisible,
         prepare: () => callbacks.current.suspended ? Promise.resolve(false) : callbacks.current.prepare(),
         close: () => callbacks.current.closeImmediately(),
       },
@@ -85,8 +89,8 @@ export function RowPeekSurface({
   }, [claim, id, open, release, requiresClaim]);
 
   useLayoutEffect(() => {
-    if (requiresClaim && authorized) showSide?.(id, open && side && !suspended);
-  }, [authorized, id, open, requiresClaim, showSide, side, suspended]);
+    if (requiresClaim && authorized) showSide?.(id, sideVisible);
+  }, [authorized, id, requiresClaim, showSide, sideVisible]);
 
   const destination = authorized && !suspended ? (side ? layout?.container : center) : null;
 
@@ -133,6 +137,7 @@ export function RowPeekSurface({
         disableRestoreFocus
         hideBackdrop={hideBackdrop}
         aria-label={t('grid.rowPage.centerPeek')}
+        sx={meetingWidth ? { '& .MuiDialog-container': { paddingRight: `${meetingWidth}px` } } : undefined}
         PaperProps={{
           sx: { borderRadius: '16px', boxShadow: '0 4px 32px rgb(0 0 0 / 12%)' },
           className:

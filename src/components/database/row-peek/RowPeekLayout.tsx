@@ -2,6 +2,8 @@ import { Portal } from '@mui/material';
 import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
+
 import { RowPeekGuardRefContext } from './RowPeekGuards';
 import { loadSidePeekWidth, saveSidePeekWidth } from './side-peek-width';
 
@@ -23,6 +25,7 @@ export function clampSidePeekWidth(width: number, available: number) {
 
 type PeekOwner = {
   id: symbol;
+  isSideVisible: () => boolean;
   prepare: () => Promise<boolean>;
   close: () => void;
 };
@@ -68,17 +71,20 @@ export function RowPeekLayout({
     () => 0
   );
   const available = Math.max(0, viewport - leftOffset - rightOffset);
-  const canShow = !disabled && viewport >= 1024 && available >= MIN_SIDE_PEEK_WIDTH + MIN_PAGE_WIDTH;
+  // The chat sits next to its owning row. Opening it must not permanently
+  // change a side peek into a center modal while the original page is behind it.
+  const meetingWidth = useMeetingChatWidth();
+  const canShow = !disabled && viewport >= 1024 && available + meetingWidth >= MIN_SIDE_PEEK_WIDTH + MIN_PAGE_WIDTH;
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [overlayContainer, setOverlayContainer] = useState<HTMLElement | null>(null);
-  const [owner, setOwner] = useState<symbol | null>(null);
-  const [sideOwner, setSideOwner] = useState<symbol | null>(null);
+  const [peek, setPeek] = useState<{ id: symbol; side: boolean } | null>(null);
+  const owner = peek?.id ?? null;
   const active = useRef<PeekOwner | null>(null);
   const claimRevision = useRef(0);
   const [preferredWidth, setPreferredWidth] = useState(MIN_SIDE_PEEK_WIDTH);
   const widthTouched = useRef(false);
   const width = clampSidePeekWidth(preferredWidth, available);
-  const visible = owner !== null && sideOwner === owner && canShow;
+  const visible = !!peek?.side && canShow;
   const drag = useRef<{ x: number; width: number; nextWidth?: number } | null>(null);
 
   useEffect(() => {
@@ -101,20 +107,20 @@ export function RowPeekLayout({
     if (!isCurrent() || revision !== claimRevision.current) return false;
     if (previous && previous.id !== next.id) previous.close();
     active.current = next;
-    setOwner(next.id);
+    // Hand off the open panel in one render. Hiding it between the loading
+    // surface and the editor would restart the slide-in animation.
+    setPeek({ id: next.id, side: next.isSideVisible() });
     return true;
   }, []);
 
   const release = useCallback((id: symbol) => {
     if (active.current?.id !== id) return;
     active.current = null;
-    setOwner(null);
-    setSideOwner(null);
+    setPeek(null);
   }, []);
 
   const showSide = useCallback((id: symbol, visible: boolean) => {
-    if (active.current?.id !== id) return;
-    setSideOwner(visible ? id : null);
+    setPeek((current) => current?.id === id && current.side !== visible ? { id, side: visible } : current);
   }, []);
 
   const prepareNavigation = useCallback(async () => {

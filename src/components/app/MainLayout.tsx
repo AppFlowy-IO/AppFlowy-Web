@@ -15,6 +15,7 @@ import {
   PAGE_PREVIEW_WIDTH,
   RowPeekPreviewContext,
 } from '@/components/app/contexts/AppNavigationContext';
+import { useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 import { AppHeader } from '@/components/app/header';
 import { HeaderMenuOffset } from '@/components/app/header/HeaderMenuOffset';
 import { GoogleCalendarIntegration } from '@/components/app/integrations/GoogleCalendarIntegration';
@@ -30,6 +31,7 @@ import { InlineCommentSidebar } from '@/components/inline-comment/InlineCommentS
 function MainLayoutContent() {
   const { drawerOpened, drawerWidth, setDrawerWidth, toggleOpenDrawer } = useOutlineDrawer();
   const aiChatContext = useAIChatContextOptional();
+  const meetingWidth = useMeetingChatWidth();
   const chatViewDrawerOpen = aiChatContext?.drawerOpen ?? false;
   const sidePreviewOpen = useContext(AppNavigationContext)?.pagePreviewOptions?.placement === 'side';
   const rowPeek = useContext(RowPeekPreviewContext);
@@ -56,7 +58,8 @@ function MainLayoutContent() {
     return notFound ? <RecordNotFound isViewNotFound viewId={viewId} /> : <Main />;
   }, [deleted, noAccess, notFound, t, viewId]);
 
-  const rightOffset = (chatViewDrawerOpen ? openViewDrawerWidth : 0) + (isPanelOpen ? INLINE_COMMENT_DRAWER_WIDTH : 0);
+  const commentOffset = (chatViewDrawerOpen ? openViewDrawerWidth : 0) + meetingWidth;
+  const rightOffset = commentOffset + (isPanelOpen ? INLINE_COMMENT_DRAWER_WIDTH : 0);
   const contentOffset = (drawerOpened ? drawerWidth : 0) + rightOffset;
 
   return (
@@ -121,7 +124,7 @@ function MainLayoutContent() {
           // The page modal is a MUI dialog: the panel has to sit above it to stay
           // usable while commenting on a page opened in the modal.
           elevated={!!openPageModalViewId}
-          rightOffset={chatViewDrawerOpen ? openViewDrawerWidth : 0}
+          rightOffset={commentOffset}
         />
       </RowPeekLayout>
     </div>
