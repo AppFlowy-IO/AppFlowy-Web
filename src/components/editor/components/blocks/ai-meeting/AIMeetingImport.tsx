@@ -91,10 +91,10 @@ export function AIMeetingWelcome({
           {t('document.aiMeeting.import.newMeeting')}
         </Button>
       )}
-      {!disabled && (
+      {(!disabled || onNewMeeting) && (
         <label className='flex flex-wrap items-center justify-center gap-2 text-sm text-text-secondary'>
           {t('document.aiMeeting.import.language')}
-          <AIMeetingTranscriptLanguage value={language} disabled={false} onChange={onLanguageChange} />
+          <AIMeetingTranscriptLanguage value={language} disabled={disabled} onChange={onLanguageChange} />
         </label>
       )}
       <MeetingActionHint reason={disabledReason}>

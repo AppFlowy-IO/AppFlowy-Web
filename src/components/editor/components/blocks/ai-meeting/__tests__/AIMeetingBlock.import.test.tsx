@@ -203,6 +203,31 @@ describe('Flutter transcript block integration', () => {
     expect((screen.getByRole('button', { name: translations.document.aiMeeting.import.pasteUrl })).disabled).toBe(true);
   });
 
+  it('keeps upload below the same disabled controls while meeting preferences load', () => {
+    mockImporter.available = false;
+    const view = renderBlock();
+    const welcome = () => Array.from(view.container.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+      '.ai-meeting-welcome button, .ai-meeting-welcome select'
+    ));
+    const controls = welcome();
+
+    expect(controls.map((control) => control.getAttribute('aria-label') || control.textContent)).toEqual([
+      'New AI meeting notes', 'Transcript language', 'Transcribe audio file', 'Paste YouTube URL',
+    ]);
+    expect(controls.every((control) => control.disabled)).toBe(true);
+    fireEvent.click(controls[0]);
+    expect(mockSetBlockData).not.toHaveBeenCalled();
+    expect(mockRecording).not.toHaveBeenCalled();
+
+    mockImporter.available = true;
+    view.rerender(<MemoryRouter><AIMeetingBlock node={meeting()}><div>Section contents</div></AIMeetingBlock></MemoryRouter>);
+    expect(welcome()).toHaveLength(controls.length);
+    welcome().forEach((control, index) => {
+      expect(control).toBe(controls[index]);
+      expect(control.disabled).toBe(false);
+    });
+  });
+
   it('offers the Desktop new meeting action on the import screen without opening audio', () => {
     renderBlock();
     expect(screen.getByRole('button', { name: 'Transcribe audio file' })).toBeTruthy();

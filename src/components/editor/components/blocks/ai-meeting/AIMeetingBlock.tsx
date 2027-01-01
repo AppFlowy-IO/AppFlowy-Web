@@ -253,6 +253,11 @@ export const AIMeetingBlock = memo(
       const showWelcome =
         isEmptyMeeting && !recording && !data.show_notes_directly && !importer.busy && !regenerate.isRegeneratingSummary;
 
+      // Reserve the meeting action before preferences arrive. The welcome screen
+      // disables its controls until the importer is ready, keeping upload in place.
+      const offerNewMeeting = showWelcome && WEB_LIVE_MEETINGS_ENABLED && !isTemplate && !readOnly &&
+        canTranscribe && workspaceId && viewId;
+
       // --- Tabs ---
       // `selected_tab_index` is a position in Flutter's tabs. As in Flutter, work running or pending
       // here counts toward the tab it fills: summary generation or its error keeps Summary, and an
@@ -600,7 +605,7 @@ export const AIMeetingBlock = memo(
               />
             )}
             <AIMeetingImportActions
-              onNewMeeting={WEB_LIVE_MEETINGS_ENABLED && !isTemplate && !readOnly && canTranscribe && canStartRecording && workspaceId && viewId
+              onNewMeeting={offerNewMeeting
                 ? () => CustomEditor.setBlockData(editor, node.blockId, { show_notes_directly: true })
                 : undefined}
               state={importer}
