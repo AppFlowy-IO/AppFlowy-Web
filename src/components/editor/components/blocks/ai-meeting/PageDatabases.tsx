@@ -104,7 +104,13 @@ function oneTransposition(words: string[], title: string, candidate: string) {
 
 const databaseLabel = /^(?:table|view|database|grid|tab)$/;
 
-function mentionsTitle(title: string, tokens: string[]) {
+interface Token {
+  text: string;
+  start: number;
+  end: number;
+}
+
+function titleSpan(title: string, tokens: Token[]) {
   const words = normalize(title).split(' ');
   const compact = words.join('');
   const distinctive = words.length >= 2 && compact.length >= 12;
@@ -115,17 +121,23 @@ function mentionsTitle(title: string, tokens: string[]) {
     let end = start;
     let candidate = '';
 
-    while (end < tokens.length && candidate.length < compact.length) candidate += tokens[end++];
+    while (end < tokens.length && candidate.length < compact.length) candidate += tokens[end++].text;
     if (candidate.length !== compact.length) continue;
-    const before = tokens[start - 1];
-    const after = tokens[end];
-    const quoted = /^["“']$/.test(before) && /^["”']$/.test(after);
+    if (candidate !== compact && !oneTransposition(words, compact, candidate)) continue;
+
+    const before = tokens[start - 1]?.text;
+    const after = tokens[end]?.text;
+    const quoted = /^["“‘']$/.test(before) && /^["”’']$/.test(after);
 
     if (!distinctive && !quoted && !databaseLabel.test(before) && !databaseLabel.test(after)) continue;
-    if (candidate === compact || oneTransposition(words, compact, candidate)) return true;
-  }
+    let first = quoted ? start - 1 : start;
+    let last = quoted ? end : end - 1;
 
-  return false;
+    if (databaseLabel.test(tokens[first - 1]?.text)) first--;
+    if (databaseLabel.test(tokens[last + 1]?.text)) last++;
+    if (tokens[first - 1]?.text === 'the') first--;
+    return { start: tokens[first].start, end: tokens[last].end };
+  }
 }
 
 // Routing is deliberately narrower than the page agent. Only a read referring
@@ -138,8 +150,27 @@ export function resolvePageDatabase(question: string, tabs: readonly PageDatabas
   const text = normalize(question);
 
   if (!read.test(text) || write.test(text)) return;
-  const tokens = text.match(/[\p{L}\p{N}_]+|[^\s]/gu) ?? [];
-  const matches = tabs.filter((tab) => tab.workspaceId === workspaceId && mentionsTitle(tab.title, tokens));
+  // Match normalized tokens, but splice the original string. Case folding and
+  // Unicode normalization can change lengths, including before the title.
+  const tokens: Token[] = [];
 
-  return matches.length === 1 ? matches[0] : undefined;
+  for (const match of question.matchAll(/[\p{L}\p{M}\p{N}_]+|[^\s]/gu)) {
+    if (match.index === undefined) return;
+    tokens.push({ text: normalize(match[0]), start: match.index, end: match.index + match[0].length });
+  }
+
+  let target: { tab: PageDatabaseTab; question: string } | undefined;
+
+  for (const tab of tabs) {
+    if (tab.workspaceId !== workspaceId) continue;
+    const span = titleSpan(tab.title, tokens);
+
+    if (!span) continue;
+    if (target) return;
+    // The server applies the saved view. Passing its name to the model can
+    // cause it to invent a second filter, sort or required column.
+    target = { tab, question: question.slice(0, span.start) + 'this view' + question.slice(span.end) };
+  }
+
+  return target;
 }
