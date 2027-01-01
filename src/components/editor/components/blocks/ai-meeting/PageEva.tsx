@@ -19,6 +19,7 @@ import { isMac } from '@/utils/hotkeys';
 import { AIMeetingChat, type AIMeetingChatHandle } from './AIMeetingChat';
 import { MeetingSkillActions } from './MeetingSkillActions';
 import { EvaButton, MeetingSkills, type PageMeeting, PageMeetings, type RunMeetingSkill } from './MeetingSkills';
+import { PageDatabaseProvider } from './PageDatabases';
 
 interface Props {
   workspaceId: string;
@@ -69,21 +70,23 @@ export function EditorEva({ children, editor, title }: {
   const sourceId = mentionContext?.row_id ?? viewId;
 
   return (
-    <PageMeetings.Provider value={register}>
-      {children}
-      {title !== undefined && !readSummary && variant !== UIVariant.Publish && !template && workspaceId && sourceId && (
-        <PageEva
-          sourceId={sourceId}
-          workspaceId={workspaceId}
-          title={title}
-          editor={editor}
-          selectedBlockIds={selectedBlockIds}
-          readOnly={!!readOnly || canWrite === false}
-          meetingContext={mentionContext}
-          meeting={meetings.size === 1 ? meetings.values().next().value : undefined}
-        />
-      )}
-    </PageMeetings.Provider>
+    <PageDatabaseProvider>
+      <PageMeetings.Provider value={register}>
+        {children}
+        {title !== undefined && !readSummary && variant !== UIVariant.Publish && !template && workspaceId && sourceId && (
+          <PageEva
+            sourceId={sourceId}
+            workspaceId={workspaceId}
+            title={title}
+            editor={editor}
+            selectedBlockIds={selectedBlockIds}
+            readOnly={!!readOnly || canWrite === false}
+            meetingContext={mentionContext}
+            meeting={meetings.size === 1 ? meetings.values().next().value : undefined}
+          />
+        )}
+      </PageMeetings.Provider>
+    </PageDatabaseProvider>
   );
 }
 

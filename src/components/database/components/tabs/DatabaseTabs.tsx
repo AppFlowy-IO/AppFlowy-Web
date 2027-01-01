@@ -24,6 +24,7 @@ import { DatabaseViewTabs } from '@/components/database/components/tabs/Database
 import DeleteViewConfirm from '@/components/database/components/tabs/DeleteViewConfirm';
 import { MobileDatabaseViewPill } from '@/components/database/components/tabs/MobileDatabaseViewPill';
 import { useOpenDatabaseAsPage } from '@/components/database/hooks';
+import { useEmbeddedDatabaseTab } from '@/components/editor/components/blocks/ai-meeting/PageDatabases';
 import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -281,6 +282,12 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
 
       return { [meta.view_id]: meta.name };
     }, [meta]);
+
+    useEmbeddedDatabaseTab(
+      context.workspaceId, views,
+      selectedViewId && viewIds.includes(selectedViewId) ? selectedViewId : undefined,
+      selectedViewId ? viewNameById?.[selectedViewId] : undefined
+    );
 
     useEffect(() => {
       void reloadView();
