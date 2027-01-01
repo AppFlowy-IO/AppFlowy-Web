@@ -87,6 +87,8 @@ describe('After meeting skills', () => {
     fireEvent.change(input, { target: { value: 'Review my decisions' } });
     click(translations.button.save);
     expect(onRun).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'My review' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: copy.recap })).toBeTruthy();
     click(copy.collapse);
     click('My review');
     expect(onRun).toHaveBeenCalledWith('Review my decisions', 'custom');
@@ -142,8 +144,10 @@ describe('After meeting skills in the page corner', () => {
     const panel = screen.getByRole('group', { name: copy.title });
 
     expect(screen.queryByText(copy.tasks)).toBeNull();
-    expect(screen.getByRole('button', { name: copy.recap })).toBeTruthy();
+    const quick = screen.getByRole('button', { name: copy.recap });
+
     fireEvent.pointerEnter(panel);
+    expect(screen.getByRole('button', { name: copy.recap })).toBe(quick);
     expect(screen.getByRole('button', { name: copy.tasks })).toBeTruthy();
     fireEvent.pointerMove(screen.getByText(copy.detail));
     expect(screen.getByText(copy.tasks)).toBeTruthy();
@@ -155,6 +159,25 @@ describe('After meeting skills in the page corner', () => {
     click(`Eva · ${translations.document.aiMeeting.chat.pageLaunch}`);
     expect(onAsk).toHaveBeenCalledTimes(1);
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('edits the primary shortcut without running it and keeps it in the library', () => {
+    const onRun = jest.fn();
+
+    render(<MeetingSkills workspaceId='space' docked onRun={onRun} onAsk={jest.fn()} />);
+    fireEvent.pointerEnter(screen.getByRole('group', { name: copy.title }));
+    click('Edit ' + copy.recap);
+    fireEvent.change(screen.getByRole('textbox', { name: copy.name }), { target: { value: 'Write minutes' } });
+    click(translations.button.save);
+    expect(screen.queryByText(copy.recap)).toBeNull();
+    click(copy.library);
+    const library = within(screen.getByRole('dialog'));
+
+    expect(library.getByRole('button', { name: 'Write minutes' })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onRun).not.toHaveBeenCalled();
+    click('Write minutes');
+    expect(onRun.mock.calls).toEqual([[copy.recapPrompt, 'recap']]);
   });
 
   it('keeps the shortcut tooltip on the ordinary page launcher', async () => {
@@ -224,6 +247,8 @@ describe('After meeting skills in the page corner', () => {
     const quick = screen.getByRole('button', { name: copy.recap });
 
     act(() => quick.focus());
+    expect(screen.getByRole('button', { name: copy.recap })).toBe(quick);
+    expect(document.activeElement).toBe(quick);
     expect(screen.getByText(copy.tasks)).toBeTruthy();
     fireEvent.keyDown(screen.getByText(copy.tasks), { key: 'Escape' });
     expect(screen.queryByText(copy.tasks)).toBeNull();

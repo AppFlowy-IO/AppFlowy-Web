@@ -202,6 +202,14 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
     if (isTokenSessionCurrent(session)) onRun(skill.prompt, kind(skill.id));
   }
 
+  function editButton(skill: Skill) {
+    return (
+      <SkillButton label={t('document.aiMeeting.skills.editName', { name: skill.name })} onClick={() => edit(skill)}>
+        <EditIcon aria-hidden className='h-4 w-4 text-icon-primary' />
+      </SkillButton>
+    );
+  }
+
   function row(skill: Skill, manage = false) {
     return (
       <div key={skill.id} className='flex items-center gap-1'>
@@ -214,14 +222,13 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
         >
           <TemplateLabel>{skill.name}</TemplateLabel>
         </Button>
-        <SkillButton label={t('document.aiMeeting.skills.editName', { name: skill.name })} onClick={() => edit(skill)}>
-          <EditIcon aria-hidden className='h-4 w-4 text-icon-primary' />
-        </SkillButton>
+        {editButton(skill)}
       </div>
     );
   }
 
-  const primary = skills[0];
+  // Keep the shortcut mounted through expansion so it retains focus and the pending click.
+  const [primary, ...otherSkills] = skills;
 
   const panel = (
     <div
@@ -231,7 +238,9 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
       data-meeting-skills={docked ? 'docked' : 'inline'}
       className={cn(
         'min-w-0 max-w-full',
-        (!docked || expanded) && 'rounded-500 border border-border-primary bg-surface-primary p-2 shadow-sm'
+        (!docked || expanded) && 'rounded-500 bg-surface-primary p-2 shadow-sm ring-1 ring-border-primary',
+        // Offset the panel padding to keep the shortcut and Eva under the pointer.
+        docked && expanded && 'translate-x-2 translate-y-2'
       )}
       onPointerEnter={(event) => {
         if (docked && event.pointerType !== 'touch') setExpanded(true);
@@ -273,7 +282,7 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
               <MinusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
             </SkillButton>
           </div>
-          <div className='max-h-48 w-72 max-w-full overflow-y-auto'>{skills.map((skill) => row(skill))}</div>
+          <div className='max-h-48 w-72 max-w-full overflow-y-auto'>{otherSkills.map((skill) => row(skill))}</div>
           {docked && (
             <div className='mt-1 border-t border-border-primary pt-1'>
               <SupportMenu placement='skills' open={supportOpen} onOpenChange={setSupportOpen} />
@@ -282,6 +291,7 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
         </>
       )}
       <div className='flex items-center justify-end gap-2 pt-1'>
+        {expanded && editButton(primary)}
         <Button ref={primaryButton} type='button' size='sm' variant='outline' className='min-w-0 shrink rounded-full shadow-sm max-sm:h-10'
           onClick={() => run(primary)}>
           <AIIcon className='h-4 w-4 text-icon-primary' aria-hidden />
