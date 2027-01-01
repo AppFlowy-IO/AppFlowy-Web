@@ -36,6 +36,7 @@ let mockWorkspaceId = 'workspace';
 let mockVariant = UIVariant.App;
 let mockRowId: string | undefined;
 const mockMeetingChat = jest.fn();
+const mockRunSkill = jest.fn();
 let mockImporter: AIMeetingImportState;
 let mockImportOptions: { onFinished: () => void };
 const mockGenerateSummary = jest.fn();
@@ -72,7 +73,17 @@ jest.mock('../useAIMeetingRegenerate', () => ({
   SUMMARY_LANGUAGE_OPTIONS: [],
   useAIMeetingRegenerate: () => ({ isAIEnabled: true, isRegeneratingSummary: mockRegeneratingSummary, isPreprocessingSpeakers: mockPreprocessingSpeakers, summaryError: mockSummaryError, dismissSummaryError: mockDismissSummaryError, handleRegenerateSummary: mockGenerateSummary, handleCancelSummary: mockCancelSummary, handleTranscriptReady: mockTranscriptReady, handleRegenerateMenuClose: mockCloseRegenerateMenu }),
 }));
-jest.mock('../AIMeetingChat', () => ({ AIMeetingChat: (props: unknown) => { mockMeetingChat(props); return null; } }));
+jest.mock('../AIMeetingChat', () => {
+  const { forwardRef, useImperativeHandle } = jest.requireActual<typeof import('react')>('react');
+
+  return {
+    AIMeetingChat: forwardRef(function MockChat(props, ref) {
+      mockMeetingChat(props);
+      useImperativeHandle(ref, () => ({ runSkill: mockRunSkill }));
+      return null;
+    }),
+  };
+});
 jest.mock('../AIMeetingRecording', () => ({ AIMeetingRecording: (props: unknown) => mockRecording(props) }));
 jest.mock('../useAIMeetingClipboard', () => ({ useAIMeetingClipboard: () => ({ handleCopy: jest.fn() }) }));
 jest.mock('../AIMeetingMoreMenu', () => ({ AIMeetingMoreMenu: () => null }));
@@ -128,6 +139,15 @@ describe('Saved meeting chat entry', () => {
     }));
   });
 
+  it('routes a skill into this meeting’s private chat without a document write', () => {
+    const { tasks, tasksPrompt } = translations.document.aiMeeting.skills;
+
+    renderBlock(meeting({}, ['', 'Saved notes', '']));
+    fireEvent.click(screen.getByRole('button', { name: tasks }));
+    expect(mockRunSkill).toHaveBeenCalledWith(tasksPrompt, 'tasks');
+    expect(mockGenerateSummary).not.toHaveBeenCalled();
+  });
+
   it.each(['empty', 'recording', 'importing', 'disabled', 'template', 'published', 'offline'])(
     'hides chat on a meeting that is %s',
     (state) => {
@@ -141,6 +161,7 @@ describe('Saved meeting chat entry', () => {
         ['', state === 'empty' ? '' : 'Private meeting notes', '']
       ));
       expect(mockMeetingChat).not.toHaveBeenCalled();
+      expect(screen.queryByRole('group', { name: translations.document.aiMeeting.skills.title })).toBeNull();
     }
   );
 });

@@ -31,7 +31,7 @@ import {
   hasChildBlocks,
   parseSpeakerInfoMap,
 } from './ai-meeting.utils';
-import { AIMeetingChat } from './AIMeetingChat';
+import { AIMeetingChat, type AIMeetingChatHandle } from './AIMeetingChat';
 import {
   AIMeetingErrorBanner,
   AIMeetingImportActions,
@@ -44,6 +44,8 @@ import { AIMeetingMoreMenu } from './AIMeetingMoreMenu';
 import { AIMeetingRecording } from './AIMeetingRecording';
 import { AIMeetingSummaryErrorBanner } from './AIMeetingSummaryErrorBanner';
 import { useMeetingRecording } from './MeetingRecorderContext';
+import { MeetingSkillActions } from './MeetingSkillActions';
+import { MeetingSkills } from './MeetingSkills';
 import { MeetingSpeakerProvider } from './MeetingSpeakerContext';
 import { RegenerateMenu } from './RegenerateMenu';
 import { useAIMeetingClipboard } from './useAIMeetingClipboard';
@@ -102,6 +104,8 @@ export const AIMeetingBlock = memo(
       const { workspaceId, viewId, mentionContext, variant, readSummary } = useEditorContext();
       const sourceId = mentionContext?.row_id ?? viewId;
       const containerRef = useRef<HTMLDivElement | null>(null);
+      const chatRef = useRef<AIMeetingChatHandle>(null);
+      const [chatOpen, setChatOpen] = useState(false);
       const contentRef = useRef<HTMLDivElement | null>(null);
       const setRefs = useCallback(
         (element: HTMLDivElement | null) => {
@@ -378,6 +382,11 @@ export const AIMeetingBlock = memo(
 
       const canAsk = canTranscribe && !isTemplate && variant !== UIVariant.Publish && !readSummary &&
         !recording && !importer.busy && (hasSource || hasSummary);
+      const chatKey = canAsk && workspaceId && sourceId && node.blockId
+        ? `${workspaceId}:${sourceId}:${node.blockId}` : undefined;
+
+      useEffect(() => setChatOpen(false), [chatKey]);
+
       const showRecorder = WEB_LIVE_MEETINGS_ENABLED && !showWelcome && !isTemplate && !readOnly &&
         (meeting.capturing || (canTranscribe && (localCapture || canStartRecording)));
       const showStart = showRecorder && !!workspaceId && !!viewId && !capturing && canStartRecording;
@@ -442,7 +451,21 @@ export const AIMeetingBlock = memo(
               />
               {canAsk && workspaceId && sourceId && node.blockId && (
                 <AIMeetingChat
-                  key={`${workspaceId}:${sourceId}:${node.blockId}`}
+                  key={`chat:${chatKey}`}
+                  ref={chatRef}
+                  onOpenChange={setChatOpen}
+                  renderSkillActions={(skill, reply, requestId, authorize) => (
+                    <MeetingSkillActions
+                      key={requestId}
+                      skill={skill}
+                      reply={reply}
+                      editor={editor}
+                      meetingBlockId={node.blockId}
+                      readOnly={readOnly || regenerate.isRegeneratingSummary}
+                      authorize={authorize}
+                      reveal={setLocalTab}
+                    />
+                  )}
                   workspaceId={workspaceId}
                   sourceId={sourceId}
                   meetingBlockId={node.blockId}
@@ -647,6 +670,15 @@ export const AIMeetingBlock = memo(
               {/* Keep live words outside the editable, copyable transcript until the turn is final. */}
               {showLiveTranscript && <div ref={setTranscriptSlot} contentEditable={false} />}
             </div>
+            {chatKey && workspaceId && !regenerate.isRegeneratingSummary && (
+              <div hidden={chatOpen} contentEditable={false}>
+                <MeetingSkills
+                  key={`skills:${chatKey}`}
+                  workspaceId={workspaceId}
+                  onRun={(prompt, skill) => chatRef.current?.runSkill(prompt, skill)}
+                />
+              </div>
+            )}
           </div>
           {importer.showPromotion && <AIMeetingUpgradeBanner onDismiss={importer.dismissPromotion} />}
         </div>

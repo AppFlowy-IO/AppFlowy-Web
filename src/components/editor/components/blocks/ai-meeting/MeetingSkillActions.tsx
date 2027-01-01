@@ -1,0 +1,123 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { MeetingChatAnswer, MeetingSkill } from '@/application/services/js-services/http/meeting-chat-api';
+import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import type { YjsEditor } from '@/application/slate-yjs';
+import { Button } from '@/components/ui/button';
+import { TextareaAutosize } from '@/components/ui/textarea-autosize';
+
+import { draftLines, reviewMeetingEdit } from './meeting-skill-drafts';
+
+interface Props {
+  skill: MeetingSkill;
+  reply: MeetingChatAnswer;
+  editor: YjsEditor;
+  meetingBlockId: string;
+  readOnly: boolean;
+  authorize: () => Promise<boolean>;
+  reveal: (tab: 'summary' | 'notes') => void;
+}
+
+export function MeetingSkillActions({ skill, reply, editor, meetingBlockId, readOnly, authorize, reveal }: Props) {
+  const { t } = useTranslation();
+  const [session] = useState(captureTokenSession);
+  const [draft, setDraft] = useState('');
+  const apply = useRef<ReturnType<typeof reviewMeetingEdit>>();
+  const [status, setStatus] = useState<'review' | 'checking' | 'saved' | 'failed'>();
+  const blocked = useRef(readOnly);
+  const review = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (status !== 'review') return;
+    // TextareaAutosize measures in the next frame. Include the action row when
+    // scrolling the draft into a long chat, after that measurement.
+    const frame = requestAnimationFrame(() => review.current?.scrollIntoView?.({ block: 'nearest' }));
+
+    return () => cancelAnimationFrame(frame);
+  }, [status]);
+
+  useLayoutEffect(() => {
+    blocked.current = readOnly;
+    if (readOnly) setStatus(undefined);
+    return () => {
+      blocked.current = true;
+      apply.current = undefined;
+    };
+  }, [readOnly]);
+
+  if (readOnly || !reply.sources.length || !reply.complete || skill === 'recap' || skill === 'custom') return null;
+  const tasks = skill === 'tasks';
+  const action = t(tasks ? 'document.aiMeeting.skills.addTasks' : 'document.aiMeeting.skills.replace');
+
+  if (status === 'saved') {
+    return <p role='status' className='text-sm text-text-secondary'>{t(tasks ? 'document.aiMeeting.skills.added' : 'document.aiMeeting.skills.updated')}</p>;
+  }
+
+  async function confirm() {
+    const edit = apply.current;
+
+    if (!edit || blocked.current) return;
+    setStatus('checking');
+    try {
+      const allowed = await authorize();
+
+      // A changed role or a dismissed chat cancels this confirmation, even if reopened.
+      if (apply.current !== edit || blocked.current) return;
+      apply.current = undefined;
+      if (allowed && isTokenSessionCurrent(session) && edit(draft)) {
+        setStatus('saved');
+        reveal(tasks ? 'notes' : 'summary');
+        return;
+      }
+    } catch {
+      // The source or editor may have disappeared while checking permissions.
+    }
+
+    if (!blocked.current) setStatus('failed');
+  }
+
+  if (status === 'review' || status === 'checking') {
+    return (
+      <div ref={review} className='space-y-2 rounded-400 border border-border-primary p-3'>
+        <p className='text-sm text-text-secondary'>
+          {t(tasks ? 'document.aiMeeting.skills.taskWarning' : 'document.aiMeeting.skills.summaryWarning')}
+        </p>
+        <TextareaAutosize
+          className='w-full'
+          autoFocus
+          minRows={4}
+          maxRows={8}
+          maxLength={12000}
+          aria-label={action}
+          disabled={status === 'checking'}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => event.stopPropagation()}
+        />
+        <div className='flex flex-wrap justify-end gap-2'>
+          <Button type='button' variant='outline' size='sm' disabled={status === 'checking'}
+            onClick={() => { apply.current = undefined; setStatus(undefined); }}>
+            {t('button.cancel')}
+          </Button>
+          <Button type='button' size='sm' disabled={!draft.trim() || status === 'checking'} onClick={() => void confirm()}>
+            {action}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <Button type='button' variant='outline' size='sm' onClick={() => {
+        apply.current = reviewMeetingEdit(editor, meetingBlockId, skill);
+        setDraft(draftLines(skill, reply.answer).join('\n'));
+        setStatus(apply.current ? 'review' : 'failed');
+      }}>
+        {t(tasks ? 'document.aiMeeting.skills.reviewTasks' : 'document.aiMeeting.skills.reviewSummary')}
+      </Button>
+      {status === 'failed' && <p role='alert' className='text-sm text-text-error'>{t('document.aiMeeting.skills.applyError')}</p>}
+    </div>
+  );
+}
