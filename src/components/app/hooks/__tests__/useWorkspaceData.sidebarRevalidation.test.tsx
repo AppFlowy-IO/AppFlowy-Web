@@ -1231,6 +1231,42 @@ describe('useWorkspaceData sidebar outline revalidation', () => {
     consoleErrorSpy.mockRestore();
   });
 
+  it.each(['view fields', 'outline patch'])('updates a favorite name from %s without reloading the list', async (source) => {
+    const eventEmitter = new EventEmitter();
+    const grid = createView('grid-id', { layout: ViewLayout.Grid, name: 'Workshop', is_favorite: true });
+    const favorite = { ...grid, is_pinned: true, favorited_at: '2026-12-20T12:00:00Z' };
+    const other = createView('unloaded-id', { name: 'Workshop', is_favorite: true });
+
+    (ViewService.getOutline as jest.Mock).mockResolvedValueOnce({ outline: [grid], folderRid: '1-1' });
+    (ViewService.getFavorites as jest.Mock).mockResolvedValueOnce([favorite, other]);
+
+    const { result } = renderHook(() => useWorkspaceData(), { wrapper: createWrapper(eventEmitter) });
+
+    await waitFor(() => expect(result.current.outline?.[0].name).toBe('Workshop'));
+    await act(async () => { await result.current.loadFavoriteViews?.(); });
+    const updated = { ...grid, name: 'Workshop revised' };
+
+    act(() => {
+      if (source === 'view fields') {
+        eventEmitter.emit(APP_EVENTS.FOLDER_VIEW_CHANGED, {
+          changeType: 0,
+          folderRid: '2-1',
+          viewJson: JSON.stringify(updated),
+        });
+      } else {
+        eventEmitter.emit(APP_EVENTS.FOLDER_OUTLINE_CHANGED, {
+          folderRid: '2-1',
+          outlineDiffJson: JSON.stringify([{ op: 'replace', path: '/outline/0/name', value: updated.name }]),
+        });
+      }
+    });
+
+    expect(result.current.outline?.[0].name).toBe(updated.name);
+    expect(result.current.favoriteViews).toEqual([{ ...favorite, name: updated.name }, other]);
+    expect(result.current.favoriteViews?.[1]).toBe(other);
+    expect(ViewService.getFavorites).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes an already-loaded favorites list after a permission change', async () => {
     const eventEmitter = new EventEmitter();
     const revokedFavorite = createView('revoked-favorite-id', { is_favorite: true });
