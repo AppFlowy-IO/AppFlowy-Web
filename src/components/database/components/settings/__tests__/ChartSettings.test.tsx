@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { DatabaseViewLayout } from '@/application/types';
 import ChartSettings, { ChartSettingsItems } from '@/components/database/components/settings/ChartSettings';
@@ -25,9 +25,14 @@ jest.mock('@/components/database/components/settings/Layout', () => ({
 }));
 
 jest.mock('@/components/database/chart/settings/ChartSettingsPanel', () => ({
-  ChartSettingsPanel: () => {
+  ChartSettingsPanel: ({ onUpgradeOpen }: { onUpgradeOpen?: () => void }) => {
     mockRenderPanel();
-    return <div data-testid='chart-settings-panel'>chart<button type='button' aria-label='Chart control' /></div>;
+    return (
+      <div data-testid='chart-settings-panel'>
+        chart
+        <button type='button' aria-label='Chart control' onClick={onUpgradeOpen} />
+      </div>
+    );
   },
 }));
 
@@ -79,6 +84,17 @@ describe('ChartSettings hosts', () => {
     const control = await screen.findByRole('button', { name: 'Chart control' });
 
     expect(document.activeElement).toBe(control);
+  });
+
+  it('releases the modal menu when the panel opens the plan comparison', async () => {
+    await openSettingsMenu();
+    fireEvent.keyDown(screen.getByTestId('chart-settings-trigger'), { key: 'ArrowRight' });
+    const control = await screen.findByRole('button', { name: 'Chart control' });
+
+    fireEvent.click(control);
+
+    await waitFor(() => expect(screen.queryAllByRole('menu')).toHaveLength(0));
+    expect(document.body.style.pointerEvents).not.toBe('none');
   });
 
   it('hides the chart settings submenu for readers', async () => {

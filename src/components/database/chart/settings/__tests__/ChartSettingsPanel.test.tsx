@@ -294,7 +294,9 @@ describe('ChartSettingsPanel writes', () => {
     mockPlanLoading = true;
     mockSettings = chartSettings({ chartType: ChartType.Line });
     mockLoadSubscription.mockResolvedValueOnce(SubscriptionPlan.Pro).mockResolvedValueOnce(SubscriptionPlan.Free);
-    render(<ChartSettingsPanel />);
+    const onUpgradeOpen = jest.fn();
+
+    render(<ChartSettingsPanel onUpgradeOpen={onUpgradeOpen} />);
 
     expect(screen.getByTestId('chart-type-line').getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByTestId('chart-type-line-crown')).toBeNull();
@@ -304,12 +306,14 @@ describe('ChartSettingsPanel writes', () => {
     fireEvent.click(screen.getByTestId('chart-type-donut'));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ chartType: ChartType.Donut }, undefined));
     expect(mockSetSearch).not.toHaveBeenCalled();
+    expect(onUpgradeOpen).not.toHaveBeenCalled();
 
     // A Free plan: the upgrade prompt.
     fireEvent.click(screen.getByTestId('chart-type-donut'));
     await waitFor(() => expect(mockSetSearch).toHaveBeenCalledTimes(1));
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(mockLoadSubscription).toHaveBeenCalledTimes(2);
+    expect(onUpgradeOpen).toHaveBeenCalledTimes(1);
   });
 
   it.each(['close', 'workspace', 'view'] as const)('ignores a premium choice after a %s transition', async (transition) => {

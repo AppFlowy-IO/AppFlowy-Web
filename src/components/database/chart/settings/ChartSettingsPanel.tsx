@@ -134,7 +134,13 @@ function pageTestId(page: ChartPanelPage) {
  * standalone gear menu and a dashboard widget's settings host without
  * opening overlays. Read-only viewers get nothing.
  */
-export function ChartSettingsPanel({ className }: { className?: string }) {
+export function ChartSettingsPanel({
+  className,
+  onUpgradeOpen,
+}: {
+  className?: string;
+  onUpgradeOpen?: () => void;
+}) {
   const { t } = useTranslation();
   const readOnly = useReadOnly();
   const settings = useChartLayoutSetting();
@@ -178,11 +184,14 @@ export function ChartSettingsPanel({ className }: { className?: string }) {
   const [, setSearch] = useSearchParams();
   const handleUpgrade = useCallback(() => {
     if (!isHosted) return;
+    onUpgradeOpen?.();
     setSearch((prev) => {
-      prev.set('action', 'change_plan');
-      return prev;
+      const next = new URLSearchParams(prev);
+
+      next.set('action', 'change_plan');
+      return next;
     });
-  }, [isHosted, setSearch]);
+  }, [isHosted, onUpgradeOpen, setSearch]);
 
   const chartType = settings?.chartType ?? ChartType.Bar;
   const config = resolveChartStyle(settings);

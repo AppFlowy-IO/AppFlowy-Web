@@ -1,4 +1,4 @@
-import React from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useReadOnly } from '@/application/database-yjs';
@@ -34,7 +34,7 @@ export function ChartSettingsItems() {
 }
 
 /** "Chart settings ›" of the standalone gear menu: the panel in a 300px submenu. */
-function ChartSettingsSubMenu() {
+function ChartSettingsSubMenu({ onUpgradeOpen }: { onUpgradeOpen: () => void }) {
   const { t } = useTranslation();
   const readOnly = useReadOnly();
   const { contentRef, onTriggerPointerLeave } = useSubmenuPointerGuard();
@@ -58,16 +58,19 @@ function ChartSettingsSubMenu() {
             }
           }}
         >
-          <ChartSettingsPanel />
+          <ChartSettingsPanel onUpgradeOpen={onUpgradeOpen} />
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
   );
 }
 
-function ChartSettings({ children }: { children: React.ReactNode }) {
+function ChartSettings({ children }: { children: ReactNode }) {
+  // Radix blocks pointer input outside a modal menu, including the plan dialog.
+  const [open, setOpen] = useState(false);
+
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <div className={'h-7 w-7'}>{children}</div>
       </DropdownMenuTrigger>
@@ -80,7 +83,7 @@ function ChartSettings({ children }: { children: React.ReactNode }) {
         <DropdownMenuGroup>
           <Properties />
           <Layout currentLayout={DatabaseViewLayout.Chart} />
-          <ChartSettingsSubMenu />
+          <ChartSettingsSubMenu onUpgradeOpen={() => setOpen(false)} />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
