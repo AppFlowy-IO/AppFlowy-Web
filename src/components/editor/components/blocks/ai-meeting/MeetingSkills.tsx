@@ -84,7 +84,7 @@ function SkillButton({ label, children, onClick, round, shortcut, hideTooltip }:
           type='button'
           size={round ? 'icon-lg' : 'icon'}
           variant={round ? 'outline' : 'ghost'}
-          className={round ? 'h-10 w-10 rounded-full' : 'max-sm:h-10 max-sm:w-10'}
+          className={cn('max-sm:h-10 max-sm:w-10', round && 'rounded-full')}
           aria-label={shortcut ? `Eva · ${label}` : label}
           aria-keyshortcuts={shortcut ? (isMac() ? 'Meta+J' : 'Control+J') : undefined}
           onClick={onClick}
@@ -104,25 +104,32 @@ export function EvaButton({ onAsk, expanded }: { onAsk: () => void; expanded?: b
 
   return (
     <SkillButton round shortcut hideTooltip={expanded} label={t('document.aiMeeting.chat.pageLaunch')} onClick={onAsk}>
-      <EvaIcon className='h-6 w-6' aria-hidden />
+      <EvaIcon className='h-5 w-5' aria-hidden />
     </SkillButton>
   );
 }
 
 export type RunMeetingSkill = (prompt: string, skill: MeetingSkill) => void;
 
-// Register only a capability, never the meeting content or a second launcher.
-export const PageMeetings = createContext<((id: string, run: RunMeetingSkill) => () => void) | null>(null);
+// A page can watch the block's position and invoke its skills without copying meeting content.
+export interface PageMeeting {
+  id: string;
+  anchor: HTMLElement;
+  run: RunMeetingSkill;
+}
+
+export const PageMeetings = createContext<((meeting: PageMeeting) => () => void) | null>(null);
 
 interface Props {
   workspaceId: string;
   docked?: boolean;
+  inView?: boolean;
   onAsk?: () => void;
   onRun: RunMeetingSkill;
 }
 
 /** Only manually saved templates are reusable between meetings. */
-export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
+export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun }: Props) {
   const { t } = useTranslation();
   const [session] = useState(captureTokenSession);
   const [expanded, setExpanded] = useState(!docked);
@@ -154,8 +161,16 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
   const library = t('document.aiMeeting.skills.library');
   const stale = !isTokenSessionCurrent(session);
   const pinned = !!dialog || supportOpen;
+  // Scrolling should dismiss a hover panel without losing an open skill draft or help menu.
+  const showSkills = inView || pinned;
 
   useEffect(() => {
+    if (!showSkills) {
+      keyboard.current = false;
+      setExpanded(false);
+      return;
+    }
+
     if (!docked || !expanded || pinned || stale) return;
     // Hover leaves focus in Slate. Handle Escape before the editor drops its
     // selection, preserving the panel's own keyboard and dialog behavior.
@@ -169,9 +184,10 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
 
     document.addEventListener('keydown', dismissHover, true);
     return () => document.removeEventListener('keydown', dismissHover, true);
-  }, [docked, expanded, pinned, stale]);
+  }, [docked, expanded, pinned, showSkills, stale]);
 
   if (stale) return null;
+  if (!showSkills) return onAsk ? <EvaButton onAsk={onAsk} /> : null;
 
   function edit(skill?: Skill) {
     setFailed(false);
@@ -306,7 +322,7 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
         )}
         {onAsk && (docked ? <EvaButton onAsk={onAsk} expanded={expanded} /> :
           <SkillButton round label={`Eva · ${t('document.aiMeeting.chat.ask')}`} onClick={onAsk}>
-            <EvaIcon className='h-6 w-6' aria-hidden />
+            <EvaIcon className='h-5 w-5' aria-hidden />
           </SkillButton>
         )}
       </div>

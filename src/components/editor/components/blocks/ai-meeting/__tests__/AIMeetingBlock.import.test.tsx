@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Node } from 'slate';
 
@@ -185,13 +185,63 @@ describe('Saved meeting chat entry', () => {
 describe('After meeting skills in the page corner', () => {
   const { skills, chat } = translations.document.aiMeeting;
   const editor = {} as YjsEditor;
-  const page = (node: AIMeetingNode) => (
+  const page = (node?: AIMeetingNode) => (
     <MemoryRouter>
       <EditorEva editor={editor} title='Planning'>
-        <AIMeetingBlock node={node}><div>Section contents</div></AIMeetingBlock>
+        {node ? <AIMeetingBlock node={node}><div>Section contents</div></AIMeetingBlock> : <p>Planning notes</p>}
       </EditorEva>
     </MemoryRouter>
   );
+
+  it('keeps ordinary pages free of recap suggestions even on Eva hover', () => {
+    render(page());
+    const eva = screen.getByRole('button', { name: `Eva · ${chat.pageLaunch}` });
+
+    fireEvent.pointerEnter(eva);
+    expect(screen.queryByRole('button', { name: skills.recap })).toBeNull();
+    expect(screen.queryByRole('group', { name: skills.title })).toBeNull();
+    expect(mockOpenChat).not.toHaveBeenCalled();
+    expect(mockRunSkill).not.toHaveBeenCalled();
+  });
+
+  it('offers a recap only while the saved meeting is in view and leaves Eva available', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'IntersectionObserver');
+    const observe = jest.fn();
+    const disconnect = jest.fn();
+    const observer = jest.fn((_notify: (entries: Partial<IntersectionObserverEntry>[]) => void) => ({ observe, disconnect }));
+    const expectRecap = (visible: boolean) => {
+      expect(screen.getByRole('button', { name: `Eva · ${chat.pageLaunch}` })).toBeTruthy();
+      expect(!!screen.queryByRole('button', { name: skills.recap })).toBe(visible);
+    };
+
+    Object.defineProperty(window, 'IntersectionObserver', { configurable: true, value: observer });
+    try {
+      const view = render(page(meeting({}, ['Saved summary', '', 'Transcript'])));
+      const block = view.container.querySelector('.ai-meeting-block')!;
+
+      expectRecap(false);
+      expect(observe).toHaveBeenCalledWith(block);
+      const [notify] = observer.mock.calls[0];
+      const setVisible = (visible: boolean) => act(() => notify([{
+        target: block, isIntersecting: visible, intersectionRatio: visible ? 1 : 0,
+      }]));
+
+      await setVisible(true);
+      expectRecap(true);
+      await setVisible(false);
+      expectRecap(false);
+      await setVisible(true);
+      expectRecap(true);
+      view.rerender(page());
+      expect(disconnect).toHaveBeenCalled();
+      expectRecap(false);
+      expect(mockOpenChat).not.toHaveBeenCalled();
+      expect(mockRunSkill).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(window, 'IntersectionObserver', original);
+      else Reflect.deleteProperty(window, 'IntersectionObserver');
+    }
+  });
 
   it.each([
     ['new', '', '', '', false],

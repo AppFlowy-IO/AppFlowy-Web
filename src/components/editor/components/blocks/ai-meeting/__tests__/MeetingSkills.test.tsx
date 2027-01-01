@@ -180,6 +180,27 @@ describe('After meeting skills in the page corner', () => {
     expect(onRun.mock.calls).toEqual([[copy.recapPrompt, 'recap']]);
   });
 
+  it('preserves a skill draft while scrolling away and hides the shortcut on dismissal', () => {
+    const onRun = jest.fn();
+    const dock = (inView: boolean) => (
+      <MeetingSkills workspaceId='space' docked inView={inView} onRun={onRun} onAsk={jest.fn()} />
+    );
+    const view = render(dock(true));
+
+    fireEvent.pointerEnter(screen.getByRole('group', { name: copy.title }));
+    click('Edit ' + copy.recap);
+    fireEvent.change(screen.getByRole('textbox', { name: copy.name }), { target: { value: 'My minutes' } });
+    view.rerender(dock(false));
+    expect(screen.getByDisplayValue('My minutes')).toBeTruthy();
+    click(translations.button.cancel);
+    expect(screen.queryByRole('group', { name: copy.title })).toBeNull();
+    expect(screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.pageLaunch}` })).toBeTruthy();
+    view.rerender(dock(true));
+    expect(screen.getByRole('button', { name: copy.recap })).toBeTruthy();
+    expect(screen.queryByText(copy.tasks)).toBeNull();
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
   it('keeps the shortcut tooltip on the ordinary page launcher', async () => {
     render(<EvaButton onAsk={jest.fn()} />);
     const eva = screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.pageLaunch}` });

@@ -18,7 +18,7 @@ import { isMac } from '@/utils/hotkeys';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from './AIMeetingChat';
 import { MeetingSkillActions } from './MeetingSkillActions';
-import { EvaButton, MeetingSkills, PageMeetings, type RunMeetingSkill } from './MeetingSkills';
+import { EvaButton, MeetingSkills, type PageMeeting, PageMeetings, type RunMeetingSkill } from './MeetingSkills';
 
 interface Props {
   workspaceId: string;
@@ -29,7 +29,7 @@ interface Props {
   editor?: YjsEditor;
   selectedBlockIds?: string[];
   meetingContext?: MentionSearchContext;
-  meeting?: [string, RunMeetingSkill];
+  meeting?: PageMeeting;
 }
 
 // The editor supports both block selections and ordinary highlighted text.
@@ -56,13 +56,13 @@ export function EditorEva({ children, editor, title }: {
   const { workspaceId, viewId, mentionContext, variant, readSummary, readOnly, canWrite } = useEditorContext();
   const { selectedBlockIds } = useEditorLocalState();
   const template = useIsTemplateDocument(editor.sharedRoot?.doc);
-  const [meetings, setMeetings] = useState<Map<string, RunMeetingSkill>>(() => new Map());
-  const register = useCallback((id: string, run: RunMeetingSkill) => {
-    setMeetings((items) => new Map(items).set(id, run));
+  const [meetings, setMeetings] = useState<Map<string, PageMeeting>>(() => new Map());
+  const register = useCallback((meeting: PageMeeting) => {
+    setMeetings((items) => new Map(items).set(meeting.id, meeting));
     return () => setMeetings((items) => {
       const next = new Map(items);
 
-      next.delete(id);
+      next.delete(meeting.id);
       return next;
     });
   }, []);
@@ -80,7 +80,7 @@ export function EditorEva({ children, editor, title }: {
           selectedBlockIds={selectedBlockIds}
           readOnly={!!readOnly || canWrite === false}
           meetingContext={mentionContext}
-          meeting={meetings.size === 1 ? meetings.entries().next().value : undefined}
+          meeting={meetings.size === 1 ? meetings.values().next().value : undefined}
         />
       )}
     </PageMeetings.Provider>
@@ -101,6 +101,29 @@ function PageHost(props: Props) {
   return active ? <PageChat {...props} chatOpen={chatOpen} /> : null;
 }
 
+// A long page may have tables and notes far from its meeting. Keep tracking the block
+// while chat is open so restoring focus doesn't briefly swap the launcher underneath it.
+function useMeetingInView(anchor?: HTMLElement) {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!anchor || typeof IntersectionObserver === 'undefined') return;
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (active) setVisible(!!entries[entries.length - 1]?.isIntersecting);
+    });
+
+    observer.observe(anchor);
+    return () => {
+      active = false;
+      observer.disconnect();
+      setVisible(false);
+    };
+  }, [anchor]);
+
+  return typeof IntersectionObserver === 'undefined' || visible;
+}
+
 function PageChat({
   workspaceId, sourceId, editor, title, meeting, meetingContext, selectedBlockIds, readOnly, database, chatOpen,
 }: Props & { chatOpen: boolean }) {
@@ -113,6 +136,7 @@ function PageChat({
   const [selection, setSelection] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const hidden = chatOpen || open;
+  const inView = useMeetingInView(meeting?.anchor);
   const ask = useLatest((fromPointer: boolean) => {
     const blocks = fromPointer && pointerSelection.current
       ? pointerSelection.current : selectedBlocks(editor, selectedBlockIds);
@@ -145,7 +169,7 @@ function PageChat({
   const onAsk = () => ask.current(true);
   const runSkill: RunMeetingSkill = (prompt, skill) => {
     if (skill !== 'tasks') {
-      meeting?.[1](prompt, skill);
+      meeting?.run(prompt, skill);
       return;
     }
 
@@ -178,7 +202,14 @@ function PageChat({
           onKeyDownCapture={() => { pointerSelection.current = undefined; }}
         >
           {meeting ? (
-            <MeetingSkills key={meeting[0]} workspaceId={workspaceId} docked onAsk={onAsk} onRun={runSkill} />
+            <MeetingSkills
+              key={meeting.id}
+              workspaceId={workspaceId}
+              docked
+              inView={inView}
+              onAsk={onAsk}
+              onRun={runSkill}
+            />
           ) : <EvaButton onAsk={onAsk} />}
         </div>,
         portal?.container ?? document.body
