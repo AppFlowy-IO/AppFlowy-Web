@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { draftLines, reviewMeetingEdit } from './meeting-skill-drafts';
-import { MeetingDatabaseTasks } from './MeetingDatabaseTasks';
+import { type CreatedFollowUp, MeetingDatabaseTasks } from './MeetingDatabaseTasks';
 
 interface Props {
   skill: MeetingSkill;
@@ -29,7 +29,7 @@ export function MeetingSkillActions({
   const { t } = useTranslation();
   const [session] = useState(captureTokenSession);
   const [draft, setDraft] = useState('');
-  const [createdView, setCreatedView] = useState<string>();
+  const [created, setCreated] = useState<CreatedFollowUp>();
   const apply = useRef<ReturnType<typeof reviewMeetingEdit>>();
   const [status, setStatus] = useState<'review' | 'checking' | 'saved' | 'failed'>();
   const blocked = useRef(readOnly);
@@ -55,15 +55,17 @@ export function MeetingSkillActions({
 
   if (readOnly || !reply.sources.length || !reply.complete || skill === 'recap' || skill === 'custom') return null;
   const tasks = skill === 'tasks';
+  const canSave = tasks && !!workspaceId && !!sourceId && !!requestId &&
+    reply.sources.some((source) => source.meeting_section === 'transcript');
   const action = t(tasks ? 'document.aiMeeting.skills.addTasks' : 'document.aiMeeting.skills.replace');
 
-  if (createdView && workspaceId) {
+  if (created && workspaceId) {
     return (
       <div role='status' className='flex flex-wrap items-center gap-2 text-sm text-text-secondary'>
-        {t('document.aiMeeting.databaseTasks.success')}
+        {t(created.document ? 'document.aiMeeting.databaseTasks.documentSuccess' : 'document.aiMeeting.databaseTasks.success')}
         <Button size='sm' variant='outline' asChild>
-          <a href={`/app/${encodeURIComponent(workspaceId)}/${encodeURIComponent(createdView)}`} target='_blank' rel='noopener noreferrer'>
-            {t('document.aiMeeting.databaseTasks.open')}
+          <a href={`/app/${encodeURIComponent(workspaceId)}/${encodeURIComponent(created.viewId)}`} target='_blank' rel='noopener noreferrer'>
+            {t(created.document ? 'document.aiMeeting.databaseTasks.openDocument' : 'document.aiMeeting.databaseTasks.open')}
           </a>
         </Button>
       </div>
@@ -101,7 +103,8 @@ export function MeetingSkillActions({
     return (
       <div ref={review} className='space-y-2 rounded-400 border border-border-primary p-3'>
         <p className='text-sm text-text-secondary'>
-          {t(tasks ? 'document.aiMeeting.skills.taskWarning' : 'document.aiMeeting.skills.summaryWarning')}
+          {t(canSave ? 'document.aiMeeting.databaseTasks.saveWarning' :
+            tasks ? 'document.aiMeeting.skills.taskWarning' : 'document.aiMeeting.skills.summaryWarning')}
         </p>
         <TextareaAutosize
           className='w-full'
@@ -116,7 +119,7 @@ export function MeetingSkillActions({
           onKeyDown={(event) => event.stopPropagation()}
         />
         <div className='flex flex-wrap justify-end gap-2'>
-          {tasks && workspaceId && sourceId && requestId && status === 'review' && (
+          {canSave && status === 'review' && (
             <MeetingDatabaseTasks
               workspaceId={workspaceId}
               sourceId={sourceId}
@@ -125,7 +128,7 @@ export function MeetingSkillActions({
               reply={reply}
               draft={draft}
               authorize={authorize}
-              onCreated={setCreatedView}
+              onCreated={setCreated}
             />
           )}
           <Button type='button' variant='outline' size='sm' disabled={status === 'checking'}

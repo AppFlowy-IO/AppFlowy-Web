@@ -4,10 +4,11 @@ import * as Y from 'yjs';
 
 import translations from '@/@types/translations/en.json';
 import type { MeetingChatAnswer } from '@/application/services/js-services/http/meeting-chat-api';
+import { getView } from '@/application/services/js-services/http/view-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { createBlock, deleteBlock, getBlock, getChildrenArray, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { BlockType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 import { applyAudioTranscript, initializeMeetingSections } from '../ai-meeting.import';
 import { reviewMeetingEdit } from '../meeting-skill-drafts';
@@ -26,6 +27,7 @@ const mockT = (key: string, options?: { name?: string; number?: number }) => {
 let mockUser: string;
 const docs: Y.Doc[] = [];
 
+jest.mock('@/application/services/js-services/http/view-api', () => ({ getView: jest.fn() }));
 jest.mock('../meeting-task-publish', () => ({
   loadTaskOptions: jest.fn(),
   validateTaskTarget: jest.fn(),
@@ -287,6 +289,7 @@ describe('Database task review', () => {
   const submit = () => screen.getByRole('button', { name: labels.createTasks });
 
   beforeEach(() => {
+    (getView as jest.Mock).mockReset();
     load.mockReset().mockResolvedValue(options);
     validate.mockReset().mockResolvedValue(undefined);
     publish.mockReset().mockResolvedValue({ viewId: 'view', databaseId: 'grid', rowIds: ['id'] });
@@ -397,6 +400,103 @@ describe('Database task review', () => {
     expect(props.reveal).not.toHaveBeenCalled();
   });
 
+  it('creates a checklist under a nested page without carrying over database assignments', async () => {
+    const { props, transcript, notes, read } = setup();
+    const before = read(notes);
+    const reply = {
+      ...props.reply, tasks: [{ title: 'Publish notes', speaker: 'Taylor', source_block_id: transcript }],
+    };
+    const page = { view_id: 'project', name: 'Project', layout: ViewLayout.Document, parent_view_id: 'space' };
+    const view = getView as jest.Mock;
+
+    view.mockResolvedValueOnce({ view_id: 'space', children: [
+      page, { ...page, view_id: 'locked', name: 'Locked', is_locked: true },
+      { ...page, view_id: 'db', name: 'Grid', layout: ViewLayout.Grid },
+      { ...page, view_id: 'viewer', name: 'Viewer', access_level: 10 },
+      { ...page, view_id: 'foreign', name: 'Unrelated', parent_view_id: 'different' },
+    ] });
+    view.mockResolvedValueOnce({ ...page, children: [
+      { view_id: 'plan', layout: ViewLayout.Document, name: 'Plan', parent_view_id: 'project' },
+    ] });
+    publish.mockResolvedValueOnce({ viewId: 'doc' });
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' reply={reply} />);
+    await open();
+    await choose('task-destination', labels.create);
+    await choose('task-destination-parent', 'Team');
+    click('Assign to Taylor');
+    expect(view).not.toHaveBeenCalled();
+    await choose('task-destination', labels.document);
+    expect(screen.getByText(labels.documentHint)).toBeTruthy();
+    expect(screen.queryByTestId('task-assignee-0')).toBeNull();
+    expect(screen.queryByText('Assign to Taylor')).toBeNull();
+    expect(view).not.toHaveBeenCalled();
+    click(labels.browse);
+    await screen.findByTestId('task-destination-child');
+    fireEvent.keyDown(screen.getByTestId('task-destination-child'), { key: 'Enter' });
+    await screen.findByRole('menuitemradio', { name: 'Project' });
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Project' }));
+    click(labels.browse);
+    await screen.findByTestId('task-destination-child');
+    await choose('task-destination-child', 'Plan');
+    expect(screen.getByText('Team / Project / Plan')).toBeTruthy();
+    expect(view.mock.calls).toEqual([[scope.workspaceId, 'space', 1], [scope.workspaceId, 'project', 1]]);
+    fireEvent.change(screen.getByLabelText(labels.documentName), { target: { value: 'Meeting outcomes' } });
+    fireEvent.change(screen.getByLabelText(labels.task), { target: { value: 'Taylor, publish notes' } });
+    fireEvent.change(screen.getByLabelText(labels.due), { target: { value: '2027-03-01' } });
+    expect(publish).not.toHaveBeenCalled();
+    click(labels.createDocument);
+    const link = await screen.findByRole('link', { name: labels.openDocument });
+
+    expect(link.getAttribute('href')).toBe('/app/workspace/doc');
+    expect(publish.mock.calls[0][0].destination).toEqual({ kind: 'document', parentId: 'plan', name: 'Meeting outcomes' });
+    expect(publish.mock.calls[0][0].tasks).toStrictEqual([{
+      title: 'Taylor, publish notes', sourceBlockId: transcript, index: 0, dueDate: '2027-03-01',
+    }]);
+    expect(props.authorize).toHaveBeenCalledTimes(1);
+    expect(validate).not.toHaveBeenCalled();
+    expect(read(notes)).toEqual(before);
+  });
+
+  it('allows a database under a subpage and handles empty or unavailable child lists', async () => {
+    const { props } = setup();
+    const view = getView as jest.Mock;
+
+    view.mockRejectedValueOnce(new Error('Temporarily unavailable'));
+    view.mockResolvedValueOnce({ view_id: 'space', children: [
+      { view_id: 'project', name: 'Project', layout: ViewLayout.Document },
+    ] });
+    view.mockResolvedValueOnce({ view_id: 'project', children: [] });
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' />);
+    await open();
+    await choose('task-destination', labels.create);
+    await choose('task-destination-parent', 'Team');
+    click(labels.browse);
+    await screen.findByText(labels.pageError);
+    click(labels.retry);
+    await screen.findByTestId('task-destination-child');
+    await choose('task-destination-child', 'Project');
+    click(labels.browse);
+    await screen.findByText(labels.noPages);
+    expect(publish).not.toHaveBeenCalled();
+    click(labels.createTasks);
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[0][0].destination).toEqual({ kind: 'new', parentId: 'project', name: labels.defaultName });
+  });
+
+  it('retains Add to notes without offering a shared export when a legacy draft cites only notes', () => {
+    const { props } = setup();
+    const reply: MeetingChatAnswer = {
+      ...props.reply, sources: [{ block_id: 'old', revision: 'rev', meeting_section: 'notes' }],
+    };
+
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' reply={reply} />);
+    click(copy.reviewTasks);
+    expect(screen.getByRole('button', { name: copy.addTasks })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: labels.publish })).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('preflights an existing grid and retries the same reviewed legacy task after an uncertain write', async () => {
     const { props, transcript } = setup();
 
@@ -447,7 +547,7 @@ describe('Database task review', () => {
   it('ignores a slow preflight after switching grids and requires a manual source for older multi-source drafts', async () => {
     const { props } = setup();
     const reply: MeetingChatAnswer = {
-      ...props.reply, sources: [...props.reply.sources, { block_id: 'second', revision: 'v2', meeting_section: 'notes' }],
+      ...props.reply, sources: [...props.reply.sources, { block_id: 'second', revision: 'v2', meeting_section: 'transcript' }],
     };
     let finish!: () => void;
 
@@ -465,7 +565,7 @@ describe('Database task review', () => {
     await choose('task-destination', 'Backlog');
     await screen.findByText(labels.compatible);
     expect(submit().disabled).toBe(true);
-    await choose('task-source-0', '2 · Notes');
+    await choose('task-source-0', '2 · Transcript');
     fireEvent.click(submit());
     await screen.findByRole('link', { name: labels.open });
     expect(publish.mock.calls[0][0].tasks[0].sourceBlockId).toEqual('second');
@@ -490,7 +590,7 @@ describe('Database task review', () => {
   it('requires explicit evidence on ambiguous drafts and never guesses a person or invalid calendar date', () => {
     const { props, transcript } = setup();
     const reply: MeetingChatAnswer = {
-      ...props.reply, sources: [...props.reply.sources, { block_id: 'other', revision: 'v2', meeting_section: 'notes' }],
+      ...props.reply, sources: [...props.reply.sources, { block_id: 'other', revision: 'v2', meeting_section: 'transcript' }],
       tasks: [{ title: 'Publish notes.', source_block_id: transcript, speaker: 'Taylor', due_date: '2027-02-29' }],
     };
     const [line] = taskLines(reply, reply.answer);

@@ -56,9 +56,10 @@ export function TaskDatabasePicker({ value, choices, disabled, onChange }: Props
           align='start'
           aria-labelledby={id}
           className='flex w-[var(--radix-dropdown-menu-trigger-width)] min-w-0 flex-col gap-2 overflow-hidden'
-          onEntryFocus={(event) => event.preventDefault()}
           onFocus={(event) => {
-            if (event.target === event.currentTarget) search.current?.focus({ preventScroll: true });
+            if (event.target !== event.currentTarget) return;
+            event.preventDefault();
+            search.current?.focus({ preventScroll: true });
           }}
           onKeyDownCapture={(event) => {
             if (event.key !== 'Tab') return;

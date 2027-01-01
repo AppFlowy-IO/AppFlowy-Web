@@ -29,7 +29,8 @@ export function taskLines(reply: MeetingChatAnswer, draft: string): TaskLine[] {
     }));
   }
 
-  const sourceBlockId = reply.sources.length === 1 ? reply.sources[0].block_id : '';
+  const transcripts = reply.sources.filter((source) => source.meeting_section === 'transcript');
+  const sourceBlockId = transcripts.length === 1 ? transcripts[0].block_id : '';
 
   return lines.map((title, index) => ({ index, title, included: true, sourceBlockId, chooseSource: !sourceBlockId }));
 }
@@ -42,17 +43,19 @@ export function suggestedMember(speaker: string | undefined, members: TaskMember
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function reviewedTasks(lines: TaskLine[]): ReviewedTask[] | undefined {
+export function reviewedTasks(lines: TaskLine[], kind: 'database' | 'document' = 'database'): ReviewedTask[] | undefined {
   const selected = lines.filter((line) => line.included);
 
   if (!selected.length || selected.length > MAX_DATABASE_TASKS) return;
   const assignees = new Set(selected.map((task) => task.assigneeId).filter(Boolean));
 
-  if (assignees.size > MAX_ASSIGNEES || selected.some(({ title, sourceBlockId, dueDate }) =>
+  if ((kind === 'database' && assignees.size > MAX_ASSIGNEES) || selected.some(({ title, sourceBlockId, dueDate }) =>
     !title.trim() || title.trim().length > 512 || /[\r\n]/.test(title) || !sourceBlockId || (dueDate && !calendarDay(dueDate))
   )) return;
 
   return selected.map(({ index, title, assigneeId, dueDate, sourceBlockId }) => ({
-    index, title: title.trim(), assigneeId: assigneeId || undefined, dueDate: dueDate || undefined, sourceBlockId,
+    index, title: title.trim(), dueDate: dueDate || undefined, sourceBlockId,
+    // Switching destinations can leave a selection in the database editor. Documents are plain checklists.
+    ...(kind === 'database' && assigneeId ? { assigneeId } : {}),
   }));
 }

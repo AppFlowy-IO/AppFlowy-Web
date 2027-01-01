@@ -14,8 +14,14 @@ import { Label } from '@/components/ui/label';
 import { formatTimestamp } from './ai-meeting.utils';
 import { reviewedTasks, suggestedMember, type TaskLine, taskLines } from './meeting-task-review';
 import { TaskDatabasePicker } from './TaskDatabasePicker';
+import { TaskParentPicker } from './TaskParentPicker';
 
-import type { TaskDestination, TaskOptions } from './meeting-task-publish';
+import type { TaskDestination, TaskOptions, TaskTarget } from './meeting-task-publish';
+
+export interface CreatedFollowUp {
+  viewId: string;
+  document: boolean;
+}
 
 interface Props {
   workspaceId: string;
@@ -25,14 +31,16 @@ interface Props {
   reply: MeetingChatAnswer;
   draft: string;
   authorize: () => Promise<boolean>;
-  onCreated: (viewId: string) => void;
+  onCreated: (result: CreatedFollowUp) => void;
 }
 
 const NEW = 'new';
+const DOCUMENT = 'document';
 const key = 'document.aiMeeting.databaseTasks';
 
 // Editing one title must not rebuild every other assignee menu in the review.
-const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, disabled }: {
+const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, disabled, document }: {
+  document: boolean;
   line: TaskLine;
   options: TaskOptions;
   reply: MeetingChatAnswer;
@@ -41,7 +49,7 @@ const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, 
 }) {
   const { t } = useTranslation();
   const update = (patch: Partial<TaskLine>) => updateLine(line.index, patch);
-  const suggestion = suggestedMember(line.speaker, options.members);
+  const suggestion = !document && suggestedMember(line.speaker, options.members);
   const references = reply.sources.map((source, index) => ({
     value: source.block_id,
     label: [
@@ -49,7 +57,7 @@ const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, 
       source.speaker?.name || (line.sourceBlockId === source.block_id ? line.speaker : undefined),
       formatTimestamp(source.speaker?.start_seconds ?? undefined),
     ].filter(Boolean).join(' · '),
-  }));
+  })).filter((_, i) => reply.sources[i].meeting_section === 'transcript');
   const reference = references.find((item) => item.value === line.sourceBlockId);
   const title = t(`${key}.include`, { number: line.index + 1 });
 
@@ -72,20 +80,22 @@ const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, 
             onChange={(event) => update({ title: event.target.value })}
           />
           <div className='grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2'>
-            <TemplateSelect
-              testId={`task-assignee-${line.index}`}
-              label={t(`${key}.assignee`)}
-              disabled={disabled}
-              value={line.assigneeId ?? ''}
-              choices={[
-                { value: '', label: t(`${key}.unassigned`) },
-                ...options.members.map(({ id, name, email }) => ({
-                  value: id, label: email && email !== name ? `${name} · ${email}` : name,
-                })),
-              ]}
-              wrapChoices
-              onChange={(assigneeId) => update({ assigneeId })}
-            />
+            {!document && (
+              <TemplateSelect
+                testId={`task-assignee-${line.index}`}
+                label={t(`${key}.assignee`)}
+                disabled={disabled}
+                value={line.assigneeId ?? ''}
+                choices={[
+                  { value: '', label: t(`${key}.unassigned`) },
+                  ...options.members.map(({ id, name, email }) => ({
+                    value: id, label: email && email !== name ? `${name} · ${email}` : name,
+                  })),
+                ]}
+                wrapChoices
+                onChange={(assigneeId) => update({ assigneeId })}
+              />
+            )}
             <Label className='flex-col items-stretch gap-1 font-normal text-text-secondary'>
               {t(`${key}.due`)}
               <Input type='date' className='w-full max-sm:h-10 max-sm:text-base' value={line.dueDate ?? ''}
@@ -148,19 +158,27 @@ function TaskForm({ scope, options, onBusy }: {
     setLines((current) => current.map((line) => line.index === index ? { ...line, ...patch } : line));
   }, []);
   const [target, setTarget] = useState('');
-  const [parentId, setParentId] = useState('');
-  const [name, setName] = useState<string>(() => t(`${key}.defaultName`));
+  const [path, setPath] = useState<TaskTarget[]>([]);
+  const parentId = path[path.length - 1]?.id;
+  const [databaseName, setDatabaseName] = useState<string>(() => t(`${key}.defaultName`));
+  const [documentName, setDocumentName] = useState<string>(() => t(`${key}.defaultDocumentName`));
+  const isDocument = target === DOCUMENT;
+  const createsPage = target === NEW || isDocument;
+  const name = isDocument ? documentName : databaseName;
   const [phase, setPhase] = useState<'edit' | 'busy' | 'failed' | 'access'>('edit');
   const publishing = useRef<AbortController>();
-  const existing = target === NEW ? '' : target;
+  const existing = createsPage ? '' : target;
   const validTarget = useValidatedTarget(workspaceId, existing);
-  const tasks = reviewedTasks(lines);
-  const ready = target === NEW ? !!parentId && !!name.trim() : validTarget;
+  const tasks = reviewedTasks(lines, isDocument ? 'document' : 'database');
+  const ready = createsPage ? !!parentId && !!name.trim() : validTarget;
   const busy = phase === 'busy';
   const locked = busy || phase === 'failed';
   const choices = [
     { value: '', label: t(`${key}.choose`) },
-    ...(options.parents.length ? [{ value: NEW, label: t(`${key}.create`) }] : []),
+    ...(options.parents.length ? [
+      { value: NEW, label: t(`${key}.create`) },
+      { value: DOCUMENT, label: t(`${key}.document`) },
+    ] : []),
     ...options.databases.map((database) => ({ value: database.id, label: database.name })),
   ];
 
@@ -192,8 +210,8 @@ function TaskForm({ scope, options, onBusy }: {
         return;
       }
 
-      const destination: TaskDestination = target === NEW
-        ? { kind: 'new', parentId, name: name.trim() }
+      const destination: TaskDestination = createsPage
+        ? { kind: isDocument ? 'document' : 'new', parentId, name: name.trim() }
         : { kind: 'existing', databaseId: target };
 
       attempted = true;
@@ -202,7 +220,7 @@ function TaskForm({ scope, options, onBusy }: {
       }, abort.signal);
 
       if (abort.signal.aborted) return;
-      if (isTokenSessionCurrent(session)) onCreated(result.viewId);
+      if (isTokenSessionCurrent(session)) onCreated({ viewId: result.viewId, document: isDocument });
       else setPhase('access');
     } catch {
       // A timeout can follow a committed write. Preserve the original task indices and
@@ -218,23 +236,25 @@ function TaskForm({ scope, options, onBusy }: {
     <>
       <div className='min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1'>
         <TaskDatabasePicker choices={choices} disabled={locked} value={target} onChange={setTarget} />
-        {target === NEW ? (
+        {createsPage ? (
           <>
-            <TemplateSelect
-              testId='task-destination-parent'
-              label={t(`${key}.parent`)}
-              choices={[
-                { value: '', label: t(`${key}.location`) },
-                ...options.parents.map((parent) => ({ value: parent.id, label: parent.name })),
-              ]}
+            {isDocument && <p className='text-xs text-text-secondary'>{t(`${key}.documentHint`)}</p>}
+            <TaskParentPicker
+              workspaceId={workspaceId}
+              spaces={options.parents}
+              path={path}
+              onChange={setPath}
               disabled={locked}
-              value={parentId}
-              onChange={setParentId}
-              wrapChoices
             />
             <Label className='flex-col items-stretch gap-1 font-normal text-text-secondary'>
-              {t(`${key}.name`)}
-              <Input className='w-full max-sm:h-10 max-sm:text-base' value={name} maxLength={100} disabled={locked} onChange={(event) => setName(event.target.value)} />
+              {t(isDocument ? `${key}.documentName` : `${key}.name`)}
+              <Input
+                className='w-full max-sm:h-10 max-sm:text-base'
+                value={name}
+                maxLength={100}
+                disabled={locked}
+                onChange={(event) => (isDocument ? setDocumentName : setDatabaseName)(event.target.value)}
+              />
             </Label>
           </>
         ) : existing && validTarget === false ? (
@@ -248,6 +268,7 @@ function TaskForm({ scope, options, onBusy }: {
           <TaskFields
             key={line.index}
             line={line}
+            document={isDocument}
             reply={reply}
             options={options}
             disabled={locked}
@@ -255,7 +276,7 @@ function TaskForm({ scope, options, onBusy }: {
           />
         ))}
       </div>
-      {!tasks && <p role='status' className='text-xs text-text-secondary'>{t(`${key}.limit`)}</p>}
+      {!tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>}
       {(phase === 'failed' || phase === 'access') && (
         <p role='alert' className='pt-2 text-sm text-text-error'>{t(phase === 'failed' ? `${key}.failed` : `${key}.access`)}</p>
       )}
@@ -266,7 +287,8 @@ function TaskForm({ scope, options, onBusy }: {
           </Button>
         </DialogClose>
         <Button type='button' loading={busy} disabled={!ready || !tasks} onClick={() => void submit()}>
-          {t(busy ? `${key}.publishing` : phase === 'failed' ? `${key}.retry` : `${key}.createTasks`)}
+          {t(busy ? `${key}.publishing` : phase === 'failed' ? `${key}.retry` :
+            isDocument ? `${key}.createDocument` : `${key}.createTasks`)}
         </Button>
       </DialogFooter>
     </>
@@ -314,6 +336,9 @@ export function MeetingDatabaseTasks(props: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Shared follow-ups require verified transcript evidence, even on pre-structured history.
+  if (!props.reply.complete || !props.reply.sources.some((source) => source.meeting_section === 'transcript')) return null;
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
