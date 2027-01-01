@@ -1,5 +1,5 @@
 import Tooltip from '@mui/material/Tooltip';
-import React, { memo } from 'react';
+import { type Dispatch, memo, type SetStateAction, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { UIVariant, View } from '@/application/types';
@@ -9,6 +9,7 @@ import {
   isDatabaseContainer,
   isReferencedDatabaseView,
 } from '@/application/view-utils';
+import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import PublishIcon from '@/components/_shared/view-icon/PublishIcon';
 import SpaceIcon from '@/components/_shared/view-icon/SpaceIcon';
@@ -22,14 +23,14 @@ function OutlineItemContent({
   parentView,
 }: {
   item: View;
-  setIsExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsExpanded: Dispatch<SetStateAction<boolean>>;
   navigateToView?: (viewId: string) => Promise<void>;
   level: number;
   variant?: UIVariant;
   parentView?: View;
 }) {
   const { name, view_id, extra } = item;
-  const [hovered, setHovered] = React.useState(false);
+  const [hovered, setHovered] = useState(false);
   const isSpace = extra?.is_space;
   const isDatabaseView = extra?.database_id && !extra?.is_database_container;
   const isDatabaseContainerView = isDatabaseContainer(item);
@@ -51,8 +52,8 @@ function OutlineItemContent({
           const targetViewId = variant === UIVariant.Publish ? getFirstChildView(item)?.view_id || view_id : view_id;
 
           await navigateToView?.(targetViewId);
-        } catch (e) {
-          // do nothing
+        } catch {
+          if (variant === UIVariant.Publish) notify.error(t('userError.PAGE_OPEN_PROBLEM'));
         }
       }}
       onMouseEnter={() => setHovered(true)}
