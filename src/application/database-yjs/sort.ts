@@ -32,7 +32,8 @@ export function sortBy(
   rowMetas: Record<RowId, YDoc>,
   options?: SortOptions
 ) {
-  const sortArray = sorts.toArray();
+  // A property that was deleted in another app can still be in the sorts of a view.
+  const sortArray = sorts.toArray().filter((sort) => fields.has(sort.get(YjsDatabaseKey.field_id)));
 
   if (sortArray.length === 0 || fields.size === 0) return rows;
   const hasVerificationSort = sortArray.some(
@@ -78,9 +79,6 @@ export function sortBy(
   const sortData = rows.map((row) => {
     const values: SortableValue[] = sortArray.map((sort) => {
       const fieldId = sort.get(YjsDatabaseKey.field_id);
-
-      if (!fieldId) return '';
-
       const field = fields.get(fieldId);
 
       if (!field) return undefined;
