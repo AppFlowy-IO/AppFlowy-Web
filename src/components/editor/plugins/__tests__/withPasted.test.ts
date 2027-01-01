@@ -4,6 +4,7 @@ import { ReactEditor, withReact } from 'slate-react';
 import { BlockType, MentionType } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
+import { parseMarkdown } from '@/components/editor/parsers/markdown-parser';
 import { withPasted } from '@/components/editor/plugins/withPasted';
 import * as insert from '@/components/editor/utils/insert-blocks-at-caret';
 import * as server from '@/utils/server-info';
@@ -84,6 +85,8 @@ describe('withPasted', () => {
     { anchor: 6, focus: 1, old: 'A今日の予報B', paste: '明日の予報' },
     { anchor: 0, focus: 6, old: '오후의 회의', paste: '오전 점검' },
     { anchor: 3, focus: 3, old: 'red blue', paste: ' paper' },
+    { anchor: 5, focus: 5, old: 'Draft', paste: ' — check complete.' },
+    { anchor: 5, focus: 5, old: 'Draft saved', paste: ' – review' },
   ])('replaces the plain-text selection from $anchor to $focus in $old', ({ anchor, focus, old, paste }) => {
     const editor = createEditorWithParagraph(old);
     const start = Math.min(anchor, focus);
@@ -95,6 +98,17 @@ describe('withPasted', () => {
     expect(editor.selection?.anchor).toEqual({ path: [0, 0], offset: start + paste.length });
     expect(editor.selection?.focus).toEqual(editor.selection?.anchor);
   });
+
+  it.each(['— list item', '– list item', '- list item', '• list item'])(
+    'still parses a list marker at the start of the paragraph in %s',
+    (text) => {
+      const editor = createEditorWithEmptyParagraph();
+
+      jest.mocked(parseMarkdown).mockReturnValueOnce([]);
+      editor.insertTextData(createPasteData(text));
+      expect(parseMarkdown).toHaveBeenCalledWith(text);
+    }
+  );
 
   it('pastes an internal database page URL as a page mention for the exact view', () => {
     const editor = createEditorWithEmptyParagraph();
