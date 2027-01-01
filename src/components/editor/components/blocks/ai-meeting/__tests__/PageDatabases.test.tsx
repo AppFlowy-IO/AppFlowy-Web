@@ -45,8 +45,9 @@ describe('explicit references to a tab on this page', () => {
   it('tolerates casing, split words and one transposition in a long title only', () => {
     const match = (text: string) => resolvePageDatabase(text, [tab], 'workspace');
 
-    expect(match(question)).toBe(tab);
-    expect(match('Please summarize the "COMPLETED ON BOARDING WITH SALARY DESCENDING" view.')).toBe(tab);
+    expect(match(question)).toEqual({ tab, question: 'summarize this view' });
+    expect(match('Please summarize the "COMPLETED ON BOARDING WITH SALARY DESCENDING" view.'))
+      .toEqual({ tab, question: 'Please summarize this view.' });
     expect(match('Summarize completed onboarding')).toBeUndefined();
     expect(match('summarize the compelted onboarding wiht salary descending database')).toBeUndefined();
     expect(match('Add tasks to the ' + title + ' database')).toBeUndefined();
@@ -55,14 +56,23 @@ describe('explicit references to a tab on this page', () => {
   });
 
   it.each([
-    'Which employees are shown in Completed onboarding Rust active developers?',
-    'How many people are in Completed Onboarding Rust active developers?',
-    'Who are the first three in Completed Onboarding Rust active developers?',
-    'Summarize the Completed Onboarding Rust active developers database. List the first three.',
-  ])('resolves a named active view within a read question %s', (text) => {
+    ['Which employees are shown in Completed onboarding Rust active developers?', 'Which employees are shown in this view?'],
+    ['How many people are in Completed Onboarding Rust active developers?', 'How many people are in this view?'],
+    ['Who are the first three in Completed Onboarding Rust active developers?', 'Who are the first three in this view?'],
+    ['Summarize the Completed Onboarding Rust active developers database. List the first three.',
+      'Summarize this view. List the first three.'],
+  ])('resolves a named active view within a read question %s', (text, rewritten) => {
     const other = { ...tab, title: 'Completed Onboarding Rust active developers', viewId: 'second' };
 
-    expect(resolvePageDatabase(text, [tab, other], 'workspace')).toBe(other);
+    expect(resolvePageDatabase(text, [tab, other], 'workspace')).toEqual({ tab: other, question: rewritten });
+  });
+
+  it('keeps original casing, punctuation, whitespace and explicit operations outside the matched name', () => {
+    const before = 'Show ﬂagged employees  with Salary > $90,000 in ';
+    const after = '? Sort by salary descending. List the FIRST three.';
+
+    expect(resolvePageDatabase(before + 'the table “' + title + '”' + after, [tab], 'workspace'))
+      .toEqual({ tab, question: before + 'this view' + after });
   });
 
   it('requires a label or quotes for short titles and rejects mixed writes or multiple targets', () => {
@@ -70,8 +80,8 @@ describe('explicit references to a tab on this page', () => {
     const match = (text: string) => resolvePageDatabase(text, [tasks, tab], 'workspace');
 
     expect(match('Who has tasks?')).toBeUndefined();
-    expect(match('Who has tasks in the Tasks database?')).toBe(tasks);
-    expect(match('Show me “Tasks”')).toBe(tasks);
+    expect(match('Who has tasks in the Tasks database?')).toEqual({ tab: tasks, question: 'Who has tasks in this view?' });
+    expect(match('Show me “Tasks”')).toEqual({ tab: tasks, question: 'Show me this view' });
     expect(match('How many entries in ' + title + ' and the Tasks view?')).toBeUndefined();
     expect(match('Who is in ' + title + '? Assign them tasks.')).toBeUndefined();
     expect(match('How many in ' + title + 's?')).toBeUndefined();
@@ -157,11 +167,13 @@ describe('Eva answers from an embedded view', () => {
     send();
     await screen.findByText(answer.answer);
     expect(client.ask.mock.calls[0][1]).toEqual({
-      context: 'database', source_id: 'selected', request_id: expect.any(String), history_version: expect.any(String), question,
+      context: 'database', source_id: 'selected', request_id: expect.any(String), history_version: expect.any(String),
+      question: 'summarize this view',
     });
     expect(client.ask.mock.calls[0][1].history_version).not.toBe('saved');
     expect(screen.getByText('document.aiMeeting.chat.temporary')).toBeTruthy();
     expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getByText(question)).toBeTruthy();
     expect(screen.queryByText(pageAnswer.answer)).toBeNull();
     expect(screen.queryByRole('button', { name: /tab.database/ })).toBeNull();
     client.ask.mockResolvedValueOnce({ ...pageAnswer, answer: 'Page answer' });
@@ -174,6 +186,16 @@ describe('Eva answers from an embedded view', () => {
     });
     expect(client.history).toHaveBeenCalledTimes(1);
     expect(client.checkSource).not.toHaveBeenCalled();
+  });
+
+  it('keeps a short original title if the replacement would push a valid request over 2,000 bytes', async () => {
+    const { client, send } = await setup({ databaseName: 'A' });
+    const original = 'Show "A" ' + 'é'.repeat(995) + '?';
+
+    expect(new TextEncoder().encode(original)).toHaveLength(2000);
+    send(original);
+    await screen.findByText(answer.answer);
+    expect(client.ask.mock.calls[0][1]).toMatchObject({ context: 'database', source_id: 'selected', question: original });
   });
 
   it.each<Partial<Block>>([

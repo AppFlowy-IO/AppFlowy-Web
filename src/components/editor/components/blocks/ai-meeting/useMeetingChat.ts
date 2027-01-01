@@ -95,7 +95,7 @@ export function useMeetingChat(
   // temporary display and any pending request before another frame is painted.
   useLayoutEffect(() => {
     if (!embedded || (!selectedBlockIds?.length &&
-      resolvePageDatabase(embedded.question, tabs, workspaceId) === embedded.tab)) return;
+      resolvePageDatabase(embedded.question, tabs, workspaceId)?.tab === embedded.tab)) return;
     cancel();
     setEmbedded(undefined);
     setError(undefined);
@@ -220,29 +220,33 @@ export function useMeetingChat(
 
   function ask() {
     if (!history || !text || tooLong) return;
-    const tab = scope.context === 'page' && !selectedBlockIds?.length && retry.current?.question !== text
+    const target = scope.context === 'page' && !selectedBlockIds?.length && retry.current?.question !== text
       ? resolvePageDatabase(text, tabs, workspaceId) : undefined;
 
     void run('asking', async (signal) => {
-      if (!tab) {
+      if (!target) {
         setEmbedded(undefined);
         return submit(signal, history, text);
       }
 
       // Database answers have no document lifetime. Keep the page's revision,
       // messages and citation IDs out of this read and preserve them for the next page question.
+      const { tab, question } = target;
+
       retry.current = undefined;
       setEmbedded({ tab, question: text, turns: [] });
       const id = uuid();
       const reply = await client.ask(workspaceId, {
-        context: 'database', source_id: tab.viewId, question: text, request_id: id, history_version: uuid(),
+        context: 'database', source_id: tab.viewId, request_id: id, history_version: uuid(),
+        // A short quoted title can be smaller than its neutral replacement.
+        question: exceedsLimit(question) ? text : question,
       }, signal);
 
       if (signal.aborted || !checkSession()) return false;
       setEmbedded({ tab, question: text, turns: [{ question: text, reply, request_id: id }] });
       setDraft('');
       return true;
-    }, database || !!tab);
+    }, database || !!target);
   }
 
   function resume(question?: string, skill?: MeetingSkill) {
