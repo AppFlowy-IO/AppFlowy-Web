@@ -38,6 +38,7 @@ import {
 } from '@/components/app/app.hooks';
 import { ViewPermissionPendingContext } from '@/components/app/contexts/AppNavigationContext';
 import DatabaseView from '@/components/app/DatabaseView';
+import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import {
   INITIAL_VIEW_OBJECT_CAPABILITIES,
   useViewObjectPermission,
@@ -64,6 +65,7 @@ function AppPage() {
   const ref = useRef<HTMLDivElement>(null);
   const workspaceId = useCurrentWorkspaceId();
   const aiEnabled = useAIEnabled();
+  const { status: serverStatus } = useServerInfoState();
   const operations = useAppOperations();
   const {
     toView,
@@ -149,6 +151,9 @@ function AppPage() {
   const view = outlineView ?? (fallbackView?.view_id === viewId ? fallbackView : null);
   const layout = view?.layout;
 
+  // Metadata arrives before the editor, and AI is temporarily disabled during discovery.
+  // Reserve the corner until we know the route cannot host Eva.
+  const evaDisabled = !accountId || (!aiEnabled && serverStatus !== 'loading');
   const rendered = useAppRendered();
 
   const helmet = useMemo(() => {
@@ -608,6 +613,7 @@ function AppPage() {
       <DatabaseView
         key={viewId}
         isRouteView
+        unsupportedTabFallback={evaDisabled ? null : <Help />}
         requestInstance={requestInstance}
         workspaceId={workspaceId}
         doc={docForCurrentView}
@@ -684,6 +690,7 @@ function AppPage() {
     setWordCount,
     handleUploadFile,
     scheduleDeferredCleanup,
+    evaDisabled,
     aiEnabled,
     operations,
     getMentionUser,
@@ -794,7 +801,7 @@ function AppPage() {
           )}
         </div>
       )}
-      {view && <Help />}
+      {view && (error || layout === ViewLayout.AIChat || evaDisabled) && <Help />}
       <PageRestoreNotice
         workspaceId={workspaceId}
         userId={accountId}

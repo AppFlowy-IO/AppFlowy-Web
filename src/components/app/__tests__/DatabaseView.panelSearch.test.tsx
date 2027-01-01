@@ -66,6 +66,7 @@ describe('Eva on a standalone database', () => {
       <MemoryRouter initialEntries={[`/app/workspace/container${search}`]}>
         <DatabaseView
           isRouteView
+          unsupportedTabFallback={<button>Get support</button>}
           variant={variant}
           doc={doc}
           readOnly
@@ -85,6 +86,7 @@ describe('Eva on a standalone database', () => {
     const dispose = renderRoute('?v=grid');
     const eva = () => JSON.parse(screen.getByTestId('eva').textContent || '{}') as unknown;
 
+    expect(screen.queryByRole('button', { name: 'Get support' })).toBeNull();
     expect(eva()).toEqual({
       database: true, workspaceId: 'workspace', sourceId: 'grid', title: 'Tab grid', readOnly: true,
     });
@@ -92,17 +94,30 @@ describe('Eva on a standalone database', () => {
     expect(eva()).toMatchObject({ sourceId: 'board', title: 'Tab board' });
     act(() => { jest.mocked(Database).mock.calls.at(-1)![0].onOpenRowPage?.('row'); });
     expect(screen.queryByTestId('eva')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Get support' })).toBeNull();
+    dispose();
+  });
+
+  it('shows Help only on a resolved unsupported tab and yields it to a supported tab', () => {
+    const dispose = renderRoute('?v=calendar');
+
+    expect(screen.getByRole('button', { name: 'Get support' })).toBeTruthy();
+    expect(screen.queryByTestId('eva')).toBeNull();
+    act(() => { jest.mocked(Database).mock.calls.at(-1)![0].onChangeView('board'); });
+    expect(screen.getByTestId('eva')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Get support' })).toBeNull();
     dispose();
   });
 
   it.each([
     ['?v=grid&r-modal=row', UIVariant.App],
     ['?v=missing', UIVariant.App],
-    ['?v=calendar', UIVariant.App],
+    ['?v=grid&r=row', UIVariant.App],
     ['?v=grid', UIVariant.Publish],
   ] as const)('leaves row modals, unavailable tabs and public pages alone (%s, %s)', (search, variant) => {
     const dispose = renderRoute(search, variant);
 
+    expect(screen.queryByRole('button', { name: 'Get support' })).toBeNull();
     expect(screen.queryByTestId('eva')).toBeNull();
     dispose();
   });

@@ -8,6 +8,8 @@ import { AppNavigationContext } from '@/components/app/contexts/AppNavigationCon
 import AppPage from '../AppPage';
 
 const mockLoadView = jest.fn<ReturnType<LoadView>, Parameters<LoadView>>();
+let mockServerStatus: 'loading' | 'available' = 'available';
+let mockAIEnabled = true;
 let mockProfile: { uuid: string } | undefined;
 const mockOutline: View[] = ['broken', 'healthy'].map((id) => ({
   view_id: id,
@@ -24,6 +26,7 @@ jest.mock('@/components/app/app.hooks', () => ({
   ...jest.requireActual('@/components/app/app.hooks'),
   useCurrentWorkspaceId: () => '11111111-1111-4111-8111-111111111111',
   useAppOutline: () => mockOutline,
+  useAIEnabled: () => mockAIEnabled,
   useAppOperations: () => ({ loadView: mockLoadView }),
   useLoadViews: () => undefined,
   useEventEmitter: () => undefined,
@@ -47,7 +50,10 @@ jest.mock('@/components/app/RevertedDialog', () => ({
   RevertedDialog: ({ onDismiss }: { onDismiss: () => void }) => <button onClick={onDismiss}>Got it</button>,
 }));
 jest.mock('@/components/ai-chat', () => ({ AIChat: () => null }));
-jest.mock('@/components/_shared/help/Help', () => () => null);
+jest.mock('@/components/_shared/help/Help', () => () => <button>Get support</button>);
+jest.mock('@/components/app/hooks/useServerInfo', () => ({
+  useServerInfoState: () => ({ status: mockServerStatus }),
+}));
 jest.mock('@/components/document', () => ({
   Document: ({ doc }: { doc: YDoc }) => <div>Editing {doc.view_id}</div>,
 }));
@@ -82,10 +88,38 @@ beforeEach(() => {
   jest.mocked(getPageRestoreReason).mockReset();
   localStorage.clear();
   mockProfile = undefined;
+  mockServerStatus = 'available';
+  mockAIEnabled = true;
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+it('reserves the corner across server discovery, document loading and lazy editor startup', async () => {
+  const pending = pendingLoad();
+
+  mockServerStatus = 'loading';
+  mockAIEnabled = false;
+  mockLoadView.mockReturnValueOnce(pending.promise);
+  const { rerender } = render(page('healthy'));
+
+  expect(screen.queryByText('Get support')).toBeNull();
+  mockServerStatus = 'available';
+  mockAIEnabled = true;
+  rerender(page('healthy'));
+  expect(screen.queryByText('Get support')).toBeNull();
+  await act(async () => pending.resolve(healthyDoc));
+  expect(screen.getByText('Editing healthy')).toBeTruthy();
+  expect(screen.queryByText('Get support')).toBeNull();
+});
+
+it('keeps the standalone help button when the server confirms AI is disabled', async () => {
+  mockAIEnabled = false;
+  mockLoadView.mockResolvedValue(healthyDoc);
+  render(page('healthy'));
+  await screen.findByText('Editing healthy');
+  expect(screen.getByText('Get support')).toBeTruthy();
 });
 
 it('keeps a repair dismissed when the authenticated user profile finishes loading', async () => {
@@ -167,7 +201,11 @@ it('still shows the active document error and lets the user retry', async () => 
   mockLoadView.mockRejectedValueOnce(error).mockResolvedValueOnce(healthyDoc);
   render(page('healthy'));
 
-  fireEvent.click(await screen.findByText('Try again'));
+  const retry = await screen.findByText('Try again');
+
+  expect(screen.getByText('Get support')).toBeTruthy();
+  fireEvent.click(retry);
   await screen.findByText('Editing healthy');
+  expect(screen.queryByText('Get support')).toBeNull();
   expect(mockLoadView).toHaveBeenCalledTimes(2);
 });
