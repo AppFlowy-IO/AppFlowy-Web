@@ -24,8 +24,8 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   const clientVersion = process.env.APPFLOWY_WEB_VERSION || policy.source_build_version;
   const firstClientFloor = inc(clientVersion, 'patch')!;
   const secondClientFloor = inc(firstClientFloor, 'patch')!;
-  const requiredServer = '0.23.2';
-  const olderServer = '0.23.1';
+  const requiredServer = '0.24.1';
+  const olderServer = '0.24.0';
   const serverWarning = `Requires server ${requiredServer} or later. Some features may be unavailable.`;
 
   await page.clock.install();

@@ -1,8 +1,8 @@
 {
   "_comment": "Web and desktop have independent release versions. Rows specify the minimum AppFlowy-Cloud version for each web release range; a build newer than reviewed_through_client_version uses the last row. Maintained by hand; builds are never blocked by this file.",
-  "source_build_version": "0.22.13",
-  "reviewed_through_client_version": "0.22.13",
-  "max_enforceable_client_floor": "0.23.0",
+  "source_build_version": "0.25.0",
+  "reviewed_through_client_version": "0.25.0",
+  "max_enforceable_client_floor": "0.26.0",
   "rows": [
     {
       "client_from": "0.0.0",
@@ -23,6 +23,11 @@
       "client_from": "0.22.13",
       "min_server": "0.23.2",
       "reason": "AppFlowy Web 0.22.13 requires AppFlowy-Cloud 0.23.2 or later."
+    },
+    {
+      "client_from": "0.25.0",
+      "min_server": "0.24.1",
+      "reason": "AppFlowy Web 0.25.0 requires AppFlowy-Cloud 0.24.1 or later."
     }
   ]
 }
