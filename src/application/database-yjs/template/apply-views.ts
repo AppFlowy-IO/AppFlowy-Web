@@ -243,6 +243,8 @@ export async function copyTemplateViews(input: CopyContext) {
           throw new Error('Template child receipt does not match its request');
       }
     }
+
+    owner.assertCurrent();
   } finally {
     clearTimeout(timer);
     controller.abort();

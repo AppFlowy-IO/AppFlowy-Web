@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
+import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { WorkspaceService } from '@/application/services/domains';
 import { YjsDatabaseKey } from '@/application/types';
@@ -93,6 +94,52 @@ it.each([
   fireEvent.click(screen.getByTestId('person-option-alice'));
   await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(JSON.stringify(saved)));
   expect(WorkspaceService.updatePageMention).toHaveBeenCalledTimes(notifies ? 1 : 0);
+});
+
+it('tells people about an unsaved calendar event only once it is saved, unless they are removed again', async () => {
+  const waiting = new Map<string, (title: string) => void>();
+  const context = {
+    notifyOnceSaved: (key, send) => void (send ? waiting.set(key, send) : waiting.delete(key)),
+  } as DatabaseContextState;
+  const menu = (selectedUserIds: string[]) => (
+    <DatabaseContext.Provider value={context}>
+      <PersonCellMenu open fieldId='people' rowId='event' selectedUserIds={selectedUserIds} onOpenChange={jest.fn()} />
+    </DatabaseContext.Provider>
+  );
+  const { rerender } = render(menu([]));
+  const alice = screen.getByTestId('person-option-alice');
+
+  fireEvent.click(alice);
+  expect(mockUpdate).toHaveBeenLastCalledWith('["alice"]');
+  expect(waiting.size).toBe(1);
+  expect(WorkspaceService.updatePageMention).not.toHaveBeenCalled();
+
+  rerender(menu(['alice']));
+  fireEvent.click(alice);
+  expect(waiting.size).toBe(0);
+
+  rerender(menu([]));
+  fireEvent.click(alice);
+  waiting.forEach((send) => send('Kickoff'));
+  await waitFor(() => expect(WorkspaceService.updatePageMention).toHaveBeenCalledTimes(1));
+  expect(WorkspaceService.updatePageMention).toHaveBeenCalledWith(
+    'workspace',
+    'grid-view',
+    expect.objectContaining({ person_id: 'alice', row_id: 'event', view_name: 'Kickoff' })
+  );
+});
+
+it('tells nobody who was replaced in an unsaved event with one person', () => {
+  const notifyOnceSaved = jest.fn();
+
+  mockField = { field: personField(desktop({ is_single_select: true })), clock: 0 };
+  render(
+    <DatabaseContext.Provider value={{ notifyOnceSaved } as unknown as DatabaseContextState}>
+      <PersonCellMenu open fieldId='people' rowId='event' selectedUserIds={['bob']} onOpenChange={jest.fn()} />
+    </DatabaseContext.Provider>
+  );
+  fireEvent.click(screen.getByTestId('person-option-alice'));
+  expect(notifyOnceSaved.mock.calls).toEqual([['people:bob'], ['people:alice', expect.any(Function)]]);
 });
 
 it('opens with the switch where the setting puts it', () => {

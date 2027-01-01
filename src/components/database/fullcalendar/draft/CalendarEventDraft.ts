@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
 import { DatabaseContextState } from '@/application/database-yjs/context';
+import { CommittedRowActivationError } from '@/application/database-yjs/creation/create-row';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { populateNewRowCells } from '@/application/database-yjs/dispatch/new-row-cells';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
@@ -10,6 +11,7 @@ import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { generateRowMeta } from '@/application/database-yjs/row_meta';
+import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
 import { resolveTemplate, TemplateActor } from '@/application/database-yjs/template/variables';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
@@ -101,6 +103,7 @@ export class CalendarEventDraft {
   private pending?: Promise<string | null>;
   private readonly files = new Map<string, { file: File; remote?: string }>();
   private readonly originalOptions = new Map<string, ReturnType<typeof parseSelectOptionTypeOptions>>();
+  private readonly messages = new Map<string, { send: (rowTitle: string) => Promise<void>; sending?: boolean }>();
 
   /**
    * `prefillFilters`: the filters the calendar applies right now (in a
@@ -188,6 +191,7 @@ export class CalendarEventDraft {
       rowMap: { [this.id]: this.rowDoc },
       // This existing isolated-row contract also suppresses reciprocal links.
       templateEditingRowId: this.id,
+      notifyOnceSaved: (key, send) => void (send ? this.messages.set(key, { send }) : this.messages.delete(key)),
       ensureRow: async (id) => (id === this.id ? this.rowDoc : undefined),
       loadRowFromSeed: undefined,
       peekRowDocFromSeed: undefined,
@@ -270,14 +274,42 @@ export class CalendarEventDraft {
           this.commitOptions();
         }
 
+        // The server has the event, and only this page could not open it.
+        if (error instanceof CommittedRowActivationError) {
+          this.commitOptions();
+          this.sendMessages();
+        }
+
         throw error;
       } finally {
         snapshotDoc.destroy();
         this.saving = false;
         this.pending = undefined;
+        if (this.savedId) this.sendMessages();
       }
     })();
     return this.pending;
+  }
+
+  /**
+   * A message that could not be sent goes out with the next save. There is one only if this page could
+   * not open the event that the server has saved. Otherwise a failure is just logged, as in the other
+   * views. If only the answer got lost, the message is sent twice.
+   */
+  private sendMessages() {
+    const title = this.cells.get(getPrimaryFieldId(this.database) ?? '')?.get(YjsDatabaseKey.data);
+
+    this.messages.forEach(async (message, key) => {
+      if (message.sending) return;
+      message.sending = true;
+      try {
+        await message.send(typeof title === 'string' ? title : '');
+        if (this.messages.get(key) === message) this.messages.delete(key);
+      } catch (error) {
+        console.error('Failed to send notification:', error);
+        message.sending = false;
+      }
+    });
   }
 
   private async resolveUploads(cells: YDatabaseCells) {
@@ -344,6 +376,8 @@ export class CalendarEventDraft {
           else options[index] = option;
         });
         getTypeOptions(live)?.set(YjsDatabaseKey.content, JSON.stringify({ ...current, options }));
+        // The next save must not write them over newer changes of other people.
+        this.originalOptions.set(id, parseSelectOptionTypeOptions(field));
       });
     });
   }

@@ -378,9 +378,10 @@ async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> 
       ? await submitTemplateRow(submissionOwner, databaseId, graph, version, controller.signal, deadline)
       : await postDefaultRowCreation(submissionOwner, databaseId, request, controller.signal, deadline);
 
-    assertCurrent();
+    // The row exists from here on, also if this page was left while the server created it.
     validateReceipt(receipt, request, databaseId, version);
     committed = true;
+    assertCurrent();
     // The server admits the command using its restore generation. Keep local
     // activation fenced without adding restore-state requests to row creation.
     let rowState: Uint8Array | undefined;
