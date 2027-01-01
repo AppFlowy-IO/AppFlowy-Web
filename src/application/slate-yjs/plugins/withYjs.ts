@@ -1,5 +1,4 @@
-import { Descendant, Editor, Element, Operation, Range, Text, Transforms } from 'slate';
-import type { Doc, Transaction, YEvent } from 'yjs';
+import { Descendant, Editor, Element, Node, Operation, Range, Text, Transforms } from 'slate';
 
 import type { FirstBodyOwner } from '@/application/row-document/first-body-owner';
 import { translateYEvents } from '@/application/slate-yjs/utils/applyToSlate';
@@ -7,7 +6,9 @@ import { applyToYjs } from '@/application/slate-yjs/utils/applyToYjs';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { promoteLegacyText } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { ensureValidSelection, isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
-import { BlockData, CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { BlockData, BlockType, CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
+
+import type { Doc, Transaction, YEvent } from 'yjs';
 
 type LocalChange = {
   op: Operation;
@@ -135,9 +136,7 @@ export function withYjs<T extends Editor>(
 
   e.sharedRoot = doc.getMap(YjsEditorKey.data_section) as YSharedRoot;
 
-  const initializeDocumentContent = () => {
-    const content = yDocToSlateContent(doc);
-
+  const initializeDocumentContent = (content = yDocToSlateContent(doc)) => {
     if (!content) {
       return;
     }
@@ -192,7 +191,19 @@ export function withYjs<T extends Editor>(
 
     e.interceptLocalChange = true;
     try {
-      translateYEvents(e, events);
+      const paste = !readSummary && blankPagePaste(e, events, doc);
+
+      if (paste) {
+        const hasCaret = Boolean(e.selection);
+
+        initializeDocumentContent(paste);
+        // Follow the original blank line. The paste command and undo manager
+        // restore their own final selection after the transaction completes.
+        if (hasCaret) Transforms.select(e, Editor.start(e, [e.children.length - 1]));
+      } else {
+        translateYEvents(e, events);
+      }
+
       if (selection?.current) {
         Transforms.select(e, selection.current);
       }
@@ -346,4 +357,45 @@ export function withYjs<T extends Editor>(
   };
 
   return e;
+}
+
+// A plain multiline paste into a blank page leaves its original empty line
+// below the pasted paragraphs. Slate copies and normalizes the growing root
+// for each insert. For large runs and their inverse, use the same projection
+// as page open. Preserve incremental operations whenever refs need rebasing.
+function blankPagePaste(editor: YjsEditor, events: YEvent[], doc: Doc): Element | undefined {
+  const blocks = events.find(({ path }) => path.length === 2 && path[0] === 'document' && path[1] === 'blocks');
+  const count = blocks?.changes.keys.size ?? 0;
+
+  if (count < 500 || editor.firstBody || !Editor.isNormalizing(editor)) return;
+  if (editor.selection && Range.isExpanded(editor.selection)) return;
+  if (Editor.pathRefs(editor).size || Editor.rangeRefs(editor).size || Editor.pointRefs(editor).size) return;
+
+  const before = editor.children;
+
+  if (before.length !== 1 && before.length !== count + 1) return;
+  const content = yDocToSlateContent(doc);
+
+  if (!content) return;
+  const [single, many] = before.length === 1 ? [before, content.children] : [content.children, before];
+
+  if (single.length !== 1 || many.length !== count + 1) return;
+  const blank = single[0];
+  const last = many[count];
+
+  if (!Element.isElement(blank) || !Element.isElement(last) || blank.blockId !== last.blockId) return;
+  if (Node.string(blank) || Node.string(last)) return;
+  if (!plainParagraph(blank) || !many.every(plainParagraph)) return;
+
+  return content;
+}
+
+function plainParagraph(node: Descendant) {
+  if (!Element.isElement(node) || node.type !== BlockType.Paragraph || node.children.length !== 1) return false;
+  const wrapper = node.children[0];
+
+  if (!Element.isElement(wrapper) || wrapper.type !== YjsEditorKey.text || wrapper.children.length !== 1) return false;
+  const text = wrapper.children[0];
+
+  return Text.isText(text) && Object.keys(text).length === 1;
 }

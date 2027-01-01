@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { createEditor, Element } from 'slate';
+import { createEditor, Editor, Element, Transforms } from 'slate';
 
 jest.unmock('lodash-es/isEqual');
 
@@ -10,13 +10,134 @@ import {
   withTestingYDoc,
   withTestingYjsEditor,
 } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
+import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
+import { withYjs } from '@/application/slate-yjs/plugins/withYjs';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
-import { createBlock } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, YjsEditorKey } from '@/application/types';
+import { createBlock, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
+import { BlockType, CollabOrigin, YjsEditorKey } from '@/application/types';
 
 const REMOTE_ORIGIN = 'remote';
 
+function numberedParagraphs(count: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    type: BlockType.Paragraph,
+    data: {},
+    children: [{ type: YjsEditorKey.text, children: [{ text: String(i) }] }],
+  } as Element));
+}
+
+function blankPage() {
+  const doc = withTestingYDoc('page-id');
+
+  insertBlock({
+    doc,
+    blockObject: { id: 'blank', ty: 'paragraph', relation_id: 'blank', text_id: 'blank', data: '{}' },
+  }).applyDelta([]);
+  const onContentChange = jest.fn();
+  const editor = withYHistory(withYjs(createEditor(), doc, {
+    localOrigin: CollabOrigin.Local,
+    readOnly: false,
+    onContentChange,
+  }));
+
+  editor.connect();
+  onContentChange.mockClear();
+  const paste = (nodes: Element[]) => {
+    doc.transact(() => slateContentInsertToYData('page-id', 0, nodes, doc), CollabOrigin.LocalManual);
+  };
+
+  return { doc, editor, paste, onContentChange };
+}
+
 describe('translateYEvents', () => {
+  it('loads a large plain paste into a blank page once and preserves undo and redo', async () => {
+    const { doc, editor, paste, onContentChange } = blankPage();
+
+    try {
+      Transforms.select(editor, Editor.start(editor, [0]));
+      await Promise.resolve();
+      paste(numberedParagraphs(500));
+      expect(onContentChange).toHaveBeenCalledTimes(1);
+      expect(editor.children).toEqual(yDocToSlateContent(doc)?.children);
+      expect(editor.selection?.focus).toEqual(Editor.start(editor, [500]));
+      Transforms.select(editor, Editor.end(editor, [499]));
+      await Promise.resolve();
+
+      editor.undo();
+      await Promise.resolve();
+      expect(editor.children).toHaveLength(1);
+      expect(editor.string([])).toBe('');
+      expect(editor.selection?.focus).toEqual(Editor.start(editor, [0]));
+      editor.redo();
+      await Promise.resolve();
+      expect(editor.children).toEqual(yDocToSlateContent(doc)?.children);
+      expect(editor.string([499])).toBe('499');
+      expect(onContentChange).toHaveBeenCalledTimes(3);
+    } finally {
+      editor.disconnect();
+      doc.destroy();
+    }
+  });
+
+  it('keeps incremental inserts when an active reference follows the original paragraph', () => {
+    const { doc, editor, paste, onContentChange } = blankPage();
+    const ref = Editor.pointRef(editor, Editor.start(editor, [0]));
+
+    try {
+      paste(numberedParagraphs(500));
+      expect(onContentChange).not.toHaveBeenCalled();
+      expect(ref.current).toEqual(Editor.start(editor, [500]));
+      expect(editor.children).toEqual(yDocToSlateContent(doc)?.children);
+    } finally {
+      ref.unref();
+      editor.disconnect();
+      doc.destroy();
+    }
+  });
+
+  it('preserves inline formatting through the incremental path for rich pastes', () => {
+    const { doc, editor, paste, onContentChange } = blankPage();
+    const nodes = numberedParagraphs(500);
+
+    (nodes[1].children[0] as Element).children = [{ text: 'bold', bold: true }];
+    try {
+      paste(nodes);
+      expect(onContentChange).not.toHaveBeenCalled();
+      expect(editor.children).toEqual(yDocToSlateContent(doc)?.children);
+      expect(editor.leaf([1, 0, 0])[0]).toMatchObject({ text: 'bold', bold: true });
+    } finally {
+      editor.disconnect();
+      doc.destroy();
+    }
+  });
+
+  it('reads the sibling list once per transaction when inserting a run of paragraphs', () => {
+    const doc = withTestingYDoc('page-id');
+    const editor = withTestingYjsEditor(createEditor(), doc);
+    const paragraphs = numberedParagraphs(100);
+
+    YjsEditor.connect(editor);
+    const page = getBlock('page-id', editor.sharedRoot);
+    const siblings = getChildrenArray(page.get(YjsEditorKey.block_children), editor.sharedRoot);
+    const reads = jest.spyOn(siblings, 'toArray');
+
+    try {
+      doc.transact(() => slateContentInsertToYData('page-id', 0, paragraphs, doc), REMOTE_ORIGIN);
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(editor.children).toHaveLength(100);
+      expect(editor.string([99])).toBe('99');
+
+      reads.mockClear();
+      doc.transact(() => slateContentInsertToYData('page-id', 1, paragraphs.slice(0, 2), doc), REMOTE_ORIGIN);
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(editor.children).toEqual(yDocToSlateContent(doc)?.children);
+    } finally {
+      reads.mockRestore();
+      YjsEditor.disconnect(editor);
+      doc.destroy();
+    }
+  });
+
   it('inserts remote blocks in document order even when their creation order differs', () => {
     const doc = withTestingYDoc('page-id');
     const editor = withTestingYjsEditor(createEditor(), doc);

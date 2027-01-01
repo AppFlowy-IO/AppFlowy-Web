@@ -16,11 +16,6 @@ import { Log } from '@/utils/log';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type BlockMapEvent = YMapEvent<any>;
 
-interface YBlockChange {
-  action: string;
-  oldValue: unknown;
-}
-
 /**
  * Translates Yjs events to Slate editor operations
  * This function processes different types of Yjs events and applies corresponding changes to the Slate editor
@@ -178,20 +173,30 @@ function applyBlocksYEvent(editor: YjsEditor, event: BlockMapEvent) {
   const { changes, keysChanged } = event;
   const { keys } = changes;
 
-  Log.debug('🔄 Processing block map changes:', {
-    keysChangedCount: keysChanged?.size ?? 0,
-    keysChanged: Array.from(keysChanged ?? []),
-    changes: Array.from(keys.entries()).map(([key, value]) => ({
-      key,
-      action: value.action,
-      oldValue: value.oldValue,
-    })),
-  });
+  Log.debug('Processing block changes', keysChanged.size);
 
   const keyPath: Record<string, number[]> = {};
-  const updates: { key: string; action: string; value: YBlockChange }[] = [];
+  const updates: { key: string; action: string }[] = [];
   const documentPaths = new Map<string, number[]>([[getPageId(editor.sharedRoot), []]]);
   const childIndexes = new Map<string, Map<string, number>>();
+  const childIndex = (parent: YBlock, key: string): number => {
+    const childrenId = parent.get(YjsEditorKey.block_children);
+    const cached = childIndexes.get(childrenId);
+
+    if (cached) return cached.get(key) ?? -1;
+    const ids = getChildrenArray(childrenId, editor.sharedRoot).toArray();
+
+    if (keysChanged.size === 1) return ids.indexOf(key);
+    const positions = new Map<string, number>();
+
+    // A merge can repeat an ID. Both sorting and insertion must use its first position.
+    ids.forEach((id, index) => {
+      if (!positions.has(id)) positions.set(id, index);
+    });
+    childIndexes.set(childrenId, positions);
+    return positions.get(key) ?? -1;
+  };
+
   const documentPath = (key: string): number[] => {
     const cached = documentPaths.get(key);
 
@@ -201,16 +206,7 @@ function applyBlocksYEvent(editor: YjsEditor, event: BlockMapEvent) {
     const parent = parentId && getBlock(parentId, editor.sharedRoot);
 
     if (!parent) return [];
-    let indexes = childIndexes.get(parentId);
-
-    if (!indexes) {
-      const children = getChildrenArray(parent.get(YjsEditorKey.block_children), editor.sharedRoot);
-
-      indexes = new Map(children.toArray().map((id, index) => [id, index]));
-      childIndexes.set(parentId, indexes);
-    }
-
-    const path = [...documentPath(parentId), indexes.get(key) ?? -1];
+    const path = [...documentPath(parentId), childIndex(parent, key)];
 
     documentPaths.set(key, path);
     return path;
@@ -224,7 +220,7 @@ function applyBlocksYEvent(editor: YjsEditor, event: BlockMapEvent) {
       return;
     }
 
-    updates.push({ key, action: value.action, value: value as YBlockChange });
+    updates.push({ key, action: value.action });
   });
 
   // Undo and remote transactions can add blocks in creation order rather than
@@ -245,45 +241,25 @@ function applyBlocksYEvent(editor: YjsEditor, event: BlockMapEvent) {
     return 0;
   });
 
-  updates.forEach(({ key, action, value }, index) => {
-    Log.debug(`📋 Processing block change ${index + 1}/${updates.length}:`, {
-      key,
-      action,
-      oldValue: value.oldValue,
-    });
-
+  for (const { key, action } of updates) {
     if (action === 'add') {
-      Log.debug(`➕ Adding new block: ${key}`);
-      handleNewBlock(editor, key, keyPath);
+      handleNewBlock(editor, key, childIndex, keyPath);
     } else if (action === 'delete') {
-      Log.debug(`🗑️ Deleting block: ${key}`);
       handleDeleteNode(editor, key);
-    } else if (action === 'update') {
-      Log.debug(`🔄 Updating block: ${key}`);
-      // TODO: Implement block update logic
     }
-  });
+  }
 }
 
-/**
- * Handles the creation of new blocks in the Slate editor
- * Creates a new block node and inserts it at the appropriate position
- *
- * @param editor - The YjsEditor instance
- * @param key - The block ID
- * @param keyPath - Record to track block paths for nested operations
- */
-function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, number[]>) {
+function handleNewBlock(
+  editor: YjsEditor,
+  key: string,
+  childIndex: (parent: YBlock, key: string) => number,
+  keyPath: Record<string, number[]>
+) {
   const block = getBlock(key, editor.sharedRoot);
   const parentId = block.get(YjsEditorKey.block_parent);
   const pageId = getPageId(editor.sharedRoot);
   const parent = getBlock(parentId, editor.sharedRoot);
-
-  Log.debug(`🏗️ Creating new block: ${key}`, {
-    parentId,
-    pageId,
-    parentFound: !!parent,
-  });
 
   if (!parent) {
     Log.error(`❌ Parent block not found: ${parentId}`, {
@@ -295,9 +271,7 @@ function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, 
     return;
   }
 
-  const parentChildren = getChildrenArray(parent.get(YjsEditorKey.block_children), editor.sharedRoot);
-  const index = parentChildren.toArray().findIndex((child) => child === key);
-
+  const index = childIndex(parent, key);
   const slateNode = blockToSlateNode(block.toJSON() as BlockJson);
   const textNode = blockTextToSlateNode(slateNode, block.get(YjsEditorKey.block_external_id), editor.sharedRoot);
 
@@ -313,7 +287,6 @@ function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, 
     if (!parentEntry) {
       if (keyPath[parentId]) {
         path = [...keyPath[parentId], index + 1];
-        Log.debug(`📍 Using cached path for nested block:`, { parentId, path });
       } else {
         Log.error(`❌ Parent block not found in Slate editor: ${parentId}`, {
           keyPath,
@@ -331,22 +304,8 @@ function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, 
         childrenLength === 0 ? true : Element.isElement(silblings[0]) && silblings[0].type === YjsEditorKey.text;
 
       path = [...parentEntry[1], Math.min(index + (parentHasTextNode ? 1 : 0), childrenLength)];
-      Log.debug(`📍 Calculated path for nested block:`, {
-        parentPath: parentEntry[1],
-        childrenLength,
-        finalPath: path,
-      });
     }
-  } else {
-    Log.debug(`📍 Using root-level path:`, { path });
   }
-
-  Log.debug(`✅ Inserting new block at path:`, {
-    key,
-    path,
-    hasTextNode: !!textNode,
-    childrenCount: textNode ? 1 : 0,
-  });
 
   editor.apply({
     type: 'insert_node',
@@ -380,7 +339,6 @@ function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, 
   }
 
   keyPath[key] = path;
-  Log.debug(`💾 Cached path for block ${key}:`, keyPath[key]);
 }
 
 /**
