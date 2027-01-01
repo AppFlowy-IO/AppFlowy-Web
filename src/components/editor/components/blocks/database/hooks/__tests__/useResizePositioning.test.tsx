@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { Editor, Element } from 'slate';
 import { ReactEditor } from 'slate-react';
 
@@ -20,12 +20,17 @@ function createRect({ left, width }: { left: number; width: number }): DOMRect {
 
 describe('useResizePositioning', () => {
   const observe = jest.fn();
+  let notify: () => void;
   const disconnect = jest.fn();
 
   beforeAll(() => {
     Object.defineProperty(window, 'ResizeObserver', {
       configurable: true,
       value: class ResizeObserverMock {
+        constructor(callback: () => void) {
+          notify = callback;
+        }
+
         observe = observe;
         disconnect = disconnect;
       },
@@ -70,5 +75,37 @@ describe('useResizePositioning', () => {
 
     unmount();
     expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('follows editor width changes and a revealed block inside a fixed scroller', () => {
+    const scroller = document.createElement('div');
+    const block = document.createElement('div');
+
+    scroller.className = 'appflowy-scroll-container';
+    scroller.append(block);
+    document.body.append(scroller);
+
+    scroller.getBoundingClientRect = () => createRect({ left: 268, width: 1172 });
+    block.getBoundingClientRect = () => createRect({ left: 474, width: 760 });
+    jest.spyOn(ReactEditor, 'toDOMNode').mockReturnValue(block);
+
+    const props = { editor: {} as Editor, node: {} as Element };
+    const { result } = renderHook(() => useResizePositioning(props));
+
+    expect(result.current).toEqual({ width: 1172, paddingStart: 206, paddingEnd: 206 });
+
+    function resizeBlock(left: number, width: number) {
+      block.getBoundingClientRect = () => createRect({ left, width });
+      if (observe.mock.calls.some(([target]) => target === block)) {
+        act(() => notify());
+      }
+    }
+
+    resizeBlock(364, 980);
+    expect(result.current).toEqual({ width: 1172, paddingStart: 96, paddingEnd: 96 });
+    resizeBlock(0, 0);
+    expect(result.current).toEqual({ width: 1172, paddingStart: 96, paddingEnd: 96 });
+    resizeBlock(474, 760);
+    expect(result.current).toEqual({ width: 1172, paddingStart: 206, paddingEnd: 206 });
   });
 });
