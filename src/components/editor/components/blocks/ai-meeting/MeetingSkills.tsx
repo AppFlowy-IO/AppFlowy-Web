@@ -1,0 +1,252 @@
+import { nanoid } from 'nanoid';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { MeetingSkill } from '@/application/services/js-services/http/meeting-chat-api';
+import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
+import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
+import { ReactComponent as MinusIcon } from '@/assets/icons/minus.svg';
+import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
+import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { TextareaAutosize } from '@/components/ui/textarea-autosize';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+const DEFAULTS = ['recap', 'detail', 'tasks'] as const;
+const MAX_SKILLS = 12;
+const CHANGED = 'appflowy-meeting-skills-changed';
+
+interface Skill {
+  id: string;
+  name: string;
+  prompt: string;
+}
+
+function kind(id: string): MeetingSkill {
+  return DEFAULTS.find((name) => name === id) ?? 'custom';
+}
+
+function valid({ id, name, prompt }: Skill) {
+  return typeof id === 'string' && !!id && typeof name === 'string' && !!name.trim() && name.length <= 80 &&
+    typeof prompt === 'string' && !!prompt.trim() && new TextEncoder().encode(prompt.trim()).length <= 2000;
+}
+
+function savedSkills(text: string | null): Skill[] {
+  if (!text) return [];
+  try {
+    const skills = JSON.parse(text);
+
+    if (Array.isArray(skills)) return skills.filter((skill) => skill && valid(skill)).slice(0, MAX_SKILLS);
+  } catch {
+    // Unreadable browser preferences must not block built-in actions.
+  }
+
+  return [];
+}
+
+function subscribe(refresh: () => void) {
+  window.addEventListener(CHANGED, refresh);
+  window.addEventListener('storage', refresh);
+  return () => {
+    window.removeEventListener(CHANGED, refresh);
+    window.removeEventListener('storage', refresh);
+  };
+}
+
+function SkillButton({ label, children, onClick }: { label: string; children: ReactNode; onClick: () => void }) {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<number>();
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  return (
+    <Tooltip delayDuration={500} open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        asChild
+        onFocus={(event) => {
+          event.preventDefault();
+          if (event.target.matches(':focus-visible')) timer.current = window.setTimeout(() => setOpen(true), 500);
+        }}
+        onBlur={() => { clearTimeout(timer.current); setOpen(false); }}
+      >
+        <Button type='button' size='icon' variant='ghost' className='max-sm:h-10 max-sm:w-10' aria-label={label} onClick={onClick}>{children}</Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+interface Props {
+  workspaceId: string;
+  onRun: (prompt: string, skill: MeetingSkill) => void;
+}
+
+/** Each saved block owns this panel. Only manually saved templates are reusable between meetings. */
+export function MeetingSkills({ workspaceId, onRun }: Props) {
+  const { t } = useTranslation();
+  const [session] = useState(captureTokenSession);
+  const [expanded, setExpanded] = useState(true);
+  const [dialog, setDialog] = useState<'library' | 'edit'>();
+  const [draft, setDraft] = useState<Skill>({ id: '', name: '', prompt: '' });
+  const [failed, setFailed] = useState(false);
+  const key = `appflowy:meeting-skills:${workspaceId}:${session.userId}`;
+
+  const text = useSyncExternalStore(subscribe, () => {
+    try {
+      return session.userId && isTokenSessionCurrent(session) ? localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  });
+  const saved = savedSkills(text);
+  const custom = saved.filter((s) => kind(s.id) === 'custom').slice(0, MAX_SKILLS - DEFAULTS.length);
+  const skills = [...custom, ...DEFAULTS.map((id) => saved.find((s) => s.id === id) ?? {
+    id, name: t(`document.aiMeeting.skills.${id}`), prompt: t(`document.aiMeeting.skills.${id}Prompt`),
+  })];
+  const atLimit = skills.length >= MAX_SKILLS;
+  const title = t('document.aiMeeting.skills.title');
+  const create = t('document.aiMeeting.skills.create');
+  const library = t('document.aiMeeting.skills.library');
+  const stale = !isTokenSessionCurrent(session);
+
+  if (stale) return null;
+
+  function edit(skill?: Skill) {
+    setFailed(false);
+    setDraft(skill ?? { id: '', name: '', prompt: '' });
+    setDialog('edit');
+  }
+
+  function save(remove = false) {
+    if (!isTokenSessionCurrent(session)) return;
+    if (!session.userId) return setFailed(true);
+    const next = saved.filter((skill) => skill.id !== draft.id);
+
+    if (!remove) {
+      if ((!draft.id && atLimit) || !valid({ ...draft, id: draft.id || 'new' })) return;
+      next.unshift({ id: draft.id || nanoid(), name: draft.name.trim(), prompt: draft.prompt.trim() });
+    }
+
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+      window.dispatchEvent(new Event(CHANGED));
+      setDialog(undefined);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  function run(skill: Skill) {
+    if (isTokenSessionCurrent(session)) onRun(skill.prompt, kind(skill.id));
+  }
+
+  function row(skill: Skill, manage = false) {
+    return (
+      <div key={skill.id} className='flex items-center gap-1'>
+        <Button
+          type='button'
+          size='sm'
+          variant='ghost'
+          className='min-w-0 flex-1 justify-start px-2 max-sm:h-10'
+          onClick={() => manage ? edit(skill) : run(skill)}
+        >
+          <TemplateLabel>{skill.name}</TemplateLabel>
+        </Button>
+        <SkillButton label={t('document.aiMeeting.skills.editName', { name: skill.name })} onClick={() => edit(skill)}>
+          <EditIcon aria-hidden className='h-4 w-4 text-icon-primary' />
+        </SkillButton>
+      </div>
+    );
+  }
+
+  const primary = skills[0];
+
+  return (
+    <div contentEditable={false} className='flex justify-end px-4 pb-4' onKeyDown={(event) => event.stopPropagation()}>
+      <div
+        role='group'
+        aria-label={title}
+        className='min-w-0 max-w-full rounded-500 border border-border-primary bg-surface-primary p-2 shadow-sm'
+      >
+        {expanded && (
+          <>
+            <div className='flex items-center gap-1'>
+              <div className='min-w-0 flex-1 pl-2 text-xs text-text-secondary'><TemplateLabel>{title}</TemplateLabel></div>
+              <SkillButton label={library} onClick={() => setDialog('library')}>
+                <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+              </SkillButton>
+              {!atLimit && <SkillButton label={create} onClick={() => edit()}>
+                <PlusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+              </SkillButton>}
+              <SkillButton label={t('document.aiMeeting.skills.collapse')} onClick={() => setExpanded(false)}>
+                <MinusIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+              </SkillButton>
+            </div>
+            <div className='max-h-48 w-72 max-w-full overflow-y-auto'>{skills.map((skill) => row(skill))}</div>
+          </>
+        )}
+        <div className='flex items-center justify-end gap-2 pt-1'>
+          <Button type='button' size='sm' variant='outline' className='min-w-0 shrink rounded-full shadow-sm max-sm:h-10'
+            onClick={() => run(primary)}>
+            <AIIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+            <TemplateLabel>{primary.name}</TemplateLabel>
+          </Button>
+          {!expanded && <SkillButton label={title} onClick={() => setExpanded(true)}>
+            <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+          </SkillButton>}
+        </div>
+      </div>
+      <Dialog open={!!dialog} onOpenChange={(open) => { if (!open) setDialog(undefined); }}>
+        <DialogContent
+          size='sm'
+          className='gap-4 overflow-y-auto'
+          closeLabel={t('button.close')}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <DialogHeader>
+            <DialogTitle>{dialog === 'library' ? library : draft.id ? t('document.aiMeeting.skills.edit') : create}</DialogTitle>
+            <DialogDescription>{t('document.aiMeeting.skills.local')}</DialogDescription>
+          </DialogHeader>
+          {dialog === 'library' ? (
+            <>
+              <div>{skills.map((skill) => row(skill, true))}</div>
+              {atLimit ? <p className='text-sm text-text-secondary'>{t('document.aiMeeting.skills.limit')}</p>
+                : <DialogFooter><Button type='button' onClick={() => edit()}>{create}</Button></DialogFooter>}
+            </>
+          ) : (
+            <>
+              <label className='block space-y-1 text-sm'>
+                <span>{t('document.aiMeeting.skills.name')}</span>
+                <Input autoFocus value={draft.name} maxLength={80} className='w-full'
+                  onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+              </label>
+              <label className='block space-y-1 text-sm'>
+                <span>{t('document.aiMeeting.skills.instructions')}</span>
+                <TextareaAutosize className='w-full' minRows={4} maxRows={9} value={draft.prompt}
+                  onChange={(event) => setDraft({ ...draft, prompt: event.target.value })} />
+              </label>
+              {new TextEncoder().encode(draft.prompt.trim()).length > 2000 &&
+                <p role='alert' className='text-sm text-text-error'>{t('document.aiMeeting.chat.tooLong')}</p>}
+              {failed && <p role='alert' className='text-sm text-text-error'>{t('document.aiMeeting.skills.saveError')}</p>}
+              <DialogFooter className='flex-wrap'>
+                {saved.some((skill) => skill.id === draft.id) && (
+                  <Button type='button' variant='ghost' onClick={() => save(true)}>
+                    {kind(draft.id) === 'custom' ? t('button.delete') : t('document.aiMeeting.skills.restore')}
+                  </Button>
+                )}
+                <Button type='button' variant='outline' onClick={() => setDialog(undefined)}>{t('button.cancel')}</Button>
+                <Button type='button' onClick={() => save()} disabled={!valid({ ...draft, id: draft.id || 'new' })}>
+                  {t('button.save')}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

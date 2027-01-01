@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, type ReactNode, useEffect, useState } from 'react';
 
 import { stringToColor } from '@/components/chat/lib/utils';
 import { User } from '@/components/chat/types';
@@ -35,13 +35,20 @@ function HumanQuestion({
     })();
   }, [fetchMember, userId]);
 
-  const name = member?.name || 'Anonymous';
+  return (
+    <HumanQuestionBubble name={member?.name || 'Anonymous'}>
+      <QuestionContent content={content} mentions={mentions} />
+    </HumanQuestionBubble>
+  );
+}
 
+/** The same question presentation also works outside a shared chat provider. */
+export function HumanQuestionBubble({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className={`flex w-full gap-2`}>
-      <div className={'flex flex-1 items-center justify-end'}>
+      <div className={'flex min-w-0 flex-1 items-center justify-end'}>
         <div className={'w-fit max-w-[83%] whitespace-pre-wrap break-words rounded-[16px] bg-muted px-4 py-2'}>
-          <QuestionContent content={content} mentions={mentions} />
+          {children}
         </div>
       </div>
       <Avatar className={'h-9 w-9 border border-border'}>

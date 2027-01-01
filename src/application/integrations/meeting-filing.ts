@@ -45,6 +45,11 @@ function eligible(view: View, purpose: MeetingDestinationPurpose) {
   );
 }
 
+/** Reuse filing eligibility for follow-up parents and exclude deleted locations. */
+export function isWritableDestination(view: View) {
+  return !view.deleted_at && eligible(view, 'file');
+}
+
 function isRowTab(view: View, purpose: MeetingDestinationPurpose) {
   return eligible(view, purpose) && !isDatabaseContainer(view) && !isSpaceView(view) && rowLayouts.has(view.layout);
 }

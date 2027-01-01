@@ -783,6 +783,10 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   if (!document || !doc || !documentId || !row || !workspaceId || !context) return null;
 
   const { openPageModal: _openPageModal, ...editorContext } = context;
+  // A row URL can point at a particular paragraph in its document. Other open rows
+  // and embedded previews must never consume that target.
+  const search = new URLSearchParams(window.location.search);
+  const jumpBlockId = search.get('r') === rowId ? search.get('blockId') || undefined : undefined;
 
   return (
     <>
@@ -803,6 +807,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         contentPadding={contentPadding}
         workspaceId={workspaceId}
         viewId={documentId}
+        jumpBlockId={jumpBlockId}
         doc={doc}
         readOnly={context.readOnly}
         canComment={context.canComment ?? false}
