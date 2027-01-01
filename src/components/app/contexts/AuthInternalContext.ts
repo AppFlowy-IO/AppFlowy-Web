@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 
 import { UserWorkspaceInfo } from '@/application/types';
+import type { AppError } from '@/application/utils/error-utils';
 
 /**
  * Authentication layer context.
@@ -53,7 +54,7 @@ export interface AuthInternalContextType {
   /** Switch the active workspace. Triggers full data reload. */
   onChangeWorkspace: (workspaceId: string) => Promise<void>;
   /** Error from loading workspace info — allows consumers to show error/retry UI. */
-  workspaceInfoError?: Error;
+  workspaceInfoError?: AppError;
   /** Retry loading workspace info after a failure. */
   retryLoadWorkspaceInfo?: () => Promise<UserWorkspaceInfo | undefined>;
   /**

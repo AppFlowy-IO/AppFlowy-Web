@@ -311,6 +311,70 @@ describe('AppAuthLayer workspace info loading', () => {
     expect(screen.getByTestId('selected-workspace').textContent).toBe('workspace-new');
   });
 
+  it('keeps the connection error visible offline and resumes both reads on reconnect', async () => {
+    jest.useFakeTimers();
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const failure = { code: -1, sourceDomain: 'transport', transportFailure: 'network' };
+
+    mockGetWorkspaceInfo.mockRejectedValueOnce(failure).mockResolvedValue(createWorkspaceInfo('workspace-old'));
+    mockGetServerInfo.mockRejectedValueOnce(failure);
+
+    const view = render(
+      <AFConfigContext.Provider value={{ isAuthenticated: true, updateCurrentUser: jest.fn(), openLoginModal: jest.fn() }}>
+        <AppProvider>Workspace ready</AppProvider>
+      </AFConfigContext.Provider>
+    );
+
+    try {
+      await act(async () => jest.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole('alert').textContent).toContain('Unable to reach the server');
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      expect(mockGetWorkspaceInfo).toHaveBeenCalledTimes(1);
+      expect(mockGetServerInfo).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert')).toBeTruthy();
+
+      online.mockReturnValue(true);
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(mockGetWorkspaceInfo).toHaveBeenCalledTimes(2);
+      expect(mockGetServerInfo).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Workspace ready')).toBeTruthy();
+    } finally {
+      view.unmount();
+      online.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('preserves a terminal workspace response without automatically retrying it', async () => {
+    jest.useFakeTimers();
+    mockGetWorkspaceInfo.mockRejectedValueOnce({ sourceDomain: 'http', httpStatus: 403 });
+
+    const view = render(
+      <AFConfigContext.Provider value={{ isAuthenticated: true, updateCurrentUser: jest.fn(), openLoginModal: jest.fn() }}>
+        <AppProvider>Workspace ready</AppProvider>
+      </AFConfigContext.Provider>
+    );
+
+    try {
+      await act(async () => jest.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole('alert').textContent).toContain('Unable to load workspace');
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      expect(mockGetWorkspaceInfo).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Workspace ready')).toBeNull();
+    } finally {
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps sync limits unresolved and retries after a transient server-info failure', async () => {
     jest.useFakeTimers();
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);

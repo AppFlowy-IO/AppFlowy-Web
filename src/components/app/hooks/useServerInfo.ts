@@ -59,8 +59,9 @@ export function useServerInfo(enabled: boolean, serverUrl: string): ServerInfoSt
 
     updateServerInfo(serverUrl, SERVER_INFO_LOADING);
 
-    const refresh = async () => {
+    const refresh = async (manual = false) => {
       if (inFlight || controller.signal.aborted) return;
+      if (!manual && retryAttempt > 0 && navigator.onLine === false) return;
       if (timer) clearTimeout(timer);
       inFlight = true;
       lastAttemptAt = Date.now();
@@ -95,11 +96,17 @@ export function useServerInfo(enabled: boolean, serverUrl: string): ServerInfoSt
     const retry = () => {
       if (inFlight || getServerInfoSnapshot(serverUrl).status === 'available') return;
       updateServerInfo(serverUrl, SERVER_INFO_LOADING);
-      void refresh();
+      void refresh(true);
     };
 
     const revalidate = () => {
       if (Date.now() - lastAttemptAt >= REVALIDATE_MIN_AGE_MS) void refresh();
+    };
+
+    // A retry timer can expire offline before the normal revalidation interval elapses.
+    const handleOnline = () => {
+      if (retryAttempt > 0) void refresh();
+      else revalidate();
     };
 
     const handleVisibility = () => {
@@ -108,7 +115,7 @@ export function useServerInfo(enabled: boolean, serverUrl: string): ServerInfoSt
 
     void refresh();
     window.addEventListener(RETRY_SERVER_INFO, retry);
-    window.addEventListener('online', revalidate);
+    window.addEventListener('online', handleOnline);
     window.addEventListener('focus', revalidate);
     document.addEventListener('visibilitychange', handleVisibility);
 
@@ -117,7 +124,7 @@ export function useServerInfo(enabled: boolean, serverUrl: string): ServerInfoSt
       updateServerInfo(serverUrl, SERVER_INFO_LOADING);
       if (timer) clearTimeout(timer);
       window.removeEventListener(RETRY_SERVER_INFO, retry);
-      window.removeEventListener('online', revalidate);
+      window.removeEventListener('online', handleOnline);
       window.removeEventListener('focus', revalidate);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
