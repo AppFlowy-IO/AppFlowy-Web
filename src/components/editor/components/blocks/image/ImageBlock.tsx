@@ -22,6 +22,7 @@ import { constructFileUrl } from '@/components/editor/utils/file-url';
 import { Button } from '@/components/ui/button';
 import { FileHandler } from '@/utils/file';
 import { isLocalFilePath } from '@/utils/file-storage-url';
+import { transcodeIfUnsupported } from '@/utils/image';
 
 import { PDFUploadLimitDialog } from '../pdf/PDFUploadLimitDialog';
 
@@ -54,7 +55,7 @@ export const ImageBlock = memo(
     const [localUrl, setLocalUrl] = useState<string | undefined>(undefined);
     const [loading, setLoading] = useState(false);
 
-    const fileHandler = useMemo(() => new FileHandler(), []);
+    const fileHandler = useMemo(() => new FileHandler((file) => transcodeIfUnsupported(file, file.name)), []);
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
     const selected = useBlockSelected(blockId);
     const { url: dataUrl, align, pending_upload_id } = useMemo(() => data || {}, [data]);

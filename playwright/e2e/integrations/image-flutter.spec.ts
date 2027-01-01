@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { Page } from '@playwright/test';
@@ -834,4 +835,56 @@ test('a peer can distinguish an active image upload from a failure and reach Ret
   });
   await expect(image.locator('.image-content > img')).toBeVisible();
   await expect(retry).toHaveCount(0);
+});
+
+test('the sender can see a dropped TIFF before upload, after completion and on reopen', async ({
+  page,
+  integrationsURL,
+}) => {
+  const { encodeImage } = createRequire(import.meta.url)('utif') as typeof import('utif');
+  const tiff = Buffer.from(encodeImage(new Uint8Array(16 * 12 * 4).fill(255), 16, 12));
+  const url = await page.evaluate(async () => {
+    // @ts-expect-error Vite serves the application's runtime config directly.
+    const { getConfigValue } = await import('/src/utils/runtime-config.ts');
+
+    return new URL('/api/file_storage/ws/v1/blob/view/original.tiff', getConfigValue('APPFLOWY_BASE_URL') || location.origin)
+      .href;
+  });
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+
+  await page.route('**/fixtures/upload', async (route) => {
+    await waiting;
+    await route.fulfill({ json: { url } });
+  });
+  await page.route('**/api/file_storage/**', (route) => route.fulfill({ contentType: 'image/tiff', body: tiff }));
+  await page.goto(new URL(`${fixturePath}?controlled-upload`, integrationsURL).href);
+  await expect(snapshot(page)).toHaveAttribute('data-ready', 'true');
+  await insert(page);
+  await page.keyboard.press('Escape');
+  const transfer = await page.evaluateHandle((bytes) => {
+    const files = new DataTransfer();
+
+    files.items.add(new File([new Uint8Array(bytes)], 'original.tiff', { type: 'image/tiff' }));
+    return files;
+  }, [...tiff]);
+  const request = page.waitForRequest('**/fixtures/upload');
+  const image = block(page).locator('.image-content > img');
+
+  try {
+    await block(page).locator('.image-block').dispatchEvent('drop', { dataTransfer: transfer });
+    expect((await request).postDataJSON()).toEqual({ name: 'original.tiff', type: 'image/tiff', size: tiff.length });
+    await expect(image).toHaveJSProperty('naturalWidth', 16);
+    await expect(image).toHaveJSProperty('naturalHeight', 12);
+  } finally {
+    finish();
+    await transfer.dispose();
+  }
+
+  await expect(snapshot(page)).toContainText('"retry_local_url":""');
+  await expect(image).toHaveJSProperty('naturalWidth', 16);
+  await page.reload();
+  await expect(image).toHaveJSProperty('naturalWidth', 16);
 });

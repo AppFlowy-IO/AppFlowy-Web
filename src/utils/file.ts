@@ -145,18 +145,30 @@ export class FileHandler {
   private storage: FileStorage;
   private fileUrls: Map<string, string>;
 
-  constructor() {
+  constructor(private readonly preview?: (file: File) => Promise<Blob>) {
     this.storage = new FileStorage();
     this.fileUrls = new Map();
+  }
+
+  // Only the preview URL may use converted bytes. Upload and retry must
+  // always receive the original File, including its name and MIME type.
+  private async previewUrl(id: string, file: File): Promise<string> {
+    const cached = this.fileUrls.get(id);
+
+    if (cached) return cached;
+    const blob = this.preview ? await this.preview(file) : file;
+    // A concurrent lookup can finish while a decoder is loading.
+    const url = this.fileUrls.get(id) ?? URL.createObjectURL(blob);
+
+    this.fileUrls.set(id, url);
+    return url;
   }
 
   // Handle file upload and create object URL
   async handleFileUpload(file: File): Promise<FileHandlingResult> {
     try {
       const fileId = await this.storage.saveFile(file);
-      const url = URL.createObjectURL(file);
-
-      this.fileUrls.set(fileId, url);
+      const url = await this.previewUrl(fileId, file);
 
       return {
         id: fileId,
@@ -178,22 +190,9 @@ export class FileHandler {
 
       if (!fileData) return null;
 
-      // Return existing URL if available
-      if (this.fileUrls.has(id)) {
-        return {
-          ...fileData,
-          url: this.fileUrls.get(id)!,
-        };
-      }
-
-      // Create new URL if needed
-      const url = URL.createObjectURL(fileData.file);
-
-      this.fileUrls.set(id, url);
-
       return {
         ...fileData,
-        url,
+        url: await this.previewUrl(id, fileData.file),
       };
     } catch (error) {
       console.error('Error getting stored file:', error);
