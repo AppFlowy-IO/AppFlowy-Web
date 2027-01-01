@@ -1,11 +1,21 @@
 import { executeAPIRequest, getAxios } from './core';
 
 /** A row document is authorized by its row ID, a standalone note by its view ID. */
-export interface MeetingQuestion {
+export interface MeetingScope {
   source_id: string;
   meeting_block_id: string;
+}
+
+/** The server returns the most recent exchanges in chronological order. */
+export const MAX_MEETING_TURNS = 30;
+
+export type MeetingSkill = 'recap' | 'detail' | 'tasks' | 'custom';
+
+export interface MeetingQuestion extends MeetingScope {
   question: string;
-  previous_questions?: string[];
+  skill?: MeetingSkill;
+  request_id: string;
+  history_version: string;
 }
 
 export interface MeetingChatSource {
@@ -26,8 +36,24 @@ export interface MeetingChatAnswer {
   complete: boolean;
 }
 
+export interface MeetingTurn {
+  question: string;
+  request_id: string;
+  skill?: MeetingSkill | null;
+  reply: MeetingChatAnswer;
+}
+
+export interface MeetingHistory {
+  version: string;
+  turns: MeetingTurn[];
+}
+
+type NewAnswer = MeetingChatAnswer & { history_version: string };
+
 export interface MeetingChatClient {
-  ask(workspaceId: string, question: MeetingQuestion, signal: AbortSignal): Promise<MeetingChatAnswer>;
+  history(workspaceId: string, scope: MeetingScope, signal: AbortSignal): Promise<MeetingHistory>;
+  clear(workspaceId: string, scope: MeetingScope, version: string, signal: AbortSignal): Promise<MeetingHistory>;
+  ask(workspaceId: string, question: MeetingQuestion, signal: AbortSignal): Promise<NewAnswer>;
   checkSource(
     workspaceId: string,
     question: MeetingQuestion,
@@ -36,34 +62,82 @@ export interface MeetingChatClient {
   ): Promise<boolean>;
 }
 
-function post<T>(workspaceId: string, body: MeetingQuestion, signal: AbortSignal, source?: MeetingChatSource) {
-  const path = '/api/ai/' + encodeURIComponent(workspaceId) + '/meeting-chat' + (source ? '/source' : '');
-  const payload = source ? { ...body, block_id: source.block_id, revision: source.revision } : body;
+const privateResponse = { suppressResponseDataLogging: true };
 
-  return executeAPIRequest<T>(
-    () => getAxios()?.post(path, payload, { signal, timeout: source ? 15_000 : 120_000 }),
-    { suppressResponseDataLogging: true }
-  );
+function path(workspaceId: string) {
+  return '/api/ai/' + encodeURIComponent(workspaceId) + '/meeting-chat';
+}
+
+function validSource(source: MeetingChatSource) {
+  const name = source?.speaker?.name;
+  const start = source?.speaker?.start_seconds;
+
+  return typeof source?.block_id === 'string' && !!source.block_id &&
+    typeof source.revision === 'string' && !!source.revision &&
+    ['notes', 'summary', 'transcript'].includes(source.meeting_section) &&
+    (name === undefined || name === null || typeof name === 'string') &&
+    (start === undefined || start === null || Number.isFinite(start));
+}
+
+function validAnswer(reply: MeetingChatAnswer) {
+  return typeof reply?.answer === 'string' && !!reply.answer.trim() && typeof reply.complete === 'boolean' &&
+    Array.isArray(reply.sources) && reply.sources.every(validSource);
+}
+
+function validHistory(data: MeetingHistory) {
+  return typeof data?.version === 'string' && !!data.version && Array.isArray(data.turns) && data.turns.length <= MAX_MEETING_TURNS &&
+    data.turns.every((turn) =>
+      typeof turn?.request_id === 'string' && turn.request_id &&
+      typeof turn.question === 'string' && turn.question.trim() && validAnswer(turn.reply) &&
+      (turn.skill === undefined || turn.skill === null || ['recap', 'detail', 'tasks', 'custom'].includes(turn.skill))
+    );
 }
 
 export const meetingChatClient: MeetingChatClient = {
-  async ask(workspaceId, question, signal) {
-    const reply = await post<MeetingChatAnswer>(workspaceId, question, signal);
+  async history(workspaceId, scope, signal) {
+    const data = await executeAPIRequest<MeetingHistory>(
+      () => getAxios()?.get(path(workspaceId) + '/history', { params: scope, signal, timeout: 15_000 }),
+      privateResponse
+    );
 
-    if (
-      typeof reply?.answer !== 'string' || !reply.answer.trim() || typeof reply.complete !== 'boolean' ||
-      !Array.isArray(reply.sources) || !reply.sources.every((source) =>
-        typeof source?.block_id === 'string' && source.block_id &&
-        typeof source.revision === 'string' && source.revision &&
-        ['notes', 'summary', 'transcript'].includes(source.meeting_section) &&
-        (source.speaker?.name === undefined || source.speaker.name === null || typeof source.speaker.name === 'string')
-      )
-    ) throw new Error('Invalid meeting chat response');
+    if (!validHistory(data)) throw new Error('Invalid meeting history');
+    return data;
+  },
+
+  async clear(workspaceId, scope, version, signal) {
+    const params = { ...scope, history_version: version };
+    const data = await executeAPIRequest<MeetingHistory>(
+      () => getAxios()?.delete(path(workspaceId) + '/history', { params, signal, timeout: 15_000 }),
+      privateResponse
+    );
+
+    if (!validHistory(data) || data.turns.length) throw new Error('Invalid cleared history');
+    return data;
+  },
+
+  async ask(workspaceId, question, signal) {
+    const reply = await executeAPIRequest<NewAnswer>(
+      () => getAxios()?.post(path(workspaceId), question, { signal, timeout: 120_000 }),
+      privateResponse
+    );
+
+    if (!validAnswer(reply) || typeof reply.history_version !== 'string' || !reply.history_version) {
+      throw new Error('Invalid meeting chat response');
+    }
+
     return reply;
   },
 
   async checkSource(workspaceId, question, source, signal) {
-    const result = await post<{ block_id: string }>(workspaceId, question, signal, source);
+    const { source_id, meeting_block_id, question: text, history_version, request_id } = question;
+    const payload = {
+      source_id, meeting_block_id, question: text, history_version, request_id,
+      block_id: source.block_id, revision: source.revision,
+    };
+    const result = await executeAPIRequest<{ block_id: string }>(
+      () => getAxios()?.post(path(workspaceId) + '/source', payload, { signal, timeout: 15_000 }),
+      privateResponse
+    );
 
     return result?.block_id === source.block_id;
   },

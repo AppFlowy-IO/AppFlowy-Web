@@ -1,83 +1,144 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { v4 as uuid } from 'uuid';
 
 import {
-  type MeetingChatAnswer,
+  MAX_MEETING_TURNS,
   type MeetingChatClient,
   type MeetingChatSource,
+  type MeetingHistory,
   type MeetingQuestion,
+  type MeetingSkill,
+  type MeetingTurn,
 } from '@/application/services/js-services/http/meeting-chat-api';
+import { EventType, on } from '@/application/session/event';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
 
-interface Turn {
-  question: MeetingQuestion;
-  reply: MeetingChatAnswer;
+type Pending = 'loading' | 'asking' | 'checking' | 'clearing';
+type ChatError = 'unavailable' | 'failed' | 'historyChanged' | 'historyFailed';
+
+function exceedsLimit(question: string) {
+  return new TextEncoder().encode(question).length > 2000;
 }
 
-type Pending = 'asking' | 'checking';
-
-/** The editor keys this state to one meeting. No turns or drafts go into Slate or shared chat history. */
+/** The server resolves the owner from the current login. Never write these turns to Slate or browser storage. */
 export function useMeetingChat(
   client: MeetingChatClient,
   workspaceId: string,
   sourceId: string,
-  meetingBlockId: string
+  meetingBlockId: string,
+  open: boolean
 ) {
+  // The owner changes with the login. The editor remounts this chat when the scope changes.
   const [session] = useState(captureTokenSession);
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const scope = useMemo(() => ({
+    source_id: sourceId,
+    meeting_block_id: meetingBlockId,
+  }), [sourceId, meetingBlockId]);
+  const [history, setHistory] = useState<MeetingHistory>();
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<Pending>();
-  const [error, setError] = useState<'unavailable' | 'failed'>();
+  const [error, setError] = useState<ChatError>();
   const active = useRef<AbortController>();
+  const retry = useRef<MeetingQuestion>();
+  const channel = useRef<BroadcastChannel>();
   const text = draft.trim();
-  const tooLong = text.length > 0 && new TextEncoder().encode(text).length > 2000;
+  const tooLong = exceedsLimit(text);
 
   useEffect(() => () => active.current?.abort(), []);
 
-  function cancel() {
+  const cancel = useCallback(() => {
     active.current?.abort();
     active.current = undefined;
     setPending(undefined);
-  }
+  }, []);
 
-  function clear() {
+  const reset = useCallback((reason?: ChatError) => {
     cancel();
-    setTurns([]);
+    retry.current = undefined;
+    setHistory(undefined);
+    setError(reason);
     setDraft('');
-    setError(undefined);
-  }
+  }, [cancel]);
 
-  function unavailable() {
-    clear();
-    setError('unavailable');
-  }
-
-  // A login can change in a second tab while this editor stays mounted.
   function checkSession() {
-    if (isTokenSessionCurrent(session)) return true;
-    unavailable();
+    if (session.userId && isTokenSessionCurrent(session)) return true;
+    reset('unavailable');
     return false;
   }
 
-  async function run(action: Pending, request: (signal: AbortSignal) => Promise<void>) {
-    if (active.current || !checkSession()) return;
+  useEffect(() => {
+    if (!open) return;
+    // A different tab can log out or switch users without unmounting this editor.
+    const invalidate = () => reset('unavailable');
+    const changed = () => {
+      if (!isTokenSessionCurrent(session)) invalidate();
+    };
+
+    const stopInvalid = on(EventType.SESSION_INVALID, invalidate);
+    const stopRefresh = on(EventType.SESSION_REFRESH, changed);
+
+    window.addEventListener('storage', changed);
+    window.addEventListener('pagehide', invalidate);
+    if (typeof BroadcastChannel !== 'undefined') {
+      const name = ['meeting-chat', session.userId, workspaceId, sourceId, meetingBlockId].join(':');
+
+      channel.current = new BroadcastChannel(name);
+    }
+
+    return () => {
+      stopInvalid();
+      stopRefresh();
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('pagehide', invalidate);
+      channel.current?.close();
+      channel.current = undefined;
+    };
+  }, [open, session, workspaceId, sourceId, meetingBlockId, reset]);
+
+  async function run(action: Pending, request: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
+    if (active.current || !checkSession()) return false;
     const controller = new AbortController();
 
     active.current = controller;
     setPending(action);
     setError(undefined);
     try {
-      await request(controller.signal);
+      return await request(controller.signal);
     } catch (cause) {
-      if (controller.signal.aborted || !checkSession()) return;
-      const { type } = determineErrorType(cause);
+      if (controller.signal.aborted || !checkSession()) return false;
+      const { type, statusCode } = determineErrorType(cause);
 
-      if (action === 'checking' || [ErrorType.PageNotFound, ErrorType.Unauthorized, ErrorType.Forbidden, ErrorType.Gone].includes(type)) {
-        unavailable();
-      } else {
-        // Keep the question for retry. Never display raw model or transport errors.
+      if (statusCode === 409 || type === ErrorType.AlreadyExists) {
+        // A clear or another device's write won the race. Never replay a request
+        // against a new version without the user's review.
+        retry.current = undefined;
+        setHistory(undefined);
+        setPending('loading');
+        try {
+          const latest = await client.history(workspaceId, scope, controller.signal);
+
+          if (controller.signal.aborted || !checkSession()) return false;
+          setHistory(latest);
+          setError('historyChanged');
+        } catch {
+          if (!controller.signal.aborted) reset('historyFailed');
+        }
+      } else if (
+        action === 'checking' ||
+        // Respect revoked access even if Cloud returns a newer, unrecognized application code.
+        [401, 403, 404, 410].includes(statusCode ?? 0) ||
+        [ErrorType.PageNotFound, ErrorType.Unauthorized, ErrorType.Forbidden, ErrorType.Gone].includes(type)
+      ) {
+        reset('unavailable');
+      } else if (action === 'asking' || (action === 'loading' && retry.current)) {
+        // Preserve the retry ID and draft, never server diagnostics.
         setError('failed');
+      } else {
+        reset('historyFailed');
       }
+
+      return false;
     } finally {
       if (active.current === controller) {
         active.current = undefined;
@@ -86,33 +147,95 @@ export function useMeetingChat(
     }
   }
 
+  async function submit(signal: AbortSignal, current: MeetingHistory, question: string, skill?: MeetingSkill) {
+    if (!question || exceedsLimit(question)) return false;
+    const previous = retry.current;
+    const body: MeetingQuestion = previous?.question === question && previous.history_version === current.version
+      ? previous
+      : { ...scope, question, request_id: uuid(), history_version: current.version, skill };
+
+    retry.current = body;
+    const { history_version: version, ...reply } = await client.ask(workspaceId, body, signal);
+
+    if (signal.aborted || !checkSession()) return false;
+    const turn = { question, reply, request_id: body.request_id, skill: body.skill };
+
+    setHistory({ version, turns: [...current.turns, turn].slice(-MAX_MEETING_TURNS) });
+    setDraft('');
+    retry.current = undefined;
+    return true;
+  }
+
   function ask() {
-    if (!text || tooLong) return;
-    const question: MeetingQuestion = {
-      source_id: sourceId,
-      meeting_block_id: meetingBlockId,
-      question: text,
-      previous_questions: turns.slice(-3).map((turn) => turn.question.question),
-    };
+    if (history && text && !tooLong) void run('asking', (signal) => submit(signal, history, text));
+  }
 
-    return run('asking', async (signal) => {
-      const reply = await client.ask(workspaceId, question, signal);
+  function resume(question?: string, skill?: MeetingSkill) {
+    reset();
+    void run('loading', async (signal) => {
+      const saved = await client.history(workspaceId, scope, signal);
 
-      if (signal.aborted || !checkSession()) return;
-      setTurns([...turns, { question, reply }]);
-      setDraft('');
+      if (signal.aborted || !checkSession()) return false;
+      setHistory(saved);
+      if (question && skill) {
+        setDraft(question);
+        // A skill opens a chat and asks in one cancellable operation.
+        setPending('asking');
+        return submit(signal, saved, question.trim(), skill);
+      }
+
+      return true;
     });
   }
 
-  function openSource(question: MeetingQuestion, source: MeetingChatSource, reveal: () => boolean) {
+  // Use the current request handlers without reopening the channel on each keystroke.
+  useEffect(() => {
+    if (!channel.current) return;
+    channel.current.onmessage = (event) => {
+      if (event.data === 'cleared') resume();
+    };
+  });
+
+  function clear() {
+    if (!history) return;
+    void run('clearing', async (signal) => {
+      const empty = await client.clear(workspaceId, scope, history.version, signal);
+
+      if (signal.aborted || !checkSession()) return false;
+      setHistory(empty);
+      setDraft('');
+      retry.current = undefined;
+      // Other tabs invalidate locally. No questions, answers or tokens cross tabs.
+      channel.current?.postMessage('cleared');
+      return true;
+    });
+  }
+
+  function authorize(turn: MeetingTurn, source: MeetingChatSource, reveal?: () => boolean) {
+    if (!history || !source) return Promise.resolve(false);
+    const question = {
+      ...scope,
+      question: turn.question,
+      request_id: turn.request_id,
+      history_version: history.version,
+    };
+
     return run('checking', async (signal) => {
       const current = await client.checkSource(workspaceId, question, source, signal);
 
-      if (!signal.aborted && checkSession() && (!current || !reveal())) {
-        unavailable();
+      if (signal.aborted || !checkSession()) return false;
+      if (!current || (reveal && !reveal())) {
+        reset('unavailable');
+        return false;
       }
+
+      return true;
     });
   }
 
-  return { draft, setDraft, tooLong, turns, pending, error, ask, cancel, clear, checkSession, openSource };
+  return {
+    turns: history?.turns ?? [], ready: !!history, draft, setDraft, pending, error,
+    tooLong, ask,
+    cancel, clear, close: () => reset(), resume, authorize,
+  };
 }

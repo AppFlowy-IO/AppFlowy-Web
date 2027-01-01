@@ -1,15 +1,18 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRef, type ComponentProps } from 'react';
 
 import translations from '@/@types/translations/en.json';
 import type { MeetingChatAnswer, MeetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
 
-import { AIMeetingChat } from '../AIMeetingChat';
+import { AIMeetingChat, type AIMeetingChatHandle } from '../AIMeetingChat';
 
 const mockT = (key: string) => key.split('.').reduce<unknown>(
   (current, part) => (current as Record<string, unknown>)?.[part], translations
 );
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
+
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ name: 'Nathan' }) }));
 
 let mockCurrentSession = true;
 
@@ -19,21 +22,24 @@ jest.mock('@/application/session/token', () => ({
 }));
 
 const resize = Object.getOwnPropertyDescriptor(window, 'ResizeObserver');
-const client: jest.Mocked<MeetingChatClient> = { ask: jest.fn(), checkSource: jest.fn() };
+const client: jest.Mocked<MeetingChatClient> = { ask: jest.fn(), checkSource: jest.fn(), history: jest.fn(), clear: jest.fn() };
 const showTab = jest.fn();
-const reply: MeetingChatAnswer = {
+const reply = {
   answer: 'Annie will fix the shortcut.',
   sources: [{
     block_id: 'passage', meeting_section: 'transcript', revision: 'v1',
     speaker: { block_id: 'speaker', name: 'Annie', start_seconds: 403 },
   }],
   complete: true,
-};
+  history_version: 'v2',
+} satisfies MeetingChatAnswer & { history_version: string };
+const savedTurn = { question: 'A saved question', request_id: 'previous', reply };
 const firstQuestion = {
   source_id: 'row',
   meeting_block_id: 'meeting',
   question: 'Who owns it?',
-  previous_questions: [],
+  history_version: 'v1',
+  request_id: expect.any(String),
 };
 
 beforeAll(() => {
@@ -46,6 +52,8 @@ beforeAll(() => {
 beforeEach(() => {
   jest.resetAllMocks();
   mockCurrentSession = true;
+  client.history.mockResolvedValue({ version: 'v1', turns: [] });
+  client.clear.mockResolvedValue({ version: 'v3', turns: [] });
   client.ask.mockResolvedValue(reply);
   client.checkSource.mockResolvedValue(true);
 });
@@ -60,7 +68,8 @@ function open() {
   return screen.getByRole('textbox', { name: 'Ask about this meeting' });
 }
 
-function setup() {
+function mount(props: Partial<ComponentProps<typeof AIMeetingChat>> = {}) {
+  const ref = createRef<AIMeetingChatHandle>();
   const contentRef = { current: null as HTMLDivElement | null };
   const view = render(
     <>
@@ -71,7 +80,9 @@ function setup() {
         title='Search review'
         contentRef={contentRef}
         showTab={showTab}
+        ref={ref}
         client={client}
+        {...props}
       />
       <div data-block-id='passage'>Other meeting</div>
       <div className='ai-meeting-content' ref={contentRef}>
@@ -81,7 +92,15 @@ function setup() {
     </>
   );
 
-  return { ...view, input: open() };
+  return { ...view, ref };
+}
+
+async function setup() {
+  const view = mount();
+  const input = open();
+
+  await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
+  return { ...view, input };
 }
 
 function send(input: HTMLElement, question = firstQuestion.question) {
@@ -90,8 +109,8 @@ function send(input: HTMLElement, question = firstQuestion.question) {
 }
 
 describe('Private meeting questions', () => {
-  it('limits follow-ups to three previous user questions and renders literal plain text', async () => {
-    const { input, container } = setup();
+  it('sends only the new question and version, renders HTML literally and confirms a private clear', async () => {
+    const { input, container } = await setup();
 
     expect(document.activeElement).toBe(input);
     expect(screen.getByText('Search review')).toBeTruthy();
@@ -103,19 +122,139 @@ describe('Private meeting questions', () => {
     expect(container.textContent).not.toContain('<img');
     for (const question of ['Two', 'Three', 'Four', 'Five']) {
       send(input, question);
-      await screen.findByText(question);
+      await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+      expect(screen.getByText(question)).toBeTruthy();
     }
 
     expect(client.ask).toHaveBeenNthCalledWith(1, 'workspace', firstQuestion, expect.any(AbortSignal));
     expect(client.ask).toHaveBeenLastCalledWith('workspace', {
-      ...firstQuestion, question: 'Five', previous_questions: ['Two', 'Three', 'Four'],
+      ...firstQuestion, question: 'Five', history_version: 'v2',
     }, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    expect(client.clear).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(screen.queryAllByText(reply.answer)).toHaveLength(0));
+    expect(client.clear).toHaveBeenCalledWith('workspace', { source_id: 'row', meeting_block_id: 'meeting' }, 'v2', expect.any(AbortSignal));
+    send(input, 'A fresh question');
+    await screen.findByText(reply.answer);
+    expect(client.ask).toHaveBeenLastCalledWith('workspace', {
+      ...firstQuestion, question: 'A fresh question', history_version: 'v3',
+    }, expect.any(AbortSignal));
+  });
+
+  it('rehydrates before asking, drops content on account change and cancels a pending follow-up', async () => {
+    client.history.mockResolvedValue({ version: 'saved', turns: [savedTurn] });
+    const { input } = await setup();
+
+    expect(screen.getByText(savedTurn.question)).toBeTruthy();
+    expect(screen.getByText(reply.answer)).toBeTruthy();
+    expect(client.ask).not.toHaveBeenCalled();
+    client.ask.mockImplementationOnce(() => new Promise(() => undefined));
+    send(input);
+    expect(client.ask).toHaveBeenCalledWith('workspace', { ...firstQuestion, history_version: 'saved' }, expect.any(AbortSignal));
+    mockCurrentSession = false;
+    fireEvent(window, new Event('storage'));
+    expect(client.ask.mock.calls[0][2].aborted).toBe(true);
+    expect(screen.queryByText(savedTurn.question)).toBeNull();
     expect(screen.queryByText(reply.answer)).toBeNull();
+    expect(screen.queryByDisplayValue(firstQuestion.question)).toBeNull();
+  });
+
+  it('rechecks the same private thread after another tab clears it without broadcasting its contents', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'BroadcastChannel');
+    const channel = { postMessage: jest.fn(), close: jest.fn(), onmessage: (_event: MessageEvent) => undefined };
+    const connect = jest.fn(() => channel);
+
+    Object.defineProperty(window, 'BroadcastChannel', { configurable: true, value: connect });
+    try {
+      client.history.mockResolvedValueOnce({ version: 'saved', turns: [savedTurn] });
+      const { input, unmount } = await setup();
+
+      expect(connect).toHaveBeenCalledWith('meeting-chat:one:workspace:row:meeting');
+      expect(screen.getByText(savedTurn.question)).toBeTruthy();
+      act(() => channel.onmessage(new MessageEvent('message', { data: 'cleared' })));
+      expect(screen.queryByText(savedTurn.question)).toBeNull();
+      await screen.findByText(translations.document.aiMeeting.chat.decisions);
+      expect(client.history).toHaveBeenCalledTimes(2);
+      expect(channel.postMessage).not.toHaveBeenCalled();
+      send(input);
+      await screen.findByText(reply.answer);
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear' }));
+      await screen.findByText(translations.document.aiMeeting.chat.decisions);
+      expect(channel.postMessage.mock.calls).toEqual([['cleared']]);
+      unmount();
+      expect(channel.close).toHaveBeenCalledTimes(1);
+    } finally {
+      if (descriptor) Object.defineProperty(window, 'BroadcastChannel', descriptor);
+      else Reflect.deleteProperty(window, 'BroadcastChannel');
+    }
+  });
+
+  it('refreshes a conflicting version without automatically replaying the question', async () => {
+    const { input } = await setup();
+
+    client.history.mockResolvedValueOnce({ version: 'changed', turns: [savedTurn] });
+    client.ask.mockRejectedValueOnce({ httpStatus: 409 });
+    send(input);
+    expect((await screen.findByRole('alert')).textContent).toBe(translations.document.aiMeeting.chat.historyChanged);
+    expect(client.ask).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(savedTurn.question)).toBeTruthy();
+    expect(screen.getByDisplayValue(firstQuestion.question)).toBeTruthy();
+    send(input);
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(client.ask.mock.calls[1][1].history_version).toBe('changed');
+    expect(client.ask.mock.calls[1][1].request_id).not.toBe(client.ask.mock.calls[0][1].request_id);
+  });
+
+  it('blocks skill requests until history loads and ignores a late restore after close', async () => {
+    const { ref } = mount();
+    let finish!: (value: {version: string; turns: typeof savedTurn[]}) => void;
+
+    client.history.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    act(() => ref.current?.runSkill('Draft tasks', 'tasks'));
+    expect(client.ask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(client.history.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => finish({ version: 'old', turns: [savedTurn] }));
+    client.history.mockRejectedValueOnce(new Error('private error'));
+    act(() => ref.current?.runSkill('Draft tasks', 'tasks'));
+    expect((await screen.findByRole('alert')).textContent).toBe(translations.document.aiMeeting.chat.historyFailed);
+    expect(screen.queryByText(savedTurn.question)).toBeNull();
+    expect(client.ask).not.toHaveBeenCalled();
+  });
+
+  it('reviews only complete, grounded skills and verifies the saved request before an edit', async () => {
+    type Review = NonNullable<ComponentProps<typeof AIMeetingChat>['renderSkillActions']>;
+    const renderSkillActions = jest.fn<ReturnType<Review>, Parameters<Review>>(() => <div>Review</div>);
+    const { ref } = mount({ renderSkillActions });
+
+    client.history.mockResolvedValueOnce({
+      version: 'saved',
+      turns: [
+        savedTurn,
+        { ...savedTurn, skill: 'tasks', request_id: 'partial', reply: { ...reply, complete: false } },
+        { ...savedTurn, skill: 'detail', request_id: 'empty', reply: { ...reply, sources: [] } },
+      ],
+    });
+    act(() => ref.current?.runSkill('Draft tasks', 'tasks'));
+    expect(await screen.findAllByText('Review')).toHaveLength(1);
+    const body = client.ask.mock.calls[0][1];
+
+    expect(body).toEqual({ ...firstQuestion, question: 'Draft tasks', skill: 'tasks', history_version: 'saved' });
+    expect(renderSkillActions).toHaveBeenCalledWith('tasks', expect.objectContaining({ answer: reply.answer }), body.request_id, expect.any(Function));
+    const [, , , authorize] = renderSkillActions.mock.calls[0];
+
+    await act(async () => { expect(await authorize()).toBe(true); });
+    expect(client.checkSource).toHaveBeenCalledWith('workspace', {
+      ...firstQuestion, question: 'Draft tasks', request_id: body.request_id, history_version: 'v2',
+    }, reply.sources[0], expect.any(AbortSignal));
   });
 
   it('uses the localized insufficient evidence message for an answer with no sources', async () => {
-    const { input } = setup();
+    const { input } = await setup();
 
     client.ask.mockResolvedValueOnce({ ...reply, sources: [] });
     send(input);
@@ -125,7 +264,7 @@ describe('Private meeting questions', () => {
   });
 
   it('never opens another login’s private turns or sends them in a new question', async () => {
-    const { input } = setup();
+    const { input } = await setup();
 
     send(input);
     await screen.findByText(reply.answer);
@@ -140,7 +279,7 @@ describe('Private meeting questions', () => {
   });
 
   it('shows the Send shortcut on sustained keyboard focus and closes it on blur', async () => {
-    const { input } = setup();
+    const { input } = await setup();
 
     fireEvent.change(input, { target: { value: 'Who?' } });
     const button = screen.getByRole('button', { name: 'Send question' });
@@ -153,8 +292,8 @@ describe('Private meeting questions', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
-  it('repositions the trigger only when a resize pushes it outside the viewport', () => {
-    setup();
+  it('repositions the trigger only when a resize pushes it outside the viewport', async () => {
+    await setup();
     const trigger = screen.getByRole('button', { name: 'Ask AI' });
 
     trigger.scrollIntoView = jest.fn();
@@ -166,7 +305,7 @@ describe('Private meeting questions', () => {
   });
 
   it('handles IME composition, newlines and UTF-8 byte boundaries', async () => {
-    const { input } = setup();
+    const { input } = await setup();
 
     send(input, '   ');
     send(input, '会'.repeat(667));
@@ -179,6 +318,7 @@ describe('Private meeting questions', () => {
     expect(input.hasAttribute('aria-describedby')).toBe(false);
     expect(input.closest('.border-border-error-thick')).toBeNull();
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
     expect(client.ask).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
@@ -187,7 +327,7 @@ describe('Private meeting questions', () => {
   });
 
   it('checks the original turn and revision then highlights only the matching meeting passage', async () => {
-    const { input } = setup();
+    const { input } = await setup();
     const passage = screen.getByText('Original passage');
     const focus = jest.spyOn(screen.getByRole('button', { name: 'Ask AI' }), 'focus');
 
@@ -195,20 +335,26 @@ describe('Private meeting questions', () => {
     send(input);
     await screen.findByText(reply.answer);
     send(input, 'Why?');
-    await screen.findByText('Why?');
+    await waitFor(() => expect(screen.getAllByText(reply.answer)).toHaveLength(2));
     fireEvent.click(screen.getAllByRole('button', { name: /Transcript · Annie · 06:43/ })[0]);
     await waitFor(() => expect(passage.classList.contains('highlight-block')).toBe(true));
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     expect(passage.scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(client.checkSource).toHaveBeenCalledWith('workspace', firstQuestion, reply.sources[0], expect.any(AbortSignal));
+    expect(client.checkSource).toHaveBeenCalledWith('workspace', {
+      ...firstQuestion, request_id: client.ask.mock.calls[0][1].request_id, history_version: 'v2',
+    }, reply.sources[0], expect.any(AbortSignal));
     expect(showTab).toHaveBeenCalledWith('transcript');
     expect(screen.queryByRole('dialog')).toBeNull();
+    client.history.mockResolvedValueOnce({
+      version: 'v2', turns: client.ask.mock.calls.map(([, { question, request_id }]) => ({ question, request_id, reply })),
+    });
     open();
-    expect(screen.getAllByText(reply.answer)).toHaveLength(2);
+    expect(await screen.findAllByText(reply.answer)).toHaveLength(2);
+    expect(client.history).toHaveBeenCalledTimes(2);
   });
 
   it.each(['deleted', 'changed', 'revoked'])('discards answers when the passage was %s', async (reason) => {
-    const { input } = setup();
+    const { input } = await setup();
 
     if (reason === 'deleted') screen.getByText('Original passage').remove();
     if (reason === 'changed') client.checkSource.mockResolvedValue(false);
@@ -220,12 +366,15 @@ describe('Private meeting questions', () => {
     expect(screen.queryByText(reply.answer)).toBeNull();
   });
 
-  it('allows retry after transport failure but removes previous answers when access is lost', async () => {
-    const { input } = setup();
+  it.each([
+    { code: -2 },
+    { code: 99001, httpStatus: 403, sourceDomain: 'appflowy.server' },
+  ])('allows retry after transport failure but removes answers on access loss (%j)', async (denied) => {
+    const { input } = await setup();
 
     send(input);
     await screen.findByText(reply.answer);
-    client.ask.mockRejectedValueOnce(new Error('private diagnostics')).mockRejectedValueOnce({ code: -2 });
+    client.ask.mockRejectedValueOnce(new Error('private diagnostics')).mockRejectedValueOnce(denied);
     send(input, 'Why?');
     expect((await screen.findByRole('alert')).textContent).toBe(translations.document.aiMeeting.chat.failed);
     expect(screen.getByDisplayValue('Why?')).toBeTruthy();
@@ -233,22 +382,25 @@ describe('Private meeting questions', () => {
     await screen.findByText(translations.document.aiMeeting.chat.unavailable);
     expect(screen.queryByText(reply.answer)).toBeNull();
     expect(screen.queryByDisplayValue('Why?')).toBeNull();
+    expect(client.ask.mock.calls[2][1].request_id).toBe(client.ask.mock.calls[1][1].request_id);
   });
 
   it.each(['Cancel', 'Close', 'unmount'])('aborts on %s and ignores a late result even when the client ignores abort', async (action) => {
-    let finish!: (value: MeetingChatAnswer) => void;
+    let finish!: (value: typeof reply) => void;
 
     client.ask.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    const { input, unmount } = setup();
+    const { input, unmount } = await setup();
 
     send(input);
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(client.ask).toHaveBeenCalledTimes(1);
+    expect(within(screen.getByRole('log')).getByText(firstQuestion.question)).toBeTruthy();
     if (action === 'unmount') unmount();
     else fireEvent.click(screen.getByRole('button', { name: action }));
     expect(client.ask.mock.calls[0][2].aborted).toBe(true);
     if (action === 'Close') open();
     await act(async () => finish(reply));
     expect(screen.queryByText(reply.answer)).toBeNull();
+    if (action === 'Cancel') expect(screen.getByDisplayValue(firstQuestion.question)).toBeTruthy();
   });
 });
