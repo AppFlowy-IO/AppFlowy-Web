@@ -116,6 +116,18 @@ function path(workspaceId: string) {
   return '/api/ai/' + encodeURIComponent(workspaceId) + '/meeting-chat';
 }
 
+// Match the browser's local calendar when rendering saved database formulas.
+// An offset alone cannot account for daylight saving on the date being read.
+function databaseTimezoneParams() {
+  try {
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+
+    if (timeZone && timeZone !== 'Etc/Unknown' && !/^[+-]/.test(timeZone)) return { timezone: timeZone };
+  } catch {
+    // Missing Intl support should not prevent asking about a view.
+  }
+}
+
 function validSource(source: MeetingChatSource, scope: MeetingScope) {
   const name = source?.speaker?.name;
   const start = source?.speaker?.start_seconds;
@@ -188,8 +200,9 @@ export const meetingChatClient: MeetingChatClient = {
       // short conversation and never sends a history version or request ID.
       const { source_id, context, previous_questions, question: text } = question;
       const payload = { source_id, context, previous_questions, question: text };
+      const params = databaseTimezoneParams();
       const reply = await executeAPIRequest<MeetingChatAnswer>(
-        () => getAxios()?.post(path(workspaceId), payload, { signal, timeout: 120_000 }),
+        () => getAxios()?.post(path(workspaceId), payload, { params, signal, timeout: 120_000 }),
         privateResponse
       );
 

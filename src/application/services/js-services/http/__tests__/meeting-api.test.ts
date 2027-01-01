@@ -83,6 +83,8 @@ describe('Flutter meeting HTTP contract', () => {
     await meetingChatClient.clear('workspace', scope, 'v2', signal);
     expect(http.history.get[0].params).toEqual(scope);
     expect(http.history.delete[0].params).toEqual({ ...scope, history_version: 'v2' });
+    expect(http.history.post[0].params).toEqual({ agent: 1 });
+    expect(http.history.post[1].params).toBeUndefined();
     expect(http.history.post.map((req) => JSON.parse(req.data))).toEqual([
       { ...question, selected_block_ids: ['todo'] }, { ...question, block_id: 'todo', revision: 'rev' },
     ]);
@@ -91,7 +93,15 @@ describe('Flutter meeting HTTP contract', () => {
     }, signal)).rejects.toThrow('Invalid meeting chat response');
   });
 
-  it('sends database questions without history, proposal routing or editor content', async () => {
+  it.each([
+    { timeZone: 'Asia/Shanghai', params: { timezone: 'Asia/Shanghai' } },
+    { timeZone: 'UTC', params: { timezone: 'UTC' } },
+    { timeZone: undefined, params: undefined },
+    { timeZone: '', params: undefined },
+    { timeZone: 'Etc/Unknown', params: undefined },
+    { timeZone: '+08:00', params: undefined },
+    { timeZone: new Error('Intl unavailable'), params: undefined },
+  ])('sends only a resolved timezone as a database query parameter ($timeZone)', async ({ timeZone, params }) => {
     const signal = new AbortController().signal;
     const endpoint = '/api/ai/workspace/meeting-chat';
     const scope = { context: 'database', source_id: 'tab' } as const;
@@ -99,10 +109,20 @@ describe('Flutter meeting HTTP contract', () => {
     const reply = { answer: 'Open', sources: [source], complete: true };
 
     http.onPost(matchCloudPath(endpoint)).reply(200, { code: 0, data: reply });
-    await meetingChatClient.ask('workspace', {
-      ...scope, question: 'Status?', previous_questions: ['Which row?'], request_id: 'id', history_version: 'local',
-    }, signal);
-    expect(http.history.post[0].params).toBeUndefined();
+    const options = jest.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(() => {
+      if (timeZone instanceof Error) throw timeZone;
+      return { timeZone } as Intl.ResolvedDateTimeFormatOptions;
+    });
+
+    try {
+      await meetingChatClient.ask('workspace', {
+        ...scope, question: 'Status?', previous_questions: ['Which row?'], request_id: 'id', history_version: 'local',
+      }, signal);
+    } finally {
+      options.mockRestore();
+    }
+
+    expect(http.history.post[0].params).toEqual(params);
     expect(JSON.parse(http.history.post[0].data)).toEqual({
       ...scope, question: 'Status?', previous_questions: ['Which row?'],
     });
