@@ -31,8 +31,11 @@ describe('Publication address settings', () => {
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(updatePublishName).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('settings.sites.error.updatePathNameFailed');
+    expect(save.hasAttribute('disabled')).toBe(true);
 
     fireEvent.change(input, { target: { value: draft } });
+    expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.keyDown(screen.getByRole('button', { name: 'shareAction.visitSite' }), { key: 'Enter' });
     expect(updatePublishName).not.toHaveBeenCalled();
     fireEvent.click(save);

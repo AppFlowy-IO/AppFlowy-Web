@@ -1,6 +1,6 @@
 import { Button, CircularProgress, IconButton, Tooltip } from '@mui/material';
 import dayjs from 'dayjs';
-import React, { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isMissingPublicationRoute } from '@/application/publication-access';
@@ -28,15 +28,15 @@ function PublishedPageItem({ namespace, onClose, view, canManage: decision, lega
   namespace: string;
 }) {
   const { t } = useTranslation();
-  const [openSetting, setOpenSetting] = React.useState<boolean>(false);
-  const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
-  const [publishName, setPublishName] = React.useState<string>(view.publish_name || '');
+  const [openSetting, setOpenSetting] = useState<boolean>(false);
+  const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [publishName, setPublishName] = useState<string>(view.publish_name || '');
   const toView = useToView();
-  const [unPublishLoading, setUnPublishLoading] = React.useState<boolean>(false);
+  const [unPublishLoading, setUnPublishLoading] = useState<boolean>(false);
   const userWorkspaceInfo = useUserWorkspaceInfo();
   const workspaceId = userWorkspaceInfo?.selectedWorkspace?.id;
   // Both reads must report an absent route (null) to fall back to ownership.
-  const [configAccess, setConfigAccess] = React.useState<boolean | null>(false);
+  const [configAccess, setConfigAccess] = useState<boolean | null>(false);
   const canManage = decision ?? configAccess ?? legacyOwner;
 
   // Only older servers lack publish-access. Ask for authorized settings on menu
@@ -119,19 +119,14 @@ function PublishedPageItem({ namespace, onClose, view, canManage: decision, lega
 
   const updatePublishName = useCallback(async (newPublishName: string) => {
     if (!workspaceId || !canManage) return;
-    try {
-      await PublishService.updateConfig(workspaceId, {
-        view_id: view.view_id,
-        publish_name: newPublishName,
-      });
-      setPublishName(newPublishName);
-      setOpenSetting(false);
-      // eslint-disable-next-line
-    } catch (e: any) {
-      notify.error(e.message);
-    }
-
-  }, [canManage, view, workspaceId]);
+    await PublishService.updateConfig(workspaceId, {
+      view_id: view.view_id,
+      publish_name: newPublishName,
+    });
+    setPublishName(newPublishName);
+    setOpenSetting(false);
+    notify.success(t('settings.sites.success.updatePathNameSuccess'));
+  }, [canManage, t, view.view_id, workspaceId]);
 
   return (
     <div
