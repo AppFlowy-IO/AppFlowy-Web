@@ -648,7 +648,7 @@ describe('Private meeting questions', () => {
 
       await waitFor(() => expect(input.hasAttribute('readonly')).toBe(false));
       expect(screen.queryByText(reply.answer)).toBeNull();
-      expect(screen.getByText(`Eva · ${translations.document.aiMeeting.chat.scope}`)).toBeTruthy();
+      expect(screen.getByText(translations.document.aiMeeting.chat.scope)).toBeTruthy();
       const scope = { source_id: 'strategy-page', meeting_block_id: block };
 
       expect(client.history).toHaveBeenNthCalledWith(i + 1, 'workspace', scope, expect.any(AbortSignal));
@@ -905,6 +905,7 @@ describe('Eva page launcher', () => {
     await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
     send(input, 'What is below the meeting?');
     expect(await screen.findByText(pageReply.answer)).toBeTruthy();
+    expect(screen.getByText(copy.scope)).toBeTruthy();
     expect(screen.getByText(copy.onlyThisPage)).toBeTruthy();
     expect(client.ask.mock.calls[0][1]).toEqual({
       source_id: 'doc', context: 'page', question: 'What is below the meeting?', request_id: expect.any(String), history_version: 'v1',
@@ -1020,7 +1021,7 @@ describe('Eva page launcher', () => {
     send(input);
     await screen.findByText(pageReply.answer);
     expect(client.ask.mock.calls[0][1]).toMatchObject({ source_id: 'tab-one', context: 'database' });
-    expect(screen.getByText(new RegExp(copy.temporary))).toBeTruthy();
+    expect(screen.getByText(copy.temporary)).toBeTruthy();
     expect(client.history).not.toHaveBeenCalled();
     rerender(page('tab-two'));
     fireEvent.click(launcher());

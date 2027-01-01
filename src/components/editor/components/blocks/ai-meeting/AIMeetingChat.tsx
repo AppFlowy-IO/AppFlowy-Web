@@ -383,7 +383,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
               <DialogPrimitive.Title asChild>
                 <div className='font-medium'><TemplateLabel multiline>{title}</TemplateLabel></div>
               </DialogPrimitive.Title>
-              <div className='text-xs text-text-secondary'>Eva · {t(database ? 'document.aiMeeting.chat.temporary' : 'document.aiMeeting.chat.scope')}</div>
+              <div className='text-xs text-text-secondary'>{t(database ? 'document.aiMeeting.chat.temporary' : 'document.aiMeeting.chat.scope')}</div>
             </div>
             <SupportMenu placement='chat' />
             {chat.canClear && (
