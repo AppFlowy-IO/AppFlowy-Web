@@ -1,5 +1,5 @@
 import { CircularProgress } from '@mui/material';
-import React, { forwardRef, lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
@@ -265,6 +265,8 @@ export const ImageBlock = memo(
           if (readOnly || !event.dataTransfer.files.length) return;
           event.preventDefault();
           event.stopPropagation();
+          // Dropping near an existing image must not silently replace it.
+          if (hasImage || isUploading || needRetry) return;
           const files = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('image/'));
 
           void uploadImageBlocks({

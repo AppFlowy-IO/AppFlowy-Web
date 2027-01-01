@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { BlockType, ImageBlockData, ImageType } from '@/application/types';
+import * as imageUpload from '@/components/editor/components/blocks/image/image-upload';
 import { ImageBlock } from '@/components/editor/components/blocks/image/ImageBlock';
 import { ImageBlockNode } from '@/components/editor/editor.type';
 
@@ -100,6 +101,28 @@ jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => false }));
 jest.mock('@/components/editor/components/blocks/pdf/PDFUploadLimitDialog', () => ({
   PDFUploadLimitDialog: () => null,
 }));
+
+it('does not implicitly replace a saved image when a file lands on it', () => {
+  const upload = jest.spyOn(imageUpload, 'uploadImageBlocks').mockResolvedValue(undefined);
+  const original = imageNode({ url: 'https://example.com/original.png', image_type: ImageType.External });
+
+  try {
+    render(
+      <ImageBlock node={original}>
+        <span />
+      </ImageBlock>
+    );
+
+    const file = new File(['webp'], 'incoming.webp', { type: 'image/webp' });
+    const rendered = screen.getByTestId('image-render');
+
+    expect(fireEvent.drop(rendered, { dataTransfer: { files: [file] } })).toBe(false);
+    expect(upload).not.toHaveBeenCalled();
+    expect(rendered.getAttribute('data-display-url')).toBe(original.data.url);
+  } finally {
+    upload.mockRestore();
+  }
+});
 
 it('keeps unknown source metadata opaque and recovers when a supported source arrives', () => {
   const original = imageNode({ url: 'https://example.com/opaque', image_type: 99 as ImageType });

@@ -4,14 +4,8 @@ import { ReactEditor } from 'slate-react';
 
 import { isDatabaseBlockType } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
-import { CustomEditor } from '@/application/slate-yjs/command';
-import {
-  findSlateEntryByBlockId,
-  getBlockEntry,
-  isInsideSimpleTableCell,
-  pastesIntoCode,
-} from '@/application/slate-yjs/utils/editor';
-import { BlockType, FieldURLType, FileBlockData, YjsEditorKey } from '@/application/types';
+import { getBlockEntry, isInsideSimpleTableCell, pastesIntoCode } from '@/application/slate-yjs/utils/editor';
+import { BlockType, YjsEditorKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
@@ -20,23 +14,15 @@ import {
   extractTSVFromTableFragment,
   hasTabSeparatedCells,
 } from '@/components/editor/clipboard/table-fragment';
-import { uploadFileBlock } from '@/components/editor/components/blocks/file/file-upload';
-import { uploadImageBlocks } from '@/components/editor/components/blocks/image/image-upload';
-import { reportImageUploadError } from '@/components/editor/components/blocks/image/image-upload-state';
-import { reportPDFUploadError } from '@/components/editor/components/blocks/pdf/pdf-block-state';
-import { uploadVideoBlocks } from '@/components/editor/components/blocks/video/video-upload';
-import { reportVideoUploadError } from '@/components/editor/components/blocks/video/video-upload-state';
+import { insertBlockFiles } from '@/components/editor/plugins/insert-block-files';
 import { insertFirstBodyFiles } from '@/components/editor/plugins/insert-first-body-files';
 import { convertSlateFragmentTo } from '@/components/editor/utils/fragment';
 import {
   insertBlocksAtCaret,
   shouldMergeFirstFragmentNodeInline,
 } from '@/components/editor/utils/insert-blocks-at-caret';
-import { FileHandler } from '@/utils/file';
 import { Log } from '@/utils/log';
-import { createPendingUploadId } from '@/utils/pending-upload';
 import { isSingleURLText } from '@/utils/url';
-import { isVideoFile } from '@/utils/video-file';
 
 type BlockElement = Element & { blockId?: string };
 
@@ -163,205 +149,11 @@ export const withInsertData = (editor: ReactEditor) => {
       // Malformed fragment data — fall through to other handlers.
     }
 
-    // Do something with the data...
-    const fileArray = Array.from(data.files);
-    const { selection } = editor;
-
-    if (!entry) return;
-
-    const [node] = entry;
-
-    if (!node) return;
-
-    const blockId = node.blockId;
-
-    // A browser clipboard can carry both a file and its HTML <img>. The file
-    // handler below owns that paste; parsing the HTML as well inserts a duplicate.
-    if (!fileArray.length) insertData(data);
-
-    if (blockId && fileArray.length > 0 && selection) {
-      void (async () => {
-        const text = CustomEditor.getBlockTextContent(node);
-        let newBlockId: string = blockId;
-        const pendingUploads: Promise<void>[] = [];
-
-        // One handler for the whole batch — each `new FileHandler()` opens
-        // its own IDB connection promise, so reusing avoids that overhead.
-        const fileHandler = new FileHandler();
-
-        // Best-effort: a missing local snapshot must not block the remote
-        // upload (IndexedDB may be unavailable in private mode or over
-        // quota). Persist every snapshot in parallel so paste latency
-        // scales with the slowest IDB write, not the sum.
-        const fileIds = await Promise.all(
-          fileArray.map(async (file) => {
-            if (file.type.startsWith('image/') || isVideoFile(file)) return '';
-            try {
-              const res = await fileHandler.handleFileUpload(file);
-
-              // Paste path never renders the local preview itself — the
-              // block creates its own object URL via `getStoredFile`.
-              // Revoke the one created here so it doesn't leak until the
-              // tab unloads.
-              URL.revokeObjectURL(res.url);
-              return res.id;
-            } catch (err) {
-              Log.warn('withInsertData: failed to persist local snapshot for pasted file', err);
-              return '';
-            }
-          })
-        );
-
-        for (let i = 0; i < fileArray.length; i++) {
-          const file = fileArray[i];
-          const fileId = fileIds[i];
-          const pendingUploadId = createPendingUploadId();
-          const isImage = file.type.startsWith('image/');
-          const isVideo = isVideoFile(file);
-          const isPDF = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-          let insertedBlockId: string | undefined;
-
-          if (isImage || isVideo) {
-            insertedBlockId = CustomEditor.addBelowBlock(
-              e,
-              newBlockId,
-              isImage ? BlockType.ImageBlock : BlockType.VideoBlock,
-              {}
-            );
-            newBlockId = insertedBlockId || newBlockId;
-            if (insertedBlockId) {
-              const mediaId = insertedBlockId;
-              const upload = isImage ? uploadImageBlocks : uploadVideoBlocks;
-
-              pendingUploads.push(
-                upload({
-                  editor: e,
-                  blockId: mediaId,
-                  files: [file],
-                  uploadFile: e.uploadFile,
-                  onError: (error) => (isImage ? reportImageUploadError : reportVideoUploadError)(e, mediaId, error),
-                })
-              );
-            }
-
-            continue;
-          } else {
-            const data = {
-              url: '',
-              name: file.name,
-              uploaded_at: Date.now(),
-              url_type: FieldURLType.Upload,
-              retry_local_url: fileId,
-              pending_upload_id: pendingUploadId,
-            } as FileBlockData;
-
-            insertedBlockId = CustomEditor.addBelowBlock(
-              e,
-              newBlockId,
-              isPDF ? BlockType.PDFBlock : BlockType.FileBlock,
-              data
-            );
-            newBlockId = insertedBlockId || newBlockId;
-          }
-
-          if (insertedBlockId && !isPDF) {
-            pendingUploads.push(
-              uploadFileBlock(e, insertedBlockId, file, {
-                pending_upload_id: pendingUploadId,
-                retry_local_url: fileId,
-              }, e.uploadFile, fileHandler)
-            );
-          } else if (insertedBlockId) {
-            pendingUploads.push(
-              (async () => {
-                let url: string | undefined;
-                let uploadError: unknown;
-
-                try {
-                  url = await e.uploadFile?.(file);
-                } catch (error) {
-                  uploadError = error;
-                  // PDF placeholders retain their local file for retry.
-                }
-
-                if (!url) {
-                  const entry = findSlateEntryByBlockId(e, insertedBlockId);
-
-                  if (
-                    entry &&
-                    entry[0].type === BlockType.PDFBlock &&
-                    (entry[0].data as FileBlockData)?.pending_upload_id === pendingUploadId
-                  ) {
-                    CustomEditor.setBlockData(e, insertedBlockId, {
-                      pending_upload_id: '',
-                      upload_error: true,
-                    } as FileBlockData);
-                    if (uploadError) reportPDFUploadError(e, insertedBlockId, uploadError);
-                  }
-
-                  return;
-                }
-
-                if (fileId) {
-                  await fileHandler.cleanup(fileId).catch(() => undefined);
-                }
-
-                // The paste handler runs in the background after the user
-                // already moved on. Skip the write if the placeholder is gone
-                // or already finalised so we don't clobber later edits.
-                let currentData: { url?: string; pending_upload_id?: string } | undefined;
-
-                try {
-                  const entry = findSlateEntryByBlockId(e, insertedBlockId);
-
-                  currentData = entry
-                    ? (entry[0] as { data?: { url?: string; pending_upload_id?: string } }).data ?? undefined
-                    : undefined;
-                } catch {
-                  return;
-                }
-
-                if (!currentData) return;
-                if (currentData.url) return;
-                if (currentData.pending_upload_id !== pendingUploadId) return;
-
-                CustomEditor.setBlockData(e, insertedBlockId, {
-                  url,
-                  name: file.name,
-                  uploaded_at: Date.now(),
-                  url_type: FieldURLType.Upload,
-                  retry_local_url: '',
-                  pending_upload_id: '',
-                } as FileBlockData);
-              })()
-            );
-          }
-        }
-
-        if (!text) {
-          CustomEditor.deleteBlock(e, blockId);
-        }
-
-        const firstIsMedia = fileArray[0].type.startsWith('image/') || isVideoFile(fileArray[0]);
-
-        if (newBlockId && firstIsMedia) {
-          const id = CustomEditor.addBelowBlock(e, newBlockId, BlockType.Paragraph, {});
-
-          if (!id) return;
-
-          const entry = findSlateEntryByBlockId(e, id);
-
-          if (!entry) return;
-
-          const [, path] = entry;
-
-          editor.select(editor.start(path));
-        }
-
-        void Promise.all(pendingUploads).catch((err) => {
-          Log.warn('withInsertData: failed to finalize pasted file upload', err);
-        });
-      })();
+    // A clipboard can carry both a file and its HTML preview. Handle it once.
+    if (!data.files.length) {
+      insertData(data);
+    } else if (entry) {
+      void insertBlockFiles(e, entry[0], Array.from(data.files));
     }
   };
 

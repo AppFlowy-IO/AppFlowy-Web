@@ -10,6 +10,7 @@ test('slash picker uses Figma geometry, neutral selection and auto uploads from 
 
   await expect(picker).toHaveCSS('width', '400px');
   await expect(page.getByTestId('file-dropzone').getByRole('button')).toHaveText('Drag & drop a file or click to Browse');
+  await expect(picker.locator('input[type="file"]')).toHaveAttribute('accept', '.jpg,.jpeg,.png,.gif,.webp,.bmp');
   await expect(picker.getByRole('tab')).toHaveCount(3);
   await expect(page.getByTestId('file-dropzone').getByRole('button')).toHaveCSS('height', '264px');
   await expect(picker.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);

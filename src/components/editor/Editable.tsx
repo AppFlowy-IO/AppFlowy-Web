@@ -1,5 +1,5 @@
 import { Skeleton } from '@mui/material';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { BaseRange, Editor, Element as SlateElement, NodeEntry, Range, Text } from 'slate';
 import { Editable, ReactEditor, RenderElementProps, useSlate } from 'slate-react';
@@ -23,6 +23,7 @@ import { PanelProvider } from '@/components/editor/components/panels/PanelsConte
 import { RemoteSelectionsLayer } from '@/components/editor/components/remote-selections';
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
+import { dropBlockFiles } from '@/components/editor/plugins/insert-block-files';
 import { useShortcuts } from '@/components/editor/shortcut.hooks';
 import { ElementFallbackRender } from '@/components/error/ElementFallbackRender';
 import { getScrollParent } from '@/components/global-comment/utils';
@@ -209,7 +210,7 @@ const EditorEditable = () => {
     }
   }, []);
 
-  const [linkOpen, setLinkOpen] = React.useState<Text | undefined>(undefined);
+  const [linkOpen, setLinkOpen] = useState<Text | undefined>(undefined);
   const handleOpenLinkPopover = useCallback((text: Text) => {
     setLinkOpen(text);
   }, []);
@@ -270,6 +271,7 @@ const EditorEditable = () => {
               scrollSelectionIntoView={scrollSelectionIntoView}
               onCompositionStart={readOnly ? undefined : onCompositionStart}
               onCompositionEnd={() => (editor as YjsEditor).firstBody?.endComposition()}
+              onDrop={readOnly ? undefined : (event) => dropBlockFiles(editor, event)}
               onCut={onCut}
               onPaste={readOnly ? undefined : syncDOMSelection}
               onMouseUp={!readOnly && isTemplate ? syncDOMSelection : undefined}

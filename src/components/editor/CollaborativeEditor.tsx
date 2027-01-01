@@ -11,11 +11,11 @@ import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
 import { withYjs, YjsEditor } from '@/application/slate-yjs/plugins/withYjs';
 import { ensureValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { CollabOrigin, YDoc } from '@/application/types';
-import { useVideoUploadAccount } from '@/components/editor/components/blocks/video/video-upload-ownership';
-import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { notify } from '@/components/_shared/notify';
+import { useAudioUploadAccount } from '@/components/editor/components/blocks/audio/audio-upload-ownership';
 import { DockableOutline } from '@/components/editor/components/blocks/outline/DockableOutline';
 import { OutlineNavigationProvider } from '@/components/editor/components/blocks/outline/OutlineNavigation';
+import { useVideoUploadAccount } from '@/components/editor/components/blocks/video/video-upload-ownership';
 import { FindReplaceProvider } from '@/components/editor/components/find-replace/FindReplaceContext';
 import { createDatabaseBlockDeletionTracker } from '@/components/editor/database-block-lifecycle';
 import EditorEditable from '@/components/editor/Editable';
@@ -28,6 +28,7 @@ import { observeSubpageLifecycle } from '@/components/editor/subpage/subpage-lif
 import { cancelPendingDatabaseBlocks } from '@/components/editor/utils/loading-database-block';
 import { useInlineCommentEditorRegistration } from '@/components/inline-comment/editor/useInlineCommentEditorRegistration';
 import { useInlineCommentEditorBridgeOptional } from '@/components/inline-comment/InlineCommentContext';
+import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 import { isDevelopmentOrTestEnvironment } from '@/utils/runtime-config';
@@ -216,6 +217,8 @@ function CollaborativeEditor({
     [viewId, doc]
   );
 
+  // A dropped file starts uploading before its block has mounted.
+  useAudioUploadAccount(editor, uploadAccount);
   useVideoUploadAccount(editor, uploadAccount);
 
   const databaseDeletionTracker = useMemo(() => createDatabaseBlockDeletionTracker(
