@@ -1,3 +1,4 @@
+import isEqual from 'lodash-es/isEqual';
 import {
   createContext,
   type CSSProperties,
@@ -43,7 +44,6 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipGroupProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAppLocale } from '@/i18n/useAppLocale';
 
@@ -53,6 +53,7 @@ import { columnWidth, visibleFields, type Field, type MeetingGroup } from './mee
 import { meetingTimeFormatter } from './meeting-time';
 import { MeetingFieldIcon, useFieldLabel } from './MeetingField';
 import { focus, MeetingLabel } from './MeetingSection';
+import { MeetingPageProgress, revealMeetingTableEnd } from './MeetingTableViewport';
 
 import type { MeetingRecord, MeetingSource } from './meeting-source-rows';
 import type { ViewProps } from './MeetingViewControls';
@@ -61,7 +62,7 @@ interface Props extends ViewProps {
   groups: MeetingGroup[];
   sources: MeetingSource[];
   searching: boolean;
-  paging?: { more: () => void; loadedRows: number; canLoadMore: boolean; loadingMore: boolean };
+  paging?: { more?: () => void; loadedRows: number; hasMore: boolean; loadingMore: boolean };
   peek: (row: MeetingRecord) => Promise<void>;
   onPeekOrder?: (order: MeetingPeekOrder) => void;
   trash: (row: MeetingRecord) => Promise<void>;
@@ -82,6 +83,29 @@ function preloadMeetingEditor() {
     // A failed speculative import must not block the normal open or a later retry.
     editorCode = undefined;
   });
+}
+
+// Wait for the pointer to settle on a title. Wheel events can cross many
+// titles, and loading both bundles mid-scroll can stall the entire table.
+function useEditorPreload() {
+  const timer = useRef<number>();
+  const cancel = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+  }, []);
+  const schedule = useCallback(() => {
+    cancel();
+    if (!editorCode) timer.current = window.setTimeout(preloadMeetingEditor, 150);
+  }, [cancel]);
+
+  useEffect(() => cancel, [cancel]);
+  return {
+    schedule,
+    cancel,
+    scrolling: () => {
+      if (timer.current !== undefined) schedule();
+    },
+  };
 }
 
 const pageSize = 100;
@@ -236,7 +260,13 @@ function Attendees({ names, width }: { names: string[]; width: number }) {
   );
 }
 
-const rowStyle = { gridTemplateColumns: 'var(--meeting-columns)' };
+// Keep every loaded row searchable and keyboard-accessible. Fixed-height cells
+// let the browser skip layout and paint for distant rows without moving the thumb.
+const rowStyle: CSSProperties = {
+  gridTemplateColumns: 'var(--meeting-columns)',
+  contentVisibility: 'auto',
+  containIntrinsicHeight: 'auto 36px',
+};
 const { viewport, rows: rowOptions } = meetingGridOptions;
 const weight = (key: Field) => (key === 'title' ? 5 : 3);
 
@@ -282,6 +312,8 @@ function MeetingTime({ value }: { value: number }) {
 
 interface RowActions {
   open: (row: MeetingRecord) => void;
+  hover: () => void;
+  leave: () => void;
   onMove: Props['onMove'];
   onCreate?: Props['onCreateDatabase'];
   remove: (row: MeetingRecord) => void;
@@ -298,6 +330,8 @@ interface RowProps {
   actions: RowActions;
 }
 
+// Page appends and worker responses recreate unchanged records. Compare the
+// small row props by value, including action identities, before rebuilding cells.
 const MeetingRow = memo(function MeetingRow({
   row, columns, sources, display, attendeeWidth, disabled, moveDisabled, actions,
 }: RowProps) {
@@ -367,7 +401,8 @@ const MeetingRow = memo(function MeetingRow({
         <GridCellFrame
           role='cell'
           key={key}
-          onPointerEnter={key === 'title' ? preloadMeetingEditor : undefined}
+          onPointerEnter={key === 'title' ? actions.hover : undefined}
+          onPointerLeave={key === 'title' ? actions.leave : undefined}
           onFocusCapture={key === 'title' ? preloadMeetingEditor : undefined}
           className={`h-9 min-w-0 items-center border-b border-border-primary ${cellLayout[key] ?? 'py-1'}`}
         >
@@ -376,7 +411,7 @@ const MeetingRow = memo(function MeetingRow({
       ))}
     </GridRowFrame>
   );
-});
+}, isEqual);
 
 export const MeetingTable = memo(function MeetingTable({
   groups, sources, paging, searching, snapshot, update, peek, onPeekOrder, trash, onMove, onCreateDatabase, moveDisabled,
@@ -408,6 +443,8 @@ export const MeetingTable = memo(function MeetingTable({
   const visibleLimit = paging ? Infinity : limit;
   const latest = useLatest({ peek, onPeekOrder, groups, folded, visibleLimit, onMove, onCreateDatabase, t });
   const canCreate = !!onCreateDatabase;
+  const { schedule, cancel, scrolling } = useEditorPreload();
+
   const actions = useMemo<RowActions>(() => {
     const visit = async (row: MeetingRecord) => {
       if (opening.current) return;
@@ -422,6 +459,8 @@ export const MeetingTable = memo(function MeetingTable({
     };
 
     return {
+      hover: schedule,
+      leave: cancel,
       open: (row) => {
         const current = latest.current;
 
@@ -434,7 +473,7 @@ export const MeetingTable = memo(function MeetingTable({
       onCreate: canCreate ? (row) => latest.current.onCreateDatabase?.(row) : undefined,
       remove: setDeleting,
     };
-  }, [canCreate, latest]);
+  }, [canCreate, latest, schedule, cancel]);
 
   let remaining = visibleLimit;
   const count = groups.reduce((total, group) => total + (folded(group.id) ? 0 : group.rows.length), 0);
@@ -442,10 +481,10 @@ export const MeetingTable = memo(function MeetingTable({
   const loadingMore = paging?.loadingMore ?? revealing;
   // Large lists keep the previous groups while the worker sorts an incoming page.
   // Wait for its rows (including collapsed groups) before checking the old scroll position.
-  const canLoadMore = paging
-    ? paging.canLoadMore && groups.reduce((sum, group) => sum + group.rows.length, 0) === paging.loadedRows
-    : count > limit;
+  const hasMore = paging ? paging.hasMore : count > limit;
+  const grouped = !paging || groups.reduce((sum, group) => sum + group.rows.length, 0) === paging.loadedRows;
   const more = paging?.more;
+  const canLoadMore = hasMore && grouped && (!paging || !!more);
   const loadAtEnd = useCallback(() => {
     const box = container.current;
 
@@ -493,12 +532,11 @@ export const MeetingTable = memo(function MeetingTable({
           const { scrollTop, scrollHeight, clientHeight } = currentTarget;
           const scrollingDown = scrollTop > lastScrollTop.current;
 
+          scrolling();
           lastScrollTop.current = scrollTop;
-          // The notes card ends the page. Reveal its bottom inset even on the final page of rows.
-          if (scrollingDown && scrollHeight - clientHeight - scrollTop <= 1) {
-            const page = currentTarget.closest('.appflowy-scroll-container');
-
-            if (page) page.scrollTop = page.scrollHeight;
+          // A temporarily blocked or in-flight cursor is still an intermediate page.
+          if (scrollingDown && !hasMore && !loadingMore && grouped && scrollHeight - clientHeight - scrollTop <= 1) {
+            revealMeetingTableEnd(currentTarget);
           }
 
           loadAtEnd();
@@ -598,11 +636,7 @@ export const MeetingTable = memo(function MeetingTable({
             })}
           </div>
         </MeetingClock>
-        {loadingMore && (
-          <div className='pointer-events-none sticky bottom-0 left-0 flex h-9 items-center justify-center'>
-            <Progress role='progressbar' aria-label={t('meetings.recent')} variant='primary' />
-          </div>
-        )}
+        {loadingMore && <MeetingPageProgress label={t('meetings.recent')} />}
       </div>
       <AlertDialog
         open={!!deleting}

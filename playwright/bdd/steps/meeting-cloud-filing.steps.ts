@@ -1,20 +1,22 @@
 import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 import { v5 as uuidv5 } from 'uuid';
-import type * as Y from 'yjs';
 
-import type { MeetingSettings } from '../../../src/application/integrations/meeting-settings';
-import { BlockType } from '../../../src/application/types';
+import { BlockType, SpacePermission } from '../../../src/application/types';
 import {
   apiGet,
   apiHeaders,
+  apiPost,
   readServerDatabaseDoc,
   readServerDocument,
   readServerRowDoc,
 } from '../../support/dashboard-shared-helpers';
 import { readDocumentBodyText } from '../../support/document-topology-helpers';
 import { mockMeetingCalendar } from '../../support/meeting-calendar';
-import { createMeetingGrid, test, type MeetingCloud } from '../../support/meeting-cloud';
+import { createMeetingGrid, joinMeetingWorkspace, test, type MeetingCloud } from '../../support/meeting-cloud';
+
+import type { MeetingSettings } from '../../../src/application/integrations/meeting-settings';
+import type * as Y from 'yjs';
 
 const { Given, When, Then } = createBdd(test, { tags: '@meeting-filing' });
 const gridName = 'Product planning meetings';
@@ -213,3 +215,205 @@ Then(
     });
   }
 );
+
+const workspaceName = 'Team standups';
+const personalName = 'My planning notes';
+const replacementName = 'Project reviews';
+
+type Grid = Filing['grid'];
+function trackedGrid(cloud: MeetingCloud, grid: Grid) {
+  return { ...grid, cloud, knownRows: new Set<string>(grid.initialRowIds) };
+}
+
+type TrackedGrid = ReturnType<typeof trackedGrid>;
+type MemberFiling = {
+  member: MeetingCloud;
+  workspace: TrackedGrid;
+  personal: TrackedGrid;
+  replaced?: TrackedGrid;
+  revision?: string | null;
+};
+const members = new WeakMap<MeetingCloud, MemberFiling>();
+const destination = (page: Page) => page.getByRole('button', { name: /Save meeting notes to/ });
+const inherited = (page: Page) => page.getByText('Set by workspace admin');
+const meetingsPath = (cloud: MeetingCloud) => `/app/${cloud.workspaceId}/meetings`;
+
+async function assign(owner: MeetingCloud, grid: Grid, required: boolean) {
+  const policy = { mode: 'database', view_id: grid.tab, database_id: grid.database, required_for_all: required };
+
+  const saved = await apiPost(owner.request, owner.token, `/api/workspace/${owner.workspaceId}/settings`, {
+    meeting_database: policy,
+  });
+
+  expect(saved).toMatchObject({ meeting_database: policy });
+}
+
+async function setupMember(page: Page, owner: MeetingCloud, access: SpacePermission) {
+  const member = await joinMeetingWorkspace(owner);
+  const workspace = await createMeetingGrid(owner, workspaceName, 'Grid', access);
+  const personal = await createMeetingGrid(member, personalName, 'Grid', SpacePermission.Private);
+
+  await assign(owner, workspace, access === SpacePermission.Private);
+  members.set(owner, {
+    member,
+    workspace: trackedGrid(owner, workspace),
+    personal: trackedGrid(member, personal),
+  });
+  await member.openApp(page);
+}
+
+Given('the owner assigned an optional workspace meeting database', async ({ meetingCloud, page }) => {
+  await setupMember(page, meetingCloud, SpacePermission.Public);
+});
+
+Given('the owner required a meeting database inaccessible to the member', async ({ meetingCloud, page }) => {
+  await setupMember(page, meetingCloud, SpacePermission.Private);
+});
+
+Then('the member sees the inherited database without owner controls', async ({ page }) => {
+  await openPreferences(page);
+  const dialog = page.getByTestId('settings-dialog');
+
+  await dialog.getByRole('tab', { name: 'Workspace' }).click();
+  await expect(dialog.getByText(workspaceName, { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Workspace meetings database/ })).toHaveCount(0);
+  await expect(dialog.getByRole('switch')).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Filing' }).click();
+  await expect(destination(page)).toContainText(workspaceName);
+  await expect(inherited(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+When('the member saves a personal meeting database', async ({ page, meetingCloud }) => {
+  const state = members.get(meetingCloud)!;
+
+  await openPreferences(page);
+  await page.getByRole('tab', { name: 'Filing' }).click();
+  await destination(page).click();
+  await page.getByRole('textbox', { name: 'Search databases' }).fill(personalName);
+  await page.getByRole('button', { name: personalName + ' · Database' }).click();
+  await expect(inherited(page)).toBeHidden();
+  expect((await submit(page, state.member)).code).toBe(0);
+  const saved = await getSettings(state.member);
+
+  expect(saved.preferences.defaultDestination).toMatchObject({
+    kind: 'database',
+    id: state.personal.tab,
+    databaseId: state.personal.database,
+  });
+  state.revision = saved.revision;
+  expect((await getSettings(meetingCloud)).preferences.defaultDestination).toBeUndefined();
+  await page.keyboard.press('Escape');
+});
+
+When('the member switches back to the workspace default', async ({ page, meetingCloud }) => {
+  const { member } = members.get(meetingCloud)!;
+
+  await openPreferences(page);
+  await page.getByRole('tab', { name: 'Filing' }).click();
+  await expect(destination(page)).toContainText(personalName);
+  await destination(page).click();
+  await page.getByRole('button', { name: 'Use workspace default' }).click();
+  await expect(inherited(page)).toBeVisible();
+  await expect(destination(page)).toContainText(workspaceName);
+  expect((await submit(page, member)).code).toBe(0);
+  expect((await getSettings(member)).preferences.defaultDestination).toBeUndefined();
+  await page.keyboard.press('Escape');
+});
+
+When('the owner replaces the optional workspace meeting database', async ({ meetingCloud }) => {
+  const state = members.get(meetingCloud)!;
+  const replacement = await createMeetingGrid(meetingCloud, replacementName, 'Grid');
+
+  await assign(meetingCloud, replacement, false);
+  state.replaced = state.workspace;
+  state.workspace = trackedGrid(meetingCloud, replacement);
+});
+
+async function expectPersonalChoiceReset(owner: MeetingCloud) {
+  const { member, revision } = members.get(owner)!;
+  const current = await getSettings(member);
+
+  expect(revision).toBeTruthy();
+  expect(current.revision).not.toBe(revision);
+  expect(current.preferences.defaultDestination).toBeUndefined();
+}
+
+Then(
+  'the member inherits the replacement database and can still choose a destination',
+  async ({ page, meetingCloud }) => {
+    await expectPersonalChoiceReset(meetingCloud);
+    await openPreferences(page);
+    await page.getByRole('tab', { name: 'Filing' }).click();
+    await expect(inherited(page)).toBeVisible();
+    await expect(destination(page)).toContainText(replacementName);
+    await expect(destination(page)).toBeEnabled();
+    await page.keyboard.press('Escape');
+  }
+);
+
+When('the owner requires the assigned meeting database', async ({ meetingCloud }) => {
+  const { workspace } = members.get(meetingCloud)!;
+
+  await assign(meetingCloud, workspace, true);
+});
+
+Then('the member sees the required database without a destination or rule picker', async ({ page, meetingCloud }) => {
+  await expectPersonalChoiceReset(meetingCloud);
+  await openPreferences(page);
+  await page.getByRole('tab', { name: 'Filing' }).click();
+  await expect(inherited(page)).toBeVisible();
+  await expect(page.getByTestId('settings-dialog').getByText(workspaceName, { exact: true })).toBeVisible();
+  await expect(destination(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add rule' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});
+
+When('the member creates a new meeting', async ({ page, meetingCloud }) => {
+  await page.getByTestId('meetings-new').click();
+  await expect(page).not.toHaveURL(new RegExp(meetingsPath(meetingCloud) + '$'), { timeout: 30_000 });
+});
+
+async function newRows({ cloud, database, knownRows }: TrackedGrid) {
+  const path = `/api/workspace/${cloud.workspaceId}/database/${database}/row`;
+  const rows = await apiGet<{ id: string }[]>(cloud.request, cloud.token, path);
+  const ids = rows.map(({ id }) => id);
+
+  expect(ids).toEqual(expect.arrayContaining([...knownRows]));
+  return ids.filter((id) => !knownRows.has(id));
+}
+
+Then(
+  /^the new note is saved only in the (workspace|personal) database$/,
+  async ({ page, meetingCloud }, target: 'workspace' | 'personal') => {
+    const state = members.get(meetingCloud)!;
+    const selected = state[target];
+    const other = target === 'workspace' ? state.personal : state.workspace;
+
+    await expect.poll(() => newRows(selected), { timeout: 30_000 }).toHaveLength(1);
+    const [id] = await newRows(selected);
+
+    expect(await newRows(other)).toEqual([]);
+    if (state.replaced) expect(await newRows(state.replaced)).toEqual([]);
+    const row = await readServerRowDoc(selected.cloud.request, selected.cloud, id, (doc) => doc?.toJSON());
+
+    expect(row?.database_id).toBe(selected.database);
+    selected.knownRows.add(id);
+    await page.goto(meetingsPath(state.member));
+    await expect(page.getByTestId('meetings-new')).toBeVisible();
+  }
+);
+
+When('the member tries to create a new meeting', async ({ page }) => {
+  await page.getByTestId('meetings-new').click();
+});
+
+Then('Web reports a filing error without creating a row or falling back', async ({ page, meetingCloud }) => {
+  const { member, workspace, personal } = members.get(meetingCloud)!;
+
+  await expect(page.getByText('Couldn’t open this meeting. Refresh and try again.')).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(new RegExp(meetingsPath(member) + '$'));
+  expect(await newRows(workspace)).toEqual([]);
+  expect(await newRows(personal)).toEqual([]);
+  expect((await getSettings(member)).preferences.defaultDestination).toBeUndefined();
+});

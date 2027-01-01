@@ -265,7 +265,8 @@
     "questionDetail": "{} 你好！我能為您提供什麼幫助？",
     "errors": {
       "serverPromptsUnsupported": "此 AI 功能需要較新版本的 AppFlowy 伺服器。請洽管理員更新伺服器。"
-    }
+    },
+    "openPagePreviewFailedToast": "無法開啟頁面"
   },
   "trash": {
     "text": "垃圾桶",
@@ -459,7 +460,8 @@
     "tryAGain": "再試一次",
     "retry": "重試",
     "undo": "復原",
-    "loading": "載入中…"
+    "loading": "載入中…",
+    "seeLess": "收合"
   },
   "label": {
     "welcome": "歡迎！",
@@ -789,6 +791,69 @@
         "description": "降級方案會讓你回到免費方案。成員可能會失去此工作區的存取權，你也可能需要釋放空間以符合免費方案的儲存空間限制。",
         "downgradeLabel": "降級方案"
       }
+    },
+    "meetingNotes": {
+      "privateDatabase": "我的會議",
+      "privateTemplate": "AI 會議筆記",
+      "newDatabase": "新增會議資料庫",
+      "createDatabase": "建立資料庫",
+      "databaseName": "資料庫名稱",
+      "createIn": "建立位置",
+      "createHint": "資料庫會沿用所選位置的權限，並顯示在「會議」中。",
+      "creationFailed": "無法建立會議資料庫。請檢查權限後再試一次。",
+      "setupError": "無法設定你的私人會議資料庫。請重新載入後再試一次。",
+      "defaults": "預設設定",
+      "workspace": "工作區",
+      "noDefault": "尚未設定預設資料庫",
+      "workspaceDatabase": "工作區會議資料庫",
+      "workspaceHint": "選擇資料庫後，所有成員的預設儲存位置都會更新。成員必須有該資料庫的編輯權限。除非你要求所有人使用此資料庫，否則成員可以另選資料庫。",
+      "chooseDatabase": "選擇資料庫",
+      "setDefault": "設為預設",
+      "confirmHint": "此資料庫將取代所有成員為新會議筆記設定的個人預設儲存位置。除非你要求所有人使用此資料庫，否則成員可以另選資料庫。資料庫權限不會變更，現有筆記也不會移動。",
+      "require": "要求所有成員使用此資料庫",
+      "requireHint": "開啟後，所有成員的預設儲存位置都會重設並鎖定為此資料庫。新增的會議筆記將不再套用週期性會議的儲存規則。",
+      "admin": "由工作區管理員設定",
+      "clearDefault": "移除工作區預設設定",
+      "clearPersonal": "清除個人預設設定",
+      "databaseUnavailable": "無法確認你是否有權編輯此資料庫。請再試一次或選擇其他資料庫。",
+      "noDatabases": "沒有可用的資料庫。若要儲存會議筆記，請在空間中選擇你能編輯的現有資料庫。",
+      "confirm": "要將「{{name}}」設為工作區的預設資料庫嗎？",
+      "ruleDestination": "將此系列會議的筆記儲存至",
+      "saveFirst": "請先儲存個人設定，再更新工作區的預設資料庫。",
+      "preferences": "偏好設定",
+      "filing": "歸檔",
+      "filingRules": "週期性會議",
+      "filingHint": "為週期性會議的筆記選擇其他儲存位置。其他會議仍會使用預設位置。",
+      "addRule": "新增規則",
+      "selectSeries": "選擇週期性會議",
+      "noSeries": "未來 30 天內沒有週期性的會議。",
+      "loadFailed": "無法載入清單。請再試一次。",
+      "policyError": "無法確認工作區會議筆記的儲存位置。",
+      "pageAccess": "新頁面會沿用所選頁面或空間的存取權限。",
+      "databaseAccess": "每場會議都會新增一列並沿用資料庫的權限。筆記不會自動分享。",
+      "language": "預設轉錄語言",
+      "languageHint": "套用至所有未來轉錄",
+      "requiredDestination": "工作區擁有者要求將新的會議筆記儲存至工作區會議資料庫。",
+      "chooseDestination": "選擇位置",
+      "ruleAccess": "新筆記會沿用所選資料庫的權限。",
+      "title": "會議筆記",
+      "description": "這個工作區的新會議筆記設定會在你的裝置之間同步。",
+      "speakers": "辨識發言者",
+      "speakersHint": "在即時會議和上傳的錄音中標示發言者。",
+      "destination": "將會議筆記儲存至",
+      "destinationHint": "行事曆會議的筆記會沿用此位置的權限。工作區要求和週期性會議規則優先於此設定。內嵌筆記會保留在原頁面。",
+      "workspaceDefault": "使用工作區預設設定",
+      "private": "私人空間",
+      "search": "搜尋資料庫",
+      "database": "資料庫",
+      "error": "無法載入會議設定。",
+      "saveError": "無法儲存設定。請重新載入最新設定後再試一次。",
+      "reload": "重新載入設定",
+      "saved": "已儲存會議設定"
+    },
+    "connections": {
+      "chooseHint": "選擇在此瀏覽器中用於會議和提醒的行事曆。",
+      "menuLabel": "連線"
     }
   },
   "grid": {
@@ -954,7 +1019,20 @@
       },
       "openAsFullPage": "以整頁形式打開",
       "openInCenterPeek": "在置中預覽中開啟",
-      "resizeSidePeek": "調整側邊預覽大小"
+      "resizeSidePeek": "調整側邊預覽大小",
+      "moreRowActions": "更多列操作",
+      "openAsSidePeekPanel": "在側邊預覽中開啟",
+      "openAsCenterPeekPanel": "在置中預覽中開啟",
+      "sidePeek": "側邊預覽",
+      "centerPeek": "置中預覽",
+      "switchPeekMode": "切換預覽模式",
+      "openPageIn": "頁面開啟方式",
+      "fullPage": "整頁",
+      "newTab": "新分頁",
+      "previousRow": "上一列",
+      "nextRow": "下一列",
+      "showHiddenFields_other": "顯示 {{count}} 個隱藏欄位",
+      "hideHiddenFields_other": "收合 {{count}} 個隱藏欄位"
     },
     "sort": {
       "ascending": "升冪",
@@ -982,7 +1060,14 @@
       "rowsNotLoadedYet": "部分列尚未載入",
       "deleteRowPrompt_one": "確定要刪除 {{count}} 列嗎？",
       "deleteRowPrompt_many": "確定要刪除 {{count}} 列嗎？",
-      "deleteRowPrompt_other": "確定要刪除 {{count}} 列嗎？"
+      "deleteRowPrompt_other": "確定要刪除 {{count}} 列嗎？",
+      "moveTitle": "移動至資料庫",
+      "moveNoDatabases": "沒有其他可編輯的資料庫。",
+      "moveWarning": "移動後，雙向連結和無法轉移的屬性會被移除。即使移回原處也無法復原。",
+      "moveSuccess": "已將這一列移至「{{name}}」。",
+      "moveOmitted": "已將這一列移至「{{name}}」。部分屬性無法轉移。",
+      "moveFailed": "無法移動這一列。請檢查網路連線和編輯權限。",
+      "moveUnconfirmed": "無法確認移動結果。請先檢查兩個資料庫，再決定是否重試。"
     },
     "selectOption": {
       "create": "建立",
@@ -1608,7 +1693,7 @@
         "pasteUrl": "貼上 YouTube 網址",
         "supportedTypes": "支援的檔案類型：mp3、mp4、mpeg、mpga、m4a、wav、webm、flac、aac、ogg、opus、mov",
         "language": "轉錄語言",
-        "languageSupportMessage": "選取「自動」偵測語音語言，或選取英語、西班牙語、法語、德語、義大利語、葡萄牙語或日語。",
+        "languageSupportMessage": "選擇「自動」偵測語音語言，或在轉錄前選擇語言。",
         "dismissLanguageBanner": "關閉語言支援提示",
         "languages": {
           "auto": "自動",
@@ -1618,15 +1703,225 @@
           "de": "德語",
           "it": "義大利語",
           "pt": "葡萄牙語",
-          "ja": "日語"
+          "ja": "日語",
+          "zh": "國語",
+          "yue": "粵語",
+          "ko": "韓文"
+        },
+        "newMeeting": "新增 AI 會議筆記",
+        "importCaptions": "匯入字幕",
+        "stop": "停止",
+        "loading": {
+          "processingFile": "正在處理你的檔案",
+          "analyzingContent": "正在分析內容",
+          "workingOnFile": "正在處理你的檔案",
+          "optimizingInput": "正在最佳化輸入",
+          "organizingData": "正在整理資料",
+          "almostReady": "即將完成",
+          "generatingSummary": "正在產生 AI 摘要",
+          "distillingInformation": "正在萃取資訊",
+          "craftingSummary": "正在撰寫你的摘要"
+        },
+        "clickTo": "點擊以",
+        "retry": "重試",
+        "upgrade": "升級",
+        "upgradeToPro": "升級到 Pro",
+        "reupload": "重新上傳",
+        "aiDisabled": "此伺服器已停用 AI 功能。請聯絡管理員啟用轉錄。",
+        "urlTitle": "從連結匯入逐字稿",
+        "urlPlaceholder": "貼上 YouTube 網址…",
+        "urlDescription": "匯入 YouTube 影片的現有字幕，或貼上音訊或影片檔案的直接連結進行轉錄。",
+        "youtubeLoading": "正在載入影片資訊…",
+        "youtubeImportingCaptions": "正在匯入字幕…",
+        "youtubeUploadFallback": "從裝置上傳音訊或影片檔案進行轉錄。",
+        "uploadAudioVideo": "上傳音訊或影片",
+        "youtubeMediaUnavailable": "目前的轉錄額度不足，無法轉錄音訊或影片。",
+        "showDetails": "詳細資訊",
+        "captionLanguage": "字幕語言",
+        "autoGeneratedCaptions": "自動產生",
+        "transcribe": "轉錄",
+        "checking": "正在檢查轉錄額度…",
+        "uploading": "正在上傳（{{percent}}%）…",
+        "analyzing": "正在分析…",
+        "dismissError": "關閉轉錄錯誤提示",
+        "promotion": "，取得更多會議和音訊轉錄時數",
+        "dismissPromotion": "關閉升級提示",
+        "limitFree": "此工作區已用完免費轉錄時數。升級至 Pro 可取得更多轉錄時數。",
+        "limitPaid": "此工作區已用完轉錄時數。請在額度重設後再試一次。",
+        "limitSelfHosted": "此工作區已用完轉錄時數。請聯絡管理員申請更多時數。",
+        "fileSizeTitle": "檔案大小超過限制",
+        "fileSizeDescription": "此檔案超過 {{megabytes}} MB 的限制。請上傳較小的檔案。",
+        "errors": {
+          "usageFailed": "無法檢查轉錄時數。請檢查網路連線後再試一次。",
+          "usageUnavailable": "AppFlowy 無法檢查轉錄額度。服務可能暫時無法使用，請稍後再試。",
+          "networkError": "無法連線至 AppFlowy。請檢查網路連線後再試一次。",
+          "unsupportedFormat": "不支援此檔案格式。請選擇音訊或影片檔案。",
+          "fileTooLarge": "此檔案超過上傳大小限制。",
+          "unableReadDuration": "無法讀取此檔案的長度。請選擇其他音訊或影片檔案。",
+          "uploadFailed": "無法上傳音訊檔案。",
+          "submissionFailed": "無法開始轉錄。",
+          "resultFailed": "無法取得逐字稿。請檢查網路連線後再試一次。",
+          "serviceError": "轉錄服務無法處理這段錄音。",
+          "unsupportedUrl": "不支援此連結。請貼上 YouTube 影片連結，或音訊或影片檔案的直接連結。",
+          "youtubeMetadataFailed": "無法載入 YouTube 影片資訊。請再試一次或上傳音訊或影片檔案。",
+          "youtubeVideoUnavailable": "無法匯入這部影片。影片可能已設為私人、已移除，或受到年齡或地區限制。",
+          "youtubeBlocked": "YouTube 目前封鎖了來自 AppFlowy 伺服器的要求。請稍後再試或上傳音訊或影片檔案。",
+          "youtubeCaptionsUnavailable": "這部影片沒有可用的字幕。請上傳音訊或影片檔案進行轉錄。",
+          "youtubeCaptionsBlocked": "YouTube 封鎖了這部影片的字幕存取權。請稍後再試或上傳音訊或影片檔案。",
+          "youtubeCaptionsFailed": "無法匯入 YouTube 字幕。請檢查網路連線後再試一次。",
+          "noAudio": "沒有可用的音訊檔案。請上傳檔案或貼上網址。",
+          "noTranscript": "這段錄音中未偵測到語音。請嘗試其他檔案。",
+          "alreadyTranscribing": "另一項轉錄正在進行中。請等候轉錄完成或先取消該項轉錄。",
+          "recordingTooLong": "這段錄音超過工作區的剩餘轉錄時數。請升級至 Pro 取得更多時數，或上傳較短的錄音。",
+          "quotaExceeded": "這段錄音超過工作區的剩餘轉錄時數。"
         }
       },
       "tab": {
         "summary": "摘要",
         "notes": "筆記",
-        "transcript": "逐字稿"
+        "transcript": "逐字稿",
+        "choose": "會議內容"
+      },
+      "titleDefault": "會議",
+      "notesUnavailable": "AI 會議筆記不可用。請聯絡你的工作區管理員以啟用 AssemblyAI。",
+      "transcriptionUnavailable": "會議轉錄不可用。請聯絡你的工作區管理員以啟用 AssemblyAI。",
+      "notesPlaceholder": "新增你的筆記… AI 會將它們整理成清楚、可分享的摘要。",
+      "noteCommand": "AI 會議筆記",
+      "recordingElsewhere": "其他裝置正在錄音",
+      "renameSpeaker": "編輯發言者",
+      "speakerName": "發言者姓名",
+      "thisSegment": "僅此片段",
+      "allSegments": "所有相符的片段",
+      "speakerUnknown": "未知講者",
+      "copy": {
+        "summary": "複製摘要",
+        "notes": "複製筆記",
+        "summarySuccess": "摘要已複製到剪貼簿",
+        "notesSuccess": "筆記已複製到剪貼簿",
+        "transcriptSuccess": "逐字稿已複製到剪貼簿",
+        "noContent": "沒有可複製的內容",
+        "transcript": "複製逐字稿"
+      },
+      "regenerate": {
+        "regenerate": "重新產生",
+        "generating": "正在產生",
+        "summaryDetail": "摘要詳細程度",
+        "summaryLanguage": "摘要語言",
+        "moreTemplates": "更多範本",
+        "languageMenu": "語言",
+        "moreActions": "更多動作",
+        "template": {
+          "auto": "自動",
+          "meetingMinutes": "會議紀錄",
+          "actionFocused": "著重行動項目",
+          "executive": "主管摘要"
+        },
+        "detail": {
+          "balanced": "適中",
+          "detailed": "詳細",
+          "concise": "精簡"
+        },
+        "language": {
+          "english": "英語",
+          "chineseSimplified": "簡體中文",
+          "chineseTraditional": "繁體中文",
+          "spanish": "西班牙文",
+          "french": "法文",
+          "german": "德文",
+          "japanese": "日文",
+          "korean": "韓文",
+          "portuguese": "葡萄牙文",
+          "russian": "俄文",
+          "thai": "泰文",
+          "vietnamese": "越南文",
+          "danish": "丹麥文",
+          "finnish": "芬蘭文",
+          "norwegian": "挪威文",
+          "dutch": "荷蘭文",
+          "italian": "義大利文",
+          "swedish": "瑞典文"
+        },
+        "summaryTemplate": "摘要範本",
+        "menuLabel": "摘要選項",
+        "dismissError": "關閉摘要錯誤提示",
+        "noSource": "沒有可用來重新產生摘要的逐字稿或筆記",
+        "success": "已重新產生摘要",
+        "failed": "無法重新產生摘要"
+      },
+      "calendarReminder": "會議將於 1 分鐘後開始",
+      "calendarStarted": "會議進行中",
+      "calendarStartedBody": "{{summary}} 已開始",
+      "calendarReminderBody": "{{summary}} 即將開始",
+      "startTranscribing": "開始轉錄",
+      "resumeTranscribing": "繼續",
+      "recovery": {
+        "discard": "捨棄備份",
+        "title": "會議意外中斷",
+        "available": "復原這則筆記中最後儲存的轉錄內容。現有文字會保留。",
+        "hint": "開啟會議以復原尚未完成的文字。你也可以下載儲存在此瀏覽器中的音訊。",
+        "saved": "已儲存的音訊會保留在此瀏覽器中，直到你將其捨棄或登出。",
+        "restore": "復原逐字稿",
+        "download": "下載 WAV",
+        "later": "重新載入時顯示",
+        "confirmTitle": "要捨棄這份會議備份嗎？",
+        "confirmBody": "這會永久刪除本機音訊和所有尚未完成的文字。已儲存的會議筆記和逐字稿仍會保留在文件中。",
+        "error": "無法開啟本機備份。請再試一次。"
+      },
+      "dismiss": "關閉",
+      "meetingSpace": "會議",
+      "aiSummary": "AI 摘要",
+      "recordingState": {
+        "starting": "正在連線...",
+        "recording": "正在轉錄…",
+        "paused": "已暫停",
+        "resuming": "正在重新連線…",
+        "stopping": "正在完成轉錄…"
+      },
+      "recordingInput": {
+        "listening": "正在聆聽。現在可以開始說話。",
+        "microphone": "麥克風",
+        "retry": "重試麥克風",
+        "failed": "無法連接此麥克風。請檢查瀏覽器權限或選擇其他麥克風。",
+        "muted": "瀏覽器顯示麥克風已靜音。請取消靜音或選擇其他麥克風。",
+        "noFrames": "AppFlowy 未收到音訊。請檢查麥克風連線。",
+        "noSound": "未偵測到聲音。請確認麥克風未靜音，或選擇其他麥克風。",
+        "waiting": "正在等候語音。AppFlowy 已收到音訊，但尚未辨識出文字。"
+      },
+      "readOnlyHint": "網頁版僅能檢視此內容。請在桌面應用程式中編輯。",
+      "speakerFallback": "發言者 {{id}}",
+      "reference": {
+        "sourcesTooltip": "檢視來源",
+        "deletedTooltip": "來源已刪除",
+        "deleted": "來源已刪除"
+      },
+      "stopTranscribing": "停止轉錄",
+      "openMeeting": "開啟會議",
+      "checkingAvailability": "正在重新檢查會議是否可用。你仍可停止這次錄音。",
+      "backupWarning": "此瀏覽器無法儲存復原副本。請保持此分頁開啟，直到轉錄完成。",
+      "attendees": "與會者：",
+      "creatingElsewhere": "另一部裝置正在建立會議筆記。請稍後再試。",
+      "publishFailed": "筆記已建立，但其他裝置可能還找不到它。請保持這則筆記開啟。",
+      "launchFailed": "無法開啟會議筆記。請再試一次。",
+      "recordingFailed": "無法轉錄這場會議。請檢查音訊權限後再試一次。",
+      "generateSummary": "產生摘要",
+      "meetingAudio": "會議分頁和麥克風",
+      "microphoneOnly": "僅麥克風",
+      "recordingErrors": {
+        "captureFailed": "音訊擷取已停止。請檢查麥克風連線後再試一次。",
+        "backupFailed": "此瀏覽器無法儲存復原副本，因此無法開始錄音。請檢查網站儲存空間和可用磁碟空間後再試一次。",
+        "noSound": "未偵測到聲音。請檢查麥克風後再試一次。",
+        "noSpeech": "未辨識出文字。請檢查麥克風和轉錄語言後再試一次。",
+        "unsupported": "此瀏覽器不支援音訊擷取。請使用支援的瀏覽器並透過 HTTPS 存取。",
+        "noSharedAudio": "所選來源沒有音訊。請選擇會議分頁並開啟「分享音訊」。",
+        "coordinationFailed": "無法確認其他裝置是否正在錄音。請再試一次。",
+        "desktopRecording": "AppFlowy 桌面版正在錄音。請先停止該錄音，再從這裡開始。",
+        "leaseLost": "無法繼續確認此裝置是目前的錄音裝置，錄音已停止。",
+        "alreadyRecording": "另一場會議正在轉錄。請先停止該轉錄，再開始新的轉錄。",
+        "connectionFailed": "轉錄連線失敗。請檢查網路連線後再試一次。",
+        "quotaExceeded": "剩餘轉錄時數已用完。"
       }
-    }
+    },
+    "creating": "正在建立…"
   },
   "board": {
     "numberGrouping": {
@@ -2708,7 +3003,11 @@
     "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。",
     "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。",
     "PERMISSION_REQUIRED": "你沒有權限執行此操作。",
-    "PAGE_OPEN_PROBLEM": "無法開啟此頁面。"
+    "PAGE_OPEN_PROBLEM": "無法開啟此頁面。",
+    "MEETING_TEMPLATE_PROBLEM": "會議範本出現問題。",
+    "TRANSCRIPTION_PROBLEM": "轉錄錄音時遇到問題。",
+    "TRANSCRIPTION_START_PROBLEM": "無法獲取授權以開始實時轉錄。",
+    "TRANSCRIPTION_LIMIT_REACHED": "工作區已達到其轉錄限制。"
   },
   "presentation": {
     "present": "簡報",
@@ -3026,5 +3325,73 @@
   "untitled": "無標題",
   "breadcrumbs": {
     "label": "麵包屑導覽"
-  }
+  },
+  "billingLimits": {
+    "freeTranscriptionLimit": "此工作區已用完免費轉錄時數。請聯絡工作區擁有者升級至 Pro，以取得更多轉錄時數。"
+  },
+  "meetings": {
+    "attendees": "與會者",
+    "createdTime": "建立時間",
+    "title": "會議",
+    "newMeeting": "新增會議",
+    "upcoming": "即將開始的活動",
+    "recent": "會議筆記",
+    "filedIn": "儲存位置",
+    "prepare": "建立會議筆記",
+    "join": "加入會議",
+    "connect": "連接日曆，查看即將開始的會議並事先準備筆記。",
+    "noUpcoming": "未來 7 天內沒有會議。",
+    "refresh": "重新整理會議",
+    "settings": "會議筆記設定",
+    "calendarError": "部分行事曆無法重新整理。請再試一次，查看最新會議。",
+    "noteError": "無法載入最近的會議筆記。",
+    "meetingNoteDatabase": "會議筆記",
+    "editedTime": "最後編輯時間",
+    "editedBy": "最後編輯者",
+    "createdBy": "建立者",
+    "visitedTime": "上次瀏覽時間",
+    "today": "今天",
+    "yesterday": "昨天",
+    "search": "搜尋會議筆記",
+    "relative": "相對日期",
+    "month": "月",
+    "none": "無",
+    "emptyValue": "空白",
+    "sources": "會議資料庫",
+    "allSources": "所有會議資料庫",
+    "openPrivate": "開啟「我的會議」",
+    "moveTo": "移動到",
+    "moveError": "無法移動這場會議。請重新整理後再試一次。",
+    "moveOmitted": "會議已移至目標資料庫，部分屬性未能轉移。",
+    "unavailableSource": "無法使用的資料庫",
+    "emptyNotes": "目前沒有會議筆記。請選擇「新增會議」，或在已連結的會議資料庫中新增一列。",
+    "setupError": "無法設定「我的會議」。",
+    "noResults": "找不到相符的會議筆記。",
+    "syncError": "無法同步會議資料庫和檢視設定。",
+    "trashError": "無法將這場會議移至回收站。",
+    "moveToTrash": "移至回收站",
+    "moveToTrashPrompt": "要將這場會議及其筆記移至回收站嗎？",
+    "actionError": "無法開啟此會議。請重新整理後再試一次。",
+    "linkFailed": "筆記已儲存，但無法更新會議捷徑。",
+    "savedWithoutOpening": "新的會議筆記已儲存。請先完成目前這一列的編輯，再切換筆記。",
+    "unavailable": "這個工作區無法使用會議功能。"
+  },
+  "subscribe": {
+    "feature": {
+      "ai_meeting_notes": "AI 會議筆記",
+      "ai_transcription": "AI 逐字稿"
+    }
+  },
+  "clientCompatibility": {
+    "reload": "重新載入網頁版"
+  },
+  "landingPage": {
+    "error": {
+      "title": "發生錯誤"
+    }
+  },
+  "time": {
+    "justNow": "剛剛"
+  },
+  "loading": "正在載入…"
 }

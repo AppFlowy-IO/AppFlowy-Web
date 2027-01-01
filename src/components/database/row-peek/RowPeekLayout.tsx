@@ -25,6 +25,7 @@ export function clampSidePeekWidth(width: number, available: number) {
 
 type PeekOwner = {
   id: symbol;
+  isSideVisible: () => boolean;
   prepare: () => Promise<boolean>;
   close: () => void;
 };
@@ -76,14 +77,14 @@ export function RowPeekLayout({
   const canShow = !disabled && viewport >= 1024 && available + meetingWidth >= MIN_SIDE_PEEK_WIDTH + MIN_PAGE_WIDTH;
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [overlayContainer, setOverlayContainer] = useState<HTMLElement | null>(null);
-  const [owner, setOwner] = useState<symbol | null>(null);
-  const [sideOwner, setSideOwner] = useState<symbol | null>(null);
+  const [peek, setPeek] = useState<{ id: symbol; side: boolean } | null>(null);
+  const owner = peek?.id ?? null;
   const active = useRef<PeekOwner | null>(null);
   const claimRevision = useRef(0);
   const [preferredWidth, setPreferredWidth] = useState(MIN_SIDE_PEEK_WIDTH);
   const widthTouched = useRef(false);
   const width = clampSidePeekWidth(preferredWidth, available);
-  const visible = owner !== null && sideOwner === owner && canShow;
+  const visible = !!peek?.side && canShow;
   const drag = useRef<{ x: number; width: number; nextWidth?: number } | null>(null);
 
   useEffect(() => {
@@ -106,20 +107,20 @@ export function RowPeekLayout({
     if (!isCurrent() || revision !== claimRevision.current) return false;
     if (previous && previous.id !== next.id) previous.close();
     active.current = next;
-    setOwner(next.id);
+    // Hand off the open panel in one render. Hiding it between the loading
+    // surface and the editor would restart the slide-in animation.
+    setPeek({ id: next.id, side: next.isSideVisible() });
     return true;
   }, []);
 
   const release = useCallback((id: symbol) => {
     if (active.current?.id !== id) return;
     active.current = null;
-    setOwner(null);
-    setSideOwner(null);
+    setPeek(null);
   }, []);
 
   const showSide = useCallback((id: symbol, visible: boolean) => {
-    if (active.current?.id !== id) return;
-    setSideOwner(visible ? id : null);
+    setPeek((current) => current?.id === id && current.side !== visible ? { id, side: visible } : current);
   }, []);
 
   const prepareNavigation = useCallback(async () => {

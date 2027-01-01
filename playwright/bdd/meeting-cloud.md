@@ -6,11 +6,27 @@ The opt-in suites use the full Web app and authenticated Playwright requests. Ea
 | --- | --- |
 | [@meeting-cloud](features/editor/meeting-cloud.feature) | Recording and reminder races, microphone detection, competing Web sessions, renewal, expiry, release, cancellation and repeated publication |
 | [@meeting-browser](features/editor/meeting-cloud-browser.feature) | Desktop priority, Web recording and renewal, opening an existing page and handling stale server information |
-| [@meeting-filing](features/editor/meeting-cloud-filing.feature) | Saved preferences, stale edits and the persisted calendar row and document |
+| [@meeting-filing](features/editor/meeting-cloud-filing.feature) | Saved preferences, stale edits, calendar notes, workspace defaults, required filing and database access |
 | [@meeting-template](features/editor/meeting-cloud-template.feature) | Distinct meeting IDs and intact block references when two rows use the same blank Desktop preset |
 | [@meeting-move](features/editor/meeting-cloud-move.feature) | Move a note from **Filed in**, preserve its row, document and meeting block across reloads, and clear a two-way project link |
 | `@meeting-gateway` | Valid, foreign, released and omitted session IDs plus a one-second usage update |
 | [@meeting-legacy](features/editor/meeting-cloud-legacy.feature) | Older Web server-info without coordination and an unavailable meeting settings endpoint |
+
+## Workspace meeting filing
+
+The filing scenarios use the local services below. The policy tests create a workspace owner and a
+second member. They check the saved rows after a personal override, a return to the workspace
+default, reassignment and enforcement. A private required database must block creation without
+saving a note elsewhere.
+
+For hosted Cloud and CI, set `APPFLOWY_TEST_POSTGRES_CONTAINER` to the disposable stack's
+PostgreSQL container. Set `APPFLOWY_TEST_POSTGRES_DATABASE` if its test database differs
+from the container default. The subscription fixture provisions a second seat in each new
+test workspace. It needs Docker access to that container.
+
+```sh
+RUN_MEETING_CLOUD=1 pnpm test:e2e:bdd --project=chromium --workers=1 --grep @meeting-filing
+```
 
 ## Meeting Grid sync
 

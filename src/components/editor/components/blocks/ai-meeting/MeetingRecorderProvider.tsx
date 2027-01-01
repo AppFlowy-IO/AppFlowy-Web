@@ -30,6 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useAppLocale } from '@/i18n/useAppLocale';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/download';
 
@@ -251,6 +252,7 @@ function RecoveryActions({
   onOpen: () => void;
 }) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const more = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -282,7 +284,7 @@ function RecoveryActions({
           <strong>{t('document.aiMeeting.recovery.title')}</strong>
           {backup && (
             <time className='text-xs text-text-secondary' dateTime={new Date(backup.createdAt).toISOString()}>
-              {new Date(backup.createdAt).toLocaleString()}
+              {new Date(backup.createdAt).toLocaleString(locale)}
             </time>
           )}
         </div>

@@ -359,7 +359,8 @@
     "questionTitle": "想法",
     "errors": {
       "serverPromptsUnsupported": "此 AI 功能需要更新版本的 AppFlowy 服务器。请联系管理员进行更新。"
-    }
+    },
+    "openPagePreviewFailedToast": "无法打开页面"
   },
   "trash": {
     "text": "回收站",
@@ -578,7 +579,8 @@
     "OK": "确认",
     "retry": "重试",
     "undo": "撤销",
-    "loading": "加载中…"
+    "loading": "加载中…",
+    "seeLess": "收起"
   },
   "label": {
     "welcome": "欢迎!",
@@ -1148,6 +1150,69 @@
           "description": "确定要移除 {plan} 吗？你将立即失去对 {plan} 功能和权益的访问权限。"
         }
       }
+    },
+    "meetingNotes": {
+      "privateDatabase": "我的会议",
+      "privateTemplate": "AI 会议笔记",
+      "newDatabase": "新建会议数据库",
+      "createDatabase": "创建数据库",
+      "databaseName": "数据库名称",
+      "createIn": "创建位置",
+      "createHint": "数据库将继承所选位置的权限，并显示在“会议”中。",
+      "creationFailed": "无法创建会议数据库。请检查权限后重试。",
+      "setupError": "无法设置你的私人会议数据库。请重新加载以重试。",
+      "defaults": "默认设置",
+      "workspace": "工作区",
+      "noDefault": "未设置默认数据库",
+      "workspaceDatabase": "工作区会议数据库",
+      "workspaceHint": "选择数据库后，所有成员的默认保存位置都会更新。成员需要有该数据库的编辑权限。除非你要求所有人使用此数据库，否则成员可以另选数据库。",
+      "chooseDatabase": "选择数据库",
+      "setDefault": "设为默认",
+      "confirmHint": "此数据库将取代所有成员为新会议笔记设置的个人默认保存位置。除非你要求所有人使用此数据库，否则成员可以另选数据库。数据库权限不会改变，已有笔记也不会移动。",
+      "require": "要求所有成员使用此数据库",
+      "requireHint": "开启后，所有成员的默认保存位置都会重置并锁定为此数据库。新会议笔记的保存位置将不再遵循重复会议的保存规则。",
+      "admin": "由工作区管理员设置",
+      "clearDefault": "移除工作区默认设置",
+      "clearPersonal": "清除个人默认设置",
+      "databaseUnavailable": "无法确认你是否有权编辑此数据库。请重试或选择其他数据库。",
+      "noDatabases": "没有可用的数据库。要保存会议笔记，请在空间中选择一个你可以编辑的现有数据库。",
+      "confirm": "将“{{name}}”设为工作区默认数据库？",
+      "ruleDestination": "此系列会议的笔记保存到",
+      "saveFirst": "请先保存个人设置，再更新工作区默认数据库。",
+      "preferences": "偏好设置",
+      "filing": "归档",
+      "filingRules": "重复会议",
+      "filingHint": "为重复会议的笔记选择其他保存位置。其他会议仍使用默认位置。",
+      "addRule": "添加规则",
+      "selectSeries": "选择重复会议",
+      "noSeries": "未来 30 天内没有重复的会议。",
+      "loadFailed": "无法加载列表。请重试。",
+      "policyError": "无法确认工作区会议笔记的保存位置。",
+      "pageAccess": "新页面将继承所选页面或空间的访问权限。",
+      "databaseAccess": "每场会议都会新增一行并继承数据库权限。笔记不会自动共享。",
+      "language": "默认转录语言",
+      "languageHint": "适用于所有未来转录",
+      "requiredDestination": "工作区所有者要求将新会议笔记保存到工作区会议数据库。",
+      "chooseDestination": "选择位置",
+      "ruleAccess": "新笔记会继承所选数据库的权限。",
+      "title": "会议笔记",
+      "description": "此工作区中新会议笔记的设置会在你的设备间同步。",
+      "speakers": "识别发言人",
+      "speakersHint": "在实时会议和上传的录音中标注发言人。",
+      "destination": "会议笔记保存到",
+      "destinationHint": "日历会议的笔记会继承此位置的权限。工作区要求和重复会议规则优先于此设置。页内笔记保留在原页面。",
+      "workspaceDefault": "使用工作区默认设置",
+      "private": "私人空间",
+      "search": "搜索数据库",
+      "database": "数据库",
+      "error": "无法加载会议设置。",
+      "saveError": "无法保存设置。请重新加载最新设置后重试。",
+      "reload": "重新加载设置",
+      "saved": "会议设置已保存"
+    },
+    "connections": {
+      "chooseHint": "选择在此浏览器中用于会议和提醒的日历。",
+      "menuLabel": "连接"
     }
   },
   "grid": {
@@ -1329,7 +1394,21 @@
         "other": "隐藏 {{count}} 个隐藏字段"
       },
       "openInCenterPeek": "在居中预览中打开",
-      "resizeSidePeek": "调整侧边预览大小"
+      "resizeSidePeek": "调整侧边预览大小",
+      "openAsFullPage": "以整页打开",
+      "moreRowActions": "更多行操作",
+      "openAsSidePeekPanel": "在侧边预览中打开",
+      "openAsCenterPeekPanel": "在居中预览中打开",
+      "sidePeek": "侧边预览",
+      "centerPeek": "居中预览",
+      "switchPeekMode": "切换预览模式",
+      "openPageIn": "页面打开方式",
+      "fullPage": "整页",
+      "newTab": "新标签页",
+      "previousRow": "上一行",
+      "nextRow": "下一行",
+      "showHiddenFields_other": "显示 {{count}} 个隐藏字段",
+      "hideHiddenFields_other": "收起 {{count}} 个隐藏字段"
     },
     "sort": {
       "ascending": "升序",
@@ -1362,7 +1441,14 @@
       "rowsNotLoadedYet": "部分行尚未加载",
       "deleteRowPrompt_one": "确定要删除 {{count}} 行吗？",
       "deleteRowPrompt_many": "确定要删除 {{count}} 行吗？",
-      "deleteRowPrompt_other": "确定要删除 {{count}} 行吗？"
+      "deleteRowPrompt_other": "确定要删除 {{count}} 行吗？",
+      "moveTitle": "移动到数据库",
+      "moveNoDatabases": "没有其他可编辑的数据库。",
+      "moveWarning": "移动后，双向链接和无法转移的属性将被移除。即使移回原处也无法恢复。",
+      "moveSuccess": "已将该行移至“{{name}}”。",
+      "moveOmitted": "已将该行移至“{{name}}”。部分属性未能转移。",
+      "moveFailed": "无法移动该行。请检查网络连接和编辑权限。",
+      "moveUnconfirmed": "无法确认移动结果。请先检查两个数据库，再决定是否重试。"
     },
     "selectOption": {
       "create": "新建",
@@ -1738,7 +1824,8 @@
       "tab": {
         "summary": "摘要",
         "notes": "笔记",
-        "transcript": "转录"
+        "transcript": "转录",
+        "choose": "会议内容"
       },
       "readOnlyHint": "该内容在 Web 上为只读，请在桌面端编辑。",
       "speakerUnknown": "未知发言者",
@@ -1796,7 +1883,12 @@
           "dutch": "荷兰语",
           "italian": "意大利语",
           "swedish": "瑞典语"
-        }
+        },
+        "moreTemplates": "更多模板",
+        "languageMenu": "语言",
+        "moreActions": "更多操作",
+        "menuLabel": "摘要选项",
+        "dismissError": "关闭摘要错误提示"
       },
       "import": {
         "title": "AI 转录",
@@ -1805,7 +1897,7 @@
         "pasteUrl": "粘贴 YouTube 网址",
         "supportedTypes": "支持的文件类型：mp3、mp4、mpeg、mpga、m4a、wav、webm、flac、aac、ogg、opus、mov",
         "language": "转录语言",
-        "languageSupportMessage": "选择“自动”检测语音语言，或选择英语、西班牙语、法语、德语、意大利语、葡萄牙语或日语。",
+        "languageSupportMessage": "选择“自动”检测语音语言，或在转录前选择语言。",
         "dismissLanguageBanner": "关闭语言支持提示",
         "languages": {
           "auto": "自动",
@@ -1815,8 +1907,152 @@
           "de": "德语",
           "it": "意大利语",
           "pt": "葡萄牙语",
-          "ja": "日语"
+          "ja": "日语",
+          "zh": "普通话",
+          "yue": "粤语",
+          "ko": "韩语"
+        },
+        "newMeeting": "新建 AI 会议笔记",
+        "importCaptions": "导入字幕",
+        "stop": "停止",
+        "loading": {
+          "processingFile": "正在处理你的文件",
+          "analyzingContent": "正在分析内容",
+          "workingOnFile": "正在处理你的文件",
+          "optimizingInput": "正在优化输入",
+          "organizingData": "正在整理数据",
+          "almostReady": "即将完成",
+          "generatingSummary": "正在生成 AI 摘要",
+          "distillingInformation": "正在提炼信息",
+          "craftingSummary": "正在撰写你的摘要"
+        },
+        "clickTo": "点击",
+        "retry": "重试",
+        "upgrade": "升级",
+        "upgradeToPro": "升级至专业版",
+        "reupload": "重新上传",
+        "aiDisabled": "此服务器已停用 AI 功能。请联系管理员开启转录。",
+        "urlTitle": "从链接导入转录文本",
+        "urlPlaceholder": "粘贴 YouTube 网址…",
+        "urlDescription": "导入 YouTube 视频的现有字幕，或粘贴音频或视频文件的直接链接进行转录。",
+        "youtubeLoading": "正在加载视频信息…",
+        "youtubeImportingCaptions": "正在导入字幕…",
+        "youtubeUploadFallback": "从设备上传音频或视频文件进行转录。",
+        "uploadAudioVideo": "上传音频或视频",
+        "youtubeMediaUnavailable": "当前转录额度不足，无法转录音频或视频。",
+        "showDetails": "详情",
+        "captionLanguage": "字幕语言",
+        "autoGeneratedCaptions": "自动生成",
+        "transcribe": "转录",
+        "checking": "正在检查转录额度…",
+        "uploading": "正在上传（{{percent}}%）…",
+        "analyzing": "正在分析…",
+        "dismissError": "关闭转录错误提示",
+        "promotion": "，获得更多会议和音频转录时长",
+        "dismissPromotion": "关闭升级提示",
+        "limitFree": "此工作区已用完免费转录时长。升级至 Pro 可获得更多转录时长。",
+        "limitPaid": "此工作区已用完转录时长。请在额度重置后重试。",
+        "limitSelfHosted": "此工作区已用完转录时长。请联系管理员申请更多时长。",
+        "fileSizeTitle": "文件大小超出限制",
+        "fileSizeDescription": "此文件超过 {{megabytes}} MB 的限制。请上传更小的文件。",
+        "errors": {
+          "usageFailed": "无法检查转录时长。请检查网络连接后重试。",
+          "usageUnavailable": "AppFlowy 无法检查转录额度。服务可能暂时不可用，请稍后重试。",
+          "networkError": "无法连接到 AppFlowy。请检查网络连接后重试。",
+          "unsupportedFormat": "不支持此文件格式。请选择音频或视频文件。",
+          "fileTooLarge": "此文件超出上传大小限制。",
+          "unableReadDuration": "无法读取此文件的时长。请选择其他音频或视频文件。",
+          "uploadFailed": "无法上传音频文件。",
+          "submissionFailed": "无法开始转录。",
+          "resultFailed": "无法获取转录文本。请检查网络连接后重试。",
+          "serviceError": "转录服务无法处理此录音。",
+          "unsupportedUrl": "不支持此链接。请粘贴 YouTube 视频链接或音频或视频文件的直接链接。",
+          "youtubeMetadataFailed": "无法加载 YouTube 视频信息。请重试或上传音频或视频文件。",
+          "youtubeVideoUnavailable": "无法导入此视频。视频可能已设为私密、已移除，或受到年龄或地区限制。",
+          "youtubeBlocked": "YouTube 目前屏蔽了来自 AppFlowy 服务器的请求。请稍后重试或上传音频或视频文件。",
+          "youtubeCaptionsUnavailable": "此视频没有可用字幕。请上传音频或视频文件进行转录。",
+          "youtubeCaptionsBlocked": "YouTube 阻止了对此视频字幕的访问。请稍后重试或上传音频或视频文件。",
+          "youtubeCaptionsFailed": "无法导入 YouTube 字幕。请检查网络连接后重试。",
+          "noAudio": "没有可用的音频文件。请上传文件或粘贴网址。",
+          "noTranscript": "此录音中未检测到语音。请尝试其他文件。",
+          "alreadyTranscribing": "另一项转录正在进行。请等待其完成或先将其取消。",
+          "recordingTooLong": "此录音超出工作区的剩余转录时长。请升级至 Pro 获得更多时长，或上传较短的录音。",
+          "quotaExceeded": "此录音超出工作区的剩余转录时长。"
         }
+      },
+      "notesUnavailable": "AI 会议笔记不可用。请联系你的工作区管理员以启用 AssemblyAI。",
+      "transcriptionUnavailable": "会议转录不可用。请联系你的工作区管理员以启用 AssemblyAI。",
+      "notesPlaceholder": "添加你的笔记… AI 会将其整理成清晰、可直接分享的摘要。",
+      "noteCommand": "AI 会议笔记",
+      "recordingElsewhere": "其他设备正在录音",
+      "renameSpeaker": "编辑发言人",
+      "speakerName": "发言人姓名",
+      "thisSegment": "仅此片段",
+      "allSegments": "所有匹配的片段",
+      "calendarReminder": "会议将在 1 分钟后开始",
+      "calendarStarted": "会议进行中",
+      "calendarStartedBody": "{{summary}} 已开始",
+      "calendarReminderBody": "{{summary}} 即将开始",
+      "startTranscribing": "开始转录",
+      "resumeTranscribing": "继续",
+      "recovery": {
+        "discard": "丢弃备份",
+        "title": "会议意外中断",
+        "available": "恢复此笔记中最后保存的转录内容。现有文字将保留。",
+        "hint": "打开会议以恢复未完成的文字。你也可以下载保存在此浏览器中的音频。",
+        "saved": "已保存的音频会保留在此浏览器中，直到你将其丢弃或退出登录。",
+        "restore": "恢复转录文本",
+        "download": "下载 WAV",
+        "later": "重新加载时显示",
+        "confirmTitle": "丢弃此会议备份？",
+        "confirmBody": "这将永久删除本地音频和所有未完成的文字。已保存的会议笔记和转录文本仍会保留在文档中。",
+        "error": "无法打开本地备份。请重试。"
+      },
+      "dismiss": "关闭",
+      "meetingSpace": "会议",
+      "aiSummary": "AI 摘要",
+      "recordingState": {
+        "starting": "正在连接...",
+        "recording": "正在转录…",
+        "paused": "已暂停",
+        "resuming": "正在重新连接…",
+        "stopping": "正在完成转录…"
+      },
+      "recordingInput": {
+        "listening": "正在聆听。现在可以开始说话。",
+        "microphone": "麦克风",
+        "retry": "重试麦克风",
+        "failed": "无法连接到此麦克风。请检查浏览器权限或选择其他麦克风。",
+        "muted": "浏览器显示麦克风已静音。请取消静音或选择其他麦克风。",
+        "noFrames": "AppFlowy 未收到音频。请检查麦克风连接。",
+        "noSound": "未检测到声音。请确认麦克风未静音，或选择其他麦克风。",
+        "waiting": "正在等待语音。AppFlowy 已收到音频，但尚未识别出文字。"
+      },
+      "stopTranscribing": "停止转录",
+      "openMeeting": "打开会议",
+      "checkingAvailability": "正在重新检查会议是否可用。你仍可停止这次录音。",
+      "backupWarning": "此浏览器无法保存恢复副本。请在转录完成前保持此标签页打开。",
+      "attendees": "参会人：",
+      "creatingElsewhere": "另一台设备正在创建会议笔记。请稍后重试。",
+      "publishFailed": "笔记已创建，但其他设备可能还找不到它。请保持此笔记打开。",
+      "launchFailed": "无法打开会议笔记。请重试。",
+      "recordingFailed": "无法转录此会议。请检查音频权限后重试。",
+      "generateSummary": "生成摘要",
+      "meetingAudio": "会议标签页和麦克风",
+      "microphoneOnly": "仅麦克风",
+      "recordingErrors": {
+        "captureFailed": "音频采集已停止。请检查麦克风连接后重试。",
+        "backupFailed": "此浏览器无法保存恢复副本，因此无法开始录音。请检查网站存储空间和可用磁盘空间后重试。",
+        "noSound": "未检测到声音。请检查麦克风后重试。",
+        "noSpeech": "未识别出文字。请检查麦克风和转录语言后重试。",
+        "unsupported": "此浏览器不支持音频采集。请使用受支持的浏览器并通过 HTTPS 访问。",
+        "noSharedAudio": "所选来源没有音频。请选择会议标签页并开启“共享音频”。",
+        "coordinationFailed": "无法确认其他设备是否正在录音。请重试。",
+        "desktopRecording": "AppFlowy 桌面版正在录音。请先停止该录音，再从这里开始。",
+        "leaseLost": "无法继续确认此设备是当前录音设备，录音已停止。",
+        "alreadyRecording": "另一场会议正在转录。请先停止该转录，再开始新的转录。",
+        "connectionFailed": "转录连接失败。请检查网络连接后重试。",
+        "quotaExceeded": "剩余转录时长已用完。"
       }
     },
     "date": {
@@ -2069,7 +2305,8 @@
     "errorBlock": {
       "theBlockIsNotSupported": "当前版本不支持该块。",
       "blockContentHasBeenCopied": "块内容已被复制。"
-    }
+    },
+    "creating": "正在创建…"
   },
   "board": {
     "numberGrouping": {
@@ -2566,6 +2803,9 @@
     "inviteCode": {
       "memberLimitTitle": "工作区成员数量已达上限",
       "memberLimitDescription": "{{workspaceName}} 已达到免费计划的成员数量上限。请联系工作区所有者升级计划或移除成员，然后再尝试加入。"
+    },
+    "error": {
+      "title": "出现问题"
     }
   },
   "time": {
@@ -3164,7 +3404,11 @@
     "SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。",
     "IMPORT_PDF_NEEDS_OCR": "此 PDF 没有可选文字。请先使用 OCR 识别文字再导入。",
     "PERMISSION_REQUIRED": "你没有权限执行此操作。",
-    "PAGE_OPEN_PROBLEM": "无法打开此页面。"
+    "PAGE_OPEN_PROBLEM": "无法打开此页面。",
+    "MEETING_TEMPLATE_PROBLEM": "会议模板出现问题。",
+    "TRANSCRIPTION_PROBLEM": "转录录音时遇到问题。",
+    "TRANSCRIPTION_START_PROBLEM": "无法获取授权以开始实时转录。",
+    "TRANSCRIPTION_LIMIT_REACHED": "工作区已达到其转录限制。"
   },
   "presentation": {
     "present": "演示",
@@ -3482,5 +3726,65 @@
   "untitled": "无标题",
   "breadcrumbs": {
     "label": "面包屑导航"
-  }
+  },
+  "billingLimits": {
+    "freeTranscriptionLimit": "此工作区已用完免费转录时长。请联系工作区所有者升级至 Pro，以获得更多转录时长。"
+  },
+  "meetings": {
+    "attendees": "参会人",
+    "createdTime": "创建时间",
+    "title": "会议",
+    "newMeeting": "新建会议",
+    "upcoming": "即将开始的日程",
+    "recent": "会议笔记",
+    "filedIn": "所在位置",
+    "prepare": "创建会议笔记",
+    "join": "加入会议",
+    "connect": "连接日历，查看即将开始的会议并提前准备笔记。",
+    "noUpcoming": "未来 7 天内没有会议。",
+    "refresh": "刷新会议",
+    "settings": "会议笔记设置",
+    "calendarError": "部分日历未能刷新。请重试以查看最新会议。",
+    "noteError": "无法加载最近的会议笔记。",
+    "meetingNoteDatabase": "会议笔记",
+    "editedTime": "最后编辑时间",
+    "editedBy": "最后编辑者",
+    "createdBy": "创建者",
+    "visitedTime": "上次访问时间",
+    "today": "今天",
+    "yesterday": "昨天",
+    "search": "搜索会议笔记",
+    "relative": "相对日期",
+    "month": "月",
+    "none": "无",
+    "emptyValue": "空",
+    "sources": "会议数据库",
+    "allSources": "所有会议数据库",
+    "openPrivate": "打开“我的会议”",
+    "moveTo": "移动到",
+    "moveError": "无法移动此会议。请刷新后重试。",
+    "moveOmitted": "会议已移至目标数据库，部分属性未能转移。",
+    "unavailableSource": "数据库不可用",
+    "emptyNotes": "暂无会议笔记。选择“新建会议”，或在已关联的会议数据库中添加一行。",
+    "setupError": "无法设置“我的会议”。",
+    "noResults": "没有匹配的会议笔记。",
+    "syncError": "无法同步会议数据库和视图设置。",
+    "trashError": "无法将此会议移至回收站。",
+    "moveToTrash": "移至回收站",
+    "moveToTrashPrompt": "将此会议及其笔记移至回收站？",
+    "actionError": "无法打开此会议。请刷新后重试。",
+    "linkFailed": "笔记已保存，但无法更新会议快捷方式。",
+    "savedWithoutOpening": "新会议笔记已保存。请先完成当前行的编辑，再切换笔记。",
+    "unavailable": "此工作区无法使用会议功能。"
+  },
+  "subscribe": {
+    "feature": {
+      "ai_meeting_notes": "AI 会议笔记",
+      "ai_transcription": "AI 转录"
+    }
+  },
+  "clientCompatibility": {
+    "reload": "重新加载网页版"
+  },
+  "loading": "正在加载…"
 }

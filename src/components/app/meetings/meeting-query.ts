@@ -69,6 +69,12 @@ export interface MeetingGroup {
   rows: MeetingRecord[];
 }
 
+// Match input-method variants (e.g. half-width kana and decomposed Hangul)
+// without changing the displayed text or stored filter values.
+export function normalizeMeetingSearch(value: string) {
+  return value.normalize('NFKC').toLowerCase();
+}
+
 // Apply one query to the union. Source view sorting, filtering and row order
 // are independent of the member's aggregate settings.
 export function queryMeetings(
@@ -86,7 +92,7 @@ export function queryMeetings(
   const { field, descending } = sortSetting(settings);
   const groups = new Map<string, MeetingGroup>();
   const seen = new Set<string>();
-  const needle = search.trim().toLowerCase();
+  const needle = normalizeMeetingSearch(search.trim());
   const month = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short' });
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -108,8 +114,8 @@ export function queryMeetings(
         const value = row[key];
 
         return (
-          fieldText(row, key).toLowerCase().includes(needle) ||
-          (typeof value === 'number' && date.format(value).toLowerCase().includes(needle))
+          normalizeMeetingSearch(fieldText(row, key)).includes(needle) ||
+          (typeof value === 'number' && normalizeMeetingSearch(date.format(value)).includes(needle))
         );
       })
     )

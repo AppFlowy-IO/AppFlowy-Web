@@ -457,6 +457,20 @@ test('a slow meeting opens with progress in the side peek and keeps both row ico
   const title = row.getByRole('button', { name: first.rowTitle });
   const expand = row.getByTestId('row-expand-button');
   const side = page.getByTestId('database-side-peek');
+  // An intermediate hidden commit restarts the slide-in animation even
+  // when the loading panel and the final editor both end up visible.
+  const visibility = await side.evaluateHandle((panel) => {
+    const changes: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) changes.push(record.oldValue === null ? 'hide' : 'show');
+    });
+
+    observer.observe(panel, { attributeFilter: ['hidden'], attributeOldValue: true });
+    return () => {
+      observer.disconnect();
+      return changes;
+    };
+  });
 
   try {
     await row.hover();
@@ -476,6 +490,7 @@ test('a slow meeting opens with progress in the side peek and keeps both row ico
   await expect(side.getByTestId('row-title-input')).toHaveText(first.rowTitle);
   await expect(side.locator('.row-peek[aria-busy="true"]')).toHaveCount(0);
   await expect(title).toBeEnabled();
+  expect(await visibility.evaluate((stop) => stop())).toEqual(['show']);
 });
 
 test('Meeting row hover highlights only the active control and preserves Grid geometry', async ({
@@ -800,8 +815,12 @@ test('a large source uses the query worker to sort and search beyond the first p
   await expect(table.getByText('Session 0501')).toHaveCount(0);
   expect(workers.length).toBeGreaterThan(0);
 
-  await meetings.getByRole('button', { name: 'Show 402 more' }).click();
+  const pageOffset = () => table.evaluate((element) => element.closest('.appflowy-scroll-container')?.scrollTop);
+  const beforePrefetch = await pageOffset();
+
+  await table.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(rows).toHaveCount(200);
+  expect(await pageOffset()).toBe(beforePrefetch);
   const handle = table.getByTestId('meetings-resize-title');
   const width = Number(await handle.getAttribute('aria-valuenow'));
   const beforeResize = workers.length;

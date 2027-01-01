@@ -1,6 +1,7 @@
 import type { AggregateSnapshot } from '@/application/integrations/meeting-aggregate';
 
 import { columnWidth, queryMeetings, visibleFields } from '../meeting-query';
+
 import type { MeetingRecord } from '../meeting-source-rows';
 
 const now = new Date(2026, 11, 30, 9);
@@ -97,4 +98,16 @@ it('uses the server database and row ID tie-breakers when creation times match',
   const groups = queryMeetings(rows, { settings: {}, filters: {} }, '', 'en', now, 'Today', 'Yesterday');
 
   expect(groups[0].rows.map(({ rowId }) => rowId)).toEqual(['b', 'a', 'z']);
+});
+
+it.each([
+  ['ja-JP', '会議ガイド', '会議ｶﾞｲﾄﾞ'],
+  ['ko-KR', '회의록', '회의'.normalize('NFD')],
+  ['zh-CN', '产品Ａ组', '产品a'],
+  ['zh-TW', '產品Ｂ組', '產品b'],
+])('matches %s input variants without changing the title', (locale, title, search) => {
+  const note = meeting('id', 'one', title);
+  const groups = queryMeetings([note], { settings: {}, filters: {} }, search, locale, now, 'Today', 'Yesterday');
+
+  expect(groups.flatMap((group) => group.rows.map((row) => row.title))).toEqual([title]);
 });

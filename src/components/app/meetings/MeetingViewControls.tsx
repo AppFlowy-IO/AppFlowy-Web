@@ -36,8 +36,9 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SearchInput } from '@/components/ui/search-input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAppLocale } from '@/i18n/useAppLocale';
 
-import { fields, filterValues, isField, sortSetting, visibleFields, type Field } from './meeting-query';
+import { fields, filterValues, isField, normalizeMeetingSearch, sortSetting, visibleFields, type Field } from './meeting-query';
 import { MeetingFieldIcon, useFieldLabel } from './MeetingField';
 import { focus } from './MeetingSection';
 
@@ -73,6 +74,7 @@ function FilterValues({
   const label = useFieldLabel();
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(100);
+  const locale = useAppLocale();
   const current = snapshot.filters[field];
   const values = useMemo(() => {
     const options = new Set<string>();
@@ -85,9 +87,10 @@ function FilterValues({
     return Array.from(options, (value) => ({
       value,
       name: filterLabel(field, value, sources, t('meetings.unavailableSource'), t('meetings.emptyValue')),
-    })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [field, rows, sources, current, t]);
-  const matches = values.filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase()));
+    })).sort((a, b) => a.name.localeCompare(b.name, locale));
+  }, [field, rows, sources, current, t, locale]);
+  const needle = normalizeMeetingSearch(query.trim());
+  const matches = needle ? values.filter(({ name }) => normalizeMeetingSearch(name).includes(needle)) : values;
   const select = (value: string | null) => {
     update({ filters: { [field]: value } });
     close();

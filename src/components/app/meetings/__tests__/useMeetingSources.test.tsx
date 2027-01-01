@@ -454,14 +454,21 @@ it.each([true, false])('keeps both paged sources while the previous draft guard 
 
   act(() => { void result.peek(result.rows[1]); });
   await waitFor(() => expect(mockPrepare).toHaveBeenCalledTimes(1));
-  const panel = within(screen.getByTestId('database-side-peek'));
+  const side = screen.getByTestId('database-side-peek');
+  const panel = within(side);
 
   expect((await panel.findByRole('status')).textContent).toBe('loading');
   await expect(previousTrash(result.rows[0])).rejects.toThrow();
   expect(mockDelete).not.toHaveBeenCalled();
   expect(mockCleanup).not.toHaveBeenCalledWith(second.databaseId);
   expect(screen.getByLabelText(first.rowId)).toBe(draft);
+  const visibilityChanged = jest.fn();
+  const observer = new MutationObserver(visibilityChanged);
+
+  observer.observe(side, { attributeFilter: ['hidden'] });
   await act(async () => { finish(saved); });
+  observer.disconnect();
+  expect(visibilityChanged).not.toHaveBeenCalled();
   expect(panel.queryByRole('status')).toBeNull();
   if (saved) {
     expect(await screen.findByLabelText(second.rowId)).toBeTruthy();

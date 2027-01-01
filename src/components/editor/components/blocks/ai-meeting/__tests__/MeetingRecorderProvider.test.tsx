@@ -33,7 +33,7 @@ jest.mock('@/application/integrations/meeting-recovery');
 jest.mock('@/utils/cloud-base-url', () => ({ getCloudBaseURL: () => 'url' }));
 jest.mock('@/utils/download', () => ({}));
 jest.mock('@/application/services/domains', () => ({ AuthService: {}, AccessService: { getObjectPermission: jest.fn() } }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ja-JP' } }) }));
 
 const server = (enable_meeting: boolean, ai_enabled = true) =>
   updateServerInfo('url', { status: 'available', info: { enable_page_history: true, enable_meeting, ai_enabled } });
@@ -267,7 +267,7 @@ it('emphasizes recovery and requires a destructive confirmation before discardin
   const more = await screen.findByRole('button', { name: 'button.more' });
 
   expect(screen.getByText('document.aiMeeting.recovery.title')).toBeTruthy();
-  expect(screen.getByText(new Date(backup.createdAt).toLocaleString())).toBeTruthy();
+  expect(screen.getByText(new Date(backup.createdAt).toLocaleString('ja-JP'))).toBeTruthy();
   expect(screen.getByRole('button', { name: 'document.aiMeeting.openMeeting' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'document.aiMeeting.recovery.restore' })).toBeNull();
   expect(screen.queryByText(discard)).toBeNull();

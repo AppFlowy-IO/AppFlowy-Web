@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
@@ -27,6 +27,7 @@ import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as MeetingsCalendar } from '@/assets/icons/meetings_calendar.svg';
 import { ReactComponent as RefreshIcon } from '@/assets/icons/reload.svg';
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
 import { useAppOperations } from '@/components/app/app.hooks';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
@@ -297,6 +298,21 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
   // A cancellation or a changed link may still be in flight.
   const calendarBusy = busy || !!schedule?.cached;
 
+  // Calendar previews arrive in batches. Keep the grid out of those renders
+  // while its actions still see the latest account and navigation state.
+  const actions = useLatest({ open, settings });
+  const notes = useMemo(
+    () => (
+      <MeetingNotes
+        workspaceId={workspaceId}
+        busy={busy || !canCreate}
+        onCreate={() => void actions.current.open()}
+        onSettings={noSettings || busy ? undefined : () => actions.current.settings(SettingMenuItem.MEETING_NOTES)}
+      />
+    ),
+    [actions, busy, canCreate, noSettings, workspaceId]
+  );
+
   return (
     <div className='flex min-w-0 flex-col gap-5 text-sm text-text-primary'>
       <MeetingSection
@@ -387,12 +403,7 @@ export default function MeetingsPanel({ workspaceId, userId, canCreate, onSaving
           </Button>
         )}
       </MeetingSection>
-      <MeetingNotes
-        workspaceId={workspaceId}
-        busy={busy || !canCreate}
-        onCreate={() => void open()}
-        onSettings={noSettings || busy ? undefined : () => settings(SettingMenuItem.MEETING_NOTES)}
-      />
+      {notes}
     </div>
   );
 }

@@ -50,10 +50,11 @@ export function RowPeekSurface({
   // A page-modal peek has its own shell. Other peeks retain their page claim
   // for their lifetime, even while resizing or changing modes hides the side slot.
   const [requiresClaim] = useState(() => Boolean(layout && !hideBackdrop));
-  const callbacks = useRef({ prepare, closeImmediately, suspended });
+  const sideVisible = open && side && !suspended;
+  const callbacks = useRef({ prepare, closeImmediately, suspended, sideVisible });
 
   useLayoutEffect(() => {
-    callbacks.current = { prepare, closeImmediately, suspended };
+    callbacks.current = { prepare, closeImmediately, suspended, sideVisible };
   });
 
   const claim = layout?.claim;
@@ -72,6 +73,7 @@ export function RowPeekSurface({
     void claim(
       {
         id,
+        isSideVisible: () => callbacks.current.sideVisible,
         prepare: () => callbacks.current.suspended ? Promise.resolve(false) : callbacks.current.prepare(),
         close: () => callbacks.current.closeImmediately(),
       },
@@ -87,8 +89,8 @@ export function RowPeekSurface({
   }, [claim, id, open, release, requiresClaim]);
 
   useLayoutEffect(() => {
-    if (requiresClaim && authorized) showSide?.(id, open && side && !suspended);
-  }, [authorized, id, open, requiresClaim, showSide, side, suspended]);
+    if (requiresClaim && authorized) showSide?.(id, sideVisible);
+  }, [authorized, id, requiresClaim, showSide, sideVisible]);
 
   const destination = authorized && !suspended ? (side ? layout?.container : center) : null;
 

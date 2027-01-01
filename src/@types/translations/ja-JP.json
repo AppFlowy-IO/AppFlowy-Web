@@ -896,7 +896,29 @@
     "actionError": "この会議を開けませんでした。更新してもう一度お試しください。",
     "linkFailed": "議事録を保存しましたが、ショートカットを更新できませんでした。",
     "savedWithoutOpening": "新しい議事録を保存しました。議事録を切り替えるには、開いている行の編集を完了してください。",
-    "unavailable": "このワークスペースでは会議を利用できません。"
+    "unavailable": "このワークスペースでは会議を利用できません。",
+    "meetingNoteDatabase": "議事録",
+    "editedTime": "最終更新日時",
+    "editedBy": "最終更新者",
+    "createdBy": "作成者",
+    "visitedTime": "最終閲覧日時",
+    "today": "今日",
+    "yesterday": "昨日",
+    "search": "議事録を検索",
+    "relative": "相対日付",
+    "month": "月",
+    "none": "なし",
+    "emptyValue": "空",
+    "sources": "会議データベース",
+    "allSources": "すべての会議データベース",
+    "openPrivate": "「自分の会議」を開く",
+    "moveTo": "移動",
+    "moveError": "会議を移動できませんでした。再読み込みしてからもう一度お試しください。",
+    "moveOmitted": "会議を移動しました。一部のプロパティを移行できませんでした。",
+    "unavailableSource": "利用できないデータベース",
+    "noResults": "該当する議事録がありません。",
+    "syncError": "会議データベースとビューの設定を同期できませんでした。",
+    "trashError": "会議をゴミ箱に移動できませんでした。"
   },
   "settings": {
     "meetingNotes": {
@@ -950,7 +972,13 @@
       "error": "議事録の設定を読み込めませんでした。",
       "saveError": "設定を保存できませんでした。最新の設定を読み込んで、もう一度お試しください。",
       "reload": "設定を再読み込み",
-      "saved": "議事録の設定を保存しました"
+      "saved": "議事録の設定を保存しました",
+      "newDatabase": "新しい会議データベース",
+      "createDatabase": "データベースを作成",
+      "databaseName": "データベース名",
+      "createIn": "作成先",
+      "createHint": "データベースは選択した場所の権限を引き継ぎ、「会議」に表示されます。",
+      "creationFailed": "会議データベースを作成できませんでした。権限を確認してもう一度お試しください。"
     },
     "connections": {
       "menuLabel": "外部サービス連携",
@@ -2425,7 +2453,14 @@
       "richTextRequiresNewerVersion": "このテキストは新しいバージョンのAppFlowyで書式設定されています。編集するには、ページを再読み込みしてAppFlowyを更新してください。",
       "richTextReadOnlyBadge": "読み取り専用",
       "loadingRowsProgress": "行を読み込み中… {{loaded}}/{{total}}",
-      "rowsNotLoadedYet": "一部の行はまだ読み込まれていません"
+      "rowsNotLoadedYet": "一部の行はまだ読み込まれていません",
+      "moveTitle": "データベースに移動",
+      "moveNoDatabases": "編集できるほかのデータベースがありません。",
+      "moveWarning": "移動すると、双方向リンクと移動できないプロパティが削除されます。元に戻しても復元されません。",
+      "moveSuccess": "行を「{{name}}」に移動しました。",
+      "moveOmitted": "行を「{{name}}」に移動しました。一部のプロパティは移動できませんでした。",
+      "moveFailed": "行を移動できませんでした。接続と編集権限を確認してください。",
+      "moveUnconfirmed": "移動を確認できませんでした。再試行する前に両方のデータベースを確認してください。"
     },
     "rowTemplate": {
       "templatesFor": "{{databaseName}}のテンプレート",
@@ -2938,7 +2973,7 @@
           "craftingSummary": "要約を作成中"
         },
         "language": "文字起こしの言語",
-        "languageSupportMessage": "日本語、英語、スペイン語、フランス語、ドイツ語、イタリア語、ポルトガル語から選択できます。「自動」を選ぶと、話されている言語を検出します。",
+        "languageSupportMessage": "「自動」で話されている言語を検出するか、文字起こしを始める前に言語を選択してください。",
         "dismissLanguageBanner": "対応言語の案内を閉じる",
         "languages": {
           "auto": "自動",
@@ -2948,7 +2983,10 @@
           "de": "ドイツ語",
           "it": "イタリア語",
           "pt": "ポルトガル語",
-          "ja": "日本語"
+          "ja": "日本語",
+          "zh": "中国語（標準語）",
+          "yue": "広東語",
+          "ko": "韓国語"
         },
         "clickTo": "タップして",
         "retry": "再試行",
@@ -3106,7 +3144,8 @@
         "muted": "マイクがミュートされています。ミュートを解除するか、別のマイクを選択してください。",
         "noFrames": "AppFlowyに音声が届いていません。マイクの接続を確認してください。",
         "noSound": "音が検出されません。マイクのミュートを解除するか、別のマイクを選択してください。",
-        "waiting": "発話を待っています。音声は届いていますが、まだ言葉が認識されていません。"
+        "waiting": "発話を待っています。音声は届いていますが、まだ言葉が認識されていません。",
+        "listening": "聞き取り中です。お話しください。"
       },
       "recordingErrors": {
         "captureFailed": "音声の取得が停止しました。マイクの接続を確認して再試行してください。",
@@ -3121,7 +3160,13 @@
         "alreadyRecording": "別の会議を文字起こししています。停止してから新しい文字起こしを開始してください。",
         "connectionFailed": "文字起こしサービスに接続できませんでした。接続を確認してもう一度お試しください。",
         "quotaExceeded": "文字起こしの残り時間がありません。"
-      }
+      },
+      "noteCommand": "AI議事録",
+      "recordingElsewhere": "別のデバイスで録音中",
+      "renameSpeaker": "話者を編集",
+      "speakerName": "話者名",
+      "thisSegment": "この区間のみ",
+      "allSegments": "一致するすべての区間"
     },
     "date": {
       "timeHintTextInTwelveHour": "01:00 PM",

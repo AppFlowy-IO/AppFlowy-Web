@@ -30,6 +30,8 @@ let mockEmpty = false;
 let mockFilters = {};
 let mockSettings = {};
 
+jest.unmock('lodash-es/isEqual');
+
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useServerInfoState: () => ({ status: 'available', info: { supports_meeting_grid: mockSupported } }),
@@ -434,7 +436,7 @@ it.each(['local', 'paged'])('shows 128 meetings from four sources exactly once a
         hasMore ? ordered.slice(0, 100) : rows, snapshot, '', 'en', new Date(2027, 0, 16), 'Today', 'Yesterday'
       )}
       paging={mode === 'paged'
-        ? { more, loadedRows: hasMore ? 100 : rows.length, canLoadMore: hasMore && !loading, loadingMore: loading }
+        ? { more: loading ? undefined : more, loadedRows: hasMore ? 100 : rows.length, hasMore, loadingMore: loading }
         : undefined}
       sources={sources}
       snapshot={snapshot}
@@ -446,7 +448,14 @@ it.each(['local', 'paged'])('shows 128 meetings from four sources exactly once a
     />
   );
 
-  const { rerender } = render(table(mode === 'paged'));
+  const page = (hasMore: boolean, loading = false) => (
+    <div className='appflowy-scroll-container'>{table(hasMore, loading)}</div>
+  );
+  const { rerender } = render(page(mode === 'paged'));
+  const outer = screen.getByTestId('meeting-aggregate-table').closest('.appflowy-scroll-container') as HTMLElement;
+  const scrollTo = jest.fn();
+
+  Object.defineProperties(outer, { scrollHeight: { value: 850 }, clientHeight: { value: 600 }, scrollTo: { value: scrollTo } });
   const expected = ordered.map(({ rowId, title, createdTime, filedIn }) => [
     `meeting-row-${rowId}`, title, new Date(createdTime).toISOString(), filedIn,
   ]);
@@ -473,17 +482,34 @@ it.each(['local', 'paged'])('shows 128 meetings from four sources exactly once a
   fireEvent.scroll(scroller, { target: { scrollTop: 3350 } });
   if (mode === 'paged') {
     expect(more).toHaveBeenCalledTimes(1);
-    rerender(table(true, true));
+    const viewport = { ...outer.getBoundingClientRect(), bottom: 600 };
+
+    jest.spyOn(outer, 'getBoundingClientRect').mockReturnValue(viewport);
+    const bounds = jest.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ ...viewport, bottom: 684 });
+
+    rerender(page(true, true));
     expect(scroller.getAttribute('aria-busy')).toBe('true');
-    expect(within(scroller).getByRole('progressbar', { name: 'meetings.recent' })).toBeTruthy();
+    const progress = within(scroller).getByRole('progressbar', { name: 'meetings.recent' });
+    const footer = progress.closest<HTMLElement>('.sticky');
+
+    expect(footer?.style.bottom).toBe('84px');
+    bounds.mockReturnValue(viewport);
+    fireEvent.scroll(outer);
+    expect(footer?.style.bottom).toBe('0px');
     fireEvent.scroll(scroller, { target: { scrollTop: 3400 } });
-    rerender(table(false));
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(outer.scrollTop).toBe(0);
+    rerender(page(false));
     fireEvent.scroll(scroller, { target: { scrollTop: 3400 } });
     expect(more).toHaveBeenCalledTimes(1);
   }
 
   expect(scroller.getAttribute('aria-busy')).toBe('false');
   expect(screen.queryByRole('progressbar')).toBeNull();
+  fireEvent.scroll(scroller, { target: { scrollTop: 3200 } });
+  fireEvent.scroll(scroller, { target: { scrollTop: 3400 } });
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+  expect(scrollTo).toHaveBeenCalledWith({ top: 850, behavior: 'smooth' });
   expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(128);
   expect([...visible('Jan 2027'), ...visible('Dec 2026')]).toEqual(expected);
   expect(screen.queryByText('dashboard.picker.showMore')).toBeNull();
@@ -497,7 +523,7 @@ it('fills a short viewport and rechecks after collapse without spinning or auto-
   };
   const table = (canLoadMore: boolean, loadedRows = 1) => (
     <MeetingTable
-      paging={{ more, loadedRows, canLoadMore, loadingMore: false }}
+      paging={{ more: canLoadMore ? more : undefined, loadedRows, hasMore: true, loadingMore: false }}
       groups={[{ id: 'new', label: 'New', rank: 1, rows: [row] }]}
       sources={[]}
       snapshot={{ sources: {}, settings: { columns: ['title'] }, widths: {}, filters: {} }}
@@ -763,7 +789,10 @@ it.each([true, false])('isolates minute updates from row renders with timestamps
     expect(frames).not.toHaveBeenCalled();
     const peek = jest.fn(async () => undefined);
 
-    rerender(table([rows[0], { ...rows[1], title: 'Edited' }, rows[2]], peek));
+    // An appended page and worker queries return fresh copies of the old rows.
+    const copies = rows.map((row) => ({ ...row, attendees: [...row.attendees] }));
+
+    rerender(table([copies[0], { ...copies[1], title: 'Edited' }, copies[2]], peek));
     expect(screen.getByText('Edited')).toBeTruthy();
     expect(frames.mock.calls.filter(([props]) => 'data-meeting-row-id' in props)).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getByText('Note 0')); });

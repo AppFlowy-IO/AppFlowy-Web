@@ -170,6 +170,7 @@ it('requires a writable unlocked destination when filing and moving', async () =
     expect(meetingDestinationForView({ ...container, children: [readOnly] }, tab, undefined, purpose)).toBeUndefined();
     expect(meetingDestinationForView(container, tab, undefined, purpose)).toEqual(tab);
   }
+
   await expect(meetingDatabaseView(event.workspaceId, folder, saved)).resolves.toBeUndefined();
   await expect(meetingDatabaseView(event.workspaceId, readOnly, tab)).resolves.toBeUndefined();
   await expect(meetingDatabaseView('other', { ...target, workspace_id: event.workspaceId }, tab))
@@ -309,26 +310,113 @@ it('uses a matching catalog entry for legacy views missing database IDs and tole
   await expect(meetingFilingView(event.workspaceId, container, saved)).rejects.toBe(cancelled);
 });
 
-it('rejects a saved database destination if it is no longer writable', async () => {
-  const ops = {
-    loadViewMeta: jest.fn().mockResolvedValue({ ...target, access_level: AccessLevel.ReadOnly }),
-    loadView: jest.fn(),
-    addPage: jest.fn(),
-  };
+function meetingDatabaseDoc(id: string, view: string) {
+  const doc = new Y.Doc({ guid: id }) as YDoc;
+  const db = new Y.Map();
 
-  await expect(
+  doc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, db);
+  db.set('id', id);
+  db.set('views', new Y.Map([[view, new Y.Map([['is_inline', false]])]]));
+  db.set('fields', new Y.Map([['title', new Y.Map<unknown>([['is_primary', true], ['ty', 0]])]]));
+  return doc;
+}
+
+describe('filing new notes as a workspace member', () => {
+  const adHoc = { workspaceId: event.workspaceId, start: event.start, attendees: [] as [] };
+  const personal = { ...tab, id: uuidv5('personal-tab', viewId), databaseId: uuidv5('personal', databaseId) };
+  const series = { ...tab, id: uuidv5('series-tab', viewId), databaseId: uuidv5('series', databaseId) };
+  const preferences = {
+    ...defaults,
+    defaultDestination: personal,
+    filingRules: [
+      { connectionId: event.connectionId, seriesId: event.seriesId, title: event.summary, destination: series },
+    ],
+  };
+  const ops = {
+    loadViewMeta: jest.fn(),
+    loadView: jest.fn(),
+    createRow: jest.fn(),
+    addPage: jest.fn(),
+    createSpaceWithInitialPage: jest.fn(),
+  };
+  const create = (source: typeof adHoc | typeof event) =>
     fileCalendarMeeting(
       ops as unknown as AppOperationsContextType,
-      event,
-      'private',
-      page,
+      source,
+      '626259007224418304',
+      calendarMeetingPage(source, 'Planning', 'Attendees'),
       'Meetings',
       new AbortController().signal
-    )
-  ).rejects.toThrow('Meeting destination is no longer available');
-  expect(ops.loadView).not.toHaveBeenCalled();
-  expect(ops.addPage).not.toHaveBeenCalled();
-  expect(createCloudRow).not.toHaveBeenCalled();
+    );
+
+  afterEach(() => {
+    expect(ops.addPage).not.toHaveBeenCalled();
+    expect(ops.createSpaceWithInitialPage).not.toHaveBeenCalled();
+    expect(ensureDefaultMeetingDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'inherits the optional workspace default', source: adHoc, prefs: defaults, required: false, expected: tab },
+    { name: 'overrides an optional default', source: adHoc, prefs: preferences, required: false, expected: personal },
+    { name: 'applies a series rule before an override', source: event, prefs: preferences, required: false, expected: series },
+    { name: 'ignores a stale override when required', source: adHoc, prefs: preferences, required: true, expected: tab },
+    { name: 'ignores both override and series rule when required', source: event, prefs: preferences, required: true, expected: tab },
+  ])('$name', async ({ source, prefs, required, expected }) => {
+    const doc = meetingDatabaseDoc(expected.databaseId, expected.id);
+
+    jest.mocked(getMeetingSettings).mockResolvedValue({ revision: 'member', preferences: prefs });
+    jest.mocked(getMeetingPolicy).mockResolvedValue({ ...database, required_for_all: required });
+    ops.loadViewMeta.mockResolvedValue({ ...target, view_id: expected.id, extra: { database_id: expected.databaseId } });
+    ops.loadView.mockResolvedValue(doc);
+    jest.mocked(createCloudRow).mockImplementationOnce(async (intent) => intent.rowId);
+
+    const created = await create(source);
+
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(createCloudRow).mock.calls[0][0]).toMatchObject({
+      workspaceId: event.workspaceId,
+      databaseId: expected.databaseId,
+      sourceViewId: expected.id,
+      rowId: created.rowId,
+    });
+    expect(created.viewId).toBe(expected.id);
+    doc.destroy();
+  });
+
+  it.each([
+    { name: 'inherited', required: false, prefs: defaults, source: event, expected: tab },
+    { name: 'personal', required: false, prefs: preferences, source: adHoc, expected: personal },
+    { name: 'required', required: true, prefs: preferences, source: event, expected: tab },
+  ])('blocks a read-only $name database without a fallback', async ({ required, prefs, source, expected }) => {
+    jest.mocked(getMeetingPolicy).mockResolvedValue({ ...database, required_for_all: required });
+    jest.mocked(getMeetingSettings).mockResolvedValue({ revision: 'member', preferences: prefs });
+    ops.loadViewMeta.mockResolvedValue({
+      ...target,
+      view_id: expected.id,
+      extra: { database_id: expected.databaseId },
+      access_level: AccessLevel.ReadOnly,
+    });
+
+    await expect(create(source)).rejects.toThrow('Meeting destination is no longer available');
+    expect(ops.loadViewMeta).toHaveBeenCalledWith(expected.id, undefined, expect.objectContaining({ authoritative: true }));
+    expect(ops.loadView).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('propagates lost edit access at dispatch without writing to another database', async () => {
+    const doc = meetingDatabaseDoc(databaseId, viewId);
+
+    jest.mocked(getMeetingPolicy).mockResolvedValue({ ...database, required_for_all: true });
+    jest.mocked(getMeetingSettings).mockResolvedValue({ revision: 'member', preferences });
+    ops.loadViewMeta.mockResolvedValue(target);
+    ops.loadView.mockResolvedValue(doc);
+    jest.mocked(createCloudRow).mockRejectedValueOnce(new Error('Edit access revoked'));
+
+    await expect(create(adHoc)).rejects.toThrow('Edit access revoked');
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(createCloudRow).mock.calls[0][0].databaseId).toBe(databaseId);
+    doc.destroy();
+  });
 });
 
 it('does not share a note if the owner policy changes during the destination lookup', async () => {
@@ -435,19 +523,14 @@ describe('New meeting in the private Grid', () => {
 });
 
 it.each(['preflight', 'expired', 'sent'])('checks calendar ownership at row dispatch (%s)', async (stage) => {
-  const doc = new Y.Doc({ guid: databaseId }) as YDoc;
+  const doc = meetingDatabaseDoc(databaseId, viewId);
   const controller = new AbortController();
-  const db = new Y.Map();
   const ops = {
     loadViewMeta: jest.fn().mockResolvedValue(target),
     loadView: jest.fn().mockResolvedValue(doc),
     createRow: jest.fn(),
   };
 
-  doc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, db);
-  db.set('id', databaseId);
-  db.set('views', new Y.Map([[viewId, new Y.Map([['is_inline', false]])]]));
-  db.set('fields', new Y.Map([['title', new Y.Map<unknown>([['is_primary', true], ['ty', 0]])]]));
   let ready = false;
   const beforeCreate = jest.fn(() => {
     expect(ready).toBe(true);

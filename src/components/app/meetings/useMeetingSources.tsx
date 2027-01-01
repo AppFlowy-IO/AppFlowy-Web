@@ -392,9 +392,9 @@ export function useMeetingSources(
     searchScope: searchableKeys.length ? JSON.stringify([moveVersion, ...searchableKeys.sort()]) : '',
     sources: locations,
     paging: pages && {
-      more: pages.more,
+      more: pages.loading || pages.failed ? undefined : pages.more,
       loadedRows: rows.length,
-      canLoadMore: !!pages.cursor && !pages.loading && !pages.failed,
+      hasMore: !!pages.cursor,
       loadingMore: pages.loadingMore,
     },
     loading: pages?.loading ?? loading > 0,
