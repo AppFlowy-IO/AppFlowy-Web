@@ -182,6 +182,38 @@ describe('After meeting skills in the page corner', () => {
     }
   });
 
+  it('dismisses hover with Escape while keeping editor focus and leaving dialogs alone', () => {
+    const editorKey = jest.fn();
+
+    render(
+      <>
+        <textarea aria-label='Page body' onKeyDown={editorKey} />
+        <MeetingSkills workspaceId='space' docked onRun={jest.fn()} onAsk={jest.fn()} />
+      </>
+    );
+    const editor = screen.getByRole('textbox', { name: 'Page body' });
+    const panel = screen.getByRole('group', { name: copy.title });
+
+    act(() => editor.focus());
+    fireEvent.pointerEnter(panel);
+    fireEvent.keyDown(editor, { key: 'Escape', isComposing: true });
+    expect(screen.getByText(copy.tasks)).toBeTruthy();
+    editorKey.mockClear();
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    expect(screen.queryByText(copy.tasks)).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(editorKey).not.toHaveBeenCalled();
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    expect(editorKey).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerEnter(panel);
+    click(copy.create);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: copy.name }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(copy.tasks)).toBeTruthy();
+  });
+
   it('dismisses with minus or Escape and keeps the compact controls keyboard accessible', () => {
     render(<MeetingSkills workspaceId='space' docked onRun={jest.fn()} onAsk={jest.fn()} />);
     const panel = screen.getByRole('group', { name: copy.title });

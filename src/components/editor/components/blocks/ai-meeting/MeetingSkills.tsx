@@ -151,6 +151,22 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
   const library = t('document.aiMeeting.skills.library');
   const stale = !isTokenSessionCurrent(session);
 
+  useEffect(() => {
+    if (!docked || !expanded || dialog || stale) return;
+    // Hover leaves focus in Slate. Handle Escape before the editor drops its
+    // selection, preserving the panel's own keyboard and dialog behavior.
+    const dismissHover = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (event.target instanceof Element && event.target.closest('[data-meeting-skills], [role="dialog"], [role="alertdialog"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setExpanded(false);
+    };
+
+    document.addEventListener('keydown', dismissHover, true);
+    return () => document.removeEventListener('keydown', dismissHover, true);
+  }, [docked, expanded, dialog, stale]);
+
   if (stale) return null;
 
   function edit(skill?: Skill) {
