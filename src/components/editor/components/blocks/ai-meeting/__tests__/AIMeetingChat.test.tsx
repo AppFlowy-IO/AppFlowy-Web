@@ -3,6 +3,7 @@ import { createRef, type ComponentProps } from 'react';
 
 import translations from '@/@types/translations/en.json';
 import type { MeetingChatAnswer, MeetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
+import { MeetingChatPeekProvider, useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from '../AIMeetingChat';
 
@@ -307,16 +308,82 @@ describe('Private meeting questions', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
-  it('repositions the trigger only when a resize pushes it outside the viewport', async () => {
-    await setup();
+  it('docks without scrolling the trigger and preserves the draft across narrow layouts', async () => {
+    const { input } = await setup();
     const trigger = screen.getByRole('button', { name: 'Ask AI' });
+    const before = window.innerWidth;
+    const panel = () => screen.getByRole('dialog', { name: 'Ask about this meeting' });
 
     trigger.scrollIntoView = jest.fn();
-    fireEvent(window, new Event('resize'));
-    expect(trigger.scrollIntoView).not.toHaveBeenCalled();
     jest.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({ top: 1100, bottom: 1140 } as DOMRect);
-    fireEvent(window, new Event('resize'));
-    expect(trigger.scrollIntoView).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: 'Was Friday confirmed?' } });
+    try {
+      for (const [width, expected] of [[1440, '440px'], [390, '100%'], [900, '360px']] as const) {
+        window.innerWidth = width;
+        fireEvent(window, new Event('resize'));
+        expect(panel().style.width).toBe(expected);
+        expect(screen.getByDisplayValue('Was Friday confirmed?')).toBeTruthy();
+      }
+
+      expect(client.history).toHaveBeenCalledTimes(1);
+      expect(trigger.scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      window.innerWidth = before;
+      fireEvent(window, new Event('resize'));
+    }
+  });
+
+  it('reuses one dock across meetings, aborts the previous load and releases space on unmount', async () => {
+    function Layout() {
+      return <output aria-label='Reserved width'>{useMeetingChatWidth()}</output>;
+    }
+
+    const shared = {
+      workspaceId: 'workspace', sourceId: 'row', client, showTab, contentRef: { current: null },
+    };
+
+    client.history.mockImplementationOnce(() => new Promise(() => undefined));
+    const tree = (second: boolean) => (
+      <MeetingChatPeekProvider>
+        <Layout />
+        <AIMeetingChat {...shared} meetingBlockId='one' title='First meeting' />
+        {second && <AIMeetingChat {...shared} meetingBlockId='two' title='Second meeting' />}
+      </MeetingChatPeekProvider>
+    );
+    const view = render(tree(true));
+    const buttons = screen.getAllByRole('button', { name: 'Ask AI' });
+
+    fireEvent.click(buttons[0]);
+    expect(screen.getByText('First meeting')).toBeTruthy();
+    expect(Number(screen.getByRole('status', { name: 'Reserved width' }).textContent)).toBeGreaterThan(0);
+    fireEvent.click(buttons[1]);
+    expect(await screen.findByText('Second meeting')).toBeTruthy();
+    expect(client.history.mock.calls[0][2].aborted).toBe(true);
+    expect(screen.queryByText('First meeting')).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox')));
+    view.rerender(tree(false));
+    expect(screen.getByRole('status', { name: 'Reserved width' }).textContent).toBe('0');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows the selected source instead of a full-width chat on a narrow screen', async () => {
+    const before = window.innerWidth;
+
+    window.innerWidth = 390;
+    try {
+      const { input } = await setup();
+      const passage = screen.getByText('Original passage');
+
+      passage.scrollIntoView = jest.fn();
+      send(input);
+      fireEvent.click(await screen.findByRole('button', { name: /Transcript · Annie · 06:43/ }));
+      await waitFor(() => expect(passage.classList.contains('highlight-block')).toBe(true));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(showTab).toHaveBeenCalledWith('transcript');
+    } finally {
+      window.innerWidth = before;
+    }
   });
 
   it('handles IME composition, newlines and UTF-8 byte boundaries', async () => {
@@ -344,7 +411,6 @@ describe('Private meeting questions', () => {
   it('checks the original turn and revision then highlights only the matching meeting passage', async () => {
     const { input } = await setup();
     const passage = screen.getByText('Original passage');
-    const focus = jest.spyOn(screen.getByRole('button', { name: 'Ask AI' }), 'focus');
 
     passage.scrollIntoView = jest.fn();
     send(input);
@@ -353,12 +419,14 @@ describe('Private meeting questions', () => {
     await waitFor(() => expect(screen.getAllByText(reply.answer)).toHaveLength(2));
     fireEvent.click(screen.getAllByRole('button', { name: /Transcript · Annie · 06:43/ })[0]);
     await waitFor(() => expect(passage.classList.contains('highlight-block')).toBe(true));
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(screen.getByRole('dialog').contains(input)).toBe(true);
     expect(passage.scrollIntoView).toHaveBeenCalledTimes(1);
     expect(client.checkSource).toHaveBeenCalledWith('workspace', {
       ...firstQuestion, request_id: client.ask.mock.calls[0][1].request_id, history_version: 'v2',
     }, reply.sources[0], expect.any(AbortSignal));
     expect(showTab).toHaveBeenCalledWith('transcript');
+    expect(client.history).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     client.history.mockResolvedValueOnce({
       version: 'v2', turns: client.ask.mock.calls.map(([, { question, request_id }]) => ({ question, request_id, reply })),

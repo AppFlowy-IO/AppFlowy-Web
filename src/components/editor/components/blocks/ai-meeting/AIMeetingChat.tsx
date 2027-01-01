@@ -221,7 +221,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
       <DialogPortal>
         <DialogPrimitive.Content
           data-slot='dialog-content'
-          data-testid='meeting-chat-peek'
+          data-meeting-chat-peek=''
           aria-label={prompt}
           aria-labelledby={undefined}
           aria-describedby={undefined}
@@ -234,7 +234,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             // A second meeting can take over before Radix restores focus.
-            if (!document.querySelector('[data-testid="meeting-chat-peek"][data-state="open"]')) {
+            if (!document.querySelector('[data-meeting-chat-peek][data-state="open"]')) {
               trigger.current?.focus({ preventScroll: true });
             }
           }}
