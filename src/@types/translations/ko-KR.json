@@ -2461,6 +2461,10 @@
       "chooseFile": "파일 선택"
     },
     "aiMeeting": {
+      "generate": {
+        "success": "요약이 생성되었습니다",
+        "failed": "요약을 생성하지 못했습니다"
+      },
       "openInAppFlowy": "AppFlowy에서 열기",
       "transcriptionOptions": "전사 옵션",
       "startInBrowser": "브라우저에서 시작",

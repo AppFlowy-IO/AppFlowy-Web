@@ -19,7 +19,7 @@ let mockMeetingEnabled: boolean | undefined = true;
 
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   ...jest.requireActual('@/components/app/hooks/useServerInfo'),
-  useServerInfoState: () => ({ info: { enable_meeting: mockMeetingEnabled } }),
+  useServerInfoState: () => ({ info: { enable_meeting: mockMeetingEnabled, enable_server_prompts: true } }),
 }));
 
 let mockIsTemplate = false;

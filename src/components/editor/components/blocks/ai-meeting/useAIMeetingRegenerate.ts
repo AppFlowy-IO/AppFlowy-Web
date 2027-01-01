@@ -44,9 +44,9 @@ export { SUMMARY_LANGUAGE_OPTIONS, type SummaryTemplateOption };
 
 export function useAIMeetingRegenerate({
   node,
-  meetingEnabled,
+  summaryEnabled,
 }: {
-  meetingEnabled: boolean;
+  summaryEnabled: boolean;
   node: { blockId: string; data?: AIMeetingBlockData };
 }) {
   const { t } = useTranslation();
@@ -55,7 +55,7 @@ export function useAIMeetingRegenerate({
   const readOnly = slateReadOnly || Boolean(editor.isElementReadOnly?.(node as Element));
   const { workspaceId, viewId, requestInstance } = useEditorContext();
   const isAIEnabled = useAIEnabled();
-  const canGenerate = isAIEnabled && meetingEnabled;
+  const canGenerate = isAIEnabled && summaryEnabled;
   const data = node.data ?? ({} as AIMeetingBlockData);
 
   const [summaryTemplateConfig, setSummaryTemplateConfig] = useState<SummaryRegenerateTemplateConfig>(
@@ -163,12 +163,13 @@ export function useAIMeetingRegenerate({
       return;
     }
 
+    const hasSummary = Boolean(buildCopyText(originalSummary));
+    const failureMessage = () => hasSummary
+      ? t('document.aiMeeting.regenerate.failed', { defaultValue: 'Failed to regenerate summary' })
+      : t('document.aiMeeting.generate.failed', { defaultValue: 'Failed to generate summary' });
+
     if (!workspaceId || !viewId) {
-      notify.error(
-        t('document.aiMeeting.regenerate.failed', {
-          defaultValue: 'Failed to regenerate summary',
-        })
-      );
+      notify.error(failureMessage());
       return;
     }
 
@@ -176,7 +177,7 @@ export function useAIMeetingRegenerate({
     const defaultSpeakers = getDefaultSpeakers(transcriptNode, speakerInfoMap, speakerLabel);
     const title = currentData.title?.trim() ?? '';
     const shouldInfer = Boolean(transcript && (Object.keys(defaultSpeakers).length || !title || title === defaultTitle));
-    const keepSummary = overrides?.skipSummaryIfPresent && Boolean(buildCopyText(originalSummary));
+    const keepSummary = overrides?.skipSummaryIfPresent && hasSummary;
 
     if (!shouldInfer && keepSummary) return;
     const controller = new AbortController();
@@ -312,15 +313,13 @@ export function useAIMeetingRegenerate({
       }
 
       notify.success(
-        t('document.aiMeeting.regenerate.success', {
-          defaultValue: 'Summary regenerated',
-        })
+        hasSummary
+          ? t('document.aiMeeting.regenerate.success', { defaultValue: 'Summary regenerated' })
+          : t('document.aiMeeting.generate.success', { defaultValue: 'Summary generated' })
       );
     } catch (error) {
       if (controller.signal.aborted) return;
-      const baseMessage = t('document.aiMeeting.regenerate.failed', {
-        defaultValue: 'Failed to regenerate summary',
-      });
+      const baseMessage = failureMessage();
       const reason = getErrorMessage(error, '').trim();
       const message = reason ? `${baseMessage}: ${reason}` : baseMessage;
 

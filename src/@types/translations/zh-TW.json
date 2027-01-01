@@ -1610,6 +1610,10 @@
       "noPagesFound": "沒有找到該頁面"
     },
     "aiMeeting": {
+      "generate": {
+        "success": "已產生摘要",
+        "failed": "無法產生摘要"
+      },
       "openInAppFlowy": "在 AppFlowy 中開啟",
       "transcriptionOptions": "轉錄選項",
       "startInBrowser": "在瀏覽器中開始",

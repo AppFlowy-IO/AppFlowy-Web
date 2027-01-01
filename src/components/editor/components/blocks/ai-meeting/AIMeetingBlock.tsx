@@ -13,7 +13,7 @@ import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_tran
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_notes.svg';
 import { ReactComponent as SummaryIcon } from '@/assets/icons/ai_summary_tab.svg';
 import { ReactComponent as TriangleDownIcon } from '@/assets/icons/triangle_down.svg';
-import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
+import { useMeetingCapabilities } from '@/components/app/hooks/useMeetingEnabled';
 import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { AIMeetingNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -95,7 +95,7 @@ export const AIMeetingBlock = memo(
       const editor = useSlateStatic() as YjsEditor;
       const slateReadOnly = useReadOnly();
       const isTemplate = useIsTemplateDocument(editor.sharedRoot?.doc);
-      const meetingEnabled = useMeetingEnabled();
+      const { meetingEnabled, summaryEnabled } = useMeetingCapabilities();
       const readOnly = slateReadOnly || editor.isElementReadOnly(node as unknown as Element);
       const data = node.data ?? {};
       const { workspaceId, viewId } = useEditorContext();
@@ -212,7 +212,7 @@ export const AIMeetingBlock = memo(
       // --- Regenerate hook ---
       const regenerate = useAIMeetingRegenerate({
         node,
-        meetingEnabled,
+        summaryEnabled,
       });
 
       const canTranscribe = regenerate.isAIEnabled && meetingEnabled;
@@ -392,7 +392,9 @@ export const AIMeetingBlock = memo(
         <RegenerateMenu
           action={hasSummary ? 'regenerate' : 'generate'}
           compact={compact && hasTranscript}
-          disabledReason={meetingEnabled ? undefined : t('document.aiMeeting.notesUnavailable')}
+          disabledReason={summaryEnabled
+            ? undefined
+            : t(meetingEnabled ? 'chat.errors.serverPromptsUnsupported' : 'document.aiMeeting.notesUnavailable')}
           isRegenerating={regenerate.isRegeneratingSummary}
           menuOpen={regenerate.regenerateMenuOpen}
           onMenuOpenChange={regenerate.setRegenerateMenuOpen}
@@ -598,7 +600,7 @@ export const AIMeetingBlock = memo(
                 message={regenerate.summaryError}
                 errorCode={regenerate.summaryErrorCode}
                 workspaceId={workspaceId}
-                readOnly={readOnly || !meetingEnabled}
+                readOnly={readOnly || !summaryEnabled}
                 onRetry={() => { void regenerate.handleRegenerateSummary(); }}
                 onDismiss={regenerate.dismissSummaryError}
                 dismissLabel={t('document.aiMeeting.regenerate.dismissError', { defaultValue: 'Dismiss summary error' })}

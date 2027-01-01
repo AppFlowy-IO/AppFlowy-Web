@@ -2878,6 +2878,10 @@
     },
     "menuName": "ドキュメント",
     "aiMeeting": {
+      "generate": {
+        "success": "要約を生成しました",
+        "failed": "要約を生成できませんでした"
+      },
       "openInAppFlowy": "AppFlowy で開く",
       "transcriptionOptions": "文字起こしのオプション",
       "startInBrowser": "ブラウザーで開始",

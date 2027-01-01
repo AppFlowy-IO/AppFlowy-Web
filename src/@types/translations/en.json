@@ -2882,6 +2882,10 @@
     },
     "menuName": "Document",
     "aiMeeting": {
+      "generate": {
+        "success": "Summary generated",
+        "failed": "Failed to generate summary"
+      },
       "openInAppFlowy": "Open in AppFlowy",
       "transcriptionOptions": "Transcription options",
       "startInBrowser": "Start in browser",

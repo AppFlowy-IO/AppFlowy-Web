@@ -1743,6 +1743,10 @@
     },
     "menuName": "文档",
     "aiMeeting": {
+      "generate": {
+        "success": "摘要已生成",
+        "failed": "生成摘要失败"
+      },
       "openInAppFlowy": "在 AppFlowy 中打开",
       "transcriptionOptions": "转录选项",
       "startInBrowser": "在浏览器中开始",
