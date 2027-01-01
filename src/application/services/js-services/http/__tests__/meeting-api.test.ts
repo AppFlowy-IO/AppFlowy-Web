@@ -65,6 +65,49 @@ describe('Flutter meeting HTTP contract', () => {
     expect(JSON.stringify(jest.mocked(Log.debug).mock.calls)).not.toContain(reply.answer);
   });
 
+  it('keeps page history and proof separate from a meeting and transmits only selected block IDs', async () => {
+    const signal = new AbortController().signal;
+    const endpoint = '/api/ai/workspace/meeting-chat';
+    const scope = { context: 'page', source_id: 'row' } as const;
+    const question = { ...scope, question: 'What remains?', request_id: 'id', history_version: 'v1' };
+    const source = { block_id: 'todo', revision: 'rev', meeting_section: 'page', checked: false } as const;
+    const reply = { answer: 'Prepare a user statement', sources: [source], complete: true, history_version: 'v2' };
+
+    http.onGet(matchCloudPath(endpoint + '/history')).reply(200, { code: 0, data: { version: 'v1', turns: [] } });
+    http.onPost(matchCloudPath(endpoint)).reply(200, { code: 0, data: reply });
+    http.onPost(matchCloudPath(endpoint + '/source')).reply(200, { code: 0, data: { block_id: source.block_id } });
+    http.onDelete(matchCloudPath(endpoint + '/history')).reply(200, { code: 0, data: { version: 'v3', turns: [] } });
+    await meetingChatClient.history('workspace', scope, signal);
+    await meetingChatClient.ask('workspace', { ...question, selected_block_ids: ['todo'] }, signal);
+    await meetingChatClient.checkSource('workspace', question, source, signal);
+    await meetingChatClient.clear('workspace', scope, 'v2', signal);
+    expect(http.history.get[0].params).toEqual(scope);
+    expect(http.history.delete[0].params).toEqual({ ...scope, history_version: 'v2' });
+    expect(http.history.post.map((req) => JSON.parse(req.data))).toEqual([
+      { ...question, selected_block_ids: ['todo'] }, { ...question, block_id: 'todo', revision: 'rev' },
+    ]);
+    await expect(meetingChatClient.ask('workspace', {
+      ...question, context: undefined, meeting_block_id: 'meeting',
+    }, signal)).rejects.toThrow('Invalid meeting chat response');
+  });
+
+  it('sends database questions without history, proposal routing or editor content', async () => {
+    const signal = new AbortController().signal;
+    const endpoint = '/api/ai/workspace/meeting-chat';
+    const scope = { context: 'database', source_id: 'tab' } as const;
+    const source = { block_id: 'adcc9dd5-2e1d-4288-bc7f-2ca00f02633e', revision: 'rev', meeting_section: 'database' };
+    const reply = { answer: 'Open', sources: [source], complete: true };
+
+    http.onPost(matchCloudPath(endpoint)).reply(200, { code: 0, data: reply });
+    await meetingChatClient.ask('workspace', {
+      ...scope, question: 'Status?', previous_questions: ['Which row?'], request_id: 'id', history_version: 'local',
+    }, signal);
+    expect(http.history.post[0].params).toBeUndefined();
+    expect(JSON.parse(http.history.post[0].data)).toEqual({
+      ...scope, question: 'Status?', previous_questions: ['Which row?'],
+    });
+  });
+
   it('preserves task drafts in live and saved replies and rejects a task without a matching citation', async () => {
     const signal = new AbortController().signal;
     const endpoint = '/api/ai/workspace/meeting-chat';

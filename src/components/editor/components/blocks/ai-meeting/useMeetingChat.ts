@@ -7,6 +7,7 @@ import {
   type MeetingChatSource,
   type MeetingHistory,
   type MeetingQuestion,
+  type MeetingScope,
   type MeetingSkill,
   type MeetingTurn,
 } from '@/application/services/js-services/http/meeting-chat-api';
@@ -33,15 +34,16 @@ export function useMeetingChat(
   client: MeetingChatClient,
   workspaceId: string,
   sourceId: string,
-  meetingBlockId: string,
-  open: boolean
+  meetingBlockId: string | undefined,
+  open: boolean,
+  selectedBlockIds?: string[],
+  database = false
 ) {
   // The owner changes with the login. The editor remounts this chat when the scope changes.
   const [session] = useState(captureTokenSession);
-  const scope = useMemo(() => ({
-    source_id: sourceId,
-    meeting_block_id: meetingBlockId,
-  }), [sourceId, meetingBlockId]);
+  const scope = useMemo<MeetingScope>(() => meetingBlockId === undefined
+    ? { source_id: sourceId, context: database ? 'database' : 'page' }
+    : { source_id: sourceId, meeting_block_id: meetingBlockId }, [sourceId, meetingBlockId, database]);
   const [history, setHistory] = useState<MeetingHistory>();
   // Restoring private history must not discover destinations for past requests.
   const [freshRequest, setFreshRequest] = useState<string>();
@@ -98,7 +100,7 @@ export function useMeetingChat(
 
     window.addEventListener('storage', changed);
     window.addEventListener('pagehide', invalidate);
-    if (typeof BroadcastChannel !== 'undefined') {
+    if (!database && typeof BroadcastChannel !== 'undefined') {
       const name = ['meeting-chat', session.userId, workspaceId, sourceId, meetingBlockId].join(':');
 
       channel.current = new BroadcastChannel(name);
@@ -112,7 +114,7 @@ export function useMeetingChat(
       channel.current?.close();
       channel.current = undefined;
     };
-  }, [open, session, workspaceId, sourceId, meetingBlockId, reset]);
+  }, [open, session, workspaceId, sourceId, meetingBlockId, database, reset]);
 
   async function run(action: Pending, request: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
     if (active.current || !checkSession()) return false;
@@ -127,7 +129,7 @@ export function useMeetingChat(
       if (controller.signal.aborted || !checkSession()) return false;
       const { type, statusCode } = determineErrorType(cause);
 
-      if (statusCode === 409 || type === ErrorType.AlreadyExists) {
+      if (!database && (statusCode === 409 || type === ErrorType.AlreadyExists)) {
         // A clear or another device's write won the race. Never replay a request
         // against a new version without the user's review.
         retry.current = undefined;
@@ -173,7 +175,11 @@ export function useMeetingChat(
     // Preserve an explicit shortcut on retry. Editing the text starts a new agent turn.
     const body: MeetingQuestion = previous?.question === question && previous.history_version === current.version
       ? previous
-      : { ...scope, question, request_id: uuid(), history_version: current.version, ...(skill && { skill }) };
+      : {
+        ...scope, question, request_id: uuid(), history_version: current.version, ...(skill && { skill }),
+        ...(database && { previous_questions: current.turns.slice(-3).map((turn) => turn.question) }),
+        ...(!skill && scope.context === 'page' && selectedBlockIds?.length && { selected_block_ids: selectedBlockIds }),
+      };
 
     retry.current = body;
     const { history_version: version, ...reply } = await client.ask(workspaceId, body, signal);
@@ -195,6 +201,11 @@ export function useMeetingChat(
 
   function resume(question?: string, skill?: MeetingSkill) {
     reset();
+    if (database) {
+      if (checkSession()) setHistory({ version: uuid(), turns: [] });
+      return;
+    }
+
     void run('loading', async (signal) => {
       const saved = await client.history(workspaceId, scope, signal);
 
@@ -220,7 +231,7 @@ export function useMeetingChat(
   });
 
   function clear() {
-    if (!history) return;
+    if (!history || database) return;
     void run('clearing', async (signal) => {
       const empty = await client.clear(workspaceId, scope, history.version, signal);
 
@@ -260,7 +271,7 @@ export function useMeetingChat(
 
   return {
     lastDestination, freshRequest, turns: history?.turns ?? [], ready: !!history, draft, setDraft, pending, error,
-    canClear: !!history && (history.turns.length > 0 || !!history.has_hidden_turns),
+    canClear: !database && !!history && (history.turns.length > 0 || !!history.has_hidden_turns),
     tooLong, ask,
     cancel, clear, resume, authorize,
   };

@@ -133,88 +133,48 @@ describe('After meeting skills', () => {
   });
 });
 
-describe('After meeting skills in the page margin', () => {
-  const { ResizeObserver, IntersectionObserver } = window;
-  const disconnect = jest.fn();
-  let show: (visible: boolean) => void;
-  let resize: () => void;
-
-  beforeEach(() => {
-    disconnect.mockClear();
-    document.documentElement.style.fontSize = '16px';
-    window.IntersectionObserver = jest.fn().mockImplementation((notify: (entries: { isIntersecting: boolean }[]) => void) => ({
-      observe: () => { show = (visible) => notify([{ isIntersecting: visible }]); },
-      disconnect,
-    }));
-    window.ResizeObserver = jest.fn().mockImplementation((notify: () => void) => {
-      resize = notify;
-      return { observe: jest.fn(), disconnect };
-    });
-  });
-
-  afterEach(() => {
-    window.ResizeObserver = ResizeObserver;
-    window.IntersectionObserver = IntersectionObserver;
-    document.documentElement.style.removeProperty('font-size');
-  });
-
-  it('docks only beside one visible block, keeps the quick action and opens chat without submitting', () => {
+describe('After meeting skills in the page corner', () => {
+  it('starts compact, opens on hover, stays open over a row and runs only the selected action', () => {
     const onAsk = jest.fn();
     const onRun = jest.fn();
-    const { container, unmount } = render(
-      <div data-slate-editor style={{ paddingRight: 0 }}>
-        <div className='ai-meeting-block'><MeetingSkills workspaceId='space' onRun={onRun} onAsk={onAsk} /></div>
-      </div>
-    );
-    const block = container.querySelector('.ai-meeting-block')!;
-    const panel = () => screen.getByRole('group', { name: copy.title });
-    const rect = jest.spyOn(block, 'getBoundingClientRect').mockReturnValue({ width: 500, right: window.innerWidth - 480 } as DOMRect);
 
-    expect(block.contains(panel())).toBe(true);
-    act(() => show(true));
-    expect(panel().dataset.meetingSkills).toBe('docked');
-    expect(block.contains(panel())).toBe(false);
-    click(`Eva · ${translations.document.aiMeeting.chat.ask}`);
-    expect(onAsk).toHaveBeenCalledTimes(1);
-    expect(onRun).not.toHaveBeenCalled();
-    click(copy.collapse);
-    click(copy.recap);
-    expect(onRun).toHaveBeenCalledWith(copy.recapPrompt, 'recap');
+    render(<MeetingSkills workspaceId='space' docked onRun={onRun} onAsk={onAsk} />);
+    const panel = screen.getByRole('group', { name: copy.title });
 
-    rect.mockReturnValue({ width: 500, right: window.innerWidth - 120 } as DOMRect);
-    act(resize);
-    expect(block.contains(panel())).toBe(true);
     expect(screen.queryByText(copy.tasks)).toBeNull();
-    rect.mockReturnValue({ width: 500, right: window.innerWidth - 480 } as DOMRect);
-    act(resize);
-    expect(panel().dataset.meetingSkills).toBe('docked');
-    act(() => show(false));
-    expect(block.contains(panel())).toBe(true);
-    const another = document.createElement('div');
-
-    another.className = 'ai-meeting-block';
-    block.after(another);
-    act(() => show(true));
-    expect(block.contains(panel())).toBe(true);
-    unmount();
-    expect(disconnect).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: copy.recap })).toBeTruthy();
+    fireEvent.pointerEnter(panel);
+    expect(screen.getByRole('button', { name: copy.tasks })).toBeTruthy();
+    fireEvent.pointerMove(screen.getByText(copy.detail));
+    expect(screen.getByText(copy.tasks)).toBeTruthy();
+    expect(onRun).not.toHaveBeenCalled();
+    click(copy.tasks);
+    expect(onRun).toHaveBeenCalledWith(copy.pageTasksPrompt, 'tasks');
+    fireEvent.pointerLeave(panel);
+    expect(screen.queryByText(copy.tasks)).toBeNull();
+    click(`Eva · ${translations.document.aiMeeting.chat.pageLaunch}`);
+    expect(onAsk).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledTimes(1);
   });
 
-  it.each([{ 'data-peek-mode': 'side' }, { 'data-slate-editor': true }, { role: 'dialog' }])(
-    'leaves skills inside an embedded editor %p',
-    (attrs) => {
-      render(
-        <div {...attrs}>
-          <div data-slate-editor>
-            <div className='ai-meeting-block'><MeetingSkills workspaceId='space' onRun={jest.fn()} onAsk={jest.fn()} /></div>
-          </div>
-        </div>
-      );
-      expect(screen.getByRole('group', { name: copy.title }).dataset.meetingSkills).toBe('inline');
-      expect(screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.ask}` })).toBeTruthy();
-      expect(window.IntersectionObserver).not.toHaveBeenCalled();
-    }
-  );
+  it('dismisses with minus or Escape and keeps the compact controls keyboard accessible', () => {
+    render(<MeetingSkills workspaceId='space' docked onRun={jest.fn()} onAsk={jest.fn()} />);
+    const panel = screen.getByRole('group', { name: copy.title });
+
+    fireEvent.pointerEnter(panel);
+    click(copy.collapse);
+    expect(screen.queryByText(copy.tasks)).toBeNull();
+    const quick = screen.getByRole('button', { name: copy.recap });
+
+    act(() => quick.focus());
+    expect(screen.getByText(copy.tasks)).toBeTruthy();
+    fireEvent.keyDown(screen.getByText(copy.tasks), { key: 'Escape' });
+    expect(screen.queryByText(copy.tasks)).toBeNull();
+    expect(document.activeElement).toBe(quick);
+    // The same expansion affordance remains available for touch-only devices.
+    click(copy.title);
+    expect(screen.getByText(copy.detail)).toBeTruthy();
+  });
 });
 
 function setup() {
@@ -408,6 +368,29 @@ describe('Database task review', () => {
 
     return { ...props, ...scope, reply, question, skill: 'tasks' as const };
   }
+
+  it('reviews an unchecked page task without offering to edit meeting notes or assigning a speaker', async () => {
+    const title = '为每个方向准备一句面向用户的说明，避免内部项目代号。';
+    const authorize = jest.fn().mockResolvedValue(true);
+    const reply: MeetingChatAnswer = {
+      answer: title, complete: true, outcome: { version: 1, kind: 'proposal', skill: 'tasks' },
+      tasks: [{ title, source_block_id: 'todo', speaker: 'Taylor' }],
+      sources: [{ block_id: 'todo', revision: 'r1', checked: false, meeting_section: 'page' }],
+    };
+
+    render(<MeetingSkillActions {...scope} question='Add tasks to Backlog' skill='tasks' reply={reply}
+      readOnly={false} authorize={authorize} />);
+    await screen.findByText('Should I add these tasks to “Backlog”?');
+    expect(screen.getByText(labels.sharedPage)).toBeTruthy();
+    expect(screen.getByText(labels.unassigned)).toBeTruthy();
+    expect(screen.queryByText(copy.addTasks)).toBeNull();
+    expect(publish).not.toHaveBeenCalled();
+    click(labels.confirmAction);
+    await screen.findByRole('link', { name: labels.open });
+    expect(authorize).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0][0].meetingBlockId).toBeUndefined();
+    expect(publish.mock.calls[0][0].tasks[0]).toMatchObject({ title, sourceBlockId: 'todo' });
+  });
 
   it('checks just the named database and waits for one explicit confirmation in chat', async () => {
     const props = fresh('Add tasks to Backlog');

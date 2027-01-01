@@ -1,6 +1,6 @@
 import CircularProgress from '@mui/material/CircularProgress';
 import TextareaAutosize from '@mui/material/TextareaAutosize';
-import { forwardRef, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Node } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
@@ -46,7 +46,7 @@ import { AIMeetingRecording } from './AIMeetingRecording';
 import { AIMeetingSummaryErrorBanner } from './AIMeetingSummaryErrorBanner';
 import { useMeetingRecording } from './MeetingRecorderContext';
 import { MeetingSkillActions } from './MeetingSkillActions';
-import { MeetingSkills } from './MeetingSkills';
+import { MeetingSkills, PageMeetings } from './MeetingSkills';
 import { MeetingSpeakerProvider } from './MeetingSpeakerContext';
 import { RegenerateMenu } from './RegenerateMenu';
 import { useAIMeetingClipboard } from './useAIMeetingClipboard';
@@ -106,6 +106,7 @@ export const AIMeetingBlock = memo(
       const previewId = useEditorPreviewId();
       const sourceId = mentionContext?.row_id ?? viewId;
       const containerRef = useRef<HTMLDivElement | null>(null);
+      const registerMeeting = useContext(PageMeetings);
       const chatRef = useRef<AIMeetingChatHandle>(null);
       const [chatOpen, setChatOpen] = useState(false);
       const contentRef = useRef<HTMLDivElement | null>(null);
@@ -395,12 +396,21 @@ export const AIMeetingBlock = memo(
         }
       }, [activeTabKey, handleRegenerateMenuClose]);
 
-      const canAsk = canTranscribe && !isTemplate && variant !== UIVariant.Publish && !readSummary &&
+      const canAsk = canTranscribe && !previewId && !isTemplate && variant !== UIVariant.Publish && !readSummary &&
         !recording && !importer.busy && (hasSource || hasSummary);
       const chatKey = canAsk && workspaceId && sourceId && node.blockId
         ? `${workspaceId}:${sourceId}:${node.blockId}` : undefined;
 
       useEffect(() => setChatOpen(false), [chatKey]);
+
+      // The page keeps its face before transcription. Only a completed meeting
+      // lends its recap and follow-up shortcuts to the page corner.
+      const completed = !!chatKey && (hasSummary || hasTranscript) && !regenerate.isRegeneratingSummary;
+
+      useLayoutEffect(() => {
+        if (!completed || !registerMeeting) return;
+        return registerMeeting(node.blockId, (prompt, skill) => chatRef.current?.runSkill(prompt, skill));
+      }, [completed, node.blockId, registerMeeting]);
 
       const showRecorder = WEB_LIVE_MEETINGS_ENABLED && !showWelcome && !isTemplate && !readOnly &&
         (meeting.capturing || (canTranscribe && (localCapture || canStartRecording)));
@@ -691,12 +701,11 @@ export const AIMeetingBlock = memo(
               {/* Keep live words outside the editable, copyable transcript until the turn is final. */}
               {showLiveTranscript && <div ref={setTranscriptSlot} contentEditable={false} />}
             </div>
-            {chatKey && workspaceId && !regenerate.isRegeneratingSummary && (
+            {!registerMeeting && chatKey && workspaceId && !regenerate.isRegeneratingSummary && (
               <div hidden={chatOpen} contentEditable={false}>
                 <MeetingSkills
                   key={`skills:${chatKey}`}
                   workspaceId={workspaceId}
-                  inline={chatOpen || !!previewId || !!mentionContext?.row_id}
                   onAsk={() => chatRef.current?.open()}
                   onRun={(prompt, skill) => chatRef.current?.runSkill(prompt, skill)}
                 />

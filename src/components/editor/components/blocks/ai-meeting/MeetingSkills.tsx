@@ -1,6 +1,5 @@
 import { nanoid } from 'nanoid';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
+import { createContext, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MeetingSkill } from '@/application/services/js-services/http/meeting-chat-api';
@@ -16,8 +15,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { isMac } from '@/utils/hotkeys';
 
 const DEFAULTS = ['recap', 'detail', 'tasks'] as const;
 const MAX_SKILLS = 12;
@@ -60,8 +60,8 @@ function subscribe(refresh: () => void) {
   };
 }
 
-function SkillButton({ label, children, onClick, round }: {
-  label: string; children: ReactNode; onClick: () => void; round?: boolean;
+function SkillButton({ label, children, onClick, round, shortcut }: {
+  label: string; children: ReactNode; onClick: () => void; round?: boolean; shortcut?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const timer = useRef<number>();
@@ -74,6 +74,7 @@ function SkillButton({ label, children, onClick, round }: {
         asChild
         onFocus={(event) => {
           event.preventDefault();
+          if (event.target.hasAttribute('data-return-focus')) return;
           if (event.target.matches(':focus-visible')) timer.current = window.setTimeout(() => setOpen(true), 500);
         }}
         onBlur={() => { clearTimeout(timer.current); setOpen(false); }}
@@ -83,80 +84,49 @@ function SkillButton({ label, children, onClick, round }: {
           size={round ? 'icon-lg' : 'icon'}
           variant={round ? 'outline' : 'ghost'}
           className={round ? 'h-10 w-10 rounded-full' : 'max-sm:h-10 max-sm:w-10'}
-          aria-label={label}
+          aria-label={shortcut ? `Eva · ${label}` : label}
+          aria-keyshortcuts={shortcut ? (isMac() ? 'Meta+J' : 'Control+J') : undefined}
           onClick={onClick}
         >
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent sideOffset={4} className={shortcut ? 'flex-row items-center gap-2 whitespace-nowrap' : undefined}>
+        {label}{shortcut && <TooltipShortcut className='text-text-on-fill'>{isMac() ? '⌘J' : 'Ctrl+J'}</TooltipShortcut>}
+      </TooltipContent>
     </Tooltip>
   );
 }
 
-// The document scroller is transformed when the sidebar opens. Position the panel
-// in the viewport only when that document has enough unused space on the right.
-function useSkillDock(enabled: boolean) {
-  const anchor = useRef<HTMLDivElement>(null);
-  const [docked, setDocked] = useState(false);
+export function EvaButton({ onAsk }: { onAsk: () => void }) {
+  const { t } = useTranslation();
 
-  useLayoutEffect(() => {
-    const block = anchor.current?.closest<HTMLElement>('.ai-meeting-block');
-    const editor = block?.closest<HTMLElement>('[data-slate-editor]');
-
-    if (!enabled || !editor || !block || !window.IntersectionObserver || !window.ResizeObserver ||
-      editor.parentElement?.closest('[data-slate-editor], [data-peek-mode], [role="dialog"], [data-testid="chat-source-panel"]')) return;
-
-    const layout = editor.closest('.appflowy-layout');
-    let visible = false;
-
-    const measure = () => {
-      // Reserve the full expanded panel even while collapsed. Keep clear of the
-      // page outline at the right edge, Help below, and any open side panel.
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const bounds = block.getBoundingClientRect();
-      const pageRight = editor.getBoundingClientRect().right - parseFloat(getComputedStyle(editor).paddingRight);
-
-      setDocked(visible && bounds.width > 0 && window.innerHeight >= 28 * rem &&
-        window.innerWidth - Math.max(bounds.right, pageRight) >= 24 * rem &&
-        (!layout || layout.getBoundingClientRect().right >= document.documentElement.clientWidth) &&
-        editor.querySelectorAll('.ai-meeting-block').length === 1);
-    };
-
-    const visibility = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      measure();
-    });
-    const size = new ResizeObserver(measure);
-
-    visibility.observe(block);
-    size.observe(block);
-    size.observe(editor);
-    if (layout) size.observe(layout);
-    window.addEventListener('resize', measure);
-
-    return () => {
-      visibility.disconnect();
-      size.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [enabled]);
-
-  return { anchor, docked: enabled && docked };
+  return (
+    <SkillButton round shortcut label={t('document.aiMeeting.chat.pageLaunch')} onClick={onAsk}>
+      <EvaIcon className='h-6 w-6' aria-hidden />
+    </SkillButton>
+  );
 }
+
+export type RunMeetingSkill = (prompt: string, skill: MeetingSkill) => void;
+
+// Register only a capability, never the meeting content or a second launcher.
+export const PageMeetings = createContext<((id: string, run: RunMeetingSkill) => () => void) | null>(null);
 
 interface Props {
   workspaceId: string;
-  inline?: boolean;
+  docked?: boolean;
   onAsk?: () => void;
-  onRun: (prompt: string, skill: MeetingSkill) => void;
+  onRun: RunMeetingSkill;
 }
 
-/** Each saved block owns this panel. Only manually saved templates are reusable between meetings. */
-export function MeetingSkills({ workspaceId, inline, onAsk, onRun }: Props) {
+/** Only manually saved templates are reusable between meetings. */
+export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
   const { t } = useTranslation();
   const [session] = useState(captureTokenSession);
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(!docked);
+  const primaryButton = useRef<HTMLButtonElement>(null);
+  const keyboard = useRef(false);
   const [dialog, setDialog] = useState<'library' | 'edit'>();
   const [draft, setDraft] = useState<Skill>({ id: '', name: '', prompt: '' });
   const [failed, setFailed] = useState(false);
@@ -172,14 +142,14 @@ export function MeetingSkills({ workspaceId, inline, onAsk, onRun }: Props) {
   const saved = savedSkills(text);
   const custom = saved.filter((s) => kind(s.id) === 'custom').slice(0, MAX_SKILLS - DEFAULTS.length);
   const skills = [...custom, ...DEFAULTS.map((id) => saved.find((s) => s.id === id) ?? {
-    id, name: t(`document.aiMeeting.skills.${id}`), prompt: t(`document.aiMeeting.skills.${id}Prompt`),
+    id, name: t(`document.aiMeeting.skills.${id}`),
+    prompt: t(docked && id === 'tasks' ? 'document.aiMeeting.skills.pageTasksPrompt' : `document.aiMeeting.skills.${id}Prompt`),
   })];
   const atLimit = skills.length >= MAX_SKILLS;
   const title = t('document.aiMeeting.skills.title');
   const create = t('document.aiMeeting.skills.create');
   const library = t('document.aiMeeting.skills.library');
   const stale = !isTokenSessionCurrent(session);
-  const { anchor, docked } = useSkillDock(!inline && !stale && !!onAsk);
 
   if (stale) return null;
 
@@ -240,9 +210,34 @@ export function MeetingSkills({ workspaceId, inline, onAsk, onRun }: Props) {
       contentEditable={false}
       data-meeting-skills={docked ? 'docked' : 'inline'}
       className={cn(
-        'min-w-0 max-w-full rounded-500 border border-border-primary bg-surface-primary p-2 shadow-sm',
-        docked && 'fixed bottom-24 right-12 z-20 max-w-xs'
+        'min-w-0 max-w-full',
+        (!docked || expanded) && 'rounded-500 border border-border-primary bg-surface-primary p-2 shadow-sm'
       )}
+      onPointerEnter={(event) => {
+        if (docked && event.pointerType !== 'touch') setExpanded(true);
+      }}
+      onPointerLeave={() => {
+        if (docked && !keyboard.current && !dialog) setExpanded(false);
+      }}
+      onFocus={(event) => {
+        if (event.target.hasAttribute('data-return-focus')) return;
+        keyboard.current = event.target.matches(':focus-visible');
+        if (docked && keyboard.current) setExpanded(true);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          keyboard.current = false;
+          if (docked && !dialog) setExpanded(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (docked && event.key === 'Escape' && expanded) {
+          event.preventDefault();
+          event.stopPropagation();
+          primaryButton.current?.focus();
+          setExpanded(false);
+        }
+      }}
     >
       {expanded && (
         <>
@@ -262,15 +257,19 @@ export function MeetingSkills({ workspaceId, inline, onAsk, onRun }: Props) {
         </>
       )}
       <div className='flex items-center justify-end gap-2 pt-1'>
-        <Button type='button' size='sm' variant='outline' className='min-w-0 shrink rounded-full shadow-sm max-sm:h-10'
+        <Button ref={primaryButton} type='button' size='sm' variant='outline' className='min-w-0 shrink rounded-full shadow-sm max-sm:h-10'
           onClick={() => run(primary)}>
           <AIIcon className='h-4 w-4 text-icon-primary' aria-hidden />
           <TemplateLabel>{primary.name}</TemplateLabel>
         </Button>
-        {!expanded && <SkillButton label={title} onClick={() => setExpanded(true)}>
-          <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
-        </SkillButton>}
-        {onAsk && (
+        {!expanded && (
+          <span className={docked ? 'hidden [@media(hover:none)]:contents' : 'contents'}>
+            <SkillButton label={title} onClick={() => setExpanded(true)}>
+              <TemplateIcon className='h-4 w-4 text-icon-primary' aria-hidden />
+            </SkillButton>
+          </span>
+        )}
+        {onAsk && (docked ? <EvaButton onAsk={onAsk} /> :
           <SkillButton round label={`Eva · ${t('document.aiMeeting.chat.ask')}`} onClick={onAsk}>
             <EvaIcon className='h-6 w-6' aria-hidden />
           </SkillButton>
@@ -280,8 +279,8 @@ export function MeetingSkills({ workspaceId, inline, onAsk, onRun }: Props) {
   );
 
   return (
-    <div ref={anchor} contentEditable={false} className={docked ? 'contents' : 'flex justify-end px-4 pb-4'} onKeyDown={(event) => event.stopPropagation()}>
-      {docked ? createPortal(panel, document.body) : panel}
+    <div contentEditable={false} className={docked ? 'contents' : 'flex justify-end px-4 pb-4'} onKeyDown={(event) => event.stopPropagation()}>
+      {panel}
       <Dialog open={!!dialog} onOpenChange={(open) => { if (!open) setDialog(undefined); }}>
         <DialogContent
           size='sm'

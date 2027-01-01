@@ -14,6 +14,7 @@ import { CollabOrigin, YDoc } from '@/application/types';
 import { useVideoUploadAccount } from '@/components/editor/components/blocks/video/video-upload-ownership';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { notify } from '@/components/_shared/notify';
+import { EditorEva } from '@/components/editor/components/blocks/ai-meeting/PageEva';
 import { DockableOutline } from '@/components/editor/components/blocks/outline/DockableOutline';
 import { OutlineNavigationProvider } from '@/components/editor/components/blocks/outline/OutlineNavigation';
 import { FindReplaceProvider } from '@/components/editor/components/find-replace/FindReplaceContext';
@@ -88,12 +89,14 @@ function CollaborativeEditor({
   doc,
   firstBody,
   dockableOutline = false,
+  pageChatTitle,
   onEditorConnected,
   onSelectionChange,
 }: {
   doc: YDoc;
   firstBody?: FirstBodyOwner;
   dockableOutline?: boolean;
+  pageChatTitle?: string;
   onEditorConnected?: (editor: YjsEditor) => void;
   onSelectionChange?: (editor: YjsEditor) => void;
 }) {
@@ -417,7 +420,9 @@ function CollaborativeEditor({
     <Slate key={key} editor={editor} initialValue={defaultInitialValue} onChange={handleSlateChange}>
       <OutlineNavigationProvider dockable={dockableOutline} contentVersion={contentClock}>
         <FindReplaceProvider>
-          <EditorEditable />
+          <EditorEva title={pageChatTitle} editor={editor}>
+            <EditorEditable />
+          </EditorEva>
           {dockableOutline && <DockableOutline />}
         </FindReplaceProvider>
       </OutlineNavigationProvider>

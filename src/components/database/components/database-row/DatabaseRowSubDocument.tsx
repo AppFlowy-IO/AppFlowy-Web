@@ -173,10 +173,11 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
     [row, currentUser]
   );
 
-  const properties = useMemo(() => {
-    const obj = {};
+  const { properties, rowTitle } = useMemo(() => {
+    const properties = {};
+    let rowTitle = '';
 
-    if (!row) return obj;
+    if (!row) return { properties, rowTitle };
 
     const cells = row.get(YjsDatabaseKey.cells);
     const fields = database.get(YjsDatabaseKey.fields);
@@ -188,13 +189,14 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
       const name = field?.get(YjsDatabaseKey.name);
 
       if (name) {
-        Object.assign(obj, {
-          [name]: getCellData(cell, field),
-        });
+        const value = getCellData(cell, field);
+
+        if (field?.get(YjsDatabaseKey.is_primary) && typeof value === 'string') rowTitle = value;
+        Object.assign(properties, { [name]: value });
       }
     });
 
-    return obj;
+    return { properties, rowTitle };
   }, [database, getCellData, row]);
 
   const [loading, setLoading] = useState(true);
@@ -807,6 +809,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         contentPadding={contentPadding}
         workspaceId={workspaceId}
         viewId={documentId}
+        pageChatTitle={context.templateEditingRowId ? undefined : rowTitle}
         jumpBlockId={jumpBlockId}
         doc={doc}
         readOnly={context.readOnly}

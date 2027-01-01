@@ -2875,6 +2875,20 @@
     "menuName": "Document",
     "aiMeeting": {
       "chat": {
+        "temporary": "Private · Cleared when closed",
+        "pageAsking": "Reading this page…",
+        "pageTodos": "What still needs to be done?",
+        "summarizePage": "Summarize the key points",
+        "pageInsufficient": "I couldn’t find enough information on this page to answer that.",
+        "pageUnavailable": "The page or passage is no longer available. Refresh the page and try again.",
+        "pagePartial": "The answer covers only part of this page.",
+        "onlySelection": "Selected blocks only",
+        "onlyThisPage": "This page only",
+        "pageClearDescription": "This deletes your questions, answers and citations for this page on all devices. Other people’s chats stay the same.",
+        "selectionLimit": "Select up to 64 blocks at a time.",
+        "selectionPrompt": "Ask about the selection",
+        "pagePrompt": "Ask about this page",
+        "pageLaunch": "Chat about this page",
         "enterQuestion": "Type a question first.",
         "insufficient": "I couldn’t find enough information in this meeting to answer that.",
         "ask": "Ask AI",
@@ -2900,6 +2914,7 @@
         "copyError": "Couldn’t copy. Try again."
       },
       "databaseTasks": {
+        "sharedPage": "People with access can see the tasks and page link.",
         "confirmAdd": "Should I add these tasks to “{{name}}”?",
         "confirmNew": "Should I create “{{name}}” under “{{parent}}” and add these tasks?",
         "confirmDocument": "Should I create “{{name}}” under “{{parent}}” with this checklist?",
@@ -2974,6 +2989,7 @@
         "tasks": "Create follow-up tasks",
         "recapPrompt": "Draft a short recap of this meeting I can share with the team. Include confirmed decisions and next steps. Flag open questions.",
         "detailPrompt": "Write a more detailed summary of this meeting, including context, decisions, reasons and unresolved questions. Use plain paragraphs.",
+        "pageTasksPrompt": "List unchecked to-dos on this page and follow-up tasks explicitly accepted in the meeting, one per line. Include owners and dates only when confirmed. Exclude completed items, proposals and examples.",
         "tasksPrompt": "List only follow-up tasks explicitly accepted in this meeting, one per line. Include owners and dates only when confirmed. Exclude proposals and examples.",
         "create": "New skill",
         "library": "Manage skills",
@@ -3094,6 +3110,8 @@
         }
       },
       "tab": {
+        "database": "Database",
+        "page": "Page",
         "choose": "Meeting section",
         "summary": "Summary",
         "notes": "Notes",
