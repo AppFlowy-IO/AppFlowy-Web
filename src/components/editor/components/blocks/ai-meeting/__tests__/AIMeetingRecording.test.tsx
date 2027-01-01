@@ -154,6 +154,34 @@ describe('AI meeting recording attempts', () => {
     });
   }
 
+  it('clears a competing note’s warning as soon as the current recording ends', async () => {
+    jest.mocked(listMeetingBackups).mockResolvedValue([]);
+    const workspaceId = `workspace-${workspaceSequence}`;
+
+    render(
+      <MeetingRecorderProvider workspaceId={workspaceId} userId='alice' enabled toView={jest.fn()}>
+        {recording()}
+        <AIMeetingRecording
+          workspaceId={workspaceId}
+          viewId='page'
+          blockId='second'
+          transcriptBlockId='second-transcript'
+          onFinished={jest.fn()}
+        />
+      </MeetingRecorderProvider>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('document.aiMeeting.startTranscribing')[0]);
+      await flush();
+    });
+    await start();
+    expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.recordingErrors.alreadyRecording');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    await stop();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByText('document.aiMeeting.startTranscribing')).toHaveLength(2);
+  });
+
   it('shows a floating Stop only while the inline button is clipped and releases the microphone from there', async () => {
     jest.mocked(listMeetingBackups).mockResolvedValue([]);
     const original = Object.getOwnPropertyDescriptor(window, 'IntersectionObserver');

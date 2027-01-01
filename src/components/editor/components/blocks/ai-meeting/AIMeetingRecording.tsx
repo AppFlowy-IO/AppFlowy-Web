@@ -63,6 +63,9 @@ export function AIMeetingRecording({
   const failure = useSyncExternalStore(recorder.subscribe, () => {
     const { error, active } = recorder.getSnapshot();
 
+    const blocked = active?.blockedStart;
+
+    if (blocked && matches(blocked.target, viewId, blockId)) return blocked.failure;
     // A stopped session is surfaced at workspace level, even away from the note.
     if (shared && !active && error?.interruptedSessionId) return undefined;
     return matches(error?.target, viewId, blockId) ? error?.failure : undefined;

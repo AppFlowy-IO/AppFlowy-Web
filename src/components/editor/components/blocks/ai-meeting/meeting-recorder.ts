@@ -28,6 +28,9 @@ export interface ActiveRecording extends MeetingTarget {
   state: Exclude<TranscriptionState, 'idle'>;
   inputIssue: () => 'noFrames' | 'noSound' | 'muted' | 'waiting' | undefined;
   backupUnavailable?: boolean;
+  // A competing note can retry as soon as this session ends. Keep its warning
+  // with the session so it cannot outlive it or replace a recovery error.
+  blockedStart?: { target: MeetingTarget; failure: MeetingRecordingError };
 }
 
 interface MeetingDocument {
@@ -304,7 +307,9 @@ export class MeetingRecorder {
 
     if (workspaceId !== this.workspaceId) return;
     if (this.snapshot.active) {
-      this.publish({ error: { target, failure: new MeetingRecordingError('alreadyRecording') } });
+      const blockedStart = { target, failure: new MeetingRecordingError('alreadyRecording') };
+
+      this.publish({ active: { ...this.snapshot.active, blockedStart } });
       return;
     }
 
@@ -404,8 +409,6 @@ export class MeetingRecorder {
           if (onFinished) onFinished();
           else this.summaries.add(key(viewId, blockId));
         } else if (!hasTranscript && !interrupted && (lastSoundMs !== undefined || session.elapsedMs >= inputGraceMs)) {
-          // A rejected start on another note can set the shared error. Only
-          // this recording's input determines whether to keep its WAV backup.
           const heardSound = lastSoundMs !== undefined;
           const reason = inputIssue() === 'noFrames' ? 'captureFailed' : heardSound ? 'noSpeech' : 'noSound';
 
