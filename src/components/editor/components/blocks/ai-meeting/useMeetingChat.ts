@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -60,6 +60,12 @@ export function useMeetingChat(
     setError(reason);
     setDraft('');
   }, [cancel]);
+
+  // Another meeting can take the side panel without firing this trigger's
+  // close handler. Cancel in-flight work and release the previous private text.
+  useLayoutEffect(() => {
+    if (!open) reset();
+  }, [open, reset]);
 
   function checkSession() {
     if (session.userId && isTokenSessionCurrent(session)) return true;
@@ -237,6 +243,6 @@ export function useMeetingChat(
     turns: history?.turns ?? [], ready: !!history, draft, setDraft, pending, error,
     canClear: !!history && (history.turns.length > 0 || !!history.has_hidden_turns),
     tooLong, ask,
-    cancel, clear, close: () => reset(), resume, authorize,
+    cancel, clear, resume, authorize,
   };
 }

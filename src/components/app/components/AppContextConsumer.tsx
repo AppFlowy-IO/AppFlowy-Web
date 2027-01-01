@@ -6,6 +6,7 @@ import { AIChatProvider } from '@/components/ai-chat/AIChatProvider';
 import { AppOverlayProvider } from '@/components/app/app-overlay/AppOverlayProvider';
 import { useAppViewId, useCurrentWorkspaceId, useEventEmitter } from '@/components/app/app.hooks';
 import { type PagePreviewOptions, RowPeekPreviewContext } from '@/components/app/contexts/AppNavigationContext';
+import { MeetingChatPeekProvider } from '@/components/app/contexts/MeetingChatPeek';
 import { RequestAccessError } from '@/components/app/hooks/useWorkspaceData';
 import RequestAccess from '@/components/app/landing-pages/RequestAccess';
 import { InlineCommentComposer } from '@/components/inline-comment/InlineCommentComposer';
@@ -46,10 +47,12 @@ export const AppContextConsumer: React.FC<AppContextConsumerProps> = memo(
               to register, otherwise selecting text there offers no comment entry.
               Comments open where the side panel is, so a page in the panel has none. */}
           <InlineCommentScope openModalViewId={sidePanel ? undefined : openModalViewId}>
-            <RowPeekPreviewContext.Provider value={previewOptions?.rowPeek ? preview : null}>
-              {requestAccessError ? <RequestAccess error={requestAccessError} /> : children}
-            </RowPeekPreviewContext.Provider>
-            {!previewOptions?.rowPeek && preview}
+            <MeetingChatPeekProvider>
+              <RowPeekPreviewContext.Provider value={previewOptions?.rowPeek ? preview : null}>
+                {requestAccessError ? <RequestAccess error={requestAccessError} /> : children}
+              </RowPeekPreviewContext.Provider>
+              {!previewOptions?.rowPeek && preview}
+            </MeetingChatPeekProvider>
             <InlineCommentComposer />
           </InlineCommentScope>
           {<OpenClient />}

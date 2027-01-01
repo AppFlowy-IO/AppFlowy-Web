@@ -3,6 +3,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 import { RowTemplateMenuProvider } from '@/components/database/components/template/RowTemplateMenu';
 import { PortalContainerContext } from '@/components/ui/portal-container';
 
@@ -33,6 +34,7 @@ export function RowPeekSurface({
   closeImmediately: () => void;
 }) {
   const { t } = useTranslation();
+  const meetingWidth = useMeetingChatWidth();
   const layout = useRowPeekLayout();
   const host = useContext(RowPeekHostContext);
   const suspended = host?.suspended ?? false;
@@ -133,6 +135,7 @@ export function RowPeekSurface({
         disableRestoreFocus
         hideBackdrop={hideBackdrop}
         aria-label={t('grid.rowPage.centerPeek')}
+        sx={meetingWidth ? { '& .MuiDialog-container': { paddingRight: `${meetingWidth}px` } } : undefined}
         PaperProps={{
           sx: { borderRadius: '16px', boxShadow: '0 4px 32px rgb(0 0 0 / 12%)' },
           className:
