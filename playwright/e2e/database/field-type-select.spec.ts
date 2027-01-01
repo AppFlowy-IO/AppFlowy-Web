@@ -28,13 +28,22 @@ test.describe('Field Type - Select (SingleSelect/MultiSelect)', () => {
     const labels = ['確認 검토', '削除用 임시'];
 
     await cell.click();
-    const input = page.getByTestId('select-option-menu').locator('input').first();
+    const field = page.getByTestId('select-option-menu').locator('[data-slot="tag-input"]');
+    const input = field.locator('input');
 
     for (const label of labels) {
       await input.fill(label);
       await input.press('Enter');
       await expect(tags.getByText(label, { exact: true })).toBeVisible();
     }
+
+    for (const label of labels) {
+      await expect(field.getByText(label, { exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    await input.fill('진행');
+    await expect(input).toBeFocused();
+    await input.clear();
+    await expect(field.getByText(labels[0], { exact: true })).toBeInViewport({ ratio: 1 });
 
     await page.keyboard.press('Escape');
     await expect(input).toBeHidden();
@@ -54,7 +63,9 @@ test.describe('Field Type - Select (SingleSelect/MultiSelect)', () => {
     expect(await tags.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
     await cell.click();
     await expect(input).toBeVisible();
-    await expect(page.getByTestId('select-option-menu')).toContainText(labels[1]);
+    for (const label of labels) {
+      await expect(field.getByText(label, { exact: true })).toBeInViewport({ ratio: 1 });
+    }
   });
 
   test('RichText ↔ SingleSelect field type switching works without errors', async ({
