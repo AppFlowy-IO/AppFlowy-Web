@@ -96,14 +96,14 @@ export function PageEva(props: Props) {
 }
 
 function PageHost(props: Props) {
-  const { active, chatOpen } = usePageEvaOwner(props.meetingContext?.row_id ? 2 : props.database ? 0 : 1);
+  const { keepMounted, showLauncher } = usePageEvaOwner(props.meetingContext?.row_id ? 2 : props.database ? 0 : 1);
 
-  return active ? <PageChat {...props} chatOpen={chatOpen} /> : null;
+  return keepMounted ? <PageChat {...props} showLauncher={showLauncher} /> : null;
 }
 
 function PageChat({
-  workspaceId, sourceId, editor, title, meeting, meetingContext, selectedBlockIds, readOnly, database, chatOpen,
-}: Props & { chatOpen: boolean }) {
+  workspaceId, sourceId, editor, title, meeting, meetingContext, selectedBlockIds, readOnly, database, showLauncher,
+}: Props & { showLauncher: boolean }) {
   const { t } = useTranslation();
   const portal = useContext(PortalContainerContext);
   const chat = useRef<AIMeetingChatHandle>(null);
@@ -112,7 +112,7 @@ function PageChat({
   const pointerSelection = useRef<string[]>();
   const [selection, setSelection] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
-  const hidden = chatOpen || open;
+  const hidden = !showLauncher || open;
   const ask = useLatest((fromPointer: boolean) => {
     const blocks = fromPointer && pointerSelection.current
       ? pointerSelection.current : selectedBlocks(editor, selectedBlockIds);

@@ -54,7 +54,12 @@ export function usePageEvaOwner(priority: number) {
     return () => setPages((current) => current.filter((item) => item.id !== id));
   }, [id, priority, setPages, suspended]);
 
-  return { active: !suspended && (!pages || pages[pages.length - 1]?.id === id), chatOpen };
+  // The row stays mounted through its access check and the layout effect that
+  // registers it again. Only a registered, visible page can claim the shortcut.
+  const detached = !!suspended || (!!pages && !pages.some((page) => page.id === id));
+  const active = !detached && (!pages || pages[pages.length - 1]?.id === id);
+
+  return { keepMounted: active || detached, showLauncher: active && !chatOpen };
 }
 
 function subscribe(resize: () => void) {

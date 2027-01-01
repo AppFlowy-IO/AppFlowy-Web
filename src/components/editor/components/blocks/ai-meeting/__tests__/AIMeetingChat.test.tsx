@@ -1040,21 +1040,27 @@ describe('Eva page launcher', () => {
     expect(await screen.findByRole('textbox', { name: copy.pagePrompt })).toBeTruthy();
   });
 
-  it('returns Eva to the visible page while a row chat waits for access', async () => {
-    const container = document.createElement('div');
+  it.each(['block', 'page'])('returns Eva to the visible page while a row %s chat waits for access', async (kind) => {
+    const container = document.body;
     const tree = (suspended: boolean) => (
       <MeetingChatPeekProvider>
         <PageEva {...scope} />
         <PortalContainerContext.Provider value={{ container, suspended }}>
-          <AIMeetingChat
-            workspaceId='workspace' sourceId='row' meetingBlockId='meeting' title='Meeting'
-            contentRef={{ current: null }} showTab={showTab} client={client}
-          />
+          {kind === 'page' ? (
+            <PageEva {...scope} sourceId='row' meetingContext={{ row_id: 'row' }} />
+          ) : (
+            <AIMeetingChat
+              workspaceId='workspace' sourceId='row' meetingBlockId='meeting' title='Meeting'
+              contentRef={{ current: null }} showTab={showTab} client={client}
+            />
+          )}
         </PortalContainerContext.Provider>
       </MeetingChatPeekProvider>
     );
     const view = render(tree(false));
-    const input = open();
+
+    fireEvent.click(kind === 'page' ? launcher() : screen.getByRole('button', { name: copy.ask }));
+    const input = await screen.findByRole('textbox');
 
     await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
     fireEvent.change(input, { target: { value: 'Unsent row draft' } });
