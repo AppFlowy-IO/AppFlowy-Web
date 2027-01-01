@@ -391,6 +391,20 @@ describe('AI meeting recording attempts', () => {
     expect(microphone.audio.stop).toHaveBeenCalled();
   });
 
+  it('shows permission guidance without a browser error code and allows a fresh attempt', async () => {
+    getUserMedia.mockRejectedValueOnce(new DOMException('Permission denied', 'NotAllowedError'));
+    mount();
+    await start();
+    expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.recordingFailed');
+    expect(getMeetingStreamingToken).not.toHaveBeenCalled();
+
+    await start();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('document.aiMeeting.recordingState.recording');
+    await stop();
+    expect(microphone.audio.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('still reports the current startup failure and permits retry', async () => {
     jest.mocked(getMeetingStreamingToken).mockRejectedValueOnce(new Error('Token unavailable'));
     mount();

@@ -15,6 +15,18 @@ const signupRestriction = 'Signup is not allowed for this email address. Contact
 const signupRestrictionMessage = 'Sign-up is not allowed for this email address. Contact your administrator to request access.';
 
 describe('shared error presentation', () => {
+  it.each(['NotAllowedError', 'NotFoundError', 'SecurityError'])('keeps the browser code for %s out of API errors', (name) => {
+    const error = new DOMException(diagnostic, name);
+
+    expect(readErrorIdentity(error)).toMatchObject({ sourceDomain: 'client', code: undefined });
+    expect(userFriendlyErrorMessage(error, { fallback: 'Check audio permissions.' })).toBe('Check audio permissions.');
+    expect(userErrorSupportDetails(error)).not.toContain(diagnostic);
+  });
+
+  it('still reads a numeric code from an ordinary API response', () => {
+    expect(readErrorIdentity({ code: 0 })).toMatchObject({ sourceDomain: 'appflowy.server', code: 0 });
+  });
+
   it('lets localized server copy override known reasons without changing error identity', () => {
     const error = Object.freeze({
       code: 1073, message: diagnostic, retryAfterSecs: 17,

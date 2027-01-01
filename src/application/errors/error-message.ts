@@ -47,7 +47,9 @@ export function readErrorIdentity(error: unknown): ErrorIdentity {
   const outer = record(error) ?? {};
   const response = record(outer.response);
   const body = record(response?.data) ?? outer;
-  const code = errorCodeNumber(body.code);
+  // DOMException.code is a legacy browser constant. Treating it as a server
+  // code adds misleading numbers to permission prompts and other client errors.
+  const code = typeof DOMException !== 'undefined' && body instanceof DOMException ? undefined : errorCodeNumber(body.code);
   const httpStatus = errorCodeNumber(response?.status ?? outer.httpStatus ?? outer.statusCode);
   const errorCode = text(body.errorCode) ?? text(body.error_code);
   const source = outer.sourceDomain;
