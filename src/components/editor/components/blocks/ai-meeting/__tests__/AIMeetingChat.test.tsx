@@ -2,13 +2,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { createRef, type ComponentProps } from 'react';
 
 import translations from '@/@types/translations/en.json';
-import type { MeetingChatAnswer, MeetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
+import { type MeetingChatAnswer, type MeetingChatClient, meetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
 import type { YjsEditor } from '@/application/slate-yjs';
+import Help from '@/components/_shared/help/Help';
 import { MeetingChatPeekProvider, useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 import { PortalContainerContext } from '@/components/ui/portal-container';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from '../AIMeetingChat';
 import { MeetingSkillActions } from '../MeetingSkillActions';
+import { PageEva } from '../PageEva';
 
 const mockT = (key: string) => key.split('.').reduce<unknown>(
   (current, part) => (current as Record<string, unknown>)?.[part], translations
@@ -16,7 +18,8 @@ const mockT = (key: string) => key.split('.').reduce<unknown>(
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 
-jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ name: 'Nathan' }) }));
+jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true }));
+jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => 'owner', useCurrentUserOptional: () => ({ name: 'Nathan' }) }));
 
 const mockApply = jest.fn();
 
@@ -859,5 +862,245 @@ describe('Private meeting questions', () => {
     expect(screen.queryByText(reply.answer)).toBeNull();
     expect(screen.queryByText(translations.document.aiMeeting.chat.asking)).toBeNull();
     if (action === 'Cancel') expect(screen.getByDisplayValue(firstQuestion.question)).toBeTruthy();
+  });
+});
+
+describe('Eva page launcher', () => {
+  const copy = translations.document.aiMeeting.chat;
+  const scope = { workspaceId: 'workspace', sourceId: 'doc', title: 'Employees Sort & Filter', readOnly: false };
+  const pageReply = {
+    ...reply,
+    answer: '为每个方向准备一句面向用户的说明。',
+    sources: [{ block_id: 'todo', meeting_section: 'page', revision: 'rev', checked: false }],
+  } satisfies MeetingChatAnswer & { history_version: string };
+  const launcher = () => screen.getByRole('button', { name: `Eva · ${copy.pageLaunch}` });
+
+  beforeEach(() => {
+    jest.spyOn(meetingChatClient, 'history').mockImplementation(client.history);
+    jest.spyOn(meetingChatClient, 'ask').mockImplementation(client.ask);
+    jest.spyOn(meetingChatClient, 'clear').mockImplementation(client.clear);
+    client.ask.mockResolvedValue(pageReply);
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('moves the single help entry into Eva and restores it on pages without Eva', async () => {
+    const support = { name: translations.questionBubble.help };
+    const page = (active: boolean) => (
+      <MeetingChatPeekProvider>
+        <Help />
+        {active && <PageEva {...scope} />}
+      </MeetingChatPeekProvider>
+    );
+    const view = render(page(false));
+
+    expect(screen.getByRole('button', support)).toBeTruthy();
+    view.rerender(page(true));
+    expect(screen.queryByRole('button', support)).toBeNull();
+    fireEvent.click(launcher());
+    const input = await screen.findByRole('textbox', { name: copy.pagePrompt });
+
+    await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
+    fireEvent.change(input, { target: { value: 'Keep my draft' } });
+    const action = screen.getByRole('button', support);
+
+    fireEvent.click(action);
+    const links = await screen.findByRole('dialog', support);
+
+    expect(within(links).getByRole('link', support).getAttribute('href')).toBe('https://discord.gg/9Q2xaN37tV');
+    expect(within(links).getByText(translations.questionBubble.documentation)).toBeTruthy();
+    fireEvent.keyDown(links, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', support)).toBeNull());
+    expect(screen.getByDisplayValue('Keep my draft')).toBeTruthy();
+    expect(client.ask).not.toHaveBeenCalled();
+    view.rerender(page(false));
+    expect(screen.getByRole('button', support)).toBeTruthy();
+  });
+
+  it('keeps support open when leaving the hovered meeting panel without running a skill', async () => {
+    const onRun = jest.fn();
+    const support = { name: translations.questionBubble.help };
+
+    render(<MeetingChatPeekProvider><Help /><PageEva {...scope} meeting={['meeting', onRun]} /></MeetingChatPeekProvider>);
+    const panel = screen.getByRole('group', { name: skills.title });
+
+    fireEvent.pointerEnter(panel);
+    const action = screen.getByRole('button', support);
+
+    act(() => action.focus());
+    fireEvent.click(action);
+    fireEvent.pointerLeave(panel);
+    const links = await screen.findByRole('dialog', support);
+
+    expect(within(links).getByText(translations.questionBubble.feedback)).toBeTruthy();
+    fireEvent.keyDown(links, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(action));
+    expect(screen.getByText(skills.tasks)).toBeTruthy();
+    fireEvent.keyDown(action, { key: 'Escape' });
+    expect(screen.queryByText(skills.tasks)).toBeNull();
+    expect(client.history).not.toHaveBeenCalled();
+    expect(client.ask).not.toHaveBeenCalled();
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  it('opens from the page corner without a meeting and asks against this page', async () => {
+    render(<MeetingChatPeekProvider><PageEva {...scope} /></MeetingChatPeekProvider>);
+    expect(client.history).not.toHaveBeenCalled();
+    expect(screen.queryByRole('group', { name: skills.title })).toBeNull();
+    fireEvent.click(launcher());
+    expect(client.history).toHaveBeenCalledWith('workspace', { source_id: 'doc', context: 'page' }, expect.any(AbortSignal));
+    const input = await screen.findByRole('textbox', { name: copy.pagePrompt });
+
+    await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
+    send(input, 'What is below the meeting?');
+    expect(await screen.findByText(pageReply.answer)).toBeTruthy();
+    expect(screen.getByText(copy.onlyThisPage)).toBeTruthy();
+    expect(client.ask.mock.calls[0][1]).toEqual({
+      source_id: 'doc', context: 'page', question: 'What is below the meeting?', request_id: expect.any(String), history_version: 'v1',
+    });
+  });
+
+  it('keeps recap scoped to the meeting but includes page checkboxes in the follow-up skill', async () => {
+    const onRun = jest.fn();
+
+    render(
+      <MeetingChatPeekProvider>
+        <PageEva {...scope} meeting={['meeting', onRun]} selectedBlockIds={['unrelated']} />
+      </MeetingChatPeekProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: skills.recap }));
+    expect(onRun).toHaveBeenCalledWith(skills.recapPrompt, 'recap');
+    fireEvent.pointerEnter(screen.getByRole('group', { name: skills.title }));
+    fireEvent.click(screen.getByRole('button', { name: skills.tasks }));
+    await screen.findByText(pageReply.answer);
+    expect(client.ask.mock.calls[0][1]).toEqual({
+      source_id: 'doc', context: 'page', skill: 'tasks', question: skills.pageTasksPrompt,
+      request_id: expect.any(String), history_version: 'v1',
+    });
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores focus after Escape without reopening the skills or running a prompt', async () => {
+    const onRun = jest.fn();
+
+    render(<MeetingChatPeekProvider><PageEva {...scope} meeting={['meeting', onRun]} /></MeetingChatPeekProvider>);
+    fireEvent.click(launcher());
+    await screen.findByText(copy.summarizePage);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(launcher()));
+    expect(screen.queryByText(skills.tasks)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  it('rechecks a page citation and scrolls to the checklist outside the meeting and nested editor', async () => {
+    const contentRef = createRef<HTMLDivElement>();
+    const ref = createRef<AIMeetingChatHandle>();
+
+    render(
+      <>
+        <AIMeetingChat {...scope} contentRef={contentRef} client={client} ref={ref} />
+        <div data-slate-editor ref={contentRef}>
+          <div data-slate-editor><div data-block-id='todo'>Nested copy</div></div>
+          <div className='ai-meeting-block'>Meeting</div>
+          <div data-block-id='todo'>Original task</div>
+        </div>
+      </>
+    );
+    const block = screen.getByText('Original task');
+
+    block.scrollIntoView = jest.fn();
+    act(() => ref.current?.open());
+    await screen.findByText(copy.summarizePage);
+    send(screen.getByRole('textbox', { name: copy.pagePrompt }));
+    fireEvent.click(await screen.findByRole('button', { name: /1 Page/ }));
+    await waitFor(() => expect(block.scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(client.checkSource).toHaveBeenCalledWith('workspace', expect.objectContaining({
+      context: 'page', source_id: 'doc',
+    }), pageReply.sources[0], expect.any(AbortSignal));
+    expect(screen.getByText('Nested copy').classList.contains('highlight-block')).toBe(false);
+  });
+
+  it('keeps selected IDs from pointer down when the editor loses focus and reopens with the current scope', async () => {
+    const page = (ids?: string[]) => <MeetingChatPeekProvider><PageEva {...scope} selectedBlockIds={ids} /></MeetingChatPeekProvider>;
+    const { rerender } = render(page(['todo', 'todo']));
+
+    fireEvent.pointerDown(launcher());
+    rerender(page());
+    fireEvent.click(launcher());
+    const input = await screen.findByRole('textbox', { name: copy.selectionPrompt });
+
+    await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
+    send(input);
+    await screen.findByText(pageReply.answer);
+    expect(client.ask.mock.calls[0][1].selected_block_ids).toEqual(['todo']);
+    fireEvent.click(screen.getByRole('button', { name: translations.button.close }));
+    const shortcut = (await screen.findByRole('button', { name: `Eva · ${copy.pageLaunch}` })).getAttribute('aria-keyshortcuts');
+
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: shortcut === 'Control+J', metaKey: shortcut === 'Meta+J' });
+    expect(await screen.findByRole('textbox', { name: copy.pagePrompt })).toBeTruthy();
+  });
+
+  it('returns Eva to the visible page while a row chat waits for access', async () => {
+    const container = document.createElement('div');
+    const tree = (suspended: boolean) => (
+      <MeetingChatPeekProvider>
+        <PageEva {...scope} />
+        <PortalContainerContext.Provider value={{ container, suspended }}>
+          <AIMeetingChat
+            workspaceId='workspace' sourceId='row' meetingBlockId='meeting' title='Meeting'
+            contentRef={{ current: null }} showTab={showTab} client={client}
+          />
+        </PortalContainerContext.Provider>
+      </MeetingChatPeekProvider>
+    );
+    const view = render(tree(false));
+    const input = open();
+
+    await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
+    fireEvent.change(input, { target: { value: 'Unsent row draft' } });
+    view.rerender(tree(true));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(launcher()).toBeTruthy();
+    view.rerender(tree(false));
+    expect(screen.queryByRole('button', { name: `Eva · ${copy.pageLaunch}` })).toBeNull();
+    expect(screen.getByDisplayValue('Unsent row draft')).toBeTruthy();
+    expect(client.history).toHaveBeenCalledTimes(1);
+    expect(client.ask).not.toHaveBeenCalled();
+  });
+
+  it('only opens the front row and releases its history when the row closes', async () => {
+    const page = (showRow: boolean) => (
+      <MeetingChatPeekProvider>
+        <PageEva {...scope} />
+        {showRow && <PageEva {...scope} sourceId='row' meetingContext={{ row_id: 'row' }} />}
+      </MeetingChatPeekProvider>
+    );
+    const { rerender } = render(page(true));
+
+    fireEvent.click(launcher());
+    await screen.findByText(copy.summarizePage);
+    expect(client.history.mock.calls[0][1]).toEqual({ source_id: 'row', context: 'page' });
+    rerender(page(false));
+    fireEvent.click(launcher());
+    await screen.findByText(copy.summarizePage);
+    expect(client.history.mock.calls[1][1]).toEqual({ source_id: 'doc', context: 'page' });
+  });
+
+  it('keeps database questions ephemeral and never restores the previous tab’s answer', async () => {
+    const page = (id: string) => <MeetingChatPeekProvider><PageEva {...scope} database sourceId={id} /></MeetingChatPeekProvider>;
+    const { rerender } = render(page('tab-one'));
+
+    fireEvent.click(launcher());
+    const input = await screen.findByRole('textbox', { name: copy.pagePrompt });
+
+    send(input);
+    await screen.findByText(pageReply.answer);
+    expect(client.ask.mock.calls[0][1]).toMatchObject({ source_id: 'tab-one', context: 'database' });
+    expect(screen.getByText(new RegExp(copy.temporary))).toBeTruthy();
+    expect(client.history).not.toHaveBeenCalled();
+    rerender(page('tab-two'));
+    fireEvent.click(launcher());
+    expect(screen.queryByText(pageReply.answer)).toBeNull();
+    expect(client.history).not.toHaveBeenCalled();
   });
 });

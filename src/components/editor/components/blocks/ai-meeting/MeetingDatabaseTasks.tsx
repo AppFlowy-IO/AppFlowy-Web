@@ -39,7 +39,7 @@ export interface CreatedFollowUp {
 interface Props {
   workspaceId: string;
   sourceId: string;
-  meetingBlockId: string;
+  meetingBlockId?: string;
   requestId: string;
   reply: MeetingChatAnswer;
   draft: string;
@@ -47,7 +47,7 @@ interface Props {
     question: string;
     title: string;
     meetingContext?: MentionSearchContext;
-    reviewDraft: (edited?: string) => void;
+    reviewDraft?: (edited?: string) => void;
   };
   authorize: () => Promise<boolean>;
   onCreated: (result: CreatedFollowUp) => void;
@@ -372,9 +372,11 @@ function TaskForm({ scope, options, initial, onBusy }: {
         <Button type='button' size='sm' variant='outline' onClick={() => setDeclined(false)}>
           {t(`${key}.publish`)}
         </Button>
-        <Button type='button' size='sm' variant='ghost' onClick={reviewNotes}>
-          {t('document.aiMeeting.skills.addTasks')}
-        </Button>
+        {inline?.reviewDraft && (
+          <Button type='button' size='sm' variant='ghost' onClick={reviewNotes}>
+            {t('document.aiMeeting.skills.addTasks')}
+          </Button>
+        )}
       </div>
     );
   }
@@ -400,7 +402,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
   function reviewNotes() {
     const changed = lines.some((line) => !line.included || line.title !== reply.tasks?.[line.index]?.title);
 
-    inline?.reviewDraft(changed ? lines.filter((line) => line.included).map((line) => line.title).join('\n') : undefined);
+    inline?.reviewDraft?.(changed ? lines.filter((line) => line.included).map((line) => line.title).join('\n') : undefined);
   }
 
   return (
@@ -456,7 +458,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
           <TaskPreview lines={lines} options={fieldOptions} document={isDocument} />
         )}
         {rationale && <p className='text-xs text-text-secondary'>{rationale}</p>}
-        {inline && <p className='text-xs text-text-secondary'>{t(`${key}.shared`)}</p>}
+        {inline && <p className='text-xs text-text-secondary'>{t(meetingBlockId ? `${key}.shared` : `${key}.sharedPage`)}</p>}
       </div>
       {hasControls ? (
         <p role='alert' className='text-sm text-text-error'>{t(`${key}.controlCharacters`)}</p>
@@ -474,7 +476,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
             <Button size='sm' type='button' variant='ghost' disabled={locked} onClick={() => setDeclined(true)}>
               {t(`${key}.decline`)}
             </Button>
-          ) : (
+          ) : inline.reviewDraft && (
             <Button size='sm' type='button' variant='ghost' disabled={locked} onClick={reviewNotes}>
               {t('document.aiMeeting.skills.addTasks')}
             </Button>
@@ -566,8 +568,8 @@ function TaskContent({ scope, onBusy }: { scope: Props; onBusy: (busy: boolean) 
             {t(`${key}.retry`)}
           </Button>
         )}
-        {scope.inline && (
-          <Button type='button' size='sm' variant='ghost' onClick={() => scope.inline?.reviewDraft()}>
+        {scope.inline?.reviewDraft && (
+          <Button type='button' size='sm' variant='ghost' onClick={() => scope.inline?.reviewDraft?.()}>
             {t('document.aiMeeting.skills.addTasks')}
           </Button>
         )}
@@ -588,7 +590,7 @@ export function MeetingDatabaseTasks(props: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Shared follow-ups require verified transcript evidence, even on pre-structured history.
+  // Shared follow-ups require verified task evidence, even on pre-structured history.
   if (!props.reply.complete || !props.reply.sources.some(isTaskCitation)) return null;
 
   if (props.inline) {
@@ -614,7 +616,7 @@ export function MeetingDatabaseTasks(props: Props) {
         showCloseButton={!busy} onKeyDown={(event) => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle className='pr-8'>{t(`${key}.publish`)}</DialogTitle>
-          <DialogDescription>{t(`${key}.visibility`)}</DialogDescription>
+          <DialogDescription>{t(props.meetingBlockId ? `${key}.visibility` : `${key}.sharedPage`)}</DialogDescription>
         </DialogHeader>
         <div ref={attach} className='contents' />
       </DialogContent>

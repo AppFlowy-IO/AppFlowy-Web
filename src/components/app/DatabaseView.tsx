@@ -8,7 +8,16 @@ import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owne
 import { publishDatabasePageSelection } from '@/application/database-yjs/database-page-state';
 import { PageService, ViewService } from '@/application/services/domains';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
-import { View, ViewComponentProps, ViewLayout, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import {
+  DatabaseViewLayout,
+  UIVariant,
+  View,
+  ViewComponentProps,
+  ViewLayout,
+  YDatabase,
+  YjsDatabaseKey,
+  YjsEditorKey,
+} from '@/application/types';
 import {
   isDashboardOwnedView,
   isDatabaseContainer,
@@ -36,6 +45,7 @@ import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
 import { useContainerVisibleViewIds } from '@/components/database/hooks';
 import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
+import { PageEva } from '@/components/editor/components/blocks/ai-meeting/PageEva';
 import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
@@ -52,6 +62,15 @@ type DatabaseViewProps = ViewComponentProps & {
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
 };
+
+// Only these tab layouts expose saved rows to the database evidence reader.
+const EVA_TAB_LAYOUTS = new Set([
+  DatabaseViewLayout.Grid,
+  DatabaseViewLayout.Board,
+  DatabaseViewLayout.List,
+  DatabaseViewLayout.Gallery,
+  DatabaseViewLayout.Feed,
+]);
 
 const DATABASE_CONTAINER_RETRY_DELAYS_MS = [500, 1500, 3000] as const;
 
@@ -563,6 +582,14 @@ function DatabaseView(props: DatabaseViewProps) {
   // The Y.js observers will trigger re-render when data arrives via sync
   if (!activeViewId || !doc || !database || !hasViews) return skeleton;
 
+  // The selected tab owns its filters. The database collab and folder container
+  // can each back several tabs, and neither identifies the user's visible view.
+  const tab = databaseViews?.get(activeViewId);
+  const showEva = props.isRouteView && props.variant === UIVariant.App && !props.isTemplateThumb &&
+    !panelSearch && !onCloseRowPeek && !rowId && !modalRowId &&
+    tab && !tab.get(YjsDatabaseKey.is_inline) && !isCollabOwned(activeViewId) &&
+    EVA_TAB_LAYOUTS.has(Number(tab.get(YjsDatabaseKey.layout)));
+
   return (
     <div
       key={databasePageId}
@@ -601,6 +628,16 @@ function DatabaseView(props: DatabaseViewProps) {
             </div>
           ) : null}
         </>
+      )}
+
+      {showEva && (
+        <PageEva
+          database
+          workspaceId={props.workspaceId}
+          sourceId={activeViewId}
+          title={tab.get(YjsDatabaseKey.name) || pageMeta.name || ''}
+          readOnly={props.readOnly || props.canWrite === false || readOnlyTab}
+        />
       )}
 
       <Suspense fallback={skeleton}>

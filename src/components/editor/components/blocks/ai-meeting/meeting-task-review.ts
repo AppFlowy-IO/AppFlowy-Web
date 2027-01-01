@@ -21,7 +21,8 @@ export function validTaskLabel(value: string, limit: number) {
 export type TaskLine = ReviewedTask & { included: boolean; speaker?: string; chooseSource?: boolean };
 
 export function isTaskCitation(source: MeetingChatSource) {
-  return source.meeting_section === 'transcript' && !!source.block_id && !!source.revision;
+  return !!source.block_id && !!source.revision && (source.meeting_section === 'transcript' ||
+    (source.checked === false && (source.meeting_section === 'page' || source.meeting_section === 'notes')));
 }
 
 function calendarDay(value?: string) {
@@ -36,26 +37,26 @@ function calendarDay(value?: string) {
 export function taskLines(reply: MeetingChatAnswer, draft: string): TaskLine[] {
   const lines = draftLines('tasks', draft);
   const unchanged = draftLines('tasks', reply.answer).join('\n') === lines.join('\n');
-  const transcripts = reply.sources.filter(isTaskCitation);
+  const citations = reply.sources.filter(isTaskCitation);
 
   if (unchanged && reply.tasks?.length) {
-    const cited = new Set(transcripts.map((source) => source.block_id));
+    const cited = new Map(citations.map((source) => [source.block_id, source]));
 
     return reply.tasks.map((task, index) => {
-      // Notes and summaries are valid chat sources, but cannot substantiate a shared task.
-      const mapped = cited.has(task.source_block_id);
+      // An open checkbox is evidence of a task, never of a speaker commitment.
+      const mapped = cited.get(task.source_block_id);
 
       return {
         index, included: true, title: task.title.trim(), dueDate: calendarDay(task.due_date),
         sourceBlockId: mapped ? task.source_block_id : '', chooseSource: !mapped,
-        speaker: mapped ? task.speaker : undefined,
+        speaker: mapped?.meeting_section === 'transcript' ? task.speaker : undefined,
       };
     });
   }
 
   // An edit removes the structured mapping. Only a single-source reply
-  // identifies the transcript unambiguously.
-  const sourceBlockId = reply.sources.length === 1 && transcripts.length === 1 ? transcripts[0].block_id : '';
+  // identifies the source unambiguously.
+  const sourceBlockId = reply.sources.length === 1 && citations.length === 1 ? citations[0].block_id : '';
 
   return lines.map((title, index) => ({ index, title, included: true, sourceBlockId, chooseSource: !sourceBlockId }));
 }

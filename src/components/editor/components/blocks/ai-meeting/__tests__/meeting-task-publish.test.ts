@@ -213,3 +213,21 @@ it('rejects a receipt naming a different database', async () => {
   post.mockResolvedValueOnce({ databaseId: 'other', viewId: 'view', rowIds: ['id'] });
   await expect(publishMeetingTasks(input, signal)).rejects.toThrow('Incomplete');
 });
+
+it('allows an open page checkbox after review and excludes completed, unmarked or wrong-scope sources', async () => {
+  const source = { block_id: 'b', meeting_section: 'page' as const, revision: 'r1', checked: false };
+  const page = { ...input, meetingBlockId: undefined, sources: [source] };
+
+  await expect(publishMeetingTasks({ ...input, sources: [source] }, signal)).rejects.toThrow();
+  for (const checked of [true, undefined]) {
+    await expect(publishMeetingTasks({ ...page, sources: [{ ...source, checked }] }, signal)).rejects.toThrow();
+  }
+
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValue({ viewId: 'v', databaseId: 'grid', rowIds: ['created'] });
+  await publishMeetingTasks(page, signal);
+  expect(post).toHaveBeenCalledWith(path, {
+    context: 'page', sourceId: 'row', requestId: 'draft', destination: input.destination,
+    tasks: [{ ...input.tasks[0], revision: 'r1' }],
+  }, expect.objectContaining({ signal }));
+});

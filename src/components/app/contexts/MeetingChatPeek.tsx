@@ -10,10 +10,51 @@ import { PortalContainerContext } from '@/components/ui/portal-container';
 type Owner = { id: string; suspended: boolean } | null;
 const PeekOwner = createContext<[Owner, Dispatch<SetStateAction<Owner>>] | null>(null);
 
+type PageHost = { id: string; priority: number };
+const PageHosts = createContext<[PageHost[], Dispatch<SetStateAction<PageHost[]>>] | null>(null);
+
 export function MeetingChatPeekProvider({ children }: { children: ReactNode }) {
   const state = useState<Owner>(null);
+  const pages = useState<PageHost[]>([]);
 
-  return <PeekOwner.Provider value={state}>{children}</PeekOwner.Provider>;
+  return (
+    <PeekOwner.Provider value={state}>
+      <PageHosts.Provider value={pages}>{children}</PageHosts.Provider>
+    </PeekOwner.Provider>
+  );
+}
+
+// A detached chat keeps its draft, but the visible page still needs its launcher.
+function useVisibleChat() {
+  const owner = useContext(PeekOwner)?.[0];
+
+  return !!owner && !owner.suspended;
+}
+
+// A registered page owns the corner even while the side panel hides its launcher.
+// On small screens the panel overlays the editor, so its reserved width can be zero.
+export function useEvaOwnsSupport() {
+  const pages = useContext(PageHosts)?.[0];
+  const chatOpen = useVisibleChat();
+
+  return !!pages?.length || chatOpen;
+}
+
+// A row peek can keep its parent mounted. Only the front page owns the
+// floating trigger and keyboard shortcut. Suspended portals yield ownership.
+export function usePageEvaOwner(priority: number) {
+  const id = useId();
+  const [pages, setPages] = useContext(PageHosts) ?? [];
+  const suspended = useContext(PortalContainerContext)?.suspended;
+  const chatOpen = useVisibleChat();
+
+  useLayoutEffect(() => {
+    if (!setPages || suspended) return;
+    setPages((current) => [...current, { id, priority }].sort((a, b) => a.priority - b.priority));
+    return () => setPages((current) => current.filter((item) => item.id !== id));
+  }, [id, priority, setPages, suspended]);
+
+  return { active: !suspended && (!pages || pages[pages.length - 1]?.id === id), chatOpen };
 }
 
 function subscribe(resize: () => void) {
@@ -30,8 +71,7 @@ function dockWidth() {
 }
 
 export function useMeetingChatWidth() {
-  const owner = useContext(PeekOwner)?.[0];
-  const active = owner && !owner.suspended;
+  const active = useVisibleChat();
 
   return useSyncExternalStore(active ? subscribe : idle, active ? dockWidth : noWidth, noWidth);
 }

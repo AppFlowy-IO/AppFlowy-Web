@@ -7,6 +7,7 @@ import { MentionPersonRole, ViewLayout } from '@/application/types';
 import { isSpaceView } from '@/application/view-utils';
 
 import { suggestTaskParent, type MeetingTaskHome } from './meeting-task-parent';
+import { isTaskCitation } from './meeting-task-review';
 import { personalTaskMatch, rankTaskWiki, taskWikiQuery, type TaskTopic, type WikiSuggestion, type WikiTarget } from './meeting-task-wiki';
 
 export type TaskTarget = { id: string; name: string };
@@ -33,7 +34,7 @@ export interface ReviewedTask {
 interface PublishInput {
   workspaceId: string;
   sourceId: string;
-  meetingBlockId: string;
+  meetingBlockId?: string;
   requestId: string;
   destination: TaskDestination;
   tasks: ReviewedTask[];
@@ -185,7 +186,8 @@ export async function publishMeetingTasks(input: PublishInput, signal: AbortSign
   }
 
   const reviewed = tasks.map(({ index, title, assigneeId, dueDate, sourceBlockId }) => {
-    const citation = sources.find((s) => s.block_id === sourceBlockId && s.meeting_section === 'transcript' && s.revision);
+    const citation = sources.find((s) => s.block_id === sourceBlockId && isTaskCitation(s) &&
+      (meetingBlockId === undefined || s.meeting_section === 'transcript'));
 
     if (!citation) throw new Error('Missing meeting task citation');
     return {
@@ -193,7 +195,8 @@ export async function publishMeetingTasks(input: PublishInput, signal: AbortSign
       sourceBlockId, revision: citation.revision,
     };
   });
-  const payload = { sourceId, meetingBlockId, requestId, destination, tasks: reviewed };
+  const scope = meetingBlockId === undefined ? { context: 'page' } : { meetingBlockId };
+  const payload = { sourceId, ...scope, requestId, destination, tasks: reviewed };
   const result = await executeAPIRequest<PublishReceipt>(
     () => getAxios()?.post(path(workspaceId), payload, { signal, timeout: 90_000 }),
     privateRequest

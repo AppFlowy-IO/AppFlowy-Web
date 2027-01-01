@@ -3,27 +3,31 @@ import { NIL, validate as isUuid } from 'uuid';
 import { executeAPIRequest, getAxios } from './core';
 
 /** A row document is authorized by its row ID, a standalone note by its view ID. */
-export interface MeetingScope {
-  source_id: string;
-  meeting_block_id: string;
-}
+export type MeetingScope = { source_id: string } & (
+  | { context: 'page' | 'database'; meeting_block_id?: never }
+  | { context?: never; meeting_block_id: string }
+);
 
 /** The server returns the most recent exchanges in chronological order. */
 export const MAX_MEETING_TURNS = 30;
 
 export type MeetingSkill = 'recap' | 'detail' | 'tasks' | 'custom';
 
-export interface MeetingQuestion extends MeetingScope {
+export type MeetingQuestion = MeetingScope & {
+  selected_block_ids?: string[];
+  previous_questions?: string[];
   question: string;
   skill?: MeetingSkill;
   request_id: string;
   history_version: string;
-}
+};
 
 export interface MeetingChatSource {
   block_id: string;
   revision: string;
-  meeting_section: 'notes' | 'summary' | 'transcript';
+  meeting_section: 'notes' | 'summary' | 'transcript' | 'page' | 'database';
+  meeting_block_id?: string;
+  checked?: boolean;
   speaker?: {
     block_id: string;
     name?: string | null;
@@ -112,20 +116,32 @@ function path(workspaceId: string) {
   return '/api/ai/' + encodeURIComponent(workspaceId) + '/meeting-chat';
 }
 
-function validSource(source: MeetingChatSource) {
+function validSource(source: MeetingChatSource, scope: MeetingScope) {
   const name = source?.speaker?.name;
   const start = source?.speaker?.start_seconds;
 
+  if (scope.context === 'database') {
+    return source?.meeting_section === 'database' && !source.meeting_block_id && !source.speaker &&
+      typeof source.block_id === 'string' && isUuid(source.block_id) && source.block_id !== NIL &&
+      typeof source.revision === 'string' && !!source.revision;
+  }
+
   return typeof source?.block_id === 'string' && !!source.block_id &&
     typeof source.revision === 'string' && !!source.revision &&
-    ['notes', 'summary', 'transcript'].includes(source.meeting_section) &&
+    (source.checked === undefined || (typeof source.checked === 'boolean' &&
+      (source.meeting_section === 'page' || source.meeting_section === 'notes'))) &&
+    (source.meeting_section === 'page'
+      ? scope.context === 'page' && !source.meeting_block_id && !source.speaker
+      : ['notes', 'summary', 'transcript'].includes(source.meeting_section) && (scope.context === 'page'
+        ? typeof source.meeting_block_id === 'string' && !!source.meeting_block_id
+        : !source.meeting_block_id || source.meeting_block_id === scope.meeting_block_id)) &&
     (name === undefined || name === null || typeof name === 'string') &&
     (start === undefined || start === null || Number.isFinite(start));
 }
 
-function validAnswer(reply: MeetingChatAnswer) {
+function validAnswer(reply: MeetingChatAnswer, scope: MeetingScope) {
   return typeof reply?.answer === 'string' && !!reply.answer.trim() && typeof reply.complete === 'boolean' &&
-    Array.isArray(reply.sources) && reply.sources.every(validSource) &&
+    Array.isArray(reply.sources) && reply.sources.every((source) => validSource(source, scope)) &&
     (reply.tasks === undefined || (Array.isArray(reply.tasks) && reply.tasks.length <= 100 && reply.tasks.every((task) =>
       typeof task?.title === 'string' && !!task.title.trim() && !/[\r\n]/.test(task.title) &&
       (task.speaker === undefined || typeof task.speaker === 'string') &&
@@ -134,12 +150,12 @@ function validAnswer(reply: MeetingChatAnswer) {
     )));
 }
 
-function validHistory(data: MeetingHistory) {
+function validHistory(data: MeetingHistory, scope: MeetingScope) {
   return typeof data?.version === 'string' && !!data.version && Array.isArray(data.turns) && data.turns.length <= MAX_MEETING_TURNS &&
     (data.has_hidden_turns === undefined || typeof data.has_hidden_turns === 'boolean') &&
     data.turns.every((turn) =>
       typeof turn?.request_id === 'string' && turn.request_id &&
-      typeof turn.question === 'string' && turn.question.trim() && validAnswer(turn.reply) &&
+      typeof turn.question === 'string' && turn.question.trim() && validAnswer(turn.reply, scope) &&
       (turn.skill === undefined || turn.skill === null || ['recap', 'detail', 'tasks', 'custom'].includes(turn.skill))
     );
 }
@@ -151,7 +167,7 @@ export const meetingChatClient: MeetingChatClient = {
       privateResponse
     );
 
-    if (!validHistory(data)) throw new Error('Invalid meeting history');
+    if (!validHistory(data, scope)) throw new Error('Invalid meeting history');
     return data;
   },
 
@@ -162,11 +178,25 @@ export const meetingChatClient: MeetingChatClient = {
       privateResponse
     );
 
-    if (!validHistory(data) || data.turns.length || data.has_hidden_turns) throw new Error('Invalid cleared history');
+    if (!validHistory(data, scope) || data.turns.length || data.has_hidden_turns) throw new Error('Invalid cleared history');
     return data;
   },
 
   async ask(workspaceId, question, signal) {
+    if (question.context === 'database') {
+      // A database view has no document lifetime. The open panel owns its
+      // short conversation and never sends a history version or request ID.
+      const { source_id, context, previous_questions, question: text } = question;
+      const payload = { source_id, context, previous_questions, question: text };
+      const reply = await executeAPIRequest<MeetingChatAnswer>(
+        () => getAxios()?.post(path(workspaceId), payload, { signal, timeout: 120_000 }),
+        privateResponse
+      );
+
+      if (!validAnswer(reply, question) || reply.tasks || reply.outcome) throw new Error('Invalid database response');
+      return { ...reply, history_version: question.request_id };
+    }
+
     // The composer delegates routing to AI. Shortcut skills keep their existing endpoint.
     const params = question.skill ? undefined : { agent: 1 };
     const reply = await executeAPIRequest<NewAnswer>(
@@ -174,7 +204,7 @@ export const meetingChatClient: MeetingChatClient = {
       privateResponse
     );
 
-    if (!validAnswer(reply) || typeof reply.history_version !== 'string' || !reply.history_version) {
+    if (!validAnswer(reply, question) || typeof reply.history_version !== 'string' || !reply.history_version) {
       throw new Error('Invalid meeting chat response');
     }
 
@@ -184,7 +214,8 @@ export const meetingChatClient: MeetingChatClient = {
   async checkSource(workspaceId, question, source, signal) {
     const { source_id, meeting_block_id, question: text, history_version, request_id } = question;
     const payload = {
-      source_id, meeting_block_id, question: text, history_version, request_id,
+      source_id, ...(question.context ? { context: question.context } : { meeting_block_id }),
+      question: text, history_version, request_id,
       block_id: source.block_id, revision: source.revision,
     };
     const result = await executeAPIRequest<{ block_id: string }>(

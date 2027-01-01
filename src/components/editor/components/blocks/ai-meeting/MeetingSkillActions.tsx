@@ -16,8 +16,8 @@ import { MeetingChatPendingContext } from './useMeetingChat';
 interface Props {
   skill: MeetingSkill;
   reply: MeetingChatAnswer;
-  editor: YjsEditor;
-  meetingBlockId: string;
+  editor?: YjsEditor;
+  meetingBlockId?: string;
   workspaceId?: string;
   sourceId?: string;
   requestId?: string;
@@ -26,7 +26,7 @@ interface Props {
   meetingContext?: MentionSearchContext;
   readOnly: boolean;
   authorize: () => Promise<boolean>;
-  reveal: (tab: 'summary' | 'notes') => void;
+  reveal?: (tab: 'summary' | 'notes') => void;
 }
 
 export function MeetingSkillActions({
@@ -106,7 +106,7 @@ export function MeetingSkillActions({
       apply.current = undefined;
       if (isTokenSessionCurrent(session) && edit(draft)) {
         setStatus('saved');
-        reveal(tasks ? 'notes' : 'summary');
+        reveal?.(tasks ? 'notes' : 'summary');
         return;
       }
     } catch {
@@ -161,10 +161,17 @@ export function MeetingSkillActions({
   }
 
   const reviewDraft = (edited?: string) => {
+    if (!editor || !meetingBlockId) return;
     apply.current = reviewMeetingEdit(editor, meetingBlockId, skill);
     setDraft(edited ?? draftLines(skill, reply.answer).join('\n'));
     setStatus(apply.current ? 'review' : 'failed');
   };
+
+  // A page has no implicit meeting edit target. A reviewed task may still be
+  // published to an explicit destination, including from a recovered exchange.
+  const page = meetingBlockId === undefined;
+
+  if (page && (!canSave || !reply.tasks?.length)) return null;
 
   // Only structured tasks with a verified mapping can skip manual citation selection.
   if (canSave && initialQuestion && !status && reply.tasks?.length && reply.tasks.every((task) =>
@@ -180,9 +187,23 @@ export function MeetingSkillActions({
         draft={reply.answer}
         authorize={authorize}
         onCreated={setCreated}
-        inline={{ question: initialQuestion, title: meetingTitle ?? '', meetingContext, reviewDraft }}
+        inline={{ question: initialQuestion, title: meetingTitle ?? '', meetingContext, reviewDraft: page ? undefined : reviewDraft }}
       />
     );
+  }
+
+  if (page) {
+    return canSave ? (
+      <MeetingDatabaseTasks
+        workspaceId={workspaceId}
+        sourceId={sourceId}
+        requestId={requestId}
+        reply={reply}
+        draft={reply.answer}
+        authorize={authorize}
+        onCreated={setCreated}
+      />
+    ) : null;
   }
 
   return (

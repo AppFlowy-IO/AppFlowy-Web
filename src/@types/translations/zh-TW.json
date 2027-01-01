@@ -1629,6 +1629,20 @@
     },
     "aiMeeting": {
       "chat": {
+        "temporary": "私密 · 關閉時清除",
+        "pageAsking": "正在閱讀此頁面…",
+        "pageTodos": "還有哪些待辦事項？",
+        "summarizePage": "總結重點",
+        "pageInsufficient": "我在此頁面中找不到足夠的資訊來回答這個問題。",
+        "pageUnavailable": "頁面或引用內容已無法使用。請重新整理頁面再試一次。",
+        "pagePartial": "回答僅涵蓋此頁面的部分內容。",
+        "onlySelection": "僅限所選區塊",
+        "onlyThisPage": "僅限此頁面",
+        "pageClearDescription": "這會刪除您在所有裝置上對此頁面的提問、回答和引用，不影響其他人的聊天。",
+        "selectionLimit": "一次最多可選取 64 個區塊。",
+        "selectionPrompt": "詢問所選內容",
+        "pagePrompt": "詢問此頁面的內容",
+        "pageLaunch": "就此頁面聊天",
         "enterQuestion": "請先輸入問題。",
         "insufficient": "這次會議中沒有足夠的資訊來回答這個問題。",
         "ask": "詢問 AI",
@@ -1654,6 +1668,7 @@
         "copyError": "無法複製，請重試。"
       },
       "databaseTasks": {
+        "sharedPage": "有存取權限的人可以看到任務和頁面連結。",
         "confirmAdd": "要將這些任務新增至「{{name}}」嗎？",
         "confirmNew": "要在「{{parent}}」下建立「{{name}}」並新增這些任務嗎？",
         "confirmDocument": "要在「{{parent}}」下建立「{{name}}」並加入這份清單嗎？",
@@ -1729,6 +1744,7 @@
         "tasks": "建立後續任務",
         "recapPrompt": "草擬一份可以分享給團隊的會議回顧，列出已確認的決定和後續行動，並標明待解決的問題。",
         "detailPrompt": "請用純文字分段撰寫更詳細的會議摘要，說明背景、決定、原因和待解決的問題。",
+        "pageTasksPrompt": "逐行列出此頁面上未勾選的待辦事項和會議中明確承諾的後續任務。僅在已確認時註明負責人和日期，排除已完成的事項、提議和範例。",
         "tasksPrompt": "僅列出本次會議明確接受的後續任務，每行一項。僅在已確認時寫明負責人和日期。排除建議和範例。",
         "create": "新增技能",
         "library": "管理技能",
@@ -1846,6 +1862,8 @@
         }
       },
       "tab": {
+        "database": "資料庫",
+        "page": "頁面",
         "summary": "摘要",
         "notes": "筆記",
         "transcript": "逐字稿",

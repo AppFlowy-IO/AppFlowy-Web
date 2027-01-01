@@ -13,6 +13,8 @@ export interface EditorProps extends EditorContextState {
   firstBody?: FirstBodyOwner;
   /** Isolate preview DOM identities and prevent nested Feed document previews. */
   preview?: boolean;
+  /** Opt in only a saved document or registered row host, never an editor preview. */
+  pageChatTitle?: string;
   /** Enable floating navigation only for full document hosts. */
   dockableOutline?: boolean;
   onEditorConnected?: (editor: YjsEditor) => void;
@@ -25,6 +27,7 @@ export const Editor = memo(
     firstBody,
     preview = false,
     dockableOutline = false,
+    pageChatTitle,
     onEditorConnected,
     onSelectionChange,
     layoutStyle = defaultLayoutStyle,
@@ -47,6 +50,7 @@ export const Editor = memo(
           <CollaborativeEditor
             doc={doc}
             firstBody={firstBody}
+            pageChatTitle={preview ? undefined : pageChatTitle}
             dockableOutline={dockableOutline && !preview}
             onEditorConnected={onEditorConnected}
             onSelectionChange={onSelectionChange}
