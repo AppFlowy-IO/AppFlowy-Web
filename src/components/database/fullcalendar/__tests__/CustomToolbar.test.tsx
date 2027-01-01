@@ -35,15 +35,6 @@ jest.mock('react-i18next', () => {
   return { useTranslation: () => ({ t: i18n.t.bind(i18n) }) };
 });
 
-jest.mock('framer-motion', () => ({
-  AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
-  motion: {
-    h2: ({ children, 'data-testid': testId }: { children: ReactNode; 'data-testid'?: string }) => (
-      <h2 data-testid={testId}>{children}</h2>
-    ),
-  },
-}));
-
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -247,10 +238,13 @@ it('refreshes the month title after date navigation and releases its calendar su
   const { calendar, api, state, emitDatesSet } = createCalendar();
   const { unmount } = render(<CustomToolbar calendar={calendar} />);
 
-  expect(screen.getByTestId('calendar-title').textContent).toBe('December 2025');
+  const heading = screen.getByTestId('calendar-title');
+
+  expect(heading.textContent).toBe('December 2025');
   state.date = new Date(2026, 0, 15);
   emitDatesSet();
-  expect(screen.getByTestId('calendar-title').textContent).toBe('January 2026');
+  expect(screen.getByTestId('calendar-title')).toBe(heading);
+  expect(heading.textContent).toBe('January 2026');
   const listener = api.on.mock.calls.at(-1)?.[1];
 
   unmount();

@@ -1,4 +1,3 @@
-import dayjs from 'dayjs';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
 import { CalendarEvent, useDatabaseContext } from '@/application/database-yjs';
@@ -45,9 +44,6 @@ function DesktopCalendar() {
   const [calendarData, setCalendarData] = useState<CalendarData | null>(null);
   const normalToolbarRef = useRef<HTMLDivElement>(null);
 
-  const [slideDirection, setSlideDirection] = useState<'up' | 'down' | null>(null);
-  const prevMonthRef = useRef('');
-
   // Drag state management
   const [draggingRowId, setDraggingRowId] = useState<string | null>(null);
 
@@ -70,34 +66,6 @@ function DesktopCalendar() {
       onRendered?.();
     }
   }, [calendarData, onRendered]);
-
-  // Handle calendar data changes from CalendarContent
-  const handleCalendarDataChange = useCallback((data: CalendarData) => {
-    if (data.calendarApi) {
-      const currentDate = dayjs(data.calendarApi.getDate());
-      const currentMonth = currentDate.format('MMMM YYYY');
-      const prevMonth = prevMonthRef.current;
-
-      if (prevMonth && currentMonth !== prevMonth) {
-        const current = dayjs(currentMonth, 'MMMM YYYY');
-        const previous = dayjs(prevMonth, 'MMMM YYYY');
-
-        if (current.isAfter(previous)) {
-          setSlideDirection('up');
-        } else {
-          setSlideDirection('down');
-        }
-
-        setTimeout(() => {
-          setSlideDirection(null);
-        }, 300);
-      }
-
-      prevMonthRef.current = currentMonth;
-    }
-
-    setCalendarData(data);
-  }, []);
 
   return (
     <div
@@ -127,7 +95,6 @@ function DesktopCalendar() {
           calendar={calendarData?.calendarApi}
           currentView={calendarData?.currentView}
           onViewChange={calendarData?.handleViewChange}
-          slideDirection={slideDirection}
           emptyEvents={calendarData?.emptyEvents}
           onDragStart={handleDragStart}
           draggingRowId={draggingRowId}
@@ -145,7 +112,7 @@ function DesktopCalendar() {
 
       {/* Calendar content without toolbar */}
       <CalendarContent
-        onDataChange={handleCalendarDataChange}
+        onDataChange={setCalendarData}
         normalToolbarRef={normalToolbarRef}
         onDragEnd={handleDragEnd}
       />
@@ -157,7 +124,6 @@ function DesktopCalendar() {
             calendar={calendarData.calendarApi}
             currentView={calendarData.currentView}
             onViewChange={calendarData.handleViewChange}
-            slideDirection={slideDirection}
             emptyEvents={calendarData.emptyEvents}
             onDragStart={handleDragStart}
             draggingRowId={draggingRowId}
