@@ -790,3 +790,48 @@ for (const existing of [false, true]) {
     await expect(block(page).locator('.image-content > img')).toBeVisible();
   });
 }
+
+test('a peer can distinguish an active image upload from a failure and reach Retry beside the menu', async ({
+  page,
+  integrationsURL,
+}) => {
+  await seed(page, integrationsURL, {
+    source: 'upload',
+    url: '',
+    retry_local_url: 'another-browser',
+    pending_upload_id: 'active-upload',
+    upload_error: false,
+  });
+  const image = block(page);
+  const retry = image.getByRole('button', { name: 'Retry', exact: true });
+
+  await expect(image.getByTestId('image-upload-pending')).toBeVisible();
+  await expect(image.getByText('Upload failed.', { exact: true })).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+
+  await update(page, { pending_upload_id: '', upload_error: true });
+  await expect(retry).toBeVisible();
+  await expect(image.getByTestId('image-upload-pending')).toHaveCount(0);
+  for (const width of [600, 900, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const menu = image.getByRole('button', { name: 'Image options', exact: true });
+
+    await expect(menu).toBeVisible();
+    const action = await retry.boundingBox();
+    const options = await menu.boundingBox();
+
+    expect(action!.x + action!.width).toBeLessThanOrEqual(options!.x);
+  }
+
+  // The peer has no stored file to resubmit. Let them choose a replacement.
+  await retry.click();
+  await expect(page.getByTestId('image-uploader')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await update(page, {
+    url: new URL('/fixtures/uploaded.png', integrationsURL).href,
+    retry_local_url: '',
+    upload_error: false,
+  });
+  await expect(image.locator('.image-content > img')).toBeVisible();
+  await expect(retry).toHaveCount(0);
+});

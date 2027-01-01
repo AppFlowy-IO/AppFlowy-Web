@@ -69,7 +69,11 @@ export const ImageBlock = memo(
     );
     const renderedLocalUrl = shouldUseLocalPreview ? localUrl : undefined;
     const activelyUploading = useImageUploading(editor, blockId);
-    const isUploading = Boolean(activelyUploading || (pending_upload_id && data.source !== 'upload' && !dataUrl));
+    // Only the uploading browser has a local preview. After it reopens, it
+    // can retry an interrupted upload. Peers still see the pending transfer.
+    const pendingElsewhere =
+      pending_upload_id && !dataUrl && !data.upload_error && (data.source !== 'upload' || !localUrl);
+    const isUploading = activelyUploading || Boolean(pendingElsewhere);
     const hasImage = Boolean(url || renderedLocalUrl);
     const needRetry = Boolean((retry_local_url || data.upload_error || pending_upload_id) && !dataUrl && !isUploading);
 
@@ -229,7 +233,8 @@ export const ImageBlock = memo(
     const handleRetry = async (event: React.MouseEvent) => {
       event.stopPropagation();
       if (loading || readOnly || isImageUploadLimit(data.upload_error_code)) return;
-      if (!retry_local_url) {
+      // A peer cannot resubmit a file stored in the sender's browser.
+      if (!retry_local_url || !localUrl) {
         openPopover(blockId, BlockType.ImageBlock, containerRef.current);
         return;
       }
@@ -252,6 +257,39 @@ export const ImageBlock = memo(
         </div>
       );
     }
+
+    const uploadStatus = isUploading ? (
+      <div
+        role='status'
+        data-testid='image-upload-pending'
+        className='flex min-w-0 flex-1 items-center gap-2 text-text-secondary'
+      >
+        <CircularProgress size={16} />
+        <span>{t('fileDropzone.uploading')}</span>
+      </div>
+    ) : needRetry ? (
+      <div role='status' className='flex min-w-0 flex-1 items-center gap-2 text-text-primary'>
+        <ErrorIcon className={'h-5 w-5 shrink-0 text-function-error'} />
+        <div className='min-w-0 break-words font-normal'>
+          {t(
+            data.upload_error_code === ERROR_CODE.SINGLE_UPLOAD_LIMIT_EXCEEDED
+              ? 'web.imageBlock.fileSizeLimit'
+              : data.upload_error_code === ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED
+              ? 'web.imageBlock.storageLimit'
+              : 'button.uploadFailed'
+          )}
+        </div>
+        {!readOnly &&
+          !isImageUploadLimit(data.upload_error_code) &&
+          (loading ? (
+            <CircularProgress size={16} />
+          ) : (
+            <button onClick={handleRetry} type='button' className='shrink-0 text-text-action hover:underline'>
+              {t('button.retry')}
+            </button>
+          ))}
+      </div>
+    ) : null;
 
     return (
       <div
@@ -316,24 +354,26 @@ export const ImageBlock = memo(
           ) : (
             <div
               data-media-placeholder='true'
-              className='image-empty image-selection-surface relative flex h-10 w-full items-center gap-2 rounded-lg bg-[var(--block-bg-color-20)] py-2 pl-3 pr-2 text-sm leading-5 text-text-tertiary hover:bg-[var(--block-bg-hover-color-20)]'
+              className={`image-empty image-selection-surface relative flex ${uploadStatus ? 'min-h-10' : 'h-10'} w-full items-center gap-2 rounded-lg bg-[var(--block-bg-color-20)] py-2 pl-3 pr-2 text-sm leading-5 text-text-tertiary hover:bg-[var(--block-bg-hover-color-20)]`}
             >
-              <button
-                type='button'
-                className='flex min-w-0 flex-1 items-center gap-2 text-left'
-                onClick={handleClick}
-                disabled={readOnly}
-                aria-label={t('document.plugins.image.addAnImageDesktop')}
-              >
-                <ImageIcon name='image' />
-                {t('document.plugins.image.addAnImageDesktop')}
-              </button>
+              {uploadStatus ?? (
+                <button
+                  type='button'
+                  className='flex min-w-0 flex-1 items-center gap-2 text-left'
+                  onClick={handleClick}
+                  disabled={readOnly}
+                  aria-label={t('document.plugins.image.addAnImageDesktop')}
+                >
+                  <ImageIcon name='image' />
+                  {t('document.plugins.image.addAnImageDesktop')}
+                </button>
+              )}
               {!readOnly && (
                 <Button
                   variant='ghost'
                   size='icon'
                   aria-label={t('web.imageBlock.options')}
-                  className='relative z-30 !h-6 !w-6 !p-0.5'
+                  className='relative z-30 !h-6 !w-6 shrink-0 !p-0.5'
                   onClick={(event) => {
                     event.stopPropagation();
                     setMenu(event.currentTarget);
@@ -344,37 +384,8 @@ export const ImageBlock = memo(
               )}
             </div>
           )}
-          {isUploading && (
-            <div
-              data-testid='image-upload-pending'
-              className={'absolute bottom-2 right-4 flex items-center gap-2 text-text-secondary'}
-            >
-              <CircularProgress size={16} />
-              <div className={'font-normal'}>{t('fileDropzone.uploading')}</div>
-            </div>
-          )}
-          {needRetry && (
-            <div className={'absolute bottom-2 right-4 flex items-center gap-2'}>
-              <ErrorIcon className={'h-5 w-5 text-function-error'} />
-              <div className={'font-normal'}>
-                {t(
-                  data.upload_error_code === ERROR_CODE.SINGLE_UPLOAD_LIMIT_EXCEEDED
-                    ? 'web.imageBlock.fileSizeLimit'
-                    : data.upload_error_code === ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED
-                    ? 'web.imageBlock.storageLimit'
-                    : 'button.uploadFailed'
-                )}
-              </div>
-              {!readOnly &&
-                !isImageUploadLimit(data.upload_error_code) &&
-                (loading ? (
-                  <CircularProgress size={16} />
-                ) : (
-                  <button onClick={handleRetry} className={'text-text-action hover:underline'}>
-                    {t('button.retry')}
-                  </button>
-                ))}
-            </div>
+          {hasImage && uploadStatus && (
+            <div className='absolute bottom-2 right-4 max-w-[calc(100%-2rem)]'>{uploadStatus}</div>
           )}
         </div>
         {menu && <ImageBlockMenu node={node} anchorEl={menu} onClose={() => setMenu(null)} />}
