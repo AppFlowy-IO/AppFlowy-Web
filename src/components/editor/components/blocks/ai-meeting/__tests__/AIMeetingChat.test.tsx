@@ -110,6 +110,24 @@ function send(input: HTMLElement, question = firstQuestion.question) {
 }
 
 describe('Private meeting questions', () => {
+  it.each([
+    ['Create a task database from this meeting and assign each speaker their action items', 'tasks'],
+    ['Could you please assign the follow-up tasks?', 'tasks'],
+    ['Turn the commitments into to-dos', 'tasks'],
+    ['帮我把待办分配给每位发言人', 'tasks'],
+    ['Who was assigned these tasks?', undefined],
+    ['How do I create a database for action items?', undefined],
+    ['Do not create tasks', undefined],
+    ['Create a recap of this meeting', undefined],
+  ])('routes "%s" to the appropriate private draft', async (question, skill) => {
+    const { input } = await setup();
+
+    send(input, question);
+    await screen.findByText(reply.answer);
+    expect(client.ask).toHaveBeenCalledWith('workspace', { ...firstQuestion, question, skill }, expect.any(AbortSignal));
+  });
+
+
   it('can clear hidden history after a meeting edit without exposing any withheld turn', async () => {
     client.history.mockResolvedValueOnce({ version: 'edited', turns: [], has_hidden_turns: true });
     const { input } = await setup();

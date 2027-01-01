@@ -14,6 +14,8 @@ import { EventType, on } from '@/application/session/event';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
 
+import { requestsTaskDraft } from './meeting-task-intent';
+
 type Pending = 'loading' | 'asking' | 'checking' | 'clearing';
 type ChatError = 'unavailable' | 'failed' | 'historyChanged' | 'historyFailed';
 
@@ -156,7 +158,7 @@ export function useMeetingChat(
   async function submit(signal: AbortSignal, current: MeetingHistory, question: string, skill?: MeetingSkill) {
     if (!question || exceedsLimit(question)) return false;
     const previous = retry.current;
-    const body: MeetingQuestion = previous?.question === question && previous.history_version === current.version
+    const body: MeetingQuestion = previous?.question === question && previous.skill === skill && previous.history_version === current.version
       ? previous
       : { ...scope, question, request_id: uuid(), history_version: current.version, skill };
 
@@ -173,7 +175,10 @@ export function useMeetingChat(
   }
 
   function ask() {
-    if (history && text && !tooLong) void run('asking', (signal) => submit(signal, history, text));
+    if (!history || !text || tooLong) return;
+    const skill = requestsTaskDraft(text) ? 'tasks' : undefined;
+
+    void run('asking', (signal) => submit(signal, history, text, skill));
   }
 
   function resume(question?: string, skill?: MeetingSkill) {

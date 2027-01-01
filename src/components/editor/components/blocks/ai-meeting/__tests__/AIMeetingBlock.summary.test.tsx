@@ -20,6 +20,7 @@ import { AIMeetingBlock } from '../AIMeetingBlock';
 
 let mockEditor: YjsEditor;
 let mockReadOnly = false;
+let mockJumpBlockId: string | undefined;
 const mockFetch = jest.fn();
 const docs: Y.Doc[] = [];
 const mockT = (key: string, options?: Record<string, unknown>) => {
@@ -37,7 +38,7 @@ jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useServerInfoState: () => ({ info: { enable_meeting: true } }),
 }));
 jest.mock('@/application/services/domains/billing', () => ({ getSubscriptionLink: jest.fn() }));
-jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: 'workspace', viewId: 'view' }) }));
+jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: 'workspace', viewId: 'view', jumpBlockId: mockJumpBlockId }) }));
 jest.mock('@/components/chat/request/writer-request', () => ({ WriterRequest: jest.fn().mockImplementation(() => ({ fetchAIAssistant: mockFetch })) }));
 jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn(), success: jest.fn() } }));
 jest.mock('../AIMeetingRecording', () => ({ AIMeetingRecording: () => null }));
@@ -49,7 +50,7 @@ jest.mock('../ai-meeting.summary-regenerate', () => ({
   fetchSummaryRegenerateTemplateConfig: jest.fn(async () => null),
 }));
 
-function renderMeeting(missingSummary = false, transcriptJobId = 'job') {
+function renderMeeting(missingSummary = false, transcriptJobId = 'job', linkTranscript = false) {
   const doc = new Y.Doc();
 
   docs.push(doc);
@@ -67,6 +68,12 @@ function renderMeeting(missingSummary = false, transcriptJobId = 'job') {
   applyAudioTranscript(mockEditor, blockId, transcriptId, {
     id: transcriptJobId, text: 'Fix the search shortcut.', segments: [{ speaker: 'A', start: 403, end: 410, text: 'Fix the search shortcut.' }],
   });
+  if (linkTranscript) {
+    const section = getBlock(transcriptId, sharedRoot);
+
+    mockJumpBlockId = getChildrenArray(section.get(YjsEditorKey.block_children), sharedRoot).toArray()[0];
+  }
+
   if (missingSummary) deleteBlock(sharedRoot, summaryId);
   const subscribe = (onChange: () => void) => {
     doc.on('update', onChange);
@@ -94,6 +101,7 @@ function renderMeeting(missingSummary = false, transcriptJobId = 'job') {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockJumpBlockId = undefined;
   mockReadOnly = false;
   mockFetch.mockReset();
   jest.mocked(getMeetingUsage).mockReset();
@@ -109,6 +117,14 @@ afterEach(() => {
 });
 
 describe('AI transcript summary UI with the real generation hook and Yjs document', () => {
+  it('reveals a linked transcript locally without changing the stored tab', () => {
+    const { container, sharedRoot, blockId } = renderMeeting(false, 'job', true);
+
+    expect(mockJumpBlockId).toBeTruthy();
+    expect(container.querySelector('[data-ai-meeting-active]')?.getAttribute('data-ai-meeting-active')).toBe('transcript');
+    expect(traverseBlock(blockId, sharedRoot)?.data?.selected_tab_index).not.toBe(2);
+  });
+
   it.each(['job', ''])('regenerates a saved summary without checking minutes (transcript ID %p)', async (id) => {
     jest.mocked(getMeetingUsage).mockRejectedValueOnce(new Error('Usage endpoint unavailable'));
     const { summaryId } = renderMeeting(false, id);

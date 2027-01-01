@@ -101,7 +101,7 @@ export const AIMeetingBlock = memo(
       const meetingEnabled = useMeetingEnabled();
       const readOnly = slateReadOnly || editor.isElementReadOnly(node as unknown as Element);
       const data = node.data ?? {};
-      const { workspaceId, viewId, mentionContext, variant, readSummary } = useEditorContext();
+      const { workspaceId, viewId, mentionContext, variant, readSummary, jumpBlockId } = useEditorContext();
       const sourceId = mentionContext?.row_id ?? viewId;
       const containerRef = useRef<HTMLDivElement | null>(null);
       const chatRef = useRef<AIMeetingChatHandle>(null);
@@ -286,9 +286,22 @@ export const AIMeetingBlock = memo(
       // Track the active section by name when generation adds or removes a tab.
       const [localTab, setLocalTab] = useState<TabKey>(selectedTab.key);
 
+      // The editor scrolls to a linked paragraph after mount. Reveal it first, without
+      // persisting a tab change in the meeting shared with other readers.
+      const linkedTranscript = useMemo(() => {
+        const transcript = sectionNodes.transcriptNode;
+
+        if (!jumpBlockId || !transcript) return false;
+        for (const [element] of Node.elements(transcript)) {
+          if (element.blockId === jumpBlockId) return true;
+        }
+
+        return false;
+      }, [jumpBlockId, sectionNodes.transcriptNode]);
+
       useEffect(() => {
-        setLocalTab(selectedTab.key);
-      }, [availableTabs.length, selectedTab.key]);
+        setLocalTab(linkedTranscript ? 'transcript' : selectedTab.key);
+      }, [availableTabs.length, linkedTranscript, selectedTab.key]);
 
       const activeTab = availableTabs.find((tab) => tab.key === localTab) ?? selectedTab;
       const activeTabKey = activeTab.key;
@@ -457,6 +470,9 @@ export const AIMeetingBlock = memo(
                   renderSkillActions={(skill, reply, requestId, authorize) => (
                     <MeetingSkillActions
                       key={requestId}
+                      requestId={requestId}
+                      workspaceId={workspaceId}
+                      sourceId={sourceId}
                       skill={skill}
                       reply={reply}
                       editor={editor}
