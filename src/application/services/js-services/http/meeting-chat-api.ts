@@ -30,7 +30,16 @@ export interface MeetingChatSource {
   } | null;
 }
 
+/** Suggested values only. Shared tasks require a separately chosen workspace member ID. */
+export interface MeetingChatTask {
+  title: string;
+  speaker?: string;
+  due_date?: string;
+  source_block_id: string;
+}
+
 export interface MeetingChatAnswer {
+  tasks?: MeetingChatTask[];
   answer: string;
   sources: MeetingChatSource[];
   complete: boolean;
@@ -83,7 +92,13 @@ function validSource(source: MeetingChatSource) {
 
 function validAnswer(reply: MeetingChatAnswer) {
   return typeof reply?.answer === 'string' && !!reply.answer.trim() && typeof reply.complete === 'boolean' &&
-    Array.isArray(reply.sources) && reply.sources.every(validSource);
+    Array.isArray(reply.sources) && reply.sources.every(validSource) &&
+    (reply.tasks === undefined || (Array.isArray(reply.tasks) && reply.tasks.length <= 100 && reply.tasks.every((task) =>
+      typeof task?.title === 'string' && !!task.title.trim() && !/[\r\n]/.test(task.title) &&
+      (task.speaker === undefined || typeof task.speaker === 'string') &&
+      (task.due_date === undefined || typeof task.due_date === 'string') &&
+      reply.sources.some((source) => source.block_id === task.source_block_id)
+    )));
 }
 
 function validHistory(data: MeetingHistory) {

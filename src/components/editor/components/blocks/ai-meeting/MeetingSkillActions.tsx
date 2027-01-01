@@ -8,21 +8,28 @@ import { Button } from '@/components/ui/button';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { draftLines, reviewMeetingEdit } from './meeting-skill-drafts';
+import { MeetingDatabaseTasks } from './MeetingDatabaseTasks';
 
 interface Props {
   skill: MeetingSkill;
   reply: MeetingChatAnswer;
   editor: YjsEditor;
   meetingBlockId: string;
+  workspaceId?: string;
+  sourceId?: string;
+  requestId?: string;
   readOnly: boolean;
   authorize: () => Promise<boolean>;
   reveal: (tab: 'summary' | 'notes') => void;
 }
 
-export function MeetingSkillActions({ skill, reply, editor, meetingBlockId, readOnly, authorize, reveal }: Props) {
+export function MeetingSkillActions({
+  skill, reply, editor, meetingBlockId, readOnly, authorize, reveal, workspaceId, sourceId, requestId,
+}: Props) {
   const { t } = useTranslation();
   const [session] = useState(captureTokenSession);
   const [draft, setDraft] = useState('');
+  const [createdView, setCreatedView] = useState<string>();
   const apply = useRef<ReturnType<typeof reviewMeetingEdit>>();
   const [status, setStatus] = useState<'review' | 'checking' | 'saved' | 'failed'>();
   const blocked = useRef(readOnly);
@@ -49,6 +56,19 @@ export function MeetingSkillActions({ skill, reply, editor, meetingBlockId, read
   if (readOnly || !reply.sources.length || !reply.complete || skill === 'recap' || skill === 'custom') return null;
   const tasks = skill === 'tasks';
   const action = t(tasks ? 'document.aiMeeting.skills.addTasks' : 'document.aiMeeting.skills.replace');
+
+  if (createdView && workspaceId) {
+    return (
+      <div role='status' className='flex flex-wrap items-center gap-2 text-sm text-text-secondary'>
+        {t('document.aiMeeting.databaseTasks.success')}
+        <Button size='sm' variant='outline' asChild>
+          <a href={`/app/${encodeURIComponent(workspaceId)}/${encodeURIComponent(createdView)}`} target='_blank' rel='noopener noreferrer'>
+            {t('document.aiMeeting.databaseTasks.open')}
+          </a>
+        </Button>
+      </div>
+    );
+  }
 
   if (status === 'saved') {
     return <p role='status' className='text-sm text-text-secondary'>{t(tasks ? 'document.aiMeeting.skills.added' : 'document.aiMeeting.skills.updated')}</p>;
@@ -96,6 +116,18 @@ export function MeetingSkillActions({ skill, reply, editor, meetingBlockId, read
           onKeyDown={(event) => event.stopPropagation()}
         />
         <div className='flex flex-wrap justify-end gap-2'>
+          {tasks && workspaceId && sourceId && requestId && status === 'review' && (
+            <MeetingDatabaseTasks
+              workspaceId={workspaceId}
+              sourceId={sourceId}
+              meetingBlockId={meetingBlockId}
+              requestId={requestId}
+              reply={reply}
+              draft={draft}
+              authorize={authorize}
+              onCreated={setCreatedView}
+            />
+          )}
           <Button type='button' variant='outline' size='sm' disabled={status === 'checking'}
             onClick={() => { apply.current = undefined; setStatus(undefined); }}>
             {t('button.cancel')}

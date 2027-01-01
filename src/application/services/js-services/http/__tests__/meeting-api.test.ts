@@ -63,6 +63,24 @@ describe('Flutter meeting HTTP contract', () => {
     expect(JSON.stringify(jest.mocked(Log.debug).mock.calls)).not.toContain(reply.answer);
   });
 
+  it('preserves task drafts in live and saved replies and rejects a task without a matching citation', async () => {
+    const signal = new AbortController().signal;
+    const endpoint = '/api/ai/workspace/meeting-chat';
+    const scope = { source_id: 'row', meeting_block_id: 'meeting' };
+    const question = { ...scope, request_id: 'id', question: 'Next steps?', history_version: 'v1', skill: 'tasks' as const };
+    const task = { title: 'Share plans', source_block_id: 'passage', speaker: 'Taylor', due_date: '2027-01-10' };
+    const source = { block_id: 'passage', meeting_section: 'transcript', revision: 'rev' };
+    const reply = { answer: task.title, sources: [source], complete: true, tasks: [task], history_version: 'v2' };
+    const history = { version: 'v2', turns: [{ ...question, reply }] };
+
+    http.onPost(matchCloudPath(endpoint)).replyOnce(200, { code: 0, data: reply });
+    http.onGet(matchCloudPath(endpoint + '/history')).reply(200, { code: 0, data: history });
+    await expect(meetingChatClient.ask('workspace', question, signal)).resolves.toEqual(reply);
+    await expect(meetingChatClient.history('workspace', scope, signal)).resolves.toEqual(history);
+    http.onPost(matchCloudPath(endpoint)).reply(200, { code: 0, data: { ...reply, sources: [] } });
+    await expect(meetingChatClient.ask('workspace', question, signal)).rejects.toThrow('Invalid meeting chat response');
+  });
+
   it('reads and clears only the saved meeting scope without logging questions or answers', async () => {
     const endpoint = '/api/ai/workspace/meeting-chat/history';
     const signal = new AbortController().signal;

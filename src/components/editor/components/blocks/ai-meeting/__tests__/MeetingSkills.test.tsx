@@ -11,19 +11,26 @@ import { BlockType, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 import { applyAudioTranscript, initializeMeetingSections } from '../ai-meeting.import';
 import { reviewMeetingEdit } from '../meeting-skill-drafts';
+import { loadTaskOptions, publishMeetingTasks, validateTaskTarget } from '../meeting-task-publish';
+import { reviewedTasks, suggestedMember, taskLines } from '../meeting-task-review';
 import { MeetingSkillActions } from '../MeetingSkillActions';
 import { MeetingSkills } from '../MeetingSkills';
 
 const copy = translations.document.aiMeeting.skills;
-const mockT = (key: string, options?: { name?: string }) => {
+const mockT = (key: string, options?: { name?: string; number?: number }) => {
   const value = key.split('.').reduce<unknown>((current, part) => (current as Record<string, unknown>)?.[part], translations);
 
-  return typeof value === 'string' ? value.replace('{{name}}', options?.name ?? '') : key;
+  return typeof value === 'string' ? value.replace('{{name}}', options?.name ?? '').replace('{{number}}', String(options?.number)) : key;
 };
 
 let mockUser: string;
 const docs: Y.Doc[] = [];
 
+jest.mock('../meeting-task-publish', () => ({
+  loadTaskOptions: jest.fn(),
+  validateTaskTarget: jest.fn(),
+  publishMeetingTasks: jest.fn(),
+}));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 jest.mock('@/application/session/token', () => ({
   captureTokenSession: () => ({ userId: mockUser }),
@@ -259,5 +266,210 @@ describe('Private skill drafts and shared Yjs edits', () => {
 
     deleteBlock(editor.sharedRoot, meetingBlockId);
     expect(missing?.('My edit')).toBe(false);
+  });
+});
+
+describe('Database task review', () => {
+  const labels = translations.document.aiMeeting.databaseTasks;
+  const options = {
+    parents: [{ id: 'space', name: 'Team' }],
+    databases: [{ id: 'grid', name: 'Backlog' }, { id: 'other', name: 'Inventory' }],
+    members: [
+      { id: '1', name: 'Alex', email: 'first@team.test' },
+      { id: '2', name: 'Alex', email: 'other@team.test' },
+      { id: '3', name: 'Taylor' },
+    ],
+  };
+  const scope = { workspaceId: 'workspace', sourceId: 'row', requestId: 'turn' };
+  const publish = jest.mocked(publishMeetingTasks);
+  const validate = jest.mocked(validateTaskTarget);
+  const load = jest.mocked(loadTaskOptions);
+  const submit = () => screen.getByRole('button', { name: labels.createTasks });
+
+  beforeEach(() => {
+    load.mockReset().mockResolvedValue(options);
+    validate.mockReset().mockResolvedValue(undefined);
+    publish.mockReset().mockResolvedValue({ viewId: 'view', databaseId: 'grid', rowIds: ['id'] });
+  });
+
+  async function choose(testId: string, name: string) {
+    fireEvent.keyDown(screen.getByTestId(testId), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitemradio', { name }));
+  }
+
+  async function open() {
+    click(copy.reviewTasks);
+    expect(load).not.toHaveBeenCalled();
+    click(labels.publish);
+    await screen.findByTestId('task-destination');
+    expect(screen.getByText(labels.visibility)).toBeTruthy();
+    expect(submit().disabled).toBe(true);
+  }
+
+  it('creates only confirmed tasks, preserving the original ordinal, speaker evidence, and edited fields', async () => {
+    const { props, notes, read, transcript } = setup();
+    const before = read(notes);
+    const reply: MeetingChatAnswer = {
+      complete: true, answer: '- Publish notes\n- Send email',
+      sources: [props.reply.sources[0], {
+        block_id: 'email', meeting_section: 'transcript', revision: 'rev',
+        speaker: { block_id: 'speaker', name: 'Taylor', start_seconds: 65 },
+      }],
+      tasks: [
+        { title: 'Publish notes', source_block_id: transcript, speaker: 'Alex' },
+        { title: 'Send email', source_block_id: 'email', speaker: 'Taylor', due_date: '2027-01-05' },
+      ],
+    };
+
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' reply={reply} />);
+    await open();
+    expect(screen.getByText(/Taylor · 01:05/)).toBeTruthy();
+    expect(screen.queryByText('Assign to Alex')).toBeNull();
+    expect(screen.getByTestId('task-assignee-1').getAttribute('data-value')).toBe('');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Task 1' }));
+    click('Assign to Taylor');
+    fireEvent.change(screen.getByLabelText(labels.task), { target: { value: ' Email the team ' } });
+    fireEvent.change(screen.getByLabelText(labels.due), { target: { value: '2027-02-03' } });
+    await choose('task-destination', labels.create);
+    expect(submit().disabled).toBe(true);
+    await choose('task-destination-parent', 'Team');
+    fireEvent.change(screen.getByLabelText(labels.name), { target: { value: 'Follow-ups' } });
+    expect(validate).not.toHaveBeenCalled();
+    expect(props.authorize).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    fireEvent.click(submit());
+    const link = await screen.findByRole('link', { name: labels.open });
+
+    expect(link.getAttribute('href')).toEqual('/app/workspace/view');
+    expect(props.authorize).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith({
+      ...scope, meetingBlockId: props.meetingBlockId, sources: reply.sources,
+      destination: { kind: 'new', parentId: 'space', name: 'Follow-ups' },
+      tasks: [{ index: 1, title: 'Email the team', sourceBlockId: 'email', assigneeId: '3', dueDate: '2027-02-03' }],
+    }, expect.any(AbortSignal));
+    expect(read(notes)).toEqual(before);
+    expect(props.reveal).not.toHaveBeenCalled();
+  });
+
+  it('preflights an existing grid and retries the same reviewed legacy task after an uncertain write', async () => {
+    const { props, transcript } = setup();
+
+    validate.mockRejectedValueOnce(new Error('incompatible'));
+    publish.mockRejectedValueOnce(new Error('timeout'));
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' />);
+    await open();
+    await choose('task-destination', 'Inventory');
+    await screen.findByText(labels.invalidTarget);
+    expect(submit().disabled).toBe(true);
+    expect(validate).toHaveBeenCalledWith(scope.workspaceId, 'other', expect.any(AbortSignal));
+    await choose('task-destination', 'Backlog');
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    await choose('task-assignee-0', 'Alex · other@team.test');
+    fireEvent.click(submit());
+    await screen.findByText(labels.failed);
+    expect((screen.getByTestId('task-destination')).disabled).toBe(true);
+    expect((screen.getByLabelText(labels.task)).matches(':disabled')).toBe(true);
+    click(labels.retry);
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(publish.mock.calls[1][0]).toEqual(publish.mock.calls[0][0]);
+    expect(publish.mock.calls[1][0]).toMatchObject({
+      requestId: 'turn', destination: { kind: 'existing', databaseId: 'grid' },
+      tasks: [{ index: 0, title: 'Publish notes.', assigneeId: '2', sourceBlockId: transcript }],
+    });
+    expect(props.authorize).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['denied', 'account', 'unmount'])('cannot submit after %s during authorization', async (reason) => {
+    const { props } = setup();
+    const view = render(<MeetingSkillActions {...props} {...scope} skill='tasks' />);
+
+    props.authorize.mockImplementationOnce(async () => {
+      if (reason === 'unmount') view.unmount();
+      if (reason === 'account') mockUser = 'other';
+      return reason !== 'denied';
+    });
+    await open();
+    await choose('task-destination', 'Backlog');
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    fireEvent.click(submit());
+    if (reason !== 'unmount') await screen.findByText(labels.access);
+    expect(props.authorize).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('ignores a slow preflight after switching grids and requires a manual source for older multi-source drafts', async () => {
+    const { props } = setup();
+    const reply: MeetingChatAnswer = {
+      ...props.reply, sources: [...props.reply.sources, { block_id: 'second', revision: 'v2', meeting_section: 'notes' }],
+    };
+    let finish!: () => void;
+
+    validate.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    validate.mockRejectedValueOnce(new Error('incompatible'));
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' reply={reply} />);
+    await open();
+    await choose('task-destination', 'Backlog');
+    await screen.findByText(labels.checking);
+    await choose('task-destination', 'Inventory');
+    await screen.findByText(labels.invalidTarget);
+    expect(validate.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => { finish(); });
+    expect(screen.getByText(labels.invalidTarget)).toBeTruthy();
+    await choose('task-destination', 'Backlog');
+    await screen.findByText(labels.compatible);
+    expect(submit().disabled).toBe(true);
+    await choose('task-source-0', '2 · Notes');
+    fireEvent.click(submit());
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[0][0].tasks[0].sourceBlockId).toEqual('second');
+  });
+
+  it('recovers from a catalog error and allows cancellation without authorizing any write', async () => {
+    const { props } = setup();
+
+    load.mockRejectedValueOnce(new Error('offline'));
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' />);
+    click(copy.reviewTasks);
+    click(labels.publish);
+    await screen.findByText(labels.loadError);
+    click(labels.retry);
+    await screen.findByTestId('task-destination');
+    click(translations.button.close);
+    await screen.findByRole('button', { name: copy.addTasks });
+    expect(props.authorize).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit evidence on ambiguous drafts and never guesses a person or invalid calendar date', () => {
+    const { props, transcript } = setup();
+    const reply: MeetingChatAnswer = {
+      ...props.reply, sources: [...props.reply.sources, { block_id: 'other', revision: 'v2', meeting_section: 'notes' }],
+      tasks: [{ title: 'Publish notes.', source_block_id: transcript, speaker: 'Taylor', due_date: '2027-02-29' }],
+    };
+    const [line] = taskLines(reply, reply.answer);
+
+    expect(line.dueDate).toBeUndefined();
+    expect(line.assigneeId).toBeUndefined();
+    expect(suggestedMember('Alex', options.members)).toBeUndefined();
+    expect(suggestedMember('Tay', options.members)).toBeUndefined();
+    expect(reviewedTasks(taskLines(reply, 'Edited task'))).toBeUndefined();
+    expect(reviewedTasks([{ ...line, title: ' '.repeat(5) }])).toBeUndefined();
+    expect(reviewedTasks([{ ...line, title: 'x'.repeat(513) }])).toBeUndefined();
+    expect(reviewedTasks([{ ...line, title: 'first\nsecond' }])).toBeUndefined();
+    expect(reviewedTasks(Array(21).fill(line))).toBeUndefined();
+  });
+
+  it('allows 20 selected tasks with up to ten distinct assignees, ignoring skipped rows', () => {
+    const tasks = Array.from({ length: 21 }, (_, index) => ({
+      index, included: index < 20, title: 'Share ' + index, sourceBlockId: 'source', assigneeId: String(index % 10),
+    }));
+
+    tasks[20].assigneeId = 'skipped';
+    expect(reviewedTasks(tasks)).toHaveLength(20);
+    tasks[0].assigneeId = 'extra';
+    expect(reviewedTasks(tasks)).toBeUndefined();
+    tasks[0].assigneeId = '';
+    expect(reviewedTasks(tasks)).toHaveLength(20);
   });
 });
